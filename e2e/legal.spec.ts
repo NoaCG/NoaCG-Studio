@@ -42,7 +42,7 @@ test('the policy explains the improve-NoaCG setting before anything is collected
   await expect(policy).toContainText('Only those reviewers see your request and graphic, through the service providers in section 5');
   await expect(policy).toContainText('deleted after 12 months');
   await expect(policy).toContainText('Turning it off stops collection at once');
-  await expect(page.locator('.legal-updated')).toHaveText('Last updated: December 25, 2026');
+  await expect(page.locator('.legal-updated')).toHaveText('Last updated: December 26, 2026');
   // Sharing one graphic is a choice of its own (AC-6).
   await expect(policy).toContainText('NoaCG then keeps a copy of that graphic as it is at that moment');
   await expect(policy).toContainText('When you stop sharing it in your library, NoaCG\'s copy, your note and reviewer notes about it are deleted at once.');
@@ -69,11 +69,12 @@ test('the policies say what happens to a request for graphics', async ({ page })
   const policy = page.locator('main');
   await expect(policy.getByRole('heading', { name: 'Graphics you request' })).toBeVisible();
   // Who reads it, what the agent never gets, where results go, retention and how to cancel.
-  await expect(policy).toContainText('People at NoaCG read the request.');
-  await expect(policy).toContainText('Your name, email address and account are not given to the agent.');
-  await expect(policy).toContainText('Anthropic, whose AI makes graphics you request from NoaCG.');
+  await expect(policy).toContainText('People at NoaCG read the requests to choose what to make and to learn which graphics people need.');
+  await expect(policy).toContainText('Your answers, name, email address and account are not given to the agent.');
+  await expect(policy).toContainText('Anthropic, whose AI makes graphics for Community packs. It does not receive your request.');
   await expect(policy).toContainText('A request for graphics is deleted 90 days after NoaCG answers it');
   await expect(policy).toContainText("You can cancel a request for graphics from the studio's first page until NoaCG starts on it.");
   await page.goto('/terms');
+  await expect(page.locator('main')).toContainText('use your answers to decide what to make, to make it and to improve NoaCG');
   await expect(page.locator('main')).toContainText('NoaCG publishes good results in Community packs under the Creative Commons Attribution 4.0 licence (CC BY 4.0)');
 });

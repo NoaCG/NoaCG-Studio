@@ -29,11 +29,12 @@ import type { LogEntry } from './eventLog';
 import type { AirPart, LogPart } from './playoutSession';
 import { withLiveCue, type LiveCueMap } from './liveCue.ts';
 import {
-  clockAfterRows,
+  clockFieldsOf,
   clockHeldBeforeRow,
   clockRowEffect,
   clockSpecFromHtml,
   clockValueAfterUpdate,
+  countdownField,
   declaredClocksEffect,
   declaredClocksFromHtml,
   plainClockValue,
@@ -42,10 +43,13 @@ import {
   speakingClockAfterUpdate,
   speakingClockRowEffect,
   speakingClocksFromHtml,
+  stoppedAtZero,
+  zoneField,
   type ClockSpec,
   type SpeakingClockPair,
 } from './matchClockWire.ts';
-import { airedAfter, heldFirst, holdAfter, reportedTypedAir, rowsPastHold, type AiredMap, type ReplayItem } from './outputRecovery.ts';
+import { airedAfter, heldFirst, holdAfter, reportedSnap, reportedSteps, reportedTypedAir, rowsPastHold, stepsAfter, stepsBack, type AiredMap, type ReplayItem } from './outputRecovery.ts';
+import { asReported, followCommand, machineToFollow, type FollowedMachine } from './machineFollow.ts';
 import { appearanceEquals, lookAfter, reportedLook, type AppliedAppearance, type AppliedLooks } from './cueAdjust.ts';
 import { oidOf } from './commandRoads.ts';
 import { judgeSelfClear, markerKnown } from './selfClear.ts';
@@ -58,6 +62,40 @@ export interface ClockSpecs {
   pairs: ReadonlyMap<string, SpeakingClockPair>;
   /** The clocks a graphic declares beside those (#769). The monitor holds them by field, in `speaking`. */
   declared?: ReadonlyMap<string, readonly ClockSpec[]>;
+  /** The state machines of the graphics with a match clock or declared ones (./machineFollow.ts), so a
+   *  press one refuses changes nothing. A graphic with none here takes every press. */
+  machines?: ReadonlyMap<string, FollowedMachine>;
+}
+
+/** What one graphic's markup and code say about its clocks. Shared by every reader: never written to. */
+export interface GraphicClocks {
+  readonly clock: Readonly<ClockSpec> | null;
+  readonly pair: Readonly<SpeakingClockPair> | null;
+  readonly declared: readonly ClockSpec[];
+  readonly machine: FollowedMachine | null;
+}
+const readClocks = new Map<string, (GraphicClocks & { js: string })[]>();
+/** The clocks of a graphic, read once for as long as its markup and code stand: the page asks at every
+ *  letter typed in a cue, and a reading parses the whole graphic. One markup keeps a few codes, since a
+ *  graphic with sounds is asked for with their code and without. */
+export function graphicClocks(html: string, js: string): GraphicClocks {
+  const kept = readClocks.get(html) ?? [];
+  const known = kept.find((k) => k.js === js);
+  if (known) return known;
+  const clock = clockSpecFromHtml(html, js);
+  const declared = declaredClocksFromHtml(html);
+  const read = { js, clock, pair: speakingClocksFromHtml(html), declared, machine: clock || declared.length > 0 ? machineToFollow(js) : null };
+  if (readClocks.size >= 200) readClocks.clear();
+  readClocks.set(html, [read, ...kept.slice(0, 3)]);
+  return read;
+}
+
+/** The fields whose value sets a clock: every running clock's, a countdown's length and another city's
+ *  UTC offset. Emptied they would set the clock on air, so a box of one takes its old value back,
+ *  where any other stays empty. */
+export function clockSettingFields(html: string, js: string): string[] {
+  const { clock, pair, declared } = graphicClocks(html, js);
+  return [...clockFieldsOf(clock, pair, declared), countdownField(js), zoneField(js)].filter((key): key is string => !!key);
 }
 
 /** Read the clocks off each graphic's markup, keyed by the name the wire uses. Both PROGRAM
@@ -66,15 +104,15 @@ export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string; j
   const clocks = new Map<string, ClockSpec>();
   const pairs = new Map<string, SpeakingClockPair>();
   const declared = new Map<string, readonly ClockSpec[]>();
+  const machines = new Map<string, FollowedMachine>();
   for (const g of graphics) {
-    const clock = clockSpecFromHtml(g.html, g.js);
-    if (clock) clocks.set(g.key, clock);
-    const pair = speakingClocksFromHtml(g.html);
-    if (pair) pairs.set(g.key, pair);
-    const more = declaredClocksFromHtml(g.html);
-    if (more.length > 0) declared.set(g.key, more);
+    const own = graphicClocks(g.html, g.js);
+    if (own.clock) clocks.set(g.key, own.clock);
+    if (own.pair) pairs.set(g.key, own.pair);
+    if (own.declared.length > 0) declared.set(g.key, own.declared);
+    if (own.machine) machines.set(g.key, own.machine);
   }
-  return { clocks, pairs, declared };
+  return { clocks, pairs, declared, machines };
 }
 
 /** A graphic's values with each clock as the PROGRAM monitor holds it (the stamped match clock, or
@@ -129,9 +167,11 @@ export function rememberAired(air: AirPart, items: readonly ControlSendItem[]): 
   const typedWas = air.typedAired ?? {};
   const stepsWas = air.typedSteps ?? {};
   const { typedAired, typedSteps } = items.reduce((next, item) => typedStepAfter(next, item.graphic, item.msg), { typedAired: typedWas, typedSteps: stepsWas });
+  const countWas = air.steps ?? {};
+  const count = items.reduce((next, item) => countStep(next, item.graphic, item.msg), countWas);
   const carriedWas = air.carried ?? {};
   const carried = items.reduce(carriedAfter, carriedWas);
-  if (aired === air.aired && looks === was && typedAired === typedWas && typedSteps === stepsWas && carried === carriedWas) return air;
+  if (aired === air.aired && looks === was && typedAired === typedWas && typedSteps === stepsWas && count === countWas && carried === carriedWas) return air;
   return {
     ...air,
     aired,
@@ -139,7 +179,19 @@ export function rememberAired(air: AirPart, items: readonly ControlSendItem[]): 
     ...(looks === was ? {} : { looks }),
     ...(typedAired === typedWas ? {} : { typedAired }),
     ...(typedSteps === stepsWas ? {} : { typedSteps }),
+    ...(count === countWas ? {} : { steps: count }),
   };
+}
+
+/** One command's mark on the steps since each entrance (a graphic on its first has no entry); the
+ *  same map when it moves none. */
+function countStep(steps: Readonly<Record<string, number>>, graphic: string, msg: ControlSendItem['msg']): Readonly<Record<string, number>> {
+  return withSteps(steps, graphic, stepsAfter(steps[graphic] ?? 0, msg) ?? 0);
+}
+
+function withSteps(steps: Readonly<Record<string, number>>, graphic: string, count: number): Readonly<Record<string, number>> {
+  if (count === (steps[graphic] ?? 0)) return steps;
+  return count === 0 ? without(steps, graphic) : { ...steps, [graphic]: count };
 }
 
 /** One command's count on the fields it carries (an update's data, an event's payload). */
@@ -201,9 +253,20 @@ export function typedAfter(prev: Record<string, TypedValues>, graphic: string, m
  * minting one; the banked time AFTER a hold or a reset. The monitor tracks the clock field as the
  * renderer's merged data does, and a plain resend of the cue's own time never erases the origin.
  * `now` is the monitor's receive instant, standing in for a row's server time when it has none.
+ *
+ * A press the graphic refuses goes to the stage, which refuses it too, and changes nothing here
+ * (#4546), as on the output. `counted` is the items as the record takes them (`rememberAired`): such a
+ * press carries no payload in it.
  */
-export function programItems(air: AirPart, items: readonly ReplayItem[], specs: ClockSpecs, now: number): { air: AirPart; out: ControlSendItem[] } {
+export function programItems(
+  air: AirPart,
+  items: readonly ReplayItem[],
+  specs: ClockSpecs,
+  now: number,
+): { air: AirPart; out: ControlSendItem[]; counted: ControlSendItem[] } {
   const out: ControlSendItem[] = [];
+  const counted: ControlSendItem[] = [];
+  let stands = air.stands;
   let clocks = air.clocks;
   let speaking = air.speaking;
   /** The item with its clock write before or after it, as the effect says. */
@@ -212,11 +275,12 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     out.push(item);
     if (when === 'after') out.push(clockItem);
   };
-  /** One command and the match clock or debate pair it moves: the press that clock had sent, if any. */
-  const one = (item: ReplayItem): string | undefined => {
+  /** One command and the match clock or debate pair it moves: the press that clock had sent, if any.
+   *  `counts` is what the command does to the record, null for a press the graphic refuses. */
+  const one = (item: ReplayItem, counts: ControlEventRow['msg'] | null, beside: string | undefined): string | undefined => {
     const msg = item.msg;
     // An update writes the fields, and an accepted event's payload rides the same field paths.
-    const carried = msg.t === 'update' ? msg.data : msg.t === 'event' ? msg.payload : undefined;
+    const carried = msg.t === 'update' ? msg.data : counts?.t === 'event' ? counts.payload : undefined;
     const pair = specs.pairs.get(item.graphic);
     if (pair) {
       // A debate board's two clocks: one clock verb settles one field, a `switch` settles both.
@@ -225,7 +289,9 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
       for (const field of [pair.fieldA, pair.fieldB]) {
         const value = carried?.[field];
         if (value !== undefined) {
-          held[field] = speakingClockAfterUpdate(held[field], value);
+          // An event's time is taken as it came, as the output takes it (#4546): only an Update can be
+          // a resend of what is held.
+          held[field] = msg.t === 'update' ? speakingClockAfterUpdate(held[field], value) : value;
           moved = true;
         }
       }
@@ -264,7 +330,7 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     const first = clockHeldBeforeRow(clock, clocks[item.graphic], !!air.liveCue[item.graphic]);
     if (first !== undefined && first !== clocks[item.graphic]) clocks = { ...clocks, [item.graphic]: first };
     const value = carried?.[clock.field];
-    if (value !== undefined) clocks = { ...clocks, [item.graphic]: clockValueAfterUpdate(clocks[item.graphic], value) };
+    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterUpdate(clocks[item.graphic], value) : value };
     // Every match clock keeps its value through an Out, as the renderer does (#1889): an imported
     // one's says it is off air and what its next Take counts, and a native one's what its cue last
     // sent, so the next Take's resend moves nothing (control/matchClockWire.ts).
@@ -274,42 +340,93 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     const staged: ControlSendItem = msg.t === 'update' && value !== undefined
       ? { ...item, msg: { ...msg, data: { ...msg.data, [clock.field]: clocks[item.graphic] } } }
       : item;
-    const effect = clockRowEffect({ msg, created_at: item.created_at }, clock, clocks[item.graphic], now);
+    const effect = counts && clockRowEffect({ msg: counts, created_at: item.created_at }, clock, clocks[item.graphic], now);
     if (!effect) {
       out.push(staged);
       return undefined;
     }
     clocks = { ...clocks, [item.graphic]: effect.value };
     const clockItem: ControlSendItem = { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } };
-    const press = pressBeside(msg, effect, specs.declared?.get(item.graphic));
+    const press = beside ?? pressBeside(msg, effect, specs.declared?.get(item.graphic));
     if (press) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: press } }, clockItem);
     else around(staged, clockItem, effect.when);
     return press;
   };
+  /** What the graphic takes of the command, asked before it moves anything, and where it then stands. */
+  const follow = (item: ReplayItem): { counts: ControlEventRow['msg'] | null; beside?: string; stood: (press: string | undefined) => void } => {
+    const { graphic, msg } = item;
+    const machine = specs.machines?.get(graphic);
+    const clock = specs.clocks.get(graphic);
+    const told = followCommand(machine, stands?.[graphic], msg, clock ? { spec: clock, value: clocks[graphic] } : null, now);
+    counted.push(told.msg === msg || msg.t !== 'event' ? item : { ...item, msg: { t: 'event', event: msg.event } });
+    const stood = (press: string | undefined) => {
+      if (!machine) return;
+      const next = told.after(press, clocks[graphic]);
+      stands = next ? { ...stands, [graphic]: next } : without(stands ?? {}, graphic);
+    };
+    return { counts: told.msg, ...(told.press ? { beside: told.press } : {}), stood };
+  };
   for (const item of items) {
     const declared = specs.declared?.get(item.graphic);
+    const { counts, beside, stood } = follow(item);
     if (!declared) {
-      one(item);
+      stood(one(item, counts, beside));
       continue;
     }
     // Each declared clock as the renderer moves it (src/output/main.ts): held through a resend, and its
     // value written around the row, whatever the graphic's other clock wrote.
     const msg = item.msg;
-    const carried = msg.t === 'update' ? msg.data : msg.t === 'event' ? msg.payload : undefined;
+    const match = specs.clocks.get(item.graphic);
+    const held = () => ({ ...speaking[item.graphic], ...(match && clocks[item.graphic] !== undefined ? { [match.field]: clocks[item.graphic] } : {}) });
+    const stopped = stoppedAtZero({ msg, created_at: item.created_at }, match, declared, held(), now);
+    if (stopped) {
+      speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...stopped } };
+      out.push({ graphic: item.graphic, msg: { t: 'update', data: stopped } });
+    }
+    const carried = msg.t === 'update' ? msg.data : counts?.t === 'event' ? counts.payload : undefined;
+    // The match clock before the row's own effect, with a time the event carries, as the output has it.
+    const matchHeld = match && msg.t === 'event' ? carried?.[match.field] : undefined;
+    const before = { ...held(), ...(matchHeld !== undefined ? { [match!.field]: matchHeld } : {}) };
     const folded: Record<string, string> = {};
     for (const { field } of declared) {
-      if (carried?.[field] !== undefined) folded[field] = clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field]);
+      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field]) : carried[field];
     }
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
-    const press = one(msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } } : item);
-    const effect = declaredClocksEffect({ msg, created_at: item.created_at }, declared, speaking[item.graphic], now, press);
+    const staged = msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } } : item;
+    const press = one(staged, counts && staged.msg.t === 'update' ? staged.msg : counts, beside);
+    stood(press);
+    const effect = counts && declaredClocksEffect({ msg: counts, created_at: item.created_at }, declared, { ...before, ...speaking[item.graphic] }, now, press, match);
     if (!effect) continue;
     speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...effect.before, ...effect.after } };
     if (Object.keys(effect.before).length > 0) out.splice(first, 0, { graphic: item.graphic, msg: { t: 'update', data: effect.before } });
     if (Object.keys(effect.after).length > 0) out.push({ graphic: item.graphic, msg: { t: 'update', data: effect.after } });
   }
-  return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, out };
+  const same = clocks === air.clocks && speaking === air.speaking && stands === air.stands;
+  return { air: same ? air : { ...air, clocks, speaking, ...(stands ? { stands } : {}) }, out, counted };
+}
+
+/** A graphic as its report left it, then the rows after it folded as every other command is. */
+function afterReport(air: AirPart, graphic: string, report: LiveReportMap[string] | undefined, rows: readonly ReplayItem[], specs: ClockSpecs, now: number): ReturnType<typeof programItems> {
+  const data = report?.data ?? {};
+  const clock = specs.clocks.get(graphic);
+  const declared = (specs.declared?.get(graphic) ?? []).filter((c) => data[c.field] !== undefined);
+  const machine = specs.machines?.get(graphic);
+  const from: AirPart = {
+    ...air,
+    clocks: clock && data[clock.field] !== undefined ? { [graphic]: data[clock.field] } : {},
+    speaking: { [graphic]: Object.fromEntries(declared.map((c) => [c.field, data[c.field]])) },
+    // Where the report says it stood, never where this page had it.
+    stands: machine ? { [graphic]: asReported(machine) } : {},
+  };
+  const pose = reportedSnap(report);
+  return programItems(from, [...(pose ? [{ graphic, msg: pose }] : []), ...rows.filter((item) => item.graphic === graphic)], specs, now);
+}
+
+/** Commands on their way to the monitor (`programItems`), remembered as what is on air too. */
+export function programAndRemember(air: AirPart, items: readonly ReplayItem[], specs: ClockSpecs, now: number): { air: AirPart; out: ControlSendItem[] } {
+  const run = programItems(air, items, specs, now);
+  return { air: rememberAired(run.air, run.counted), out: run.out };
 }
 
 /**
@@ -344,9 +461,9 @@ export function claimAndApply(
       const held = holdAfter(msg);
       if (held !== undefined) holdBy = { ...holdBy, [graphic]: { at: commandsBy[graphic], held } };
     }
-    next = { ...rememberAired(next, program), bootReplay: null, commands: next.commands + program.length, commandsBy, ...(holdBy ? { holdBy } : {}) };
+    next = { ...next, bootReplay: null, commands: next.commands + program.length, commandsBy, ...(holdBy ? { holdBy } : {}) };
   }
-  return programItems(next, program, specs, now);
+  return programAndRemember(next, program, specs, now);
 }
 
 /** What the resolve's round trip read when it was asked: the marker's moves, the commands applied
@@ -429,6 +546,7 @@ export function seedFromResolve(
   at: AirAtRequest,
   cues: readonly { id: string; values: Record<string, string> }[],
   specs: ClockSpecs,
+  now = Date.now(),
 ): AirPart {
   if ((air.clearedAt ?? 0) > at.moves) return air;
   const taken = new Set(Object.keys(air.tookAt ?? {}).filter((graphic) => air.tookAt![graphic] > at.moves));
@@ -444,12 +562,20 @@ export function seedFromResolve(
   const seed: AiredMap = {};
   let clocks = air.clocks;
   let speaking = air.speaking;
+  let stands = air.stands;
   for (const [graphic, cueId] of Object.entries(answered)) {
     if (!cueId) continue;
+    // A press the graphic refused after its report is not on air (#4546).
+    let rows: readonly ReplayItem[] = replay;
+    if (specs.machines?.has(graphic) && current(graphic)) {
+      const since = afterReport(air, graphic, resolved.live[graphic], replay, specs, now);
+      rows = since.counted;
+      stands = since.air.stands?.[graphic] ? { ...stands, [graphic]: since.air.stands[graphic] } : without(stands ?? {}, graphic);
+    }
     const reported = resolved.live[graphic]?.data;
     const base = reported && Object.keys(reported).length > 0 ? reported : cues.find((c) => c.id === cueId)?.values;
     const values = {
-      ...replay.reduce<AiredMap>((aired, item) => (item.graphic === graphic ? airedAfter(aired, graphic, item.msg) : aired), base ? { [graphic]: base } : {})[graphic],
+      ...rows.reduce<AiredMap>((aired, item) => (item.graphic === graphic ? airedAfter(aired, graphic, item.msg) : aired), base ? { [graphic]: base } : {})[graphic],
     };
     const clock = specs.clocks.get(graphic);
     const pair = specs.pairs.get(graphic);
@@ -515,6 +641,14 @@ export function seedFromResolve(
   const folded = replay.reduce((next, item) => typedStepAfter(next, item.graphic, item.msg), fromReports);
   const typedAired = Object.fromEntries(Object.entries(folded.typedAired).filter(([graphic]) => liveCue[graphic]));
   const typedSteps = Object.fromEntries(Object.entries(folded.typedSteps).filter(([graphic]) => graphic in typedAired));
+  // The steps since each entrance: a report with no pose counts them, one with a pose holds its step.
+  let steps = air.steps ?? {};
+  for (const [graphic, report] of reports) steps = withSteps(steps, graphic, reportedSteps(report) ?? 0);
+  // A graphic its output holds took no step pressed here meanwhile; the entrance that ends its hold starts at 0.
+  for (const [graphic, report] of Object.entries(resolved.live)) {
+    if (!taken.has(graphic) && reportedTypedAir(report)?.envelope === null) steps = withSteps(steps, graphic, 0);
+  }
+  steps = replay.reduce((next, item) => countStep(next, item.graphic, item.msg), steps);
   // The seed is a wholesale write: a late answer of an older read never lands over it.
   const moves = air.moves + 1;
   return {
@@ -526,8 +660,10 @@ export function seedFromResolve(
     looks,
     clocks,
     speaking,
+    ...(stands ? { stands } : {}),
     typedAired,
     typedSteps,
+    steps,
     // A graphic this page took meanwhile, or whose hold ended, is rebuilt from what it aired, never
     // from its older report (an unreadable envelope's would hold it off PROGRAM after the command that
     // released it). A step, an event or a play leaves a held graphic held, so its report stays.
@@ -551,7 +687,7 @@ export function offAirClockGraphics(resolved: { liveCue: LiveCueMap; live: LiveR
 /**
  * THE CLOCKS OFF AIR, after the boot seed (#1906, phase-11 M1-M3). The monitor keeps a clock
  * through an Out, as every output does, so its next Take counts what air counts. Each is its
- * renderer's report folded through the rows after it, as the renderer folds them (`clockAfterRows`).
+ * renderer's report folded through the rows after it, as the renderer folds them (`afterReport`).
  * Applied apart from `seedFromResolve`, once its own read is back, so the on-air seed never waits
  * for it. Not a clock a command was applied to since the request (newer than its rows); a command
  * on another graphic leaves the rest rebuilt (#2148). A graphic the read did not answer for (no
@@ -568,28 +704,17 @@ export function seedOffAirClocks(
 ): AirPart {
   let clocks = air.clocks;
   let speaking = air.speaking;
+  let stands = air.stands;
   for (const graphic of replay.graphics) {
     if (commandedSince(air, at, graphic)) continue;
-    const declared = specs.declared?.get(graphic);
-    if (declared) {
-      // The same fold as every other command's, over the report's own values.
-      const report = resolved.live[graphic]?.data ?? {};
-      const clock = specs.clocks.get(graphic);
-      const from: AirPart = {
-        ...air,
-        clocks: clock && report[clock.field] !== undefined ? { [graphic]: report[clock.field] } : {},
-        speaking: { [graphic]: Object.fromEntries(declared.filter((c) => report[c.field] !== undefined).map((c) => [c.field, report[c.field]])) },
-      };
-      const rows = replay.rows.filter((item) => item.graphic === graphic);
-      speaking = { ...speaking, [graphic]: programItems(from, rows, specs, now).air.speaking[graphic] };
-    }
-    const clock = specs.clocks.get(graphic);
-    const reported = clock ? resolved.live[graphic]?.data?.[clock.field] : undefined;
-    if (!clock || reported === undefined) continue;
-    const value = clockAfterRows(clock, reported, replay.rows.filter((item) => item.graphic === graphic), now);
+    // The same fold as every other command's, over the report's own values.
+    const { air: folded } = afterReport(air, graphic, resolved.live[graphic], replay.rows, specs, now);
+    if (specs.declared?.has(graphic)) speaking = { ...speaking, [graphic]: folded.speaking[graphic] };
+    const value = folded.clocks[graphic];
     if (value !== undefined && value !== clocks[graphic]) clocks = { ...clocks, [graphic]: value };
+    if (folded.stands?.[graphic]) stands = { ...stands, [graphic]: folded.stands[graphic] };
   }
-  return clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking };
+  return clocks === air.clocks && speaking === air.speaking && stands === air.stands ? air : { ...air, clocks, speaking, ...(stands ? { stands } : {}) };
 }
 
 /**
@@ -689,9 +814,28 @@ export function restoreItems(
     // Without a state the graphic plays in, unless the replayed rows carry its entrance.
     else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
     if (data) items.push({ graphic, msg: { t: 'update', data } });
-    all.push(...items, ...missed, ...rows);
+    // Played in, it steps to where air stands: a graphic with no state machine reports its steps and
+    // no pose. The rows after a report carry their own; otherwise this page counted every step,
+    // those no stage took among them.
+    const taken = rows.some((item) => item.msg.t === 'play') ? 0 : ((replaying ? reportedSteps(report) : Math.max(air.steps?.[graphic] ?? 0, missed.length)) ?? 0);
+    all.push(...items, ...(pose ? missed : stepsBack(taken).map((msg): ReplayItem => ({ graphic, msg }))), ...rows);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, items: all };
+}
+
+/** The rebuild as the stage is handed it: `restoreItems` through `programItems`. Where a graphic stands
+ *  is what this page followed from the log, where it knows: the pose of a rebuild can be older. */
+export function restoreProgram(
+  air: AirPart,
+  machineStates: Parameters<typeof restoreItems>[1],
+  specs: ClockSpecs,
+  now: number,
+  only?: LiveCueMap,
+  steps?: ReadonlyMap<string, readonly ReplayItem[]>,
+): { air: AirPart; out: ControlSendItem[] } {
+  const restore = restoreItems(air, machineStates, specs, only, steps);
+  const run = programItems({ ...restore.air, stands: {} }, restore.items, specs, now);
+  return { air: air.stands ? { ...run.air, stands: { ...run.air.stands, ...air.stands } } : run.air, out: run.out };
 }
 
 // ── The `log` part: the action log's lines, from the wire and from this page alone. `append` is

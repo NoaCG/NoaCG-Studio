@@ -47,25 +47,31 @@ async function fetchJson(url, init) {
   return { status: res.status, body: res.status === 200 ? await res.json() : null, res };
 }
 
-/** Poll a small port range for a relay answering /relay/ping; the scripts scan upward from
- *  the requested port when it is taken. */
-async function findRelay(basePort, deadlineMs = 20000) {
-  const until = Date.now() + deadlineMs;
-  while (Date.now() < until) {
-    for (let p = basePort; p < basePort + 6; p++) {
-      try {
-        const { status, body } = await fetchJson(`http://localhost:${p}/relay/ping`);
-        if (status === 200 && body?.ok === true) return p;
-      } catch {
-        /* not up yet */
+/** The port of the relay `startRelay` just started in `dir`, once it answers /relay/ping. Nothing asks
+ *  before the relay has written its port: PowerShell off Windows can fail to open a port that is asked
+ *  at that very moment, and keeps it open unanswered while the relay moves on to the next one. */
+async function findRelay(dir, deadlineMs = 20000) {
+  const file = path.join(dir, 'relay-port.txt');
+  const signal = AbortSignal.timeout(deadlineMs);
+  while (!signal.aborted) {
+    try {
+      const port = statSync(file).mtimeMs > 0 && Number(readFileSync(file, 'utf8'));
+      if (port) {
+        const { status, body } = await fetchJson(`http://localhost:${port}/relay/ping`, { signal });
+        if (status === 200 && body?.ok === true) return port;
       }
+    } catch {
+      /* not up yet */
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 50));
   }
   return null;
 }
 
 function startRelay(kind, dir, port, stdio = 'ignore', env = process.env) {
+  // A port file of an earlier start keeps its port, and its time says it is not from this one.
+  const portFile = path.join(dir, 'relay-port.txt');
+  if (existsSync(portFile)) utimesSync(portFile, 0, 0);
   if (kind === 'ps1') {
     return spawn(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'relay.ps1'), '-Port', String(port)], {
       stdio,
@@ -89,7 +95,7 @@ async function runConformance(kind, basePort) {
 
   let proc = startRelay(kind, dir, basePort);
   try {
-    const port = await findRelay(basePort);
+    const port = await findRelay(dir);
     assert.ok(port, `${kind}: relay did not answer /relay/ping`);
     const base = `http://localhost:${port}`;
 
@@ -182,7 +188,7 @@ async function runConformance(kind, basePort) {
     proc.kill();
     await new Promise((r) => setTimeout(r, 800));
     proc = startRelay(kind, dir, basePort);
-    const port2 = await findRelay(basePort);
+    const port2 = await findRelay(dir);
     assert.ok(port2, `${kind}: relay did not come back after restart`);
     const after = await fetchJson(`http://localhost:${port2}/relay/log?after=0`);
     assert.equal(after.body.head, 3);
@@ -192,19 +198,22 @@ async function runConformance(kind, basePort) {
     // Off for longer than a repair takes, but under two hours: still the same show, and the
     // running relay renews the log's time.
     const file = path.join(dir, 'relay-log.jsonl');
+    // A time the relay sets is measured from its start, so a slow machine does not make it look old.
+    let startedAt;
     const restartAfter = async (minutes) => {
       proc.kill();
       await new Promise((r) => setTimeout(r, 800));
       utimesSync(file, new Date(), new Date(Date.now() - minutes * 60_000));
+      startedAt = Date.now();
       proc = startRelay(kind, dir, basePort);
-      const p = await findRelay(basePort);
+      const p = await findRelay(dir);
       assert.ok(p, `${kind}: relay did not come back`);
       return `http://localhost:${p}`;
     };
     const same = await restartAfter(110);
     assert.equal((await fetchJson(`${same}/relay/ping`)).body.head, 3);
     await new Promise((r) => setTimeout(r, 1500));
-    assert.ok(Date.now() - statSync(file).mtimeMs < 60_000, `${kind}: a running relay renews the log's time`);
+    assert.ok(statSync(file).mtimeMs >= startedAt - 1000, `${kind}: a running relay renews the log's time`);
 
     // Off for over two hours: a new show, with the old log kept beside it.
     const kept = readFileSync(file, 'utf8');
@@ -213,7 +222,7 @@ async function runConformance(kind, basePort) {
     assert.deepEqual(empty.rows, []);
     assert.deepEqual([empty.head, empty.log], [0, 0]);
     assert.equal(readFileSync(path.join(dir, 'relay-log.previous.jsonl'), 'utf8'), kept);
-    assert.ok(Date.now() - statSync(path.join(dir, 'relay-log.previous.jsonl')).mtimeMs < 60_000, `${kind}: the old log can be put back`);
+    assert.ok(statSync(path.join(dir, 'relay-log.previous.jsonl')).mtimeMs >= startedAt - 1000, `${kind}: the old log can be put back`);
     const again = await fetchJson(`${clean}/relay/send`, { method: 'POST', body: JSON.stringify({ graphic: 'Strap', msg: { t: 'play' } }) });
     assert.equal(again.body.head, 1);
     assert.notEqual((await fetchJson(`${clean}/relay/ping`)).body.log, id);
@@ -264,7 +273,7 @@ async function runPresses(kind, basePort, olderIds) {
   const proc = startRelay(kind, dir, basePort);
   const pages = [];
   try {
-    const port = await findRelay(basePort);
+    const port = await findRelay(dir);
     assert.ok(port, `${kind}: relay did not answer /relay/ping`);
     const base = `http://localhost:${port}`;
     const read = async (after) => (await fetchJson(`${base}/relay/log?after=${after}`)).body;

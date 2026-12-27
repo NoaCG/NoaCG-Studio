@@ -18,6 +18,7 @@
 // `.ts` runtime imports, so a Node test drives it as it is.
 
 import type { SelfClearPart } from './selfClear';
+import type { ObsScenesLook } from './obsSceneSend';
 import type { TypedValues } from '../model/ografTyped.ts';
 import type { AppliedOnce } from './commandRoads';
 import type { CueArms } from './cueAuto';
@@ -26,6 +27,7 @@ import type { LogEntry } from './eventLog';
 import type { LiveReportMap } from './hostedControl';
 import type { LiveCueMap } from './liveCue';
 import type { AiredMap, ReplayItem } from './outputRecovery';
+import type { StandsIn } from './machineFollow';
 import type { JsonObject } from '../model/productionData';
 import type { PlayoutResult } from './playoutLink';
 import type { SlotReading, StatusCheck } from './playoutStatus';
@@ -114,6 +116,9 @@ export interface AirPart {
   clocks: Readonly<Record<string, string>>;
   /** The same per field for a debate board's two clocks. */
   speaking: Readonly<Record<string, Record<string, string>>>;
+  /** Per graphic with a clock, the states its machine could stand in (./machineFollow.ts): which
+   *  presses it refuses. ADDITIVE OPTIONAL: absent is any state. */
+  stands?: Readonly<Record<string, StandsIn>>;
   /** Commands applied to PROGRAM here, in all. A boot read reads `commandsBy`. */
   commands: number;
   /** The same per graphic: a boot read is older than the screen only for the graphics a command
@@ -140,6 +145,9 @@ export interface AirPart {
    *  graphic reports no pose, so PROGRAM is rebuilt at its step by replaying them. ADDITIVE
    *  OPTIONAL: absent is none. */
   typedSteps?: Readonly<Record<string, readonly ReplayItem['msg'][]>>;
+  /** The `next`s each graphic took since its entrance (./outputRecovery.ts `stepsAfter`): one that
+   *  reports no pose is rebuilt at its step by them. ADDITIVE OPTIONAL: absent is none. */
+  steps?: Readonly<Record<string, number>>;
   /** Per graphic and field, how many commands applied here carried that field: what a resolve
    *  answered later tells a field moved meanwhile by, whatever its value. Only differences are
    *  read, so it is never reset; it holds one number per field a graphic ever aired. ADDITIVE
@@ -197,6 +205,9 @@ export interface PlayoutSession {
   /** The joins a scene on Program held (./sceneJoin.ts `HeldJoin`), which its Ready takes again:
    *  written only by the join, outside `apply` since no other fold reads them. */
   held: StorePart<readonly HeldJoin[]>;
+  /** The scenes and transitions in OBS: written only by ./obsSceneLook.ts, outside `apply` since no
+   *  fold reads them. */
+  obsLook: StorePart<ObsScenesLook>;
   /** The commands applied here, by the id their press minted, on whichever road came first. */
   readonly applied: AppliedOnce;
   /** Move the session's parts with one fold, in a fixed order. A no-op once disposed. */
@@ -231,6 +242,7 @@ export function createPlayoutSession(productionId: string): PlayoutSession {
   const selections = storePart<SelectionAir>({});
   const geometry = storePart<GeometryPart>(NO_GEOMETRY);
   const held = storePart<readonly HeldJoin[]>([]);
+  const obsLook = storePart<ObsScenesLook>(null);
   return {
     key: productionId,
     alive: () => alive,
@@ -244,6 +256,7 @@ export function createPlayoutSession(productionId: string): PlayoutSession {
     selections,
     geometry,
     held,
+    obsLook,
     applied: createAppliedOnce(),
     apply: (fold) => {
       if (!alive) return;

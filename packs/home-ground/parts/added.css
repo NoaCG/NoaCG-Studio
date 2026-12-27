@@ -1,0 +1,6 @@
+#board { position: absolute; left: 96px; top: 716px; width: 420px; height: 258px; background: #161310; border: 8px solid var(--ink); border-radius: 26px; box-shadow: inset 0 0 0 5px #4a443b; z-index: 2; }
+#grip { position: absolute; left: 140px; top: -44px; width: 124px; height: 40px; border: 12px solid var(--ink); border-bottom: 0; border-radius: 18px 18px 0 0; }
+#minutes { position: absolute; left: 0; right: 0; top: 0; height: 242px; display: flex; align-items: center; }
+#minutes svg { display: block; margin: 0 auto; }
+#slip { position: absolute; left: 490px; top: 790px; max-width: 1000px; height: 124px; padding: 36px 52px 0 64px; font-size: 64px; }
+#slip .line { display: block; }

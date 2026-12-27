@@ -1,7 +1,7 @@
 // guards: companion-module/package.json, companion-module/CHANGELOG.md, companion-module/companion/manifest.json, .github/workflows/release-companion.yml
 //
-// A run of release-companion.yml publishes only when asked to, from main, and the module's release
-// must never become the repository's `releases/latest`, which is the Bridge's.
+// Landing a new module version with its notes publishes it (release-companion.yml), and the
+// module's release must never become the repository's `releases/latest`, which is the Bridge's.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,11 +10,36 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { changedSinceNotes, decideRelease, notesProblems, packageProblems, releasePage } from './companion-release.mjs';
+import { changedSinceNotes, decideRelease, notesNewSince, notesProblems, packageProblems, releasePage } from './companion-release.mjs';
 
 const repoFile = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-const run = (over) => ({ version: '1.2.3', released: false, onMain: true, dispatchDryRun: false, ...over });
+const run = (over) => ({ event: 'workflow_dispatch', version: '1.2.3', released: false, onMain: true, dispatchDryRun: false, ...over });
 const PROSE = 'The keys now show what is on air, and a press that was refused flashes amber so the operator sees it at once. Nothing to change in your setup, just import the new file.';
+
+const landing = (over) => run({ event: 'push', notesAreNew: true, dispatchDryRun: undefined, ...over });
+
+test('landing a version with its notes releases it', () => {
+  const decision = decideRelease(landing());
+  assert.deepEqual([decision.release, decision.dryRun, decision.refusal], [true, false, undefined]);
+  assert.equal(notesNewSince(`## 1.2.3\n\n${PROSE}\n`, '1.3.0'), true);
+});
+
+test('any other landing passes over the release and stays green', () => {
+  // Unfinished work lands with notes under Unreleased while 1.2.3 is still being built.
+  assert.equal(notesNewSince(`## Unreleased\n\nNot ready.\n\n## 1.2.3\n\n${PROSE}\n`, '1.2.3'), false);
+  for (const over of [{ notesAreNew: false }, { notesAreNew: false, unreleased: 'Not ready.' }, { released: true }, { event: 'schedule' }]) {
+    const decision = decideRelease(landing(over));
+    assert.deepEqual([decision.release, decision.dryRun, decision.refusal], [false, true, undefined], JSON.stringify(over));
+  }
+});
+
+test('a landing that brings a version is refused when the package would carry work its notes do not describe', () => {
+  for (const over of [{ unreleased: 'Not ready.' }, { changedSinceNotes: true }]) {
+    const decision = decideRelease(landing(over));
+    assert.deepEqual([decision.release, decision.dryRun], [false, true], JSON.stringify(over));
+    assert.ok(decision.refusal, JSON.stringify(over));
+  }
+});
 
 test('a run asked to publish releases a version the Releases page does not have', () => {
   for (const unreleased of [undefined, null, '']) {

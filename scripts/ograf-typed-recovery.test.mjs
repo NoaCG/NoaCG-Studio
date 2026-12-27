@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import './lib/tsResolve.mjs';
 
 const {
-  TYPED_STEPS_MAX, mayAirTyped, monitorBelowPages, monitorRecovery, monitorReplay, planOutputRecovery, rowsPastHold, reportedTyped, stepsAfter, unreportedPages, unreportedRows, unreportedTypedRows,
+  TYPED_STEPS_MAX, mayAirTyped, monitorBelowPages, monitorRecovery, monitorReplay, planOutputRecovery, rowsPastHold, reportedSteps, reportedTyped, stepsAfter, stepsBack, unreportedPages, unreportedRows, unreportedTypedRows,
 } = await import('../src/control/outputRecovery.ts');
 const { OGRAF_STANDARD, TYPED_VERSION, typedOutputGate } = await import('../src/model/ografTyped.ts');
 const { airAtRequest, claimAndApply, moveLiveCue, restoreItems, seedFromResolve } = await import('../src/control/airState.ts');
@@ -57,6 +57,34 @@ test('steps since an entrance: a play or a pose starts at 0, a next adds one up 
   let steps = 0;
   for (let i = 0; i < 100; i += 1) steps = stepsAfter(steps, { t: 'next' });
   assert.equal(steps, TYPED_STEPS_MAX);
+});
+
+test('a graphic with no pose is rebuilt at the step it stood on: the output and PROGRAM read the steps its report counts', () => {
+  assert.equal(reportedSteps({ state: { steps: 2 } }), 2);
+  assert.equal(reportedSteps({ state: { groups: { main: 'in' }, steps: 2 } }), undefined, 'a pose holds the step');
+  for (const report of [null, { state: null }, { state: {} }, { state: { steps: 65 } }, { state: { steps: '2' } }]) assert.equal(reportedSteps(report), 0, JSON.stringify(report));
+  // Each step waits for the motion before it, all of them together at most this long.
+  assert.deepEqual([stepsBack(0), stepsBack(1), stepsBack(3)], [[], [{ t: 'next', after: 3000 }], Array(3).fill({ t: 'next', after: 3000 })]);
+  const cues = [{ id: 'match', values: { f0: 'Winter Open' } }];
+  const moves = (air, states = {}, missed = undefined) => restoreItems(air, states, specs, undefined, missed).items.map((item) => item.msg.t);
+  const boot = (state, rows = []) => {
+    const live = { Match: { data: { f0: 'Winter Open' }, state, event: 10 } };
+    const start = { ...NO_AIR, reports: live };
+    return seedFromResolve(start, { liveCue: { Match: 'match' }, live }, rows, airAtRequest(start), cues, specs);
+  };
+  const next = { graphic: 'Match', msg: { t: 'next' } };
+  assert.deepEqual(moves(boot({ steps: 1 })), ['update', 'play', 'update', 'next'], 'the page opens on the maps, as air shows them');
+  assert.deepEqual(moves(boot({ steps: 1 }, [next])), ['update', 'play', 'update', 'next', 'next'], 'a step after the report follows it, once');
+  assert.deepEqual(moves(boot(null)), ['update', 'play', 'update'], 'a report from an older output counts none');
+  // The entrance is among the rows after the report: its own steps are the only ones.
+  assert.deepEqual(moves(boot({ steps: 3 }, [{ graphic: 'Match', msg: { t: 'play' } }, next])), ['update', 'update', 'play', 'next']);
+  assert.deepEqual(moves(boot({ groups: { main: 'maps' }, steps: 3 }), { Match: { groups: { main: 'maps' } } }), ['update', 'snap', 'update'], 'a pose is not stepped past');
+  // Commands applied here, then a new PROGRAM stage: every step since the entrance, those no stage took once.
+  let air = moveLiveCue(NO_AIR, { Match: 'match' }, ['Match']);
+  for (const t of ['play', 'next', 'next']) air = claimAndApply(air, [{ graphic: 'Match', msg: { t } }], createAppliedOnce(), specs, 0).air;
+  assert.deepEqual(moves(air, {}, new Map([['Match', [next]]])).filter((t) => t !== 'update'), ['play', 'next', 'next']);
+  air = claimAndApply(air, [{ graphic: 'Match', msg: { t: 'stop' } }], createAppliedOnce(), specs, 0).air;
+  assert.deepEqual(air.steps, {}, 'an exit forgets them');
 });
 
 test('#1762: a graphic on air that no report banks, with typed data on air, gets its commands from below the reports', () => {
@@ -163,7 +191,7 @@ test('the output banks typed data in its report, rebuilds it through the gate, a
   const main = source('src/output/main.ts');
   // The report: native data unchanged; a typed graphic's data empty, its envelope and steps in state.
   assert.match(main, /const data = airingTyped \? \{\} : \(mergedData\.get\(graphic\) \?\? \{\}\);/);
-  assert.match(main, /const typedState = airingTyped \? \{ \.\.\.\(withLook \?\? \{\}\), typed: typedEnvelope\.get\(graphic\), steps: stepsSince\.get\(graphic\) \?\? 0, on: liveGraphics\.has\(graphic\) \} : withLook;/);
+  assert.match(main, /const typedState = airingTyped \? \{ \.\.\.\(withLook \?\? \{\}\), typed: typedEnvelope\.get\(graphic\), steps: stepsSince\.get\(graphic\) \?\? 0, on: liveGraphics\.has\(graphic\) \} : stepped;/);
   // An imported OGraf package's answers ride beside it (E3.2a), never in place of it.
   assert.match(main, /const withOgraf = ograf \? \{ \.\.\.\(typedState \?\? \{\}\), ograf \} : typedState;/);
   // What the output has run (G2 section 1) rides beside both, by sequence only.

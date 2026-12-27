@@ -12,6 +12,56 @@ internal names.
 
 ## Unreleased
 
+- **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
+  `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
+  whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
+- **The production page shows which agent asks to operate it.** Agents on one computer share a sign-in, so Claude, Codex and
+  Antigravity all showed the same name. The line now reads, for example, "Codex (signed in as noacg CLI on PC)", in the
+  list of presses too. When an agent was started by another one, only the sign-in shows, as before.
+- **Your agent says where the preview is when another pane covers it.** In the Claude app the preview can open
+  behind another pane. The agent now checks, and tells you the keys that bring it to the front.
+- **Tune calls things by plain names.** "Size" instead of "Whole-graphic size multiplier", "Card background" instead
+  of `--card-bg`. Point at a name for the full comment, and long names take two lines instead of being cut off.
+- **A blocked first check no longer reads as something missing.** When your agent's own sandbox stops
+  `noacg doctor`, the skill has it ask for permission and check again before it tells you to install anything.
+- **Stop leaves an empty picture in the preview.** The dashed line of the part under the mouse stayed on the picture
+  after Stop. Now no line is drawn off air, and the line of what you selected comes back with Play.
+
+## 0.21.0 - 2026-12-26
+
+This version changes a graphic's animation right in the preview, writes a whole show for SPX, and gives Antigravity
+the skill with one command. Nothing to do besides updating, except in Antigravity: run that command once.
+
+- **The live preview is easier to find your way in.** Tune has its own Play and Stop, so a changed value is seen in
+  motion without switching tabs. Controls and Tune are two large tabs, the four backgrounds have names and sit
+  under the graphic, and a line there says that a click on a part picks it for the chat. Update is dimmed while
+  Live is on, and Next on a graphic with one step, because they have nothing to do there. Exported control pages
+  are unchanged.
+- **Pick how the graphic comes in and goes out, in the preview.** Tune has a list for In and one for Out (fade,
+  slide, wipe, pop, zoom, blur, and a typewriter for In) with an ease beside each: smooth, slow at the end,
+  overshoot, bounce, spring. A pick plays at once. The elements keep their order and end where they did, Undo
+  brings the old animation back, and the agent is told what was picked. Anything else is one request in the chat.
+- **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
+  it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
+  sheet of that one.
+- **A workbook with several sheets is read from the right one.** `noacg sheet --check` took the first sheet, often
+  the instructions. It now takes the one that gives the graphic the most values and says which, and `--tab <name>`
+  reads another. A Google link that names no tab and gives nothing says to open the right tab.
+- **`noacg pack` writes a show for SPX.** `noacg pack ./strap ./clock --name "Evening" --rundown cues.json --for spx
+  --out evening.zip` makes what the website's SPX export makes: the graphics, and an SPX project with the rundown
+  ready to play. The README in it says where its two folders go.
+- **Antigravity gets the skill with one command.** `noacg skill install antigravity` puts it where every
+  Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
+  `noacg doctor` says when that copy is older than the tool.
+- **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
+- **The guide covers a match clock that ends by itself.** A penalty or a shot clock that stops with the match clock
+  now keeps its time when that clock reaches 0:00 and nobody presses Stop, in a published production and on control
+  pages exported from now on. The guide tells the agent to hold such a clock in the graphic at that moment too.
+
+## 0.20.0 - 2026-12-26
+
+This version prepares the spreadsheet for a graphic with many values. Nothing to do besides updating.
+
 - **`noacg sheet` makes the spreadsheet a graphic is filled from, and checks it.** `noacg sheet ./bracket --out
   bracket.xlsx` writes the graphic's values as a table with rows and columns, read from the names of its
   fields. `noacg sheet ./bracket --check <file or Google Sheets link>` says what every field takes from the

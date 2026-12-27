@@ -58,6 +58,9 @@ import {
   type MotionPresetId,
 } from '../../blocks/motionPresets';
 import { EASINGS, type EasingId } from '../../model/easings';
+import { listColumns } from '../../control/listTable';
+import { orderRuleOf } from '../../control/listOrder';
+import { clockSettingFields } from '../../control/airState';
 import { writeAnimData } from '../../templates/shared/animRuntime';
 import type { AnimPhase } from '../../blocks/presetRegistry';
 import MotionPresetPicker from '../MotionPresetPicker';
@@ -179,6 +182,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
     () => (doc ? withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)) : []),
     [doc],
   );
+  const setsClock = useMemo(() => (doc ? clockSettingFields(doc.template.html, doc.template.js) : []), [doc]);
   const buttons = useMemo(() => (doc ? eventButtons(doc.template.js) : []), [doc]);
   // Grouped by the SECTION the type declared ("Answer", "Vote", "Flag", "Result", "Clock"),
   // in declared order — the same grouping the Rehearse panel, the exported panel and the
@@ -1062,16 +1066,23 @@ export default function GraphicControlPage({ id }: { id: string }) {
               {overflowMessage && (
                 <p className="ctl-over-note" data-testid="entry-overflow">{overflowMessage}</p>
               )}
-              {descriptors.map((d) => (
+              {descriptors.map((d) => {
+                const columns = listColumns(d);
+                return (
                 <FieldRow
-                  key={d.key}
+                  key={columns ? `${active.id}:${d.key}` : d.key}
                   descriptor={d}
+                  order={columns && orderRuleOf(doc.template.html, d.key, columns)}
+                  orderKey={`${active.id}:${d.key}`}
                   value={String(active.values[d.key] ?? d.defaultValue ?? '')}
                   onChange={(v) => setEntryValue(active, d.key, String(v))}
+                  onEmpty={() => setEntryValue(active, d.key, '')}
+                  setsClock={setsClock.includes(d.key)}
                   overflow={overflowSet.has(d.key)}
                   testIdPrefix="entry-field"
                 />
-              ))}
+                );
+              })}
               <div className="row" style={{ marginTop: 8 }}>
                 <button onClick={() => makeDefaultData(active)} title="Exports will start with this entry's data">
                   ★ Make default data

@@ -90,6 +90,16 @@ Monsoon T20 Cricket opens at 1080p25 with 24 cues, three pins and one shared sco
 Its offline scorer is available from the confirmation dialog. To update every view,
 paste the scorer's snapshot into Data → Advanced → score. The reviewed export is
 `public/packs/monsoon-t20.noacgpack.json`.
+Duel Cup and Toon Cup are two looks of one six-graphic set for StarCraft II events, both filled
+from the workbook their dialog offers. They are built from `packs/duel-cup` and `packs/toon-cup`
+(`packs/duel-cup/parts/README.md`).
+Squad Cup is an eight-graphic set for Counter-Strike events, built the same way from
+`packs/squad-cup`, with its own workbook.
+Home Ice is a twelve-graphic set for ice hockey from `packs/home-ice`. The score, the clock and the
+penalties are buttons on its score bug; its workbook fills the rest.
+Home Ground is a thirteen-graphic set for soccer from `packs/home-ground`, built the same way: the
+score, the clock with its added time and the red cards are buttons. Both open with the score bug's
+buttons and the goal cues pinned (`pins` in `manifest.json`).
 Only the covers load during browsing. A production downloads on confirmation.
 These entries do not participate in the type matrix or change the 60 format assignments.
 

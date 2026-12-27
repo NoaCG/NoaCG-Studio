@@ -1,0 +1,8 @@
+.event { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); max-width: 1200px; padding: 20px 48px 16px; font-size: 60px; }
+.event span { display: block; }
+.words { position: absolute; left: 100px; right: 100px; top: 270px; text-align: center; }
+.heading { font-size: 120px; }
+.name { height: 360px; }
+.result { font-size: 76px; font-weight: 700; margin-top: 34px; }
+.five { position: absolute; left: 100px; right: 100px; bottom: 80px; display: flex; justify-content: center; }
+.five .plate { flex: 0 1 auto; min-width: 0; margin: 0 8px; padding: 20px 40px 16px; font-size: 68px; }

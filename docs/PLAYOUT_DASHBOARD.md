@@ -35,9 +35,14 @@ the surface serves it.
   read ON AIR while another reads PVW.
 - **ON AIR only when it is** (docs/work-specs/studio-day-playout D16). A production that is not
   started keeps every verb, but a graphic's Take then plays on this page only: its row reads `UP`
-  in grey with a dashed border, the line under the verbs says "up, not live", and the program
+  with a red dashed border and no fill (#4552; blue in a practice run, grey when it is up in an OBS
+  scene that is not on program or not confirmed on an OGraf server), the line under the verbs says "up, not live", and the program
   monitor reads PROGRAM · NOT PUBLISHED. A server cue plays through NoaCG Bridge either way and reads
-  ON AIR in red.
+  ON AIR in red. In the rundown, a solid red row means on air and nothing else does (#4542): the
+  cue's own colour gives way to it, and a collapsed folder's header follows the same rule.
+- **One cursor in the rundown** (#4542). Only the selected row wears the light ring, outside its
+  border, so it stacks with the red. Keyboard focus on a row follows the selection, so Enter and
+  SPACE never mean two rows, and the rows are one stop for Tab.
 
 ## 2. Layout — desktop
 
@@ -475,9 +480,8 @@ strip, out of the field grid — it is not something the graphic shows, and flow
 beside the content fields is exactly what left the layer alone on a second row looking like a
 field nobody finished. **The playout layer (the graphic's) sits under Advanced** below it since
 2026-09-27 (`docs/CLIP_PLAYBACK_PLAN.md` §6.5): closed, with the number in its one-line summary
-(`Layer 21`), because most productions never change it. When the layer CLASHES with another
-graphic's, Advanced is open and cannot be closed, and the rundown's clash badge opens it too, so
-the repair is never behind a closed disclosure (§5).
+(`Layer 21`), because most productions never change it. When another graphic
+shares the layer the summary says `· shared`, and the rundown's shared-layer number opens it (§5).
 
 The production page's editor renders this from one module, docs/CONTROL_PANEL_PARITY.md §4.
 
@@ -674,8 +678,8 @@ rundown and decides what one Take of it does. Only the production page has folde
   plays, what is on air of it (`ON AIR`, `2 OF 3 ON AIR` for part of an All-together folder,
   `1 ON AIR` for a One-by-one folder, `NOT TAKEN` when its last Take put nothing up), and for
   Play through the slot it plays on. Its cues sit in under it by one step. A collapsed folder
-  carries what its hidden cues would show: the tally, a layer clash (the badge opens the folder and
-  the repair) and "replaced on the server". Collapse belongs to this browser, one record per production (src/model/folderCollapse.ts); a
+  carries what its hidden cues would show: the tally, a shared layer (the badge opens the folder and
+  the layer's setting) and "replaced on the server". Collapse belongs to this browser, one record per production (src/model/folderCollapse.ts); a
   production's stored `collapsed` is only where a browser with no record starts.
 - **Moving**: drag by the grip. Where it lands is the third of the row under the pointer: the
   middle third moves a row as it always did, and the top and bottom thirds land before or after that
@@ -814,7 +818,7 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
 beside the graphic's content, where the decision is actually made.
 
 **They are DISTINCT by construction.** Counting starts at 20 — the first graphic is 20, the next
-21, the next 22 — because two graphics on one layer replace each other on air and there is no
+21, the next 22 — because two graphics on one layer cover each other on air and there is no
 reason to begin from a state the operator then has to repair. Most productions never touch the
 number; one that wants a particular stack just types it.
 
@@ -831,12 +835,22 @@ paint order in the number itself.
 
 A duplicate can still be typed deliberately, so **the surface says when one exists** rather than
 letting it be discovered live: the editor flags it inline with a one-click move to the next free
-number, and **every rundown row on the shared number wears the warning colour**, naming its
-partner on hover. Both rows, not just the one being edited — the point is which two graphics are
-about to replace each other. Both surfaces mark it the same way. On the production page the
-row's badge is also the door to the repair (an amber `⚠` outline, since 2026-09-27): pressing it
-selects that cue, whose editor has Advanced open because the layer clashes, and puts the
-one-click move in front with the focus on it.
+number, and **every rundown row on the shared number wears a small sign of stacked sheets**, in the
+same grey as every other number, naming its partner on hover. A shared layer is ordinary, so nothing
+is amber until it matters (#4552): while a Take of the selected cue would replace another graphic that
+is up on its layer, that row's number turns amber and one line by Take names it
+(`src/control/layerMeeting.ts`). On a phone, which has no such line, the number says it alone.
+
+**A layer holds one graphic, as on CasparCG** (#4554): a Take takes off whatever else is up on its
+layer, in the same press, by its own Out (`layerPeers` and `withPeersOff` in
+`src/control/ografOutcome.ts`). Nothing else takes a graphic off: a publish, a reload, a changed
+layer number, Update and Next never do. Each OBS scene's link is its own set of layers, so a graphic
+that also belongs somewhere the taken one does not air stays up, and the mark says so. PREVIEW draws
+the picture the Take leaves. An operator page opened before this, and a controller exported before
+it, still leave both up. The exported controller underlines the number and has no line by
+Take. On the production page the row's number is also the door to the setting: pressing it selects
+that cue, opens Advanced (unfolding the setup fields first), and puts the one-click move in front
+with the focus on it.
 
 **A server cue carries a CHANNEL as well** (2026-09-23, `docs/BRIDGE.md` §5). A template or clip
 cued from the playout server's own library plays on a CasparCG channel AND layer, so its row wears

@@ -201,7 +201,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    address per graphic for OBS or vMix. Give the user the steps and addresses it prints, as they are.
    An account is only needed to control the show from another computer or to keep it in NoaCG. For
    CasparCG, SPX or an OGraf renderer, deliver the package folder itself: it goes into their
-   templates folder as it is. Zipped, it imports through the studio's Import door later.
+   templates folder as it is. Zipped, it imports through the studio's Import door later. A whole show
+   for SPX, with its rundown ready: the same `noacg pack` with `--for spx --out show.zip`.
    A host that saves the graphic itself and asks you for a record instead
    (a container, a bench): hand in as `references/hand-in.md` says.
 
@@ -243,9 +244,10 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   operator edits on air. `"duration": 8` on a cue takes its graphic out by itself after 8 seconds:
   only when the user asked for timing. To hand the operator folders and pins too, write it as
   `{ "cues": [ … ], "folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
-  "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
+  "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }, { "graphic": "Scorebug" }] }`: labels must be unique (a label two cues
   share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
-  show in that order above the live controls. `noacg validate --rundown` checks it; `pack` takes it too.
+  show in that order above the live controls. A graphic pin keeps that graphic's own buttons (a score, a
+  clock) on screen whatever is selected. `noacg validate --rundown` checks it; `pack` takes it too.
 - Values several graphics share (a score, a team name) go in the same object, for `save` and a new
   production only: `"data": { "match": { "home": 0 } }`, and which field follows which value,
   `"bindings": { "Scorebug": { "f1": "match.home" }, "Result": { "f0": "match.home" } }`.
@@ -329,7 +331,7 @@ user gave a brand, the report ends with its lines ("The user's brand" below): wh
 from where, what you could not use or that you used all of it, and the logo's rights.
 
 The commands above are the NoaCG CLI, reached two ways. In a terminal: `noacg <command>`
-(`npx -y @noacg/cli@0.19.1 <command>` when nothing is installed; `npm i -g @noacg/cli@0.19.1` once makes every
+(`npx -y @noacg/cli@0.21.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.21.0` once makes every
 call faster). As an MCP tool, when your client has one named `noacg` (the `noacg-mcp` plugin, or
 `noacg mcp` added as a server): call that ONE tool with `command` set to the verb and the flags as
 arguments - `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns the
@@ -391,6 +393,7 @@ whether that person can keep up, and `noacg inspect` shows you the result.
 - **Many values, little typing.** Ten values or more that belong together (a bracket, a line-up, a
   results board): read `references/values.md` before you name the fields. The titles make the
   operator's table, `noacg sheet` makes a spreadsheet to fill in and checks that every value arrives.
+  For a StarCraft II event, two ready sets with their sheet are named there.
 - **A button label is a word or two.** "Final", "Reset 0-0", "Start clock", never the explanation
   ("Take one back from player 1"): the section names the group and the button's hover already says
   what the press does. A label that acts on a player names the player in braces, `"+1 {f0|P1}"`,

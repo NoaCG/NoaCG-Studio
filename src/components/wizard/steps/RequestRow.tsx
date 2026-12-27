@@ -50,7 +50,7 @@ export default function RequestRow({ icon, disabled, onRequest, onShowPack }: Pr
   let press: (() => void) | null = null;
   let jump: { label: string; run: () => void } | null = null;
   if (request?.state === 'waiting') {
-    hint = 'Sent. We aim to answer within two days.';
+    hint = 'Sent. We read every request and make the ones that would help many people.';
     jump = {
       label: 'Cancel request',
       run: () => {
@@ -65,10 +65,10 @@ export default function RequestRow({ icon, disabled, onRequest, onShowPack }: Pr
       },
     };
   } else if (request?.state === 'started') {
-    hint = 'We are making your graphics.';
+    hint = 'We picked your request and are making it.';
   } else if (request?.state === 'ready' && request.pack) {
     const { pack } = request;
-    hint = 'Ready. Your graphics are in Community packs.';
+    hint = 'Ready. We made it as a community pack.';
     press = () => onShowPack(pack);
     jump = { label: 'Show me', run: press };
   } else if (request?.state === 'declined' && request.reason) {
@@ -76,11 +76,11 @@ export default function RequestRow({ icon, disabled, onRequest, onShowPack }: Pr
     press = again?.run ?? null;
     jump = again;
   } else if (refusal === 'full') {
-    hint = 'The list is full right now. Try again in a few days.';
+    hint = 'The list is full right now. Try again later.';
   } else if (refusal === 'week') {
     hint = 'You have sent two requests this week. Try again in a few days.';
   } else if (maySend) {
-    hint = 'Need something we don’t have? Tell us, and we may make it for free as a community pack.';
+    hint = 'Need something we don’t have? Tell us. We turn requests that would help many people into free community packs.';
     press = ask;
   } else {
     return null;

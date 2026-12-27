@@ -23,6 +23,7 @@ import {
   type SelectionWrite,
   sourceInUse,
   sourcePaths,
+  sourcePrefix,
   withBindings,
   type BindingEntry,
   type CollectionRecipe,
@@ -82,7 +83,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { practised } from './practicePage.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
@@ -1123,8 +1124,7 @@ export function addGraphicToShow(
       // The playout layer (docs/PLAYOUT_DASHBOARD.md §5). A REPLACEMENT keeps whatever the
       // operator chose — re-adding an edited graphic must not silently move it off its layer
       // mid-show. A NEW graphic takes the next free number from 20 up, so no two graphics of a
-      // production ever start on one layer: two on the same layer replace each other on air, and
-      // there is no reason to begin from a state the operator then has to repair.
+      // production ever start on one layer: sharing one is the operator's own choice.
       layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : nextFreeLayer(show.graphics),
     };
     if (!seeds.length) show.graphics[existing] = graphic;
@@ -1769,6 +1769,16 @@ export function addCompanionCue(showId: string, after?: string, into?: string): 
   return addControlCue(showId, 'Companion cue', emptyCompanionControl(addresses[addresses.length - 1]), after, into);
 }
 
+/** Append an OBS scene cue (docs/work-specs/obs-scene-cues/spec.md D1), with the transition of the
+ *  production's last such cue. */
+export function addObsSceneCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  const transitions = (loadShows().find((s) => s.id === showId)?.cues ?? []).flatMap((c) => {
+    const control = shownControl(c.control);
+    return control?.kind === 'obs-scene' ? [control.transition] : [];
+  });
+  return addControlCue(showId, 'OBS scene change', emptyObsSceneControl(transitions[transitions.length - 1]), after, into);
+}
+
 /** Move Companion: every cue of the production that presses a button of the Companion at `from` presses
  *  the same button at `to`, in one write. A locked one stays locked. */
 export function setCompanionAddress(showId: string, from: string, to: string): { shows: Show[]; error: string | null } {
@@ -1785,7 +1795,7 @@ export function setCompanionAddress(showId: string, from: string, to: string): {
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([...moved].map(([id, control]) => [id, JSON.stringify(control)])));
 }
 
-/** Replace a control cue's message (OSC, HTTP, MIDI or Companion) with `control`, as the editor holds it. A locked
+/** Replace a control cue's message (OSC, HTTP, MIDI, Companion or OBS scene) with `control`, as the editor holds it. A locked
  *  cue stays locked, its tests forgotten. Refused for a cue this build cannot read, and for anything that is not a control record it reads. */
 export function setCueControl<C extends ControlRecord>(
   showId: string,
@@ -3369,6 +3379,27 @@ export function connectShowSource(
   return { ...result, refused };
 }
 
+/** Connect more graphics to a source the production already has, in one write. A graphic that is gone, or
+ *  that has come to follow anything since it was offered, is left as it is. */
+export function connectMoreGraphics(showId: string, sourceId: string, entries: BindingEntry[]): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (!show.sources?.some((s) => s.id === sourceId)) return 'This source is no longer connected.';
+    const open = entries.filter((e) => show.graphics.some((g) => g.name === e.graphic) && Object.keys(show.bindings?.[e.graphic] ?? {}).length === 0);
+    return applyBindings(show, open).changed;
+  }, true);
+}
+
+/** Connect every graphic of a list to a new source, or none ("Make my sheet"). `agrees` makes the list
+ *  again from the production as it is stored at the write, and refuses another one. */
+export function connectNewSheet(showId: string, source: FileShowSource, entries: BindingEntry[], agrees: (show: Show) => boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (!agrees(show)) return 'The production has changed.';
+    show.sources = [...(show.sources ?? []), source];
+    const { changed, refused } = applyBindings(show, entries);
+    return refused.length > 0 ? 'Some fields cannot follow a file.' : changed;
+  }, true);
+}
+
 /**
  * CONNECT DATA's one confirmation for a CONNECTOR, or for a JSON file, which holds the same
  * settings (docs/work-specs/playout-api-mapping/spec.md,
@@ -3508,6 +3539,32 @@ export function setShowSourcePaused(showId: string, sourceId: string, paused: bo
     else delete next.paused;
     return next;
   });
+}
+
+/**
+ * ANOTHER SHEET IN PLACE OF ONE: every field that followed a value of `sourceId` follows the value of
+ * the same name in `next`, in one write. `next` has an id of its own, so a page or the server still
+ * reading the old Sheet finds its source gone and cannot write the old values back. A paused Sheet
+ * keeps its place, since the new one would start reading, and so does one that also fills Messages.
+ */
+export function replaceShowSheet(showId: string, sourceId: string, next: SheetShowSource): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const at = show.sources?.findIndex((s) => s.id === sourceId) ?? -1;
+    const old = show.sources?.[at];
+    if (old?.kind !== 'sheet') return 'This source is no longer connected.';
+    if (old.paused) return 'It is paused. Resume it first.';
+    if (old.inbox) return 'It also fills Messages.';
+    const from = `${sourcePrefix(sourceId, 'sheet')}.`;
+    const to = `${sourcePrefix(next.id, 'sheet')}.`;
+    show.sources = show.sources!.map((s, i) => (i === at ? next : s));
+    show.bindings = Object.fromEntries(
+      Object.entries(show.bindings ?? {}).map(([graphic, fields]) => [
+        graphic,
+        Object.fromEntries(Object.entries(fields).map(([field, path]) => [field, path.startsWith(from) ? to + path.slice(from.length) : path])),
+      ]),
+    );
+    return true;
+  }, true);
 }
 
 /** Rename a source for the operator. Its id, and so every connection, stays. */
@@ -4118,9 +4175,8 @@ export function nextFreeLayer(graphics: Pick<SavedGraphic, 'layer'>[]): number {
 }
 
 /**
- * Which pool graphics SHARE a layer, keyed by that layer. Two graphics on one layer evict each
- * other the moment both are taken - in CasparCG, in SPX, and in the browser output alike - so
- * the surface says so rather than letting it be found live (docs/PLAYOUT_DASHBOARD.md §5).
+ * Which pool graphics SHARE a layer, keyed by that layer. The surface says so rather than letting
+ * it be found live; what a Take does there is `layerPeers` (docs/PLAYOUT_DASHBOARD.md §5).
  * Defaulting everything to one number is the deliberate choice; this is what keeps it honest.
  */
 export function duplicateLayers(graphics: SavedGraphic[]): Map<number, SavedGraphic[]> {

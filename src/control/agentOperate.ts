@@ -18,12 +18,12 @@
 
 import type { AgentPress, AgentResult, AgentState } from '../backend/agentPass';
 import type { ShowCue } from '../model/shows';
-import type { GraphicVerbs } from './graphicVerbs';
+import type { GraphicPage, GraphicVerbs } from './graphicVerbs';
 import type { LiveCueMap } from './liveCue';
 import type { PanelCapability, PanelGraphic, PanelOffer } from './panelActions';
 import { cueKind, isGraphicCue } from '../model/controlCue.ts';
 import { playsOut, readAuto } from '../model/cueEnd.ts';
-import type { JsonValue } from '../model/productionData';
+import { overlayBoundValues, type JsonValue } from '../model/productionData.ts';
 import { BURST_WINDOW_MS, allOutWaves } from './allOut.ts';
 import { canonicalJson } from '../model/ografTyped.ts';
 import { contentHash } from '../model/contentHash.ts';
@@ -42,6 +42,10 @@ export interface AgentPage {
   aired: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** Typed data is what this graphic was last sent. */
   typedAired: (graphic: string) => boolean;
+  /** What a graphic's connected fields hold now, by field id: a Take airs these over the cue's own. */
+  boundNow: GraphicPage['boundNow'];
+  /** The cue's connected fields with nothing to show yet: a Take is refused rather than air their saved text. */
+  unread: (cue: ShowCue, graphic: string) => readonly string[];
   /** A graphic's fields, for their titles. */
   fieldsOf: (graphic: string) => readonly { key: string; label: string }[] | null;
   /** Somebody has typed something in this cue that is not saved yet. */
@@ -117,6 +121,12 @@ function textsWithin(page: AgentPage, bytes: number): (graphic: string, values: 
 
 export function agentState(page: AgentPage): AgentState {
   const textsOf = textsWithin(page, STATE_BYTES);
+  const bound = new Map<string, Record<string, string>>();
+  const boundNow = (graphic: string) => bound.get(graphic) ?? bound.set(graphic, page.boundNow(graphic)).get(graphic)!;
+  const wouldAir = (cue: ShowCue, graphic: string) => ({
+    ...overlayBoundValues(cue.values, boundNow(graphic)),
+    ...Object.fromEntries(page.unread(cue, graphic).map((field) => [field, '(nothing from its source yet)'])),
+  });
   const onAir = Object.entries(page.liveCue).flatMap(([graphic, cue]) => {
     if (!cue) return [];
     // Typed data airs beside the plain texts, which can then be of a cue before this one.
@@ -139,7 +149,7 @@ export function agentState(page: AgentPage): AgentState {
         rev: cueRevision(cue),
         ...(ends && playsOut(ends.then) ? { timed: true as const } : {}),
         // Typed data airs instead of the plain values, and a cue tied to live data takes its texts from there.
-        ...(!graphic ? {} : cue.typed ? { untold: 'typed' as const } : cue.selection ? { untold: 'live' as const } : textsOf(graphic, cue.values)),
+        ...(!graphic ? {} : cue.typed ? { untold: 'typed' as const } : cue.selection ? { untold: 'live' as const } : textsOf(graphic, wouldAir(cue, graphic))),
       };
     }),
     onAir,

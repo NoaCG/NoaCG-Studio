@@ -1,0 +1,9 @@
+# Written by parts/assemble.mjs on every pack build.
+/opening/
+/schedule/
+/lineups/
+/match/
+/bracket/
+/player/
+/casters/
+/champion/

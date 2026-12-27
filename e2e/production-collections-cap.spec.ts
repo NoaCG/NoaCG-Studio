@@ -9,6 +9,7 @@
 // the network and every write to `control_shows` is recorded.
 
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { quietRpcBody } from './_quietLog';
 
@@ -16,10 +17,7 @@ const backend = 'https://collections-cap.supabase.test';
 
 async function openHosted(page: Page, padding: number): Promise<string[]> {
   const writes: string[] = [];
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: `
-    export function loadBackendConfig() { return { url: '${backend}', anonKey: 'anon-test-key' }; }
-    export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-  ` }));
+  await standInBackendConfig(page, backend);
   await page.route(`${backend}/**`, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;

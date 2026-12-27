@@ -933,9 +933,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // change to every such package. Pinned on main 9866960 before phase 1b; re-pinned for the
     // NoaCG Bridge gate (issue #3054), which every overlay package needs, for the probe that
     // starts when a sound fails to load (issue #3068), for the shorter log read (issue #3073), and
-    // for countdowns that keep their time and logs told apart (issues #4156, #4157).
+    // for countdowns that keep their time and logs told apart (issues #4156, #4157), and for a press
+    // its page marked refused, which the output does not keep (issue #4570).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), 'c72f65b3a23e335159971fd5203979bd031c584cc81354bfadc756a7cc6e9d33');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '64292fb66aecc3ef819b1d5b82a3664a7c7b2443dfbfaa90d4e900f4a0f0b801');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));

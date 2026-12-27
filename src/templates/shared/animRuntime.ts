@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_MOVES_HASH, ANIM_INTERPRETER_BEFORE_EXIT_MOVES_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_OWN_INLINE_HASH, ANIM_INTERPRETER_BEFORE_OWN_INLINE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -57,6 +57,7 @@ function noacgRememberEntrance(tl) {
 var noacgExitResidue = [];
 var noacgTransformChannel = /^(x|y|z|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotate|rotationX|rotationY|skewX|skewY)$/;
 function noacgNoteExitWrite(element, prop) {
+  noacgNoteWrites(element, [prop]);
   var css = noacgTransformChannel.test(prop) ? 'transform' : prop;
   // GSAP writes an SVG element's transform into its attribute, and clearing it would also take
   // the position its markup gave it: only an element with no transform there either is noted.
@@ -69,14 +70,160 @@ function noacgClearExitResidue() {
   for (var i = 0; i < residue.length; i++) gsap.set(residue[i].element, { clearProps: residue[i].css });
 }
 
+// Capability: exit-moves-v1. Every move is one transform, so where the entrance scales a piece and
+// the exit slides it, the slide would stay under the next entrance (#4526). The moves the exit
+// writes are noted at each Take, before the first pose, and go back once the graphic is off air.
+// One that changed on air was moved by a step, a design's own code or update(), and is left alone.
+// The notes stand until the graphic is off air: an entrance played on air finds pieces moved.
+var noacgTakeMoves = [];
+var noacgMovesNoted = false; // 'outside' after a reset on air, which leaves pieces outside the root as they stand
+var noacgMovesBack = [];
+function noacgMovesOf(prop) {
+  if (!noacgTransformChannel.test(prop)) return [];
+  return ((gsap.plugins.css && gsap.plugins.css.aliases[prop]) || prop).split(',');
+}
+// GSAP holds this transform: reading it again writes nothing into the document.
+function noacgHoldsMove(element) {
+  var cache = element._gsap;
+  return !!cache && 'x' in cache && !cache.uncache;
+}
+function noacgMoveNow(element, move) {
+  gsap.getProperty(element, move);
+  return element._gsap[move]; // as GSAP keeps it, unit and all
+}
+function noacgSameMove(a, b) {
+  var unit = function (value) { return String(value).replace(/^[-+.\\de]+/, '').replace(/^(px|deg)$/, ''); };
+  return Math.abs(parseFloat(a) - parseFloat(b)) < 0.001 && unit(a) === unit(b);
+}
+function noacgMoveText(element) { return element.style.transform + '|' + element.getAttribute('transform'); }
+// A transform attribute, or the CSS properties GSAP folds into its own transform.
+function noacgPlacedApart(element) {
+  var css = getComputedStyle(element);
+  return !!element.getAttribute('transform') || ['translate', 'rotate', 'scale'].some(function (name) { return css[name] && css[name] !== 'none'; });
+}
+function noacgNoteTakeMoves() {
+  var noted = noacgMovesNoted, root = document.querySelector(NOACG_ANIM.root);
+  var onAir = function (element) { return noted === 'outside' ? !(root && root.contains(element)) : noted; };
+  noacgTakeMoves = noacgTakeMoves.filter(function (element) {
+    if (onAir(element)) return true;
+    element.__noacgTakeMoves = element.__noacgOutMoves = undefined;
+    return false;
+  });
+  var steps = NOACG_ANIM.steps, entered = [];
+  noacgMovesNoted = true;
+  if (steps.length < 2) return;
+  noacgNoteAllDrawn();
+  var each = function (step, run) {
+    Object.keys(step.layers).forEach(function (selector) {
+      var moves = [].concat.apply([], Object.keys(step.layers[selector]).map(noacgMovesOf));
+      if (moves.length) document.querySelectorAll(selector).forEach(function (element) { run(element, moves); });
+    });
+  };
+  each(steps[0], function (element) { entered.push(element); });
+  var fresh = [];
+  each(steps[steps.length - 1], function (element, moves) {
+    // A marked group composes its transform in CSS.
+    if (!element.getAttribute || element.hasAttribute('data-noacg-group') || element.hasAttribute('data-noacg-carrier')) return;
+    var held = noacgHoldsMove(element);
+    if (onAir(element) && fresh.indexOf(element) < 0) {
+      if (held || element.__noacgTakeMoves || element.__noacgOutMoves) return;
+      fresh.push(element);
+    }
+    if (noacgTakeMoves.indexOf(element) < 0) noacgTakeMoves.push(element);
+    // GSAP's first look at a drawn SVG element writes an origin into it, so one that nothing has
+    // moved yet is not looked at on air: with no transform its moves are known without that, and
+    // else they are noted when a step first moves it.
+    held = held || entered.indexOf(element) >= 0;
+    if (!held && (noacgPlacedApart(element) || getComputedStyle(element).transform !== 'none')) {
+      element.__noacgOutMoves = (element.__noacgOutMoves || []).concat(moves);
+      return;
+    }
+    noacgNoteMoves(element, moves, held);
+  });
+}
+function noacgNoteMoves(element, moves, held) {
+  var note = element.__noacgTakeMoves || (element.__noacgTakeMoves = {});
+  moves.forEach(function (move) { note[move] = held ? noacgMoveNow(element, move) : /^scale/.test(move) ? 1 : 0; });
+}
+// Called for each track of the exit before GSAP reads the element for it.
+function noacgNoteMoveBack(element, prop) {
+  var moves = noacgMovesOf(prop);
+  if (!moves.length || !element.style || !element.getAttribute || (element.style.transform === '' && !noacgPlacedApart(element))) return;
+  var back = element.__noacgMovesBack;
+  if (!back) {
+    back = element.__noacgMovesBack = { vars: {}, left: {}, text: null };
+    noacgMovesBack.push(element);
+    // Nothing has moved it on air: it stands as it was drawn, and goes back to exactly that.
+    if (!noacgHoldsMove(element)) {
+      back.drawn = { transform: element.getAttribute('transform'), inline: {} };
+      ['transform', 'transform-origin', 'translate', 'rotate', 'scale'].forEach(function (name) { back.drawn.inline[name] = element.style.getPropertyValue(name); });
+    }
+  }
+  if (back.drawn) return;
+  moves.forEach(function (move) {
+    var note = element.__noacgTakeMoves, now = noacgMoveNow(element, move);
+    if (!(move in back.vars) && note && move in note && noacgSameMove(note[move], now)) back.vars[move] = now;
+  });
+}
+// Puts back what lies within the root, or with no root everything, and returns those pieces. One
+// that something else has moved since the exit wrote it stays as it is.
+function noacgPutMovesBack(root) {
+  var pieces = noacgMovesBack.filter(function (element) { return !root || root.contains(element); });
+  noacgMovesBack = noacgMovesBack.filter(function (element) { return pieces.indexOf(element) < 0; });
+  return pieces.map(function (element) {
+    var back = element.__noacgMovesBack, drawn = back.drawn;
+    element.__noacgMovesBack = undefined;
+    if (back.text !== noacgMoveText(element)) return null;
+    if (!drawn) gsap.set(element, back.vars);
+    else {
+      Object.keys(drawn.inline).forEach(function (name) { element.style.setProperty(name, drawn.inline[name]); });
+      if (drawn.transform === null) element.removeAttribute('transform');
+      else element.setAttribute('transform', drawn.transform);
+      element.removeAttribute('data-svg-origin');
+      element._gsap.uncache = 1; // GSAP reads it afresh
+    }
+    return { element: element, back: back };
+  }).filter(Boolean);
+}
+// The end of the exit. Its timeline sets value to 1 there and then calls land(): within the root the
+// moves go back once the exit has played out, so what is written off air wins. A seek with events
+// suppressed shows the exit's own last frame, and one back over the end takes the moves out again.
+function noacgLanding(root) {
+  var ended = 0, pieces = null;
+  return Object.defineProperty({ land: function () { if (ended && !pieces) pieces = noacgPutMovesBack(root); } }, 'value', {
+    get: function () { return ended; },
+    set: function (next) {
+      if (next === ended) return;
+      ended = next;
+      noacgMovesNoted = !ended;
+      if (ended || !pieces) return;
+      pieces.forEach(function (piece) {
+        piece.element.__noacgMovesBack = piece.back;
+        noacgMovesBack.push(piece.element);
+        gsap.set(piece.element, piece.back.left);
+        piece.back.text = noacgMoveText(piece.element);
+      });
+      pieces = null;
+    }
+  });
+}
+
 // Exit motion uses object targets so an older stop() scaffold's killTweensOf('*')
 // cannot destroy a repeated Out. The property setter also runs during silent seek.
 function noacgExitProxy(element, prop, value) {
   noacgNoteExitWrite(element, prop);
+  // What stands now is the exit's until its first move: an Out cut before that still goes back.
+  var noted = element.__noacgMovesBack;
+  if (noted && noted.text === null && noacgMovesOf(prop).length) noted.text = noacgMoveText(element);
   var proxy = {};
   Object.defineProperty(proxy, 'value', {
     get: function () { return value; },
-    set: function (next) { value = next; var vars = {}; vars[prop] = next; gsap.set(element, vars); }
+    set: function (next) { value = next; var vars = {}; vars[prop] = next; gsap.set(element, vars);
+      var back = element.__noacgMovesBack, moves = noacgMovesOf(prop);
+      if (!back || !moves.length) return; // a fade that outlasts the move says nothing about who moved it last
+      moves.forEach(function (move) { back.left[move] = noacgMoveNow(element, move); });
+      back.text = noacgMoveText(element);
+    }
   });
   return proxy;
 }
@@ -111,6 +258,7 @@ function noacgBuildExit(step, interrupted, silent, early) {
       if (!noacgExitVisible(element, selector)) return;
       Object.keys(step.layers[selector]).forEach(function (prop) {
         var keys = step.layers[selector][prop];
+        if (keys.length) noacgNoteMoveBack(element, prop);
         ${loopCode(`// Uniform scale can inherit just one axis from a preceding loop.
         if (keys.length && prop === 'scale' && noacgStillHoldsLoop(element, prop)) {
           ['scaleX', 'scaleY'].forEach(function (axis) {
@@ -204,6 +352,10 @@ function noacgNoteRest(element, channel) {
   if (rest.seen[channel]) return;
   rest.seen[channel] = true;
   var transform = noacgTransformChannel.test(channel);
+  if (transform && element.__noacgOutMoves && !noacgHoldsMove(element)) {
+    noacgNoteMoves(element, element.__noacgOutMoves, true);
+    element.__noacgOutMoves = undefined;
+  }
   var css = transform ? 'transform' : channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
   if (rest.clear[css]) return;
   // A channel the runtime defines on the element itself (an anchor pivot) reads its own value.
@@ -282,6 +434,7 @@ function buildStepTimeline(index) {
       if (loop) {${loopCode(`
         if (loop.range) {
           noacgAddAuthoredLoop(tl, selector, prop, kfs, loop, step, speed);
+          document.querySelectorAll(selector).forEach(function (element) { noacgNoteWrites(element, [prop]); });
           return;
         }`)}
         // A looping track plays in its own repeating sub-timeline (a breathing pulse, a
@@ -337,8 +490,7 @@ ${loopCode(`      var trackWrites = noacgTrackModifiers(tl, prop, false);
   for (var c = 0; c < (step.calls || []).length; c++) {
     (function (name, at) {
       tl.call(function () {
-        var fn = window[name];
-        if (typeof fn === 'function') fn();
+        noacgRunCall(name);
       }, null, at / speed);
     })(step.calls[c].call, step.calls[c].time);
   }
@@ -365,7 +517,7 @@ ${loopCode(`      var trackWrites = noacgTrackModifiers(tl, prop, false);
       var build = window[name];
       if (typeof build !== 'function') return;
       var lead = (at || 0) / speed;
-      var segment = build(target, { speed: speed, ease: noacgEaseForBuilder(step.ease), lead: lead });
+      var segment = noacgNoteWhile(function () { return build(target, { speed: speed, ease: noacgEaseForBuilder(step.ease), lead: lead }); });
       if (segment) tl.add(segment, segment.noacgLeadApplied ? 0 : lead);
     })(step.dynamics[d].build, step.dynamics[d].target, step.dynamics[d].time);
   }
@@ -374,6 +526,7 @@ ${loopCode(`      var trackWrites = noacgTrackModifiers(tl, prop, false);
   // the step's authored duration is a floor, not a cap.)
   // With calls it is never nothing: painting the first frame of an empty timeline ends it, its calls unrun.
   tl.set({ noacgPad: 0 }, { noacgPad: 1 }, (step.duration || ((step.calls || []).length ? 0.001 : 0)) / speed);
+  noacgNoteTweens(tl.getChildren(true, true, false));
   return tl;
 }
 
@@ -435,9 +588,12 @@ function noacgPaintFirstFrame(tl) {
 // the machine's entrance, and snap's pose composition, so they can never drift apart.
 function noacgEntranceTimeline() {
   noacgClearExitResidue();
+  noacgPutMovesBack();
+  try { noacgNoteTakeMoves(); } catch (e) { console.error(e); } // a note never keeps a Take off air
   var tl = buildStepTimeline(0);
   tl.set(NOACG_ANIM.root, { opacity: 1 }, 0); // reveal the (CSS-hidden) graphic
   noacgApplyReveals(tl);
+  noacgNoteTweens(tl.getChildren(true, true, false)); // a layer a later step reveals, at its first pose
   return noacgRememberEntrance(noacgPaintFirstFrame(tl));
 }
 
@@ -476,8 +632,15 @@ function noacgExitTimeline(interrupted, silent) {
     });
   }
   if (root) tl.set(noacgExitProxy(root, 'opacity', gsap.getProperty(root, 'opacity')), { value: 0 }); // fully hidden; ready to play again
+  if (root && !silent) {
+    var landing = noacgLanding(root);
+    tl.set(landing, { value: 1 }).call(landing.land);
+    tl.__noacgLand = landing.land;
+  }
   if (!silent) noacgOutTimeline = tl;
-  return noacgPaintFirstFrame(tl);
+  noacgPaintFirstFrame(tl);
+  if (tl.__noacgLand && !tl.duration()) tl.__noacgLand(); // that paint was all of it, and ran no call
+  return tl;
 }
 
 // buildInTimeline(): the entrance. Called by play(). With a machine, play() is the built-in
@@ -500,6 +663,7 @@ function buildInTimeline() {
     noacgFireCalls({ calls: left });
   }
   noacgLiveTimeline = null;
+  noacgPutMovesBack(); // Out came after the steps, so it is undone before them
   noacgRestoreRest();
   if (NOACG_ANIM.machine) return noacgMachinePlay();
   noacgStepsPlayed = 1;
@@ -690,10 +854,16 @@ function noacgEnterTimeline(group, stateId) {
 function noacgFireCalls(step) {
   var calls = (step && step.calls) || [];
   for (var i = 0; i < calls.length; i++) {
-    var fn = window[calls[i].call];
     // A call that fails never keeps a Take, a Stop or the calls after it from running.
-    if (typeof fn === 'function') try { fn(); } catch (e) { console.error(e); }
+    try { noacgRunCall(calls[i].call); } catch (e) { console.error(e); }
   }
+}
+// What a call that moves the data writes stands, as what update() writes does.
+function noacgRunCall(name) {
+  var fn = window[name];
+  if (typeof fn !== 'function') return;
+  if (noacgMovesData({ call: name })) fn();
+  else noacgNoteWhile(fn);
 }
 
 // A call the design names as moving its data (the next item, the next question), not its look.
@@ -794,6 +964,7 @@ function noacgStyleTimeline(group, edge${loopCode(', retainOut')}) {
   var root = document.querySelector(NOACG_ANIM.root);
   var known = { cut: 1, fade: 1, 'push-left': 1, 'push-right': 1, 'push-up': 1, 'push-down': 1, 'wipe-left': 1, 'wipe-right': 1 };
   if (!style || !root || !known[style]) return null;
+  noacgNoteWrites(root, ['opacity', 'transform', 'clipPath']);
   var speed = NOACG_ANIM.speed || 1;
   var half = ((edge.duration || 0.6) / speed) / 2;
   var ease = noacgEaseOf(edge.ease || 'power2.inOut');
@@ -1156,27 +1327,122 @@ function noacgNoteDrawn(element) {
   return true;
 }
 function noacgNoteAllDrawn() {
+  noacgNoteAllInline();
   var all = document.querySelectorAll(NOACG_ANIM.root + ' svg *');
   for (var i = 0; i < all.length; i++) noacgNoteDrawn(all[i]);
 }
 function noacgClear(element) {
+  noacgNoteAllInline();
   var svg = noacgNoteDrawn(element);
+  var own = element.__noacgInline, now = own && element.style.cssText;
   gsap.set(element, { clearProps: 'all' });
   // Unnoted, GSAP moved it before any cue was built: the clear is all there is to put back.
-  if (!svg || element.__noacgDrawn === undefined) return;
-  if (element.__noacgDrawn === null) element.removeAttribute('transform');
-  else element.setAttribute('transform', element.__noacgDrawn);
-  // The clear ends with GSAP reading the transform again, which leaves its own zero origin
-  // inline, over the origin a stylesheet gives the element.
-  element.style.removeProperty('transform-origin');
-  element.removeAttribute('data-svg-origin');
+  if (svg && element.__noacgDrawn !== undefined) {
+    if (element.__noacgDrawn === null) element.removeAttribute('transform');
+    else element.setAttribute('transform', element.__noacgDrawn);
+    // The clear ends with GSAP reading the transform again, which leaves its own zero origin
+    // inline, over the origin a stylesheet gives the element.
+    element.style.removeProperty('transform-origin');
+    element.removeAttribute('data-svg-origin');
+  }
+  if (own) noacgPutInlineBack(element, own, now);
 }
 
-// Return the graphic to its CSS rest: clear every inline style the animations wrote.
+// Capability: own-inline-v1. A design may place its parts with style attributes, and clearing an
+// element takes those too: every such part fell into the corner when an output came back after a
+// reload (#4457). So what stands inline before the first cue is noted once, and a reset puts those
+// properties back, and only those: one a cue writes (its keyframes, builders and calls) as it was
+// noted, any other as it stands now, since update() may have written it since. What shows or hides a
+// part is cleared when no cue is known to have changed it, which leaves it to the stylesheet: a part
+// update() showed is not hidden again, and an answer a cue's timer showed does not stay up.
+var noacgInlineNoted = null; // the elements with a note
+var noacgAnimated = /^(opacity|visibility|transform|transform-origin|translate|rotate|scale|clip-path|filter)$/;
+function noacgNoteAllInline() {
+  if (noacgInlineNoted) return;
+  noacgInlineNoted = [];
+  var all = document.querySelectorAll('[style]');
+  for (var i = 0; i < all.length; i++) {
+    var note = document.createElement('i').style;
+    note.cssText = all[i].getAttribute('style');
+    // GSAP has already moved it: what it writes is not the design's place for the element.
+    if (all[i]._gsap) noacgInlineNames(note).forEach(function (name) { if (noacgAnimated.test(name)) note.removeProperty(name); });
+    if (!note.length) continue;
+    all[i].__noacgInline = note.cssText;
+    noacgInlineNoted.push(all[i]);
+  }
+}
+function noacgInlineNames(style) {
+  var names = [];
+  for (var i = 0; i < style.length; i++) names.push(style[i]);
+  return names;
+}
+// The inline names a property or GSAP channel writes. Asked for as "inherit", any property is valid
+// and a shorthand names its longhands.
+var noacgWritesOf = {};
+function noacgWrittenNames(prop) {
+  if (noacgWritesOf[prop]) return noacgWritesOf[prop];
+  if (noacgTransformChannel.test(prop)) return noacgWritesOf[prop] = ['transform', 'translate', 'rotate', 'scale'];
+  if (prop === 'autoAlpha' || prop === 'alpha') return noacgWritesOf[prop] = ['opacity', 'visibility'];
+  var probe = document.createElement('i').style;
+  probe.setProperty(prop.indexOf('--') === 0 ? prop : prop.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }), 'inherit');
+  return noacgWritesOf[prop] = noacgInlineNames(probe);
+}
+function noacgNoteWrites(element, props) {
+  if (!element.__noacgInline) return;
+  var wrote = element.__noacgWrote || (element.__noacgWrote = {});
+  props.forEach(function (prop) { noacgWrittenNames(prop).forEach(function (name) { wrote[name] = true; }); });
+}
+function noacgNoteTweens(tweens) {
+  tweens.forEach(function (tween) {
+    if (!tween.targets) return; // a timeline
+    tween.targets().forEach(function (target) {
+      if (!target || !target.__noacgInline) return;
+      noacgNoteWrites(target, Object.keys(tween.vars));
+      [].concat(tween.vars.keyframes || []).forEach(function (key) {
+        noacgNoteWrites(target, Object.keys(key));
+        // Keyframes by percentage name their properties one level down.
+        Object.keys(key).forEach(function (at) { if (/%$/.test(at)) noacgNoteWrites(target, Object.keys(key[at])); });
+      });
+    });
+  });
+}
+// Run a builder or a state's call, and note what it writes itself and what the motion it starts will
+// write: an answer a call showed is hidden again when the graphic goes back.
+function noacgNoteWhile(run) {
+  noacgNoteAllInline();
+  if (!noacgInlineNoted.length) return run();
+  var before = noacgInlineNoted.map(function (element) { return element.style.cssText; });
+  // A tween already running may be update()'s own.
+  gsap.getTweensOf(noacgInlineNoted).forEach(function (tween) { tween.__noacgKnown = true; });
+  try { return run(); } finally {
+    noacgInlineNoted.forEach(function (element, i) {
+      if (element.style.cssText === before[i]) return;
+      var was = document.createElement('i').style, now = element.style;
+      was.cssText = before[i];
+      noacgNoteWrites(element, noacgInlineNames(was).concat(noacgInlineNames(now)).filter(function (name) { return was.getPropertyValue(name) !== now.getPropertyValue(name); }));
+    });
+    noacgNoteTweens(gsap.getTweensOf(noacgInlineNoted).filter(function (tween) { return !tween.__noacgKnown; }));
+  }
+}
+function noacgPutInlineBack(element, own, now) {
+  var style = element.style, stood = document.createElement('i').style, wrote = element.__noacgWrote || {};
+  stood.cssText = now;
+  style.cssText = own;
+  noacgInlineNames(style).forEach(function (name) {
+    var value = stood.getPropertyValue(name);
+    // A shorthand holding a var() reads empty on both sides, and stays as noted.
+    if (wrote[name] || value === style.getPropertyValue(name)) return;
+    if (value && !/^(display|visibility|opacity)$/.test(name)) style.setProperty(name, value, stood.getPropertyPriority(name));
+    else style.removeProperty(name);
+  });
+}
+
+// Return the graphic to its rest: clear every inline style but the ones it was placed with.
 // Self-contained (no editor needed), so snap works identically in exports.
 function noacgResetGraphic() {${loopCode(`
   noacgClearLoopHolds();`)}
   noacgRestoreRest(); // layers outside the root, which the clear below does not reach
+  if (noacgMovesNoted) noacgMovesNoted = 'outside'; // the root is at rest: the next entrance notes it afresh
   if (noacgOutTimeline) noacgOutTimeline.kill();
   noacgOutTimeline = null;
   noacgLiveTimeline = null;
@@ -1294,7 +1560,7 @@ function noacgSnap(assignments, opts) {${loopCode(`
         if (NOACG_ANIM.machine) noacgGroupTl[group.id] = tl;
         else noacgLiveTimeline = tl;${loopCode(`
         noacgAdoptCueTracks(tl);`)}
-      } else if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
+      } else if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} if (tl.__noacgLand) tl.__noacgLand(); tl.kill(); }
       noacgCurrent[group.id] = route[s];
       if (group === noacgMachine.groups[0]) {
         var idx = noacgPathIndex(route[s]);
@@ -1682,6 +1948,10 @@ const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH]: true,
   [ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_OWN_INLINE_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_OWN_INLINE_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_EXIT_MOVES_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_EXIT_MOVES_LOOPS_HASH]: true,
 };
 
 /** A recorded body may already carry the current sound runtime: preview and export swap an earlier

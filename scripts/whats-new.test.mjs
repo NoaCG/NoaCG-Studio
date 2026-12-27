@@ -154,6 +154,22 @@ test('the draft groups landed changes under the topic most of their files belong
   assert.deepEqual(groups.get(null).map((c) => c.title), ['Tidy CI']);
 });
 
+test('a post is one headline, picture, paragraph and link above the list, and the list folds under it', () => {
+  const list = '## AI workflows\n\n- Agent guide: A new page shows how to use NoaCG with your agent.\n';
+  const text = `# Your agent prepares the show\n\n![A rundown](/landing/shot-playout.png)\n\nTell your agent what the show needs.\nIt makes the graphics.\n\n[See how](/agents)\n\n${list}`;
+  const update = { file: '2026-12-25.md', date: '2026-12-25', ...parseUpdate(text) };
+  assert.deepEqual(update.problems, []);
+  assert.deepEqual(update.post, { headline: 'Your agent prepares the show', picture: { alt: 'A rundown', src: '/landing/shot-playout.png' }, text: 'Tell your agent what the show needs. It makes the graphics.', link: { label: 'See how', href: '/agents' } });
+  assert.match(renderUpdatesHtml([update]), /<h2>Your agent prepares the show<\/h2>[\s\S]*<details[\s\S]*Agent guide/);
+  assert.ok(!renderLatestHtml([update]).includes('Agent guide'), 'the landing shows the post alone');
+  assert.equal(parseUpdate(list).post, null);
+  const problems = (post) => parseUpdate(`${post}\n\n${list}`).problems.join('\n');
+  assert.match(problems('# Something amazing\n\nText.'), /hype word/);
+  assert.match(problems('# A headline'), /needs its paragraph/);
+  assert.match(problems('# A headline\n\nOne.\n\nTwo.'), /one paragraph/);
+  assert.match(problems(`# A headline\n\n${'word '.repeat(61)}`), /60 or fewer/);
+});
+
 // ── The roadmap ───────────────────────────────────────────────────────────────────────────────
 
 const titlesIn = (roadmap, bucket) => roadmap.columns[bucket].map((i) => i.title);
@@ -190,13 +206,13 @@ test('the landing shows the roadmap\'s Now items alone, each with its first bull
 
 test('changing a priority in GOALS moves the item on the roadmap, with nothing copied', () => {
   const before = buildRoadmap(GOALS, WORDING);
-  assert.ok(titlesIn(before, 'now').includes('Live data'));
+  assert.ok(titlesIn(before, 'now').includes('Graphics filled from a sheet'));
   const demoted = GOALS.replace(/^### 7\. Data and automation \(now[^)]*\)$/m, '### 7. Data and automation (later)');
   assert.notEqual(demoted, GOALS, 'outcome 7 heading not found; update this test with GOALS');
   const after = buildRoadmap(demoted, WORDING);
   assert.deepEqual(after.problems, []);
-  assert.ok(titlesIn(after, 'later').includes('Live data'));
-  assert.ok(!titlesIn(after, 'now').includes('Live data'));
+  assert.ok(titlesIn(after, 'later').includes('Graphics filled from a sheet'));
+  assert.ok(!titlesIn(after, 'now').includes('Graphics filled from a sheet'));
 });
 
 test('the build fails when GOALS drops a priority the wording still places an item in', () => {
@@ -209,9 +225,9 @@ test('the build fails when GOALS drops a priority the wording still places an it
 });
 
 test('a roadmap item is one capability in a line or two, never a task list', () => {
-  const listed = WORDING.replace(/^### Live data\r?\n\r?\n(- .*\r?\n)/m, '### Live data\n\n$1- One.\n- Two.\n');
-  assert.notEqual(listed, WORDING, 'the Live data item not found; update this test with the wording');
-  assert.ok(buildRoadmap(GOALS, listed).problems.some((p) => /"Live data" has 3 bullets; say it in 2 or fewer/.test(p)));
+  const listed = WORDING.replace(/^### Graphics filled from a sheet\r?\n\r?\n(- .*\r?\n)/m, '### Graphics filled from a sheet\n\n$1- One.\n- Two.\n');
+  assert.notEqual(listed, WORDING, 'the Graphics filled from a sheet item not found; update this test with the wording');
+  assert.ok(buildRoadmap(GOALS, listed).problems.some((p) => /"Graphics filled from a sheet" has 4 bullets; say it in 2 or fewer/.test(p)));
 });
 
 test('the build fails when GOALS adds or renames an outcome the wording does not describe', () => {

@@ -39,19 +39,23 @@ import {
 } from './controlModel';
 import type { RemoteControlConfig } from './realtimeControl';
 import { pickOptions, type PickGroup } from './liveControls';
-import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml, type ClockSpec } from './matchClockWire';
+import { clockSpecFromHtml, countdownTargetField, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
+import { clockSettingFields } from './airState';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
+import { machineToFollow, type FollowedMachine } from './machineFollow';
+import { machineForPage, RELAY_FOLLOW_PAGE_JS } from './relayFollow';
 import { isImageAsset } from '../assets/assetUtils';
 import { listColumns } from './listTable';
+import { orderRuleOf, type OrderRule } from './listOrder';
 import { clearedCells, fieldTable, tableCells, type FieldTable } from './fieldTable';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 
 interface EmittedControl extends FieldDescriptor {
   value: string;
   /** A list box drawn as a table (`listTable.ts`): its columns, and whether it has a Clear all: not where
-   *  a button sends the list as it stands. */
-  list?: { columns: string[]; clears: boolean };
+   *  a button sends the list as it stands. `order` is the rule its graphic declares for it (`listOrder.ts`). */
+  list?: { columns: string[]; clears: boolean; order?: OrderRule };
 }
 
 interface EmittedImage {
@@ -91,6 +95,11 @@ export interface EmittedGraphic {
   clock: ClockSpec | null;
   /** Every other clock the graphic declares (#769). Absent for nearly all: most have none. */
   moreClocks?: ClockSpec[];
+  /** The fields that set a clock (`airState.ts` clockSettingFields): an emptied box of one takes its old
+   *  value back. Absent for a graphic with none. */
+  setsClock?: string[];
+  /** A countdown's start time: may be empty, but no more sent half typed than the fields above. */
+  startTime?: string;
   /** How the PRODUCTION presents the events above, resolved at generation time.
    *
    *  ARRANGE is authored state that cannot change while the package is offline, so it is
@@ -103,6 +112,9 @@ export interface EmittedGraphic {
    *  which is what `arrangeControls(events, undefined)` returns — so the page has ONE code path
    *  and a profile-less package renders exactly the panel it always did. */
   arranged: EmittedArrangement;
+  /** The state machine of a graphic with a clock, for telling which presses it refuses
+   *  (`relayFollow.ts`). Absent for every other graphic, whose presses all count. */
+  machine?: FollowedMachine;
   /** The rows and columns its boxes are drawn in, and what "Clear all" gives each cell
    *  (`fieldTable.ts`). Absent for a graphic whose field titles say no table. */
   table?: FieldTable & { cleared: Record<string, string> };
@@ -157,14 +169,15 @@ function emitArrangement(
 }
 
 /** The descriptors + their current values, serialized into the page's generic renderer. */
-function emitControls(fields: SpxField[], events: ControlButton[]): EmittedControl[] {
+function emitControls(fields: SpxField[], events: ControlButton[], html: string): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
   return withPressMins(fieldDescriptors(fields), events).map((d) => {
     const columns = listColumns(d);
+    const order = columns && orderRuleOf(html, d.key, columns);
     return {
       ...d,
       value: byId.get(d.key)?.value ?? '',
-      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events) } } : {}),
+      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events), ...(order ? { order } : {}) } } : {}),
     };
   });
 }
@@ -205,15 +218,18 @@ export function emitGraphic(
       };
     });
   const moreClocks = declaredClocksFromHtml(template.html ?? '');
-  const controls = emitControls(template.fields, events);
+  const controls = emitControls(template.fields, events, template.html ?? '');
   const table = fieldTable(controls);
   const clock = clockSpecFromHtml(template.html ?? '', template.js);
-  const clocks = clockFieldsOf(clock, speakingClocksFromHtml(template.html ?? ''), moreClocks);
+  // Which presses it refuses (#4570): only a clock turns a refused one into a wrong time on air.
+  const machine = clock || moreClocks.length > 0 ? machineForPage(machineToFollow(template.js)) : null;
+  const setsClock = clockSettingFields(template.html ?? '', template.js);
+  const startTime = countdownTargetField(template.js);
   return {
     name: template.name,
     channel: controlChannelName(template.name),
     controls,
-    ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, clocks) } } : {}),
+    ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, setsClock) } } : {}),
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
@@ -226,6 +242,9 @@ export function emitGraphic(
     // uses, run once here so the page ships with the answer instead of a DOM parse.
     clock,
     ...(moreClocks.length > 0 ? { moreClocks } : {}),
+    ...(setsClock.length > 0 ? { setsClock } : {}),
+    ...(startTime ? { startTime } : {}),
+    ...(machine ? { machine } : {}),
     images,
     entries: (opts?.entries ?? []).map((e) => ({ id: e.id, label: e.label, values: e.values })),
     remote,
@@ -442,14 +461,27 @@ function sendRelay(graphic, msg, failed) {
 function relayPost(items, fails) {
   if (items.length === 0) return;
   var refused = function () { fails.forEach(function (fail) { fail(); }); };
-  fetch('/relay/send', {
+  // What a press waits for before it reads the log (relayAnswered): one card's items at a time.
+  var graphic = items[0].graphic;
+  var sent = fetch('/relay/send', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items: items }),
-  }).then(function (r) { if (!r.ok) refused(); }, refused); // the BroadcastChannel path still works
+  }).then(function (r) { if (!r.ok) refused(); return r.ok; }, function () { refused(); return false; }); // the BroadcastChannel path still works
+  var out = relayOut[graphic] || (relayOut[graphic] = []);
+  out.push(sent);
+  sent.then(function () { out.splice(out.indexOf(sent), 1); });
+}
+var relayOut = {};
+// relayAnswered(): true once the relay has taken every send of this page for the graphic still out.
+function relayAnswered(graphic) {
+  return Promise.all(relayOut[graphic] || []).then(function (all) { return all.every(function (ok) { return ok; }); });
 }
 
 ${MATCH_CLOCK_PAGE_JS}
+${RELAY_FOLLOW_PAGE_JS}
+var refusals = relayFollowers(GRAPHICS);
+relayReady.push(refusals.start);
 ${ADJUSTED_VALUE_PAGE_JS}
 ${FIELD_TABLE_PAGE_JS}
 
@@ -492,9 +524,8 @@ GRAPHICS.forEach(function (g) {
     if (msg.t === 'update') log.data = Object.assign({}, log.data || {}, msg.data);
     // An accepted event applies its payload through the same field path as an update, so
     // the log's "latest data" must carry it or recovery would rebuild pre-event values.
-    // (If the guard dropped the event the merge is slightly ahead of the graphic — the
-    // greyed buttons make that the rare case, and recovery stays self-consistent.)
-    if (msg.t === 'event' && msg.payload) log.data = Object.assign({}, log.data || {}, msg.payload);
+    // One this page knew the graphic would drop is marked (sendEvent) and left out.
+    if (msg.t === 'event' && msg.payload && !msg.refused) log.data = Object.assign({}, log.data || {}, msg.payload);
     persistLog();
   }
 
@@ -535,7 +566,7 @@ GRAPHICS.forEach(function (g) {
     if (!stagedChip) return;
     var dirty = false;
     for (var dk in state) { if (state[dk] !== lastSent[dk]) { dirty = true; break; } }
-    stagedChip.style.display = dirty && !sendsAsTyped() ? 'inline' : 'none';
+    stagedChip.style.display = dirty && (!sendsAsTyped() || Object.keys(waiting).length > 0) ? 'inline' : 'none';
   }
   // CLEAR ALL EMPTIES THE TABLE HERE AND NEVER ON AIR. An Update carries every value, so with Live
   // on the next letter typed would send the emptied table with it: until the operator presses
@@ -544,11 +575,58 @@ GRAPHICS.forEach(function (g) {
   // such a cell counts from what air was sent (baseOf).
   var held = false;
   var cleared = {};
+  // Lists whose box holds rows that a button's press left staged: until they are sent, a button works from air.
+  var unsent = {};
   function sendsAsTyped() { return live() && !held; }
+  // A ROW OF A RANKING GOES OUT WHEN IT IS LEFT, not letter by letter: a 12 typed as 1 and 2 would throw a
+  // team to the bottom and back on air. waiting names the lists with such a row. The log keeps them apart
+  // from the data it replays to a graphic, so a reload brings them back staged (below).
+  var waiting = {};
+  function keepWaiting() {
+    var any = Object.keys(waiting).length > 0;
+    if (!any && !log.typed) return;
+    log.typed = {};
+    for (var k in waiting) log.typed[k] = state[k];
+    if (!any) delete log.typed;
+    persistLog();
+  }
+  function rowLeft(field) { if (waiting[field] && sendsAsTyped()) press(sendTyped); }
+  // SO DOES A BOX THAT SETS A CLOCK (#4579), when it is left or on Enter: a length of 10 typed over with 15
+  // would be 1 on its way and end the count on air. What is typed in another box meanwhile goes without
+  // it (withheld). Emptied, it is no value: the state keeps what the box held before this edit
+  // (beforeEdit), or, where that was sent, what was sent last, and the box shows it again when left.
+  var SETS_CLOCK = g.setsClock || [];
+  var withheld = {};
+  var beforeEdit = {};
+  function clockBox(key, input, shown) {
+    var empties = SETS_CLOCK.indexOf(key) !== -1;
+    if (!empties && key !== g.startTime) return false;
+    input.oninput = function () {
+      if (beforeEdit[key] === undefined) beforeEdit[key] = state[key] === lastSent[key] ? null : state[key];
+      if (!empties || !noClockValue(input.value)) { onChange(key, input.value, true); return; }
+      state[key] = beforeEdit[key] === null ? lastSent[key] : beforeEdit[key];
+      if (beforeEdit[key] === null) { delete waiting[key]; delete typedAt[key]; }
+      paintStaged();
+    };
+    input.onchange = input.onblur = function () {
+      if (onlyWindowLeft(input)) return;
+      delete beforeEdit[key];
+      if (empties && noClockValue(input.value)) input.value = shown(state[key]);
+      if (!waiting[key] || !sendsAsTyped()) return;
+      delete waiting[key];
+      press(sendTyped);
+    };
+    // No change is reported for a value that was there when another window came in front.
+    input.onkeydown = function (e) { if (e.key === 'Enter') input.onchange(); };
+    return true;
+  }
   // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
   var lists = {};
   g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
+  // As after Clear all, nothing goes out as it is typed until the operator has seen it and pressed Update.
+  for (var tk in log.typed || {}) if (lists[tk] && log.typed[tk] !== state[tk]) { state[tk] = log.typed[tk]; waiting[tk] = true; held = true; }
   function clearTable(empty) {
+    if (holds(function () { clearTable(empty); })) return;
     var any = false;
     for (var k in empty) {
       if (state[k] === empty[k]) continue;
@@ -558,6 +636,8 @@ GRAPHICS.forEach(function (g) {
     }
     if (!any) return;
     held = true;
+    for (var w in empty) delete waiting[w];
+    keepWaiting();
     rebuildFields();
     paintStaged();
   }
@@ -567,25 +647,44 @@ GRAPHICS.forEach(function (g) {
     return null;
   }
   function undoTable(empty) {
+    if (holds(function () { undoTable(empty); })) return;
     for (var k in empty) if (cleared[k] !== undefined) { state[k] = lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]; delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
+    keepWaiting();
     rebuildFields();
     paintStaged();
   }
-  function baseOf(key) { return cleared[key] !== undefined ? lastSent[key] : state[key]; }
+  function baseOf(key) { return cleared[key] !== undefined || unsent[key] ? lastSent[key] : state[key]; }
+  // What is sent as it is typed, unless a Clear all ahead of it has emptied a table by its turn.
+  function sendTyped() {
+    if (held) return;
+    for (var k in waiting) if (SETS_CLOCK.indexOf(k) !== -1 || k === g.startTime) withheld[k] = true;
+    try { sendUpdate(); } finally { withheld = {}; }
+  }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
     // what the log said had already been sent, and persistLog wrote the rewrite to disk.
     var snapshot = {};
-    for (var k in state) snapshot[k] = state[k];
+    for (var k in state) snapshot[k] = withheld[k] ? lastSent[k] : state[k];
+    waiting = Object.assign({}, withheld);
+    keepWaiting();
     sendClocked({ t: 'update', data: snapshot });
-    for (var uk in state) lastSent[uk] = state[uk];
+    for (var uk in state) if (!withheld[uk]) { lastSent[uk] = state[uk]; delete beforeEdit[uk]; }
+    unsent = {};
     held = false;
     paintStaged();
   }
-  function onChange(field, value) { state[field] = value; if (!lists[field]) delete cleared[field]; if (sendsAsTyped()) press(sendUpdate); else paintStaged(); }
+  function onChange(field, value, waits) {
+    state[field] = value;
+    if (turns.length > 0 && !inTurn) typedAt[field] = ++typing;
+    if (!lists[field]) delete cleared[field];
+    if (sendsAsTyped() && !waits) { press(sendTyped); return; }
+    if (waits && live()) waiting[field] = true;
+    if (waiting[field]) keepWaiting();
+    paintStaged();
+  }
   // Per-field repainters for a value the PANEL moved itself (an event's adjust) - registered by
   // the controls that can show one; a field with none simply keeps its box.
   var repaint = {};
@@ -631,7 +730,7 @@ GRAPHICS.forEach(function (g) {
     lastSent[CLOCK.field] = read.sent;
     if (!staged) {
       state[CLOCK.field] = read.sent;
-      if (clockInput) clockInput.value = read.sent;
+      if (clockInput && !emptiedByHand(clockInput)) clockInput.value = read.sent;
     }
     paintStaged();
   }
@@ -643,13 +742,99 @@ GRAPHICS.forEach(function (g) {
   var booting = false;
   var collecting = null;
   var waitingPresses = [];
-  function press(run) {
+  function press(run) { if (!holds(run)) pressNow(run); }
+  function pressNow(run) {
     if (!booting) { relayPress(run); return; }
     collecting = [];
     try { run(); } finally {
       waitingPresses.push(collecting);
       collecting = null;
     }
+  }
+  // A ⚡ PRESS READS THE RELAY'S LOG FIRST (#4570). A graphic with a clock refuses a press its machine
+  // has no arrow for, and one it refused must move nothing here: its 45:00 went on air with the next
+  // Stop. Over the relay the graphic cannot answer, so the page follows it from the log (refusals, the
+  // shared block above), read to its head once the relay has this page's own sends. Meanwhile the
+  // presses after it wait their turn, each with what the boxes held when it was made; an Out does not
+  // (releaseTurns). With no relay, a log that cannot be read in time or any doubt, the press counts.
+  var turns = [];
+  var inTurn = false;
+  var pressedAt = 0;                   // the instant of the press whose turn it is
+  var typedAt = {};                    // field -> which change of a box, counted while presses wait
+  var typing = 0;
+  function holds(run) {
+    if (inTurn || turns.length === 0) return false;
+    addTurn(run, false);
+    return true;
+  }
+  function addTurn(run, reads) {
+    turns.push({ run: run, reads: reads, at: Date.now(), typing: typing, boxes: Object.assign({}, state), waits: Object.assign({}, waiting) });
+  }
+  function pressEvent(e) {
+    if (!relayOk || !refusals.follows(g.name)) { sendEvent(e, false); return; }
+    addTurn(function (known) { sendEvent(e, known); }, true);
+    if (turns.length === 1) nextTurn();
+  }
+  function nextTurn() {
+    var turn = turns[0];
+    if (!turn) return;
+    var go = function (known) {
+      if (turns[0] !== turn) return;   // an Out has sent it already
+      clearTimeout(late);
+      turns.shift();
+      runTurn(turn, known);
+      nextTurn();
+    };
+    var late;
+    if (!turn.reads) { go(false); return; }
+    late = setTimeout(function () { go(false); }, RELAY_READ_CAP_MS);
+    relayAnswered(g.name).then(function (ok) { return ok && refusals.look(); }).then(go, function () { go(false); });
+  }
+  function runTurn(turn, known) {
+    // What was typed after the press stays typed, and staged.
+    var typed = {};
+    var waits = Object.assign({}, waiting);
+    var edits = Object.assign({}, beforeEdit);
+    var aired = Object.assign({}, lastSent);
+    var was = {};
+    for (var k in state) {
+      if (typedAt[k] > turn.typing) {
+        typed[k] = state[k];
+        state[k] = turn.boxes[k];
+        // A value left before this turn was made is sent with it, also while the next one is typed.
+        if (turn.waits[k]) waiting[k] = true; else delete waiting[k];
+      }
+      was[k] = state[k];
+    }
+    inTurn = true;
+    pressedAt = turn.at;
+    try { turn.run(known); } finally {
+      inTurn = false;
+      pressedAt = 0;
+      // A figure it moved is what the presses after it count from.
+      turns.forEach(function (after) {
+        for (var m in state) if (state[m] !== was[m] && after.boxes[m] === was[m]) after.boxes[m] = state[m];
+      });
+      for (var t in typed) {
+        state[t] = typed[t];
+        // Still being typed: it goes when its box is left, and what it held before is as it was, or
+        // what this turn has sent.
+        if (waits[t]) waiting[t] = true; else delete waiting[t];
+        if (edits[t] !== undefined) beforeEdit[t] = lastSent[t] === aired[t] ? edits[t] : null;
+        if (repaint[t]) repaint[t]();
+        var box = clockBoxes[t] || (CLOCK && t === CLOCK.field ? clockInput : null);
+        if (box && !emptiedByHand(box)) box.value = clockPlain(typed[t]);
+      }
+      keepWaiting();
+      paintStaged();
+    }
+  }
+  // An Out goes at once, with the presses made before it, in one request.
+  function releaseTurns(run) {
+    relayPress(function () {
+      while (turns.length > 0) runTurn(turns.shift(), false);
+      pressNow(run);
+    });
   }
   if (CLOCK && CLOCK.events) relayReady.push(function () {
     var cursor = 0;
@@ -693,10 +878,10 @@ GRAPHICS.forEach(function (g) {
     // not a correction: it takes the clock's own last-sent time once the read has found it.
     if (collecting) {
       var untouched = !!(CLOCK && CLOCK.events && msg.t === 'update' && msg.data && msg.data[CLOCK.field] !== undefined && msg.data[CLOCK.field] === lastSent[CLOCK.field]);
-      collecting.push({ msg: msg, untouched: untouched, at: Date.now() });
+      collecting.push({ msg: msg, untouched: untouched, at: pressedAt || Date.now() });
       return;
     }
-    if (at === undefined) at = Date.now();
+    if (at === undefined) at = pressedAt || Date.now();
     if (!CLOCK || !CLOCK.events) { sendRow(msg, at); return; }
     // A send of this card's that never came back stops counting before the clock is read.
     clock.settle(null);
@@ -728,14 +913,19 @@ GRAPHICS.forEach(function (g) {
   // An Update's typed time is judged against the value last sent, which still says when it ran.
   function sendRow(msg, at, failed) {
     var stands = msg.t === 'update' ? lastSent : state;
-    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at);
+    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at, function (field) { return lastSent[field]; });
     step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
     for (var field in step.values) {
+      // Held by the match clock's own end (#4535) under a time typed here and not sent: that stays staged.
+      // An Update sends what is typed, so it leaves nothing staged.
+      if ((msg.t === 'update' ? waiting[field] : step.values[field] === step.stopped[field]) && state[field] !== lastSent[field]) { lastSent[field] = step.values[field]; paintStaged(); continue; }
       state[field] = step.values[field];
       lastSent[field] = state[field];     // it just aired: not staged
+      delete beforeEdit[field];
+      delete waiting[field];
       // Never under the hands of an operator typing with Live on.
-      var clockBox = clockBoxes[field];
-      if (clockBox && !(msg.t === 'update' && clockBox === document.activeElement)) clockBox.value = clockPlain(state[field]);
+      var timeBox = clockBoxes[field];
+      if (timeBox && !emptiedByHand(timeBox) && !(msg.t === 'update' && timeBox === document.activeElement)) timeBox.value = clockPlain(state[field]);
       paintStaged();
     }
   }
@@ -752,11 +942,13 @@ GRAPHICS.forEach(function (g) {
     var v = state[c.key];
     if (c.kind === 'number') {
       var input = el('input', { type: 'number', class: 'num-input' });
-      input.value = v || '0';
-      input.oninput = function () { onChange(c.key, input.value); };
+      // No value is an empty box, as the graphic shows it: a 0 here would be one nobody set.
+      var shown = function (value) { return value == null ? '' : value; };
+      input.value = shown(v);
+      if (!clockBox(c.key, input, shown)) input.oninput = function () { onChange(c.key, input.value); };
       // An ⚡ event that ADJUSTS this figure (a goal's +1) writes the state and asks the box to
       // repaint - the box is the operator's only view of the number the press just aired.
-      repaint[c.key] = function () { input.value = state[c.key] || '0'; };
+      repaint[c.key] = function () { input.value = shown(state[c.key]); };
       var minus = el('button', { class: 'step' }, ['−']);
       var plus = el('button', { class: 'step' }, ['+']);
       // A declared step fixes the increment; a field that declares none (every SPX number
@@ -764,9 +956,12 @@ GRAPHICS.forEach(function (g) {
       var stepBox = el('input', { type: 'number', title: 'How much + and - change the value' });
       stepBox.value = String(c.step != null ? c.step : 1);
       var stepWrap = el('label', { class: 'stepsize' }, [el('span', {}, ['step']), stepBox]);
+      // Counted from what the presses before it leave, so it takes its turn after them.
       function bump(dir) {
+        if (holds(function () { bump(dir); })) return;
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
         input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
+        delete waiting[c.key];
         onChange(c.key, input.value);
       }
       minus.onclick = function () { bump(-1); };
@@ -775,7 +970,12 @@ GRAPHICS.forEach(function (g) {
       if (c.step == null) kids.push(stepWrap);
       wrap.appendChild(el('div', { class: 'row' }, kids));
     } else if (c.list) {
-      var list = listTable(c.list.columns, v || '', function (text) { onChange(c.key, text); }, c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undoOf(emptiedList(c, v)));
+      var list = listTable({
+        columns: c.list.columns, text: v || '', order: c.list.order, orderKey: g.channel + ':' + c.key,
+        changed: function (text, waits) { onChange(c.key, text, waits); },
+        left: function () { rowLeft(c.key); },
+        clear: c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undo: undoOf(emptiedList(c, v))
+      });
       repaint[c.key] = function () { list.paint(state[c.key] || ''); };
       wrap.appendChild(list.element);
     } else if (c.kind === 'lines') {
@@ -861,7 +1061,7 @@ GRAPHICS.forEach(function (g) {
         clockBoxes[c.key] = t;
         t.value = clockPlain(v);
       }
-      t.oninput = function () { onChange(c.key, t.value); };
+      if (!clockBox(c.key, t, clockPlain)) t.oninput = function () { onChange(c.key, t.value); };
       // A set that clears a text box (a puzzle's New puzzle emptying the guess) repaints it
       // too; the clock box is repainted by its own verbs and keeps its plain-time reading.
       if (!isClock) repaint[c.key] = function () { t.value = state[c.key] || ''; };
@@ -888,9 +1088,11 @@ GRAPHICS.forEach(function (g) {
   // answer lags the send, and a stale mark must not swallow a press. Read only.
   // The graphic answers only when its state changes, so the wait also ends after 1.5 s.
   var unanswered = true;
+  var answered = false;                // a graphic here has answered since the last send
   var answerWait = null;
   function awaitAnswer() {
     unanswered = true;
+    answered = false;
     clearTimeout(answerWait);
     answerWait = setTimeout(function () { unanswered = false; paintMarks(); }, 1500);
     paintMarks();
@@ -956,7 +1158,8 @@ GRAPHICS.forEach(function (g) {
     }
     return false;
   }
-  function sendEvent(e) {
+  // known: the relay's log has just been read, so a press the graphic refuses can be told (pressEvent).
+  function sendEvent(e, known) {
     // The SAME rule as controlModel.ts eventPayload (this page ships without it): payload
     // fields ride at their current value; adjust fields (a goal's +1) ride moved by their
     // delta, counted from the current value (adjustedValue, carried above); set fields (a score
@@ -965,6 +1168,10 @@ GRAPHICS.forEach(function (g) {
     // source, or a line the list does not hold, leaves the list off the wire. The new value is
     // written into the panel's own state + box - the press aired it, so it is what the next
     // press counts from and what every later ✎ Update re-sends.
+    // It still goes out, marked: an output NoaCG Bridge has moved off the log may take it. Nothing of
+    // it is kept here. A graphic in this browser that answers and takes it knows better.
+    var refusal = known && !booting && !(answered && machineState && machineState.groups && legalNow(e.event))
+      ? refusals.refusal(g.name, { t: 'event', event: e.event }, Date.now()) : null;
     var payload = null;
     (e.payload || []).forEach(function (key) {
       if (state[key] !== undefined) { payload = payload || {}; payload[key] = state[key]; }
@@ -974,13 +1181,20 @@ GRAPHICS.forEach(function (g) {
     function stage(key, value) {
       payload = payload || {};
       payload[key] = value;
+      if (refusal) return;
       // Rows typed in an emptied list and not sent yet stay in its box, staged.
-      if (lists[key] && cleared[key] !== undefined && takenList(lists[key], cleared[key], state[key]) === state[key]) {
+      if (unsent[key] || (lists[key] && cleared[key] !== undefined && takenList(lists[key], cleared[key], state[key]) === state[key])) {
         var aired = String(lastSent[key]).split('\\n');
-        var typed = String(state[key]).split('\\n').filter(function (line) { return aired.indexOf(line) === -1; });
+        // The rule writes the places, so a row air has under another place is not a typed one.
+        var rule = lists[key].list.order;
+        var bare = function (line) { return rule ? ordering.unplaced(line, lists[key].list.columns, rule) : line; };
+        aired = aired.map(bare);
+        var typed = String(state[key]).split('\\n').filter(function (line) { return aired.indexOf(bare(line)) === -1; });
         state[key] = typed.length > 0 ? restoredList(lists[key], value, typed.join('\\n')) : value;
+        unsent[key] = state[key] !== value;
       } else state[key] = value;
       delete cleared[key];
+      delete beforeEdit[key];
       if (repaint[key]) repaint[key]();
     }
     var adjust = e.adjust || {};
@@ -1018,10 +1232,22 @@ GRAPHICS.forEach(function (g) {
       kept.splice(at, 1);
       stage(rk, kept.join('\\n'));
     }
+    if (refusal) {
+      press(function () {
+        post(payload ? { t: 'event', event: e.event, payload: payload, refused: true } : { t: 'event', event: e.event, refused: true });
+        // An Interval a scorebug from before #3196 drops still stops its clock.
+        if (refusal.press) sendClocked({ t: 'event', event: refusal.press });
+      });
+      return;
+    }
     // A clock verb writes the clock's own value around the event (sendClocked).
     press(function () { sendClocked(payload ? { t: 'event', event: e.event, payload: payload } : { t: 'event', event: e.event }); });
     // The payload just aired those fields — they are no longer merely staged.
-    if (payload) { for (var pk in payload) lastSent[pk] = payload[pk]; paintStaged(); }
+    if (payload) {
+      for (var pk in payload) { lastSent[pk] = payload[pk]; if (!unsent[pk]) delete waiting[pk]; }
+      keepWaiting();
+      paintStaged();
+    }
   }
   if (g.events.length > 0) {
     // ORDER, SECTION AND WORD come from the baked arrangement (controlModel arrangeControls, run
@@ -1045,7 +1271,7 @@ GRAPHICS.forEach(function (g) {
         var e = declaredFor(a.event);
         if (!e) return;
         var btn = el('button', e.destructive ? { class: 'destructive' } : {}, ['⚡ ' + a.label]);
-        btn.onclick = function () { if (!showingNow(e.event)) sendEvent(e); };
+        btn.onclick = function () { if (!showingNow(e.event)) pressEvent(e); };
         row.appendChild(btn);
         // Every button goes on the legality list, whichever of the three lists it was drawn
         // from - a pinned or hidden control that stopped greying would be the profile changing
@@ -1087,17 +1313,21 @@ GRAPHICS.forEach(function (g) {
   if (g.entries.length > 0) {
     var entrySel = el('select', {});
     g.entries.forEach(function (en, i) { entrySel.appendChild(el('option', { value: String(i) }, [en.label])); });
-    function applyEntry(send) {
+    // The entry picked at the press, whatever is picked by its turn.
+    function pressEntry(play) {
       var en = g.entries[parseInt(entrySel.value, 10)];
-      if (!en) return;
-      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; } }
+      if (en || play) press(function () { if (en) applyEntry(en, play); if (play) sendClocked({ t: 'play' }); });
+    }
+    function applyEntry(en, send) {
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete beforeEdit[ek]; } }
+      keepWaiting();
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();
     }
     var entryPlay = el('button', { class: 'primary', title: 'Play the graphic with this entry' }, ['▶ Play entry']);
-    entryPlay.onclick = function () { press(function () { applyEntry(true); sendClocked({ t: 'play' }); }); };
+    entryPlay.onclick = function () { pressEntry(true); };
     var entryLoad = el('button', { title: 'Load this entry into the fields (airs on ✎ Update or ▶ Play unless live)' }, ['Load']);
-    entryLoad.onclick = function () { press(function () { applyEntry(false); }); };
+    entryLoad.onclick = function () { pressEntry(false); };
     entrySel.onchange = entryLoad.onclick;
     var entriesWrap = el('div', { class: 'events' }, [el('h3', {}, ['Entries'])]);
     entriesWrap.appendChild(el('div', { class: 'row' }, [entrySel, entryLoad, entryPlay]));
@@ -1146,7 +1376,7 @@ GRAPHICS.forEach(function (g) {
   var upd = el('button', { title: 'Push the edited values to the live graphic without re-animating it' }, ['✎ Update']);
   var next = el('button', {}, ['» Next']);
   play.onclick = function () { press(function () { sendUpdate(); sendClocked({ t: 'play' }); }); };
-  stop.onclick = function () { press(function () { sendClocked({ t: 'stop' }); }); };
+  stop.onclick = function () { releaseTurns(function () { sendClocked({ t: 'stop' }); }); };
   upd.onclick = function () { press(sendUpdate); };
   next.onclick = function () { press(function () { sendClocked({ t: 'next' }); }); };
   card.appendChild(el('div', { class: 'actions' }, [play, stop, upd, next]));
@@ -1162,7 +1392,7 @@ GRAPHICS.forEach(function (g) {
     // answers: "over" rides alongside "state", never inside it.
     if (m.t === 'state') {
       if (m.over !== undefined) { overflow = m.over || []; paintOverflow(); }
-      if (m.state) { machineState = m.state; log.state = m.state; unanswered = false; persistLog(); paintState(); }
+      if (m.state) { machineState = m.state; log.state = m.state; unanswered = false; answered = true; persistLog(); paintState(); }
       if (m.state || m.over !== undefined) noteAnswer();
     }
     // A rebooted graphic (browser-source refresh, crash) announces itself: rebuild it from

@@ -263,6 +263,16 @@ test('malformed archives and escaping references are refused on the card with th
   // Not a graphic at all: refused in plain words, with nothing kept.
   await dropZip(page, 'notes.txt', Buffer.from('running order, not a graphic'));
   await expect(page.getByTestId('import-drop-error')).toContainText(/neither an image nor a template file/);
+  // A zip that is not one: the file is named, and no library's own message shows.
+  await dropZip(page, 'half.zip', Buffer.from('cut off'));
+  await expect(page.getByTestId('import-drop-error')).toContainText(/half\.zip could not be opened as a zip file/);
+  // A whole zip behind a password (the encrypted bit in its central header) is not a damaged one.
+  const plain = new JSZip();
+  plain.file('strap.html', '<p id="f0">Name</p>');
+  const locked = await plain.generateAsync({ type: 'nodebuffer' });
+  for (let at = locked.indexOf('PK\x01\x02'); at >= 0; at = locked.indexOf('PK\x01\x02', at + 1)) locked[at + 8] |= 1;
+  await dropZip(page, 'locked.zip', locked);
+  await expect(page.getByTestId('import-drop-error')).toContainText(/locked\.zip is protected with a password/);
   await expect(page.getByTestId('import-template-card')).toHaveCount(0);
 });
 

@@ -27,10 +27,21 @@ Leave out of the operator's fields what nobody changes in a show: fixed words, "
 `noacg sheet ./bracket --out bracket.xlsx` writes it with the graphic's present values, `.csv` too. Put
 the real values in when you have them, in the columns that are there. Rows and columns may be moved and
 others added under names of their own (not `Score %` beside `Score`), but keep the names, and the words `NoaCG table` and `NoaCG values`.
+Tell the user to type decimals the way their Excel does: a Finnish one wants 2,5 and can turn 2.5 into a date.
 
 `noacg sheet ./bracket --check bracket.xlsx` says what every field takes from it, and names what does not
 arrive. Run it after every change, and look at one frame with a few of those values
 (`noacg screenshot --data`).
+
+One sheet can fill a whole set: give `--check` the set's `.noacgpack.json` and it goes through every graphic
+(`--graphic "<name>"` for one). In a workbook with several sheets it reads the one that fits best and says which.
+
+NoaCG has two ready sets for StarCraft II events, **Duel Cup** and **Toon Cup**: opening, match, bracket, groups,
+casters and champion, all filled from one sheet that also counts the scores. Do not draw that again. The user picks
+the set under the kits when making a production. Its sheet is https://noacg.studio/packs/duel-cup/cup-sheet-empty.xlsx
+(`cup-sheet-example.xlsx` there is filled in), and "Start here" in it says what goes where: read it first and pass it
+on. The graphics follow its sheet "NoaCG". To check one you filled, the sets are at
+https://noacg.studio/packs/duel-cup.noacgpack.json and `toon-cup.noacgpack.json`.
 
 ## 3. Connect it
 

@@ -700,6 +700,7 @@ test.describe('signing up (configured)', () => {
       await action.click();
       const card = page.locator('.auth-card');
       await expect(card.getByTestId('auth-reason')).toContainText('moves into your account');
+      await expect(card).toContainText('Your other local work stays on this browser');
       await signInOnCard(page, email, password);
 
       await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });

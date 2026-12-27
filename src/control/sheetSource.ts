@@ -590,6 +590,21 @@ function keyedValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
   return { leaves, labels, preview, problems, held, byFieldId: template };
 }
 
+/** The followed values a tab cannot give (`missing`, by name) or gives empty (`blank`), and how many are
+ *  followed: what is lost if it takes the place of the one they come from. `accept` as in `sheetWrites`. */
+export function missingFrom(
+  content: Pick<SheetContent, 'leaves'>,
+  sourceId: string,
+  followed: readonly string[],
+  accept: (path: string, text: string) => string | null,
+): { missing: string[]; blank: number; of: number } {
+  const from = `${sourcePrefix(sourceId, 'sheet')}.`;
+  const paths = [...new Set(followed)];
+  const cell = (path: string): string | undefined => (Object.prototype.hasOwnProperty.call(content.leaves, path.slice(from.length)) ? content.leaves[path.slice(from.length)] : undefined);
+  const missing = paths.filter((p) => cell(p) === undefined || accept(p, cell(p)!) === null);
+  return { missing: missing.map((p) => p.slice(from.length).replace(/^values\./, '')), blank: paths.filter((p) => cell(p)?.trim() === '').length, of: paths.length };
+}
+
 /**
  * What one read writes: the connected paths whose text differs from what this reader last
  * wrote, as one merge patch, and the snapshot to diff the next read against.

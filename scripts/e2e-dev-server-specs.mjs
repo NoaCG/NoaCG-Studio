@@ -8,7 +8,7 @@
 //
 // The browser suite runs against the e2e build (playwright.config.ts, NOACG_E2E_ON_BUILD=1). A few
 // specs test something only the dev server has: they swap a source module over the network
-// (`page.route('**/src/backend/config.ts*')`), rewrite a page's boot script, ask for a fresh module
+// (`page.route('**/src/control/x.ts*')`; a stand-in backend needs no swap, e2e/_backend.ts), rewrite a page's boot script, ask for a fresh module
 // copy (`?t=`), read source files or stylesheets by their /src URL, or open a file the build does
 // not serve (/benchmarks, an /e2e/ fixture page). On the build such a route matches nothing and raises nothing, so the
 // spec would pass without exercising its condition. Those specs run in the "dev" project instead,
@@ -70,7 +70,7 @@ export function classify(entries) {
     if (hits.length && !marked) {
       problems.push(
         isSpec
-          ? `${file}:${hits[0]} needs the dev server; add \`// runs on: dev server - <why>\` to its header`
+          ? `${file}:${hits[0]} needs the dev server; add \`// runs on: dev server - <why>\` to its header (a stand-in backend runs on the build: e2e/_backend.ts)`
           : `${file}:${hits[0]} is a helper that needs the dev server; its importers cannot say so - move the path into the specs`,
       );
     }

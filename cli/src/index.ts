@@ -27,6 +27,7 @@ import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
 import { runDocs } from './commands/docs.js';
+import { runSkill } from './commands/skill.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
@@ -70,14 +71,18 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  [--zip <file.zip>], the checked package as one file: an OGraf Graphic
                                  for any OGraf renderer, and a NoaCG package.
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
-  inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
+  inspect <dir|zip|.noacgpack.json> [--graphic <name>]
+                                 The operator surface NoaCG derives from the graphic's own contract;
+                                 of a set, every graphic or the one named.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
   sheet <dir|zip> --out <file.xlsx|file.csv>
                                  A spreadsheet to fill the graphic from, holding its present values:
                                  a table with rows and columns where the field titles make one.
-  sheet <dir|zip> --check <file|Google Sheets link>
+  sheet <dir|zip|.noacgpack.json> --check <file|Google Sheets link> [--graphic <name>] [--tab <sheet>]
                                  What every field takes from the filled-in sheet, and what does not
-                                 arrive. Both print the lines that connect the sheet in a rundown.
+                                 arrive. Of a set, for every graphic or the one named. A workbook is
+                                 read from the sheet that fits best, or --tab.
+                                 Both print the lines that connect the sheet in a rundown.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame. --event runs ops after the Take, in order: an event's
@@ -134,14 +139,19 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Home to Install. --out <new folder> writes it ready for OBS or vMix on this
                                  computer, with an operator page and no account, and prints each address;
                                  a .noacgpack.json written earlier can be the package.
+                                 --for spx --out <file.zip> writes it for SPX: the graphics and an SPX
+                                 project with the rundown.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
-                                 or {"folder": name}]} to hand the operator folders and pins as well.
+                                 or {"folder": name} or {"graphic": name}]} to hand the operator folders and
+                                 pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|values|design-notes]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
+  skill install antigravity      Give the skill to every Antigravity session on this computer. Run it again
+                                 after an update. In Claude Code and Codex the noacg plugin brings it.
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
@@ -230,6 +240,7 @@ const COMMANDS: Record<string, Command> = {
   record: runRecord,
   pack: runPack,
   docs: runDocs,
+  skill: runSkill,
   // Loaded only when asked for: the MCP SDK and its schema library cost every other command a
   // startup, and the terminal verbs never need them.
   mcp: async (args, out) => (await import('./mcp.js')).runMcp(args, out),

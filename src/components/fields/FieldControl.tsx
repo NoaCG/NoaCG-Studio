@@ -8,10 +8,12 @@
 // vanilla JS (control/controlPanelHtml.ts) because it ships without React; keep the two in
 // step — same kinds, same semantics.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
 import { adjustedValue } from '../../control/adjustedValue';
-import { listColumns } from '../../control/listTable';
+import { noClockValue } from '../../control/matchClockWire';
+import { listColumns, listName } from '../../control/listTable';
+import type { OrderRule } from '../../control/listOrder';
 import { ListTable } from './ListTable';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
@@ -40,12 +42,76 @@ export interface FieldControlProps {
   /** `number` only: the box was emptied (or holds text that is no number), which `onChange` never
    *  reports. A surface whose value may be absent says so here; others fall back on blur. */
   onEmpty?: () => void;
+  /** `text` and `number`: the field sets a clock (control/airState.ts `clockSettingFields`), so an
+   *  emptied box takes its old value back and `onEmpty` is never called. */
+  setsClock?: boolean;
+  /** `lines` only: the rule of a list that ranks itself, and what this device keeps the operator's
+   *  choice for it under (./ListTable.tsx). */
+  order?: OrderRule | null;
+  orderKey?: string;
+  /** `text` and `number`: the box alone, with these on it, for a surface that puts it over the value
+   *  itself (home/PictureEditor.tsx). */
+  box?: InputHTMLAttributes<HTMLInputElement> & { 'data-on'?: string };
+}
+
+/** The old value of a box that sets a clock (#4579). `typed` puts it back while nothing that is a time
+ *  or a number stands in the box, and says so. It is the value from before the first letter, not a
+ *  half deleted one: 10 emptied with Backspace is 10 again, not 1. An edit ends when the box is left,
+ *  on Enter, at a press on another control and when somebody else writes the value. */
+function useTakeBack(on: boolean, value: FieldValue, onChange: FieldControlProps['onChange']) {
+  const edit = useRef<{ before: FieldValue; now: string } | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const pressed = (e: PointerEvent) => {
+      const control = e.target instanceof Element && e.target.closest('button, input, select, textarea, [role="button"]');
+      if (control && control !== document.activeElement) edit.current = null;
+    };
+    window.addEventListener('pointerdown', pressed, true);
+    return () => window.removeEventListener('pointerdown', pressed, true);
+  }, [on]);
+  return {
+    end: () => {
+      edit.current = null;
+    },
+    typed: (text: string, next: FieldValue): boolean => {
+      if (!edit.current || edit.current.now !== String(value)) edit.current = { before: value, now: String(value) };
+      const blank = noClockValue(text);
+      const written = blank ? edit.current.before : next;
+      if (blank && String(written) !== String(value)) onChange(written);
+      edit.current.now = String(written);
+      return blank;
+    },
+  };
+}
+
+/** A text box that sets a clock: a match clock, a speaker's. */
+function ClockText({ descriptor: d, value, onChange, testId, box }: FieldControlProps) {
+  const takeBack = useTakeBack(true, value, onChange);
+  const [blank, setBlank] = useState<string | null>(null);
+  return (
+    <input
+      type="text"
+      aria-label={d.label}
+      value={blank ?? String(value)}
+      data-testid={testId}
+      onChange={(e) => {
+        const text = e.target.value;
+        const none = takeBack.typed(text, text);
+        setBlank(none ? text : null);
+        if (!none) onChange(text);
+      }}
+      onBlur={() => { setBlank(null); takeBack.end(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') takeBack.end(); }}
+      {...box}
+    />
+  );
 }
 
 /** Numbers: −/+ steppers around the value, clamped to the descriptor's bounds. The three are ONE
  *  framed box at a text input's height (#3428): on the playout dashboard a stepper drawn as two
  *  square buttons beside its own box stood taller than the text fields around it. */
-function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: FieldControlProps) {
+function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsClock, box }: FieldControlProps) {
+  const takeBack = useTakeBack(!!setsClock, value, onChange);
   // Hold the raw text while typing so the box can be empty or mid-edit ("-", "1."); the value
   // only commits once the text parses as a number.
   const [draft, setDraft] = useState<string | null>(null);
@@ -59,27 +125,34 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: Fiel
     setDraft(null);
   };
 
+  const input = (
+    <input
+      className={box ? undefined : 'ctl-num'}
+      type="number"
+      aria-label={d.label}
+      min={d.min}
+      max={d.max}
+      step={d.step}
+      value={draft ?? String(value)}
+      data-testid={testId}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = Number(e.target.value);
+        if (setsClock && takeBack.typed(e.target.value, clampToField(d, n))) return;
+        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clampToField(d, n));
+        else if (!setsClock) onEmpty?.();
+      }}
+      onBlur={() => { setDraft(null); takeBack.end(); }} // an unparsable draft falls back to the committed value
+      onKeyDown={(e) => { if (e.key === 'Enter') takeBack.end(); }}
+      {...box}
+    />
+  );
+  if (box) return input;
   return (
     <div className="row">
       <div className="ctl-stepper">
         <button className="ctl-step" title="Down" onClick={() => bump(-1)}>−</button>
-        <input
-          className="ctl-num"
-          type="number"
-          aria-label={d.label}
-          min={d.min}
-          max={d.max}
-          step={d.step}
-          value={draft ?? String(value)}
-          data-testid={testId}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            const n = Number(e.target.value);
-            if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clampToField(d, n));
-            else onEmpty?.();
-          }}
-          onBlur={() => setDraft(null)} // an unparsable draft falls back to the committed value
-        />
+        {input}
         <button className="ctl-step" title="Up" onClick={() => bump(1)}>+</button>
       </div>
       {d.step == null && (
@@ -171,7 +244,7 @@ export function FieldControl(props: FieldControlProps) {
     // be pasted in at once.
     case 'lines': {
       const columns = listColumns(d);
-      if (columns) return <ListTable label={d.label} columns={columns} value={String(value)} onChange={onChange} testId={testId} />;
+      if (columns) return <ListTable label={d.label} columns={columns} value={String(value)} onChange={onChange} testId={testId} order={props.order} orderKey={props.orderKey} />;
       return (
         <textarea
           rows={3}
@@ -251,7 +324,8 @@ export function FieldControl(props: FieldControlProps) {
     }
 
     default:
-      return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} />;
+      if (props.setsClock) return <ClockText {...props} />;
+      return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} {...props.box} />;
   }
 }
 
@@ -273,11 +347,12 @@ export interface FieldRowProps extends FieldControlProps {
 export function FieldRow({ badge, testIdPrefix, overflow, ...props }: FieldRowProps) {
   const { descriptor: d, value, onChange } = props;
   const changed = String(value) !== String(d.defaultValue);
+  const label = listColumns(d) ? listName(d.label) : d.label;
 
   return (
     <div className={`field-row${overflow ? ' field-row-over' : ''}`}>
       <div className="field-meta">
-        <label style={{ margin: 0 }}>{d.label}</label>
+        <label style={{ margin: 0 }}>{label}</label>
         <span className="row" style={{ gap: 6 }}>
           {overflow && (
             <span

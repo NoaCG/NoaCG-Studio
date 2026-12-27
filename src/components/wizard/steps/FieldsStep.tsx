@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { uniqueAssetPath } from '../../../assets/assetUtils';
 import { importImageFile } from '../../../assets/imageImport';
 import { fieldPlanOf, type FieldPlan, type TemplateVariant } from '../../../model/wizard';
-import { offeredTypeOptions, setupFields } from '../../../templates/types/graphicType';
+import { offeredTypeOptions, setupDefaults, setupFields } from '../../../templates/types/graphicType';
 import { typeById } from '../../../templates/types/registry';
 import { FieldControl } from '../../fields/FieldControl';
 import type { DraftPatch, WizardDraft } from '../draft';
@@ -29,6 +29,7 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
   // type-compiled design has any; everything else renders exactly what it rendered before.
   const type = variant.typeId ? typeById(variant.typeId) : undefined;
   const setup = type ? setupFields(type) : [];
+  const setupDefault = type ? setupDefaults(type, variant) : {};
   const typeOptions = offeredTypeOptions(type);
   /** Keep only a choice that differs from its default, so off-then-on leaves the draft untouched. */
   const setTypeOption = (key: string, value: boolean, byDefault: boolean) => {
@@ -160,13 +161,8 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
         {/* Why the structure stops where it does. Prose, not a control - it answers a real
             question without presenting itself as something to do. A rows list has nothing to
             add beyond its heading unless it carries a text format. */}
-        {(plan.kind !== 'list' || plan.editor === 'paste' || plan.formatNote) && (
+        {(plan.kind === 'fixed' || (plan.kind === 'list' && (plan.editor === 'paste' || plan.formatNote))) && (
         <p className="hint" style={{ marginTop: 10 }} data-testid="field-plan-hint">
-          {plan.kind === 'lines' && (
-            <>
-              Add more fields after creating, from the Data tab.
-            </>
-          )}
           {plan.kind === 'fixed' && plan.reason}
           {plan.kind === 'list' && plan.editor === 'paste' && (
             <>
@@ -198,10 +194,10 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
                   key: field.key,
                   label: field.label,
                   kind: field.kind,
-                  defaultValue: field.value,
+                  defaultValue: setupDefault[field.key],
                   ...(field.options ? { options: field.options } : {}),
                 }}
-                value={draft.content[field.key] ?? field.value}
+                value={draft.content[field.key] ?? setupDefault[field.key]}
                 testId={`wz-setup-${field.key}`}
                 onChange={(value) =>
                   onDraft({ content: { ...draft.content, [field.key]: String(value) } })

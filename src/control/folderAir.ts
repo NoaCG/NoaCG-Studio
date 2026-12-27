@@ -119,7 +119,7 @@ export function folderAirWords(air: FolderAir | undefined, missed: number): Fold
   return words && { ...words, tag: said(words.tag), title: said(words.title) };
 }
 
-interface FolderWords { tag: string; tone: 'air' | 'part' | 'miss' | 'up' | 'unsent'; title: string }
+interface FolderWords { tag: string; tone: 'air' | 'part' | 'miss' | 'up' | 'off' | 'unsent'; title: string }
 
 function airWords(air: FolderAir | undefined, missed: number): FolderWords | null {
   if (!air) return null;
@@ -139,7 +139,7 @@ function airWords(air: FolderAir | undefined, missed: number): FolderWords | nul
     return { tag, tone: 'up', title: here };
   }
   const offHere = `${cues(off)} up in an OBS scene that is not on program.`;
-  if (off && local + off === up) return { tag: 'Scene not on program', tone: 'up', title: local ? `${offHere} ${here}` : offHere };
+  if (off && local + off === up) return { tag: 'Scene not on program', tone: 'off', title: local ? `${offHere} ${here}` : offHere };
   // A cue only loaded or not confirmed on an OGraf server is never counted as on air, as in its row.
   const unsure = air.unsure?.length ?? 0;
   const rest = [...(local ? [here] : []), ...(off ? [offHere] : []), ...(unsure ? [`${cues(unsure)} may be on air. Look at the output.`] : [])];

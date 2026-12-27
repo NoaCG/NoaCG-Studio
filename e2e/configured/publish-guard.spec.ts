@@ -26,7 +26,7 @@
 // covers: src/model/copySettle.ts, src/model/library.ts, src/control/copyAdoption.ts, src/components/home/useCopyAdoption.ts, src/components/home/CueEditor.tsx
 // covers: src/control/payloadVersion.ts, src/control/hostedControl.ts, src/model/shows.ts, src/components/home/ProductionPage.tsx
 // covers: src/control/liveCue.ts, src/control/cueItems.ts, src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
-// covers: src/components/home/useProductionPublish.ts
+// covers: src/components/home/useProductionPublish.ts, src/components/home/useHeldPublication.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
@@ -406,6 +406,74 @@ test('a newer design on air stops the publish, and a publish landing in between 
   await expect(page.getByTestId('production-note').filter({ hasText: 'Publish failed' })).toHaveCount(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await unpublishForCleanup(page);
+});
+
+// The publication is on the server when Publish answers; the production's own note of it (its links)
+// reaches the account's other devices with the next save. A page closed before that save left them
+// reading "Not published" about a live output (home/useHeldPublication.ts).
+test('a production whose publishing page was closed before its save opens as published on another device', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+  await libraryGraphic(page, STRAP);
+  const showId = await productionWith(page, `Closed early ${Date.now()}`, STRAP);
+  await typeCue(page, showId, 'typed before Publish');
+  const saved = (on: Page) =>
+    on.evaluate(async (id) => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const { data } = await (await getSupabase())!.from('documents').select('body').eq('id', id).maybeSingle();
+      return JSON.stringify((data as { body: unknown } | null)?.body ?? null);
+    }, showId);
+  await expect.poll(() => saved(page), { timeout: 30_000 }).toContain('typed before Publish');
+  // No save of the production goes out once the publication is on the server.
+  let written = false;
+  await page.route(/\/rest\/v1\/control_shows/, async (route) => {
+    if (route.request().method() === 'POST') written = true;
+    await route.continue();
+  });
+  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, (route) => (written && route.request().method() !== 'GET' ? route.abort() : route.continue()));
+  await publishProduction(page);
+  const live = await page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { hostedSlug, outputSlug, joinSlug, presenterSlug } = loadShows().find((s) => s.id === id)!;
+    return { hostedSlug, outputSlug, joinSlug, presenterSlug };
+  }, showId);
+  expect(await saved(page), 'closed before its save').not.toContain(live.hostedSlug);
+  await page.close();
+
+  // The answer is held back until a cue has been rehearsed here: what a Take put up while the page
+  // still read "Not published" leaves PROGRAM, for nothing of it is on air.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  const second = await openSecondProductionPage(page, showId, {
+    started: false,
+    prepare: (tab) => tab.route(/\/rest\/v1\/control_shows\?select=slug.*published_rev/, async (route) => { await held; await route.continue(); }),
+  });
+  await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
+  await second.getByTestId('verb-take').click();
+  await expect(second.locator('.pd-cue.up-here')).toHaveCount(1);
+  answer();
+  await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  await expect(second.locator('.pd-cue.up-here, .pd-cue.on-air')).toHaveCount(0);
+  const adopted = await second.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { recordChangedSincePublish } = await __noacgImport('/src/model/publishedRecord.ts');
+    const show = loadShows().find((s) => s.id === id)!;
+    const { hostedSlug, outputSlug, joinSlug, presenterSlug } = show;
+    return { links: { hostedSlug, outputSlug, joinSlug, presenterSlug }, changed: recordChangedSincePublish(show) };
+  }, showId);
+  expect(adopted.links, 'the same links').toEqual(live);
+  expect(adopted.changed, 'it is the record that was published').toBe(false);
+
+  // Published nowhere any more, it is not taken up again.
+  const asked = second.waitForResponse(/\/rest\/v1\/control_shows\?select=slug.*published_rev/);
+  await unpublishForCleanup(second);
+  expect(await (await asked).text()).not.toContain(live.hostedSlug);
+  await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
+  await expect(second.getByTestId('production-publish')).toBeVisible();
+  await second.close();
 });
 
 test.describe('production copies (live-publishing W2)', () => {

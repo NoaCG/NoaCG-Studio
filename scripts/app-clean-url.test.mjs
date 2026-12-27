@@ -28,8 +28,9 @@ test('other pages keep their clean URLs, and nothing else moves', () => {
 
 // /downloads became /tools on 2026-12-03; the dev and preview servers follow vercel.json's
 // fixed-source redirects, so an old link behaves there as in production. Only a whole one-segment
-// address moves: the Template Library's files under /downloads/ stay where they are.
+// address moves: /products, the page's name, opens it too. The Template Library's files under /downloads/ stay where they are.
 test('a renamed page sends its old address on, query kept, and nothing else moves', () => {
+  assert.equal(pageRedirect('/products'), '/tools');
   assert.equal(pageRedirect('/downloads'), '/tools');
   assert.equal(pageRedirect('/downloads.html'), '/tools');
   assert.equal(pageRedirect('/downloads?a=1?b=2'), '/tools?a=1?b=2');

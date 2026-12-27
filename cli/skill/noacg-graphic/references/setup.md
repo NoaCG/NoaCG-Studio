@@ -15,14 +15,16 @@ changed graphic needs the CLI.
 
 1. Check `node --version`: the CLI requires Node 20 or newer. Install a supported Node release
    with npm if the command is missing. Building the distribution itself requires Node 24.
-2. Install the reviewed CLI: `npm i -g @noacg/cli@0.19.1`. Check `noacg --version` before using
-   an existing installation. It must match 0.19.1 for this package. Otherwise install that exact
-   version or use `npx -y @noacg/cli@0.19.1 <command>` for each call. A newer CLI or plugin is
+2. Install the reviewed CLI: `npm i -g @noacg/cli@0.21.0`. Check `noacg --version` before using
+   an existing installation. It must match 0.21.0 for this package. Otherwise install that exact
+   version or use `npx -y @noacg/cli@0.21.0 <command>` for each call. A newer CLI or plugin is
    a separate reviewed version; do not silently switch to npm's latest.
 3. Run `noacg doctor`. It exits 0 when ready. A non-zero exit ends with a `NOT READY:` line
    naming what failed and the fix; for no browser, install system Chrome or Edge, or name a
-   supported Chromium executable in `NOACG_BROWSER`. No browser is bundled. If it still fails,
-   tell the user that line and stop.
+   supported Chromium executable in `NOACG_BROWSER`. No browser is bundled. A sandbox around your
+   commands gives the same line when it blocks the browser or the network, on a computer that has
+   both: ask for permission to run `noacg doctor` outside it before you call anything missing.
+   If it still fails, tell the user that line and stop.
    A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
    one, so these instructions are too. Tell the user at once, and again
    in one line of the final report: "Your NoaCG plugin is <old>, the newest

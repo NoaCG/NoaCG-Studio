@@ -16,7 +16,7 @@ import { BridgeClient } from '../bridgeClient.js';
 import { browserExecutable, cliVersion, configDir, credentialsDir, noacgUrl, UNKNOWN_VERSION } from '../config.js';
 import { displayPrefix, resolveKey } from '../auth.js';
 import { fetchLatestVersion, isBehind } from '../npmLatest.mjs';
-import { folderSkills, installedPlugins, type FolderSkill, type InstalledPlugin } from '../skillVersion.js';
+import { ANTIGRAVITY, folderSkills, installedPlugins, type FolderSkill, type InstalledPlugin } from '../skillVersion.js';
 import { skillDir } from './docs.js';
 import { EXIT_OK, EXIT_USAGE, refuseStrayArgs, type Out, type ParsedArgs } from '../output.js';
 
@@ -51,7 +51,8 @@ function folderSkillLine(copy: FolderSkill, cli: string | null): string {
   // A copy is called older only on a version that says so; an unpinned one makes no claim.
   const behind = cli !== null && copy.version !== null && isBehind(copy.version, cli);
   // A COPY, not a link: under npx the CLI's own folder is in a cache that can be cleaned away.
-  return `skill folder ${version} for ${who}: ${copy.path}${behind ? ` - older than this CLI's ${cli}; replace that folder with a copy of ${skillDir()}` : ''}`;
+  const fix = copy.harness === ANTIGRAVITY ? 'run: noacg skill install antigravity' : `replace that folder with a copy of ${skillDir()}`;
+  return `skill folder ${version} for ${who}: ${copy.path}${behind ? ` - older than this CLI's ${cli}; ${fix}` : ''}`;
 }
 
 /** The CLI version the installed plugins run, or null with no plugin installed: the noacg-mcp

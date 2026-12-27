@@ -82,6 +82,9 @@ export interface HeldJoin {
   scene: string;
   graphic: string;
   mark: string;
+  /** The other graphics of its layer, with their marks then: once one of them is taken, that Take is
+   *  the newer word on the layer (#4554), and Ready no longer puts this one over it. */
+  mates?: readonly { graphic: string; mark: string }[];
 }
 
 /** The held joins with `next` in place of any held before for the same scene and graphic, and

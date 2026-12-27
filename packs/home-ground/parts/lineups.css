@@ -1,0 +1,17 @@
+.page { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.left { position: absolute; left: 0; top: 0; width: 640px; height: 1080px; padding: 54px 40px 0 80px; }
+.left .club { height: 230px; line-height: 1.04; }
+.left .shape { margin-top: 26px; height: 86px; display: flex; align-items: center; }
+.left .shape i { font-style: normal; background: var(--b); color: var(--t); border: 5px solid var(--ink); font-size: 60px; padding: 8px 24px 6px; }
+.left .shape b { flex: 1; height: 100%; border: 5px solid var(--ink); border-left: 0; }
+.left h2 { margin: 28px 0 8px; font-size: 38px; font-weight: 600; color: var(--dim); }
+.left .sub { display: flex; align-items: center; border-top: 3px solid var(--ink); }
+.left .sub b { width: 76px; flex: none; }
+.left .sub .line { flex: 1; min-width: 0; font-weight: 600; }
+.left .coach { font-size: 48px; border-top: 3px solid var(--ink); padding-top: 11px; }
+.pitch { position: absolute; left: 700px; top: 0; width: 1220px; height: 1080px; overflow: hidden; border-left: 12px solid var(--ink); background: #3a8a58; }
+.pitch > svg { position: absolute; left: 0; top: 0; }
+.man { position: absolute; width: 300px; margin-left: -150px; text-align: center; }
+.man .disc { margin: 0 auto; }
+.man .who { display: inline-block; position: relative; max-width: 296px; margin-top: -12px; padding: 8px 16px 6px; background: var(--paper); border: 4px solid var(--ink); font-size: 38px; vertical-align: top; }
+.man .who .line { display: block; }

@@ -952,7 +952,7 @@
             }
           }
         },
-        "agent_replace_graphic": {
+        "agent_replace_graphic_seen": {
           "outcome": "replaced",
           "name": "Strap",
           "updatedAt": "2026-12-01T10:00:00.000Z",
@@ -960,7 +960,7 @@
           "dropped": []
         }
       },
-      "reaches": { "agent_replace_graphic": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
+      "reaches": { "agent_replace_graphic_seen": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
     },
     {
       "name": "ask which files to send",
@@ -2062,6 +2062,44 @@
       "answer": { "status": 200, "body": { "stopped": true } },
       "database": { "agent_pass_stop": { "stopped": true } },
       "reaches": { "agent_pass_stop": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333" } }
+    },
+    {
+      "name": "ask to operate a production, saying which agent",
+      "sentBy": "0.22.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.22.0" },
+        "body": { "do": "ask", "production": "News", "agent": "codex" }
+      },
+      "answer": { "status": 200, "body": { "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News" }, "status": "asked" } },
+      "database": {
+        "team_members": [],
+        "documents": [ { "id": "33333333-3333-4333-8333-333333333333", "kind": "show", "updated_at": "2026-12-01T10:00:00.000Z", "name": "News" } ],
+        "agent_ask_named": { "status": "asked" }
+      },
+      "reaches": { "agent_ask_named": { "p_user": "44444444-4444-4444-8444-444444444444", "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_air": false, "p_agent": "Codex" } }
+    },
+    {
+      "name": "ask to operate a show on air, saying which agent",
+      "sentBy": "0.22.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.22.0" },
+        "body": { "do": "ask", "production": "News", "air": true, "agent": "codex" }
+      },
+      "answer": { "status": 200, "body": { "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News" }, "status": "asked" } },
+      "database": {
+        "team_members": [],
+        "documents": [ { "id": "33333333-3333-4333-8333-333333333333", "kind": "show", "updated_at": "2026-12-01T10:00:00.000Z", "name": "News" } ],
+        "agent_ask_named": { "status": "asked" }
+      },
+      "reaches": { "agent_ask_named": { "p_user": "44444444-4444-4444-8444-444444444444", "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_air": true, "p_agent": "Codex" } }
     }
   ]
 }

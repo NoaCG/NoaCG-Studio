@@ -9,7 +9,9 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { BridgeClient, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
+import { UsageError } from './output.js';
 
 /** The generated half of a package - the files `noacg validate` may overwrite in a workspace. */
 const GENERATED = [/\.ograf\.json$/i, /^graphic\.mjs$/, /^FIELDS\.md$/, /^README\.md$/, /^GETTING-ON-AIR\.md$/, /^controlpanel\.html$/, /^thumbnail\.png$/];
@@ -102,6 +104,22 @@ export async function readPackageInput(input: string): Promise<{ bytes: Uint8Arr
   return { bytes: new Uint8Array(await fs.readFile(abs)), fileName: path.basename(abs), isDirectory: false };
 }
 
+/** A pack file goes by its extension: every other package is a folder or a .zip. */
+export const isPackFile = (file: string): boolean => /\.json$/i.test(file);
+
+export const GRAPHIC_NEEDS_PACK = '--graphic picks one graphic of a .noacgpack.json; this is one graphic already.';
+
+/** The graphics of a pack file, or the one named `only`. */
+export async function packTemplates(input: string, only: string | undefined, bridge: BridgeClient): Promise<SpxTemplate[]> {
+  await mustBeInside(path.resolve(input));
+  const pack = await fs.readFile(input, 'utf8').catch(() => { throw new UsageError(`cannot read ${input}.`); });
+  const all = await bridge.packGraphics(pack);
+  if (only === undefined) return all;
+  const found = all.filter((t) => t.name === only);
+  if (found.length === 0) throw new UsageError(`${input} has no graphic "${only}". It has ${all.map((t) => `"${t.name}"`).join(', ')}.`);
+  return found;
+}
+
 /** The entries of a package zip, keyed by path with the top folder stripped. */
 export async function packageEntries(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
   const zip = await (await loadJsZip()).loadAsync(bytes);
@@ -120,6 +138,13 @@ export async function packageEntries(bytes: Uint8Array): Promise<Map<string, Uin
   const out = new Map<string, Uint8Array>();
   for (const e of entries) out.set(e.rel.slice(strip.length), await zip.files[e.zipPath].async('uint8array'));
   return out;
+}
+
+/** The zip with these files in it as well, by their full path. */
+export async function addToZip(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>): Promise<Uint8Array> {
+  const zip = await (await loadJsZip()).loadAsync(bytes);
+  for (const [name, data] of files) zip.file(name, data);
+  return zip.generateAsync({ type: 'uint8array' });
 }
 
 export interface UnzipOptions {

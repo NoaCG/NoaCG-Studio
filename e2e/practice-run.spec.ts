@@ -113,6 +113,13 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   // The score goes up in the page's own monitor and takes a goal; then a name is corrected.
   await take('House Score');
   await expect(cue('House Score')).toHaveClass(/up-here/);
+  // Its dashes and its UP are the practice's blue, not the red of PROGRAM (#4552).
+  await expect(cue('House Score')).toHaveCSS('border-top-color', 'rgb(124, 196, 255)');
+  await expect(cue('House Score').locator('.pd-tag.up')).toHaveCSS('color', 'rgb(124, 196, 255)');
+  // The folder's own panel says it in the same blue.
+  await page.locator('.pd-folder', { hasText: 'Break' }).getByTestId('select-folder').click();
+  await expect(page.locator('.pd-folder-editor .pd-tag.up').first()).toHaveCSS('color', 'rgb(124, 196, 255)');
+  await cue('House Score').getByTestId('select-cue').click();
   await page.getByTestId('cue-action-goalA').click();
   await expect(page.getByTestId('cue-field-f1')).toHaveValue('1');
   await page.getByTestId('cue-field-f0').fill('HOM');
@@ -134,6 +141,8 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   // The clip plays on the pretend CasparCG and is taken off.
   await take('OPENER');
   await expect(cue('OPENER')).toHaveClass(/on-air/);
+  // Nothing is on air in a practice, so no row is red: it wears the practice line's blue (#4542).
+  expect(await cue('OPENER').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(16, 52, 77)');
   await expect(cue('OPENER').getByTestId('cue-length')).toHaveText(/^-0:0\d/);
   await expect(rows.first()).toContainText('Play OPENER');
   await expect(rows.first()).toContainText('Length not known');

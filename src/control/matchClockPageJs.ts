@@ -37,6 +37,14 @@ function clockPlain(raw) {
   return at === -1 ? t : t.slice(0, at).trim();
 }
 
+// noClockValue(): what stands in a box that sets a clock is no time and no number (matchClockWire.ts).
+function noClockValue(typed) { return !/\\d/.test(typed); }
+// Whether the operator stands in a box they have emptied: nothing may be written into it then.
+function emptiedByHand(input) { return document.activeElement === input && noClockValue(input.value); }
+
+// Another window in front is not leaving a box, though a browser reports it as a change and a blur.
+function onlyWindowLeft(input) { return document.activeElement === input && !document.hasFocus(); }
+
 // clockOrigin(): the stamp in epoch ms, or null for a held value. A stamp that is not a number
 // reads as absent — a broken stamp must degrade to a held clock showing the right time, never
 // to a clock counting from 1970.
@@ -166,19 +174,61 @@ function clocksInFields(g) {
   return (g && g.clock && !g.clock.events ? [g.clock] : []).concat((g && g.moreClocks) || []);
 }
 
+// clocksAtZero(): the declared clocks that stopped because the match clock ran out by itself (#4535,
+// matchClockWire.ts stoppedAtZero): each held where it stood at the zero, or {}. This page's own
+// press is the instant every output gets, so it needs no margin around the zero. wireOf(field) is the
+// value last sent. One the event itself carries is a new time, and stands.
+function clocksAtZero(match, clocks, msg, wireOf, at) {
+  var stopped = {};
+  var zero = match ? clockZero(wireOf(match.field)) : null;
+  if (zero === null || at < zero || (msg.t !== 'update' && msg.t !== 'event')) return stopped;
+  clocks.forEach(function (clock) {
+    var held = wireOf(clock.field);
+    if (msg.t === 'event' && msg.payload && msg.payload[clock.field] !== undefined) return;
+    if (!clockStopsWith(match, clock) || clockOrigin(held) === null || clockOrigin(held) >= zero) return;
+    stopped[clock.field] = clockSlottedStep(clock, { t: 'event', event: CLOCK_NATIVE_EVENTS.stop }, held, zero).value;
+  });
+  return stopped;
+}
+function clockStopsWith(match, clock) { return !!(match && clock.on && clock.on.stop.indexOf(CLOCK_NATIVE_EVENTS.stop) !== -1); }
+// When a running countdown reaches 0:00, or null for one that is held or stands there already.
+function clockZero(held) {
+  var origin = clockOrigin(held), seconds = clockSeconds(held);
+  return origin === null || seconds === 0 ? null : origin + seconds * 1000;
+}
+
 // clockVerbRows(): one row with what it does to those clocks: rows, the messages to send in order,
-// row, the one of them that is msg, and values, the clock fields it moved. valueOf(field) is where
-// that clock stands. An Update's time is folded into it (clockTyped), so a correction runs on
+// row, the one of them that is msg, values, the clock fields it moved, and stopped, those the match
+// clock's own end held first. valueOf(field) is where
+// that clock stands: for a press, the time in the page's box or cue, sent or not. wireOf(field) is the
+// value last sent, when that can differ. An Update's time is folded into it (clockTyped), so a correction runs on
 // from this press and a resend moves nothing (#4406). A Stop or Start the native clock has sent with
 // an event reaches the declared clocks too; one sent with a typed time is left out if it would
 // (matchClockWire.ts pressBeside).
-function clockVerbRows(clocks, msg, valueOf, at) {
+function clockVerbRows(clocks, msg, valueOf, at, wireOf) {
+  wireOf = wireOf || valueOf;
   var values = {}, before = {}, after = {}, press = null;
+  var match = clocks.filter(function (c) { return !c.on && c.countsDown; })[0];
+  var matchHeld = match && valueOf(match.field);
+  if (match && msg.payload && msg.payload[match.field] !== undefined) matchHeld = msg.payload[match.field];
+  if (match && matchHeld == null) matchHeld = match.seed;
+  var zero = match ? clockZero(wireOf(match.field)) : null;
+  var stopped = clocksAtZero(match, clocks, msg, wireOf, at);
+  // Where a verb finds each clock: a time typed and not sent yet, as always, else the time at the zero.
+  var stands = {};
+  for (var still in stopped) {
+    values[still] = before[still] = stopped[still];
+    if (valueOf(still) === wireOf(still)) stands[still] = stopped[still];
+  }
   if (msg.t === 'update') {
     var data = Object.assign({}, msg.data);
     clocks.forEach(function (clock) {
       if (data[clock.field] === undefined) return;
+      // A resend is one of the time the clock had before the zero held it.
       var folded = clockTyped(valueOf(clock.field), data[clock.field]);
+      var atZero = stopped[clock.field];
+      if (atZero !== undefined) folded = folded === valueOf(clock.field) ? atZero : clockTyped(atZero, data[clock.field]);
+      stands[clock.field] = folded;
       if (folded !== data[clock.field]) data[clock.field] = values[clock.field] = folded;
     });
     for (var moved in values) { msg = Object.assign({}, msg, { data: data }); break; }
@@ -187,10 +237,22 @@ function clockVerbRows(clocks, msg, valueOf, at) {
     return clocks.some(function (c) { return c.on && c.on.start.concat(c.on.stop, c.on.reset).indexOf(event) !== -1; });
   };
   var step = function (clock, row) {
-    var held = values[clock.field] !== undefined ? values[clock.field] : valueOf(clock.field);
+    var held = stands[clock.field] !== undefined ? stands[clock.field] : valueOf(clock.field);
+    var linked = clockStopsWith(match, clock);
     var effect = clockRowStep(clock, row, held, at);
+    // The match clock's Start at 0:00 starts nothing, so no clock that stops with it
+    // (matchClockWire.ts declaredClocksEffect).
+    if (linked && row.t === 'event' && row.event === CLOCK_NATIVE_EVENTS.start && clock.on.start.indexOf(row.event) !== -1 && clockSeconds(clockValueAt(matchHeld, true, at)) === 0) {
+      if (held != null && clockOrigin(held) !== null) return;
+      effect = { value: clockSlottedStep(clock, { t: 'event', event: CLOCK_NATIVE_EVENTS.stop }, held == null ? clock.seed : held, at).value, when: 'after' };
+    }
     if (!effect) return;
-    values[clock.field] = effect.value;
+    // Started after the zero: never stamped before it, or it would read as one that stopped there.
+    var read = clockSlots(effect.value);
+    if (linked && zero !== null && at >= zero && clockOrigin(effect.value) !== null && clockOrigin(effect.value) < zero) {
+      effect = { value: clockSlotValue(read.time, zero, read.length, read.sent), when: effect.when };
+    }
+    values[clock.field] = stands[clock.field] = effect.value;
     (effect.when === 'before' ? before : after)[clock.field] = effect.value;
     if (effect.press && !(msg.t === 'update' && heard(effect.press))) press = effect.press;
   };
@@ -203,7 +265,7 @@ function clockVerbRows(clocks, msg, valueOf, at) {
   rows.push(msg);
   if (press) rows.push({ t: 'event', event: press });
   for (var a in after) { rows.push({ t: 'update', data: after }); break; }
-  return { rows: rows, row: msg, values: values };
+  return { rows: rows, row: msg, values: values, stopped: stopped };
 }
 
 // Every match clock: its verbs, a duration's Take and Out, and a running correction. A native clock

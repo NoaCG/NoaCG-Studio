@@ -42,14 +42,14 @@ export default function RequestStep({ onSent }: { onSent: () => void }) {
     >
       <div>
         <h2>Request graphics</h2>
-        <p>Tell us what your show needs. If we can make it, you find it in Community packs.</p>
+        <p>Tell us what your show needs. We read every request and make the ones that would help many people.</p>
       </div>
       <label className="wz-request-field">
         <span>What is the show?</span>
         <textarea rows={2} maxLength={400} value={show} onChange={(e) => setShow(e.target.value)} />
       </label>
       <label className="wz-request-field">
-        <span>Which graphics do you need, and what should they show? <small>Up to three.</small></span>
+        <span>Which graphics do you need, and what should they show?</span>
         <textarea
           rows={5}
           maxLength={800}
@@ -64,8 +64,8 @@ export default function RequestStep({ onSent }: { onSent: () => void }) {
       </label>
       <div className="wz-request-deal">
         <p>
-          <b>Free, and shared with everyone.</b> Good results are published in Community packs, where anyone may use
-          them, also in paid work (licence CC BY 4.0). An AI agent makes the graphics and a person at NoaCG checks
+          <b>Free, and shared with everyone.</b> What we make is published in Community packs, where anyone may use
+          it, also in paid work (licence CC BY 4.0). An AI agent makes the graphics and a person at NoaCG checks
           them. You can change the texts later, but not the colours or layout.
         </p>
         <p>
@@ -82,7 +82,7 @@ export default function RequestStep({ onSent }: { onSent: () => void }) {
         <p className="wz-community-error" role="alert">{link ? 'Leave out links. Describe it in words.' : failure}</p>
       )}
       <div className="wz-request-send">
-        <span className="hint">One open request at a time. We aim to answer by email within two days.</span>
+        <span className="hint">One request at a time, and we can’t make them all. One still unanswered after 90 days is deleted, and you can send a new one.</span>
         <button type="submit" className="primary" disabled={!complete || busy}>
           {busy ? 'Sending…' : 'Send request'}
         </button>

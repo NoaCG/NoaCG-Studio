@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
@@ -9,6 +9,7 @@ import {
   addSavedEntryCues,
   addShowCue,
   addCompanionCue,
+  addObsSceneCue,
   addHttpCue,
   addMidiCue,
   addOscCue,
@@ -27,6 +28,7 @@ import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
+import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
@@ -82,14 +84,27 @@ import { openParts, showOpen } from '../../model/showOpen.ts';
 import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
+import { obsSceneWarning, type ObsScenesLook } from '../../control/obsSceneSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 import { said } from '../../control/practiceWords';
+import { IconLayers } from '../icons';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
 export function nameList(names: string[]): string {
   if (names.length <= 2) return names.join(' and ');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** What sharing its layer does to a graphic whose Take `replaces` those, for the shared-layer mark (control/ografOutcome.ts).
+ *  Warned before air: its Take is refused while one of `refused` is up (AC-2), so of those it says
+ *  only that. */
+function layerSays(replaces: readonly string[], mates: readonly SavedGraphic[], refused: readonly string[]): string {
+  const sharing = mates.map((g) => g.name).filter((name) => !refused.includes(name));
+  return [
+    sharing.length ? sharedLayerSays(sharing, replaces, nameList) : '',
+    refused.length ? `Its Take is refused while ${nameList([...refused])} is on air: not in this OBS scene.` : '',
+  ].filter(Boolean).join(' ');
 }
 
 /** How long the list stays where the operator scrolled it before it follows the air again. */
@@ -138,7 +153,7 @@ interface Aim {
  * ONE LINE A ROW (docs/CLIP_PLAYBACK_PLAN.md §6.2), so about twenty rows show at 1080p where ten
  * did. What the old second line carried is moved, never dropped: the kind and the graphic's name
  * are the kind icon's accessible name and tooltip, the operator note is the ✎ mark's, the layer
- * or the server address is the slot at the row's end (still the clash warning when two graphics
+ * or the server address is the slot at the row's end (with the shared-layer mark when two graphics
  * share a layer), and ON AIR / PVW stay as words beside the tint. e2e/playout-rail-width.spec.ts
  * holds that table.
  *
@@ -196,6 +211,7 @@ export default function CueRundown({
   takeMisses,
   oscMarks,
   companionLooks,
+  obsLook,
   oscOwed,
   cueArms,
   toggleHold,
@@ -204,7 +220,9 @@ export default function CueRundown({
   rundownNote,
   feedbackTarget,
   clashes,
+  meeting,
   sceneClash,
+  layerPeers,
   offstage,
   draft,
   cueGraphicName,
@@ -306,6 +324,8 @@ export default function CueRundown({
   takeMisses: Readonly<Record<string, string>>;
   /** What Companion showed when last asked: a Companion cue's row warns before its Take. */
   companionLooks: CompanionLooks;
+  /** What OBS had when last asked: an OBS scene cue's row warns before its Take. */
+  obsLook: ObsScenesLook;
   /** Each OSC cue's last send, and the OSC cues whose On Out is owed (control/oscMarks.ts). */
   oscMarks: Readonly<Record<string, OscMark>>;
   oscOwed: ReadonlyMap<string, boolean>;
@@ -324,9 +344,13 @@ export default function CueRundown({
   feedbackTarget: RefObject<HTMLDivElement | null>;
   /** Layers two or more graphics share (model/shows `duplicateLayers`). */
   clashes: ReadonlyMap<number, SavedGraphic[]>;
+  /** What a Take of the selected cue meets on its layer now (control/layerMeeting.ts), or nothing. */
+  meeting: { text: string; title: string } | null;
   /** The graphics sharing this one's layer that a Take of it would be refused over, being of another
    *  OBS scene or of none (control/sceneLayers.ts, obs-scene-operations AC-2). Absent: none. */
   sceneClash?: (graphic: string) => readonly string[];
+  /** What a Take of a graphic replaces on its layer (control/ografOutcome.ts `layerPeers`). */
+  layerPeers: (graphic: string) => readonly string[];
   /** A workspace is in front: the rail stays mounted, out of sight. */
   offstage: boolean;
   /** The cue being typed: a row reads its label, note and words from it, so the row redraws as the
@@ -352,7 +376,7 @@ export default function CueRundown({
   /** A row was clicked: with shift it extends the range, with Ctrl (Cmd) it adds or drops the row. */
   clickRow: (row: RundownRow, shift: boolean, toggle: boolean) => void;
   clearRange: () => void;
-  /** A row's clash badge was pressed: select that cue and put its layer repair in front. */
+  /** A row's shared-layer number was pressed: select that cue and put its layer's setting in front. */
   onLayerRepair: (cueId: string) => void;
   removeCue: (cue: ShowCue) => Promise<void>;
   /** Remove the selected cues, in one write, each taken off air first as one removal would be. */
@@ -583,6 +607,31 @@ export default function CueRundown({
     const rowId = rundown.rowOf.get(id);
     if (rowId) list.current?.querySelector(`[data-row="${CSS.escape(rowId)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
+  // ONE CURSOR (#4542). A click leaves keyboard focus on the row it pressed, so when the selection
+  // moves on without the mouse, focus goes with it: left behind, the old row wore a focus ring beside
+  // the selected one, and Enter there selected it again. Focus only ever moves from one rundown row
+  // to another: never out of a text box, a menu or a dialog, and never into the list from elsewhere.
+  const focusCursor = useRef({ cursorRowId, selectedCueId, heldFolderRowId });
+  useLayoutEffect(() => {
+    const was = focusCursor.current;
+    const moved = was.cursorRowId !== cursorRowId;
+    focusCursor.current = { cursorRowId, selectedCueId, heldFolderRowId };
+    const at = document.activeElement;
+    if (finding || !cursorRowId || !(at instanceof HTMLButtonElement) || !list.current?.contains(at) || at.closest('[role="menu"], [data-holds-keys]')) return;
+    const from = at.closest<HTMLElement>('[data-row]');
+    if (!from || from.dataset.row === cursorRowId) return;
+    // A Ctrl-, Shift- or right-click focuses a row the cursor did not move to; any other button in a
+    // row keeps its focus until the cursor moves. Opening a folder moves the cursor to the selected
+    // cue inside it without selecting another: its toggle keeps focus, to close it again.
+    if (at.classList.contains('pd-folder-toggle') && was.selectedCueId === selectedCueId && was.heldFolderRowId === heldFolderRowId) return;
+    if (!moved && !at.classList.contains('pd-cue-label')) return;
+    if (list.current.querySelector('[role="menu"]')) return;
+    list.current.querySelector<HTMLElement>(`[data-row="${CSS.escape(cursorRowId)}"] .pd-cue-label`)?.focus({ preventScroll: true });
+  }, [cursorRowId, selectedCueId, heldFolderRowId, range, finding, menuRowId]);
+  /** The rundown is one stop for Tab, the selected row, and the arrows move between rows. The matches
+   *  of Find are each a stop. */
+  const stopRowId = shownRows.some((r) => r.id === cursorRowId) ? cursorRowId : shownRows[0]?.id;
+  const tabStop = (row: RundownRow): -1 | undefined => (finding || row.id === stopRowId ? undefined : -1);
   const onFindKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -855,6 +904,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    { id: 'add-obs-scene', label: 'OBS scene change', help: 'Changes the scene in OBS on Take, with a stinger or another transition you have in OBS.', disabled: false, footer: false, run: () => {
+      const result = addObsSceneCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueId) selectCue(result.cueId);
+    } },
     { id: 'add-empty-folder', label: 'New folder', help: undefined, disabled: false, footer: false, run: () => void newEmptyFolder() },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
@@ -1044,8 +1099,10 @@ export default function CueRundown({
             const { folder } = row;
             const hidden = folder.collapsed === true ? row.runCues : [];
             const hiddenSelected = hidden.find((c) => c.id === selectedCueId);
-            // A clash never hides behind a collapsed header (§6.2): the header carries it.
-            const hiddenClash = hidden
+            // A shared layer never hides behind a collapsed header (§6.2): the header carries it, the
+            // selected cue's first while its Take meets something.
+            const hiddenMeets = hiddenSelected && meeting ? meeting : null;
+            const hiddenClash = (hiddenMeets ? [hiddenSelected!] : hidden)
               .map((c) => ({ c, g: graphicByPoolId.get(c.sourceId) }))
               .find(({ g }) => g && (clashes.get(graphicLayer(g))?.length ?? 0) > 1);
             const hiddenReplaced = hidden.map((c) => replacedCues.get(c.id)).find(Boolean);
@@ -1068,7 +1125,8 @@ export default function CueRundown({
                 clash={
                   hiddenClash
                     ? {
-                        title: `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. On air they replace each other. Click to repair.`,
+                        title: `${hiddenMeets ? hiddenMeets.title : `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(layerPeers(hiddenClash.g!.name), (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id), sceneClash?.(hiddenClash.g!.name) ?? [])}`} Click to change its layer.`,
+                        meets: !!hiddenMeets,
                         onRepair: () => {
                           toggleFolder(folder.id);
                           onLayerRepair(hiddenClash.c.id);
@@ -1083,6 +1141,7 @@ export default function CueRundown({
                   setRundownNote(null);
                   clickRow(row, shift, toggle);
                 }}
+                tabIndex={tabStop(row)}
                 onToggle={() => toggleFolder(folder.id)}
                 onMenu={() => { if (authoring) setMenuRowId((m) => (m === row.id ? null : row.id)); }}
                 onCloseMenu={() => setMenuRowId(null)}
@@ -1153,19 +1212,19 @@ export default function CueRundown({
           const pictures = poolEntry?.type === 'picture' ? poolEntry.template.assets.length : 0;
           const layer = poolEntry ? graphicLayer(poolEntry) : 0;
           const clashWith = poolEntry ? (clashes.get(layer) ?? []).filter((g) => g.id !== poolEntry.id) : [];
-          // Warned before air: a Take of it is refused while one of these is up (AC-2).
+          const meets = isSelected ? meeting : null;
           const sceneClashWith = poolEntry && clashWith.length ? (sceneClash?.(poolEntry.name) ?? []) : [];
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
           const address = through ? folderSlotOf(through.folder) : ografItem ? (ografLive ? ografUpAt(ografLive, ografItem) : ografPlaceName(ografItem)) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
           const oscCue = isControlCue(cue);
-          const companionWarns = oscCue ? companionWarning(cue, companionLooks) : null;
+          const deviceWarns = oscCue ? companionWarning(cue, companionLooks) ?? obsSceneWarning(cue, obsLook) : null;
           const deviceLocked = oscCue && !!readLocked(cue.control);
-          const sendTags = oscCue ? oscTags(oscMarks[cue.id], oscOwed.has(cue.id), deviceLocked || !!companionWarns) : [];
+          const sendTags = oscCue ? oscTags(oscMarks[cue.id], oscOwed.has(cue.id), deviceLocked || !!deviceWarns) : [];
           // Two state tags are all a device cue's row has room for beside its name (#4342): NOT TAKEN
           // would repeat them, and the row's outline already says it is the selected one.
-          const deviceTagsFull = Number(deviceLocked) + Number(!!companionWarns) + sendTags.length > 1;
+          const deviceTagsFull = Number(deviceLocked) + Number(!!deviceWarns) + sendTags.length > 1;
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
             ? { glyph: '⇢', tone: 'control', name: controlKindName(cue) }
@@ -1227,7 +1286,7 @@ export default function CueRundown({
           return (
             <div
               key={cue.id}
-              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
+              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? (ografSays || offProgram ? ' up-off' : ' up-here') : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={finding ? 'rundown-find-match' : rowTestId(row)}
               {...(finding && row.id === matchIds[activeAt] ? { 'aria-current': 'true' as const } : {})}
               data-row={row.id}
@@ -1266,6 +1325,7 @@ export default function CueRundown({
                   screen reader nothing. */}
               <button
                 className="pd-cue-label"
+                tabIndex={tabStop(row)}
                 // A shift-click extends the selection; it must not also select the text under it.
                 onMouseDown={(e) => e.shiftKey && e.preventDefault()}
                 onClick={(e) => {
@@ -1367,7 +1427,7 @@ export default function CueRundown({
               {/* A TIMED CUE (docs/RUNDOWN_AUTOMATION_PLAN.md §2.1): its length and end, counting
                   while it is on air, and a press holds it. The cue Next cue will take is ARMED. */}
               {laneArm || timedAuto ? (
-                <RowAutoChip auto={timedAuto} arm={laneArm} onToggle={() => toggleHold(cueGraphic!)} onClear={() => manualLane(cueGraphic!)} />
+                <RowAutoChip tabIndex={tabStop(row)} auto={timedAuto} arm={laneArm} onToggle={() => toggleHold(cueGraphic!)} onClear={() => manualLane(cueGraphic!)} />
               ) : null}
               {armingArm && <ArmedTag arm={armingArm} />}
               {/* The row was ON AIR until something else took its slot on the server: said next
@@ -1405,7 +1465,7 @@ export default function CueRundown({
                 </span>
               )}
               {deviceLocked && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
-              {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
+              {deviceWarns && <span className="pd-tag osc-warn" title={deviceWarns.title} data-testid="cue-device-warning">{deviceWarns.text}</span>}
               {sendTags.map((t) => (
                 <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={said(t.title)} data-testid={t.testid}>
                   {said(t.text)}
@@ -1452,20 +1512,22 @@ export default function CueRundown({
                 </span>
               )}
               {/* The LAYER, and the one place a shared layer is announced now that the layer
-                  list is gone (§5): two graphics on one number replace each other on air, so both
-                  rows wear the warning where the operator is already looking, and the badge IS
-                  the door to the repair - it selects the cue and opens its layer under Advanced. */}
+                  list is gone (§5): both rows wear a quiet mark, and the badge IS the door to the
+                  layer - it selects the cue and opens its layer under Advanced. Only the selected
+                  row turns amber, while a Take of it would meet a graphic that is up (#4552). */}
               {poolEntry &&
                 (clashWith.length ? (
                   <button
-                    className="pd-cue-layer clash"
+                    className={`pd-cue-layer shared${meets ? ' meets' : ''}`}
+                    tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. On air they replace each other.${sceneClashWith.length ? ` Its Take is refused while ${nameList([...sceneClashWith])} is on air: not in this OBS scene.` : ''} Click to repair.`}
+                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(layerPeers(poolEntry.name), clashWith, sceneClashWith)}`} Click to change its layer.`}
+                    aria-label={`${graphicBadge}, ${meets ? meets.text : 'shared layer'}`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >
-                    {graphicBadge}
+                    <IconLayers size={11} /> {graphicBadge}
                   </button>
                 ) : (
                   <span
@@ -1499,6 +1561,7 @@ export default function CueRundown({
               <div className="pd-cue-menu-host" inert={!authoring}>
                 <button
                   className="pd-icon pd-cue-more"
+                  tabIndex={tabStop(row)}
                   onClick={() => {
                     setArmedRemove(null);
                     setMenuRowId((m) => (m === rowMenuId ? null : rowMenuId));

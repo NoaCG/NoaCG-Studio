@@ -401,6 +401,7 @@ test('OBS: each graphic shown, changed and hidden in its scene', async (t) => {
   const fake = await startFakeObs({
     scenes: [{ name: 'Show', items: [{ source: 'Strap', enabled: false }, { source: 'Bug', enabled: false }] }, { name: 'Break', items: [{ source: 'Bug', enabled: false }] }],
     inputs: { Strap: { settings: { url: 'http://p/strap' } }, Bug: { settings: { url: 'http://p/bug' } } },
+    transitions: [{ name: 'Cut', kind: 'cut_transition' }, { name: 'Fade', kind: 'fade_transition' }],
   });
   const escaped = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const adapter = createObsAdapter({
@@ -440,6 +441,18 @@ test('OBS: each graphic shown, changed and hidden in its scene', async (t) => {
   await act({ verb: 'take', slot: on('Strap'), item: { kind: 'media', name: 'x' } });
   await act({ verb: 'take', slot: at, item: strap });
   await ask('/state', {});
+
+  // A scene change, for a cue made for it (docs/work-specs/obs-scene-cues).
+  const change = (scene, sendId, more) => ask('/obs/scene', { scene, sendId, ...more });
+  assert.equal((await change('Break', 'o1', { transition: 'Fade' })).sent.length, 3);
+  assert.equal((await change('Break', 'o1', { transition: 'Fade' })).sent.length, 0);
+  assert.equal((await change('Break', 'o2')).reply.sent.already, true);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal((await change('Show', 'o3')).sent.length, 1);
+  assert.equal((await change('Gone', 'o4')).reply.ok, false);
+  assert.equal((await change('Show', 'o5', { transition: 'Gone' })).reply.ok, false);
+  await change('', 'o6');
+  await change('Show', '');
 });
 
 test('an OGraf server: graphics loaded, stepped and stopped on their places', async (t) => {

@@ -188,7 +188,8 @@ test('a driver that cannot start is said, and the next request tries again', asy
   const send = (sendId) => new MidiSender(fake.process).send({ sendId, port: 'Desk', message: note });
   const first = await send('1');
   assert.deepEqual([first.ok, first.error.code, first.error.message], [false, 'refused', 'MIDI is not available on this computer: Failed to initialise RtMidi']);
-  await new Promise((r) => fake.children[0].once('exit', r));
+  // `close`, not `exit`: the sender lets go of the process only once its last line is read.
+  await new Promise((r) => fake.children[0].once('close', r));
   assert.equal((await send('2')).ok, false);
   assert.equal(fake.children.length, 2);
 });

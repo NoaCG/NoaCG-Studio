@@ -1,16 +1,16 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // A DEBATE BOARD'S TWO CLOCKS THROUGH A RESEND, ON A REAL OUTPUT (#2161). The real /output shell with
 // its real boot, stage and machine, and the real dc01 document; only the backend is stood in for, as
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
+// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/control/machineFollow.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { quietRpcBody } from './_quietLog';
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
 import { SHOT_FIELD, withShotClock } from './_shotClock';
@@ -19,10 +19,6 @@ import { SHOT_FIELD, withShotClock } from './_shotClock';
 test.beforeEach(({ context }) => installDoor(context));
 
 const BACKEND = 'https://debate.supabase.test';
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
@@ -83,7 +79,7 @@ async function openDebate(page: Page, savedOn?: string, design = 'dc01', change:
   const rows: Row[] = [];
   let reported: Report | null = null;
   let on = false;
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
@@ -837,13 +833,28 @@ test('a match clock and a shot clock both go on through a reload of the output, 
   const both = [await match(), await shot()];
   await page.reload();
   await expect.poll(async () => [await match(), await shot()], { timeout: 30_000 }).toEqual(both);
+
+  // THE MATCH CLOCK ENDS BY ITSELF (#4535): it reached 0:00 twenty seconds ago with ten on the shot
+  // clock gone, and nobody pressed Stop. The shot clock keeps what it had then, through a goal, the
+  // match clock's Reset and a reload. scripts/clock-at-zero.test.mjs has the rest of the cases.
+  show.write({ t: 'update', data: { f5: '0:20' } }, 41_000);
+  show.write({ t: 'event', event: 'clockStart' }, 40_000);
+  show.write({ t: 'event', event: 'shotNew' }, 30_000);
+  show.write({ t: 'update', data: { ...cue, f5: '0:20', f1: '91' } });
+  await expect.poll(shot, { timeout: 20_000 }).toBe(14);
+  show.write({ t: 'event', event: 'clockReset' });
+  await expect.poll(match, { timeout: 20_000 }).toBe(600);
+  expect(await shot()).toBe(14);
+  await expect.poll(() => show.report()?.data[SHOT_FIELD], { timeout: 20_000 }).toMatch(/^0:14@(p\d+)?\/0:24\/0:24$/);
+  await page.reload();
+  await expect.poll(shot, { timeout: 30_000 }).toBe(14);
 });
 
 // THE OPERATOR'S OWN PAGE rebuilds PROGRAM from the outputs' report when it reloads, on a road of its
 // own (control/airState.ts `restoreItems`): PROGRAM must read what the outputs show.
 test('a reloaded operator page shows a countdown in PROGRAM as the outputs report it: running, held and run out', async ({ page }) => {
   let row: Record<string, unknown> = {};
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const path = new URL(route.request().url()).pathname;
@@ -981,4 +992,76 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
   await expect.poll(() => left(own), { timeout: 20_000 }).toBe(600);
   await page.waitForTimeout(1_200);
   expect(await left(own), 'PREVIEW after its Out').toBe(600);
+});
+
+// ── A BUTTON THAT CARRIES A CLOCK TIME (#4546): the soccer set's score bug, as its set publishes it. ──
+
+/** Home Ground's score bug in the board's place, on air at `0:00`. */
+async function takeTheScorebug(page: Page, edit = (js: string) => js): Promise<Debate> {
+  const pack = JSON.parse(readFileSync(fileURLToPath(new URL('../public/packs/home-ground.noacgpack.json', import.meta.url)), 'utf8')) as {
+    graphics: Spec[];
+  };
+  const { html, css, js, resolution, fps } = pack.graphics.find((g) => g.js.includes('"secondHalf"'))!;
+  const bug = await openDebate(page, undefined, 'dc01', () => ({ html, css, js: edit(js), resolution, fps }));
+  bug.cue = { f0: 'QUA', f1: '0', f2: 'LIN', f3: '0', f4: '1', f5: '0:00', f6: '0', f7: '0', f8: '0' };
+  await page.goto('/output?production=debate-probe');
+  await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
+  bug.write({ t: 'update', data: bug.cue });
+  bug.write({ t: 'play' });
+  await expect(page.locator('body')).toHaveAttribute('data-plays', '1', { timeout: 30_000 });
+  return bug;
+}
+const SECOND_HALF = { t: 'event', event: 'secondHalf', payload: { f4: '2', f5: '45:00', f8: '0' } };
+/** The bug's clock on the screen, and what the output holds of it and of the half. */
+const digits = (page: Page) => board(page).locator('#digits');
+const holds = (bug: Debate, ...fields: string[]) => expect.poll(() => fields.map((f) => bug.report()?.data[f]?.split('@')[0]), { timeout: 20_000 });
+
+test('a Second half or a Half-time that the graphic refuses while its clock runs changes nothing, on the screen and in the report', async ({ page }) => {
+  const bug = await takeTheScorebug(page);
+  bug.write({ t: 'event', event: 'clockStart' }, 600_000);
+  await expect(digits(page)).toHaveText(/^10:0\d$/, { timeout: 20_000 });
+  bug.write(SECOND_HALF);
+  bug.write({ t: 'event', event: 'halfTime', payload: { f4: 'HT', f8: '0' } });
+  await page.waitForTimeout(1_500);
+  await expect(digits(page), 'it runs on').toHaveText(/^10:(0[1-9]|[1-3]\d)$/);
+  bug.write({ t: 'event', event: 'clockStop' });
+  await expect.poll(async () => bug.report()?.data.f5 ?? '', { timeout: 20_000 }).toMatch(/^10:\d\d@(p\d+)?\//);
+  await expect(digits(page)).toHaveText(/^10:\d\d$/);
+  await holds(bug, 'f4').toEqual(['1']);
+
+  // Stopped, the graphic takes it: the screen and the output hold the half's time.
+  bug.write(SECOND_HALF);
+  await expect(digits(page)).toHaveText('45:00', { timeout: 20_000 });
+  await holds(bug, 'f4', 'f5').toEqual(['2', '45:00']);
+});
+
+test('a Second half refused before kick-off does not start the match at 45:00, in an output that restarts too', async ({ page }) => {
+  const bug = await takeTheScorebug(page);
+  bug.write(SECOND_HALF);
+  await page.waitForTimeout(1_500);
+  await page.reload();
+  await expect(digits(page)).toHaveText('0:00', { timeout: 30_000 });
+  bug.write({ t: 'event', event: 'clockStart' }, 60_000);
+  await expect(digits(page)).toHaveText(/^1:0\d$/, { timeout: 20_000 });
+  await holds(bug, 'f4', 'f5').toEqual(['1', '0:00']);
+});
+
+test('a press that the graphic takes after a Take counts, though a Reset it refused counted before', async ({ page }) => {
+  // The board leaves by its own timer, which no command says: its clock runs on, and it refuses Reset.
+  const bug = await takeTheScorebug(page, (js) => js.replace('"transitions": []', '"transitions": [ { "from": "onair", "to": "out", "trigger": "timer", "after": 6 } ]'));
+  const main = () => board(page).locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main);
+  bug.write({ t: 'event', event: 'clockStart' });
+  await expect.poll(main, { timeout: 20_000 }).toBe('off');
+  bug.write({ t: 'event', event: 'clockReset', payload: { f4: '1', f5: '0:00', f8: '0' } });
+  await page.waitForTimeout(300);
+  bug.write({ t: 'update', data: bug.cue });
+  bug.write({ t: 'play' });
+  await page.waitForTimeout(1_000);
+  bug.write({ t: 'event', event: 'clockStop' });
+  await page.waitForTimeout(300);
+  bug.write(SECOND_HALF);
+  await expect(digits(page)).toHaveText('45:00', { timeout: 20_000 });
+  bug.write({ t: 'event', event: 'clockStart' });
+  await expect(digits(page)).toHaveText(/^45:0[1-9]$/, { timeout: 20_000 });
+  await holds(bug, 'f5').toEqual(['45:00']);
 });

@@ -206,7 +206,11 @@ Done with one program on 25 December 2026: two Claude agents, each with one of t
 guide. Each asked once, ran every cue, and named the clip without a file, the locked cue and the device without an address.
 Both also reported sample texts that did not fit the show. One asked for practice answers to be cleared, which are
 forgotten anyway: the command and the guide now say so. A locked cue is tried in a practice, and the answer now says that the show itself
-refuses that press. Codex and Antigravity are not tried yet.
+refuses that press.
+
+Done with the other two on 26 December 2026 on Windows 10, with `noacg` 0.21.0 and a small show of four cues that held the same three
+faults: Codex in its desktop app and on the command line, and Antigravity. Each asked once, ran every cue in order and named all
+three. Limit: they did not practise the shows of AC-8.
 
 ### AC-10: Against a real server
 With CasparCG running: practice moves nothing, then the ordinary page does.

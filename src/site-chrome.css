@@ -54,7 +54,7 @@ header.top a { white-space: nowrap; }
 header.top nav a:not(.btn) { font-size: 14px; color: var(--dim); }
 header.top nav a:not(.btn):hover,
 header.top nav a[aria-current="page"] { color: var(--paper); }
-/* Tools, the one the visitor most often comes back for: outlined, in full paper colour. */
+/* Products, the one the visitor most often comes back for: outlined, in full paper colour. */
 header.top nav a.prominent {
   color: var(--paper); font-weight: 600; padding: 7px 14px; border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--paper) 28%, transparent);
@@ -70,9 +70,10 @@ header.top > .btn { margin-left: 8px; }
   header.top > .btn { margin-left: auto; padding: 10px 18px; }
   header.top nav { order: 1; flex-basis: 100%; margin-left: 0; }
 }
-/* The narrowest phones: the row (287px at the full gap) stays inside the page's margins. */
+/* The narrowest phones: a tighter row stays inside the page's margins. */
 @media (max-width: 340px) {
-  header.top nav { gap: 16px; }
+  header.top nav { gap: 10px; }
+  header.top nav a.prominent { padding: 7px 10px; }
 }
 
 /* ── Buttons (the bar's, and the pages' own calls to action) ── */
@@ -91,6 +92,17 @@ header.top > .btn { margin-left: 8px; }
 footer.site {
   display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between;
   padding: 30px 0 44px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13px;
+}
+/* Four short lists on a row of their own, two by two on a phone. */
+footer.site .lists {
+  flex-basis: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 24px;
+  padding-bottom: 14px;
+}
+footer.site .lists p { margin: 0 0 6px; font-size: 13px; line-height: 1.55; color: var(--faint); }
+footer.site .lists a { display: block; width: fit-content; padding: 4px 0; font-size: 14px; }
+@media (max-width: 680px) {
+  footer.site .lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  footer.site .lists a { padding: 6px 0; }
 }
 footer.site .fm { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
 footer.site a { color: var(--dim); text-decoration: none; }

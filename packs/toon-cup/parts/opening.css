@@ -1,0 +1,10 @@
+.event { position: absolute; left: 0; right: 0; top: 0; padding: 74px 90px 60px; text-align: center; }
+.message { position: absolute; left: 50%; top: 318px; transform: translateX(-50%) rotate(-2deg); max-width: 1400px; padding: 14px 54px 18px; background: var(--accent); color: var(--ink); font-size: 88px; }
+#crew .toon { height: 560px; width: 491px; top: 440px; }
+.nextup { position: absolute; left: 0; right: 0; bottom: 58px; display: flex; justify-content: center; align-items: center; }
+.nextup .plate { display: flex; align-items: center; height: 116px; padding: 0 38px 4px 18px; margin: 0 -5px; font-size: 68px; max-width: 620px; }
+.nextup .token { width: 84px; height: 84px; margin-right: 18px; }
+.nextup .round { padding-left: 38px; font-size: 52px; }
+#crew .one { left: 330px; }
+#crew .two { left: 715px; top: 480px; }
+#crew .three { left: 1090px; }

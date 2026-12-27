@@ -970,6 +970,19 @@ export function setupFields(type: GraphicType): TypeField[] {
   );
 }
 
+/**
+ * What each setup field holds when nobody has touched it, by logical key. Read from the graphic the
+ * design BUILDS, never from the type's declared value: a design keeps its own club colours and its
+ * own marked answer, and a control showing the type's instead names a value the graphic does not
+ * have. Declared field i is the template's i-th, the same mapping `withContentValues` writes by.
+ */
+export function setupDefaults(type: GraphicType, variant: TemplateVariant): Record<string, string> {
+  const built = variant.create({}).fields;
+  return Object.fromEntries(
+    setupFields(type).map((f) => [f.key, built[type.fields.indexOf(f)]?.value ?? f.value]),
+  );
+}
+
 /** The main group's id for a type — what noacgMachineState() keys its pointer by. */
 export function mainGroupId(type: GraphicType): string {
   return type.machine.main?.id ?? MAIN_GROUP_ID;

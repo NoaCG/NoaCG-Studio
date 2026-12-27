@@ -27,6 +27,13 @@ test('two graphics added from the same base on one layer end up on two layers, t
   assert.deepEqual(lost, []);
 });
 
+test('one page publishing while another takes up the publication is no edit lost', () => {
+  const base = show([graphic('anna', 20)]);
+  const at = (minute, record) => ({ hostedSlug: 'abc', outputSlug: 'def', publishedAt: `2026-09-26T00:0${minute}:00.000Z`, publishedRecord: record });
+  const { doc, lost } = mergeTeamShow(base, show(base.graphics, at(1, '2:mine')), show(base.graphics, at(2, '2:theirs')), AT);
+  assert.deepEqual([doc.publishedAt, doc.publishedRecord, lost], ['2026-09-26T00:02:00.000Z', '2:theirs', []]);
+});
+
 test('the moved graphic skips every layer already in use', () => {
   const base = show([graphic('anna', 20), graphic('dan', 22)]);
   const theirs = show([graphic('anna', 20), graphic('dan', 22), graphic('ben', 21)]);

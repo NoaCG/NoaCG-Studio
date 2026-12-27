@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/control/matchClockWire.ts, src/templates/behaviours/clock.ts, src/templates/behaviours/score.ts, src/templates/importedDesign/svg.ts, src/templates/shared/matchClock.ts, src/output/main.ts
+// guards: src/control/matchClockWire.ts, src/control/machineFollow.ts, src/control/airState.ts, src/templates/behaviours/clock.ts, src/templates/behaviours/score.ts, src/templates/importedDesign/svg.ts, src/templates/shared/matchClock.ts, src/output/main.ts
 //
 // THE IMPORTED CLOCK ON THE WIRE (docs/work-specs/jev-svg-import/spec.md, row 9, AC-8, AC-10). A
 // clock an author picks on their own artwork answers to its own namespaced verbs (`clock_start`,
@@ -16,7 +16,8 @@
 // `applyCommand` and its boot recovery) replayed in the same order over the same pure wire
 // functions: an update keeps a stamped clock (`clockValueAfterUpdate`), a row's clock effect
 // (`clockRowEffect`) is written before or after the row, an event carries its row's instant, and a
-// boot writes the report's data, snaps its pose and writes the data again.
+// boot writes the report's data, snaps its pose and writes the data again. A press the graphic refuses
+// (`followCommand`) changes nothing it holds (#4546).
 //
 //   node --test scripts/imported-clock-wire.test.mjs
 import test from 'node:test';
@@ -34,6 +35,8 @@ const SPECS = [
   ['preview/composeDocument.ts', 'NOACG_COMPOSE'],
   ['ai/svgInterpretation/contract.ts', 'NOACG_CONTRACT'],
   ['control/matchClockWire.ts', 'NOACG_WIRE'],
+  ['control/airState.ts', 'NOACG_AIR'],
+  ['control/machineFollow.ts', 'NOACG_FOLLOW'],
   ['templates/catalog.ts', 'NOACG_CATALOG'],
 ].map(([rel, globalName]) => ({ entry: root(`src/${rel}`), globalName }));
 
@@ -49,7 +52,7 @@ const LAG = 700;
 
 /** Runs in the browser: the graphics, and a small production of outputs over one command log. */
 const SETUP = (driven) => {
-  const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_IMPORTED: I, NOACG_CONTRACT: C, NOACG_WIRE: W, NOACG_CATALOG: K } = window;
+  const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_IMPORTED: I, NOACG_CONTRACT: C, NOACG_WIRE: W, NOACG_FOLLOW: F, NOACG_CATALOG: K } = window;
 
   /** The imported score+clock in `mode`, the house scorebug for `native`, the Arena Board, whose clock
    *  sits in a box of its own (#4115), for `arena`, or a saved graphic itself. */
@@ -69,6 +72,7 @@ const SETUP = (driven) => {
   window.__production = (template) => {
     const spec = W.clockSpecFromHtml(template.html, template.js);
     const field = spec.field;
+    const machine = F.machineToFollow(template.js);
     const prod = { wall: 1800000000000, log: [], outputs: [], spec, template };
     const iso = (t) => new Date(t).toISOString();
 
@@ -83,12 +87,15 @@ const SETUP = (driven) => {
       frame.style.cssText = `position:fixed;left:0;top:0;width:${template.resolution.width}px;height:${template.resolution.height}px;border:0;`;
       await new Promise((resolve) => { frame.onload = resolve; frame.srcdoc = srcdoc; document.body.appendChild(frame); });
       out.w = frame.contentWindow;
+      out.stands = machine ? F.atRest(machine) : undefined;
     };
 
     /** output/main.ts `applyCommand`, the clock's half of it, in its order. */
     const deliver = (out, row) => {
       const { w } = out;
       let msg = row.msg;
+      const told = F.followCommand(machine, out.stands, msg, { spec, value: out.held[field] }, w.Date.now());
+      const counts = told.msg && { ...row, msg: told.msg };
       if (msg.t === 'update') {
         const prior = out.held;
         const merged = { ...prior, ...msg.data };
@@ -97,10 +104,10 @@ const SETUP = (driven) => {
           msg = { ...msg, data: { ...msg.data, [field]: merged[field] } };
         }
         out.held = merged;
-      } else if (msg.t === 'event' && msg.payload) {
-        out.held = { ...out.held, ...msg.payload };
+      } else if (counts?.msg.t === 'event' && counts.msg.payload) {
+        out.held = { ...out.held, ...counts.msg.payload };
       }
-      const effect = W.clockRowEffect(row, spec, out.held[field], w.Date.now());
+      const effect = counts && W.clockRowEffect(counts, spec, out.held[field], w.Date.now());
       const write = (value) => {
         out.held = { ...out.held, [field]: value };
         w.update(JSON.stringify({ [field]: value }));
@@ -113,8 +120,10 @@ const SETUP = (driven) => {
         w.noacgEventAt = W.rowInstant(row.created_at, w.Date.now());
         w.noacgDispatch(msg.event, msg.payload);
       }
-      if (effect?.press) w.noacgDispatch(effect.press);
+      const press = told.press ?? effect?.press;
+      if (press) w.noacgDispatch(press);
       if (effect?.when === 'after') write(effect.value);
+      out.stands = told.after(press, out.held[field]);
       out.seen = row.seq;
     };
 
@@ -149,6 +158,7 @@ const SETUP = (driven) => {
       out.held = { ...report.data };
       out.w.update(JSON.stringify(report.data));
       out.w.noacgSnap(report.groups, { timers: true });
+      out.stands = F.followCommand(machine, out.stands, { t: 'snap', snap: report.groups }, { spec, value: report.data[field] }, out.w.Date.now()).after();
       out.w.update(JSON.stringify(report.data));
       for (const row of prod.log.filter((r) => r.seq > report.seq)) deliver(out, row);
     };
@@ -255,6 +265,24 @@ const HOLDS = ({ html, js }) => {
     otherGroup: read('"groups": [', `"groups": [ { "id": "pp", "initial": "off", "states": [ { "id": "off", "name": "Off" }, { "id": "on", "name": "On" } ], "transitions": [ ${arrow('off', 'on', 'clockStart')}, ${arrow('on', 'off', 'clockReset')}, ${arrow('on', 'off', 'ppEnd')} ] },`, 'resets'),
     broken: read('"transitions": []', '"transitions": 5'),
   };
+};
+
+/** Runs in the browser: a graphic's clocks as the operator's pages keep them, against a reading of their own. */
+const KEPT = ({ html, js }) => {
+  const { NOACG_AIR: A, NOACG_WIRE: W, NOACG_CATALOG: K } = window;
+  const graphics = Object.values(K.CATALOG).flat().filter((v) => v.create).map((v) => v.create({})).filter((t) => /-clock|data-speaking/.test(t.html));
+  const changed = js.replace(/function markBreak\(\)\s*\{\s*stopMatchClock\(\);/, 'function markBreak() {');
+  if (changed === js) throw new Error('the saved scorebug has no break to change');
+  const shot = '<span id="f90" data-count="down" data-start="0:24" data-start-on="shotStart shotNew" data-stop-on="shotStop clockStop" data-reset-on="shotNew">0:24</span>';
+  const all = [...graphics, { html: `${html}${shot}`, js }, { html, js }, { html, js: changed }, { html, js }, { html: html.replace(/data-start="[^"]*"/, 'data-start="7:07"'), js }];
+  const own = (t) => ({ clock: W.clockSpecFromHtml(t.html, t.js), pair: W.speakingClocksFromHtml(t.html), declared: W.declaredClocksFromHtml(t.html) });
+  const kept = (t) => { const { clock, pair, declared } = A.graphicClocks(t.html, t.js); return { clock, pair, declared }; };
+  const wrong = [];
+  const first = [A.graphicClocks(html, js), A.graphicClocks(html, changed)];
+  const both = [A.graphicClocks(html, js), A.graphicClocks(html, changed)];
+  const declared = kept({ html: `${html}${shot}`, js }).declared.length;
+  for (let round = 0; round < 2; round += 1) all.forEach((t, i) => JSON.stringify(kept(t)) !== JSON.stringify(own(t)) && wrong.push(`${round}: ${t.name ?? i}`));
+  return { wrong, count: graphics.length, codeCounts: JSON.stringify(kept({ html, js })) !== JSON.stringify(kept({ html, js: changed })), declared, onceOnly: first.every((r, i) => r === both[i]) };
 };
 
 /** Long enough for any state's transition, and its calls, to have run. */
@@ -384,6 +412,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
       'a scorebug saved before #3196, Full time': await paused(SAVED_SCOREBUG, 'final'),
     },
     holds: await page.evaluate(HOLDS, SAVED_SCOREBUG),
+    kept: await page.evaluate(KEPT, SAVED_SCOREBUG),
     ranOut: { 'the Arena Board': await ranOut('arena'), 'an imported duration': await ranOut('duration') },
     caughtUp: {
       'the house scorebug': await caughtUp('native'),
@@ -820,4 +849,13 @@ test('same-value off-air fields become the Take length on both outputs and survi
     assert.match(row.A.held, /^0:30@\d+\/0:30\/0:30$/, label);
     assert.ok(secs(row.A.value) <= 30 && secs(row.A.value) >= 27, row.A.value);
   }
+});
+
+test('the clocks kept for an operator’s page are what a new reading says, for the catalogue, a changed graphic and a declared clock', () => {
+  const { kept } = runs;
+  assert.ok(kept.count > 10, `${kept.count} graphics with a clock`);
+  assert.deepEqual(kept.wrong, []);
+  assert.ok(kept.codeCounts, 'the same markup with other code is read again');
+  assert.equal(kept.declared, 1, 'a clock declared beside the match clock is among them');
+  assert.ok(kept.onceOnly, 'and the same graphic is not, asked for with two codes in turn');
 });

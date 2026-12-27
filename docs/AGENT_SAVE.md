@@ -621,7 +621,7 @@ stay as ordinary library records and copies.
 | 400 | `invalid` | no operation id, a bad id or record, an id that is not the caller's live library graphic, a community pack graphic, or another type |
 | 403 | `forbidden` | the key lacks `graphics:update` |
 | 404 | `not_found` | the deployment has no route or no 0145 yet: nothing was saved |
-| 409 | `conflict` | the operation was used for something else, or by another credential |
+| 409 | `conflict` | the operation was used for something else, or by another credential; or an `unedited` update met records that kept changing: nothing was saved, run the command again |
 
 ## 13. What a save would do, saving it again, shared data and large files
 
@@ -652,7 +652,10 @@ and a graphic whose library record or production copy no longer matches it is `b
 reason. §12 writes every production of the account's that holds the graphic, so the plan names the
 others (`alsoIn`) and an edited copy in one of them blocks the update too. The update is sent with
 `unedited: true`, and §12's door looks at the record and the copies again just before it writes, so an
-edit synced after the plan is kept too. A copy whose library record the caller cannot read, deleted
+edit synced after the plan is kept too. It writes only over that look: `agent_replace_graphic_seen` (0203)
+locks the rows and compares the `updatedAt` of each with the one looked at (#4537). When one moved, or another
+production took the graphic, nothing is written and the door looks again, three times in all, since a typed cue
+moves a production too. The same operation sent again after it landed is answered, a hand edit since included. A copy whose library record the caller cannot read, deleted
 since or a teammate's, is asked about by its name and never updated. What a graphic that is there
 does not take, its rundown rows and another layer, is said in the plan and in the result (`leftOut`).
 
@@ -786,6 +789,8 @@ one that is not published, or a published one on air. The rules and why: `docs/w
   (`--on-air`, `air` in the body), and it has functions of its own (`agent_air_*`), so a command, a page or a server
   from before it can neither ask, press nor allow one. It holds for one publication. Only the tab where Allow was
   pressed answers, and a press that has not arrived within 8 seconds, or at Stop, is given up.
+- **An ask names its agent** (R25, migration 0204): `agent` in the body, one of the route's own list, shown before the name of
+  the sign-in. It decides nothing. A database without `agent_ask_named` asks as before.
 - **In a practice every cue** (`docs/work-specs/practice-run/spec.md` Q16 to Q18). A page that practises lets nothing
   out, so there the agent also takes clips, device cues and folders (`src/control/agentPractice.ts`), and reads what
   each press would have sent. Such a page names itself with its own kind of page id, so an ordinary page never
