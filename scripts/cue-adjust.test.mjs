@@ -935,9 +935,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // starts when a sound fails to load (issue #3068), for the shorter log read (issue #3073), and
     // for countdowns that keep their time and logs told apart (issues #4156, #4157), and for a press
     // its page marked refused, which the output does not keep (issue #4570), and for rows read after
-    // the page was hidden, which run at the time they were sent (issue #4619).
+    // the page was hidden, which run at the time they were sent (issue #4619),
+    // and for a value the template throws on, which costs only itself after a reload (issue #4647).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '8f57dd2ae14aa8b1929445fa5baafb03f1106e7cd9780c5adbd6fd048341657a');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '31d7a3af17ec0e0683d327ab98336d13a75aaa443f90b66b0e04fc2acc3738e6');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
