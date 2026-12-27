@@ -189,6 +189,7 @@ export function startStudio(ask) {
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
   for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? view.graphics[0]).name));
+  by('spx').addEventListener('click', () => exported(by('spx'), 'spx', upright));
   by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
 }
 
@@ -202,6 +203,7 @@ export function drawStudio(next, current) {
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
   by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
+  by('spx').hidden = !view.spx;
   const ready = Boolean(view.studio && view.project && view.graphics.length);
   by('tostudio').hidden = !ready;
   by('tostudio').disabled = view.state !== 'idle';

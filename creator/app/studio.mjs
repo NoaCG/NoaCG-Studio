@@ -1,10 +1,11 @@
 // The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
 // the list, NoaCG Studio is asked only whether they are signed in. The graphics and the rundown go there, for the
 // plan and to be added, when they press the button.
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
+import { besides, moved, readRundown, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
 
 /** Upright graphics have a production of their own: one production has one picture, and that would become
  *  a square as large as both. So a project remembers up to two. */
@@ -32,10 +33,11 @@ const cuesOf = async (bench) => {
  * @param {typeof noacg} [parts.command]
  */
 export function studioActions({ bench, scratch, onChange, open, where, shown = async () => null, studio = new Studio({ scratch }), command = noacg }) {
-  /** Whether the installed `noacg` can say what a save would do. Without that the button is not there. */
+  /** What the installed `noacg` can do: say what a save would do, and write for SPX. A button for the rest is not there. */
   let able = false;
+  let spx = false;
   void studio.clear?.();
-  void command(['--help']).then(({ output }) => { able = output.includes('--plan'); if (able) onChange(); });
+  void command(['--help']).then(({ output }) => { able = output.includes('--plan'); spx = output.includes('--for spx'); if (able) onChange(); });
   /** The project that the last plan was made for. */
   let planned = null;
   let page = null;
@@ -61,13 +63,13 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
     const file = await where(name);
     if (!file) return false;
     // On a copy: the command also renews files of a package, and that would be a change without an undo.
-    const result = await studio.onCopy(bench.project.folder, graphics, (folders) => command(args(file, folders)));
+    const result = await studio.onCopy(bench.project.folder, graphics, async (folders, beside) => command(await args(file, folders, beside)));
     if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
     return path.basename(file);
   };
   return {
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
+    also: () => ({ studio: able, spx, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
     actions: {
       account: () => studio.account(),
       signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
@@ -129,6 +131,18 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
       openstudio: (upright) => (pageOf(bench.project, upright === true) ? open(pageOf(bench.project, upright === true)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
+      /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
+      spx: (upright) => {
+        const others = apart(upright === true);
+        const { name } = bench.project;
+        return write(`${name} for SPX.zip`, bench.graphics.filter(({ title }) => !others.includes(title)).map((one) => one.name), async (file, folders, beside) => {
+          const rundown = besides(await readRundown(bench.project.folder), others);
+          const cues = path.join(beside, RUNDOWN);
+          // SPX plays only graphics: a clip or a device has no place in its rundown.
+          if (rundown) await fs.writeFile(cues, JSON.stringify(rundown.cues.filter(({ graphic }) => graphic !== undefined)));
+          return ['pack', ...folders, '--name', name, ...(rundown ? ['--rundown', cues] : []), '--for', 'spx', '--out', file];
+        });
+      },
       /** One graphic as it stands on the picture, in its full size and with nothing around it. */
       still: async (graphic) => {
         const { data = {}, presses = [] } = await shown(String(graphic)) ?? {};
