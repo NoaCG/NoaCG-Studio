@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, outVmixTake, outVmixUnnamed, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
+const { slotAddress } = await import('../src/control/playoutSlots.ts');
 const { stoppedOutcome, serverTakesOut } = await import('../src/control/serverTakesOut.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
@@ -647,7 +648,7 @@ function vmixTaking() {
     takes.end(out, outcome);
     return stoppedOutcome(out, outcome, c.label) ?? outcome;
   };
-  const allOut = async (cues, watch = () => () => {}) => {
+  const allOut = async (cues, watch = () => () => {}, unnamed = []) => {
     const notes = [];
     const cuts = [];
     const taken = takes.stop();
@@ -656,7 +657,10 @@ function vmixTaking() {
       async (c, vmixCut) => vmixCut.current() && vmixCut.owns()
         ? runVmixAndRecord(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && vmixCut.owns()) }, intentOf(r.rundown, c, 'out', { label: 'All out', options: { cut: true, vmixCut } }), vmixCut.current)
         : null,
-      { held: [], cut: (held, { current, before }) => outVmixTake(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && current()) }, held, current, before) },
+      { held: unnamed, cut: (held, { current, before }) => {
+        const io = { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && current()) };
+        return 'cue' in held ? outVmixTake(r.h.store, io, held, current, before) : outVmixUnnamed(r.h.store, io, held, current);
+      } },
       note => notes.push(note), taken);
     return { notes, cuts };
   };
@@ -704,6 +708,41 @@ test('All out over a vMix clip with another Take out: everything is off and noth
     await take;
     const { notes, cuts } = await clearing;
     assert.deepEqual([notes, cuts.filter(c => c && !c.ok), r.selected.get('clips')], [note, [], plays]);
+  }
+});
+
+test('All out takes off a vMix clip whose cue is gone under a refused Take (#4694)', async () => {
+  for (const answer of [{ state: 'refused', detail: 'its key' }, { state: 'server', detail: 'file missing', playerUncertain: true }]) {
+    const r = vmixTaking();
+    await r.take(r.a);
+    r.drawn();
+    const { slot, instance } = r.h.store.ownership.get().onAir[r.a.sourceId];
+    const gone = { slot, instance, file: 'clip.mov' };
+    // As the next reading files it once its cue has left the rundown.
+    r.h.store.apply(parts => ({ ...parts, ownership: { ...parts.ownership, onAir: {}, vmixUnnamed: { [slotAddress(slot)]: gone } } }));
+    const held = r.hold();
+    const take = r.take(r.b);
+    await tick();
+    const clearing = r.allOut([], undefined, [gone]);
+    held.resolve(answer);
+    await take;
+    assert.deepEqual([(await clearing).notes, r.sent.map(s => s[1]), r.selected.get('clips')], [[], ['take', 'out'], undefined]);
+  }
+});
+
+test('All out pressed twice over a vMix clip under a refused Take takes it off once and says nothing failed (#4694)', async () => {
+  for (const answer of [{ state: 'refused', detail: 'its key' }, { state: 'server', detail: 'file missing', playerUncertain: true }]) {
+    const r = vmixTaking();
+    await r.take(r.a);
+    r.drawn();
+    const held = r.hold();
+    const take = r.take(r.b);
+    await tick();
+    const clearing = [r.allOut([r.a]), r.allOut([r.a])];
+    held.resolve(answer);
+    await take;
+    assert.deepEqual((await Promise.all(clearing)).flatMap(c => c.notes), []);
+    assert.deepEqual([r.sent.map(s => s[1]), r.selected.get('clips')], [['take', 'out'], undefined]);
   }
 });
 

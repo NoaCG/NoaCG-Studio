@@ -123,8 +123,9 @@ export async function finishVmixAllOut(
   const say = () => report([ofCues, ofUnnamed].filter(Boolean).join(' '));
   // At once, on its own: a graphic's clear below may wait for the network.
   const scope = { settings, pairing: pairing!, current: () => paired };
-  /** What played at the press on the player a Take went to. */
-  const before = ({ slot }: ServerTakeOut) => slot && Object.values(original).find(live => slotAddress(live.slot) === slotAddress(slot))?.instance;
+  /** What played at the press on the player a Take went to, its cue still in the rundown or not. */
+  const before = ({ slot }: ServerTakeOut) => slot
+    && [...Object.values(original), ...unnamed.held].find(held => slotAddress(held.slot) === slotAddress(slot))?.instance;
   const cuts = pairing ? [
     ...outNow.map(take => unnamed.cut(take, { ...scope, before: before(take) })),
     ...unnamed.held.map(held => unnamed.cut(held, scope)),
@@ -196,8 +197,7 @@ export function outVmixTake(
   return cut.then(failure => take.lost ? unsure : failure);
 }
 
-/** The vMix playbacks All out has taken off for a Take that was out, so a second press or a second Take
- *  on the player never cuts one twice. */
+/** The vMix playbacks this page has taken off, so All out never cuts one again for a Take that was out. */
 const cutPlaybacks = new WeakMap<ServerPlayoutStore, Set<string>>();
 function cutAlready(store: ServerPlayoutStore): Set<string> {
   let cut = cutPlaybacks.get(store);
@@ -299,6 +299,7 @@ export function runVmixAndRecord(
             ? { ...action, expectedPlayerInstance: target()?.instance } : action;
         const result = await io.act(sendSettings, request, () => current() && owns());
         if (result.playerUncertain) retirePlayer();
+        if (result.state === 'ok' && request.verb === 'out' && !request.fadeOut && request.expectedPlayerInstance) cutAlready(store).add(request.expectedPlayerInstance);
         return result;
       },
     }, intent, accepted => {
