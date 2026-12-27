@@ -938,6 +938,8 @@ try {
   await until(() => window.locator('#strip .broken:has-text("Cannot be shown")').count(), 1);
   await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Reporter,Reporter upright');
   await see('4d stuck').catch(() => see('4d stuck'));
+  // The next graphic may still be loading on a slow computer.
+  await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).webContents.mainFrame.frames.some((frame) => { try { return frame.url.startsWith('http://127.0.0.1'); } catch { return false; } })), true);
   // The program itself knows better whether its window is well, and that no graphic shares its process.
   assert.deepEqual(await app.evaluate(async ({ BrowserWindow }) => {
     const { webContents } = BrowserWindow.getAllWindows().find((one) => one.isVisible());

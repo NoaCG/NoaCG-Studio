@@ -619,7 +619,8 @@ test('what an agent starts from is not shown before the agent looks at its own v
   } });
   await conversation.send(agent, 'Start from a template');
   // How often the files are seen between two steps depends on the computer. What is shown does not.
-  assert.equal(seen[0], '<b>BLAND</b> hidden');
+  // A file that is being written can be empty for a moment.
+  assert.equal(seen.find((one) => one.startsWith('<')), '<b>BLAND</b> hidden');
   assert.deepEqual(seen.filter((one) => one.endsWith('shown')), ['<b>OWN</b> shown']);
   assert.equal(seen.at(-1), '<b>OWN</b> shown');
 });
