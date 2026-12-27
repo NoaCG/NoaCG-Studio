@@ -174,7 +174,13 @@ async function answer(sessionId, prompt) {
     const moment = () => new Promise((resolve) => { setTimeout(resolve, 150); });
     await moment();
     await act(sessionId, own('validate', { path: there }), false, () => []);
-    await act(sessionId, { kind: 'edit', title: 'Edit', locations: [{ path: path.join(there, 'index.html') }] }, false, write('bracket/index.html', '<b>OWN</b>'));
+    await act(sessionId, { kind: 'edit', title: 'Edit', locations: [{ path: path.join(there, 'index.html') }] }, false, () => {
+      // All at once: the window may look at any moment, and between two steps of a real agent there is more time.
+      const file = path.join(project, '..', 'own.html');
+      fs.writeFileSync(file, '<b>OWN</b>');
+      fs.renameSync(file, path.join(there, 'index.html'));
+      return [];
+    });
     await moment();
     await act(sessionId, own('screenshot', { path: there }), false, () => []);
     talk('Made it.');

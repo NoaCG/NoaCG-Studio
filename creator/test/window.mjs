@@ -258,7 +258,8 @@ async function studio() {
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#panels iframe').count(), 2);
-  await window.click('#tostudio');
+  // What somebody types right after the press is not lost: the name comes when it can be changed.
+  assert.equal(await window.evaluate(() => { document.getElementById('tostudio').click(); return document.getElementById('studioname').hidden; }), true);
 
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.fill('#production', THERE);
