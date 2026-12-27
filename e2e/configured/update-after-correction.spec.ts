@@ -8,7 +8,7 @@
 // themselves are scripts/graphic-verbs.test.mjs's and scripts/air-corrections.test.mjs's.
 // The second test is the same between the production page and Operate, each way round. The third is
 // a Re-take, a place nudged on air, and the other page's own fresh Take (#3998).
-// covers: src/control/airCorrections.ts, src/control/graphicVerbs.ts, src/control/cueShare.ts
+// covers: src/control/airCorrections.ts, src/control/graphicVerbs.ts, src/control/cueShare.ts, src/model/dataChanges.ts
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
@@ -106,6 +106,25 @@ test('an Update pressed right after another page corrected the name on air sends
   await field(page).fill('Older Name');
   await page.getByTestId('verb-update').click();
   await expect.poll(async () => (await namesSent(page, slug)).slice(4), { timeout: 15_000 }).toEqual(['Older Name']);
+
+  // Typed and off to Operate in the same moment (#4609): it shows the typed name, air keeps its own
+  // until Update there, and opening it sends nothing.
+  await page.unroute(documents);
+  await page.evaluate((key) => {
+    const box = document.querySelector<HTMLInputElement>('[data-testid="cue-field-f0"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, 'Typed And Gone');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    window.location.hash = `#/operate/${key}`;
+  }, id);
+  const text = page.getByTestId('operate-text');
+  await page.getByTestId('dock-cue').first().getByTestId('dock-cue-select').click({ timeout: 30_000 });
+  await expect(text).toHaveAttribute('data-live', 'true', { timeout: 30_000 });
+  await expect(text.getByTestId('operate-field-f0')).toHaveValue('Typed And Gone');
+  await expect(text.getByTestId('operate-update')).toHaveClass(/primary/);
+  await expect(onAir(other)).toContainText('Older Name');
+  expect((await namesSent(page, slug)).slice(5), 'opening Operate sends nothing').toEqual([]);
+  await text.getByTestId('operate-update').click();
+  await expect.poll(async () => (await namesSent(page, slug)).slice(5), { timeout: 15_000 }).toEqual(['Typed And Gone']);
 });
 
 test('a name corrected on Operate stays on air when the production page presses Update at once, and the other way round', async ({ page, browser }) => {

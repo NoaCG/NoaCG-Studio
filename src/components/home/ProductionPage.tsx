@@ -50,6 +50,7 @@ import {
   type ShowCue,
   type ShowFolder,
 } from '../../model/shows';
+import { dataChangeCount } from '../../model/dataChanges';
 import { folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
@@ -897,6 +898,11 @@ type ReaderPlan = [
 export default function ProductionPage({ id, sub, dock = false, operate = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; dockSwitch?: DockSwitchHost }) {
   const navigate = useRouter((s) => s.navigate);
   const goBack = useRouter((s) => s.goBack);
+  /** The changes announced before the first read, taken with it. */
+  const [readAt] = useState(dataChangeCount);
+  /** The first read missed a change (below), and the page draws the one that replaced it. */
+  const readLate = useRef(false);
+  const [readAgain, setReadAgain] = useState(false);
   // The mutators return the fresh list — holding it in state (the ControlPanel pattern) keeps
   // an edit from re-parsing every store on every render.
   const [shows, setShows] = useState<Show[]>(() => loadShows());
@@ -934,8 +940,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       followLibrary();
     };
     followLibrary(); // a change between the render and this effect
+    // The production page, Operate or dock left as this one opened saves what was still typed there
+    // after this page's first read: without this a Take here sends the value before it (#4609).
+    if (dataChangeCount() !== readAt) {
+      setShows(loadShows());
+      readLate.current = true;
+      setReadAgain(true);
+    }
     window.addEventListener('spx-data-changed', onDataChanged);
     return () => window.removeEventListener('spx-data-changed', onDataChanged);
+    // The first read is one per page, and a production has its own page (App.tsx).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only on this page's own-reader migration
   const library = useMemo(() => loadGraphics(), [libraryRev]);
@@ -2377,13 +2392,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // production as first loaded: the effect runs after the render that has them.
   const showHere = !!show;
   useEffect(() => {
-    if (!showHere) return;
+    // Judged on the production as read again, when its first read missed a change (#4609).
+    if (!showHere || (readLate.current && !readAgain)) return;
     cueDraft.recover();
     // An account's page can open before its session lets it write: the record waits for that.
     const again = () => cueDraft.recover();
     window.addEventListener('noacg-account-authoring', again);
     return () => window.removeEventListener('noacg-account-authoring', again);
-  }, [cueDraft, showHere]);
+  }, [cueDraft, showHere, readAgain]);
   useEffect(() => { void flushDraft(); void historyRef.current?.closeGroup(); }, [sub, flushDraft]);
 
   // ── PRODUCTION DATA: the tree, and what it resolves to (docs/PRODUCTION_DATA_PLAN.md) ────
