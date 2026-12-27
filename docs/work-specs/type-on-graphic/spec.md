@@ -188,6 +188,9 @@ alone. This tab remembers it, also over a reload, for as long as the setting is 
    finds nothing to type on, or keeps a search word, is gone while its cue is open and when
    that cue is opened again; one that stops or cannot be loaded leaves its place empty until another cue is
    opened, so nothing moves under a press.
+   The place is as large as the graphic with a small margin: at most 0.6 of its size on a screen of 1080
+   lines, no wider than a monitor and no higher than the whole canvas would be. A text that grows past it makes the graphic
+   smaller in the same place, once no box on the picture has the focus.
 6. **A picture that does not answer is taken away.** When the copy leaves a question without an answer
    for 5 seconds, or for 15 before its document's first answer, loading included, it is taken out of the
    page and asked nothing more. Any answer of that document counts, also to an older question. Only seconds in which the page
