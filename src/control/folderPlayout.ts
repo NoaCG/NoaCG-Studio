@@ -84,7 +84,7 @@ export interface FolderPage {
   liveCueOf: () => LiveCueMap;
   setLiveCue: (fold: (map: LiveCueMap) => LiveCueMap) => void;
   /** One verb on the playout server, reporting nothing; null when the cue has no item. */
-  serverVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean; takenAt?: number; at?: Slot }) => Promise<ServerVerbOutcome | null>;
+  serverVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean; takenAt?: number; at?: Slot; late?: boolean }) => Promise<ServerVerbOutcome | null>;
   /** An Out on a graphic is a press on its live candidate's layer (control/selectionAir.ts
    *  `pressOuts`). */
   selectionAired?: (graphic: string, cueId: string, take: { status: 'none' }, moves: boolean) => { landed: () => void; undo: (failed?: { uncertain?: true; stale?: true }) => void };
@@ -333,8 +333,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (reason === 'ended' || !session.alive()) return;
     const cut = reason === 'all-out';
     if ('item' in m) {
-      const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', { ...(cut ? { cut: true } : {}), ...(at ? { at } : {}) });
-      if (off && !off.ok) p.note(off.note);
+      const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', { late: true, ...(cut ? { cut: true } : {}), ...(at ? { at } : {}) });
+      // The Out or All out that stopped the Take may have taken this off already, or said why not:
+      // that stands, and this second one adds nothing (#4692).
+      if (off && !off.ok && !off.unheld) p.note(off.note);
       return;
     }
     const settle = p.selectionAired ? pressOuts(p.selectionAired, [m.graphic]) : null;
