@@ -21,9 +21,11 @@ jobs:
           node-version: 24
       - run: npm --prefix cli ci
       - run: npm --prefix cli run build
-      # macOS runs the Bridge from npm; there is no one-file Bridge for it.
       - name: The npm package's Bridge
         run: node cli/scripts/midi-proof/prove.mjs node cli/dist/index.js bridge
+      - run: npm --prefix cli run build:exe
+      - name: The one-file Bridge
+        run: node cli/scripts/midi-proof/prove.mjs "$PWD/cli/dist-exe/NoaCG-Bridge"
 
   windows:
     runs-on: windows-latest

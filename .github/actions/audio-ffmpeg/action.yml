@@ -10,7 +10,7 @@ description: >
 
 inputs:
   target:
-    description: linux or win64
+    description: linux, macos (on a Mac runner) or win64
     default: linux
 outputs:
   dir:
