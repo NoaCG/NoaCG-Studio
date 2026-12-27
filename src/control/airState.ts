@@ -34,6 +34,7 @@ import {
   clockRowEffect,
   clockSpecFromHtml,
   clockValueAfterUpdate,
+  countdownField,
   declaredClocksEffect,
   declaredClocksFromHtml,
   plainClockValue,
@@ -43,6 +44,7 @@ import {
   speakingClockRowEffect,
   speakingClocksFromHtml,
   stoppedAtZero,
+  zoneField,
   type ClockSpec,
   type SpeakingClockPair,
 } from './matchClockWire.ts';
@@ -52,7 +54,6 @@ import { appearanceEquals, lookAfter, reportedLook, type AppliedAppearance, type
 import { oidOf } from './commandRoads.ts';
 import { judgeSelfClear, markerKnown } from './selfClear.ts';
 import { typedValuesOf, type TypedValues } from '../model/ografTyped.ts';
-import { countdownField, zoneField } from '../templates/shared/clock.ts';
 
 /** The clocks each graphic's published markup carries, by the name the wire uses. A graphic
  *  carries one kind or the other, never both. */

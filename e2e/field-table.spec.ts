@@ -432,6 +432,9 @@ test('one graphic’s control page: an emptied number stays empty and airs empty
   // A press counts an empty score from nought.
   await page.getByRole('button', { name: 'Goal A' }).click();
   await expect(home).toHaveValue('1');
+  await home.fill('');
+  await page.locator('.field-row').filter({ has: home }).getByTitle('Up').click();
+  await expect(home).toHaveValue('1');
   // What the graphic starts with may be empty now too.
   await home.fill('');
   await page.getByRole('button', { name: 'Make default data' }).click();
