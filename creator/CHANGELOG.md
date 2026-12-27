@@ -7,6 +7,7 @@ The newest version stands first. Its section is the text of its release page.
 The first version for everybody to try. It is an alpha: expect faults, and check every graphic before a show.
 
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to a production in NoaCG Studio, or save it as OGraf, as a NoaCG package or as a picture.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and

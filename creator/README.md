@@ -47,6 +47,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/newer.mjs` | Whether a newer version is out, or this one was withdrawn |
 | `src/page.mjs` | Keeps a copy of the page of noacg.studio that checks graphics, for when the site cannot be reached |
 | `app/watch.mjs` | Ends a graphic that never answers again |
+| `src/show.mjs` | The running order of a show: what a row means, what is missing, and what goes to Studio |
 | `src/studio.mjs` | Plans a save to Studio and adds exactly what was shown |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
@@ -55,7 +56,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
 | `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
 | `src/dictate.mjs` | Starts the computer's own dictation |
-| `src/shared/` | Studio's spreadsheet readers and kits, made by `node scripts/build-shared.mjs`. Not edited by hand |
+| `src/shared/` | Studio's spreadsheet readers, kits and rundown checks, made by `node scripts/build-shared.mjs`. Not edited by hand |
 
 Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
 validate` after it are one turn, so they are one step. A change by another program becomes a step of

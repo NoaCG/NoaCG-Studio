@@ -88,8 +88,10 @@ function panel(look, files) {
     const known = JSON.parse(localStorage.getItem(own) ?? 'null');
     localStorage.setItem(own, JSON.stringify(now));
     if (!known) sessionStorage.setItem('creator-press', 'Play');
-    // The panel can be older than the graphic: the check that renews it comes a moment after an edit.
-    const before = known ?? Object.fromEntries(controls.map(({ key, defaultValue }) => [key, defaultValue]));
+    // The panel can be older than the graphic: the check that renews it comes a moment after an edit. While it
+    // has not sent anything, it would send its own.
+    const sent = JSON.parse(localStorage.getItem(`noacg-log-${channel}`) ?? 'null')?.data;
+    const before = (sent ? known : null) ?? Object.fromEntries(controls.map(({ key, defaultValue }) => [key, defaultValue]));
     // A value that changed in the files wins over the one that this panel remembers.
     const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
     if (!changed.length) continue;
