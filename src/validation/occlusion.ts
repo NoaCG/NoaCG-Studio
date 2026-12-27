@@ -191,11 +191,14 @@ export function hitEverything(doc: Document): () => void {
  * crawling item passing under the fixed label at the head of the crawl. That is the ticker
  * idiom - measured motion travelling behind something by design - and it is the same set the
  * overlap and overflow checks already exempt for the same reason one line up.
+ *
+ * The elements that cover something are added to `covers`.
  */
 export function measureOcclusion(
   win: Window,
   leaves: readonly Element[],
   exempt: readonly Element[] = [],
+  covers?: Set<Element>,
 ): OcclusionReading[] {
   const doc = win.document;
   const release = hitEverything(doc);
@@ -222,6 +225,7 @@ export function measureOcclusion(
             if (hit.contains(leaf)) break;                          // its own ancestor - behind it
             if (!paintsOver(hit, win)) continue;                    // a transparent layer - look under
             covered += 1;
+            covers?.add(hit);
             const name = describe(hit);
             by.set(name, (by.get(name) ?? 0) + 1);
             break;

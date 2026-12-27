@@ -1820,14 +1820,22 @@ export async function benchTemplateRuntime(
       }
       return by;
     };
-    let onTheWayAt = { words: '', places: new Map<Element, string>() };
+    /** The same for what covers a text, which can also fade or be wiped off it. */
+    const uncoveredBy = (el: Element) => `${movedBy(el)} ${effectiveOpacity(el, win)} ${placeOf(el, win).clips}`;
+    let onTheWayAt = { words: '', places: new Map<Element, string>(), covers: new Map<Element, string>() };
     let stressedOnTheWay: FrameIssues[] = [];
     for (let i = 0; i < presses; i++) {
       call('next');
       stressedOnTheWay = await pressSettles(i < presses - 1 ? undefined : (frame) => {
         const { found } = judge(doubled, frame);
         if (messages(found).length) {
-          onTheWayAt = { words: wordsOnScreen(collectLeaves(win)), places: new Map(frame.map((el) => [el, movedBy(el)])) };
+          const covers = new Set<Element>();
+          measureOcclusion(win, frame, exempt, covers);
+          onTheWayAt = {
+            words: wordsOnScreen(collectLeaves(win)),
+            places: new Map(frame.map((el) => [el, movedBy(el)])),
+            covers: new Map([...covers].map((el) => [el, uncoveredBy(el)])),
+          };
         }
         return found;
       });
@@ -1835,9 +1843,10 @@ export async function benchTemplateRuntime(
     await wait(80);
     const stressed = await judgeSettled(doubled);
     // The same words, moved by nothing since, and whole: the graphic fitted them on the way. A banner
-    // that slid in and out again has the same words too, but something moved them.
+    // that slid in and out again has the same words too, but something moved them, or what covered them.
     if (stressed.words === onTheWayAt.words
-      && [...onTheWayAt.places].every(([el, by]) => movedBy(el) === by)) stressedOnTheWay = [];
+      && [...onTheWayAt.places].every(([el, by]) => movedBy(el) === by)
+      && [...onTheWayAt.covers].every(([el, by]) => uncoveredBy(el) === by)) stressedOnTheWay = [];
     recordRest(stressed.found, stressedOnTheWay, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the

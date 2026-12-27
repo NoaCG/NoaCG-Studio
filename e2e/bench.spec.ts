@@ -642,6 +642,16 @@ test.describe('runtime bench detection fixtures', () => {
         fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
     })()`) as Found;
     expect(rules(res.errors)).toEqual(['bench-stress']);
+    // A panel that covers the end of the long name for 4 s and then slides, fades or is wiped away.
+    for (const leaves of ["{ x: 900, duration: 0.2 }", "{ autoAlpha: 0, duration: 0.2 }", "{ clipPath: 'inset(0% 0% 0% 100%)', duration: 0.2 }"]) {
+      const away = `gsap.timeline().set('#p', { x: 0, autoAlpha: 1, clipPath: 'inset(0% 0% 0% 0%)' }).to('#p', ${leaves}, 4.2);`;
+      const covered = await page.evaluate(`(async () => { ${HELPERS}
+        return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>') + '<div id="p" style="position:absolute;left:335px;top:80px;width:300px;height:100px;background:#c00"></div>')} + '</div>'),
+          js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${away} };`)}),
+          fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
+      })()`) as Found;
+      expect(rules(covered.errors), leaves).toEqual(['bench-stress']);
+    }
     // The same when it only grows for a while, and so stands over its own place all the time.
     const grows = "gsap.timeline().to('#a', { scale: 3, transformOrigin: '0 0', duration: 0.2 }).to('#a', { scale: 1, duration: 0.2 }, 4.2);";
     const grown = await page.evaluate(`(async () => { ${HELPERS}
