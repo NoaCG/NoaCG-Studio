@@ -336,8 +336,10 @@ export default defineConfig(({ command, mode }) => {
       // function came from (scripts/e2e-build-sources.mjs, e2e/_trace.ts).
       ...(e2e ? { sourcemap: true } : {}),
       // The e2e build's manifest tells e2e/_door.ts where the registry chunk landed, for documents
-      // the app does not boot.
-      ...(e2e ? { manifest: true } : {}),
+      // the app does not boot. The site's own build reads it for /bridge-files.json, with the
+      // licences of the code (scripts/write-bridge-files.mjs).
+      manifest: true,
+      license: !e2e,
       // The e2e build keeps function and class names UNMANGLED, which is not the `keepNames`
       // above: the identifiers themselves keep their source spelling, so call sites and `.name`
       // agree. The suite's fault injectors pick a write out by the function names on its stack

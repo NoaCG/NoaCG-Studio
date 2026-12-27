@@ -111,6 +111,7 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   'scripts/gen-video-font-css.mjs', // postinstall and the renderer bundle embed these fonts
   'scripts/prerender.mjs',
   'scripts/report-function-count.mjs',
+  'scripts/write-bridge-files.mjs',
   'scripts/write-version.mjs',
   // Loaded by vite.config.ts, which the build runs, and changing what it writes: the page
   // generators and what they read, the catalog index, /panel.json, the Skew Protection
