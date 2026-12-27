@@ -23,7 +23,7 @@ import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
-import { hidePicture, pictureHidden, pictureTrial } from '../../model/pictureTrial';
+import { pictureMode, pictureShown, pictureTrial, showPicture } from '../../model/pictureTrial';
 import type { PictureField } from './PictureEditor';
 import { PictureSlot } from './PictureSlot';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
@@ -1772,7 +1772,10 @@ export default function CueEditor({
    *  page's: e2e/playout-air-contract.spec.ts proves typing moves this one and not that one. */
   const renders = useRef(0);
   renders.current += 1;
-  const [noPicture, setNoPicture] = useState(pictureHidden);
+  /** Whether this cue's picture shows: settled when it is opened, so that a field that gets a source
+   *  while it is typed in does not take the picture away. */
+  const picture = useRef({ cue: '', mode: pictureMode(), shown: false });
+  const [, setPicturePresses] = useState(0);
   /** Why the last layer change was refused (setCueLayer), cleared by the next one. */
   const [layerRefused, setLayerRefused] = useState<{ cueId: string; error: string } | null>(null);
   const layerRefusal = layerRefused?.cueId === editingCue.id ? layerRefused.error : null;
@@ -1937,6 +1940,10 @@ export default function CueEditor({
         sharedOrder: orderFor(editingCue, d.key),
       };
     });
+  if (picture.current.cue !== editingCue.id || picture.current.mode !== pictureMode()) {
+    picture.current = { cue: editingCue.id, mode: pictureMode(), shown: pictureShown(poolGraphic.id, onPicture.length, onPicture.some((one) => listColumns(one.descriptor) !== null)) };
+  }
+  const { shown: pictureShows } = picture.current;
   /** The box of one field, in a band or in a cell of the table. */
   const fieldBox = (key: string) => {
     const d = descriptorByKey.get(key);
@@ -2093,17 +2100,18 @@ export default function CueEditor({
           fed={fed.filter((source) => source.kind !== 'youtube')}
           onDisconnect={(source) => disconnect(Object.keys(bound).filter((f) => isSourcePath(source.id, bound[f])))}
         />
-        {onPicture.length > 0 && !fieldsFolded && (
+        {onPicture.length > 0 && !fieldsFolded && pictureMode() !== 'off' && (
           <button
             type="button"
             className="pd-editor-switch"
             onClick={() => {
-              hidePicture(!noPicture);
-              setNoPicture(!noPicture);
+              showPicture(poolGraphic.id, !pictureShows);
+              picture.current.shown = !pictureShows;
+              setPicturePresses((n) => n + 1);
             }}
             data-testid="picture-toggle"
           >
-            {noPicture ? 'Show picture' : 'Hide picture'}
+            {pictureShows ? 'Hide picture' : 'Show picture'}
           </button>
         )}
         {/* Phone only (the bottom bar carries TAKE/Next/Out): Update belongs beside the
@@ -2163,7 +2171,7 @@ export default function CueEditor({
 
       {!fieldsFolded && (
       <div id="pd-setup-fields">
-      {!noPicture && <PictureSlot key={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />}
+      {pictureShows && <PictureSlot key={`${editingCue.id}:${pictureMode()}`} graphic={poolGraphic.id} cue={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />}
       <div className="pd-fields">
         {/* LOAD A DATA ROW (the Data workspace's other half): a table whose column names
             match this graphic's field titles offers its rows here. Loading fills the
