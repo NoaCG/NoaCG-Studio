@@ -21,7 +21,7 @@ const readBack = (handle: FileHandleLike): Promise<SourceRead> =>
   fileRead({ handle: async () => handle, format: 'xlsx', sheet: TAB, shape: 'values', once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS));
 
 /** The names of every file a production here reads, in lower case. */
-const takenNames = () => new Set(loadShows().flatMap((s) => (s.sources ?? []).flatMap((o) => (o.kind === 'file' ? [fileNameOf(o.config).toLowerCase()] : []))));
+export const takenNames = () => new Set(loadShows().flatMap((s) => (s.sources ?? []).flatMap((o) => (o.kind === 'file' ? [fileNameOf(o.config).toLowerCase()] : []))));
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

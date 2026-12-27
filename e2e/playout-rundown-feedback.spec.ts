@@ -141,6 +141,7 @@ for (const width of [1600, 390]) {
     await expect(menu.getByRole('menuitem')).toHaveText([
       'Cue on selected graphic', 'Graphic from library…', 'New graphic…', 'Upload image…',
       'CasparCG files…', 'Audio / effect…', 'OSC cue', 'HTTP cue', 'MIDI cue', 'Companion cue', 'OBS scene change', 'New folder', 'Folder from selected cues',
+      'Cues in a spreadsheet…',
       'Refresh rundown',
     ]);
     await capture(page, `add-menu-${width}`);

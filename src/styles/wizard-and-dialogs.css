@@ -435,6 +435,28 @@
    content column is the whole sheet and takes the height the nav's grid used to give it. */
 .wz-modal.settings-modal.playout-settings-modal { width: min(720px, 94vw); max-width: 720px; height: auto; max-height: 88dvh; }
 .playout-settings-modal .settings-content { flex: 1; }
+/* CUES IN A SPREADSHEET (components/home/CueBookDialog.tsx): a line for each cue that a read would change. */
+.wz-modal.cue-book { width: min(980px, 94vw); max-width: 980px; }
+.cue-book:focus { outline: none; }
+.cue-book-lines { list-style: none; margin: 0; padding: 0; }
+.cue-book-lines > li { border-top: 1px solid var(--hairline); }
+.cue-book-line { display: grid; grid-template-columns: 18px minmax(140px, 240px) minmax(0, 1fr) auto; gap: 14px; align-items: start; margin: 0; padding: 12px 0; font-size: 14px; color: var(--text); cursor: pointer; }
+.cue-book-line p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.cue-book-line s { color: var(--text-dim); }
+.cue-book-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.cue-book-name strong { font-weight: 500; }
+.cue-book-name small { font-size: 12px; color: var(--text-dim); }
+.cue-book-marks { display: grid; gap: 4px; justify-items: end; }
+.cue-book-mark { padding: 2px 9px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+.cue-book-mark.air { background: #b3262d; color: #fff; }
+.cue-book-mark.new { background: rgba(95, 178, 106, 0.22); color: #9adba3; }
+.cue-book-mark.both { background: rgba(246, 166, 35, 0.2); color: var(--amber); }
+.cue-book-more { margin-top: 12px; }
+.cue-book-problems { margin: 14px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-mid); }
+@media (max-width: 640px) {
+  .cue-book-line { grid-template-columns: 18px minmax(0, 1fr); }
+  .cue-book-line > :nth-child(n + 3) { grid-column: 2; justify-items: start; }
+}
 /* The playout systems, one card each. With a single system the card is not a chooser, it is
    the answer to "what does this connect to?" - stated before the form asks for an address. */
 .playout-systems { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }

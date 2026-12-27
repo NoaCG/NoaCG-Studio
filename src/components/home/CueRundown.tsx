@@ -250,6 +250,7 @@ export default function CueRundown({
   setRundownNote,
   uploadPictures,
   setShows,
+  openCueBook,
   refreshRundown,
   refreshing,
   fillingRef,
@@ -414,6 +415,8 @@ export default function CueRundown({
   /** The chosen file becomes the cue that waited for one, as one undoable write. */
   fillFile: (cueId: string, item: Parameters<typeof fillWantedFile>[2], output: { channel: number; layer: number }) => Promise<boolean>;
   setShows: (shows: Show[]) => void;
+  /** Cues in a spreadsheet (home/CueBookDialog.tsx); absent in a practice. */
+  openCueBook?: () => void;
   refreshRundown: () => Promise<void>;
   refreshing: boolean;
 }) {
@@ -994,6 +997,7 @@ export default function CueRundown({
           <LibMenu open={addOpen} onClose={() => setAddOpen(false)} testid="rundown-add-menu" className="pd-rundown-add-menu">
             {addActions.map(action => <button key={action.id} role="menuitem" disabled={!authoring || action.disabled} title={action.help} data-testid={action.id === 'add-cue' ? action.id : `menu-${action.id}`} onClick={pickAdd(action.run)}>{action.label}</button>)}
             <div role="separator" className="pd-setup-sep" />
+            {openCueBook && <button role="menuitem" disabled={!authoring || !cues.length} onClick={pickAdd(openCueBook)} data-testid="rundown-cue-book">Cues in a spreadsheet…</button>}
             <button role="menuitem" disabled={refreshing} onClick={pickAdd(() => void refreshRundown())} data-testid="rundown-refresh">{refreshing ? 'Refreshing…' : 'Refresh rundown'}</button>
           </LibMenu>
           {(vmixOn ? vmixMediaReady : playoutConfigured(playoutSettings)) && <PlayoutItemPicker

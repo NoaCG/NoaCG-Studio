@@ -59,7 +59,7 @@ const words = (id) => { const c = show().cues.find((x) => x.id === id); return c
 
 /** The file as Excel would hand it back: its sheets, to be typed in. */
 async function made(of = show()) {
-  const book = makeBook(bookView(of), newId);
+  const book = makeBook(bookView(of, true), newId);
   const read = await parseWorkbook(await bookFile(book.sheets));
   assert.ok(read.ok);
   return { memory: newMemory(book), sheets: read.sheets };
@@ -249,6 +249,16 @@ test('a browser that knows nothing of the file ticks nothing, and Tick all leave
   assert.equal(press(file, look(file, { memory: null }), { ticks: ['a'] }), null);
   type(file, 'a', 'Title', 'Newer');
   assert.deepEqual(ticks(look(file)), { a: true, b: false, c: false });
+  // Rows that were filled at that first look stay unticked, and one filled later is new.
+  const [early, late] = empties(file);
+  type(file, early, 'Name', 'Dora');
+  const again = look(file, { memory: null });
+  file.memory = remember(null, again.book, bookView(show()), false, again.list.agreed);
+  type(file, late, 'Name', 'Emil');
+  const now = ticks(look(file));
+  assert.deepEqual([now[early], now[late]], [false, true]);
+  // A copy chosen here never gets a tick by itself, read before or not.
+  assert.ok(!Object.values(ticks(look(file, { chosen: true }))).some(Boolean));
 });
 
 test('words sorted or moved without their numbers are not ticked, and whole rows sorted are no change', async () => {
@@ -454,7 +464,7 @@ test('what is left out of the file', () => {
       ...Array.from({ length: 201 }, (_, i) => cue(`m${i}`, 'm', `m${i}`, {})),
     ],
   });
-  const view = bookView(of);
+  const view = bookView(of, true);
   assert.deepEqual(view.graphics.map((g) => [g.name, g.cues.map((c) => c.id)]), [['Name', ['a', 'c']], ['Card', ['d']]]);
   assert.deepEqual(view.left.map((l) => l.name).sort(), ['Ben', 'Join', 'Long', 'Many', 'Only a picture', 'Package', 'Quiz']);
   assert.deepEqual([...view.graphics[0].cues[0].off], ['f0']);

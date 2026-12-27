@@ -18,7 +18,7 @@ export const saveBookHandle = (production: string, handle: FileHandleLike): Prom
 /** Null when this browser has read nothing of the file. */
 export async function loadBookMemory(production: string, file: string): Promise<BookMemory | null> {
   const kept = (await readNote(wordsKey(production, file))) as Partial<BookMemory> | undefined;
-  return kept?.words && Array.isArray(kept.read) ? { words: kept.words, read: kept.read } : null;
+  return kept?.words && Array.isArray(kept.read) ? { ...(kept.made ? { made: true } : {}), words: kept.words, read: kept.read } : null;
 }
 export const saveBookMemory = (production: string, file: string, memory: BookMemory): Promise<boolean> => keepNote(wordsKey(production, file), memory);
 
