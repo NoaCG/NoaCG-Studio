@@ -297,6 +297,16 @@ async function upright() {
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   await see('7c upright added');
+  // The wide ones cannot go to the same rundown.
+  await window.keyboard.press('Escape');
+  await window.click('#strip button:has-text("Reporter"):not(:has-text("upright"))');
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan :text("Only the wide graphics")');
+  await window.click('#studiowhere label:has-text("Another rundown")');
+  await window.waitForSelector('#rundowns button:disabled:has-text("My upright show"):has-text("Has the upright graphics")');
+  assert.equal(await window.isEnabled('#rundowns button:has-text("Live show")'), true);
+  await see('7d not the same rundown');
+  await window.click('#studiowhere label:has-text("New rundown")');
   await window.keyboard.press('Escape');
   // What is gone keeps its name in the chat.
   await window.click('#undo');
@@ -376,6 +386,36 @@ async function studio() {
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.equal(JSON.parse(fs.readFileSync(added, 'utf8')).production, 'Quiz night');
   fs.rmSync(added);
+  // Only the graphics, in no rundown. What went before is not sent again by itself.
+  await window.click('#studiowhere label:has-text("Only my graphics")');
+  await window.waitForSelector('#studioplan li:has-text("Reporter") button:has-text("Add again")');
+  assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
+  assert.equal(await window.isVisible('#studioname'), false);
+  await see('5b2 only the graphics');
+  await window.click('#studioplan li:has-text("Reporter") button:has-text("Add again")');
+  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  assert.equal(await window.locator('#studioplan li').count(), 1);
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("Added to your graphics in NoaCG Studio.")');
+  assert.deepEqual(((one) => [one.production, one.graphics.length])(JSON.parse(fs.readFileSync(added, 'utf8'))), [null, 1]);
+  fs.rmSync(added);
+  // The next time it begins with the rundown of the last time.
+  await window.keyboard.press('Escape');
+  await window.click('#tostudio');
+  await window.waitForSelector('#wentlast:has-text("Quiz night") input:checked');
+  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await see('5b3 the last rundown');
+  // Another one comes from the list, and nothing of the project is told for it.
+  fs.rmSync(path.join(root, 'planned.txt'));
+  await window.click('#studiowhere label:has-text("Another rundown")');
+  await window.waitForSelector('#rundowns button:has-text("Morning show"):has-text("Sports")');
+  await see('5b4 another rundown');
+  await window.click('#rundowns button:has-text("Morning show")');
+  await window.waitForSelector('#studiowhere label:has-text("Morning show") input:checked');
+  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  assert.equal(await window.isVisible('#rundowns'), false);
+  assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
+  await window.click('#studiowhere label:has-text("New rundown")');
   // What came into the project after the list was drawn is shown first, and not added with the press.
   await window.fill('#production', 'Quiz two');
   await window.press('#production', 'Enter');
@@ -385,10 +425,14 @@ async function studio() {
   await window.waitForSelector('#studioplan:has-text("Something changed since you looked")');
   assert.equal(fs.existsSync(added), false);
   await window.evaluate(() => window.creator.do('undo'));
-  // A production that has the graphic asks first, and only the answer brings the button to add.
-  await window.fill('#production', THERE);
+  // A new one never becomes one that is there without a word.
+  await window.fill('#production', THERE.toLowerCase());
   await window.press('#production', 'Enter');
   await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("A rundown called “Late show” is there already.")');
+  await see('5b5 the name is taken');
+  // A production that has the graphic asks first, and only the answer brings the button to add.
+  await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan button:has-text("Add again")');
   assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
   await see('5c there already');
@@ -412,9 +456,12 @@ async function studio() {
   assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
   await see('5d added');
   // A production that is published is never updated from here.
+  await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', LIVE);
   await window.press('#production', 'Enter');
   await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("“Live show” is there already, and it is published.")');
+  await window.click('#studioplan button:has-text("Use that one")');
   await window.waitForSelector('#studioplan:has-text("not changed from here")');
   assert.deepEqual(await window.locator('#studioplan .row button').allInnerTexts(), ['Add again']);
   await see('5d2 published');

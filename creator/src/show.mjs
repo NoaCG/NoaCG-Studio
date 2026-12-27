@@ -27,6 +27,11 @@ export const REMEMBERED = {
   equipment: 'equipment',
   /** What each production got, by its id: see `sentWith`. */
   sent: 'sent',
+  /** Every production that got something, by its id, and every graphic among the person's own: see where.mjs. */
+  rundowns: 'rundowns',
+  library: 'library',
+  /** The operations of the command whose end is known, for as long as it knows them itself. */
+  ended: 'ended',
 };
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');

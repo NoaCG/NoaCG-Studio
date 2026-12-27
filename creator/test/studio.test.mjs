@@ -459,14 +459,14 @@ test('one that landed and was deleted before it was found is not said to be ther
   for (const [status, id] of [[resources('missing', 'saved'), undefined], [resources('saved', 'missing'), 'p1']]) {
     const { one, saves } = later({ status: () => status });
     const found = await one.settle(kept);
-    assert.deepEqual([found.ok, found.reason, found.unconfirmed, found.about?.production.id, saves()], [false, 'deleted', undefined, id, []]);
+    assert.deepEqual([found.ok, found.reason, found.unconfirmed, found.about?.production?.id, found.about?.library, saves()], [false, 'deleted', undefined, id, !id, []], 'its graphics can still be among the person’s own ones');
   }
 });
 
 test('one that did not land is sent once more, the very same, and only where the command knows it', async () => {
   const { kept } = await lost();
   put('strap/index.html', page('f0', 'f1'));
-  const resent = later({ status: () => NOT_FOUND, save: (args) => ({ ok: true, production: { id: 'p1', name: 'News', url: 'https://studio/x' }, graphics: [{ id: 'g1', input: args[1], name: 'Strap' }], same: assert.equal(fs.readFileSync(path.join(args[1], 'index.html'), 'utf8'), page('f0')) }) });
+  const resent = later({ status: () => NOT_FOUND, save: (args) => (args.includes('--plan') ? PLANNED : { ok: true, production: { id: 'p1', name: 'News', url: 'https://studio/x' }, graphics: [{ id: 'g1', input: args[1], name: 'Strap' }], same: assert.equal(fs.readFileSync(path.join(args[1], 'index.html'), 'utf8'), page('f0')) }) });
   const again = structuredClone(kept);
   // A day later, with another command or another sign-in, the command would not know it: a person looks.
   for (const change of [{ at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() }, { version: '0.0.1' }, { who: 'somebody else' }, { what: { ...kept.what, repeat: 'add' } }]) {

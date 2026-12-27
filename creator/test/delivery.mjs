@@ -16,6 +16,7 @@ import { studioActions } from '../app/studio.mjs';
 import { keepSignInIn } from '../src/agents.mjs';
 import { partFor, readRundown, rowsInStudio, writeRundown } from '../src/show.mjs';
 import { answerOf, Studio } from '../src/studio.mjs';
+import { lastOf } from '../src/where.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-delivery-')));
@@ -98,7 +99,7 @@ const site = http.createServer(async (request, response) => {
   for await (const part of request) body.push(part);
   came.push(name);
   const answer = await doors[name].fetch(new Request(`${process.env.NOACG_URL}${request.url}`, { method: request.method, headers: { ...request.headers }, ...(body.length && { body: Buffer.concat(body) }) }));
-  if (away && name !== 'delivery-plan') { response.destroy(); return; }
+  if (away && !['delivery-plan', 'agent-keys'].includes(name)) { response.destroy(); return; }
   response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
 });
 await new Promise((resolve) => { site.listen(0, '127.0.0.1', resolve); });
@@ -130,9 +131,11 @@ function creator(rundown, titles, { broken = [] } = {}) {
     keepChecks: async (results) => { for (const { graphic } of results) checks[graphic] = 'fault'; },
   };
   const { actions } = studioActions({ bench, scratch: path.join(root, 'scratch'), onChange() {}, open() {}, where: async () => null, command: async () => ({ ok: true, output: '' }), studio: new Studio({ scratch: path.join(root, 'scratch'), answer: answerOf }) });
-  return { actions, bench, folder, plan: (production, more) => actions.plan({ graphics: bench.graphics.map(({ name }) => name), production, ...more }) };
+  return { actions, bench, folder, plan: (production, more) => actions.plan({ graphics: bench.graphics.map(({ name }) => name), where: typeof production === 'string' ? { kind: 'new', name: production } : production, ...more }) };
 }
 const stored = (name) => store.productions.find((one) => one.body.name === name && !store.deletedProductions.has(one.id))?.body ?? null;
+/** The rundown that the graphics went to last, as the window offers it. */
+const last = ({ bench }) => ({ kind: 'there', id: lastOf(bench.project, false).id });
 const labels = (show) => show.cues.map(({ label }) => label);
 const said = (name) => console.log(`  ${name}`);
 
@@ -206,7 +209,7 @@ try {
   // The fault is repaired: it comes to the same production, and no row and no light a second time.
   for (const [name, text] of words('Goal')) fs.writeFileSync(path.join(one.folder, 'goal', name), text);
   one.bench.view = async () => ({ cannot: [], checks: {} });
-  const rest = await one.plan('Late show', { repeat: 'update' });
+  const rest = await one.plan(last(one), { repeat: 'update' });
   assert.ok(rest.id, rest.error);
   assert.equal((await one.actions.addtostudio(rest.id)).ok, true);
   assert.deepEqual(labels(stored('Late show')).toSorted(), ['Anna', 'Bo', 'Clock', 'Goal', 'Goal light']);
@@ -231,6 +234,7 @@ try {
 
   // Deleted in Studio, then the very same again, with its light: said as it is, and the next look adds it.
   store.deletedProductions.add(store.productions.find((each) => each.body.name === 'Lost show').id);
+  assert.match((await lost.plan(last(lost))).error, /^This rundown was not found in your account\./);
   const again = await lost.plan('Lost show', { here: true });
   const gone = await lost.actions.addtostudio(again.id);
   assert.deepEqual([gone.ok, gone.reason], [false, 'deleted'], JSON.stringify(gone));

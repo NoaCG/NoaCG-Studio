@@ -15,8 +15,10 @@ import { fieldsIn } from './handedit.mjs';
 import { freshPage } from './page.mjs';
 import { isSource } from './conversation.mjs';
 import { addedBy, againstSent, equipmentGoes, fault, inTheFile, kindOf, partFor, readRundown, rowsInStudio, RUNDOWN, samePlan, waiting } from './show.mjs';
+import { sameName } from './where.mjs';
 
 export const ADDED = 'Added. Nothing is on air until you press Take.';
+const IN_LIBRARY = 'Added to your graphics in NoaCG Studio.';
 /** One `noacg` command with its answer as an object. `onLine` hears its progress. `lost`: it ended without one. */
 export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve) => {
   const child = spawn(process.execPath, [noacgEntry(), ...args, '--json'], { env: { ...agentEnv().env, ...ownSignIn(), ...AS_NODE }, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -40,17 +42,37 @@ export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve)
 /** Whether the files have room. A plan that says nothing about it is not in the way: Studio refuses too. */
 const fits = (storage) => !storage?.adds || storage.used + storage.adds <= storage.limit;
 
-const PUBLISHED = 'This production is published, so Creator does not change its graphics. Add them again as new, or choose another production.';
+const PUBLISHED = 'This rundown is published, so Creator does not change its graphics. Add them again as new, or choose another rundown.';
 const UNKNOWN = 'NoaCG Studio did not say what this update would change, so nothing is updated from here. Add the graphics again, or sign in again and try once more.';
 export const CHANGED = 'Something changed since you looked, so nothing was added. Look at it again.';
 const DELETED = 'This was added before, but it or a part of it was deleted in NoaCG Studio since. Look there, or try again to add it as new.';
 /** Whether the production of a receipt is still there. */
 const stands = (receipt) => receipt?.resources?.some(({ kind, state }) => kind === 'production' && state !== 'missing') === true;
+export const NOT_FOUND = 'This rundown was not found in your account. Choose another one, or make a new one.';
+const NO_SUCH = /\bNo production of yours has the id\b/;
+/** Studio's words for a person, who never saw the id of a rundown. */
+export function plainly(error, { what: { production }, called }) {
+  if (!error || !production) return error;
+  if (NO_SUCH.test(error)) return NOT_FOUND;
+  if (/\bof your productions are named\b/.test(error)) return `You have more than one rundown called “${called}”. Choose one of them.`;
+  return /^[0-9a-f-]{36}$/.test(production) ? error.replaceAll(production, `“${called}”`) : error;
+}
+/** The same for its graphics, which are among the person's own ones also without it. */
+const leftAll = (receipt) => { const all = receipt?.resources?.filter(({ kind }) => kind === 'graphic') ?? []; return all.length > 0 && all.every(({ state }) => state !== 'missing'); };
+/** What was added before and is not all there any more, and what is known of the rest. */
+const deleted = (sending, receipt, production) => ({
+  ok: false, error: DELETED, reason: 'deleted',
+  ...((stands(receipt) || leftAll(receipt)) && { about: { ...aboutOf(sending, stands(receipt) ? production : undefined, sending.graphics), library: leftAll(receipt) } }),
+});
+const NOT_NOW = 'NoaCG Studio could not be asked. Look at your connection, or sign in again.';
 const FAULTS = 'The check found something, so nothing was added.';
 const UNLIKE = 'NoaCG Studio would make other cues than the ones Creator can show you, so nothing can be added from here. Look for a newer Creator.';
 /** How long the command knows an adding again, and so does it only once. */
-const KNOWN_FOR = 24 * 60 * 60 * 1000;
+export const KNOWN_FOR = 24 * 60 * 60 * 1000;
 const list = (names) => new Intl.ListFormat('en').format(names);
+
+/** How many rundowns the person can choose from. */
+const MOST_RUNDOWNS = 50;
 
 /** Everything that a plan promises. How full the storage is can change without changing the promise. */
 const promise = ({ plan, ...told }) => ({ ...told, plan: plan && { ...plan, storage: null } });
@@ -116,6 +138,17 @@ export class Studio {
     return { signedIn: false, ...(problem && { problem }) };
   }
 
+  /** The rundowns that the person can add to, newest first. It asks about the account, and says nothing of a project.
+   *  @returns {Promise<{ rundowns: { id: string, name: string, team?: string, updatedAt?: string, published: boolean }[], more: boolean } | { problem: string }>} */
+  async rundowns() {
+    const { productions, more, error } = await this.answer(['productions']);
+    if (!Array.isArray(productions)) return { problem: /\bmay not read\b/.test(error ?? '') ? 'This sign-in may not see your rundowns. Sign in again and allow it.' : error || 'NoaCG Studio did not answer.' };
+    return {
+      rundowns: productions.filter(({ id }) => typeof id === 'string').slice(0, MOST_RUNDOWNS).map(({ id, name, team, updatedAt, published }) => ({ id, name: String(name ?? ''), ...(team && { team: String(team) }), ...(updatedAt && { updatedAt }), published: published === true })),
+      more: Boolean(more) || productions.length > MOST_RUNDOWNS,
+    };
+  }
+
   /** Opens the person's browser, where they allow it. Creator never sees a password. What the command says
    *  names the account and a part of the key, so nothing of it goes on but the page that it opens.
    *  @param {(page: string) => void} [onPage]
@@ -148,7 +181,9 @@ export class Studio {
    * @param {{ upright: boolean, hasWide: boolean, taken: object | null, here?: boolean }} [what.equipment] where the
    *  equipment cues of the project belong: see `equipmentGoes`
    * @param {Record<string, object>} [what.sent] what each production got before, by its id
-   * @param {string} what.production a new name, or the name or id of one that is there
+   * @param {string} [what.production] a new name, or the name or id of one that is there
+   * @param {boolean} [what.library] only to the person's own graphics, into no production. Nobody has to be asked what
+   *  that would do, so the answer has `library`: whose graphics they are, and the version of each
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
    * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string, repair?: string, refused?: string[], show?: object }>}
    *   `id`: names this plan to `add`; null when another one was asked for since, or when it cannot be done.
@@ -175,11 +210,20 @@ export class Studio {
 
   /** Asks for the plan of a copy, and keeps both when nothing was asked since. */
   async #show(one, turn) {
-    const told = await this.#planOf(one);
+    const asks = this.#account();
+    const [told, { account }] = await Promise.all([this.#lookAt(one, asks), asks]);
     if (turn !== this.#asked) { await gone(one.copy); return { ...told, id: null }; }
-    const id = told.plan && !told.ask && !told.error ? randomUUID() : null;
-    this.#shown = { ...one, id, told };
+    const id = (told.plan || told.library) && !told.ask && !told.error ? randomUUID() : null;
+    this.#shown = { ...one, id, told, account };
     return { ...told, id };
+  }
+
+  #lookAt(one, account) { return one.what.library ? this.#libraryOf(one, account) : this.#planOf(one); }
+
+  async #libraryOf({ what, had }, whose) {
+    const { signedIn, account } = await whose;
+    const about = { leftOut: [], ask: false, lost: [] };
+    return signedIn ? { ...about, library: { account, graphics: what.graphics.map((name, i) => ({ name, title: what.titles[i], version: versionOf(had, name) })) } } : { ...about, error: NOT_NOW, reason: 'not-logged-in' };
   }
 
   async #planOf({ what, copy }) {
@@ -236,8 +280,10 @@ export class Studio {
    *  added, and the answer says `changed`: the new look goes by all that is asked of a first one. Pressed
    *  twice, it is done once. Another plan, for example of another project, waits for its turn.
    *  @param {(sending: object) => Promise<unknown>} [keep] keeps what is being sent, before it is sent. An answer
-   *   with `unconfirmed` leaves it to `settle` */
-  add(id, keep = async () => {}) {
+   *   with `unconfirmed` leaves it to `settle`
+   *  @param {{ graphics?: string[], again?: boolean, ended?: string[] }} [more] for the person's own graphics: those
+   *   that go, and whether one of them went before. `ended`: the operations whose end is known */
+  add(id, keep = async () => {}, more = {}) {
     const same = this.#adding.get(id);
     if (same) return same;
     // Taken now: until its turn comes, somebody can look at another plan.
@@ -246,7 +292,7 @@ export class Studio {
     this.#inUse.add(shown.copy);
     const before = [...this.#adding.values()].at(-1);
     let open = false;
-    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(shown, keep)).then((result) => { open = Boolean(result.unconfirmed); return result; }).finally(async () => {
+    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(shown, keep, more)).then((result) => { open = Boolean(result.unconfirmed); return result; }).finally(async () => {
       this.#adding.delete(id);
       this.#inUse.delete(shown.copy);
       if (!open && this.#shown?.copy !== shown.copy) await gone(shown.copy);
@@ -255,7 +301,7 @@ export class Studio {
     return done;
   }
 
-  async #add(shown, keep) {
+  async #add(shown, keep, { graphics: some = [], again: twice = false, ended = [] }) {
     const { what, copy, had, told } = shown;
     const now = await this.#copy(what.project, what.graphics).catch(() => null);
     if (!now) return { ok: false, error: 'The project cannot be read now, so nothing was added.' };
@@ -264,32 +310,45 @@ export class Studio {
     const over = () => { if (this.#shown === shown) this.#shown = null; return { ok: false, error: CHANGED, changed: true }; };
     if (!same) return over();
     // From here on by its own id: another one can get the same name.
-    const target = { ...what, production: told.plan.production.id ?? what.production };
-    const [again, who] = await Promise.all([this.#planOf({ what: target, copy }), this.#who()]);
-    if (!isDeepStrictEqual(promise(again), promise(told))) return over();
+    const target = what.library ? what : { ...what, production: told.plan.production.id ?? what.production };
+    const asks = this.#account();
+    const [again, { who, account }] = await Promise.all([this.#lookAt({ what: target, copy, had }, asks), asks]);
+    if (!account && shown.account) return { ok: false, error: NOT_NOW, reason: 'not-logged-in' };
+    // Another account can have all of it just the same.
+    if (account !== shown.account || !isDeepStrictEqual(promise(again), promise(told))) return over();
+    const send = async (sending, rundown) => {
+      // Before it goes: Creator can be closed at any moment from here on.
+      await keep(sending);
+      const result = await this.#send(sending, copy, rundown, keep, ended);
+      if (this.#shown === shown) this.#shown = null;
+      return result;
+    };
+    const about = (asks) => ({
+      at: new Date().toISOString(), copy: path.relative(this.scratch, copy), what: asks, version: packageVersion('@noacg/cli'), who, account,
+      graphics: Object.fromEntries(asks.graphics.map((name, i) => [name, { title: asks.titles[i], version: versionOf(had, name) }])),
+    });
+    if (what.library) {
+      const going = what.graphics.flatMap((name, i) => (some.includes(name) ? [[name, what.titles[i]]] : []));
+      return send({ ...about({ project: what.project, library: true, graphics: going.map(([name]) => name), titles: going.map(([, title]) => title), ...(twice && { repeat: 'add' }) }), planned: [], lost: [] });
+    }
     const { production, graphics } = told.plan;
     const comes = addedBy(told.plan);
     const file = await readRundown(copy);
     const part = partOf(file, target, !production.isNew);
-    const { sent: _, ...asks } = target;
-    const sending = {
-      at: new Date().toISOString(), copy: path.relative(this.scratch, copy), what: asks, called: production.name, isNew: production.isNew, ...(production.url && { url: production.url }),
-      version: packageVersion('@noacg/cli'), who, hasRundown: Boolean(part), planned: graphics.map(({ action, poolName }) => ({ action, poolName })),
-      graphics: Object.fromEntries(what.graphics.map((name, i) => [name, { title: what.titles[i], version: versionOf(had, name) }])),
+    const { sent: _, ...wants } = target;
+    return send({
+      ...about(wants), called: production.name, isNew: production.isNew, ...(production.url && { url: production.url }),
+      hasRundown: Boolean(part), planned: graphics.map(({ action, poolName }) => ({ action, poolName })),
       // What a graphic that is there already keeps is not a part of it.
       ...(part && { sent: { rundown: production.isNew ? part.rundown : partFor(file, { titles: comes, all: what.all, existing: true }).rundown, titles: comes } }),
       ...(told.show?.equipment?.goes && { equipment: true }),
       ...(told.leftToDo && { leftToDo: told.leftToDo }), lost: told.lost,
-    };
-    // Before it goes: Creator can be closed at any moment from here on.
-    await keep(sending);
-    const result = await this.#send(sending, copy, part?.rundown, keep);
-    if (this.#shown === shown) this.#shown = null;
-    return result;
+    }, part?.rundown);
   }
 
-  /** Sends it, and says what came of it. */
-  async #send(sending, copy, rundown, keep) {
+  /** Sends it, and says what came of it.
+   *  @param {string[]} [ended] the operations whose end is known already */
+  async #send(sending, copy, rundown, keep, ended = []) {
     const { what } = sending;
     let operation = sending.operation ?? null;
     const heard = (line) => {
@@ -300,16 +359,24 @@ export class Studio {
       void keep({ ...sending, operation }).catch(() => { /* the command knows it for a day by itself */ });
     };
     const result = await this.#save(what, copy, rundown, [], heard);
+    // The command found an adding of before again, so nothing came now: what the person was shown is one more.
+    if (result.ok && what.repeat !== 'update' && ended.includes(operation)) {
+      const { operation: _, ...next } = { ...sending, what: { ...what, repeat: 'add' } };
+      await keep(next);
+      return this.#send(next, copy, rundown, keep, ended.filter((one) => one !== operation));
+    }
     // The command names the operation before it sends anything, so without one nothing was sent.
     const unconfirmed = !result.ok && (result.reason === 'unverified' || Boolean(result.lost) || (!result.reason && operation !== null));
     return { ...this.#outcome(sending, copy, result), ...(unconfirmed && { unconfirmed: true }) };
   }
 
-  #outcome(sending, copy, result) {
-    const { ok, production, error, reason, graphics: added = [], updated = [], kept = [], leftOut = [] } = result;
+  #outcome(sending, copy, { production: went, ...result }) {
+    // An answer that was found again knows what was asked for in the place of the name, and that can be the id.
+    const production = went && { ...went, name: !went.name || went.name === went.id ? sending.called : went.name };
+    const { ok, error, reason, graphics: added = [], updated = [], kept = [], leftOut = [] } = result;
     const nameOf = (one) => path.relative(copy, one.input).split(path.sep).join('/') || '.';
     const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => [nameOf(one), { id: one.id, ...sending.graphics[nameOf(one)] }]));
-    const about = production?.id && { about: aboutOf(sending, production, ids) };
+    const about = (production?.id || (sending.what.library && Object.keys(ids).length > 0)) && { about: aboutOf(sending, production, ids) };
     if (!ok) {
       const done = [...added, ...updated].map(({ name }) => name);
       const left = sending.planned.filter((one) => one.action !== 'keep' && !done.includes(one.poolName)).map((one) => one.poolName);
@@ -317,12 +384,14 @@ export class Studio {
       if (refused.length) return { ok: false, error: FAULTS, reason, refused };
       // The very same was added before, and something of it is not there any more. The command forgets it now, so a
       // new look can add it. A production that is still there keeps what it got.
-      if (reason === 'deleted') return { ok: false, error: DELETED, reason, ...(stands(result.receipt) && about) };
+      if (reason === 'deleted') return deleted(sending, result.receipt, production);
       // What the command says after this is for a terminal.
-      return { ok: false, error: String(error || 'NoaCG Studio did not answer.').replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
+      return { ok: false, error: plainly(String(error || 'NoaCG Studio did not answer.'), sending).replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
     }
+    if (sending.what.library) return { ok: true, message: IN_LIBRARY, notes: [], ...about };
     const titles = new Map(sending.lost.map((one) => [one.graphic, one.fields]));
     const notes = [
+      ...(sending.isNew && production.added ? [`“${production.name}” was made in the meantime, and they went into it.`] : []),
       ...updated.filter((one) => one.dropped?.length).map((one) => `${one.name} no longer has ${list(titles.get(one.name) ?? one.dropped)}.`),
       ...[...new Set(updated.flatMap((one) => one.alsoIn ?? []))].map((name) => `“${name}” has the new version too.`),
       ...leftOut,
@@ -332,10 +401,13 @@ export class Studio {
     return { ok: true, message: ADDED, production: production.name, url: production.url, notes, ...(todo.length && { leftToDo: todo }), ...about };
   }
 
-  /** Which sign-in it is, without saying whose. The command knows an adding again only with the same one. */
-  async #who() {
+  /** Which sign-in it is and whose, as marks that do not say it. The command knows an adding again only with the same
+   *  sign-in. A new one of the same person has the same graphics. */
+  async #account() {
     const { ok, loggedIn, url, account, key } = await this.answer(['whoami']);
-    return ok && loggedIn ? createHash('sha256').update(JSON.stringify([url, account, key?.prefix])).digest('hex').slice(0, 24) : null;
+    const signedIn = Boolean(ok && loggedIn);
+    const mark = (...of) => createHash('sha256').update(JSON.stringify(of)).digest('hex').slice(0, 24);
+    return { signedIn, who: signedIn ? mark(url, account, key?.prefix) : null, account: signedIn && account?.id ? mark(url, account.id) : null };
   }
 
   /** What became of an adding whose answer was lost. It is sent again only where the command does it once.
@@ -352,13 +424,14 @@ export class Studio {
 
   async #settle(sending, copy, keep) {
     const { what, operation, at, version, who } = sending;
-    const is = await this.#who();
-    if (!is) return { ok: false, unconfirmed: true, reason: 'not-logged-in', error: 'NoaCG Studio could not be asked. Look at your connection, or sign in again.' };
+    const { who: is, account } = await this.#account();
+    if (!is) return { ok: false, unconfirmed: true, reason: 'not-logged-in', error: NOT_NOW };
     const whole = await fs.stat(copy).then(() => true, () => false);
     if (what.repeat === 'update') {
       if (!whole) return { ok: false, none: true };
       const { plan, error } = await this.#planOf({ what, copy });
-      if (!plan) return { ok: false, unconfirmed: true, error };
+      // Another account does not have it either, and says nothing about this one.
+      if (!plan) return NO_SUCH.test(error) && sending.account && sending.account === account ? { ok: false, error: NOT_FOUND, reason: 'deleted' } : { ok: false, unconfirmed: true, error: plainly(error, sending) };
       // What landed is there already. The rest gets a new look, with all that a first one has.
       const there = new Set(plan.graphics.filter(({ action }) => action === 'keep').map(({ name }) => name));
       const names = what.graphics.filter((_, i) => there.has(plan.graphics[i]?.name));
@@ -370,23 +443,39 @@ export class Studio {
     }
     if (operation) {
       const { ok, receipt, reason, error } = await this.answer(['status', operation]);
+      if (ok && what.library && receipt?.resources?.length) {
+        if (!leftAll(receipt)) return deleted(sending, receipt);
+        return { ok: true, message: IN_LIBRARY, notes: [], about: aboutOf(sending, undefined, sending.graphics) };
+      }
       const production = ok && receipt?.resources?.find(({ kind }) => kind === 'production');
       // The receipt names no graphic, so they are known by their files and names alone.
-      if (production && receipt.resources.some(({ state }) => state === 'missing')) return { ok: false, error: DELETED, reason: 'deleted', ...(stands(receipt) && { about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) }) };
+      if (production && receipt.resources.some(({ state }) => state === 'missing')) return deleted(sending, receipt, { id: production.id, name: sending.called, url: production.link });
       if (production) return { ...this.#outcome(sending, copy, { ok: true, production: { id: production.id, name: sending.called, url: production.link } }), about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) };
       if (!ok && reason !== 'not-found') return { ok: false, unconfirmed: true, error };
     }
     if (!whole || what.repeat === 'add' || Date.now() - Date.parse(at) > KNOWN_FOR || version !== packageVersion('@noacg/cli') || who !== is) return { ok: false, asks: true };
+    if (sending.isNew) {
+      // The person, or another project, can have made one of this name since. Then it is not a new one any more.
+      const { plan, reason, error } = await this.#planOf({ what, copy });
+      if (plan ? !plan.production.isNew : reason === 'refused') return { ok: false, none: true };
+      if (!plan) return { ok: false, unconfirmed: true, error: plainly(error, sending) };
+    }
     const rundown = sending.hasRundown ? JSON.parse(await fs.readFile(path.join(path.dirname(copy), RUNDOWN), 'utf8')) : null;
     return this.#send(sending, copy, rundown, keep);
   }
 
   /** The person looked and saw it there: finds which production it is. */
   async found(sending) {
+    if (sending.what.library) {
+      await this.forget(sending);
+      return { ok: true, message: IN_LIBRARY, notes: [], about: aboutOf(sending, undefined, sending.graphics) };
+    }
     const { productions = [] } = await this.answer(['productions']);
-    const [one, ...more] = productions.filter(({ id, name }) => (sending.what.production === id || name === sending.called));
+    // One that was there went by its id. Only a new one is known by its name. Which rundown it is can stay unknown,
+    // but the graphics are the person's now.
+    const [one, ...more] = productions.filter(({ id, name }) => (sending.isNew ? sameName(name, sending.called) : sending.what.production === id));
     await this.forget(sending);
-    return { ok: true, message: ADDED, notes: [], ...(sending.leftToDo && { leftToDo: sending.leftToDo }), ...(one?.id && !more.length ? { production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) } : { production: sending.called, about: aboutOf(sending, { name: sending.called }, {}) }) };
+    return { ok: true, message: ADDED, notes: [], ...(sending.leftToDo && { leftToDo: sending.leftToDo }), ...(one?.id && !more.length ? { production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) } : { production: sending.called, about: aboutOf(sending, { name: sending.called }, sending.graphics) }) };
   }
 
   /** The copy of an adding that is settled. */
@@ -419,7 +508,7 @@ export class Studio {
   }
 
   async #save({ graphics, production, repeat }, copy, rundown, more, onLine) {
-    const args = ['save', ...graphics.map((name) => path.join(copy, name)), '--production', production, ...more];
+    const args = ['save', ...graphics.map((name) => path.join(copy, name)), ...(production === undefined ? [] : ['--production', production]), ...more];
     if (repeat) args.push(repeat === 'update' ? '--update' : '--again');
     if (!rundown) return this.answer(args, { onLine });
     // Beside the copy, not in it: this one can be without what the production does not take.
@@ -459,7 +548,8 @@ function refusedBy({ ok, failures = [], validation }, copy, graphics) {
   return validation?.ok === false ? graphics.slice(0, 1) : [];
 }
 
-const aboutOf = ({ sent, equipment }, { id, name, url }, graphics) => ({ production: { id, name, url }, graphics, ...(sent?.titles.length && { sent }), ...(equipment && { equipment: true }) });
+/** What to keep of it. Without a production it is about the person's own graphics. */
+const aboutOf = ({ sent, equipment, account = null }, production, graphics) => ({ ...(production && { production: { id: production.id, name: production.name, url: production.url } }), account, graphics, ...(sent?.titles.length && { sent }), ...(equipment && { equipment: true }) });
 
 /**
  * What a running order means for one production, for the person to read.
