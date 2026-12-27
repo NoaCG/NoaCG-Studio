@@ -2243,8 +2243,8 @@ function clockBox(cue, g, key, input, stage) {
     followAir(cue.graphic);
     if (pvwLive[cue.graphic] === cue.id) send([cueRow(cue, 'preview')]);
   };
-  input.onchange = input.onblur = function (e) {
-    if (e.type === 'blur' && document.activeElement === input) return;   // another window in front
+  input.onchange = input.onblur = function () {
+    if (onlyWindowLeft(input)) return;
     before = null;
     var held = cueValues(cue)[key];
     if (noClockValue(input.value)) input.value = clockOn(g, key) ? clockPlain(held) : held;

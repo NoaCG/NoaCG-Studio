@@ -42,6 +42,9 @@ function noClockValue(typed) { return !/\\d/.test(typed); }
 // Whether the operator stands in a box they have emptied: nothing may be written into it then.
 function emptiedByHand(input) { return document.activeElement === input && noClockValue(input.value); }
 
+// Another window in front is not leaving a box, though a browser reports it as a change and a blur.
+function onlyWindowLeft(input) { return document.activeElement === input && !document.hasFocus(); }
+
 // clockOrigin(): the stamp in epoch ms, or null for a held value. A stamp that is not a number
 // reads as absent — a broken stamp must degrade to a held clock showing the right time, never
 // to a clock counting from 1970.

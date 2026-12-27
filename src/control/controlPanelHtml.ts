@@ -608,16 +608,14 @@ GRAPHICS.forEach(function (g) {
       if (beforeEdit[key] === null) { delete waiting[key]; delete typedAt[key]; }
       paintStaged();
     };
-    var left = function () {
+    input.onchange = input.onblur = function () {
+      if (onlyWindowLeft(input)) return;
       delete beforeEdit[key];
       if (empties && noClockValue(input.value)) input.value = shown(state[key]);
       if (!waiting[key] || !sendsAsTyped()) return;
       delete waiting[key];
       press(sendTyped);
     };
-    input.onchange = left;
-    // Another window in front is not leaving the box.
-    input.onblur = function () { if (document.activeElement !== input) left(); };
     return true;
   }
   // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
@@ -793,6 +791,8 @@ GRAPHICS.forEach(function (g) {
   function runTurn(turn, known) {
     // What was typed after the press stays typed, and staged.
     var typed = {};
+    var waits = Object.assign({}, waiting);
+    var edits = Object.assign({}, beforeEdit);
     var was = {};
     for (var k in state) {
       if (typedAt[k] > turn.typing) { typed[k] = state[k]; state[k] = turn.boxes[k]; }
@@ -809,10 +809,14 @@ GRAPHICS.forEach(function (g) {
       });
       for (var t in typed) {
         state[t] = typed[t];
+        // Still being typed: it goes when its box is left, and what it held before is as it was.
+        if (waits[t]) waiting[t] = true;
+        if (edits[t] !== undefined) beforeEdit[t] = edits[t];
         if (repaint[t]) repaint[t]();
         var box = clockBoxes[t] || (CLOCK && t === CLOCK.field ? clockInput : null);
         if (box && !emptiedByHand(box)) box.value = clockPlain(typed[t]);
       }
+      keepWaiting();
       paintStaged();
     }
   }

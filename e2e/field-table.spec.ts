@@ -947,6 +947,44 @@ test('the exported panel: a clock box emptied while a Start waits for the relay 
   await panel.getByRole('button', { name: '✎ Update' }).click();
   await expect.poll(() => rows.length).toBeGreaterThan(before);
   expect(last()).toBe(started);
+
+  // Typed while a press waits: a time goes when its box is left, and half of one emptied is gone.
+  const wait = async (button: RegExp, typed: string) => {
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    const from = rows.length;
+    await panel.getByRole('button', { name: button }).click();
+    await box.press('Control+a');
+    await box.pressSequentially(typed);
+    hold = null;
+    release();
+    await expect.poll(() => rows.length).toBeGreaterThan(from);
+    await expect(box).toHaveValue(typed);
+    await panel.waitForTimeout(200);
+  };
+  await wait(/Stop clock/, '8');
+  const stopped = last()!;
+  expect(stopped).toMatch(/^\d+:\d\d@/);
+  await panel.locator('.field[data-key="f0"] input').evaluate((el: HTMLInputElement) => { el.value = 'HIFK'; el.dispatchEvent(new Event('input')); });
+  await expect.poll(() => (rows.at(-1)!.msg as { data?: Record<string, string> }).data?.f0).toBe('HIFK');
+  expect(last()).toBe(stopped);
+  await box.fill('');
+  await box.press('Tab');
+  await expect(box).toHaveValue(stopped.split('@')[0]);
+  await wait(/Start clock/, '8:00');
+  expect(last()).not.toMatch(/^8:00/);
+  await expect(panel.locator('.staged-chip')).toBeVisible();
+  // Another window in front is not leaving the box.
+  await box.evaluate((el) => {
+    const { hasFocus } = document;
+    document.hasFocus = () => false;
+    el.dispatchEvent(new Event('change'));
+    el.dispatchEvent(new Event('blur'));
+    document.hasFocus = hasFocus;
+  });
+  await panel.waitForTimeout(200);
+  expect(last()).not.toMatch(/^8:00/);
+  await box.press('Tab');
+  await expect.poll(last).toMatch(/^8:00@1\d{12}/);
 });
 
 test('the cue editor: a match clock emptied keeps its time, and a length deleted letter by letter comes back whole', async ({ page }) => {

@@ -57,13 +57,14 @@ export interface FieldControlProps {
 /** The old value of a box that sets a clock (#4579). `typed` puts it back while nothing that is a time
  *  or a number stands in the box, and says so. It is the value from before the first letter, not a
  *  half deleted one: 10 emptied with Backspace is 10 again, not 1. An edit ends when the box is left,
- *  on Enter, at a press elsewhere on the page and when somebody else writes the value. */
+ *  on Enter, at a press on another control and when somebody else writes the value. */
 function useTakeBack(on: boolean, value: FieldValue, onChange: FieldControlProps['onChange']) {
   const edit = useRef<{ before: FieldValue; now: string } | null>(null);
   useEffect(() => {
     if (!on) return;
     const pressed = (e: PointerEvent) => {
-      if (e.target !== document.activeElement) edit.current = null;
+      const control = e.target instanceof Element && e.target.closest('button, input, select, textarea, [role="button"]');
+      if (control && control !== document.activeElement) edit.current = null;
     };
     window.addEventListener('pointerdown', pressed, true);
     return () => window.removeEventListener('pointerdown', pressed, true);
