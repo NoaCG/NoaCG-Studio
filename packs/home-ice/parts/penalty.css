@@ -1,4 +1,6 @@
 .card { position: absolute; left: 110px; top: 742px; width: 1360px; height: 236px; display: flex; filter: drop-shadow(0 12px 20px rgba(5, 15, 24, 0.4)); }
+/* Room for the shadow: Safari cuts it off at the edge of what the box holds. */
+.card::before { content: ''; position: absolute; left: -60px; top: -60px; right: -60px; bottom: -60px; pointer-events: none; }
 /* The referee's shirt. */
 .stripes { position: relative; width: 260px; flex: none; background: repeating-linear-gradient(90deg, #11181e 0 26px, #f7fafb 26px 52px); }
 .patch { position: absolute; left: 39px; right: 39px; top: 30px; bottom: 30px; background: var(--red); color: #fff; text-align: center; }
