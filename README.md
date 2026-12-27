@@ -157,3 +157,4 @@ confirmed in writing that NoaCG's broadcast use, including bundling it in export
 
 The `cli/` package is **Apache-2.0**, so it can be installed into anyone's toolchain. It is a
 client for any NoaCG deployment; [`docs/AGENT_CLI.md`](docs/AGENT_CLI.md) gives the reasoning.
+NoaCG Creator in `creator/` is **Apache-2.0** too, with the copy of Studio's code in `creator/src/shared/`.

@@ -1,0 +1,62 @@
+// The previews of a project, where one look that fails does not end the looks after it.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { Stage } from '../src/stage.mjs';
+
+test('one look that goes wrong does not stop the ones after it', async (t) => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stage-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  let fail = true;
+  const stage = new Stage({ project, embedIn: 'http://127.0.0.1:1', state: project, onChange: () => {} });
+  await assert.rejects(stage.follow({ *[Symbol.iterator]() { if (fail) throw new Error('EPERM'); }, filter: () => [] }), /EPERM/);
+  fail = false;
+  await stage.follow([]);
+  await stage.close();
+});
+
+test('a folder that cannot be shown is named with the reason, until it can', async (t) => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stage-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  const put = (name) => { fs.mkdirSync(path.join(project, 'clock'), { recursive: true }); fs.writeFileSync(path.join(project, 'clock', name), '<title>Clock</title>'); };
+  put('one.html');
+  put('two.html');
+  let changes = 0;
+  const stage = new Stage({ project, embedIn: 'http://127.0.0.1:1', state: path.join(project, '.state'), onChange: () => { changes += 1; } });
+  t.after(() => stage.close());
+  await stage.follow(['clock']);
+  assert.deepEqual([stage.graphics, stage.failed.map(({ name }) => name), changes], [[], ['clock'], 1]);
+  assert.match(stage.failed[0].why, /\w/);
+  await stage.follow(['clock']);
+  assert.equal(changes, 1, 'the same fault is told once');
+  fs.rmSync(path.join(project, 'clock', 'two.html'));
+  await stage.follow(['clock']);
+  assert.deepEqual([stage.graphics.length, stage.failed], [1, []]);
+});
+
+test('a port that the system keeps for itself is not the end of a graphic', async (t) => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stage-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  fs.mkdirSync(path.join(project, 'clock'));
+  fs.writeFileSync(path.join(project, 'clock', 'clock.html'), '<title>Clock</title>');
+  const stage = new Stage({ project, embedIn: 'http://127.0.0.1:1', state: path.join(project, '.state'), onChange: () => {} });
+  const servers = new Set();
+  // The page of a start that did not work stays open until the program ends, and here that is the test.
+  t.after(async () => { await stage.close(); for (const server of servers) server.close(); });
+  const listen = net.Server.prototype.listen;
+  let kept = 2;
+  t.mock.method(net.Server.prototype, 'listen', function (port, ...rest) {
+    servers.add(this);
+    if (!port || !kept) return listen.call(this, port, ...rest);
+    kept -= 1;
+    process.nextTick(() => this.emit('error', Object.assign(new Error('listen EACCES: permission denied'), { code: 'EACCES' })));
+    return this;
+  });
+  await stage.follow(['clock']);
+  // Newer NoaCG tools take another port by themselves, so that not each of the two has to be met.
+  assert.ok(kept < 2, 'one was refused');
+  assert.deepEqual([stage.graphics.length, stage.failed], [1, []]);
+});
