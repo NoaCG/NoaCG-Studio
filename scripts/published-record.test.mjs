@@ -160,3 +160,11 @@ test('a picture graphic renamed in place, published, then read on a fresh page, 
   clearRecordDigestCache();
   assert.equal(recordChangedSincePublish(structuredClone(live)), false);
 });
+
+test('ordering a list by hand is no unpublished change: only the editor reads it (#4568)', () => {
+  const record = published(show());
+  const byHand = write(record, (r) => { r.cues[0].handOrdered = ['f0']; });
+  assert.equal(recordChangedSincePublish(byHand), false);
+  assert.equal(recordChangedSincePublish(write(byHand, (r) => { r.cues[0].values.f0 = 'Bo'; })), true);
+  assert.equal(recordChangedSincePublish({ ...byHand, publishedRecord: legacyRecordDigest(record) }), false);
+});

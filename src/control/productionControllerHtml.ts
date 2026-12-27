@@ -55,6 +55,8 @@ export interface EmittedCue {
   graphic: string;
   values: Record<string, string>;
   note: string;
+  /** The lists whose order is set by hand at export (`ShowCue.handOrdered`): what the checkbox starts from. */
+  handOrdered?: string[];
   /** Place and size (docs/work-specs/playout-adjustments/spec.md, phase 1b), resolved at export:
    *  what this cue's Take and ✎ Update carry on the relay. Absent for a graphic nobody adjusted,
    *  whose rows then carry none (rule 2). */
@@ -2369,7 +2371,7 @@ function paintEditor() {
     if (c.list) {
       var text = values[c.key] !== undefined ? String(values[c.key]) : '';
       var list = listTable({
-        columns: c.list.columns, text: text, order: c.list.order, orderKey: cue.id + ':' + c.key, changed: stage,
+        columns: c.list.columns, text: text, order: c.list.order, orderKey: cue.id + ':' + c.key, byHand: (cue.handOrdered || []).indexOf(c.key) >= 0, changed: stage,
         clear: c.list.clears && function () { clearTable(cue, emptiedList(c, cueValues(cue)[c.key])); }, undo: undoOf(cue, emptiedList(c, text))
       });
       repaint[c.key] = function (value) { list.paint(String(value)); };

@@ -6,6 +6,7 @@ import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
 import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, sourcePrefix, type JsonValue, type MappingRow, type RecipeFormat, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
 import { nextRow, type CueDataRow } from '../../control/cueData';
 import { groupHeading, type CueFieldGroup } from '../../control/cueFieldGroups';
+import type { SharedOrder } from '../fields/handOrder';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
 import { TypedForm } from './TypedForm';
 import type { TypedNode, TypedValues } from '../../model/ografTyped';
@@ -1619,6 +1620,7 @@ export default function CueEditor({
   setEditTarget,
   authoringAllowed,
   editDraft,
+  orderFor,
   clearedCues,
   flushDraft,
   rundownHistory,
@@ -1690,6 +1692,8 @@ export default function CueEditor({
   setEditTarget: Dispatch<SetStateAction<'preview' | 'air'>>;
   authoringAllowed: boolean;
   editDraft: (patch: Partial<Pick<CueEditorView, 'label' | 'note'>> & { values?: Record<string, string> }) => void;
+  /** Whether a list of the cue is ordered by hand, and how to save it. */
+  orderFor: (cue: ShowCue, key: string) => SharedOrder;
   /** What Clear all took from each cue: every write into a cue tells it. */
   clearedCues: ClearedStore;
   flushDraft: () => Promise<unknown>;
@@ -1930,6 +1934,7 @@ export default function CueEditor({
         onChange: (value) => typeValue(d.key, value, !!columns),
         order: columns && orderRuleOf(poolGraphic.template.html, d.key, columns),
         orderKey: `${editingCue.id}:${d.key}`,
+        sharedOrder: orderFor(editingCue, d.key),
       };
     });
   /** The box of one field, in a band or in a cell of the table. */
@@ -1977,6 +1982,7 @@ export default function CueEditor({
         setsClock={setsClock(d.key)}
         order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
         orderKey={`${editingCue.id}:${d.key}`}
+        sharedOrder={orderFor(editingCue, d.key)}
         overflow={overflowSet.has(d.key)}
         testIdPrefix="cue-field"
         images={cueImages}

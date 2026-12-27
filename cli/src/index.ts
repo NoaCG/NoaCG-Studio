@@ -300,6 +300,8 @@ async function main(): Promise<number> {
   if (name !== 'mcp') {
     for (const stream of [process.stdout, process.stderr]) {
       stream.on('error', (e: NodeJS.ErrnoException) => {
+        // A terminal window closed under the Bridge: it stops by itself, once its actions are done.
+        if (name === 'bridge' && e.code === 'EIO' && process.platform !== 'win32') return;
         if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_DESTROYED') throw e;
       });
     }

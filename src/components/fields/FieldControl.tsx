@@ -14,6 +14,7 @@ import { adjustedValue } from '../../control/adjustedValue';
 import { noClockValue } from '../../control/matchClockWire';
 import { listColumns, listName } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';
+import type { SharedOrder } from './handOrder';
 import { ListTable } from './ListTable';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
@@ -46,9 +47,10 @@ export interface FieldControlProps {
    *  emptied box takes its old value back and `onEmpty` is never called. */
   setsClock?: boolean;
   /** `lines` only: the rule of a list that ranks itself, and what this device keeps the operator's
-   *  choice for it under (./ListTable.tsx). */
+   *  choice for it under (./ListTable.tsx), or the cue that holds it for everyone. */
   order?: OrderRule | null;
   orderKey?: string;
+  sharedOrder?: SharedOrder;
   /** `text` and `number`: the box alone, with these on it, for a surface that puts it over the value
    *  itself (home/PictureEditor.tsx). */
   box?: InputHTMLAttributes<HTMLInputElement> & { 'data-on'?: string };
@@ -244,7 +246,7 @@ export function FieldControl(props: FieldControlProps) {
     // be pasted in at once.
     case 'lines': {
       const columns = listColumns(d);
-      if (columns) return <ListTable label={d.label} columns={columns} value={String(value)} onChange={onChange} testId={testId} order={props.order} orderKey={props.orderKey} />;
+      if (columns) return <ListTable label={d.label} columns={columns} value={String(value)} onChange={onChange} testId={testId} order={props.order} orderKey={props.orderKey} shared={props.sharedOrder} />;
       return (
         <textarea
           rows={3}

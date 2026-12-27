@@ -7,9 +7,9 @@
 //
 // Each box carries `data-cell`, its row and its column: the focus goes with a row by it.
 
-import { type FocusEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type FocusEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { listEdits } from '../../control/listTable';
-import { pageLocal } from '../../model/practicePage';
+import { useHandOrder, type SharedOrder } from './handOrder';
 import { hush } from './typingFocus';
 import { countedRows, ordered, orderOf, rowIn, type OrderRule } from '../../control/listOrder';
 
@@ -26,57 +26,26 @@ interface Held {
   orders: boolean;
 }
 
-/** The lists whose order someone fixed by hand on this device, by `orderKey`. */
-const FIXED = 'noacg-fixed-order:';
-const unstored = new Set<string>(); // for this tab, where the browser stores nothing or is full
-const isFixed = (key: string) => {
-  if (unstored.has(key)) return true;
-  try {
-    return pageLocal().getItem(FIXED + key) !== null;
-  } catch {
-    return false;
-  }
-};
-const setFixed = (key: string, fixed: boolean) => {
-  unstored.delete(key);
-  try {
-    if (fixed) pageLocal().setItem(FIXED + key, '1');
-    else pageLocal().removeItem(FIXED + key);
-  } catch {
-    if (fixed) unstored.add(key);
-  }
-  for (const heard of hearing) heard();
-};
-// One list can be drawn twice, in its table and on the picture of the graphic: both follow one choice, in
-// another tab of this browser too.
-const hearing = new Set<() => void>();
-const hear = (heard: () => void) => {
-  hearing.add(heard);
-  window.addEventListener('storage', heard);
-  return () => {
-    hearing.delete(heard);
-    window.removeEventListener('storage', heard);
-  };
-};
-
 /** Rows emptied at the end are gone, as `listEdits` leaves them. */
 const trimmed = (value: string) => value.replace(/\n[|\s]*$/, '');
 
-export function useListRows({ columns, value, onChange, order, orderKey = '' }: {
+export function useListRows({ columns, value, onChange, order, orderKey = '', shared }: {
   columns: string[];
   value: string;
   onChange: (value: string) => void;
   order?: OrderRule | null;
   orderKey?: string;
+  shared?: SharedOrder;
 }) {
   const edits = useMemo(() => listEdits(columns.length), [columns.length]);
   const box = useRef<HTMLDivElement>(null);
   const [kept, setHeld] = useState<Held | null>(null);
   const held = kept?.sent === value ? kept : null;
   // A list that stands in another order was put so by hand, here or on another device.
-  const fixed = useSyncExternalStore(hear, () => isFixed(orderKey));
+  const [fixed, fix] = useHandOrder(orderKey, !!order, shared);
   // Edited while it stood so: it does not begin to order itself when a value happens to bring it in line.
   const [asIs, setAsIs] = useState(false);
+  useEffect(() => { if (!fixed) setAsIs(false); }, [fixed]);
   const auto = !!order && !fixed && !asIs && ordered(value, columns, order) === value;
   const [goTo, setGoTo] = useState<{ row: number; cell: string; select?: boolean } | null>(null);
   // The row being typed in stays, when it and those above it are empty for a moment.
@@ -107,8 +76,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     setHeld({ row, was: now.was, typed, cells, sent, orders: auto });
     send(sent);
   };
-  const fix = (now: boolean) => setFixed(orderKey, now);
-  /** An edit of the whole list; one that sets an order by hand fixes it. */
+  /** An edit of the whole list; one that sets an order by hand fixes it, before the list goes out. */
   const change = (next: string, byHand = false) => {
     setHeld(null);
     if (order && byHand) fix(true);
@@ -194,10 +162,10 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     fixed,
     fix,
     orderItself: (on: boolean) => {
-      fix(!on);
       setAsIs(false);
       setHeld(null);
       if (on && order) send(trimmed(ordered(drawnValue, columns, order)));
+      fix(!on);
     },
     /** Where the row being filled in will go, when that is elsewhere. */
     going: held && place >= 0 && place !== held.row ? { name: rows[held.row][0] || 'This row', to: place + 1 } : null,

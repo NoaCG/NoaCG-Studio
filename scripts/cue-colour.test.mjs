@@ -1,7 +1,8 @@
 // THE CUE'S COLOUR (#2302): three levels, the most specific wins - the cue's own, then its graphic's
 // (`Show.graphicColors`), then the channel's (`Show.rundownColors`). Old productions read as before,
 // a removed graphic's colour stays for an undo, a copy keeps it, and a pack carries it.
-// guards: src/model/outputSetup.ts, src/model/shows.ts, src/packs/graphicsPack.ts
+// The lists a cue keeps ordered by hand (#4568) travel the same ways.
+// guards: src/model/outputSetup.ts, src/model/handOrdered.ts, src/model/shows.ts, src/packs/graphicsPack.ts
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -63,7 +64,7 @@ async function withStore(run) {
     `export * from ${JSON.stringify(path.join(root, 'src/model/shows.ts'))};`,
     `export { copyClip, pasteCopies } from ${JSON.stringify(path.join(root, 'src/model/cueClipboard.ts'))};`,
     `export { rundownSlice, replaceRundown } from ${JSON.stringify(path.join(root, 'src/model/rundownHistory.ts'))};`,
-    `export { buildPack, parsePack } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
+    `export { buildPack, installPack, parsePack } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
   ].join('\n'));
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
@@ -163,5 +164,33 @@ test('a pack carries each graphic colour, and a pack without one reads unchanged
     // An unreadable colour in a file is dropped, never an error.
     file.graphics[1].accentColor = 'blue';
     assert.deepEqual(store.parsePack(JSON.stringify(file)).pack.graphics.map((g) => g.accentColor ?? null), ['#abcdef', null]);
+  });
+});
+
+test('the lists ordered by hand stay with a copy, an undo and a pack, and a malformed value is none', async () => {
+  await withStore(async (store) => {
+    const show = store.createShowNamed('P');
+    store.addGraphicToShow(show.id, { ...template('Strap'), js: 'function play() {}\nfunction stop() {}\nfunction update(data) {}' });
+    const cueOf = () => read(store, show.id).cues[0];
+    const id = cueOf().id, before = store.rundownSlice(read(store, show.id));
+    const put = (key, byHand) => assert.equal(store.setCueHandOrdered(show.id, id, key, byHand).error, null);
+    put('f2', true); put('f0', true); put('f0', true);
+    assert.deepEqual(cueOf().handOrdered, ['f0', 'f2']);
+    const record = read(store, show.id);
+    const pasted = store.pasteCopies(record, store.copyClip(record, [id]), { after: id }, () => 'copy');
+    assert.deepEqual(pasted.cues.find((c) => c.id === 'copy').handOrdered, ['f0', 'f2']);
+    const undone = store.replaceRundown(record, store.rundownSlice(record), before);
+    assert.equal('handOrdered' in undone.show.cues[0], false);
+
+    const file = await store.buildPack(record);
+    assert.deepEqual(file.cues[0].handOrdered, ['f0', 'f2']);
+    const installed = await store.installPack(store.parsePack(JSON.stringify(file)).pack);
+    assert.deepEqual(installed.cues[0].handOrdered, ['f0', 'f2']);
+    for (const bad of ['f0', { f0: true }, [1], [], null]) {
+      file.cues[0].handOrdered = bad;
+      assert.equal('handOrdered' in store.parsePack(JSON.stringify(file)).pack.rundown[0], false, JSON.stringify(bad));
+    }
+    put('f0', false); put('f2', false);
+    assert.equal('handOrdered' in cueOf(), false);
   });
 });

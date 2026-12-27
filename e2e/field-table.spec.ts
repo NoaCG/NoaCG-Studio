@@ -312,13 +312,15 @@ test('the cue editor: a ranking orders itself, holds still while a row is typed,
   await expect(box('Points, row 1')).toHaveValue('12');
 
   // Another tab switches the ordering off in the middle of a row: the rows still go where they were sent.
-  await auto.click();
-  const fixed = await page.evaluate(() => Object.keys(localStorage).find((key) => key.startsWith('noacg-fixed-order:'))!);
-  await auto.click();
+  const fixed = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.name === 'League Night')!;
+    return `noacg-fixed-order:${show.id}:${show.cues![0].id}:f0`;
+  });
   await box('Team, row 2').fill('Eve');
   await box('Won, row 2').fill('9');
   const fixElsewhere = (on: boolean) => page.evaluate(([key, set]) => {
-    if (set) localStorage.setItem(key as string, '1');
+    if (set) localStorage.setItem(key as string, JSON.stringify({ byHand: true, over: false, id: 'x', tab: 'x', at: Date.now() }));
     else localStorage.removeItem(key as string);
     window.dispatchEvent(new StorageEvent('storage'));
   }, [fixed, on]);
@@ -751,12 +753,52 @@ test('the exported controller: a ranking orders itself, airs on Update, and a bo
     const fields = [...forecast.fields, { field: 'f99', ftype: 'textarea' as const, title: 'Table (team | won | points)', value: 'Ann | 3 | 9\nBo | 2 | 6\nCy | 1 | 3' }];
     const html = forecast.html.replace('</body>', `<div id="f99" data-order='${rule}'></div></body>`);
     shows.addGraphicToShow(show.id, { ...forecast, fields, html, name: 'Table' });
-    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
-    const out: Record<string, string> = {};
-    for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
-    return out;
+    const pack = async () => {
+      const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+      const out: Record<string, string> = {};
+      for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+      return out;
+    };
+    const plain = await pack();
+    shows.setCueHandOrdered(show.id, shows.loadShows().find((s) => s.id === show.id)!.cues![0].id, 'f99', true);
+    return { plain, byHand: await pack() };
   }, LEAGUE_RULE);
-  const { serve, rows } = relayServe(new Map(Object.entries(files)));
+  // Ordered by hand in the production: so it starts here, until somebody ticks it, and a tick stays.
+  const hand = await context.newPage();
+  await routeOrigin(hand, 'http://hand-host.local', relayServe(new Map(Object.entries(files.byHand))).serve);
+  await hand.goto('http://hand-host.local/controller.html', { waitUntil: 'load' });
+  const tick = hand.locator('.flist').getByTestId('list-order');
+  await expect(tick).not.toBeChecked();
+  await hand.locator('.flist').getByLabel('Won, row 3', { exact: true }).fill('4');
+  await hand.locator('.flist').getByLabel('Won, row 1', { exact: true }).click();
+  await expect(hand.locator('.flist').getByLabel('Team, row 1', { exact: true })).toHaveValue('Ann');
+  await tick.click();
+  await expect(hand.locator('.flist').getByLabel('Team, row 1', { exact: true })).toHaveValue('Cy');
+  await hand.reload({ waitUntil: 'load' });
+  await expect(tick).toBeChecked();
+  await tick.click();
+  await hand.reload({ waitUntil: 'load' });
+  await expect(tick).not.toBeChecked();
+  await hand.close();
+  // Off and on again in one export, and a newer one ordered by hand comes to the same address: the tick stays.
+  const again = await context.newPage();
+  await routeOrigin(again, 'http://again-host.local', relayServe(new Map(Object.entries(files.plain))).serve);
+  await again.goto('http://again-host.local/controller.html', { waitUntil: 'load' });
+  const ticked = again.locator('.flist').getByTestId('list-order');
+  // Three presses on a heading are no choice.
+  for (let press = 0; press < 3; press++) await again.locator('.flist').getByRole('button', { name: 'Team', exact: true }).click();
+  await expect(ticked).toBeChecked();
+  expect(await again.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('noacg-fixed-order:')))).toEqual([]);
+  await ticked.click();
+  await expect(ticked).not.toBeChecked();
+  await ticked.click();
+  await again.unrouteAll({ behavior: 'ignoreErrors' });
+  await routeOrigin(again, 'http://again-host.local', relayServe(new Map(Object.entries(files.byHand))).serve);
+  await again.reload({ waitUntil: 'load' });
+  await expect(ticked).toBeChecked();
+  await again.close();
+
+  const { serve, rows } = relayServe(new Map(Object.entries(files.plain)));
   const ctl = await context.newPage();
   await routeOrigin(ctl, 'http://league-host.local', serve);
   await ctl.goto('http://league-host.local/controller.html', { waitUntil: 'load' });

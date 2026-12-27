@@ -174,6 +174,8 @@ export async function runMidiWorker(load: () => Promise<MidiDriver> = loadDriver
   const say = (reply: WorkerReply) => process.stdout.write(`${JSON.stringify(reply)}\n`);
   // Ctrl+C in a terminal can reach this process too; the Bridge decides when it ends.
   process.on('SIGINT', () => undefined);
+  // So can the hang-up of a terminal window being closed (on Windows the window's end takes both).
+  if (process.platform !== 'win32') process.on('SIGHUP', () => undefined);
   let ports: MidiPorts;
   try {
     ports = new MidiPorts(await load());

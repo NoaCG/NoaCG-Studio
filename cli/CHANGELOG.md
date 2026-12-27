@@ -28,6 +28,14 @@ internal names.
 
 - **Your agent does not make up facts.** The skill now says never to invent an episode, topic, date, time or place
   you did not give, and to look at the graphic with a cleared field too.
+
+## 0.22.0 - 2026-12-27
+
+This version says which agent asks to operate a show, keeps the live preview easier to find and read, and lets a show
+you hand over keep a scoreboard's buttons on screen. Nothing to do besides updating.
+
+- **Closing the terminal window on macOS or Linux no longer cuts an action short.** `noacg bridge` now stops as it does
+  for Ctrl+C, so a Take in progress can finish. Its window there also no longer says that vMix connects by itself: vMix runs only on Windows.
 - **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
   `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
   whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
