@@ -36,7 +36,8 @@ for (const key of [
 }
 
 // Configured-mode E2E — the AUTHENTICATED community flows the offline suite (playwright.config.ts)
-// cannot cover, because that one pins Vite to offline mode. This config instead runs a dev server WITH
+// cannot cover, because that one pins Vite to offline mode. This config instead runs a dev server (or,
+// with NOACG_E2E_ON_BUILD=1, the e2e build) WITH
 // the real Supabase backend from .env; the specs sign in via the topbar dialog as a THROWAWAY test
 // account (E2E_EMAIL / E2E_PASSWORD) and exercise publish → browse → import → moderate against it.
 //

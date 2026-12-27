@@ -678,6 +678,12 @@ test.describe('production copies (live-publishing W2)', () => {
     }, showId), { timeout: 60_000 }).toBe(true);
     await expect(page.getByTestId('production-publish-changes')).toHaveCount(0);
     await settleDurableWrites(page);
+    // The stamp also goes up to the account, by this page's own sync. Waited for here, so that a
+    // change of the stored record below can only be the old page's.
+    await expect.poll(async () => {
+      const g = (await stored(showId)).body?.graphics?.[0];
+      return g?.designAt !== undefined && g.designAt === g.savedAt;
+    }, { timeout: 60_000, message: 'the stamp is in the account' }).toBe(true);
 
     // An old-build page, a fresh browser signed in to the same account whose
     // requests lose the mark: its save and publish are refused, nothing stored changes, a Take goes.
