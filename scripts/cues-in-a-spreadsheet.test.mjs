@@ -74,18 +74,22 @@ const look = (file, { chosen = false, memory = file.memory, air = AIR, of = show
   const read = readBook(file.sheets);
   assert.ok(read.ok, read.error);
   const how = { chosen, memory };
-  return { book: read.book, how, air, list: listChanges(bookView(of), read.book, how, air) };
+  const list = listChanges(bookView(of), read.book, how, air);
+  // As the dialog: what both sides have is kept at once, and the write looks with the memory of its list.
+  const kept = remember(memory, read.book, bookView(of), chosen, list.agreed);
+  if (memory === file.memory) file.memory = kept;
+  return { book: read.book, how, air, list, kept };
 };
 /** Press Change with these ticks (absent: as they stand), as the dialog does. */
 function press(file, seen, { ticks, air = seen.air } = {}) {
-  const { book, how, list } = seen;
+  const { book, how, list, kept } = seen;
   const ticked = new Set(ticks ?? list.lines.filter((l) => l.tick).map((l) => l.id));
   const result = writeCueBook('show', (stored) => agreedEdit(stored, book, how, list, ticked, air));
   if (result.error) return result.error;
   const view = bookView(show());
   const applied = [...list.lines, ...list.differs].filter((l) => ticked.has(l.id));
   for (const l of applied) assert.ok(lineLanded(view, l), `${l.id} landed`);
-  file.memory = remember(how.memory, book, view, how.chosen, list.agreed, applied.map((l) => l.id), declinedOf(list, ticked));
+  file.memory = remember(kept, book, view, how.chosen, list.agreed, applied.map((l) => l.id), declinedOf(list, ticked));
   return null;
 }
 const ticks = (seen) => Object.fromEntries(seen.list.lines.map((l) => [l.id, l.tick]));
@@ -260,6 +264,37 @@ test('a change read one way is not ticked again the other way, once it was corre
   assert.deepEqual(ticks(look(file, { chosen: true })), { a: false });
 });
 
+test('a chosen copy: agreement is no change that was read, and what copies brought is known until the file moves on', async () => {
+  upsertShow(showOf({ cues: showOf().cues.map((c) => (c.id === 'c' ? { ...c, stagedFrom: { candidateId: 'm', fields: ['f0'], at: '' } } : c)) }));
+  const title = (text) => updateShowCue('show', 'a', { values: { f1: text } });
+  // NoaCG has the copy's new name already; a cue with a prepared message is ticked like any other.
+  let file = await made();
+  const copy = (word) => { const c = structuredClone({ sheets: file.sheets }); type(c, 'a', 'Title', word); return { ...c, memory: file.memory }; };
+  const mixed = copy('B');
+  type(mixed, 'a', 'Name', 'Anna B');
+  type(mixed, 'c', 'Title', 'Soprano');
+  updateShowCue('show', 'a', { values: { f0: 'Anna B' } });
+  const seen = look(mixed, { chosen: true });
+  assert.deepEqual(ticks(seen), { a: true, c: true });
+  assert.equal(press(mixed, seen), null);
+  // Two copies, a correction, and the first copy saved over the remembered file.
+  file = await made();
+  let from = copy('B2');
+  assert.equal(press(from, look(from, { chosen: true })), null);
+  file.memory = from.memory;
+  from = copy('C2');
+  assert.equal(press(from, look(from, { chosen: true }), { ticks: ['a'] }), null);
+  file.memory = from.memory;
+  title('Host');
+  type(file, 'a', 'Title', 'B2');
+  assert.deepEqual(ticks(look(file)), {});
+  // Read again takes another word; then the copy's word is typed in the file: news again.
+  type(file, 'a', 'Title', 'D');
+  assert.equal(press(file, look(file), { ticks: ['a'] }), null);
+  type(file, 'a', 'Title', 'B2');
+  assert.deepEqual(ticks(look(file)), { a: true });
+});
+
 test('words that moved by one row are not ticked', async () => {
   const fresh = await made();
   const moved = (edit) => { const file = structuredClone(fresh); edit(file); const { list } = look(file); return [list.moved, list.lines.map((l) => [l.id, l.tick])]; };
@@ -267,6 +302,7 @@ test('words that moved by one row are not ticked', async () => {
   assert.deepEqual(moved((f) => move(f, 'c', 'b')), [true, [['b', false]]], 'cells deleted, the rest shifted up');
   const [empty] = empties(fresh);
   assert.deepEqual(moved((f) => move(f, 'c', empty)), [true, [[empty, false]]], 'dragged to an empty row');
+  assert.deepEqual(moved((f) => { type(f, 'a', 'Title', 'Presenter'); type(f, 'b', 'Title', 'Host'); }), [false, [['a', true], ['b', true]]], 'a title handed over');
   // One column sorted alone, most of it empty.
   updateShowCue('show', 'b', { values: { f1: '' } });
   updateShowCue('show', 'c', { values: { f1: '' } });
@@ -279,10 +315,11 @@ test('words that moved by one row are not ticked', async () => {
 test('a teammate’s change that came during the save is seen, and names compare without their spaces', async () => {
   const file = await made();
   type(file, 'a', 'Title', 'B');
-  type(file, 'b', 'Cue', 'Benny ');
+  type(file, 'b', 'Cue', 'Ben\nLind ');
   const { list } = look(file);
   assert.equal(press(file, look(file)), null);
   assert.deepEqual([look(file).list.lines, look(file).list.differs], [[], []]);
+  assert.equal(words('b')[0], 'Ben Lind');
   updateShowCue('show', 'a', { values: { f1: 'Theirs' } });
   assert.deepEqual(list.lines.map((l) => lineLanded(bookView(show()), l)), [false, true]);
 });

@@ -96,7 +96,7 @@ function wordOf(d: FieldDescriptor, value: string): string {
 /** A cell as its field holds it. Undefined leaves what the cue has: an empty choice, colour, switch or name.
  *  Null is a value the field cannot hold. */
 function valueOf(d: FieldDescriptor, word: string): string | null | undefined {
-  if (d.key === NAME) return word.trim() || undefined;
+  if (d.key === NAME) return word.replace(/\s*\n\s*/g, ' ').trim() || undefined;
   if (d.kind === 'toggle' && /^(yes|no)$/i.test(word.trim())) return /^y/i.test(word.trim()) ? '1' : '0';
   return cellValue(d, d.kind === 'text' || d.kind === 'lines' ? word : word.trim(), []);
 }
@@ -383,13 +383,14 @@ export function bookOf(book: ReadBook, view: Pick<BookView, 'id' | 'cues'>, libr
 // ── What it would change ──────────────────────────────────────────────────────
 
 /** What this browser keeps of one file: each cue's words at the last read, in the file and in NoaCG (null
- *  while a new row was only declined), and the words a chosen copy brought: applied, declined, or in NoaCG
- *  already. */
+ *  while a new row was only declined), and what was read of it before. */
 export interface BookMemory {
   /** This browser made the file, so it knows every word that was in it. */
   made?: boolean;
   words: Record<string, { file: Words; here: Words | null }>;
-  read: Record<string, Words>;
+  /** `by`: a change of this cue was applied or declined, last from a chosen copy or from the remembered file.
+   *  `words`: what chosen copies brought to each field since the remembered file last changed it. */
+  read: Record<string, { by: 'copy' | 'file' | null; words: Record<string, string[]> }>;
 }
 
 /** What the page knows of air. `cues` null: it cannot tell. */
@@ -466,8 +467,8 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
     const rows = new Map(tab.rows.map((r) => [r.id, r]));
     const made = (id: string, key: string) => book.words.get(id)?.[key] ?? '';
     const last = (id: string, key: string) => (chosen ? undefined : memory?.words[id]?.file[key]) ?? made(id, key);
-    /** A change of this cue was read from this file before, by either way. */
-    const readBefore = (id: string) => !!memory?.read[id] || Object.entries(memory?.words[id]?.file ?? {}).some(([key, word]) => word !== made(id, key));
+    /** A word this browser has seen in this file already, by the other way than now: no news. */
+    const seen = (id: string, key: string, word: string) => !!memory?.read[id]?.words[key]?.includes(word) || (chosen && memory?.words[id]?.file[key] === word && word !== made(id, key));
     const shifted = movedRows(fields, tab.rows, book, g.id, made, last);
     missing += g.cues.filter((c) => !rows.has(c.id)).length;
 
@@ -492,6 +493,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
       const row = rows.get(cue.id);
       if (!row) continue;
       const base = memory?.words[cue.id];
+      const before = !!memory?.read[cue.id]?.by;
       const changes: FieldChange[] = [];
       let known = chosen ? !!memory?.made : base !== undefined;
       for (const d of fields) {
@@ -507,8 +509,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
         const wasThere = last(cue.id, d.key);
         const wasHere = (chosen ? undefined : base?.here?.[d.key]) ?? made(cue.id, d.key);
         if (!chosen && base && base.file[d.key] === undefined) known = false;
-        // What a chosen copy brought is no news when the remembered file has it too.
-        const there = !same(d, to, wasThere) && (chosen || memory?.read[cue.id]?.[d.key] !== to), here = !same(d, from, wasHere);
+        const there = !same(d, to, wasThere) && ((chosen && before) || !seen(cue.id, d.key, to)), here = !same(d, from, wasHere);
         // An emptied menu, colour, switch or name leaves what the cue has.
         if (valueOf(d, to) === undefined) continue;
         const value = usable(d, row);
@@ -524,7 +525,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
       const other = both && chosen && book.numbers.get(cue.id)?.empty && !book.words.has(cue.id);
       const held = other
         ? `NoaCG has ${cue.label} for this row. If this is somebody else, use another empty row.`
-        : both ? true : chosen && readBefore(cue.id) ? 'A change of this cue was read before.' : null;
+        : both ? true : chosen && before ? 'A change of this cue was read before.' : null;
       lines.push(line(cue.id, cue.label, 'change', changes, held, known));
     }
 
@@ -537,7 +538,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
         continue;
       }
       const base = memory?.words[row.id];
-      const removed = !!base?.here || (chosen ? readBefore(row.id) : !!memory?.read[row.id]);
+      const removed = !!base?.here || (chosen ? !!memory?.read[row.id]?.by : memory?.read[row.id]?.by === 'copy');
       const changes = fields.flatMap((d): FieldChange[] => {
         const to = row.words[d.key] ?? '';
         const value = to === '' ? undefined : usable(d, row);
@@ -568,8 +569,8 @@ function newName(g: BookGraphic, changes: readonly FieldChange[]): string {
 }
 
 /** ROWS WHOSE WORDS CAME FROM ANOTHER NUMBER, column by column: sorted or moved without the numbers. A text
- *  that another number had at the last read is here now and no longer there; a word that is only typed again
- *  beside its first is not a move. A menu, a switch or a number says the same in many rows by chance, so there,
+ *  that another number had at the last read is here now, and there is nothing there now, or a third one's text:
+ *  a word typed again beside its first, or handed over with a new one in its place, is not a move. A menu, a switch or a number says the same in many rows by chance, so there,
  *  and for the words from when the file was made, it takes two rows. The rows the words left are named too. */
 function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[], book: ReadBook, graphic: string, made: (id: string, key: string) => string, last: (id: string, key: string) => string): Set<string> {
   const out = new Set<string>();
@@ -582,7 +583,10 @@ function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[],
       const word = r.words[key];
       return !!word && word !== last(r.id, key) && [...(had.get(word) ?? [])].some((id) => id !== r.id);
     });
-    const gone = (r: ReadRow) => numbers.filter((id) => id !== r.id && last(id, key) === r.words[key] && now.get(id)?.[key] !== r.words[key]);
+    const gone = (r: ReadRow) => numbers.filter((id) => {
+      const there = now.get(id)?.[key] ?? '';
+      return id !== r.id && last(id, key) === r.words[key] && there !== r.words[key] && (there === '' || [...(had.get(there) ?? [])].some((other) => other !== id));
+    });
     const from = came.flatMap(gone);
     const left = came.some((r) => [...had.get(r.words[key])!].some((id) => id !== r.id && now.get(id)?.[key] !== r.words[key]));
     if ((came.length > 1 && left) || (from.length && (kind === 'text' || kind === 'lines'))) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
@@ -651,11 +655,19 @@ export function remember(memory: BookMemory | null, book: ReadBook, view: BookVi
     for (const g of book.graphics) for (const { id, words } of g.rows) {
       const took = applied.includes(id) || declined.includes(id);
       const news = Object.entries(took ? words : (agreed[id]?.file ?? {})).filter(([key, word]) => word !== (book.words.get(id)?.[key] ?? ''));
-      if (news.length || took) next.read[id] = { ...next.read[id], ...Object.fromEntries(news) };
+      if (!news.length && !took) continue;
+      const old = next.read[id];
+      next.read[id] = { by: took ? 'copy' : (old?.by ?? null), words: { ...old?.words, ...Object.fromEntries(news.map(([key, word]) => [key, [...new Set([...(old?.words[key] ?? []), word])]])) } };
     }
     return next;
   }
   for (const [id, both] of Object.entries(agreed)) next.words[id] = { file: { ...next.words[id]?.file, ...both.file }, here: both.here && { ...next.words[id]?.here, ...both.here } };
+  // The remembered file has moved past what copies brought to these fields.
+  for (const [id, { file }] of Object.entries(agreed)) {
+    const old = next.read[id];
+    if (old) next.read[id] = { ...old, words: Object.fromEntries(Object.entries(old.words).filter(([key]) => file[key] === undefined)) };
+  }
+  for (const id of [...applied, ...declined]) next.read[id] = { by: 'file', words: {} };
   const rows = new Map(book.graphics.flatMap((g) => g.rows.map((r) => [r.id, r] as const)));
   const cues = new Map(view.graphics.flatMap((g) => g.cues.map((c) => [c.id, c] as const)));
   for (const id of [...applied, ...declined]) {

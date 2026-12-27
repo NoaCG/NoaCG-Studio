@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookFile } from '../../control/bookFile';
-import { agreedEdit, bookOf, bookView, declinedOf, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
+import { agreedEdit, bookOf, bookView, declinedOf, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type BookMemory, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
 import { loadBookHandle, loadBookMemory, loadBookNames, saveBookHandle, saveBookMemory, saveBookName } from '../../control/cueBookMemory';
 import { canPickFiles, canSaveFiles, pickFile, saveNewWorkbook } from '../../control/fileHandles';
 import { FILE_MAX_BYTES, parseWorkbook, type FileHandleLike, type FileLike } from '../../control/fileSource';
@@ -26,7 +26,10 @@ function savedAt(at: number): string {
 
 interface Opened {
   book: ReadBook;
+  /** With the memory its list was made with, which the write makes the list again with. */
   how: ReadHow;
+  /** That memory with what this list says both sides have. */
+  kept: BookMemory | null;
   file: { name: string; saved: number };
   /** The remembered file, or one to remember once it is read. */
   handle: FileHandleLike | null;
@@ -140,7 +143,8 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
   /** Show what a file would change, as things stand now, and keep what both sides have already. */
   const showList = useCallback(async (of: Opened, now: Show, was?: { list: CueList; ticked: ReadonlySet<string> }) => {
     const view = bookView(now);
-    const next = listChanges(view, of.book, of.how, air());
+    const how = { ...of.how, memory: of.kept };
+    const next = listChanges(view, of.book, how, air());
     // A list made again keeps what the person ticked, except where a cue is now in doubt, and ticks nothing new.
     const before = new Map([...(was?.list.lines ?? []), ...(was?.list.differs ?? [])].map((l) => [l.id, l]));
     if (was) for (const l of next.lines) l.tick &&= !!before.get(l.id)?.tick;
@@ -148,11 +152,11 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
       const old = before.get(l.id);
       return old ? was!.ticked.has(l.id) && (!l.held || old.held) : l.tick;
     });
-    const memory = remember(of.how.memory, of.book, view, of.how.chosen, next.agreed);
-    setOpened({ ...of, how: { ...of.how, memory } });
+    const kept = remember(of.kept, of.book, view, how.chosen, next.agreed);
+    setOpened({ ...of, how, kept });
     setList(next);
     setTicked(new Set(on.map((l) => l.id)));
-    await saveBookMemory(now.id, of.book.file, memory);
+    await saveBookMemory(now.id, of.book.file, kept);
   }, [air]);
 
   const read = async (file: FileLike, from: FileHandleLike | null, chosen: boolean, anyway = false): Promise<void> => {
@@ -168,7 +172,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
       return setElsewhere({ made: book.production.name || 'another production', read: whose === 'maybe' ? () => void run('Reading…', () => read(file, from, chosen, true)) : null });
     }
     const memory = await loadBookMemory(now.id, book.file);
-    const of: Opened = { book, how: { chosen, memory }, file: { name: file.name, saved: file.lastModified }, handle: from };
+    const of: Opened = { book, how: { chosen, memory }, kept: memory, file: { name: file.name, saved: file.lastModified }, handle: from };
     setDiffersOpen(false);
     await showList(of, now);
     if (!chosen && from && from !== handle && (await saveBookHandle(now.id, from))) setHandle(from);
@@ -211,7 +215,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const bytes = await bookFile(made.sheets);
     if (bytes.byteLength > FILE_MAX_BYTES) return setSaid({ text: `The words of this production are more than ${FILE_MAX_BYTES / 1_000_000} MB, too much for one file.` });
     if (canSaveFiles()) {
-      const kept = await saveNewWorkbook(bytes, now.name, new Set([...takenNames(), ...(await loadBookNames(now.id))]));
+      const kept = await saveNewWorkbook(bytes, now.name, takenNames(), await loadBookNames(now.id));
       if ('error' in kept) return setSaid({ text: kept.error });
       await saveBookName(now.id, kept.handle.name);
       const remembered = await saveBookHandle(now.id, kept.handle);
@@ -229,7 +233,11 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
 
   const change = () => run('Changing…', async () => {
     if (!opened || !list || !ticked.size) return;
-    const { book, how } = opened;
+    const { book, how, kept: memory } = opened;
+    // A press on its way hides what is on air for a moment: the list and its ticks stay as they are.
+    const hidden = () => !list.airUnknown && air().cues === null;
+    const wait = () => setSaid({ text: 'What is on air is not known right now. Press again, or read the file again.' });
+    if (hidden()) return wait();
     let refused: string | null = null;
     const kept = await write(() => {
       const result = writeCueBook(show.id, (stored) => agreedEdit(stored, book, how, list, ticked, air()));
@@ -239,6 +247,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const now = loadShows().find((s) => s.id === show.id);
     if (!now) return setSaid({ text: 'The production is gone.' });
     if (refused === LOOK_AGAIN) {
+      if (hidden()) return wait();
       await showList(opened, now, { list, ticked });
       return setSaid({ text: LOOK_AGAIN });
     }
@@ -247,7 +256,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const wanted = [...list.lines, ...list.differs].filter((l) => ticked.has(l.id));
     const landed = wanted.filter((l) => lineLanded(after, l));
     if (!landed.length) return setSaid({ text: `No cue was changed${refused ? `: ${refused}` : '. The save did not go through. Try again.'}` });
-    await saveBookMemory(show.id, book.file, remember(how.memory, book, after, how.chosen, list.agreed, landed.map((l) => l.id), declinedOf(list, ticked)));
+    await saveBookMemory(show.id, book.file, remember(memory, book, after, how.chosen, list.agreed, landed.map((l) => l.id), declinedOf(list, ticked)));
     const added = landed.filter((l) => l.kind === 'new').length;
     const lost = wanted.filter((l) => !landed.includes(l));
     // A save that is not confirmed yet has its own words in the rundown, which stay.
