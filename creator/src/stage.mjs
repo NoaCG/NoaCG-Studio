@@ -37,10 +37,13 @@ export class Stage {
   async shownAlready(name, work) {
     const one = this.#shown.get(name);
     if (!one) return work();
+    const now = () => marks(path.join(this.project, name)).graphic;
+    // The change before this one can still wait to be told. The picture does not show that one.
+    const behind = now() !== one.seen.graphic;
     one.waiting = true;
     try {
       await work();
-      one.seen.graphic = marks(path.join(this.project, name)).graphic;
+      if (!behind) one.seen.graphic = now();
       one.about.changes += 1;
       this.onChange();
     } finally {

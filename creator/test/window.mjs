@@ -150,12 +150,14 @@ async function tune(strap) {
   // Another way in is played at once.
   const list = window.locator('#rows select').first();
   const now = await list.inputValue();
-  const other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now);
+  let other;
+  // The rows can be drawn again just now.
+  await until(async () => { other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now); return Boolean(other); }, true);
   await list.selectOption(other);
   await until(async () => (await view()).undo?.startsWith('In animation: '), true);
   assert.notEqual(read('js', 'template.js'), script);
   await window.waitForTimeout(2500);
-  assert.equal(await graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+  await until(() => graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
   await see('3a2 tuned');
   await back();
   assert.equal(read('js', 'template.js'), script);
@@ -396,16 +398,20 @@ async function own() {
   await until(async () => (await view()).sounds, true);
   await window.waitForTimeout(300);
   const between = { ...await view(), sounds: false };
-  const back = window.evaluate(async () => {
-    const box = document.getElementById('sounds');
-    let times = 0;
-    box.click();
-    box.click();
-    for (const end = performance.now() + 500; performance.now() < end; await new Promise((next) => setTimeout(next, 2))) if (!box.checked) times += 1;
-    return times;
-  });
-  await draw(between);
-  assert.equal(await back, 0);
+  // Pressed and sent from the program itself, right after each other: it has to come before the program's own newer view.
+  await app.evaluate(async ({ BrowserWindow }, late) => {
+    const { webContents } = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('noacg-creator:'));
+    await webContents.executeJavaScript(`{
+      const box = document.getElementById('sounds');
+      window.wentOff = 0;
+      box.click();
+      box.click();
+      window.looking = setInterval(() => { if (!box.checked) window.wentOff += 1; }, 2);
+    } null`);
+    webContents.send('view', late);
+  }, between);
+  await window.waitForTimeout(500);
+  assert.equal(await window.evaluate(() => { clearInterval(window.looking); return window.wentOff; }), 0);
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   await see('9b privacy');

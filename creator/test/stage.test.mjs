@@ -99,4 +99,8 @@ test('a change that is told late, or twice, loads the picture once', async (t) =
   await assert.rejects(stage.shownAlready('clock', () => { fs.writeFileSync(page, '<title>Half a clock</title>'); throw new Error('full'); }), /full/);
   while (stage.graphics[0].stamp === 2) await new Promise((next) => { setTimeout(next, 20); });
   assert.deepEqual([stage.graphics[0].stamp, stage.graphics[0].title], [3, 'Half a clock']);
+  // A change that nobody told of yet, and another one right after it: the picture still loads for the first.
+  fs.writeFileSync(page, '<title>First</title>');
+  await stage.shownAlready('clock', () => fs.writeFileSync(page, '<title>First and second</title>'));
+  assert.deepEqual(await told(), [4, 1, 'First and second']);
 });
