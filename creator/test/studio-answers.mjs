@@ -12,6 +12,13 @@ export const LIVE = 'Live show';
 /** As Studio names them: by the title of the graphic. */
 const titled = { 'lower-third': 'Strap', reporter: 'Reporter', upright: 'Reporter upright' };
 
+/** The rundown's cues of these graphics in its order, then one for each graphic that it does not name. */
+function cuesOf(args, graphics) {
+  const at = args.indexOf('--rundown');
+  const rows = (at < 0 ? [] : JSON.parse(fs.readFileSync(args[at + 1], 'utf8')).cues ?? []).filter(({ graphic }) => graphics.includes(graphic));
+  return [...rows.map(({ graphic, label }) => ({ graphic, label })), ...graphics.filter((name) => !rows.some(({ graphic }) => graphic === name)).map((name) => ({ graphic: name, label: name }))];
+}
+
 /** @param {string} root what was added is written to studio.json there */
 export function studioAnswers(root) {
   let signedIn = false;
@@ -44,7 +51,7 @@ export function studioAnswers(root) {
         ...(!production.isNew && !repeat ? { ok: false, reason: 'already-there', error: 'It is there already.' } : { ok: true }),
         plan: {
           production, graphics,
-          cues: graphics.filter((one) => one.action === 'add').map(({ name }) => ({ graphic: titled[name] ?? name, label: titled[name] ?? name })),
+          cues: cuesOf(args, graphics.filter((one) => one.action === 'add').map(({ name }) => titled[name] ?? name)),
           ...(!production.isNew && { position: { place: 'last', beside: 'Goodbye' } }),
           storage: { used: 0, limit: 50 * 1024 * 1024, adds: 0 },
         },

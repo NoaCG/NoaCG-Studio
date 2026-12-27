@@ -271,7 +271,7 @@ async function studio() {
   assert.equal(JSON.parse(fs.readFileSync(added, 'utf8')).production, 'Quiz night');
   fs.rmSync(added);
   // What came into the project after the list was drawn is shown first, and not added with the press.
-  await window.fill('#production', 'Quiz night');
+  await window.fill('#production', 'Quiz two');
   await window.press('#production', 'Enter');
   await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
   await window.evaluate(() => window.creator.do('cue', 1, 0, false));
