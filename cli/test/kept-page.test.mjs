@@ -18,7 +18,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { BridgeClient } from '../dist/bridgeClient.js';
 import { closeBrowser, launchBrowser, newBenchContext } from '../dist/browser.js';
-import { findKeptPage, noteSite } from '../dist/keptPage.js';
+import { findKeptPage, noted, noteSite } from '../dist/keptPage.js';
 import { shoot, shootSequence } from '../dist/screenshot.js';
 import { drawStinger } from '../dist/stinger/draw.js';
 
@@ -142,6 +142,7 @@ test('a kept page older than the page used last is not used', () => {
   keep(folder, 'https://a.test', OLD);
   noteSite(folder, 'https://a.test', NOW);
   noteSite(folder, 'https://b.test', OLD);
+  assert.equal(fs.readdirSync(folder).filter((name) => name.startsWith('site-')).length, 2, 'a file for each address, so none writes over another');
   assert.equal(findKeptPage(folder, 'https://a.test'), null);
   keep(folder, 'https://a.test', NEW);
   assert.equal(findKeptPage(folder, 'https://a.test')?.commit, NEW.commit, 'a later one is');
@@ -157,7 +158,7 @@ test('a note that cannot be read, or a site that does not say its build, lets no
   keep(folder, 'https://a.test', NOW);
   noteSite(folder, 'https://a.test', null);
   assert.equal(findKeptPage(folder, 'https://a.test'), null);
-  fs.writeFileSync(path.join(folder, 'site.json'), '{"https://a.t');
+  fs.writeFileSync(path.join(folder, fs.readdirSync(folder).find((name) => name.startsWith('site-'))), '{"from":"https://a.t');
   assert.equal(findKeptPage(folder, 'https://a.test'), null);
   noteSite(folder, 'https://a.test', NOW);
   assert.equal(findKeptPage(folder, 'https://a.test')?.commit, NOW.commit, 'the next note repairs it');
@@ -202,7 +203,7 @@ test('the site is used when it answers, and is noted', needsBrowser, async (t) =
   assert.equal(code, 0, stderr);
   assert.deepEqual(report.page, { from: 'site', ...NOW });
   assert.match(stderr, new RegExp(`^Page: site, commit ${NOW.commit}, made ${NOW.made}$`, 'm'));
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'site.json'), 'utf8')), { [s.url]: NOW });
+  assert.deepEqual(noted(folder, s.url), { from: s.url, ...NOW });
 });
 
 test('without the setting nothing is kept, noted or said', needsBrowser, async (t) => {
@@ -236,7 +237,7 @@ for (const [how, answer, most] of [
     assert.deepEqual(report.page, { from: 'kept', ...NOW });
     assert.match(stderr, new RegExp(`^Page: kept, commit ${NOW.commit}`, 'm'));
     assert.ok(took < most * 1000, `ready after ${took} ms`);
-    assert.equal(fs.existsSync(path.join(folder, 'site.json')), false, 'a kept page is not noted as the page of the site');
+    assert.equal(noted(folder, s.url), null, 'a kept page is not noted as the page of the site');
   });
 }
 

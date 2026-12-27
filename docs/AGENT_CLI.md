@@ -286,8 +286,8 @@ else has to set it, and without it there is no such copy. The site always comes 
 answers with no success, does not answer within 8 seconds or is not ready after 15, a copy from that folder
 is served to the browser under the site's own address with the site's own headers. The folder holds one
 folder for each copy, named by its commit: the files of `/bridge-files.json` at their paths, and
-`kept.json` with `{ from, list }`. The command keeps `site.json` beside them, a note of the page the site
-had last.
+`kept.json` with `{ from, list }`. The command keeps a file `site-….json` beside them for each address,
+a note of the page the site had last.
 
 - A copy is used only when it is the page of that note or was built later, and only when every file has the
   size and checksum of its list. An older page refuses parts of newer graphics and writes their generated

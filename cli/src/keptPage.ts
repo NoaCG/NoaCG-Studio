@@ -3,7 +3,7 @@
 // Only a program that keeps such copies sets NOACG_KEPT_PAGE; NoaCG Creator does. Without it nothing
 // here runs. The folder holds one folder for each kept page, named by its commit, with `kept.json`
 // (`from`, the address it was fetched from, and `list`, that site's /bridge-files.json) beside its
-// files, and `site.json`, this command's own note of the newest page each site had.
+// files, and for each site one `site-….json`, this command's own note of the page it had last.
 //
 // An old page is wrong about new graphics: it refuses parts it does not know and writes the generated
 // files without them. So a kept page is used only when it is the page noted last or a newer one, and
@@ -30,16 +30,18 @@ interface FileList extends PageBuild {
   files: Array<{ path: string; bytes: number; sha256: string; headers: Record<string, string> }>;
 }
 
-const NOTE = 'site.json';
 const PATH = /^(?:\/[\w-][\w.-]*)+$/;
 const isBuild = (b: Partial<PageBuild> | null | undefined): b is PageBuild => typeof b?.commit === 'string' && !Number.isNaN(Date.parse(b.made ?? ''));
 const readJson = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
 
+/** One file for each address, so commands that work with two of them never write over each other's note. */
+const noteFile = (folder: string, site: string) => path.join(folder, `site-${createHash('sha256').update(site).digest('hex').slice(0, 12)}.json`);
+
 /** The page noted for `site`: null when none was ever noted, `unreadable` when that cannot be told. */
-function noted(folder: string, site: string): PageBuild | 'unreadable' | null {
+export function noted(folder: string, site: string): PageBuild | 'unreadable' | null {
   try {
-    const note = (readJson(path.join(folder, NOTE)) as Record<string, PageBuild>)[site];
-    return note === undefined ? null : isBuild(note) ? note : 'unreadable';
+    const note = readJson(noteFile(folder, site)) as Partial<PageBuild> | null;
+    return isBuild(note) ? note : 'unreadable';
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unreadable';
   }
@@ -47,15 +49,10 @@ function noted(folder: string, site: string): PageBuild | 'unreadable' | null {
 
 /** Remember which page `site` has now. `build` null (the site does not say) lets no kept page fit. */
 export function noteSite(folder: string, site: string, build: PageBuild | null): void {
-  const file = path.join(folder, NOTE);
-  let notes: Record<string, PageBuild | null> = {};
-  try {
-    notes = readJson(file) as typeof notes;
-  } catch {
-    /* no note yet, or a damaged one */
-  }
-  if (build && notes[site]?.commit === build.commit) return;
-  const text = JSON.stringify({ ...notes, [site]: build });
+  const last = noted(folder, site);
+  if (build && last !== null && last !== 'unreadable' && last.commit === build.commit) return;
+  const file = noteFile(folder, site);
+  const text = JSON.stringify({ from: site, commit: build?.commit ?? null, made: build?.made ?? null });
   const fresh = `${file}.${process.pid}`;
   try {
     mkdirSync(folder, { recursive: true });
