@@ -70,14 +70,15 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     const defaults = await bridge.stateData(template, 'onair');
     const unknown = Object.keys(given).filter((key) => !(key in defaults));
     if (unknown.length) throw new UsageError(`--data: no field ${unknown.join(', ')} in this graphic. Its fields: ${Object.keys(defaults).join(', ')}.`);
-    const missing = missingPictures(template, given);
+    const data = { ...defaults, ...given };
+    const missing = missingPictures(template, data);
     if (missing.length) throw new UsageError(missing.join('\n'));
     const own = template.resolution;
     const scale = video ? video.height / own.height : 1;
     const size = { width: Math.round(own.width * scale), height: Math.round(own.height * scale) };
     if (video && size.width * 9 !== size.height * 16) throw new UsageError(`The graphic is ${own.width}x${own.height}, which is not the shape of ${videoName}.`);
     out.log(`noacg: drawing "${template.name}" at ${size.width}x${size.height}, ${rate.name} frames a second, one frame at a time`);
-    const drawn = await drawStinger(bridge, template, rate, { ...defaults, ...given }, scale, (n) => {
+    const drawn = await drawStinger(bridge, template, rate, data, scale, (n) => {
       if (n % 50 === 0) out.log(`noacg: ${n} frames drawn`);
     });
     const verdict = judge(drawn.alpha, drawn.same, rate, drawn.ended);
