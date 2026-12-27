@@ -876,8 +876,10 @@ try {
   await until(() => window.locator('#picture iframe').count(), 2);
   const front = window.frameLocator('#picture iframe[title="Strap"]').locator('#f0');
   await until(() => front.evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
-  await window.waitForTimeout(1500);
-  const spot = await front.evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [(x + width - 10) / innerWidth, (y + height / 2) / innerHeight]; });
+  // Its entrance has ended when it stands still, however long this computer takes for it.
+  const where = () => front.evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [(x + width - 10) / innerWidth, (y + height / 2) / innerHeight]; });
+  let spot = null;
+  await until(async () => { const was = String(spot); await window.waitForTimeout(700); spot = await where(); return String(spot) === was; }, true);
   const picture = await window.locator('#picture').boundingBox();
   await window.mouse.click(picture.x + picture.width * spot[0], picture.y + picture.height * spot[1]);
   await until(() => window.textContent('#whose'), 'Strap');
