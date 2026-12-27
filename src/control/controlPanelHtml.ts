@@ -819,7 +819,7 @@ GRAPHICS.forEach(function (g) {
         state[t] = typed[t];
         // Still being typed: it goes when its box is left, and what it held before is as it was, or
         // what this turn has sent.
-        if (waits[t]) waiting[t] = true;
+        if (waits[t]) waiting[t] = true; else delete waiting[t];
         if (edits[t] !== undefined) beforeEdit[t] = lastSent[t] === aired[t] ? edits[t] : null;
         if (repaint[t]) repaint[t]();
         var box = clockBoxes[t] || (CLOCK && t === CLOCK.field ? clockInput : null);

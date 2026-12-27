@@ -919,6 +919,10 @@ test('the exported panel: a match clock emptied keeps its time, running and stop
 
 test('the exported panel: a clock box emptied while a Start waits for the relay does not undo the Start', async ({ page, context }) => {
   const { files } = await exportedFiles(page, 'House Match Board');
+  // One more box that waits to be left, and that no clock button writes: a start time.
+  const plain = files.get('controlpanel.shtml')!;
+  files.set('controlpanel.shtml', plain.replace('"setsClock":["f5"]', '"setsClock":["f5"],"startTime":"f2"'));
+  expect(files.get('controlpanel.shtml')).not.toBe(plain);
   const { serve, rows } = relayServe(files);
   const panel = await context.newPage();
   let hold: Promise<void> | null = null;
@@ -1001,6 +1005,16 @@ test('the exported panel: a clock box emptied while a Start waits for the relay 
   await box.press('0');
   await box.press('Enter');
   await expect.poll(last).toMatch(/^6:30(@|$)/);
+  // Half typed at the press, whole and left before its turn: the whole goes.
+  const start = panel.locator('.field[data-key="f2"] input');
+  await start.fill('19');
+  hold = new Promise<void>((resolve) => { release = resolve; });
+  await tap(panel.getByRole('button', { name: /Start clock/ }));
+  await start.fill('19:30');
+  await start.press('Enter');
+  hold = null;
+  release();
+  await expect.poll(() => rows.map((r) => (r.msg as { data?: Record<string, string> }).data?.f2).filter((v) => v !== undefined).at(-1)).toBe('19:30');
 });
 
 test('the cue editor: a match clock emptied keeps its time, and a length deleted letter by letter comes back whole', async ({ page }) => {
