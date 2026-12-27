@@ -237,7 +237,7 @@ export default function BridgeConnectStep() {
       )}
       {!looking && !found && !busy && !failure && !obsProblem && !vmixProblem && (
         <p className="hint" data-testid="bridge-found-nothing">
-          No CasparCG, OBS or other playout program is running on this computer.{' '}
+          Found no CasparCG, OBS or other playout program on this computer.{' '}
           <button type="button" className="bridge-copy-btn" onClick={() => void look(true)} data-testid="bridge-look-again">
             Look again
           </button>

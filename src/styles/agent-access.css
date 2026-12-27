@@ -67,7 +67,15 @@
 .agent-consent-card .bridge-found .status-ok { margin: 0; font-size: 12px; }
 .bridge-elsewhere { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
 .agent-consent-card .bridge-elsewhere h2.bridge-step { font-size: 14px; line-height: 1.35; margin: 0; }
-.bridge-elsewhere section { margin-top: 18px; }
+/* The OGraf form of Playout settings, laid out like the CasparCG one above it: heading, then the
+   address and Connect on one row. */
+.bridge-elsewhere section { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; margin-top: 18px; }
+.bridge-elsewhere section > * { grid-column: 1 / -1; }
+.bridge-elsewhere section > .dlg-caption { margin-bottom: 10px; font: inherit; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+.bridge-elsewhere section > .dlg-rows { grid-area: 2 / 1; }
+.bridge-elsewhere section > .row { grid-area: 2 / 2; align-self: start; }
+.bridge-elsewhere .dlg-row:first-child { display: block; }
+.bridge-elsewhere .dlg-row:first-child > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .agent-consent-card p.bridge-elsewhere + .bridge-copy { margin-top: 8px; padding-top: 0; border-top: 0; }
 
 /* ONE LINE AND AN INFO BUTTON (components/InfoLine.tsx): SectionHead's ⓘ and body (.wz-why-btn,
