@@ -101,7 +101,8 @@ function paintsOver(el: Element, win: Window, solidGradients: boolean): boolean 
     && !/rgba\(|transparent|\/\s*[\d.]+%?\s*\)/.test(cs.backgroundImage)) return true;
   const bg = cs.backgroundColor;
   if (!bg || bg === 'transparent') return false;
-  const alpha = /rgba?\([^)]*,\s*([\d.]+)\s*\)/.exec(bg);
+  // Only rgba() carries an alpha: the last number of rgb(204, 0, 0) is its blue.
+  const alpha = /rgba\([^)]*,\s*([\d.]+)\s*\)/.exec(bg);
   return alpha ? Number(alpha[1]) >= COVER_OPACITY_FLOOR : true;
 }
 

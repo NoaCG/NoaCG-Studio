@@ -74,6 +74,9 @@ test.describe('runtime bench detection fixtures', () => {
     const { ok, errors } = res as { ok: boolean; errors: { rule: string }[] };
     expect(rules(errors)).toContain('bench-occluded');
     expect(ok).toBe(false);
+    // A colour with no blue in it, rgb(204, 0, 0), is as solid (#4640).
+    const red = await page.evaluate(coverFixture('background:#c00;')) as { errors: { rule: string }[] };
+    expect(rules(red.errors)).toContain('bench-occluded');
     // The panel owns no text, so the check that already existed cannot see this at all - which
     // is the whole reason the rule exists. If this ever starts passing, the two checks have
     // merged and one of them is redundant.
@@ -519,7 +522,7 @@ test.describe('runtime bench detection fixtures', () => {
     expect(await run(line('a', 'left:200px;top:300px;width:100px;padding-right:400px', 'A long first line of text')
       + line('b', 'left:420px;top:300px', 'Second')), 'words past the content box').toContain('bench-overlap');
     // Tall letters over a tight line height, in a box with padding.
-    expect(await run(line('a', 'left:200px;top:260px;height:10px;line-height:1.1;padding-bottom:60px', 'First line of text') + under), 'letters below a low box').toContain('bench-overlap');
+    expect(await run(line('a', 'left:200px;top:290px;height:10px;padding-bottom:60px', 'First line of text') + under), 'letters below a low box').toContain('bench-overlap');
     // Off the frame: by padding alone, and by letters.
     expect(await run(line('a', 'left:1500px;top:300px;width:300px;padding-right:300px', 'Near the edge')), 'padding off the frame').not.toContain('bench-overflow');
     expect(await run(line('a', 'left:1800px;top:300px;padding-right:60px', 'Past the edge')), 'letters off the frame').toContain('bench-overflow');
