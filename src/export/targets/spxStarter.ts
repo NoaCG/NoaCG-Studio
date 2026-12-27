@@ -16,7 +16,7 @@ import {
   injectProjectFormatMeta,
   spxReadme,
 } from '../common';
-import { ensureExternalRefs } from '../../model/externalRefs';
+import { ensureExternalRefs, wholePage } from '../../model/externalRefs';
 import { ensureFlexGapShimRef } from '../../assets/flexGapSupport';
 import { slug } from '../../model/slug';
 import { onAirGuideMd } from '../onAirGuide';
@@ -196,7 +196,7 @@ export async function buildStarterInto(
   // CasparCG's own engine, which on 2.3.x has no flex gap, and the template's code stays as the
   // person wrote it - one script line more, pointing at the file addSharedAssets writes.
   let html = injectControlReceiver(
-    injectProjectFormatMeta(ensureFlexGapShimRef(ensureExternalRefs(template.html)), template),
+    injectProjectFormatMeta(ensureFlexGapShimRef(ensureExternalRefs(wholePage(template.html, template.name))), template),
     template,
   );
   // Every package of this layout plays in SPX, the dual one included (issue #900): a stepped

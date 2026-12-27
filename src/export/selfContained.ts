@@ -17,6 +17,7 @@ import { fontLicenseComment, upgradeFontCss } from '../model/fonts';
 import type { SpxTemplate } from '../model/types';
 import { flexGapShimTag } from '../assets/flexGapSupport';
 import { appendToBody, injectProjectFormatMeta } from './common';
+import { wholePage } from '../model/externalRefs';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 import { inlineSounds } from './inlineSounds';
 
@@ -41,7 +42,7 @@ export async function composeSelfContainedHtml(
   template: SpxTemplate,
   extraBodyScripts: TargetScript[] = [],
 ): Promise<string> {
-  template = { ...template, js: preparePlacedTextOutput(prepareOutRuntime(template.js)), css: upgradeFontCss(template.css) };
+  template = { ...template, html: wholePage(template.html, template.name), js: preparePlacedTextOutput(prepareOutRuntime(template.js)), css: upgradeFontCss(template.css) };
   // Inline uploaded assets (images/foo.png -> data URL) in markup and styles.
   // `inset` becomes longhands: a CasparCG 2.3 loads this file into Chromium 71 (assets/cssCompat.ts).
   let html = expandInsetInMarkup(injectProjectFormatMeta(inlineAssetRefs(template.html, template.assets), template))
