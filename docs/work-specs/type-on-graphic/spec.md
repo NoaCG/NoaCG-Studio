@@ -52,8 +52,18 @@ reads it:
   Headings ("# Group A") part the list, and each part has its own order.
 - A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
   checkbox stands empty and one press orders it.
-- The checkbox is kept in this browser, for all its tabs. An operator on another device sees it only by
-  the order: while the rows still stand in the rule's order, an edit there orders them (#4568).
+- The choice is kept with the cue (`ShowCue.handOrdered`, the ids of its lists ordered by hand; #4568), so
+  everyone on the production has the same. It is a cue setting: it merges apart from the text, a copy and
+  a production file keep it, Undo takes it back in a step of its own, and it is no unpublished change. It
+  sends and orders nothing by itself. Moving a row or sorting saves the choice before the list, ticking
+  the box saves the list before the choice.
+- A press is also kept in the browser until the cue holds it (`components/fields/handOrder.ts`), with what
+  the cue said at that moment. A reload or a failed save so loses nothing: it goes to the cue when the cue
+  is opened again. Once the cue says anything else, the cue is right. The mark of the version before,
+  which knew the browser alone, goes to the cue the same way, once.
+- A device hears of the choice with the other changes of a cue, so an edit made in the seconds before can
+  still order the list. Two people who change it for two lists of one cue at once get the first one's.
+- The control page of one graphic has entries and no cues, and keeps the choice in the browser.
 - A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
   shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
 - The list is one value, so of two people changing one table the last Update stands, as today.
@@ -92,7 +102,7 @@ High risk: what the table hands on is what Update, Take or the panel's Live puts
    before. A button of the graphic that adds a line still tells what was typed since from what air has, also where the
    rule has written new places in the rows: no row is added twice.
 8. **The choice to order by hand** is kept in the browser and followed by its other tabs: on the controller by cue and
-   field, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
+   field, starting from the cue's own choice in the export until somebody makes one there, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
    share it at one address, as they share the panel's log. Where the browser stores nothing it lasts as long as the
    page. A list edited while it stands in another order does not begin to order itself when a value brings it in
    line, nor when Clear all or Undo of another table draws it anew.

@@ -13,7 +13,8 @@
 //     question list, which goes to phones through Go live rather than through a publish);
 //   - each pool graphic's save time and design stamp (`designAt`), so re-adding, stamping or
 //     adopting the same design is no change, and each template's own `name` (the pool name, in the
-//     digest through the item).
+//     digest through the item);
+//   - whether a cue's list is ordered by hand, which only the boxes of the editor read.
 // Every copy's template stays in, linked or not: the copy is what publishes (live-publishing W2).
 // A digest stored before W2 has no format tag and is read by the formula it was written with.
 // Everything else stays in, so the check errs towards "changed", never towards hiding a change.
@@ -37,6 +38,9 @@ export function canonical(value: unknown): string {
   }
   return JSON.stringify(value) ?? 'null';
 }
+
+/** The cues without what no output reads: whose order is set by hand (`ShowCue.handOrdered`). */
+const publishedCues = (show: Show) => show.cues?.map(({ handOrdered: _handOrdered, ...cue }) => cue);
 
 const memo = new WeakMap<Show, string>();
 const legacyMemo = new WeakMap<Show, string>();
@@ -70,6 +74,7 @@ export function publishedRecordDigest(show: Show): string {
   if (known !== undefined) return known;
   const kept: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(show)) if (!NOT_PUBLISHED.has(key)) kept[key] = value;
+  kept.cues = publishedCues(show);
   kept.graphics = show.graphics.map((g) => {
     const { savedAt: _savedAt, designAt: _designAt, template: _template, ...graphic } = g;
     return { ...graphic, template: templateDigest(g) };
@@ -87,6 +92,7 @@ export function legacyRecordDigest(show: Show): string {
   if (known !== undefined) return known;
   const kept: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(show)) if (!NOT_PUBLISHED.has(key)) kept[key] = value;
+  kept.cues = publishedCues(show);
   kept.graphics = show.graphics.map((g) => {
     const { savedAt: _savedAt, designAt: _designAt, template, ...graphic } = g;
     if (!g.graphicId) return { ...graphic, fields: template.fields };

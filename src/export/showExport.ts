@@ -56,6 +56,7 @@ import { EXPORT_TARGETS } from './registry';
 import { emitGraphic, renderShowControlPanelHtml } from '../control/controlPanelHtml';
 import { arrangeFor } from '../control/controlModel';
 import { pinnedGraphicsOf } from '../model/profile';
+import { handOrderedMember } from '../model/handOrdered';
 import { controllerPins, controllerReplaces } from './controllerPins';
 import { renderProductionControllerHtml, type EmittedCue } from '../control/productionControllerHtml';
 import type { ExportAppearances } from '../control/exportAppearance';
@@ -453,7 +454,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
     const cues: EmittedCue[] = (show.cues ?? []).flatMap((cue) => {
       const graphicName = byPoolId.get(cue.sourceId);
       if (!graphicName || !preparedCue(cue)) return [];
-      return [{ id: cue.id, label: cue.label || graphicName, graphic: graphicName, values: { ...cue.values }, note: cue.note ?? '', appearance: opts?.appearances?.cues[cue.id] }];
+      return [{ id: cue.id, label: cue.label || graphicName, graphic: graphicName, values: { ...cue.values }, note: cue.note ?? '', ...handOrderedMember(cue.handOrdered), appearance: opts?.appearances?.cues[cue.id] }];
     });
     // What a Take of each replaces on its layer, as on the production page (control/ografOutcome.ts
     // `layerPeers`): the page cannot work it out, since it does not know the OBS scenes.

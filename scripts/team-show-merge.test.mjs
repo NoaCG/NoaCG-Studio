@@ -603,6 +603,9 @@ test('a cue\'s settings merge beside its text; how it runs goes together', () =>
   const run = both({ auto: { after: 5, then: 'out' }, ...typed({ f1: 'Guest' }) }, { delayMs: 200 });
   assert.deepEqual([run.cue.auto, run.cue.delayMs, run.cue.values.f1], [undefined, 200, 'Guest']);
   assert.deepEqual(run.lost, ['the settings in the cue “Anna”']);
+  // Whose order a list keeps is a setting too (#4568): it never costs the text typed beside it.
+  const byHand = both({ handOrdered: ['f3'] }, typed({ f0: 'Ben' }));
+  assert.deepEqual([byHand.cue.handOrdered, byHand.cue.values.f0, byHand.lost], [['f3'], 'Ben', []]);
   // Text and settings both lost: both are said.
   const all = both({ accentColor: '#111111', ...typed({ f0: 'Ben' }) }, { accentColor: '#222222', ...typed({ f0: 'Cleo' }) });
   assert.deepEqual(all.lost, ['“Title” and the settings in the cue “Anna”']);

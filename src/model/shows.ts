@@ -82,6 +82,7 @@ import {
 } from './showFolders.ts';
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
+import { handOrderedMember, putHandOrdered } from './handOrdered.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
@@ -101,6 +102,9 @@ export interface ShowCue {
   accentColor?: string;
   /** Still-picture presentation. Absent means Fit; applied only by the next Take. */
   imageFit?: 'fit' | 'stretch';
+  /** ADDITIVE OPTIONAL (#4568). The list fields whose order is set by hand, though their graphic
+   *  declares a rule. Read only through ./handOrdered.ts. */
+  handOrdered?: string[];
   id: string;
   /** The pool entry this cue drives (SavedGraphic.id) - or, when `source` is `playout`, the
    *  PlayoutItem (Show.playoutItems) it drives. */
@@ -2158,6 +2162,14 @@ export function setPlayoutItemMediaKind(showId: string, itemId: string, mediaKin
   });
 }
 
+/** Whether one list of a cue keeps the order set by hand, for everyone on the production. */
+export function setCueHandOrdered(showId: string, cueId: string, key: string, byHand: boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const cue = show.cues?.find((c) => c.id === cueId);
+    return isGraphicCue(cue) && putHandOrdered(cue, key, byHand);
+  });
+}
+
 export function setCueImageFit(showId: string, cueId: string, imageFit: 'fit' | 'stretch'): Show[] {
   return patchShow(showId, show => {
     const cue = show.cues?.find(c => c.id === cueId);
@@ -2629,7 +2641,7 @@ export function setCueShortcut(showId: string, cueId: string, value: string | nu
  */
 export function setShowCues(
   showId: string,
-  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number; hotkey?: string; typed?: TypedValues; typedArgs?: TypedArgs }>,
+  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number; hotkey?: string; handOrdered?: string[]; typed?: TypedValues; typedArgs?: TypedArgs }>,
 ): { shows: Show[]; error: string | null } {
   // Named before the write, so the typed gate allows these cues these bytes and nothing else.
   const ids = cues.map(() => uuid());
@@ -2650,6 +2662,7 @@ export function setShowCues(
         ...(c.auto ? { auto: { ...c.auto } } : {}),
         ...(c.delayMs ? { delayMs: c.delayMs } : {}),
         ...(c.hotkey ? { hotkey: c.hotkey } : {}),
+        ...handOrderedMember(c.handOrdered),
         ...(c.typed ? { typed: structuredClone(c.typed) } : {}),
         ...(c.typedArgs ? { typedArgs: structuredClone(c.typedArgs) } : {}),
       };

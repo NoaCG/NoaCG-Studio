@@ -71,23 +71,25 @@ function emptiedList(c, text) {
 function takenList(c, was, now) { return listEdits(c.list.columns.length).taken(was, String(now == null ? '' : now)); }
 function restoredList(c, was, now) { return listEdits(c.list.columns.length).restored(was, String(now == null ? '' : now)); }
 // The lists whose order someone fixed by hand, kept in this browser and followed by its other tabs. Where
-// the browser stores nothing, for as long as this page.
+// the browser stores nothing, for as long as this page. start: what the export said, until someone here
+// chose: then a tick is kept too, as '0'.
 var FIXED_ORDER = 'noacg-fixed-order:';
 var unstoredOrder = {};
-function isFixedOrder(key) {
-  if (unstoredOrder[key]) return true;
-  try { return localStorage.getItem(FIXED_ORDER + key) !== null; } catch (e) { return false; }
+function isFixedOrder(key, start) {
+  var kept = unstoredOrder[key] || null;
+  try { if (!kept) kept = localStorage.getItem(FIXED_ORDER + key); } catch (e) { /* as the export said */ }
+  return kept === null ? !!start : kept !== '0';
 }
 function redrawLists() {
   var all = document.querySelectorAll('.flist');
   for (var i = 0; i < all.length; i++) if (all[i].redraw) all[i].redraw();
 }
-function setFixedOrder(key, fixed) {
+function setFixedOrder(key, fixed, start) {
   delete unstoredOrder[key];
   try {
-    if (fixed) localStorage.setItem(FIXED_ORDER + key, '1');
+    if (fixed || start) localStorage.setItem(FIXED_ORDER + key, fixed ? '1' : '0');
     else localStorage.removeItem(FIXED_ORDER + key);
-  } catch (e) { if (fixed) unstoredOrder[key] = true; }
+  } catch (e) { unstoredOrder[key] = fixed ? '1' : '0'; }
   redrawLists();
 }
 window.addEventListener('storage', redrawLists);
@@ -124,13 +126,14 @@ function hushBox(box) {
 // A list box as rows and columns (listTable.ts), ordered by the rule its graphic declares (listOrder.ts), as
 // the studio draws it (components/fields/useListRows.ts and ListTable.tsx). of holds:
 //   columns, text; order and orderKey: the rule, and the name the choice to order by hand is kept under;
+//   byHand: what that choice is until somebody makes it here;
 //   changed(text, waits): takes each edit. waits says a row of a ranking is still being filled in;
 //   left(): such a row was left, or another window came in front;
 //   clear, undo: the two buttons' presses. clear is null where a button sends the list as it stands.
 // The answer is its element and paint(text), which shows a text the page moved itself. The rows hold still
 // while one is filled in, and a box being typed in is never replaced, so it keeps its focus.
 function listTable(of) {
-  var columns = of.columns, order = of.order || null, key = of.orderKey, text = of.text;
+  var columns = of.columns, order = of.order || null, key = of.orderKey, start = !!of.byHand, text = of.text;
   var edits = listEdits(columns.length);
   // While a row is filled in: the list as typed, what it held before, the cells typed in, and whether what was
   // handed on for it is in the rule's order: then the rows go there, whatever another tab chose since.
@@ -157,7 +160,7 @@ function listTable(of) {
     tick.onclick = function () { orderItself(tick.checked); };
   }
 
-  function auto() { return !!order && !isFixedOrder(key) && outOfOrder[key] !== text && ordering.ordered(text, columns, order) === text; }
+  function auto() { return !!order && !isFixedOrder(key, start) && outOfOrder[key] !== text && ordering.ordered(text, columns, order) === text; }
   function shown(now) { return ordering.countedRows(now.was, now.typed, columns, order, function (row, col) { return now.cells[row + '-' + col] === true; }); }
   function drawnText() { return held ? shown(held) : text; }
   function trimmed(value) { return value.replace(/\\n[|\\s]*$/, ''); }
@@ -183,7 +186,7 @@ function listTable(of) {
     var orders = !byHand && auto();
     held = null;
     next = trimmed(orders ? ordering.ordered(next, columns, order) : next);
-    if (order && byHand) setFixedOrder(key, true);
+    if (order && byHand) setFixedOrder(key, true, start);
     else if (order && !orders) outOfOrder[key] = next;
     hand(next, false);
     draw();
@@ -193,7 +196,7 @@ function listTable(of) {
     held = null;
     delete outOfOrder[key];
     if (on) hand(trimmed(ordering.ordered(next, columns, order)), false);
-    setFixedOrder(key, !on);
+    setFixedOrder(key, !on, start);
     draw();
     drop();
   }
@@ -224,11 +227,11 @@ function listTable(of) {
       // As it was: an order that was not fixed before the first press is not fixed by the last.
       sorted = null;
       change(again.before, true);
-      if (order) setFixedOrder(key, again.fixed);
+      if (order) setFixedOrder(key, again.fixed, start);
     } else {
       var before = again ? again.before : now, top = again ? 'low' : 'high';
       var after = ordering.sortedBy(before, columns, col, top, order);
-      sorted = { column: col, top: top, before: before, after: after, fixed: again ? again.fixed : !!order && isFixedOrder(key) };
+      sorted = { column: col, top: top, before: before, after: after, fixed: again ? again.fixed : !!order && isFixedOrder(key, start) };
       change(after, true);
     }
     drop();

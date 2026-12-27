@@ -3,6 +3,7 @@
 // covers: src/model/{rundownHistory,shows,durableStore}.ts, src/backend/teamProductions.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/useRundownAuthoring.ts
+// covers: src/components/fields/{handOrder,useListRows}.ts, src/model/handOrdered.ts
 // covers: src/control/cueDraft.ts
 // covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
 import { test, expect, type Page } from '@playwright/test';
@@ -1370,4 +1371,122 @@ test('Undo after New game brings the scores back on air and in the cue, once the
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('1');
   await expect(air).toContainText(/KETUT\s*1/);
   await expect(row(page, 'Four teams copy')).toBeVisible();
+});
+
+/** The first cue's graphic with a ranking for its f0: Ann, Bo and Cy by their points. */
+async function ranking(page: Page, ids: { show: string; cues: string[] }, state?: { doc: Show | null }, advance?: () => void) {
+  const make = (show: Show, cueId: string) => {
+    const cue = show.cues!.find(c => c.id === cueId)!, graphic = show.graphics.find(g => g.id === cue.sourceId)!;
+    const rule = JSON.stringify({ by: [{ column: 'Points', top: 'high' }] });
+    graphic.template.html = graphic.template.html.replace('id="f0"', `id="f0" data-order='${rule}'`);
+    graphic.template.fields = graphic.template.fields.map(f => (f.field === 'f0' ? { ...f, ftype: 'textarea', title: 'Table (team | points)' } : f));
+    cue.values = { ...cue.values, f0: 'Ann | 9\nBo | 6\nCy | 3' };
+    return show;
+  };
+  if (state) { state.doc = make(structuredClone(state.doc!), ids.cues[0]); advance!(); await synced(page); }
+  else await page.evaluate(async ([id, cueId, source]) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.upsertShow((new Function(`return ${source}`)() as typeof make)(structuredClone(m.loadShows().find(s => s.id === id)!), cueId));
+  }, [ids.show, ids.cues[0], make.toString()] as const);
+  await settleDurableWrites(page);
+  await select(page, 'Alpha');
+  await expect(page.getByTestId('cue-field-f0-order')).toBeChecked();
+}
+const synced = (page: Page) => page.evaluate(async () => (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams());
+const teams = (page: Page) => page.getByTestId('cue-field-f0').locator('tbody tr td:first-child input').evaluateAll(all => all.map(one => (one as HTMLInputElement).value).filter(Boolean));
+const points = (page: Page, r: number) => page.getByTestId('cue-field-f0').getByLabel(`Points, row ${r}`, { exact: true });
+
+test('a list ordered by hand on another device keeps its order here, also while its cue is typed in (#4568)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await ranking(page, ids, state, advance);
+  const tick = page.getByTestId('cue-field-f0-order'), cue = () => state.doc!.cues!.find(c => c.id === ids.cues[0])!;
+  const teammate = async (change: object) => {
+    state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, ...change } : c)) };
+    advance(); await synced(page);
+  };
+  // A name being typed is kept beside the teammate's choice.
+  await page.getByTestId('cue-label').fill('Alpha league');
+  await teammate({ handOrdered: ['f0'] });
+  await expect(tick).not.toBeChecked();
+  await points(page, 3).fill('12');
+  await points(page, 1).click();
+  expect(await teams(page)).toEqual(['Ann', 'Bo', 'Cy']);
+  await parkFocusOffControls(page);
+  await expect.poll(() => [cue().label, cue().handOrdered, cue().values.f0]).toEqual(['Alpha league', ['f0'], 'Ann | 9\nBo | 6\nCy | 12']);
+
+  // Ticked here, the teammate's record orders itself again; unticked, it does not.
+  await tick.click();
+  await expect(tick).toBeChecked();
+  expect(await teams(page)).toEqual(['Cy', 'Ann', 'Bo']);
+  await expect.poll(() => ['handOrdered' in cue(), cue().values.f0]).toEqual([false, 'Cy | 12\nAnn | 9\nBo | 6']);
+  await tick.click();
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  // The teammate ticks it, with this browser having chosen last: the cue is right.
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('noacg-fixed-order:')))).toEqual([]);
+  await teammate({ handOrdered: undefined });
+  await expect(tick).toBeChecked();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('the choice to order by hand is undone after the move it belongs to, and outlives a reload (#4568)', async ({ page }) => {
+  const ids = await seed(page);
+  await ranking(page, ids);
+  const tick = page.getByTestId('cue-field-f0-order');
+  const stored = () => page.evaluate(async ([id, cueId]) => {
+    const cue = (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.cues!.find(c => c.id === cueId)!;
+    return [cue.values.f0.split('\n').map(l => l[0]).join(''), cue.handOrdered ?? null];
+  }, [ids.show, ids.cues[0]] as const);
+  await page.getByTestId('cue-field-f0').getByLabel('Move row 3 up').click();
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ACB', ['f0']]);
+  await key(page, 'Control+z');
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+  await expect(tick).not.toBeChecked();
+  await key(page, 'Control+z');
+  await expect.poll(stored).toEqual(['ABC', null]);
+  await expect(tick).toBeChecked();
+  await key(page, 'Control+y');
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+  await tick.click();
+  await expect.poll(stored).toEqual(['ABC', null]);
+
+  // Unticked, typed in at once and reloaded: both are there.
+  await tick.click();
+  await points(page, 3).fill('20');
+  await page.reload();
+  await select(page, 'Alpha');
+  await expect(points(page, 3)).toHaveValue('20');
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+
+  // A save that storage refuses leaves the box as it was pressed, and it is saved when the cue is opened again.
+  await settleDurableWrites(page);
+  await points(page, 3).fill('1');
+  await parkFocusOffControls(page);
+  await settleDurableWrites(page);
+  await tick.click();
+  await expect.poll(stored).toEqual(['ABC', null]);
+  await settleDurableWrites(page);
+  await failNextPut(page);
+  await tick.click();
+  await expect(page.getByTestId('rundown-note')).toContainText('storage is full');
+  await expect(tick).not.toBeChecked();
+  await select(page, 'Beta');
+  await select(page, 'Alpha');
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+});
+
+test('a choice this browser kept before cues held it goes to the cue once (#4568)', async ({ page }) => {
+  const ids = await seed(page);
+  await ranking(page, ids);
+  const kept = `noacg-fixed-order:${ids.cues[0]}:f0`;
+  await page.evaluate(k => localStorage.setItem(k, '1'), kept);
+  await page.reload();
+  await select(page, 'Alpha');
+  await expect(page.getByTestId('cue-field-f0-order')).not.toBeChecked();
+  await expect.poll(() => page.evaluate(async ([id, k]) => [
+    (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.cues![0].handOrdered, localStorage.getItem(k),
+  ], [ids.show, kept] as const)).toEqual([['f0'], null]);
 });

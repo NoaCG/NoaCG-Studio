@@ -195,6 +195,8 @@ import {
 } from '../playoutKeys';
 import { useRundownHistory } from './useRundownHistory';
 import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
+import { handOrdered } from '../../model/handOrdered';
+import type { SharedOrder } from '../fields/handOrder';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
 import { acceptOutcome, confirmedLines, layerPeers, layerScenes, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
 import { SpaceModeToggle } from '../SpaceModeToggle';
@@ -235,7 +237,7 @@ import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/live
 import { canonical } from '../../model/publishedRecord';
 import { setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
 import { dropsSentence } from '../../control/addAgainDrops';
-import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds, setOgrafManifest, setOgrafPlace, type CuePlayback } from '../../model/shows';
+import { setCueHandOrdered, setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds, setOgrafManifest, setOgrafPlace, type CuePlayback } from '../../model/shows';
 import { cueDraftReceiptUnused, forgetOwedCueEdit, keepOwedCueEdit, readOwedCueEdit } from '../../model/owedCueEdit';
 import ProductionSounds from './ProductionSounds';
 import { soundTopology } from '../../assets/productionSounds';
@@ -4656,6 +4658,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     clearedCues.wrote(editingCue.id, Object.keys(patch.values ?? {}));
   };
   editingCueIdRef.current = editingCue?.id ?? null;
+  /** The choice to order a list by hand, kept with its cue. What is typed is saved before it, so Undo takes
+   *  back one at a time, and neither save waits for the other's answer. */
+  const orderFor = (cue: ShowCue, key: string): SharedOrder => ({
+    byHand: handOrdered(cue.handOrdered).includes(key),
+    save: !authoringAllowed ? null : (byHand) => {
+      void flushDraft();
+      return history.write(() => setCueHandOrdered(show.id, cue.id, key, byHand), byHand ? 'Order by hand' : 'Order by itself');
+    },
+  });
 
   /** What an OGraf cue's verbs and All out's clears send with (control/ografVerbs.ts). */
   const ografIo: OgrafVerbIo = {
@@ -6499,6 +6510,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 !authoringAllowed ? 'You cannot change this production.' : editingCue?.typed !== undefined ? 'Change this text on the production page.' : (candidateOf(editingCue)?.readOnly ?? null)
               }
               onEdit={(values) => editDraft({ values })}
+              orderFor={orderFor}
               onBlur={() => cueDraft.blurred(() => { void flushDraft(); void history.closeGroup(); })}
               live={editingIsLive && !view.disabled.update}
               unsent={hasUnsent}
@@ -7103,6 +7115,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             setEditTarget={setEditTarget}
             authoringAllowed={authoringAllowed}
             editDraft={editDraft}
+            orderFor={orderFor}
             clearedCues={clearedCues}
             flushDraft={flushDraft}
             rundownHistory={history}
