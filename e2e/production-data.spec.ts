@@ -2163,6 +2163,12 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await nextRead(page);
   await expect(unsupported).toHaveText(/Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has results\.csv\./, { timeout: 12_000 });
   await expect(page.getByTestId('cue-connected-line').getByTestId('source-file-ask')).toHaveCount(0);
+  // Safari does not reach the Bridge either, so only another browser is named there (#4593).
+  await page.evaluate(() => Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Safari/605.1.15' }));
+  await nextRead(page);
+  await expect(unsupported).toHaveText(/Open this production in Chrome or Edge on the computer that has results\.csv\./, { timeout: 12_000 });
+  await page.getByTestId('cue-connect').click();
+  await expect(review.getByTestId('cue-connect-file-unsupported')).toHaveText('To link an Excel, CSV, text or JSON file on this computer, open NoaCG in Chrome or Edge.');
 });
 
 /** An .xlsx as base64, each sheet's rows of text under its name; a name starting `.` is hidden. */
