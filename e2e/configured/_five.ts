@@ -2,11 +2,12 @@ import { expect, type Browser, type BrowserContext, type Frame, type Page } from
 import { createClient } from '@supabase/supabase-js';
 import { isLocalStackUrl } from '../../scripts/configured-target.mjs';
 import { installDoor } from '../_door';
+import { LIBRARY_ACCOUNT_KEY } from '../../src/model/accountScope';
 import { settleDurableWrites } from '../_durable';
 import { publishProduction } from '../_publish';
 import { openWorkspace } from '../_workspace';
-import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, mintAccount, readyOf, serviceRoleKey, signInAs, SUPABASE_URL, wipeMyGraphics } from './_helpers';
-import { shutStatusPanel } from './_panel';
+import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, mintAccount, ownBackendUrl, readyOf, serviceRoleKey, signInAs, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { ANON_KEY, shutStatusPanel } from './_panel';
 import { FRAME_LOADS, framePlays, instrument, NET, nowOn, readLpm, throttle } from './measure/_measure';
 
 // FIVE PEOPLE AT ONCE (docs/work-specs/live-publishing/spec.md, AC-6): one team production, each
@@ -176,10 +177,26 @@ async function build(owner: Page, editors: number): Promise<Omit<Scene, 'people'
 /** How many members sign in and open the production at the same moment. */
 const JOIN_TOGETHER = 2;
 
-/** Sign a member in, join the team by its code, and open the production. */
-async function join(page: Page, email: string, code: string, showId: string, name: string): Promise<void> {
-  await signInAs(page, email, E2E_PASSWORD);
-  await dismissWizard(page).catch(() => undefined);
+/**
+ * A member's browser, signed in before its first page loads: the stored session and account library a
+ * browser that signed in earlier keeps. Signing in on the page loads the app twice, and each load on
+ * the dev server took 7 s of the test's time at hosted latency (#4605). The owner signs in on the page.
+ */
+async function signedInContext(browser: Browser, email: string, origin: string): Promise<BrowserContext> {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+  const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { storage, autoRefreshToken: false } });
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: E2E_PASSWORD });
+  if (error) throw new Error(`${email} could not sign in: ${error.message}`);
+  kept.set(LIBRARY_ACCOUNT_KEY, data.user.id);
+  const localStorage = [...kept].map(([name, value]) => ({ name, value }));
+  return browser.newContext({ storageState: { cookies: [], origins: [{ origin, localStorage }] } });
+}
+
+/** Join the team by its code, as a signed-in member, and open the production. */
+async function join(page: Page, code: string, showId: string, name: string): Promise<void> {
+  await page.goto('/app#/home');
+  await expect(page.locator('.auth-status')).toBeVisible({ timeout: 30_000 });
   const joined = await page.evaluate(
     async ({ code, name }) => {
       const { joinTeamByCode } = await __noacgImport('/src/backend/teams.ts');
@@ -190,7 +207,7 @@ async function join(page: Page, email: string, code: string, showId: string, nam
     },
     { code, name },
   );
-  if (joined) throw new Error(`${email} could not join: ${joined}`);
+  if (joined) throw new Error(`${name} could not join: ${joined}`);
   await openProduction(page, showId);
 }
 
@@ -221,6 +238,7 @@ export async function setSwitch(key: 'auto_publish' | 'partial_writes' | 'team_d
 export async function setUp(browser: Browser, owner: Page, pages: number): Promise<Scene> {
   if (pages < 5) throw new Error('the scene needs five people');
   const editors = pages - 3;
+  await instrument(owner.context());
   const built = await build(owner, editors);
   log('built and published', built.showId);
   const roles: Person['role'][] = ['taker', 'messages', 'quick', ...Array.from({ length: editors }, () => 'editor' as const)];
@@ -231,9 +249,7 @@ export async function setUp(browser: Browser, owner: Page, pages: number): Promi
   const people: Person[] = [{ role: 'taker', email: E2E_EMAIL, context: owner.context(), page: owner }];
   const contexts: BrowserContext[] = [];
   try {
-  await instrument(owner.context());
-  await owner.reload();
-  await openProduction(owner, built.showId);
+  await expect(owner.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 60_000 });
   // Members join and open the production two at a time. Each one is a cold browser that loads about a
   // thousand source files from the dev server, and four at once took past the 9 s after which the
   // app says it could not finish loading, on a runner that also drives a second stack (#3892).
@@ -243,11 +259,11 @@ export async function setUp(browser: Browser, owner: Page, pages: number): Promi
     opened.push(
       ...(await Promise.all(
         joiners.slice(at, at + JOIN_TOGETHER).map(async ({ role, email, i }) => {
-          const context = await browser.newContext();
+          const context = await signedInContext(browser, email, new URL(owner.url()).origin);
           contexts.push(context);
           await installDoor(context);
           const page = await context.newPage();
-          await join(page, email, built.code, built.showId, `Five ${role} ${i}`);
+          await join(page, built.code, built.showId, `Five ${role} ${i}`);
           return { role, email, context, page } as Person;
         }),
       )),
@@ -346,9 +362,12 @@ const sleepUntil = async (page: Page, at: number) => {
  *  so the others keep going and the report says what broke. */
 export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
   const tick = opts.tickMs ?? 4_000;
+  const everyone = opts.everyone ?? true;
+  // The Interaction tab is a cold load of the whole app: opened before the clock starts, because with
+  // everyone pressing it took 13 s at hosted latency, past the app's own "could not finish loading" (#4605).
+  const inbox = everyone ? await openWorkspace(scene.people.find((p) => p.role === 'messages')!.page, 'audience') : null;
   const start = Date.now();
   const end = start + opts.ms;
-  const everyone = opts.everyone ?? true;
   const report: RunReport = { ms: opts.ms, pages: everyone ? scene.people.length : 1, takes: [], goals: 0, messages: [], edits: [], reloads: 0, offline: null, errors: [] };
   // The run is over once `ms` is up and the taker has its Takes or has stopped. A role resting until
   // its next slot wakes when the run is over, so the wait for the Takes adds no idle slot after it.
@@ -421,8 +440,7 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
     }
   };
 
-  const messagesLoop = async (p: Person) => {
-    const ws = await openWorkspace(p.page, 'audience');
+  const messagesLoop = async (ws: Page) => {
     try {
       for (let k = 1; live(); k++) {
         await rest(ws, start + k * (opts.messageEveryMs ?? 15_000));
@@ -501,7 +519,7 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
   const loops: Promise<void>[] = [takerLoop().catch(fail('taker')).finally(holdTakes)];
   if (everyone) {
     loops.push(quickLoop(by('quick')[0]).catch(fail('quick')));
-    loops.push(messagesLoop(by('messages')[0]).catch(fail('messages')));
+    loops.push(messagesLoop(inbox!).catch(fail('messages')));
     by('editor').forEach((p, n) => loops.push(editorLoop(p, n).catch(fail(`editor ${n}`))));
   }
   await Promise.all(loops);
