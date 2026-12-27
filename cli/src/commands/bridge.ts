@@ -35,8 +35,8 @@ export function pairingUrl(port: number, code: string): string {
   return `${noacgUrl()}/app?bridge=${port}&code=${encodeURIComponent(code)}`;
 }
 
-/** The window's second step: the page asks what to connect. */
-export const CONNECT_STEP = ['  2. On that page, choose what you want to use NoaCG with. It helps you connect it.'];
+/** The window's second step: the page says what it found. */
+export const CONNECT_STEP = ['  2. That page shows what it found on this computer. Enter the address of anything on another one there.'];
 
 /** Why a second Bridge does not start, in an operator's words. */
 const portTaken = (port: number) =>

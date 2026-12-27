@@ -39,7 +39,7 @@ import {
 import { MAX_CHANNEL_NAME, MAX_STUDIO_LAYER, type RememberedServer, type ServerChannel } from '../control/playoutProtocol';
 import { plural } from '../control/readiness';
 import { casparOutputTarget } from '../control/playoutStatus';
-import { vmixPossible } from '../control/bridgeUses';
+import { vmixPossible } from '../control/bridgeOffer';
 import { vmixConnectionLine, vmixOverlay } from '../control/vmixSetup';
 import { DEFAULT_STUDIO, sameStudio, studioOf } from '../control/studioSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../downloads/links';

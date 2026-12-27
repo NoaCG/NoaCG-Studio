@@ -58,9 +58,6 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
   if (result?.state === 'ok') {
     return (
       <Frame>
-        <p className="status-ok bridge-paired-line" data-testid="bridge-pair-done">
-          ✓ Paired with NoaCG Bridge on <code>127.0.0.1:{request.port}</code>.
-        </p>
         <BridgeConnectStep />
       </Frame>
     );

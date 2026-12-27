@@ -35,12 +35,10 @@
 .bridge-connect-form { display: grid; grid-template-columns: minmax(0, 1fr) 80px auto; gap: 8px; margin-top: 10px; }
 .bridge-connect-form > button { white-space: nowrap; }
 .agent-consent-card .recent-servers { margin-top: 10px; }
-/* One line per step (docs/work-specs/studio-day-playout D8): the paired line is a quiet receipt,
-   the server step's one line is the step's heading, and pairing another browser is a line with a
+/* One line per step (docs/work-specs/studio-day-playout D8): pairing another browser is a line with a
    button, its link in a box under it once made. */
 .agent-consent-card .status-ok,
 .agent-consent-card .status-bad { font-size: 13px; line-height: 1.45; margin: 10px 0 0; }
-.agent-consent-card .status-ok.bridge-paired-line { margin: 0 0 16px; }
 .agent-consent-card h1.bridge-step { font-size: 16px; line-height: 1.35; margin: 0; }
 /* A slot address (1-30) breaks at its hyphen on a phone; it reads as one word. */
 .agent-consent-card .nowrap { white-space: nowrap; }
@@ -51,34 +49,26 @@
 .bridge-copy-link { margin-top: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
 .bridge-copy-link + .hint { margin-top: 6px; }
 
-/* WHAT TO USE NOACG WITH (components/BridgeConnectStep.tsx): the whole row is the press, and the chosen
-   systems follow each other as short parts under one another. */
-.bridge-uses { display: grid; gap: 6px; margin-top: 14px; }
-.agent-consent-card .bridge-use {
+/* WHAT NOACG BRIDGE FOUND (components/BridgeConnectStep.tsx): one row per program that answered, then
+   the addresses on another computer behind their line. */
+.bridge-found { display: grid; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+.bridge-found li {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
-  color: var(--text);
   font-size: 14px;
-  cursor: pointer;
 }
-.bridge-use:has(input:checked) { border-color: var(--accent); }
-.bridge-use > span { display: grid; gap: 1px; }
-.agent-consent-card .bridge-use .hint,
-.agent-consent-card .bridge-use .status-ok { margin: 0; font-size: 12px; }
-.bridge-part { margin-top: 14px; }
-.bridge-part-name { margin: 0; font-size: 13px; font-weight: 600; }
-.agent-consent-card .bridge-part .status-ok,
-.agent-consent-card .bridge-part .status-bad { margin-top: 0; }
-.bridge-part .hint { margin: 4px 0 0; }
-.agent-consent-card .status-ok + .hint { margin: 4px 0 0; }
-.bridge-uses-change { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
-.agent-consent-card .bridge-uses-change + .bridge-copy { margin-top: 8px; padding-top: 0; border-top: 0; }
+.bridge-found li > span:last-child { display: grid; gap: 1px; }
+.agent-consent-card .bridge-found .hint,
+.agent-consent-card .bridge-found .status-ok { margin: 0; font-size: 12px; }
+.bridge-elsewhere { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.agent-consent-card .bridge-elsewhere h2.bridge-step { font-size: 14px; line-height: 1.35; margin: 0; }
+.bridge-elsewhere section { margin-top: 18px; }
+.agent-consent-card p.bridge-elsewhere + .bridge-copy { margin-top: 8px; padding-top: 0; border-top: 0; }
 
 /* ONE LINE AND AN INFO BUTTON (components/InfoLine.tsx): SectionHead's ⓘ and body (.wz-why-btn,
    .wz-why in wizard-and-dialogs.css), sat at the end of a line of text rather than in a heading row. */
