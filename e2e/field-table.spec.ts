@@ -985,6 +985,22 @@ test('the exported panel: a clock box emptied while a Start waits for the relay 
   expect(last()).not.toMatch(/^8:00/);
   await box.press('Tab');
   await expect.poll(last).toMatch(/^8:00@1\d{12}/);
+  // Left while a press waits, that time goes, also when the next one is being typed by then.
+  hold = new Promise<void>((resolve) => { release = resolve; });
+  const from = rows.length;
+  await panel.getByRole('button', { name: /Stop clock/ }).click();
+  await box.fill('7:00');
+  await box.press('Tab');
+  await box.press('Control+a');
+  await box.pressSequentially('6:3');
+  expect(rows.length).toBe(from);
+  hold = null;
+  release();
+  await expect.poll(last).toMatch(/^7:00(@|$)/);
+  await expect(box).toHaveValue('6:3');
+  await box.press('0');
+  await box.press('Enter');
+  await expect.poll(last).toMatch(/^6:30(@|$)/);
 });
 
 test('the cue editor: a match clock emptied keeps its time, and a length deleted letter by letter comes back whole', async ({ page }) => {

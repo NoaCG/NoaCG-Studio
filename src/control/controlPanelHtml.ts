@@ -616,6 +616,8 @@ GRAPHICS.forEach(function (g) {
       delete waiting[key];
       press(sendTyped);
     };
+    // No change is reported for a value that was there when another window came in front.
+    input.onkeydown = function (e) { if (e.key === 'Enter') input.onchange(); };
     return true;
   }
   // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
@@ -766,7 +768,7 @@ GRAPHICS.forEach(function (g) {
     return true;
   }
   function addTurn(run, reads) {
-    turns.push({ run: run, reads: reads, at: Date.now(), typing: typing, boxes: Object.assign({}, state) });
+    turns.push({ run: run, reads: reads, at: Date.now(), typing: typing, boxes: Object.assign({}, state), waits: Object.assign({}, waiting) });
   }
   function pressEvent(e) {
     if (!relayOk || !refusals.follows(g.name)) { sendEvent(e, false); return; }
@@ -793,9 +795,15 @@ GRAPHICS.forEach(function (g) {
     var typed = {};
     var waits = Object.assign({}, waiting);
     var edits = Object.assign({}, beforeEdit);
+    var aired = Object.assign({}, lastSent);
     var was = {};
     for (var k in state) {
-      if (typedAt[k] > turn.typing) { typed[k] = state[k]; state[k] = turn.boxes[k]; }
+      if (typedAt[k] > turn.typing) {
+        typed[k] = state[k];
+        state[k] = turn.boxes[k];
+        // A value left before this turn was made is sent with it, also while the next one is typed.
+        if (turn.waits[k]) waiting[k] = true; else delete waiting[k];
+      }
       was[k] = state[k];
     }
     inTurn = true;
@@ -809,9 +817,10 @@ GRAPHICS.forEach(function (g) {
       });
       for (var t in typed) {
         state[t] = typed[t];
-        // Still being typed: it goes when its box is left, and what it held before is as it was.
+        // Still being typed: it goes when its box is left, and what it held before is as it was, or
+        // what this turn has sent.
         if (waits[t]) waiting[t] = true;
-        if (edits[t] !== undefined) beforeEdit[t] = edits[t];
+        if (edits[t] !== undefined) beforeEdit[t] = lastSent[t] === aired[t] ? edits[t] : null;
         if (repaint[t]) repaint[t]();
         var box = clockBoxes[t] || (CLOCK && t === CLOCK.field ? clockInput : null);
         if (box && !emptiedByHand(box)) box.value = clockPlain(typed[t]);
