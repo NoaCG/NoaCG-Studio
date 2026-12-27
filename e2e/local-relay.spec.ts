@@ -312,15 +312,18 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await row('Penalty').click();
   await ctl.locator('#v-preview').click();
   await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Penalty');
-  // Two Takes before the relay has shown the first back: the later one stands alone.
+  // Two Takes before the relay has shown the first back: the later one stands alone. The layer starts
+  // empty, because the button takes a cue that is still marked on air off instead.
+  await ctl.locator('#v-take').click();
+  await expect(row('Penalty')).not.toHaveClass(/on-air/);
   await row('Goal').click();
   await ctl.evaluate(() => {
     document.getElementById('v-take')!.click();
     ([...document.querySelectorAll('.cue')].find((el) => el.textContent!.includes('Penalty')) as HTMLElement).click();
     document.getElementById('v-take')!.click();
   });
-  await expect(row('Goal')).not.toHaveClass(/on-air/);
   await expect(row('Penalty')).toHaveClass(/on-air/);
+  await expect(row('Goal')).not.toHaveClass(/on-air/);
   // Taken before the reloaded page has read what is on air: what the log says is up goes off too.
   await ctl.reload({ waitUntil: 'commit' });
   await ctl.waitForFunction(() => document.querySelectorAll('.cue').length === 3);
