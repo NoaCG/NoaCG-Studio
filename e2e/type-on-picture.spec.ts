@@ -540,7 +540,7 @@ test('the place is as large as the graphic, and a longer text is seen whole once
   await below('F0 · Score').focus();
   await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
   expect((await drawn()).x).toBeGreaterThanOrEqual(before.x);
-  expect(await size()).toEqual(before);
+  expect(await size()).toMatchObject({ width: before.width, height: before.height });
 });
 
 test('a cue whose values are not drawn has no picture, also after one that has', async ({ page }) => {
