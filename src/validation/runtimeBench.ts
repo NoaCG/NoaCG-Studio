@@ -21,7 +21,7 @@ import { unreachableFields } from './fieldPaint';
 import { markLegibilityFindings, markLegibilityMessage } from './markLegibility';
 import { designRulesWarnings } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
-import { measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
+import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
 import { alphaOf, frostsBackdrop, paintsSurface } from './surface';
 import { benchValues, leadStressData } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
@@ -683,6 +683,10 @@ function isTurned(el: Element, win: Window): boolean {
 
 /** Whether anything but its letters may be seen in a line's padding. */
 function paddingShows(el: Element, box: DOMRect, pad: Record<'left' | 'top' | 'right' | 'bottom', number>, win: Window): boolean {
+  const paintsLayer = (on: Element, pseudo: string) => {
+    const layer = win.getComputedStyle(on, pseudo);
+    return Boolean(layer.content) && layer.content !== 'none' && surfacePaints(layer);
+  };
   const cs = win.getComputedStyle(el);
   const outlined = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0;
   if (surfacePaints(cs, cs.backgroundClip === 'text') || outlined || cs.borderImageSource !== 'none' || frostsBackdrop(cs)
@@ -694,7 +698,7 @@ function paddingShows(el: Element, box: DOMRect, pad: Record<'left' | 'top' | 'r
   if ([...el.querySelectorAll('*')].some((part) => /^(img|svg|canvas|video|picture|hr)$/i.test(part.tagName) || surfacePaints(win.getComputedStyle(part)))) return true;
   // A panel that ends where the line's padding ends is this line's own chip, on a box around it.
   for (let anc = el.parentElement; anc && anc !== win.document.body; anc = anc.parentElement) {
-    if (!surfacePaints(win.getComputedStyle(anc))) continue;
+    if (!surfacePaints(win.getComputedStyle(anc)) && !['::before', '::after'].some((pseudo) => paintsLayer(anc, pseudo))) continue;
     const r = anc.getBoundingClientRect();
     if ((['left', 'top', 'right', 'bottom'] as const).some((side) => pad[side] > 0 && Math.abs(r[side] - box[side]) <= 2)) return true;
   }
@@ -1457,11 +1461,17 @@ export async function benchTemplateRuntime(
       const first = new Map(collectLeaves(win).map((el) => [el, poseOf(el, win)]));
       await waitFor(() => clock.time() > from, MOTION_READ_MS, 4);
       const seconds = clock.time() - from;
-      return collectLeaves(win).filter((el) => {
-        const was = first.get(el);
-        return was && standsStill(was, poseOf(el, win), seconds)
-          && !isExempt(el, exempt) && !hiddenBehind(el, win);
-      });
+      // No frame was drawn in between, so nothing says what stands still.
+      if (!(seconds > 0)) return [];
+      const release = hitEverything(doc);
+      try {
+        return collectLeaves(win).filter((el) => {
+          const was = first.get(el);
+          return was && standsStill(was, poseOf(el, win), seconds) && !isExempt(el, exempt) && !hiddenBehind(el, win);
+        });
+      } finally {
+        release();
+      }
     };
     /**
      * Wait 80 ms after a press, and on until the motion it started has ended, so a frame is judged
@@ -1755,24 +1765,33 @@ export async function benchTemplateRuntime(
       g.gsap?.globalTimeline?.timeScale(TIME_SCALE);
       return now;
     };
-    let onTheWayAt = { words: '', places: new Map<Element, DOMRect>() };
+    /** How a leaf is moved, by itself and by every box around it. Fitting a text changes its layout. */
+    const movedBy = (el: Element) => {
+      let by = '';
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        const cs = win.getComputedStyle(node);
+        by += `${cs.transform} ${cs.translate} ${cs.scale} ${cs.left} ${cs.top};`;
+      }
+      return by;
+    };
+    let onTheWayAt = { words: '', places: new Map<Element, string>() };
     let stressedOnTheWay: FrameIssues[] = [];
     for (let i = 0; i < presses; i++) {
       call('next');
       stressedOnTheWay = await pressSettles(i < presses - 1 ? undefined : (frame) => {
         const { found } = judge(doubled, frame);
         if (messages(found).length) {
-          onTheWayAt = { words: wordsOnScreen(collectLeaves(win)), places: new Map(frame.map((el) => [el, el.getBoundingClientRect()])) };
+          onTheWayAt = { words: wordsOnScreen(collectLeaves(win)), places: new Map(frame.map((el) => [el, movedBy(el)])) };
         }
         return found;
       });
     }
     await wait(80);
     const stressed = await judgeSettled(doubled);
-    // The same words in the same places, and whole: the graphic fitted them on the way. A banner that
-    // slid in and out again has the same words too, but not where they stood.
+    // The same words, moved by nothing since, and whole: the graphic fitted them on the way. A banner
+    // that slid in and out again has the same words too, but something moved them.
     if (stressed.words === onTheWayAt.words
-      && [...onTheWayAt.places].every(([el, r]) => intersection(el.getBoundingClientRect(), r) > 0)) stressedOnTheWay = [];
+      && [...onTheWayAt.places].every(([el, by]) => movedBy(el) === by)) stressedOnTheWay = [];
     recordRest(stressed.found, stressedOnTheWay, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the

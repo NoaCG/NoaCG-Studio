@@ -166,6 +166,18 @@ function lineBoxes(el: Element, win: Window): Box[] {
   return out;
 }
 
+/** Make every element answer a hit test, whatever its `pointer-events`. Returns the way back. */
+export function hitEverything(doc: Document): () => void {
+  // Hit testing skips `pointer-events: none`, and a decorative overlay is exactly the kind of
+  // element a design marks that way - so without this the probe would be blind to the covers it
+  // is most likely to meet. Forced on for the probe's own duration and removed in `finally`, so
+  // a throw cannot leave the graphic's own pointer behaviour rewritten.
+  const hitAll = doc.createElement('style');
+  hitAll.textContent = '*{pointer-events:auto !important}';
+  doc.head.appendChild(hitAll);
+  return () => hitAll.remove();
+}
+
 /**
  * Measure every text-owning element in the frame for text painted over by something else.
  *
@@ -186,13 +198,7 @@ export function measureOcclusion(
   exempt: readonly Element[] = [],
 ): OcclusionReading[] {
   const doc = win.document;
-  // Hit testing skips `pointer-events: none`, and a decorative overlay is exactly the kind of
-  // element a design marks that way - so without this the probe would be blind to the covers it
-  // is most likely to meet. Forced on for the probe's own duration and removed in `finally`, so
-  // a throw cannot leave the graphic's own pointer behaviour rewritten.
-  const hitAll = doc.createElement('style');
-  hitAll.textContent = '*{pointer-events:auto !important}';
-  doc.head.appendChild(hitAll);
+  const release = hitEverything(doc);
   try {
     const readings: OcclusionReading[] = [];
     const isExempt = (el: Element): boolean => exempt.some((r) => r === el || r.contains(el));
@@ -232,6 +238,6 @@ export function measureOcclusion(
     }
     return readings;
   } finally {
-    hitAll.remove();
+    release();
   }
 }

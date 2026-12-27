@@ -536,6 +536,8 @@ test.describe('runtime bench detection fixtures', () => {
     // outline, an underline. Each reaches 40 px over the next line, as the clear padding above did.
     const chip = '<div style="position:absolute;left:200px;top:230px;background:#c00"><div id="a" style="white-space:nowrap;font-size:48px;line-height:1.1;color:#fff;padding-bottom:40px">First line of text</div></div>';
     expect(await run(chip + under), 'a chip around the line').toContain('bench-overlap');
+    const layered = '<style>.chip::before{content:"";position:absolute;inset:0;background:#c00;z-index:-1}</style>' + chip.replace('<div style="', '<div class="chip" style="z-index:0;').replace('background:#c00', '');
+    expect(await run(layered + under), 'a chip drawn by ::before').toContain('bench-overlap');
     expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;outline:4px solid #fff', 'First line of text') + under), 'an outline').toContain('bench-overlap');
     expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;text-decoration:underline;text-underline-offset:30px', 'First line of text') + under), 'an underline').toContain('bench-overlap');
     expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px', 'First line of text<i style="position:absolute;left:0;bottom:0;width:300px;height:30px;background:#fff"></i>') + under), 'a rule in it').toContain('bench-overlap');
@@ -584,6 +586,12 @@ test.describe('runtime bench detection fixtures', () => {
       expect(await found(rest + panel.replace('background:#c00', paint), visit), paint).toContain('bench-overlap');
     }
     expect(await found(rest + panel.replace('background:#c00', 'background:linear-gradient(90deg, #c00 50%, #00c 50%)'), visit), 'solid stripes').toEqual([]);
+    // A transparent picture over it hides nothing.
+    const clear = panel.replace('background:#c00', 'background:url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7)');
+    expect(await found(rest + clear, visit), 'a transparent picture').toContain('bench-overlap');
+    // A solid panel behind a line that takes no clicks is still behind it.
+    const plate = '<div style="position:absolute;left:180px;top:280px;width:700px;height:100px;background:#00c"></div>';
+    expect(await found(plate + (mover + rest).replaceAll('style="', 'style="pointer-events:none;'), visit), 'a panel behind the lines').toContain('bench-overlap');
     // It drifts and pulses while it stands there: still a hold.
     const drifts = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { scale: 1.03, opacity: 0.8, duration: 4 }).to('#a', { y: 0, scale: 1, opacity: 1, duration: 0.2 });";
     expect(await found(mover + rest, drifts), 'a slow zoom').toContain('bench-overlap');
@@ -606,6 +614,14 @@ test.describe('runtime bench detection fixtures', () => {
         fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
     })()`) as Found;
     expect(rules(res.errors)).toEqual(['bench-stress']);
+    // The same when it only grows for a while, and so stands over its own place all the time.
+    const grows = "gsap.timeline().to('#a', { scale: 3, transformOrigin: '0 0', duration: 0.2 }).to('#a', { scale: 1, duration: 0.2 }, 4.2);";
+    const grown = await page.evaluate(`(async () => { ${HELPERS}
+      return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>') + line('b', 'left:680px;top:180px', 'Second line of text'))} + '</div>'),
+        js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${grows} };`)}),
+        fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
+    })()`) as Found;
+    expect(rules(grown.errors)).toEqual(['bench-stress']);
     const event = async (move: string) => {
       const anim = { version: 2, root: '.fx', speed: 1, steps: [{ name: 'In', duration: 0.1, ease: 'none', layers: {} }, { name: 'Out', duration: 0.1, ease: 'none', layers: {} }],
         machine: { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'],
