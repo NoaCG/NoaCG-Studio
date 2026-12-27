@@ -1,5 +1,5 @@
 // covers: src/control/{fieldTable,fieldTablePageJs,listTable,listOrder,controlPanelHtml,productionControllerHtml}.ts
-// covers: src/components/fields/{FieldControl,FieldTable,ListTable}.tsx, src/components/home/CueEditor.tsx
+// covers: src/components/fields/{FieldControl,FieldTable,ListTable}.tsx, src/components/home/{CueEditor,OperateText,GraphicControlPage}.tsx
 // covers: src/templates/**
 // focus
 //
@@ -8,7 +8,7 @@
 // then neither a letter typed with Live on nor a button of the graphic carries an emptied cell.
 
 import { test, expect } from '@playwright/test';
-import { bootstrapGraphic, openProductionWithCurrent } from './_create';
+import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
 import { relayServe, routeOrigin } from './_relay';
 
@@ -348,7 +348,7 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
     const fields = template.fields.map((f) => (f.field === 'f0' ? { ...f, ftype: 'number' as const, title: 'Score', value: '71' } : f));
     useTemplateStore.setState({ template: { ...template, fields } });
   });
-  await openProductionWithCurrent(page, 'Score Night');
+  const show = await openProductionWithCurrent(page, 'Score Night');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
   const air = page.frameLocator('[data-testid="program-stage"] iframe[title="House Forecast"]').locator('body');
@@ -360,16 +360,128 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
   await page.getByTestId('verb-update').click();
   await expect(air).not.toContainText('71');
 
-  // A countdown's length is the one that does not: empty, it would set the count that is on air.
-  const lengths = await page.evaluate(async () => {
+  // Operate has the same draft and the same answer: nothing airs before Update, and nothing comes back.
+  await score.fill('48');
+  await addCatalogGraphic(page, show, 'House Countdown');
+  await addCatalogGraphic(page, show, 'World Clock');
+  await page.evaluate((id) => (window.location.hash = `#/operate/${id}`), show);
+  const text = page.getByTestId('operate-text');
+  const typed = text.getByTestId('operate-field-f0');
+  const pick = (cue: string) => page.getByTestId('dock-cue').filter({ hasText: cue });
+  await pick('House Forecast').getByTestId('dock-cue-select').click();
+  await expect(typed).toHaveValue('48');
+  await pick('House Forecast').getByTestId('dock-take').click();
+  await expect(text).toHaveAttribute('data-live', 'true');
+  await typed.fill('');
+  await typed.press('Tab');
+  await expect(typed).toHaveValue('');
+  await expect(text.getByTestId('operate-update')).toHaveClass(/primary/);
+  const program = page.locator('[data-testid="operate"] iframe[title="House Forecast"]').last().contentFrame().locator('body');
+  await expect(program).toContainText('48');
+  await text.getByTestId('operate-update').click();
+  await expect(program).not.toContainText('48');
+  await expect(typed).toHaveValue('');
+  // A number that sets a clock takes its old value back.
+  for (const [cue, label] of [['House Countdown', 'Timer (minutes)'], ['World Clock', 'UTC offset (hours)']]) {
+    await pick(cue).getByTestId('dock-cue-select').click();
+    const sets = text.getByRole('spinbutton', { name: label });
+    const was = await sets.inputValue();
+    expect(was).not.toBe('');
+    await sets.fill('');
+    await sets.press('Tab');
+    await expect(sets).toHaveValue(was);
+  }
+  await page.evaluate((id) => (window.location.hash = `#/production/${id}`), show);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue('');
+});
+
+test('one graphic’s control page: an emptied number stays empty and airs empty, and a countdown’s length comes back', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Score' });
+  const open = (name: string) => page.evaluate(async (wanted) => {
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
-    const { countdownField } = await __noacgImport('/src/templates/shared/clock.ts');
-    return ['ss01', 'ss04'].map((id) => {
-      const template = Object.values(CATALOG).flat().find((v) => v.id === id)!.create({});
-      return template.fields.find((f) => f.field === countdownField(template.js))?.title;
-    });
+    const { doc } = createGraphic(Object.values(CATALOG).flat().find((v) => v.name === wanted)!.create({}), { name: wanted });
+    const failure = await commitDurableWrites();
+    if (failure || !doc) throw new Error(failure ?? 'not created');
+    window.location.hash = `#/control/${doc.id}`;
+  }, name);
+  await open('House Score');
+  await page.getByTestId('add-entry').click();
+  const home = page.getByTestId('entry-field-f1');
+  await home.fill('37');
+  await page.getByTestId('control-play').click();
+  const air = page.locator('.control-page-preview iframe').contentFrame().locator('body');
+  await expect(air).toContainText('37');
+  await home.fill('');
+  await home.press('Tab');
+  await expect(home).toHaveValue('');
+  await expect(air).toContainText('37');
+  await page.getByTestId('control-update').click();
+  await expect(air).not.toContainText('37');
+  // Half a number is none, and Play sends the empty value too, never the graphic's own.
+  await home.fill('37');
+  await page.getByTestId('control-update').click();
+  await expect(air).toContainText('37');
+  await home.fill('');
+  await home.pressSequentially('-');
+  await page.getByTestId('control-play').click();
+  await expect(air).not.toContainText('37');
+  await expect(home).toHaveValue('');
+  // A press counts an empty score from nought.
+  await page.getByRole('button', { name: 'Goal A' }).click();
+  await expect(home).toHaveValue('1');
+  await home.fill('');
+  await page.locator('.field-row').filter({ has: home }).getByTitle('Up').click();
+  await expect(home).toHaveValue('1');
+  // What the graphic starts with may be empty now too.
+  await home.fill('');
+  await page.getByRole('button', { name: 'Make default data' }).click();
+  await expect.poll(() => page.evaluate(async () => {
+    const { graphicById } = await __noacgImport('/src/model/library.ts');
+    return graphicById(decodeURIComponent(window.location.hash.split('/').pop()!))!.template.fields.find((f) => f.field === 'f1')!.value;
+  })).toBe('');
+
+  // A button that sends the number sends what the box shows: nothing. The box is the operator's word.
+  await open('House Nominees');
+  await expect(page).toHaveTitle(/House Nominees/);
+  await page.getByTestId('add-entry').click();
+  await page.getByTestId('control-play').click();
+  const winner = page.getByRole('spinbutton', { name: /winner/i });
+  await winner.fill('');
+  await winner.press('Tab');
+  await page.getByRole('button', { name: 'Reveal winner' }).click();
+  await expect(winner).toHaveValue('');
+  await expect(page.locator('.control-page-preview iframe').contentFrame().locator('#f3')).toHaveText('');
+
+  for (const [name, label] of [['House Countdown', 'Timer (minutes)'], ['World Clock', 'UTC offset (hours)']]) {
+    await open(name);
+    await expect(page).toHaveTitle(new RegExp(name));
+    await page.getByTestId('add-entry').click();
+    const sets = page.getByRole('spinbutton', { name: label });
+    const was = await sets.inputValue();
+    expect(was).not.toBe('');
+    await sets.fill('');
+    await sets.press('Tab');
+    await expect(sets).toHaveValue(was);
+  }
+});
+
+test('the fields that set a clock are named whatever their kind, and no other', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Forecast' });
+  const named = await page.evaluate(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { clockSettingFields } = await __noacgImport('/src/control/airState.ts');
+    return Object.fromEntries(['ss01', 'ss04', 'ls30', 'sb09', 'dc01', 'sb03', 'ig37'].map((id) => {
+      const variant = Object.values(CATALOG).flat().find((v) => v.id === id);
+      if (!variant) return [id, null];
+      const { html, js, fields } = variant.create({});
+      return [id, clockSettingFields(html, js).map((key) => fields.find((f) => f.field === key)).flatMap((f) => (f ? [`${f.title}: ${f.ftype}`] : []))];
+    }));
   });
-  expect(lengths).toEqual(['Countdown (minutes)', 'Countdown (minutes)']);
+  const minutes = ['Countdown (minutes): number'];
+  expect(named).toEqual({ ss01: minutes, ss04: minutes, ls30: ['UTC offset (hours): number'], sb09: ['Clock: textfield'], dc01: ['Clock A: textfield', 'Clock B: textfield'], sb03: [], ig37: [] });
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {

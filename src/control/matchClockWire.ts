@@ -897,6 +897,14 @@ export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: Speakin
   return [clock?.field, pair?.fieldA, pair?.fieldB, ...declared.map((c) => c.field)].filter((field): field is string => !!field);
 }
 
+/** The field a graphic's countdown takes its length from, or null. Emptied, it would set a count that
+ *  is on air. */
+export const countdownField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+
+/** The field a clock of another city takes its UTC offset from, or null. Emptied, the clock would show
+ *  UTC under that city's name. */
+export const zoneField = (js: string): string | null => (js.includes('function paintZoneClock()') ? (/var src = document\.getElementById\('(\w+)'\)/.exec(js.slice(js.indexOf('function paintZoneClock()')))?.[1] ?? null) : null);
+
 /** A renderer's report as the cue holds it: a clock's report is its wire value (its origin, length
  *  and what the cue last sent), the cue the plain time it was typed with. What a page opened on air
  *  judges its unsent changes against. */

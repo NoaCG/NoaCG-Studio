@@ -60,6 +60,7 @@ import {
 import { EASINGS, type EasingId } from '../../model/easings';
 import { listColumns } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
+import { clockSettingFields } from '../../control/airState';
 import { writeAnimData } from '../../templates/shared/animRuntime';
 import type { AnimPhase } from '../../blocks/presetRegistry';
 import MotionPresetPicker from '../MotionPresetPicker';
@@ -181,6 +182,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
     () => (doc ? withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)) : []),
     [doc],
   );
+  const setsClock = useMemo(() => (doc ? clockSettingFields(doc.template.html, doc.template.js) : []), [doc]);
   const buttons = useMemo(() => (doc ? eventButtons(doc.template.js) : []), [doc]);
   // Grouped by the SECTION the type declared ("Answer", "Vote", "Flag", "Result", "Clock"),
   // in declared order — the same grouping the Rehearse panel, the exported panel and the
@@ -1074,6 +1076,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                   orderKey={`${active.id}:${d.key}`}
                   value={String(active.values[d.key] ?? d.defaultValue ?? '')}
                   onChange={(v) => setEntryValue(active, d.key, String(v))}
+                  onEmpty={setsClock.includes(d.key) ? undefined : () => setEntryValue(active, d.key, '')}
                   overflow={overflowSet.has(d.key)}
                   testIdPrefix="entry-field"
                 />

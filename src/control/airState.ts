@@ -29,10 +29,12 @@ import type { LogEntry } from './eventLog';
 import type { AirPart, LogPart } from './playoutSession';
 import { withLiveCue, type LiveCueMap } from './liveCue.ts';
 import {
+  clockFieldsOf,
   clockHeldBeforeRow,
   clockRowEffect,
   clockSpecFromHtml,
   clockValueAfterUpdate,
+  countdownField,
   declaredClocksEffect,
   declaredClocksFromHtml,
   plainClockValue,
@@ -42,6 +44,7 @@ import {
   speakingClockRowEffect,
   speakingClocksFromHtml,
   stoppedAtZero,
+  zoneField,
   type ClockSpec,
   type SpeakingClockPair,
 } from './matchClockWire.ts';
@@ -85,6 +88,14 @@ export function graphicClocks(html: string, js: string): GraphicClocks {
   if (readClocks.size >= 200) readClocks.clear();
   readClocks.set(html, [read, ...kept.slice(0, 3)]);
   return read;
+}
+
+/** The fields whose value sets a clock: every running clock's, a countdown's length and another city's
+ *  UTC offset. Emptied they would set the clock on air, so a number box of one takes its old number
+ *  back, where any other stays empty. */
+export function clockSettingFields(html: string, js: string): string[] {
+  const { clock, pair, declared } = graphicClocks(html, js);
+  return [...clockFieldsOf(clock, pair, declared), countdownField(js), zoneField(js)].filter((key): key is string => !!key);
 }
 
 /** Read the clocks off each graphic's markup, keyed by the name the wire uses. Both PROGRAM
