@@ -93,7 +93,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # On macOS this walk has not proven itself yet, and CI's run decides about the pull requests of others.
+        # Until it went through twenty times in a row, only the run of a pushed branch has it.
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:

@@ -138,7 +138,7 @@ function nameBundle() {
   for (const [key, value] of Object.entries({
     CFBundleName: 'NoaCG Creator', CFBundleDisplayName: 'NoaCG Creator', CFBundleExecutable: 'NoaCG Creator', CFBundleIdentifier: 'studio.noacg.creator',
     CFBundleShortVersionString: ours.split('-')[0], CFBundleVersion: ours.split('-')[0], CFBundleIconFile: 'creator.icns',
-    NSHumanReadableCopyright: 'NoaCG. Contains Electron, Copyright GitHub, Inc.',
+    NSHumanReadableCopyright: '© NoaCG',
     NSDocumentsFolderUsageDescription: 'Your projects are kept in Documents, in "NoaCG Creator".',
     // The Mac names Creator also when a program of the agent asks.
     ...Object.fromEntries(['DesktopFolder', 'DownloadsFolder', 'NetworkVolumes', 'RemovableVolumes'].map((place) => [`NS${place}UsageDescription`, 'For files that you add to a project, and for what your agent does there.'])),

@@ -413,6 +413,24 @@ test('settings of Git that can start a program are named, and those of an ordina
   assert.equal(broughtForGit(inner), null);
   git(graphic, 'config', 'core.pager', 'x');
   assert.deepEqual(broughtForGit(inner).files, [path.join(top, 'elsewhere', 'config')]);
+  fs.rmSync(path.join(graphic, '.git'));
+  // One without a work tree, in each form that Git takes.
+  const bare = path.join(inner, 'bare');
+  git(inner, 'init', '-q', '--bare', bare);
+  git(bare, 'config', 'core.pager', 'x');
+  assert.deepEqual(broughtForGit(inner).files, [path.join(bare, 'config')]);
+  if (process.platform !== 'win32') {
+    fs.rmSync(path.join(bare, 'HEAD'));
+    fs.symlinkSync('refs/heads/main', path.join(bare, 'HEAD'));
+    assert.deepEqual(broughtForGit(inner).files, [path.join(bare, 'config')]);
+  }
+  const part = path.join(inner, 'part');
+  fs.mkdirSync(part);
+  fs.writeFileSync(path.join(part, 'HEAD'), 'ref: refs/heads/main\n');
+  fs.renameSync(bare, path.join(top, 'common'));
+  assert.equal(broughtForGit(inner), null);
+  fs.writeFileSync(path.join(part, 'commondir'), '../../common\n');
+  assert.deepEqual(broughtForGit(inner).files.map((file) => path.basename(path.dirname(file))), ['common']);
 });
 
 test('a picture that Codex makes in a shell and opens with its own tool is one of that graphic', () => {

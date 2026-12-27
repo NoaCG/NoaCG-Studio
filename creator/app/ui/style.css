@@ -129,6 +129,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 @container (max-width: 300px) {
   #write > .row { gap: 4px; }
   #style span { display: none; }
+  /* Stop takes its place while the agent works, when it cannot be changed anyway. */
+  #write #agent:disabled { display: none; }
 }
 [popover] { position: fixed; inset: auto; margin: 0; border: 1px solid var(--edge); border-radius: 12px; background: #171a21; color: var(--text); box-shadow: 0 10px 30px #0009; }
 #styles, #who, #about { width: 230px; padding: 14px; }

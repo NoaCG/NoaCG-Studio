@@ -544,6 +544,22 @@ test('a graphic is renamed, colored and removed by hand, and undo brings all of 
   assert.equal(read('strap', 'index.html'), page);
 });
 
+test('a graphic with a Git history of its own is not removed, because undo could not bring that back', async () => {
+  await open();
+  fs.mkdirSync(path.join(project, 'strap', 'deep', '.git'), { recursive: true });
+  await bench.removeGraphic('strap');
+  assert.match((await bench.view()).notice, /“.+” has a Git history of its own/);
+  assert.ok(fs.existsSync(path.join(project, 'strap', 'index.html')));
+  assert.deepEqual(bench.graphics.map(({ name }) => name), ['reporter', 'strap']);
+  // The same for the versions that are not kept.
+  fs.cpSync(path.join(project, 'reporter'), path.join(project, 'strap-version-1'), { recursive: true });
+  await bench.setColor({ graphic: 'reporter', selector: '#f0', color: '#FF8800' });
+  assert.ok(bench.graphics.some(({ name }) => name === 'strap-version-1'));
+  await bench.keepVersion('strap-version-1');
+  assert.match((await bench.view()).notice, /Git history of its own/);
+  assert.ok(fs.existsSync(path.join(project, 'strap', 'deep', '.git')));
+});
+
 test('the order of the cues follows a graphic that is renamed or removed, in the same step of undo', async () => {
   await open();
   fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE.replace('<head>', '<head><title>Strap</title>'));
@@ -779,6 +795,16 @@ test('what pays for an agent is the choice of the person, and only that', async 
   told.hasKey = false;
   await bench.findAgents();
   assert.equal(await pays(), undefined);
+  // The account does not take over by itself.
+  await bench.open((await bench.projects.list())[0].id);
+  const without = started.length;
+  const sent = bench.send('Without the key');
+  await until(async () => (await bench.view()).waiting.length === 1);
+  assert.match((await bench.view()).entries.at(-1).text, /there is none now/);
+  assert.equal(started.length, without);
+  await bench.answer((await bench.view()).waiting[0], { yes: { picks: [1] } });
+  await sent;
+  assert.deepEqual([started.length, (await bench.view()).entries.at(-1).type], [without, 'trouble']);
   told.hasKey = true;
   await bench.findAgents();
   await bench.setKey('stand-in', false);

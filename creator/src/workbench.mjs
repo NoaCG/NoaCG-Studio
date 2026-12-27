@@ -382,7 +382,11 @@ export class Workbench {
       file: path.join(this.projects.data, id, 'conversation.json'),
       connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
       brought: (agent) => this.#brought(project, agent),
-      undecided: ({ id }) => Boolean(this.#agents.find((one) => one.id === id)?.hasKey) && !this.#pays(id),
+      undecided: ({ id }) => {
+        const { hasKey = false } = this.#agents.find((one) => one.id === id) ?? {};
+        // Nothing goes over to the account by itself either.
+        return !hasKey && this.#choices.pays[id] === 'key' ? 'gone' : hasKey && !this.#pays(id);
+      },
       pays: ({ id }) => this.#pays(id),
       choose: async ({ id }, pays) => { if (this.#signing?.id === id) this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
       validate: (folder) => this.validate(folder),
@@ -734,6 +738,16 @@ export class Workbench {
     return this.graphics.filter((one) => names.includes(one.name) && !others.includes(one.title)).map(({ title }) => title);
   }
 
+  /** Undo keeps no history that a program such as Git has in a folder of its own, so such a folder stays. */
+  async #refuseWithGit(names) {
+    for (const name of names) {
+      const files = await fs.readdir(this.#folder(name), { recursive: true });
+      if (!files.some((file) => path.basename(file).toLowerCase() === '.git')) continue;
+      const { title = name } = this.graphics.find((one) => one.name === name) ?? {};
+      throw new Error(`“${title}” has a Git history of its own, which Undo could not bring back. Remove the folder “${name}” yourself when you do not need it.`);
+    }
+  }
+
   /** Undo brings it back. */
   removeGraphic(graphic) {
     this.#stopCheck();
@@ -741,6 +755,7 @@ export class Workbench {
       const { history, stage, project } = open;
       const folder = this.#folder(graphic);
       if (graphic === '.') throw new Error('This graphic is the whole project. Take the project off the list instead.');
+      await this.#refuseWithGit([graphic]);
       const { title = graphic } = this.graphics.find((one) => one.name === graphic);
       const titles = this.#titlesOnlyOf([graphic]);
       // Its preview holds the folder open.
@@ -772,6 +787,7 @@ export class Workbench {
       const set = versionsOf(this.graphics.map(({ name }) => name)).get(graphic);
       if (!set) throw new Error('There is nothing to choose from any more.');
       const { base, number, all } = set;
+      await this.#refuseWithGit(all);
       const { title } = this.graphics.find((one) => one.name === graphic);
       const original = this.graphics.find((one) => one.name === base)?.title;
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));

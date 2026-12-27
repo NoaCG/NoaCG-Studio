@@ -66,7 +66,7 @@ function repository(place) {
   // A file in its place says where it is.
   else if (fs.existsSync(at)) own = path.resolve(place, read(at)?.match(/^gitdir:\s*(.+?)\s*$/m)?.[1] ?? '');
   // One without a work tree is the folder itself.
-  else if (['objects', 'refs'].every((name) => isDir(path.join(place, name))) && fs.existsSync(path.join(place, 'HEAD'))) own = place;
+  else if (fs.lstatSync(path.join(place, 'HEAD'), { throwIfNoEntry: false }) && (['objects', 'refs'].every((name) => isDir(path.join(place, name))) || fs.existsSync(path.join(place, 'commondir')))) own = place;
   if (!own) return [];
   const shared = read(path.join(own, 'commondir'))?.trim();
   return shared ? [own, path.resolve(own, shared)] : [own];

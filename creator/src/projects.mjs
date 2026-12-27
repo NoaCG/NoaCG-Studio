@@ -95,12 +95,13 @@ export class Projects {
     return this.#add(path.basename(real), real, { auto: false });
   }
 
-  /** The folder was moved or renamed outside Creator. Its undo history goes on. */
+  /** The folder was moved or renamed outside Creator. Its undo history goes on. It can be another folder
+   *  than before, so it starts in Ask permission, like every folder that Creator did not make. */
   async moved(id, folder) {
     const real = await fs.realpath(folder);
     const known = await this.#fits(real, id);
     if (known) throw new Error(`This folder already belongs to the project "${known.name}"`);
-    return this.update(id, { folder: real });
+    return this.update(id, { folder: real, auto: false });
   }
 
   /** @param {{ name?: string, folder?: string, sessions?: Record<string, object>, agent?: string, style?: object, auto?: boolean, removed?: boolean }} change `sessions` holds each agent's conversation, to go on with it later. `auto` is a choice for this project alone */

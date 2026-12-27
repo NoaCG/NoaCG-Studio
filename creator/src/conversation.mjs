@@ -167,7 +167,7 @@ export class Conversation {
    * @param {(sessions: object) => Promise<void>} options.remember keeps `sessions`
    * @param {(agent: string, models: object, fresh: boolean) => void} [options.onModels] hears which models an agent offers; `fresh` when it is at its own default
    * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
-   * @param {(agent: object) => boolean} [options.undecided] whether this computer has a key for the agent and nobody chose yet what it uses
+   * @param {(agent: object) => boolean|'gone'} [options.undecided] whether this computer has a key for the agent and nobody chose yet what it uses, or the chosen key is gone
    * @param {(agent: object) => string|undefined} [options.pays] what the person chose for it, here or in another project
    * @param {(agent: object, pays: string) => Promise<void>} [options.choose] hears what the person chose: 'account', 'key', or a kind of sign-in that is billed by use
    * @param {(picture: Buffer) => string|null} [options.shrink] makes a small picture for the chat, as a data address
@@ -455,7 +455,13 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
       if (!yes) throw plain(`${runs() ? 'Nothing' : `${agent.name} was not started, and nothing`} was sent. Another agent can work in this folder without its settings.`);
       await own.accept();
     }
-    if (this.undecided(agent)) {
+    const undecided = this.undecided(agent);
+    if (undecided === 'gone') {
+      const yes = await this.#agrees(agent, `${agent.name} should use the API key of this computer, and there is none now. Should it use your account?`, 'Use my account', 'Do not send');
+      if (this.stopped) return null;
+      if (!yes) throw plain('Nothing was sent.');
+      await this.choose(agent, 'account');
+    } else if (undecided) {
       const pick = await this.#picks(agent, `This computer has an API key for ${agent.name}. What should ${agent.name} use?`, [['My account', 'The one that you sign in to'], ['The API key', 'Billed by use']]);
       if (this.stopped) return null;
       if (pick === undefined) throw plain('Nothing was sent.');

@@ -248,10 +248,15 @@ function trouble(entry, _open, last) {
 }
 
 /** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
-const glimpsed = { id: null, text: '', until: 0 };
+const glimpsed = { id: null, text: '', until: 0, next: null };
 function glimpse({ id, text }) {
   const now = Date.now();
-  if (glimpsed.id === id && now < glimpsed.until) return glimpsed.text;
+  clearTimeout(glimpsed.next);
+  if (glimpsed.id === id && now < glimpsed.until) {
+    // What came meanwhile is shown then, also when nothing else follows.
+    glimpsed.next = setTimeout(() => { if (drawn.has(id)) drawn.get(id).key = null; draw(); }, glimpsed.until - now);
+    return glimpsed.text;
+  }
   const said = text.trim().split(/(?<=[.!?:]\**)\s+|\n+/).filter(Boolean);
   // The last one may still be coming.
   if (said.length > 1 && !/[.!?:]\**$/.test(said.at(-1))) said.pop();

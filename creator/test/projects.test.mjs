@@ -352,6 +352,7 @@ test('a folder that was moved is missing until it is shown, and keeps its undo',
   await places().moved(made.id, now);
   const again = await places().open(made.id);
   assert.equal(again.history.noticed, null);
+  assert.equal((await places().list())[0].auto, false);
   await again.history.undo();
   assert.deepEqual(fs.readdirSync(now), []);
 });

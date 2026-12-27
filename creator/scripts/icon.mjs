@@ -24,7 +24,7 @@ export function name(program, version) {
   const [major, minor, patch, alpha = 0] = version.split(/\D+/).filter(Boolean).map(Number);
   info.setFileVersion(major, minor, patch, alpha, language.lang);
   info.setProductVersion(major, minor, patch, alpha, language.lang);
-  info.setStringValues(language, { ProductName: 'NoaCG Creator', FileDescription: 'NoaCG Creator', CompanyName: 'NoaCG', LegalCopyright: 'NoaCG. Contains Electron, Copyright GitHub, Inc.', OriginalFilename: 'NoaCG Creator.exe', InternalName: 'NoaCG Creator', ProductVersion: version, FileVersion: version });
+  info.setStringValues(language, { ProductName: 'NoaCG Creator', FileDescription: 'NoaCG Creator', CompanyName: 'NoaCG', LegalCopyright: '© NoaCG', OriginalFilename: 'NoaCG Creator.exe', InternalName: 'NoaCG Creator', ProductVersion: version, FileVersion: version });
   info.outputToResourceEntries(resources.entries);
   const [group] = Resource.IconGroupEntry.fromEntries(resources.entries);
   Resource.IconGroupEntry.replaceIconsForResource(resources.entries, group.id, group.lang, Data.IconFile.from(ico()).icons.map(({ data }) => data));
