@@ -7,7 +7,7 @@
     ticket(el('slip'), PAPER, 24, [1110]);
     el('name').innerHTML = press(val('f2'));
     fitPress(el('name').firstChild, 84, 40, 940);
-    el('time').textContent = val('f6') + '\u2032';
+    el('time').textContent = val('f6') + "'";
     el('time').style.display = val('f6') ? '' : 'none';
     el('note').textContent = val('f5');
     el('assist').textContent = val('f4');
