@@ -989,6 +989,21 @@ test('an agent that is slow to start does not keep the person from the others', 
   assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', null], ['stand-in', null]], 'stand-in']);
 });
 
+test('each agent shows as soon as it is found, also when several are slow to start', async () => {
+  const slow = { 'stand-in': Promise.withResolvers(), other: Promise.withResolvers() };
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: async ({ id }) => { await slow[id].promise; return { version: '1', problem: null, help: '' }; } });
+  const found = bench.findAgents();
+  const agents = async () => (await bench.view()).agents.map(({ id, starting }) => [id, starting]);
+  await until(async () => (await agents()).length === 2);
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', true], ['stand-in', true]], null]);
+  slow['stand-in'].resolve();
+  await until(async () => (await bench.view()).agent === 'stand-in');
+  assert.deepEqual(await agents(), [['other', true], ['stand-in', false]]);
+  slow.other.resolve();
+  await found;
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', false], ['stand-in', false]], 'stand-in']);
+});
+
 test('while the agent of a project still starts, no other one takes its place unasked', async () => {
   let slow = { promise: null };
   await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });

@@ -192,6 +192,13 @@ export class Workbench {
     }).catch(() => { /* nothing chosen yet */ });
     await this.#read;
     const seen = new Map(this.#agents.map((one) => [one.id, one]));
+    // One program that is slow to start does not keep the person from the others: after a while each one shows as
+    // soon as it is found.
+    let late = false;
+    const showFound = () => {
+      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true });
+      this.#takeFound();
+    };
     const all = Promise.all(this.agents.map(async (agent) => {
       const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (!problem) {
@@ -200,13 +207,10 @@ export class Workbench {
       }
       const one = { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing, starting };
       seen.set(agent.id, one);
+      if (late) showFound();
       return one;
     }));
-    // One program that is slow to start does not keep the person from the others.
-    const soon = setTimeout(() => {
-      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true });
-      this.#takeFound();
-    }, this.startsWithin);
+    const soon = setTimeout(() => { late = true; showFound(); }, this.startsWithin);
     this.#agents = await all.finally(() => clearTimeout(soon));
     // A list from an earlier build does not say what each model is for, so it is asked for again.
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
