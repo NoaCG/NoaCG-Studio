@@ -13,8 +13,8 @@ const MOST = 2000;
 
 /** The project's folder and every one above it, up to the top of the disk. The person's own folder is not
  *  somebody else's. */
-function upwards(project) {
-  const all = [fs.realpathSync.native(project)];
+function upwards(real) {
+  const all = [real];
   for (let at = all[0]; at !== path.dirname(at);) {
     at = path.dirname(at);
     if (at !== os.homedir()) all.push(at);
@@ -22,9 +22,13 @@ function upwards(project) {
   return all;
 }
 
+/** Nothing is there. A folder that is there and does not say what is in it is something else: a program can
+ *  still go into it. */
+const isNone = ({ code }) => code === 'ENOENT' || code === 'ENOTDIR';
+
 /** Outside a repository only the project's own folder counts. An empty ".git" ends none: Git looks further up. */
 function places(project) {
-  const all = upwards(project);
+  const all = upwards(fs.realpathSync.native(project));
   return all.slice(0, Math.max(1, all.findLastIndex((at) => fs.existsSync(path.join(at, '.git'))) + 1));
 }
 
@@ -34,7 +38,10 @@ export function brought(project) {
   const mark = createHash('sha256');
   const walk = (dir, inPlugin) => {
     let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) {
+      if (!isNone(error)) { files.push(dir); mark.update(`${dir}\0`); }
+      return;
+    }
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const at = path.join(dir, entry.name);
       // Followed, because the agent follows it too.
@@ -61,8 +68,13 @@ const bytes = (at) => Buffer.from(at, 'latin1');
 const inBytes = (at) => Buffer.from(at, 'utf8').toString('latin1');
 const inWords = (at) => bytes(at).toString('utf8');
 const isDir = (at) => fs.statSync(bytes(at), { throwIfNoEntry: false })?.isDirectory() ?? false;
+const leadsToDir = (at) => { try { return isDir(at); } catch { return false; } };
+/** What stands at this place itself, also when it is a link to nothing. */
+const kindOf = (at) => { try { return fs.lstatSync(bytes(at)); } catch (error) { return isNone(error) ? null : { isDirectory: () => false, isSymbolicLink: () => false }; } };
 const read = (file) => { try { return fs.readFileSync(bytes(file), 'latin1'); } catch { return null; } };
-const entriesOf = (dir) => { try { return fs.readdirSync(bytes(dir), { withFileTypes: true, encoding: 'latin1' }); } catch { return []; } };
+/** The names in a folder, or null when it does not tell them. The kinds are asked for one by one, because some disks
+ *  leave them out here. */
+const namesIn = (dir) => { try { return fs.readdirSync(bytes(dir), { encoding: 'buffer' }).map((name) => name.toString('latin1')); } catch (error) { return isNone(error) ? [] : null; } };
 /** Where a file of Git leads. It ends at a zero byte, or before the new lines at its end. */
 const leads = (from, file, before = /^/) => {
   const to = read(file)?.split('\0')[0].replace(/[\r\n]+$/, '').replace(before, '');
@@ -76,12 +88,9 @@ function repository(place) {
   return [at, place, ...isDir(at) ? [] : leads(place, at, /^gitdir: /)]
     // A second work tree shares the settings of the first.
     .flatMap((own) => [own, ...leads(own, `${own}/commondir`)])
-    // Git takes no folder without these two. The first can be a link to nothing.
-    .filter((own) => entriesOf(own).some(({ name }) => /^(HEAD|objects)$/i.test(name)));
+    // Git takes no folder without these. A branch can be called "config" or "hooks/x" too, and lies in none.
+    .filter((own) => kindOf(`${own}/commondir`) || (kindOf(`${own}/objects`) && kindOf(`${own}/refs`)));
 }
-
-/** A branch can be called "config" or "hooks/x" too. Its file holds the number of a commit and nothing else. */
-const BRANCH = /^[0-9a-f]{40,64}\n?$/;
 
 /** The settings and hooks of Git that can start programs here, in every folder of the project too.
  *  @returns {{ files: string[], mark: string } | null} like `brought` */
@@ -90,28 +99,39 @@ export function broughtForGit(project) {
   const mark = createHash('sha256');
   const add = (at, text) => {
     const file = path.resolve(inWords(at));
-    if (BRANCH.test(text)) return;
     // Found in two ways it is named once.
     if (!files.includes(file)) files.push(file);
     mark.update(`${at}\0`).update(text, 'latin1').update('\0');
   };
+  const looked = new Set();
   const look = (place) => {
+    if (looked.has(place)) return;
+    looked.add(place);
     for (const dir of repository(place)) {
       for (const name of ['config', 'config.worktree']) {
         const text = read(`${dir}/${name}`)?.replace(/^\xef\xbb\xbf/, '');
         if (text?.split('\n').some((line) => !HARMLESS.test(line))) add(`${dir}/${name}`, text);
       }
       // Git brings examples, which never run.
-      for (const { name } of entriesOf(`${dir}/hooks`)) if (!name.endsWith('.sample')) add(`${dir}/hooks/${name}`, read(`${dir}/hooks/${name}`) ?? '');
+      const hooks = namesIn(`${dir}/hooks`);
+      if (!hooks) add(`${dir}/hooks`, '');
+      for (const name of hooks ?? []) if (!name.endsWith('.sample')) add(`${dir}/hooks/${name}`, read(`${dir}/hooks/${name}`) ?? '');
     }
   };
-  const all = upwards(project).map(inBytes);
-  for (const at of all) look(at);
-  // Also what lies inside ".git": a link or a pointer can lead there. A link itself leads out of the project,
-  // or to a folder that is looked at anyway.
+  const top = inBytes(fs.realpathSync.native(project));
+  for (const at of upwards(top)) look(at);
+  // Also what lies inside ".git": a link or a pointer can lead there.
   const walk = (dir) => {
-    for (const entry of entriesOf(dir)) if (entry.isDirectory()) { look(`${dir}/${entry.name}`); walk(`${dir}/${entry.name}`); }
+    const names = namesIn(dir);
+    if (!names) add(dir, '');
+    for (const name of names ?? []) {
+      const at = `${dir}/${name}`;
+      const kind = kindOf(at);
+      if (kind?.isDirectory()) { look(at); walk(at); }
+      // Who goes through a link stands in the place that it leads to, and Git looks upwards from there.
+      else if (kind?.isSymbolicLink() && leadsToDir(at)) for (const up of upwards(fs.realpathSync.native(bytes(at), 'latin1'))) look(up);
+    }
   };
-  walk(all[0]);
+  walk(top);
   return files.length ? { files, mark: mark.digest('hex') } : null;
 }

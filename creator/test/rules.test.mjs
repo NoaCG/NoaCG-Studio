@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import { askShell, findPath } from '../src/shell-path.mjs';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
@@ -459,16 +459,44 @@ test('settings of Git that can start a program are named, and those of an ordina
   const remote = path.join(inner, '.git', 'refs', 'remotes', 'origin');
   fs.mkdirSync(path.join(remote, 'hooks'), { recursive: true });
   for (const name of ['HEAD', 'config', 'hooks/x']) fs.writeFileSync(path.join(remote, name), `${'a1'.repeat(20)}\n`);
+  // Nor is what Git writes down of it, nor a folder of code with such names.
+  const log = path.join(inner, '.git', 'logs', 'refs', 'remotes', 'origin', 'hooks');
+  const code = path.join(inner, 'src');
+  for (const folder of [log, path.join(code, 'objects'), path.join(code, 'hooks')]) fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(log, 'x'), `${'0'.repeat(40)} ${'a1'.repeat(20)} A Person <a@example.org> 1 +0000\tfetch\n`);
+  fs.writeFileSync(path.join(code, 'hooks', 'useClock.js'), 'x');
   assert.equal(broughtForGit(inner), null);
   fs.rmSync(path.join(inner, '.git'), { recursive: true });
   // A folder whose name is not in UTF-8, as old archives have them.
   if (process.platform === 'linux') {
     const old = Buffer.from(`${inner}/v\xe4ri`, 'latin1');
-    fs.mkdirSync(Buffer.concat([old, Buffer.from('/.git/objects')]), { recursive: true });
+    for (const name of ['objects', 'refs']) fs.mkdirSync(Buffer.concat([old, Buffer.from(`/.git/${name}`)]), { recursive: true });
     fs.writeFileSync(Buffer.concat([old, Buffer.from('/.git/config')]), '[core]\n\tpager = x\n');
     assert.equal(broughtForGit(inner).files.length, 1);
     fs.rmSync(old, { recursive: true });
   }
+  if (process.platform === 'win32') return;
+  // A link to a folder beside the project.
+  const beside = path.join(top, 'beside');
+  git(top, 'init', '-q', beside);
+  git(beside, 'config', 'core.pager', 'x');
+  fs.mkdirSync(path.join(beside, 'deep'));
+  fs.symlinkSync('../beside/deep', path.join(inner, 'link'));
+  assert.deepEqual(broughtForGit(inner).files, [path.join(beside, '.git', 'config')]);
+  fs.rmSync(path.join(inner, 'link'));
+  assert.equal(broughtForGit(inner), null);
+  // One that can be gone into and does not say what is in it. Whoever may do everything is told anyway.
+  const closed = path.join(inner, 'closed');
+  git(inner, 'init', '-q', closed);
+  fs.chmodSync(path.join(closed, '.git', 'objects'), 0o311);
+  if (process.getuid() === 0) assert.equal(broughtForGit(inner), null);
+  else assert.deepEqual(broughtForGit(inner).files, [path.join(closed, '.git', 'objects')]);
+  fs.chmodSync(path.join(closed, '.git', 'objects'), 0o755);
+  const hooks = path.join(closed, '.git', 'hooks');
+  fs.mkdirSync(hooks, { recursive: true });
+  const list = fs.readdirSync;
+  mock.method(fs, 'readdirSync', (at, ...rest) => { if (String(at) === hooks) throw Object.assign(new Error('closed'), { code: 'EACCES' }); return list(at, ...rest); });
+  try { assert.deepEqual(broughtForGit(inner).files, [hooks]); } finally { mock.restoreAll(); }
 });
 
 test('a picture that Codex makes in a shell and opens with its own tool is one of that graphic', () => {
