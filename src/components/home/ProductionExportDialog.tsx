@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { EXPORT_TARGETS } from '../../export/registry';
 import { CONTROLLER_TARGET, downloadShowZipFor, settledLoads } from '../../export/showExport';
+import { LAUNCHERS } from '../../export/launcherNames';
 import { loadGraphics } from '../../model/library';
 import { loadPrefs, savePrefs } from '../../model/prefs';
 import { buildPack, packFileName, packLeftOutNote } from '../../packs/graphicsPack';
@@ -29,7 +30,7 @@ import { fetchProductionData, productionDataKey } from '../../control/production
  *  was never in it. */
 const CONTROL_NOTE: Record<string, string> = {
   spx: ' Controlled by your SPX rundown.',
-  'html-overlay': ' Includes the double-click local controller (“Start controller.cmd”) — no other software needed.',
+  'html-overlay': ` Includes a local controller to double-click: “${LAUNCHERS.cmd}” on Windows or “${LAUNCHERS.command}” on a Mac.`,
   casparcg: ' Controlled by your CasparCG client (no local controller in this package).',
   h2r: ' Controlled by H2R Graphics.',
   ograf: ' Controlled by your OGraf renderer.',

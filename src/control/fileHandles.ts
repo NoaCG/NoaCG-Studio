@@ -12,7 +12,7 @@
 
 import { bridgeFileHandle, type BridgeFileHandle } from './bridgeFile';
 import { FILE_PICKER_TYPES, fileFormatOf, fileHandleKey, fileNameOf, type FileChoice, type FileFormat, type FileHandleLike } from './fileSource';
-import { askDataFile, bridgeReadsFiles } from './playoutLink';
+import { askDataFile, bridgeReadsFiles, isSafari } from './playoutLink';
 
 /** Persisted name: never rename (src rule `model/never-rename-persisted-deployed-identifiers-storage`). */
 const DB = 'spx-gfx-file-handles';
@@ -38,6 +38,10 @@ const isBridge = (handle: FileHandleLike): handle is BridgeFileHandle => 'bridge
 export function canPickFiles(): boolean {
   return typeof window !== 'undefined' && typeof (window as { showOpenFilePicker?: unknown }).showOpenFilePicker === 'function';
 }
+
+/** Where a file on this computer can be linked when this browser cannot do it. Safari does not reach
+ *  NoaCG Bridge either (docs/BRIDGE.md), so it names only another browser. */
+export const whereFilesLink = (bridge: string): string => (isSafari() ? 'in Chrome or Edge' : `in Chrome or Edge, or ${bridge}`);
 
 /** Whether it can save one and go on reading it. */
 export const canSaveFiles = (): boolean => canPickFiles() && typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function';
