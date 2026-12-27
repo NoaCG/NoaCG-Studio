@@ -45,6 +45,8 @@ export class Workbench {
   /** By id: what came of the work in a project that nobody has looked at since. */
   #ended = new Map();
   #agents = [];
+  #newest = new Map(); // what the newest look found for each agent
+  #looks = 0;
   #agent = null;
   /** Told when no project is open. */
   #notice = null;
@@ -191,27 +193,24 @@ export class Workbench {
       this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
     }).catch(() => { /* nothing chosen yet */ });
     await this.#read;
-    const seen = new Map(this.#agents.map((one) => [one.id, one]));
+    // Two looks can run at the same time, as after a return to the window. For each agent the newest look counts.
+    const look = this.#looks += 1;
+    const show = () => { this.#agents = this.agents.map(({ id, name }) => this.#newest.get(id)?.one ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true }); };
     // One program that is slow to start does not keep the person from the others: after a while each one shows as
     // soon as it is found.
     let late = false;
-    const showFound = () => {
-      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true });
-      this.#takeFound();
-    };
-    const all = Promise.all(this.agents.map(async (agent) => {
+    const soon = setTimeout(() => { late = true; show(); this.#takeFound(); }, this.startsWithin);
+    await Promise.all(this.agents.map(async (agent) => {
       const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      if (this.#newest.get(agent.id)?.look > look) return;
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      const one = { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing, starting };
-      seen.set(agent.id, one);
-      if (late) showFound();
-      return one;
-    }));
-    const soon = setTimeout(() => { late = true; showFound(); }, this.startsWithin);
-    this.#agents = await all.finally(() => clearTimeout(soon));
+      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing, starting } });
+      if (late) { show(); this.#takeFound(); }
+    })).finally(() => clearTimeout(soon));
+    show();
     // A list from an earlier build does not say what each model is for, so it is asked for again.
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
     this.#takeFound();

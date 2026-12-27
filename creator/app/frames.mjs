@@ -226,7 +226,7 @@ function shownNow() {
   const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
   const sent = (log?.sent ?? []).map(({ msg }) => msg);
   const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
-  // A row of a list that is still being typed waits beside the rest.
-  return { data: { ...log?.data, ...log?.typed }, ...window.creatorFrom, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+  // A row of a list that is still being typed waits beside the rest, and is not on the picture yet.
+  return { data: log?.data ?? {}, typed: log?.typed ?? {}, ...window.creatorFrom, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;

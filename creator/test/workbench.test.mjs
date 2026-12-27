@@ -1004,6 +1004,31 @@ test('each agent shows as soon as it is found, also when several are slow to sta
   assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', false], ['stand-in', false]], 'stand-in']);
 });
 
+test('of two looks for agents at the same time, the newest answer for each one counts', async () => {
+  const looks = [];
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: ({ id }) => { const one = Promise.withResolvers(); looks.push([id, one]); return one.promise; } });
+  const answer = (which, id, problem = null) => looks.filter(([one]) => one === id)[which][1].resolve({ version: '1', problem, help: '' });
+  const now = async () => { const { agents, agent: chosen } = await bench.view(); return [...agents.map(({ problem }) => problem?.split(' ')[0] ?? null), chosen]; };
+  const first = bench.findAgents();
+  await until(async () => (await now()).length === 3);
+  const second = bench.findAgents();
+  await until(async () => looks.length === 4);
+  // Found by the first look. The second one still waits, and does not take it away.
+  answer(0, 'stand-in');
+  await until(async () => (await now())[2] === 'stand-in');
+  await wait(60);
+  assert.deepEqual(await now(), ['Starting.', null, 'stand-in']);
+  // Found by the second look, and the first one answers only then with what was before.
+  answer(1, 'other');
+  await until(async () => (await now())[0] === null);
+  answer(0, 'other', 'Not installed');
+  await first;
+  assert.deepEqual(await now(), [null, null, 'stand-in']);
+  answer(1, 'stand-in');
+  await second;
+  assert.deepEqual(await now(), [null, null, 'stand-in']);
+});
+
 test('while the agent of a project still starts, no other one takes its place unasked', async () => {
   let slow = { promise: null };
   await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });

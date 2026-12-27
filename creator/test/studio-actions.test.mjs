@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { nowShown } from '../app/frames.mjs';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
 import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
@@ -169,6 +170,18 @@ test('the button is there only when the command can plan, and the exports go whe
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
   assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
+});
+
+test('a row that is still typed goes along to Studio, but is not in the picture that is saved', async () => {
+  const log = { data: { f0: 'Bo' }, typed: { f0: 'Bob' }, sent: [] };
+  const from = { was: { f0: 'Anna' }, files: { f0: 'Anna' } };
+  const now = new Function('localStorage', 'GRAPHICS', 'window', `return ${nowShown()}`)({ getItem: () => JSON.stringify(log) }, [{ channel: 'strap' }], { creatorFrom: from });
+  const it = typing();
+  Object.assign(it.on, now);
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Bob' } });
+  const run = [];
+  await studioActions({ ...rest, shown: async () => now, where: async (name) => path.join(root, name), studio: { onCopy: (project, names, work) => work(names) }, command: async (args) => { run.push(args); return { ok: true, output: '' }; } }).actions.still('strap');
+  assert.ok(run.at(-1).includes('f0=Bo'));
 });
 
 test('for SPX go the graphics of one shape and their cues, in their order', async () => {

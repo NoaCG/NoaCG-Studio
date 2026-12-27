@@ -225,11 +225,11 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   const typedIn = async (project, { name, origin }) => {
     // While its panel loads again it does not say yet what it started from.
     const now = await shown(name);
-    const { data = {}, was, files } = (now?.was ? now : last.get(`${project.id} ${origin}`)) ?? {};
+    const { data = {}, typed = {}, was, files } = (now?.was ? now : last.get(`${project.id} ${origin}`)) ?? {};
     const own = was && files && await bench.valuesOf(name).catch(() => null);
     if (!own || bench.project !== project) return {};
     const text = (value) => String(value ?? '');
-    const say = Object.fromEntries(Object.entries(data).map(([field, value]) => [field, unstarted(text(value))]));
+    const say = Object.fromEntries(Object.entries({ ...data, ...typed }).map(([field, value]) => [field, unstarted(text(value))]));
     // One that changed in the files since then wins, as it does below the picture.
     return Object.fromEntries(Object.entries(say).filter(([field, value]) => field in own && value !== text(was[field]) && text(files[field]) === text(own[field])));
   };
