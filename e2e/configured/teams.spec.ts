@@ -35,7 +35,7 @@
 
 import { execFileSync, execSync } from 'node:child_process';
 import { publishProduction } from '../_publish';
-import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, typeCue, type Scene } from './_five';
+import { closeScene, isLocalStack, lastTexts, openEditorsScene, openProduction, openScene, pageCues, run, serverState, setSwitch, typeCue, type Scene } from './_five';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
   dismissWizard,
@@ -1180,9 +1180,17 @@ test.describe('five accounts at once', () => {
     for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);
     expect(state.conflicted, 'no conflicted copy anywhere').toEqual([]);
 
+    await outputHoldsPublication(s);
+    test.info().annotations.push({ type: 'press to ran (ms)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
+  });
+
+  test('two saves over one cue: the older one, arriving last, changes nothing', async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    scene = await openEditorsScene(browser, page);
     // Two saves at once, forced (#2502): the first editor's publish is held on the wire until a
     // teammate has saved over the same cue and that newer save is published. Arriving last, the
     // older one changes nothing.
+    const s = scene;
     const [first, second] = s.people.filter((p) => p.role === 'editor');
     const cue = first.cue!;
     let release!: () => void;
@@ -1214,7 +1222,11 @@ test.describe('five accounts at once', () => {
     expect(end.cues[cue]).toBe('Newer save');
     expect(end.published).toContain('Newer save');
     expect(end.published).not.toContain('Older save');
-    // The open output took it all in: it holds the publication those texts are in (#2502).
+    await outputHoldsPublication(s);
+  });
+
+  /** The open output took it all in: it holds the publication the teammates' texts are in (#2502). */
+  async function outputHoldsPublication(s: Scene): Promise<void> {
     await expect
       .poll(
         async () => {
@@ -1224,8 +1236,7 @@ test.describe('five accounts at once', () => {
         { timeout: 30_000, message: "the open output holds the publication with the teammates' texts" },
       )
       .toBe(0);
-    test.info().annotations.push({ type: 'press to ran (ms)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
-  });
+  }
 
   function pickCues(cues: Record<string, string>, labels: string[]): Record<string, string> {
     return Object.fromEntries(labels.map((l) => [l, cues[l]]));

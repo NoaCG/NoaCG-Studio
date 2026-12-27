@@ -237,11 +237,14 @@ export async function setSwitch(key: 'auto_publish' | 'partial_writes' | 'team_d
  */
 export async function setUp(browser: Browser, owner: Page, pages: number): Promise<Scene> {
   if (pages < 5) throw new Error('the scene needs five people');
-  const editors = pages - 3;
+  return setUpRoles(browser, owner, ['taker', 'messages', 'quick', ...Array.from({ length: pages - 3 }, () => 'editor' as const)]);
+}
+
+async function setUpRoles(browser: Browser, owner: Page, roles: Person['role'][]): Promise<Scene> {
+  const editors = roles.filter((role) => role === 'editor').length;
   await instrument(owner.context());
   const built = await build(owner, editors);
   log('built and published', built.showId);
-  const roles: Person['role'][] = ['taker', 'messages', 'quick', ...Array.from({ length: editors }, () => 'editor' as const)];
   const emails = roles.map((_, i) => (i === 0 ? E2E_EMAIL : memberEmail(i)));
   const minted = emails.slice(1);
   const sb = admin();
@@ -303,11 +306,13 @@ export async function setUp(browser: Browser, owner: Page, pages: number): Promi
     .poll(async () => { const r = await readyOf(output); return r ? r.n === r.of && r.of >= graphics : false; }, { timeout: 180_000, intervals: [100] })
     .toBe(true);
   log('output holds every graphic');
-  const quick = people.find((p) => p.role === 'quick')!;
-  await selectCue(quick.page, quick.cue!);
-  await quick.page.getByTestId('verb-take').click();
-  await expect(quick.page.getByTestId('cue-action-goalA')).toBeEnabled({ timeout: 20_000 });
-  await expect.poll(async () => (await framePlays(output)).some((f) => f.plays.length > 0), { timeout: 20_000, message: 'the score is on air' }).toBe(true);
+  const quick = people.find((p) => p.role === 'quick');
+  if (quick) {
+    await selectCue(quick.page, quick.cue!);
+    await quick.page.getByTestId('verb-take').click();
+    await expect(quick.page.getByTestId('cue-action-goalA')).toBeEnabled({ timeout: 20_000 });
+    await expect.poll(async () => (await framePlays(output)).some((f) => f.plays.length > 0), { timeout: 20_000, message: 'the score is on air' }).toBe(true);
+  }
   // MEASURE_NET=slow (the measurement only): every page and the output at 20 Mbit/s and 50 ms from
   // here on. Set-up is not timed. A page taken offline and back loses its throttle (one CDP setting).
   if (NET === 'slow') for (const p of [...people.map((x) => x.page), output]) await throttle(p, 'slow');
@@ -608,9 +613,19 @@ export async function tearDown(
 
 /** Switch automatic updates and partial writes on, then set the scene up (AC-6 runs with both on). */
 export async function openScene(browser: Browser, owner: Page, pages: number): Promise<Scene> {
+  await switchesOn();
+  return setUp(browser, owner, pages);
+}
+
+/** The same production and output with only its owner and two editors: for two saves over one cue. */
+export async function openEditorsScene(browser: Browser, owner: Page): Promise<Scene> {
+  await switchesOn();
+  return setUpRoles(browser, owner, ['taker', 'editor', 'editor']);
+}
+
+async function switchesOn(): Promise<void> {
   await setSwitch('partial_writes', true);
   await setSwitch('auto_publish', true);
-  return setUp(browser, owner, pages);
 }
 
 /** Take the scene down and switch both back off, whatever happened. */
