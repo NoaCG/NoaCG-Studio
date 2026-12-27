@@ -440,6 +440,18 @@ test('one graphic’s control page: an emptied number stays empty and airs empty
     return graphicById(decodeURIComponent(window.location.hash.split('/').pop()!))!.template.fields.find((f) => f.field === 'f1')!.value;
   })).toBe('');
 
+  // A button that sends the number sends what the box shows: nothing. The box is the operator's word.
+  await open('House Nominees');
+  await expect(page).toHaveTitle(/House Nominees/);
+  await page.getByTestId('add-entry').click();
+  await page.getByTestId('control-play').click();
+  const winner = page.getByRole('spinbutton', { name: /winner/i });
+  await winner.fill('');
+  await winner.press('Tab');
+  await page.getByRole('button', { name: 'Reveal winner' }).click();
+  await expect(winner).toHaveValue('');
+  await expect(page.locator('.control-page-preview iframe').contentFrame().locator('#f3')).toHaveText('');
+
   for (const [name, label] of [['House Countdown', 'Timer (minutes)'], ['World Clock', 'UTC offset (hours)']]) {
     await open(name);
     await expect(page).toHaveTitle(new RegExp(name));
@@ -462,10 +474,11 @@ test('the fields that set a clock are named whatever their kind, and no other', 
       const variant = Object.values(CATALOG).flat().find((v) => v.id === id);
       if (!variant) return [id, null];
       const { html, js, fields } = variant.create({});
-      return [id, clockSettingFields(html, js).map((key) => fields.find((f) => f.field === key)).map((f) => `${f?.title}: ${f?.ftype}`)];
+      return [id, clockSettingFields(html, js).map((key) => fields.find((f) => f.field === key)).flatMap((f) => (f ? [`${f.title}: ${f.ftype}`] : []))];
     }));
   });
-  expect(named).toEqual({});
+  const minutes = ['Countdown (minutes): number'];
+  expect(named).toEqual({ ss01: minutes, ss04: minutes, ls30: ['UTC offset (hours): number'], sb09: ['Clock: textfield'], dc01: ['Clock A: textfield', 'Clock B: textfield'], sb03: [], ig37: [] });
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {
