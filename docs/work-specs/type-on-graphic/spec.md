@@ -62,7 +62,9 @@ reads it:
   is opened again. Once the cue says anything else, the cue is right. The mark of the version before,
   which knew the browser alone, goes to the cue the same way, once. Where a production was copied, it
   goes to the copy opened first.
-- Another tab of the browser follows a press at once, and keeps to it until its own copy of the cue says so.
+- Another tab of the browser follows a press at once, and keeps to it until its own copy of the cue says so,
+  for 20 seconds at most: a team's cue is read every 15. In that time a choice somebody took back at once can
+  still show there.
 - A device hears of the choice with the other changes of a cue, so an edit made in the seconds before can
   still order the list. Two people who change it for two lists of one cue at once
   get the first one's; the other is told, and that browser saves its own again when the cue is next opened.
@@ -106,7 +108,8 @@ High risk: what the table hands on is what Update, Take or the panel's Live puts
    rule has written new places in the rows: no row is added twice.
 8. **The choice to order by hand** is kept in the browser and followed by its other tabs: on the controller by cue and
    field, starting from the cue's own choice in the export until somebody makes one there, which a newer export at
-   the same address does not overrule, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
+   the same address does not overrule (a page exported before #4568 reads a tick kept there as by hand, until it is
+   ticked there), on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
    share it at one address, as they share the panel's log. Where the browser stores nothing it lasts as long as the
    page. A list edited while it stands in another order does not begin to order itself when a value brings it in
    line, nor when Clear all or Undo of another table draws it anew.

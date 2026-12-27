@@ -320,7 +320,7 @@ test('the cue editor: a ranking orders itself, holds still while a row is typed,
   await box('Team, row 2').fill('Eve');
   await box('Won, row 2').fill('9');
   const fixElsewhere = (on: boolean) => page.evaluate(([key, set]) => {
-    if (set) localStorage.setItem(key as string, JSON.stringify({ byHand: true, over: false, at: Date.now() }));
+    if (set) localStorage.setItem(key as string, JSON.stringify({ byHand: true, over: false, id: 'x', tab: 'x', at: Date.now() }));
     else localStorage.removeItem(key as string);
     window.dispatchEvent(new StorageEvent('storage'));
   }, [fixed, on]);
@@ -785,6 +785,10 @@ test('the exported controller: a ranking orders itself, airs on Update, and a bo
   await routeOrigin(again, 'http://again-host.local', relayServe(new Map(Object.entries(files.plain))).serve);
   await again.goto('http://again-host.local/controller.html', { waitUntil: 'load' });
   const ticked = again.locator('.flist').getByTestId('list-order');
+  // Three presses on a heading are no choice.
+  for (let press = 0; press < 3; press++) await again.locator('.flist').getByRole('button', { name: 'Team', exact: true }).click();
+  await expect(ticked).toBeChecked();
+  expect(await again.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('noacg-fixed-order:')))).toEqual([]);
   await ticked.click();
   await expect(ticked).not.toBeChecked();
   await ticked.click();

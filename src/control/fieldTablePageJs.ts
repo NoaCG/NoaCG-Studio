@@ -75,20 +75,25 @@ function restoredList(c, was, now) { return listEdits(c.list.columns.length).res
 // chose. A tick is kept too, as '0', so that a newer export does not overrule it.
 var FIXED_ORDER = 'noacg-fixed-order:';
 var unstoredOrder = {};
+function keptOrder(key) {
+  if (unstoredOrder[key]) return unstoredOrder[key];
+  try { return localStorage.getItem(FIXED_ORDER + key); } catch (e) { return null; }
+}
 function isFixedOrder(key, start) {
-  var kept = unstoredOrder[key] || null;
-  try { if (!kept) kept = localStorage.getItem(FIXED_ORDER + key); } catch (e) { /* as the export said */ }
+  var kept = keptOrder(key);
   return kept === null ? !!start : kept !== '0';
 }
 function redrawLists() {
   var all = document.querySelectorAll('.flist');
   for (var i = 0; i < all.length; i++) if (all[i].redraw) all[i].redraw();
 }
-function setFixedOrder(key, fixed) {
+// kept: '1', '0', or null for no choice made here.
+function keepOrder(key, kept) {
   delete unstoredOrder[key];
   try {
-    localStorage.setItem(FIXED_ORDER + key, fixed ? '1' : '0');
-  } catch (e) { unstoredOrder[key] = fixed ? '1' : '0'; }
+    if (kept === null) localStorage.removeItem(FIXED_ORDER + key);
+    else localStorage.setItem(FIXED_ORDER + key, kept);
+  } catch (e) { if (kept !== null) unstoredOrder[key] = kept; }
   redrawLists();
 }
 window.addEventListener('storage', redrawLists);
@@ -185,7 +190,7 @@ function listTable(of) {
     var orders = !byHand && auto();
     held = null;
     next = trimmed(orders ? ordering.ordered(next, columns, order) : next);
-    if (order && byHand) setFixedOrder(key, true);
+    if (order && byHand) keepOrder(key, '1');
     else if (order && !orders) outOfOrder[key] = next;
     hand(next, false);
     draw();
@@ -195,7 +200,7 @@ function listTable(of) {
     held = null;
     delete outOfOrder[key];
     if (on) hand(trimmed(ordering.ordered(next, columns, order)), false);
-    setFixedOrder(key, !on);
+    keepOrder(key, on ? '0' : '1');
     draw();
     drop();
   }
@@ -226,11 +231,11 @@ function listTable(of) {
       // As it was: an order that was not fixed before the first press is not fixed by the last.
       sorted = null;
       change(again.before, true);
-      if (order) setFixedOrder(key, again.fixed);
+      if (order) keepOrder(key, again.kept);
     } else {
       var before = again ? again.before : now, top = again ? 'low' : 'high';
       var after = ordering.sortedBy(before, columns, col, top, order);
-      sorted = { column: col, top: top, before: before, after: after, fixed: again ? again.fixed : !!order && isFixedOrder(key, start) };
+      sorted = { column: col, top: top, before: before, after: after, kept: again ? again.kept : keptOrder(key) };
       change(after, true);
     }
     drop();
