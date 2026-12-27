@@ -523,8 +523,8 @@ test('the live card, published: a reload while on air shows what air was sent, a
   await expect(card.getByTestId('cue-action-pointA')).toBeDisabled();
 
   await page.getByTestId('verb-take').click();
-  // On air by the send's answer; what it carried is read from the log, which is not heard here.
-  await expect(state).toHaveText(/^On air/);
+  // Up by the send's answer; what it carried is read from the log, which is not heard here.
+  await expect(state).toHaveText(/^Last heard on air/);
   await expect(score).toHaveText('–');
 
   const cue = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.hostedSlug)!.cues![0].id);
@@ -534,7 +534,7 @@ test('the live card, published: a reload while on air shows what air was sent, a
   await expect(state).toHaveText('Checking what is on air');
   await expect(score).toHaveText('–');
   release({ live: { 'Guest Strap': { data: { f0: 'ANNA', f1: '3', f2: 'SAM', f3: '2' } } }, live_cue: { v: 2, layers: { 'Guest Strap': { cue } } } });
-  await expect(state).toHaveText(/^On air/);
+  await expect(state).toHaveText(/^Last heard on air/);
   await expect(score).toHaveText('3');
   await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('ANNA');
 });

@@ -38,7 +38,8 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const names = cardTeamNames(layout.teams, card.values);
   // A graphic with no buttons has no states worth reading, and today's block draws it no Reset either.
   const operated = a.events.length > 0;
-  const where = card.published ? said('On air') : 'Up, not live';
+  // With the log out of hearing, what the page has is what it last heard: another operator may have moved it.
+  const where = !card.published ? 'Up, not live' : said(card.airKnown ? 'On air' : 'Last heard on air');
   // The main state is often itself called "On air", which the card says already.
   const now = operated ? (a.stateLabel ?? '').replace(/^on air(?: · |$)/i, '') : '';
   const state = live ? where + (now && ` · ${now}`) : card.airKnown ? 'Off air' : said('Checking what is on air');

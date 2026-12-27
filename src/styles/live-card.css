@@ -17,7 +17,7 @@
 .pd-card-cue.slot { width: 9em; }
 .pd-card-head > .pd-pin-dot { width: 8px; height: 8px; }
 /* A fixed place for the state, so the buttons after it stand still as it changes. */
-.pd-card-state { flex: 0 1 165px; min-width: 70px; font-size: 12px; color: var(--text-dim, #9aa1ad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card-state { flex: 0 1 170px; min-width: 70px; font-size: 12px; color: var(--text-dim, #9aa1ad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-card.live .pd-card-state { color: var(--text); }
 .pd-card-section, .pd-card-figure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .pd-card-head > .pd-card-section, .pd-card-head > .pd-card-figure { margin-right: 8px; }
