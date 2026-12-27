@@ -5,11 +5,16 @@ import path from 'node:path';
 import { agentEnv, AS_NODE, noacgEntry, ownSignIn } from './agents.mjs';
 import { snapshot } from './files.mjs';
 
+/** The line in which the command names the page that it worked with (cli/src/bridgeClient.ts). */
+const PAGE = /^Page: (site|kept), .*made (\S+)\r?\n?/gm;
+
+/** One `noacg` command. `kept` is the date of the page it worked with, when noacg.studio could not be reached. */
 export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
-    const output = `${stdout}${stderr}`.trim();
+    const kept = [...stderr.matchAll(PAGE)].find(([, from]) => from === 'kept')?.[2];
+    const output = `${stdout}${stderr.replace(PAGE, '')}`.trim();
     const away = error && missing(error, output);
-    resolve({ ok: !error, output, ...(away && { away }) });
+    resolve({ ok: !error, output, ...(away ? { away } : kept && { kept }) });
   });
 });
 /** Why the command could not do its work, or null. Then nothing was checked, so nothing was found either:

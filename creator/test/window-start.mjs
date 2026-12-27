@@ -19,7 +19,8 @@ void start({
     // What the check says is the real thing, unless a step of the journey wrote something else down.
     validate: async (folder, signal) => {
       const said = fs.readFileSync(path.join(root, 'check.txt'), { encoding: 'utf8', flag: 'a+' });
-      return said ? { ok: false, output: 'The text is too small', ...(said !== 'fault' && { away: said }) } : noacg(['validate', folder], { signal });
+      const [how, kept] = said.split(' ');
+      return how ? { ok: how === 'passed', output: 'The text is too small', ...(!['passed', 'fault'].includes(how) && { away: how }), ...(kept && { kept }) } : noacg(['validate', folder], { signal });
     },
     againAfter: 1000,
     own: { old: path.join(root, 'old') },

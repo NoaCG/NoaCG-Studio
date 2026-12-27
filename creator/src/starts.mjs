@@ -143,7 +143,12 @@ export async function readPackage(file) {
 /** Opens NoaCG's own maker once for several graphics. */
 export async function maker() {
   const [{ BridgeClient }, { closeBrowser }] = await Promise.all([import('@noacg/cli/dist/bridgeClient.js'), import('@noacg/cli/dist/browser.js')]);
-  const bridge = await BridgeClient.connect().catch(async () => { await closeBrowser(); throw new Error('NoaCG could not be reached. Making graphics from templates and packages needs the internet and a browser.'); });
+  const bridge = await BridgeClient.connect().catch(async ({ message }) => {
+    await closeBrowser();
+    throw new Error(/No Chromium found/.test(message)
+      ? 'Making graphics from templates and packages needs Google Chrome or Microsoft Edge. Install one of them, then try again.'
+      : 'noacg.studio could not be reached, and this computer has no newest copy of its page. Check the internet connection, then try again.');
+  });
   return {
     /** @param {{ type: string, design: string, name: string, palette?: string }} one */
     scaffold: async ({ type, design, name, palette }) => (await bridge.scaffold({ type, design, name, ...(palette && { style: { palette } }) })).template,

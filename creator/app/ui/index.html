@@ -108,11 +108,11 @@
   <p>When you open “Add to Studio” and are signed in, the names of your graphics, the rundown and a fingerprint of each graphic go to NoaCG Studio, to show what would be added. The graphics themselves go there when you press the button that adds them.</p>
   <p>The microphone starts the dictation of your computer. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s dictation, which can send it to Apple. Creator does not hear or keep the sound.</p>
   <p class="claude">Before you use Claude for the first time, Creator downloads a part that Anthropic publishes, from npm. It asks you first.</p>
-  <p>At each start Creator reads the public list of its versions from GitHub, to tell you about a newer one.</p>
+  <p>At each start Creator reads the public list of its versions from GitHub, to tell you about a newer one. It also fetches the newest page for its checks from noacg.studio.</p>
   <p>A Google Sheet, or a typeface that you choose, is read from Google.</p>
   <p>Creator collects no statistics and never sees your passwords. It keeps its sign-in to NoaCG Studio in its own folder. The agents keep their own sign-ins.</p>
   <h3>What stays on this computer</h3>
-  <p>Your graphics are ordinary files in the folder of the project. Creator keeps the chat and the steps of undo in a folder of its own, and the undo of one project takes up to about 2 GB.</p>
+  <p>Your graphics are ordinary files in the folder of the project. Creator keeps the chat and the steps of undo in a folder of its own, and the undo of one project takes up to about 2 GB. A copy of the page for the checks is kept there too, for when noacg.studio cannot be reached.</p>
   <p>Taking a project off the list deletes nothing. To remove a project, delete its folder. To remove every chat and all undo, close Creator and delete the folder below. Each agent also keeps its own record of the conversations, in its own folder.</p>
   <p><button type="button" id="datafolder">Show Creator's folder</button></p>
 </dialog>

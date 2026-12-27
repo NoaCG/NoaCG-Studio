@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// The check without noacg.studio finds what the check with it finds: the same graphics are checked with the
+// page from the site and with a kept copy of that page, and the answers and the files are compared.
+//   node test/page.mjs [--all] [--part 1/4] [--network-off]
+// Without --all it takes a sample of the designs. The broken graphics are always in it, in the first part.
+// --network-off (Linux) switches the network off for the copy, in place of an address where nobody answers.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { noacgUrl } from '@noacg/cli/dist/config.js';
+import { agentEnv, noacgEntry } from '../src/agents.mjs';
+import { noacg } from '../src/check.mjs';
+import { getPage } from '../src/page.mjs';
+
+const SAMPLE = 12;
+const flag = (name) => process.argv.includes(name);
+const [part, parts] = (process.argv[process.argv.indexOf('--part') + 1 || Infinity] ?? '1/1').split('/').map(Number);
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-page-')));
+const { NOACG_KEPT_PAGE: _, ...env } = agentEnv().env;
+const off = flag('--network-off');
+// Nobody listens there.
+const nowhere = 'http://127.0.0.1:47';
+
+/** The copy, for the address that the command is told. */
+async function keep() {
+  const folder = path.join(root, `page-${randomUUID()}`);
+  const { commit } = await getPage({ fetch, to: folder });
+  const file = path.join(folder, commit, 'kept.json');
+  if (!off) fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), from: nowhere }));
+  return { commit, env: { ...env, NOACG_KEPT_PAGE: folder, ...(!off && { NOACG_URL: nowhere }) } };
+}
+
+/** One command, with the page that it says it worked with. */
+const run = (args, { env: own, alone }) => new Promise((resolve) => {
+  const all = [process.execPath, noacgEntry(), ...args];
+  const [file, ...rest] = alone ? ['unshare', '-rn', ...all] : all;
+  execFile(file, rest, { env: own, timeout: 240_000, maxBuffer: 32e6 }, (error, stdout, stderr) => resolve({ stdout, stderr, page: /^Page: (\w+), commit (\w+)/m.exec(stderr)?.slice(1) ?? [] }));
+});
+
+const files = (folder) => Object.fromEntries(fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).sort().map((file) => [path.relative(folder, file).split(path.sep).join('/'), fs.readFileSync(file, 'base64')]));
+
+const find = (folder, end) => path.join(folder, fs.readdirSync(folder).find((name) => name.endsWith(end) && name !== 'controlpanel.html'));
+const change = (file, from, to) => {
+  const text = fs.readFileSync(file, 'utf8');
+  const next = text.replace(from, to);
+  assert.notEqual(next, text, `${path.basename(file)} has nothing to break`);
+  fs.writeFileSync(file, next);
+};
+const script = (folder, code) => fs.appendFileSync(path.join(folder, 'js', 'template.js'), `\n${code}\n`);
+const style = (folder, code) => fs.appendFileSync(path.join(folder, 'css', 'template.css'), `\n${code}\n`);
+/** What can be wrong with a graphic, and what it does to a good one. */
+const BROKEN = {
+  'asks the network': (folder) => script(folder, "fetch('https://example.com/data.json');"),
+  'sends a form': (folder) => script(folder, "const form = document.createElement('form'); form.action = 'https://example.com/'; form.method = 'post'; document.body.append(form); form.submit();"),
+  'shows a picture from elsewhere': (folder) => change(find(folder, '.html'), '</body>', '<img src="https://example.com/logo.png" alt=""></body>'),
+  'never ends its exit': (folder) => script(folder, 'window.stop = () => {};'),
+  'leaves the frame': (folder) => style(folder, '#f0 { position: relative !important; left: 1900px !important; }'),
+  'has tiny text': (folder) => style(folder, '#f0 { font-size: 7px !important; }'),
+  'throws at once': (folder) => script(folder, "throw new Error('Broken on purpose');"),
+  'never comes to an end': (folder) => script(folder, 'for (;;);'),
+  'has no readable definition': (folder) => change(find(folder, '.html'), /SPXGCTemplateDefinition\s*=\s*\{/, 'SPXGCTemplateDefinition = {{'),
+  'lost its style': (folder) => fs.rmSync(path.join(folder, 'css', 'template.css')),
+  'names a font that is not there': (folder) => fs.rmSync(path.join(folder, 'fonts', fs.readdirSync(path.join(folder, 'fonts')).find((name) => name.endsWith('.woff2')))),
+};
+
+let copy = await keep();
+const trouble = [];
+const seen = new Set();
+
+/** Checks one folder with both pages. A new version of the site in the middle of it starts it over. */
+async function compare(name, make) {
+  for (let left = 3; left; left -= 1) {
+    const [site, kept] = ['site', 'kept'].map((one) => path.join(root, one, String(seen.size), name.replace(/\W+/g, '-')));
+    seen.add(site);
+    await make(site);
+    fs.cpSync(site, kept, { recursive: true });
+    const [online, without] = await Promise.all([
+      run(['validate', site, '--json'], { env: { ...env, NOACG_KEPT_PAGE: path.join(root, 'none') } }),
+      run(['validate', kept, '--json'], { env: copy.env, alone: off }),
+    ]);
+    if (online.page[1] !== copy.commit && left > 1) { copy = await keep(); continue; }
+    const answer = ({ stdout, stderr }, folder) => {
+      try { const { page: _page, ...rest } = JSON.parse(stdout.replaceAll(JSON.stringify(folder).slice(1, -1), 'FOLDER')); return rest; } catch { return { said: `${stdout}${stderr}`.replace(/^Page: .*\n/gm, '').replaceAll(folder, 'FOLDER') }; }
+    };
+    const [one, other] = [answer(online, site), answer(without, kept)];
+    try {
+      assert.deepEqual([online.page, without.page], [['site', copy.commit], ['kept', copy.commit]]);
+      assert.deepEqual(other, one);
+      assert.deepEqual(files(kept), files(site));
+    } catch (error) { trouble.push(name); console.error(`${name}: ${error.message.slice(0, 2000)}`); }
+    for (const folder of [site, kept]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    return one;
+  }
+}
+
+try {
+  const { types } = JSON.parse((await run(['types', '--json'], { env })).stdout);
+  const every = types.flatMap(({ id, designs }) => designs.map((design) => [id, design.id]));
+  const step = flag('--all') ? 1 : every.length / SAMPLE;
+  const chosen = Array.from({ length: Math.floor(every.length / step) }, (_none, i) => every[Math.floor(i * step)]).filter((_one, i) => i % parts === part - 1);
+  const scaffold = (type, design) => async (folder) => {
+    const { ok, output } = await noacg(['scaffold', '--type', type, '--design', design, '--name', 'Page', '--out', folder], { env });
+    assert.ok(ok, output);
+  };
+  if (part === 1) {
+    const good = await compare('good', scaffold('lower-third', 'lt11'));
+    for (const [name, ruin] of Object.entries(BROKEN)) {
+      const found = await compare(name, async (folder) => { await scaffold('lower-third', 'lt11')(folder); ruin(folder); });
+      const news = JSON.stringify(found.validation?.merged ?? found) !== JSON.stringify(good.validation.merged);
+      if (!news) trouble.push(`${name}: the check did not see it`);
+      console.log(`${name}: ${found.ok ? 'passes' : 'refused'}, ${(found.validation?.merged.errors ?? []).map(({ rule }) => rule).join(', ') || JSON.stringify(found).slice(0, 160)}`);
+    }
+  }
+  let passed = 0;
+  for (const [type, design] of chosen) if ((await compare(`${type} ${design}`, scaffold(type, design)))?.ok) passed += 1;
+  console.log(`${chosen.length} designs of ${every.length} compared, ${passed} of them pass. The page is ${copy.commit}, made for ${noacgUrl()}.`);
+} finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
+if (trouble.length) { console.error(`Not the same: ${trouble.join('; ')}`); process.exitCode = 1; }
