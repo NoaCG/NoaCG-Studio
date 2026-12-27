@@ -2993,17 +2993,18 @@ test.describe('an exported overlay reloaded with a value on the log that its tem
       const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
       const { variantById } = await __noacgImport('/src/templates/catalog.ts');
       const body = '<div id="card" style="opacity: 0"><span id="line">Sample</span></div><div hidden><i id="f0">Name</i><i id="f1">0</i><i id="f2">City</i></div>';
-      const t = { ...variantById('lt01')!.create({}), name: 'Card', html: `<!DOCTYPE html><html><head></head><body>${body}</body></html>`, css: '', js };
+      const own = '<script>window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", value: "Name" }, { field: "f1", value: "0" }, { field: "f2", value: "City" }] };</script>';
+      const t = { ...variantById('lt01')!.create({}), name: 'Card', html: `<!DOCTYPE html><html><head>${own}</head><body>${body}</body></html>`, css: '', js };
       const zip = await htmlOverlayTarget.build(t);
       const name = Object.keys(zip.files).find((n) => /\/card\.html$/.test(n))!;
       return zip.file(name)!.async('string');
     }, js);
     const origin = 'http://thrown-overlay.local';
     const { serve, rows } = relayServe(new Map([['card.html', html]]));
-    const whole = { reads: 0 };
+    const whole = { reads: 0, answers: true };
     const view = await context.newPage();
     await view.route(`${origin}/**`, (route) => {
-      if (/\/relay\/log\?after=0$/.test(route.request().url())) whole.reads++;
+      if (/\/relay\/log\?after=0$/.test(route.request().url()) && ++whole.reads && !whole.answers) return;
       return serve(route);
     });
     return {
@@ -3043,6 +3044,14 @@ test.describe('an exported overlay reloaded with a value on the log that its tem
       expect(await out.line()).toBe('Cid 3 Rome');
       expect(await out.calls(), 'taken once').toBe('play');
       expect(out.whole.reads, 'the values from before the Take are read once more').toBe(2);
+      // A relay that leaves that read hanging: the page does not wait for it long.
+      if (kind === 'field by field') {
+        out.whole.answers = false;
+        await out.open();
+        await expect.poll(out.seen, { timeout: 10_000 }).toBe(1);
+        expect(await out.line()).toBe('Cid 3 Rome');
+        expect(await out.calls()).toBe('play');
+      }
       // And it goes on from there.
       out.send('update', { f0: 'Dag', f1: '4', f2: 'Rome' });
       await expect.poll(out.line).toBe('Dag 4 Rome');
@@ -3071,6 +3080,24 @@ test.describe('an exported overlay reloaded with a value on the log that its tem
     await expect.poll(never.seen).toBe(0);
     never.send('play');
     await expect.poll(never.seen).toBe(1);
+  });
+
+  test('a field with no value it can take costs only itself, and a long log ends on its newest values', async ({ page, context }) => {
+    const out = await reloaded(page, context, card(WRITES['all, then built from the page']));
+    out.send('update', { f0: 'Ann', f1: 'bad', f2: 'Oslo' });
+    out.send('play');
+    await out.open();
+    await expect.poll(out.seen).toBe(1);
+    expect(await out.line()).toBe('Ann 0 Oslo');
+
+    // An update() that takes its time: more tries than there is time for.
+    const long = await reloaded(page, context, card(`var t = performance.now(); while (performance.now() - t < 6) {} ${WRITES['field by field']}`));
+    long.send('update', { f0: 'Ann', f1: '1', f2: 'Oslo' });
+    for (let i = 1; i <= 400; i++) long.send('update', { f0: `Guest ${i}`, f1: 'bad', f2: `City ${i}` });
+    long.send('play');
+    await long.open();
+    await expect.poll(long.seen, { timeout: 15_000 }).toBe(1);
+    expect(await long.line()).toBe('Guest 400 1 City 400');
   });
 
   test('a countdown keeps its time, and another log takes the graphic off', async ({ page, context }) => {
@@ -3121,8 +3148,15 @@ test.describe('an exported overlay reloaded with a value on the log that its tem
       return airState(air);
     };
     expect(await back(), 'broken after the Take').toEqual(held);
+    // Off and taken again with the clock held: the running time of the airing before is on the log.
+    await ctl.locator('#v-out').click();
+    await page.waitForTimeout(800);
+    await ctl.locator('#v-take').click();
+    await page.waitForTimeout(1500);
+    const again = await airState(air);
     for (const row of rows) { const msg = row.msg as { t: string; data?: Record<string, string> }; if (msg.t === 'update' && msg.data?.f0) msg.data.f0 = 'bad'; }
     await air.evaluate(() => localStorage.clear());
-    expect(await back(), 'and never one it can take').toEqual(held);
+    expect(await back(), 'and never one it can take').toEqual(again);
+    expect(again.clock).toBe(held.clock);
   });
 });

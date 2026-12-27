@@ -454,9 +454,15 @@ ${applyMessageJs(looks)}
     for (i = 0; i < rows.length; i++) { data = dataOf(rows[i]); for (key in data) out[key] = data[key]; }
     return out;
   }
+  // In a search no clock is started: a running match clock's "@<time>" is written without the time,
+  // for a held value after a running one is read as a correction, and the clock would go on.
+  var searching = false;
   function takes(values) {
     if (typeof update !== 'function') return true;
-    try { update(JSON.stringify(values)); return true; } catch (e) { return false; }
+    try {
+      update(JSON.stringify(values, function (key, v) { return searching && typeof v === 'string' ? v.replace(/^([\\d:.]+@)\\d+/, '$1') : v; }));
+      return true;
+    } catch (e) { return false; }
   }
   function takeKeys(good, data) {
     for (var key in data) {
@@ -466,9 +472,11 @@ ${applyMessageJs(looks)}
     }
     return good;
   }
+  // The file's own values first, so a field that never had one it can take does not cost the
+  // others. The newest of every field last, outside the time limit: nothing older may stay.
   var TAKE_MS = 2000;           // the longest search, on a page that is not shown yet
   function takeRows(rows) {
-    var good = {}, until = Date.now() + TAKE_MS;
+    var good = {}, until = Date.now() + TAKE_MS, own = {};
     function take(some) {
       if (some.length === 0 || Date.now() > until) return;
       var all = join(good, some), half = some.length >> 1;
@@ -476,7 +484,13 @@ ${applyMessageJs(looks)}
       else if (half === 0) good = takeKeys(good, dataOf(some[0]));
       else { take(some.slice(0, half)); take(some.slice(half)); }
     }
-    take(rows.filter(dataOf));
+    searching = true;
+    try {
+      ((window.SPXGCTemplateDefinition || {}).DataFields || []).forEach(function (f) { if (f.field && f.value != null) own[f.field] = String(f.value); });
+      if (takes(own)) good = own;
+      take(rows.filter(dataOf));
+      good = takeKeys(good, join({}, rows));
+    } finally { searching = false; }
     return good;
   }
 
@@ -567,7 +581,7 @@ ${applyMessageJs(looks)}
       var root = document.documentElement;
       if (rootOpacity === null) rootOpacity = root.style.opacity;
       root.style.opacity = '0';
-      if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
+      if (typeof noacgSoundSetQuiet === 'function') attempt(function () { noacgSoundSetQuiet(true); });
       var airing = [];
       for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom && !refusedRow(mine[k])) airing.push(mine[k]); }
       var timed = hasCountdown() && !!airing[0].at;
