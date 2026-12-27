@@ -1,16 +1,22 @@
 // THE LIVE MARKER FROM A SENDER'S ANSWERS (#1696, #1713): one sender's Takes and Outs, numbered at
-// the press, and the marker written from what each came to. The production page's sender
-// (./graphicVerbs.ts) and the hosted control page both send through it, so the marker a second
-// operator reads names what is on air on either page: a failed press gives back what stood before
-// it, a late older answer never marks over a newer press, and on protocol 1 the last answer stands
-// (#1721). The folds are ./liveCue.ts's; this is their bookkeeping around one sender.
+// the press, and the marker written from what each came to (./graphicVerbs.ts): a failed press gives
+// back what stood before it, a late older answer never marks over a newer press, and on protocol 1
+// the last answer stands (#1721). The folds are ./liveCue.ts's; this is their bookkeeping.
+//
+// ON THE NUMBERED LOG THE ROWS SAY WHAT CAME LAST (#4565). An answer does not say on which side of
+// another screen's command its press landed; the log does. So this page's own cue rows count too:
+// the last cue row heard on a graphic is what the marker names, unless a newer press of this page is
+// still out, or was answered as landed and its row is still to come. Another screen's row is always
+// applied at once, so a row that never comes freezes nothing. Protocol 1 hears rows on two roads,
+// not always in commit order: there the answers decide, except for a press whose own row was heard
+// before another screen's.
 //
 // Runtime imports carry `.ts` so Node resolves them (scripts/marker-sender.test.mjs,
 // scripts/graphic-verbs.test.mjs); everything else is a type.
 
 import type { ControlSendItem } from './hostedControl';
 import { mintOid, oidOf } from './commandRoads.ts';
-import { answerMarker, foreignMarker, landedLate, pressMarker, withoutOwnMarkers, type LiveCueMap, type MarkerBook } from './liveCue.ts';
+import { answerMarker, foreignMarker, landedLate, markerOut, ownRow, ownRowHeard, pressMarker, withoutOwnMarkers, type LiveCueMap, type MarkerBook } from './liveCue.ts';
 
 /** One marker press: its graphic, its number, the cue it names (null for an Out), the batch it left
  *  in and the id its row carries. */
@@ -36,9 +42,17 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
    *  newer than every press known to have landed on its graphic landed after all. A row heard
    *  before the send gave up already made it a landing (hostedControl.ts `heard`). */
   const unanswered = new Map<string, MarkerSent>();
-  /** The ids this sender's markers went with (bounded, the oldest go first): their rows are this
-   *  sender's to write from its answers, and every other cue row is somebody else's. */
-  const own = new Set<string>();
+  /** This sender's marker presses by the id they went with (bounded, the oldest go first): their
+   *  rows are this sender's to write, and every other cue row is somebody else's. */
+  const own = new Map<string, MarkerSent>();
+  /** Those whose row was heard. The page's "already applied" cannot say it: an own press is applied
+   *  as it is sent. */
+  const rowsHeard = new Set<string>();
+  /** Presses answered as landed whose row is still to come, by id; `over`: another screen's cue row
+   *  was heard on the graphic since the answer. */
+  const toCome = new Map<string, { graphic: string; n: number; over: boolean }>();
+  /** Per graphic, the presses not answered yet: a row settles a press for the marker, not for this. */
+  const waiting = new Map<string, Set<number>>();
   const landedOn = (graphic: string, n: number) => newestLanded.set(graphic, Math.max(newestLanded.get(graphic) ?? 0, n));
 
   /** Settle them with what the send came to, and move the marker where the answers leave it. */
@@ -46,7 +60,15 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
     const ordered = deps.ordered();
     for (const m of sent) {
       const reached = landed(m);
-      if (reached) landedOn(m.graphic, m.n);
+      const others = waiting.get(m.graphic);
+      others?.delete(m.n);
+      if (others?.size === 0) waiting.delete(m.graphic);
+      if (reached) {
+        landedOn(m.graphic, m.n);
+        if (!rowsHeard.has(m.oid)) toCome.set(m.oid, { graphic: m.graphic, n: m.n, over: false });
+        // Bounded: an unpublished press, or one of a log a republish ended, has no row.
+        for (const oid of toCome.keys()) if (toCome.size > 256) toCome.delete(oid);
+      }
       const step = answerMarker(markers, deps.live(), m.graphic, m.n, reached, ordered);
       markers = step.book;
       if (step.write !== undefined) deps.mark(m.graphic, step.write);
@@ -74,45 +96,67 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       const live = deps.live();
       for (const m of pressed) {
         markers = pressMarker(markers, live, m.graphic, m.n, m.cue);
-        own.add(m.oid);
+        own.set(m.oid, m);
+        waiting.set(m.graphic, (waiting.get(m.graphic) ?? new Set()).add(m.n));
       }
-      for (const old of own) if (own.size > 1024) own.delete(old);
+      for (const old of own.keys()) {
+        if (own.size <= 1024) break;
+        own.delete(old);
+        rowsHeard.delete(old);
+      }
     },
     answer,
     /** A send that failed after `landed` batches: their markers landed, unless one of them skipped
      *  the graphic, and the rest go back. `uncertain` (no answer): the failed batch's may still
-     *  commit, and its row heard later lands it (`heardLate`). */
+     *  commit, and its row heard later lands it (`heardOwn`). */
     failed(sent: readonly MarkerSent[], landed: number, skipped: readonly string[], uncertain: boolean): void {
       answer(sent, (m) => m.batch < landed && !skipped.includes(m.graphic));
       if (!uncertain) return;
-      for (const m of sent) if (m.batch === landed) unanswered.set(m.oid, m);
+      // On the numbered log a row already heard has landed it.
+      for (const m of sent) if (m.batch === landed && !(deps.ordered() && rowsHeard.has(m.oid))) unanswered.set(m.oid, m);
       // Bounded: the oldest go first, as with every remembered id (commandRoads.ts).
       for (const oid of unanswered.keys()) if (unanswered.size > 256) unanswered.delete(oid);
     },
-    /** Rows heard back: one of a press that got no answer landed after all. Returns those that
-     *  landed, newer than every press of this sender known to have landed on their graphic. */
-    heardLate(items: readonly { graphic: string; msg: { t: string } }[]): MarkerSent[] {
+    /** This sender's own cue rows among those heard back: each moves the marker as the header says.
+     *  Returns the presses that got no answer and landed after all, with no newer press of this
+     *  page landed over them. */
+    heardOwn(items: readonly { graphic: string; msg: { t: string } }[]): MarkerSent[] {
       const late: MarkerSent[] = [];
       for (const item of items) {
-        const oid = oidOf(item.msg);
-        const u = oid ? unanswered.get(oid) : undefined;
-        if (!oid || !u || u.graphic !== item.graphic) continue;
-        unanswered.delete(oid);
-        // A newer press of this page landed: it stands over this one, on air and on the marker. On
-        // protocol 1 too: a row heard after a newer press's answer says nothing of which committed
-        // last, and the one that got no answer is the likelier first.
-        if ((newestLanded.get(u.graphic) ?? 0) > u.n) continue;
-        landedOn(u.graphic, u.n);
-        markers = landedLate(markers, u.graphic, u.n, u.cue);
+        const oid = item.msg.t === 'cue' ? oidOf(item.msg) : null;
+        const m = oid ? own.get(oid) : undefined;
+        if (!oid || !m || m.graphic !== item.graphic) continue;
+        const again = rowsHeard.has(oid);
+        rowsHeard.add(oid);
+        toCome.delete(oid);
+        const lost = unanswered.delete(oid);
+        if (deps.ordered()) {
+          if (again) continue;
+          const stands = [...toCome.values()].some((p) => p.graphic === m.graphic && p.n > m.n && !p.over);
+          const step = ownRow(markers, deps.live(), m.graphic, m.n, m.cue, stands);
+          markers = step.book;
+          if (step.write !== undefined) deps.mark(m.graphic, step.write);
+          if (lost && !stands) late.push(m);
+          continue;
+        }
+        markers = ownRowHeard(markers, m.graphic, m.n);
+        if (!lost) continue;
+        // A newer press of this page landed: it stands over this one, on air and on the marker. A row
+        // heard after a newer press's answer says nothing here of which committed last, and the one
+        // that got no answer is the likelier first.
+        if ((newestLanded.get(m.graphic) ?? 0) > m.n) continue;
+        landedOn(m.graphic, m.n);
+        markers = landedLate(markers, m.graphic, m.n, m.cue);
         // A newer press still out decides with its own answer, and puts this one back if it fails.
-        if (!markers[u.graphic]?.out.some((p) => p.n > u.n)) deps.mark(u.graphic, u.cue);
-        late.push(u);
+        if (!markers[m.graphic]?.out.some((p) => p.n > m.n)) deps.mark(m.graphic, m.cue);
+        late.push(m);
       }
       return late;
     },
     /**
-     * The rows the page still applies: all but this sender's own cue markers, which its answers
-     * write (applied, a late row of an older press would put its cue back over a newer one, #1696).
+     * The rows the page still applies: all but this sender's own cue markers, which `heardOwn` and
+     * its answers write (applied, a late row of an older press would put its cue back over a newer
+     * one, #1696). Rows count in their order, so they are handed over one at a time.
      * Every other cue row the page applies now (another screen's, or one from an earlier mount of
      * the page) is what stands over this sender's presses out there until one lands: a failure
      * gives it back. `applied`: the page already applied it, so a second arrival moves nothing.
@@ -123,18 +167,19 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
         if (item.msg.t !== 'cue' || applied?.(item.msg)) continue;
         const cue = (item.msg as { cue?: string | null }).cue ?? null;
         markers = foreignMarker(markers, item.graphic, cue);
+        for (const p of toCome.values()) if (p.graphic === item.graphic) p.over = true;
         foreign?.(item.graphic, cue);
       }
       return rest;
     },
     /** The cue the layer holds once this sender's presses out there land: the newest marker press
-     *  still out on it, else the live marker as it stands. */
+     *  still out on it that no row heard stands over, else the live marker as it stands. */
     onLayer(graphic: string): string | null {
-      const out = markers[graphic]?.out;
-      return out && out.length > 0 ? out[out.length - 1].cue : (deps.live()[graphic] ?? null);
+      const out = markerOut(markers, graphic);
+      return out !== undefined ? out : (deps.live()[graphic] ?? null);
     },
-    /** The graphics whose marker a press moved and whose answer is not back yet. */
-    out: (): string[] => Object.keys(markers),
+    /** The graphics a marker press of this page is out on, its answer not back yet. */
+    out: (): string[] => [...waiting.keys()],
   };
 }
 
