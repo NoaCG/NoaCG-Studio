@@ -25,6 +25,10 @@ internal names.
   again.
 - **A program that keeps a copy of NoaCG's page can have graphics checked while the site cannot be reached.** NoaCG
   Creator is to use this. It is off unless `NOACG_KEPT_PAGE` is set, and saving always needs the site.
+- **Your agent can make a table that puts itself in order.** The skill now shows how a league table, a leaderboard or
+  a race says what decides, such as points, then goal difference. The operator then has "Order by itself" beside the
+  table: type a win, and the points follow and the team moves. `noacg validate` warns with `list-order` when that
+  rule cannot be read, and says why.
 
 ## 0.23.0 - 2026-12-27
 
