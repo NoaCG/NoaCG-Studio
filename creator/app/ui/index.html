@@ -72,7 +72,7 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
     <div id="empty" hidden><p>Your graphics appear here.</p><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
@@ -87,6 +87,7 @@
   <form id="studioname" hidden><label>Production <input id="production" maxlength="120"></label></form>
   <div id="studioplan" aria-live="polite"></div>
   <details class="files"><summary>Other ways</summary>
+    <button type="button" id="asitcame" hidden><span>Export<small></small></span></button>
     <button type="button" id="still"><span>Picture (PNG)<small>The graphic as it stands now, with a transparent background. To show it to somebody, or as a still in OBS</small></span></button>
     <button type="button" id="ograf"><span>Export OGraf<small>The graphic on the picture, for other playout programs that play OGraf</small></span></button>
     <button type="button" id="pack"><span>NoaCG package<small>All graphics in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
@@ -94,6 +95,7 @@
   <div id="saved" role="status"></div>
 </div>
 <dialog id="kits" aria-label="Templates"></dialog>
+<dialog id="several" aria-label="Choose a graphic"></dialog>
 <dialog id="options" aria-label="Settings">
   <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
   <section id="agents" aria-label="Agents"></section>

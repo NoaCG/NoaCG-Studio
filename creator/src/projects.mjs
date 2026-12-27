@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { strangeIn } from './elsewhere.mjs';
 import { History, NOT_OURS, writeWhole } from './history.mjs';
 
 const exists = (folder) => fs.stat(folder).then((at) => at.isDirectory(), () => false);
@@ -92,7 +93,8 @@ export class Projects {
     const known = await this.#fits(real);
     if (known) return known;
     if (!await small(real)) throw new Error('This folder is too large for a project. Creator keeps a copy of everything in it, so that you can undo. Choose a folder that holds only the graphics, with less than 1 GB');
-    return this.#add(path.basename(real), real, { auto: false });
+    const elsewhere = strangeIn(real);
+    return this.#add(path.basename(real), real, { auto: false, ...(elsewhere && { elsewhere }) });
   }
 
   /** The folder was moved or renamed outside Creator. Its undo history goes on. It can be another folder
@@ -122,7 +124,7 @@ export class Projects {
 
   /** @returns {Promise<{ project: object, history: History }>} */
   async open(id) {
-    const { folder, name } = await this.#read(id);
+    const { folder, name, elsewhere } = await this.#read(id);
     if (!await exists(folder)) throw new Error(`The folder of "${name}" is not there: ${folder}`);
     const store = path.join(this.data, id, 'history');
     const history = await History.open(folder, store).catch(async (error) => {
@@ -130,8 +132,12 @@ export class Projects {
       if (!await fs.stat(path.join(store, 'history.json')).catch(() => null)) await fs.rm(store, { recursive: true, force: true }).catch(() => {});
       throw error;
     });
+    if (elsewhere) history.form = 2;
     return { project: await this.update(id, { opened: new Date().toISOString(), removed: false }), history };
   }
+
+  /** Where the files that graphics came in are kept as they were. */
+  came(id) { return path.join(this.data, id, 'came'); }
 
   #about(id) { return path.join(this.data, id, 'project.json'); }
   async #read(id) { return JSON.parse(await fs.readFile(this.#about(id), 'utf8')); }

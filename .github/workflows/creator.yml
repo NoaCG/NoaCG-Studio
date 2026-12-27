@@ -126,6 +126,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-import.mjs "$RUNNER_TEMP/pictures"
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
         if: ${{ runner.os == 'Linux' }}
         run: node test/delivery.mjs

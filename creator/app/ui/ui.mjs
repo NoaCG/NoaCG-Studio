@@ -1,6 +1,7 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
 import { above, by, fresh, icon, make } from './dom.mjs';
+import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
@@ -536,6 +537,8 @@ function drawPicture() {
   by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That can take a few minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
   by('another').hidden = !graphics.length;
+  by('versions').hidden = Boolean(graphic?.elsewhere);
+  if (by('versions').hidden && versions) wantVersions(false);
   by('another').ariaPressed = String(blank === 'new');
   by('message').placeholder = blank === 'new' ? 'Describe the new graphic' : 'Describe a graphic or a change';
   const { cannot, show } = view;
@@ -570,7 +573,7 @@ function drawPicture() {
   if (fresh('front', shown)) by('strip').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const drawn = together ? layered : graphics.filter((one) => one === graphic);
   // The part after the question mark only makes the frame load again when files changed.
-  keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.origin}/${encodeURIComponent(one.entry)}?v=${one.stamp}` })));
+  keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.address}?v=${one.stamp}` })));
   keep(by('panels'), panels, drawn.filter((one) => one.panel).map((one) => ({ ...one, src: `${one.origin}/controlpanel.html?v=${one.panelStamp}` })));
   for (const [name, { element }] of panels) element.classList.toggle('behind', name !== shown);
   roomForPanel();
@@ -828,8 +831,8 @@ function drawAgent() {
   // The choice is for all agents. This one shows what it does.
   const auto = view.auto && !one?.autoMissing;
   for (const [id, on] of [['ask', !auto], ['auto', auto]]) by(id).ariaChecked = String(on);
-  by('auto').disabled = Boolean(one?.autoMissing);
-  by('rules').querySelector('span').textContent = [isBilled(agent) && `${one.name} is billed by use.`, one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
+  by('auto').disabled = Boolean(one?.autoMissing || view.asks);
+  by('rules').querySelector('span').textContent = [isBilled(agent) && `${one.name} is billed by use.`, view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
   by('rules').querySelector('p').textContent = one?.more ?? '';
   by('agent').hidden = !agent;
   by('nobody').hidden = Boolean(agent);
@@ -870,10 +873,10 @@ function openAbout(button, name, remove, title, rename, take, upright = null) {
 by('about').addEventListener('submit', (event) => { event.preventDefault(); by('about').hidePopover(); if (by('called').value.trim()) void naming.rename(by('called').value.trim()); });
 by('remove').addEventListener('click', () => { by('about').hidePopover(); void naming.take(); });
 by('which').addEventListener('click', () => {
-  const { name, title, width, height, version } = current();
+  const { name, title, width, height, version, elsewhere } = current();
   openAbout(by('which'), title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => act('remove', name),
     // One of several versions is chosen first.
-    width > height && !version && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)));
+    width > height && !version && !elsewhere && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)));
 });
 by('upright').addEventListener('click', () => { by('about').hidePopover(); void naming.upright(); });
 
@@ -982,6 +985,7 @@ function draw() {
     drawProjects();
     drawMaterial(view, null);
     drawStudio(view, null);
+    drawElsewhere(view, null);
     keep(null, frames, []);
     keep(null, panels, []);
     drawn.clear();
@@ -1003,9 +1007,11 @@ function draw() {
   by('which').textContent = graphic ? `${graphic.title} ⋯` : '';
   drawAgent();
   drawThree();
-  drawMaterial(view, current());
+  const tunable = current()?.elsewhere ? null : current();
+  drawMaterial(view, tunable);
   drawStudio(view, current());
-  drawTune(view, current());
+  drawTune(view, tunable);
+  drawElsewhere(view, current());
   by('send').disabled = !view.agent;
   by('stop').hidden = state === 'idle' || state === 'checking';
 }
@@ -1150,7 +1156,7 @@ window.addEventListener('keydown', (event) => {
   const typing = event.target.closest?.('input, textarea, select, button, summary, [popover]');
   if (name && shown && view.project && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
     event.preventDefault();
-    return void act('press', shown, event.key === ' ' && frames.get(shown)?.onAir ? 'Stop' : name);
+    return void act('press', shown, event.key === ' ' && (current()?.elsewhere?.on ?? frames.get(shown)?.onAir) ? 'Stop' : name);
   }
   // In a field these keys belong to its text. An empty message has none.
   if (!(event.ctrlKey || event.metaKey) || (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) && !(event.target.id === 'message' && !event.target.value) && !tuneKept(event.target))) return;
@@ -1167,6 +1173,7 @@ window.addEventListener('focus', () => { if (view?.agents.length && !signing && 
 
 startMaterial(act, (files) => told(() => creator.add(files)));
 startStudio(act);
+startElsewhere(act);
 startTune(act, tell, (name, hidden) => frames.get(name)?.element.classList.toggle('entering', hidden), draw);
 view = await act('view');
 project = view?.project?.id;

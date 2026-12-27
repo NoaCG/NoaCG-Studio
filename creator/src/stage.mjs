@@ -1,10 +1,12 @@
 // The graphics of a project as the window shows them: `noacg preview`'s own server for each one, which
-// follows every change of its files. The window frames them in place of the preview's page.
+// follows every change of its files. The window frames them in place of the preview's page. A template that
+// was made elsewhere has a server of Creator's own (src/serve.mjs).
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readPreviewPackage, startPreview } from '@noacg/cli/dist/preview/server.js';
 import { isSource } from './conversation.mjs';
+import { aboutTemplate, addressOf, serveTemplate } from './serve.mjs';
 
 /** The preview tells of a change within this time, or it missed it. */
 const PATIENCE = 600;
@@ -38,7 +40,7 @@ export class Stage {
   async shownAlready(name, work) {
     const one = this.#shown.get(name);
     if (!one) return work();
-    const now = () => marks(path.join(this.project, name), one.known).graphic;
+    const now = () => marks(path.join(this.project, name), one.known, one.note).graphic;
     // The change before this one can still wait to be told. The picture does not show that one.
     const behind = now() !== one.seen.graphic;
     one.waiting = true;
@@ -56,20 +58,21 @@ export class Stage {
 
   /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others.
    *  @param {boolean} [writing] whether somebody still writes: then a change is looked at a moment later. Otherwise
-   *    the pictures are told to load before this is through, however late the preview tells of the change */
-  follow(names, writing = false) {
+   *    the pictures are told to load before this is through, however late the preview tells of the change
+   *  @param {Record<string, { format: string, at: string, title: string }>} [elsewhere] those of them that were made elsewhere */
+  follow(names, writing = false, elsewhere = {}) {
     const done = this.#turn.then(async () => {
       let changed = false;
       const failed = new Map();
       for (const [name, one] of this.#shown) {
         // A folder that was removed and made again is another one: the preview follows the old one.
-        if (names.includes(name) && same(one.folder, folderAt(path.join(this.project, name)))) { if (writing) this.#lookLater(name, one); else await this.#look(name, one); continue; }
+        if (names.includes(name) && one.from === fromOf(elsewhere[name]) && same(one.folder, folderAt(path.join(this.project, name)))) { if (writing) this.#lookLater(name, one); else await this.#look(name, one); this.#name(one, elsewhere[name]); continue; }
         await this.#end(name, one);
         changed = true;
       }
       for (const name of names) {
         if (this.#shown.has(name)) continue;
-        try { await this.#begin(name); changed = true; } catch (error) { failed.set(name, error.message); /* the next look tries again */ }
+        try { await this.#begin(name, elsewhere[name]); changed = true; } catch (error) { failed.set(name, error.message); /* the next look tries again */ }
       }
       changed ||= JSON.stringify([...failed]) !== JSON.stringify([...this.#failed]);
       this.#failed = failed;
@@ -86,9 +89,27 @@ export class Stage {
     for (const [name, one] of [...this.#shown]) await this.#end(name, one);
   }
 
-  async #begin(name) {
+  /** A template from elsewhere can get another name without a change of its files. */
+  #name(one, note) {
+    if (!note || note.title === one.about.title) return;
+    one.note = note;
+    one.about.title = note.title;
+    this.onChange();
+  }
+
+  async #begin(name, note = null) {
     const dir = path.join(this.project, name);
     const folder = folderAt(dir);
+    if (note) {
+      const known = new Map();
+      const about = await aboutTemplate(dir, note);
+      const one = { folder, note, from: fromOf(note), known, seen: marks(dir, known, note), stop: new AbortController() };
+      one.preview = await serveTemplate({ dir, note, embedIn: this.embedIn, onChange: () => void this.#look(name, one) });
+      const { origin, page } = one.preview;
+      one.about = { ...this.#asTemplate(note, about), origin, address: `${origin}${page}`, missing: one.preview.missing, stamp: 0, panelStamp: 0, changes: 0 };
+      this.#shown.set(name, one);
+      return;
+    }
     // Any free port: the window finds it, and nobody types this address. The preview also takes the one after it,
     // and Windows keeps some for itself. Then it starts again, with others.
     const begin = (tries) => startPreview({ dir, port: 0, idleMs: 2 ** 31 - 1, stateDir: this.state, embedIn: this.embedIn })
@@ -96,7 +117,9 @@ export class Stage {
     const preview = await begin(5);
     const { hostname, port } = new URL(preview.contentUrl);
     const known = new Map();
-    const one = { preview, folder, stop: new AbortController(), known, seen: marks(dir, known), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0, changes: 0 } };
+    const about = await this.#read(dir);
+    const origin = `http://${hostname}:${port}`;
+    const one = { preview, folder, stop: new AbortController(), known, seen: marks(dir, known), about: { ...about, origin, address: `${origin}${addressOf(about.entry)}`, stamp: 0, panelStamp: 0, changes: 0 } };
     this.#shown.set(name, one);
     void this.#listen(name, one, dir);
     // A preview can end by itself, when its folder went away.
@@ -114,6 +137,10 @@ export class Stage {
       title: words(title), width, height, entry,
       panel: fs.existsSync(path.join(dir, 'controlpanel.html')),
     };
+  }
+
+  #asTemplate({ format, top = '', out = [], zip }, { title, width, height, manifest }) {
+    return { title, width, height, entry: null, panel: false, elsewhere: { format, manifest, out: out.map((name) => (name.startsWith(top) ? name.slice(top.length) : name)), came: Boolean(zip) } };
   }
 
   /** The preview tells its page of every change. Here the window is that page. */
@@ -136,12 +163,13 @@ export class Stage {
   /** A frame loads again only when its files are others than those it shows: on a slow computer the preview
    *  tells of a change after Creator saw it by itself, and that is not a second one. */
   async #renew(one, dir) {
-    const now = marks(dir, one.known);
+    const now = marks(dir, one.known, one.note);
     if (one.waiting) now.graphic = one.seen.graphic;
     const [graphic, panel] = [now.graphic !== one.seen.graphic, now.panel !== one.seen.panel];
     one.seen = now;
     // Half written: what was known stays.
-    Object.assign(one.about, await this.#read(dir).catch(() => null), {
+    const about = await (one.note ? aboutTemplate(dir, one.note).then((found) => this.#asTemplate(one.note, found)) : this.#read(dir)).catch(() => null);
+    Object.assign(one.about, about, about?.entry && { address: `${one.about.origin}${addressOf(about.entry)}` }, {
       stamp: one.about.stamp + (graphic ? 1 : 0),
       panelStamp: one.about.panelStamp + (panel ? 1 : 0),
       changes: one.about.changes + (graphic ? 1 : 0),
@@ -159,7 +187,7 @@ export class Stage {
   async #look(name, one) {
     if (this.#shown.get(name) !== one) return;
     const dir = path.join(this.project, name);
-    const now = marks(dir, one.known);
+    const now = marks(dir, one.known, one.note);
     if (now.graphic !== one.seen.graphic || now.panel !== one.seen.panel) await this.#renew(one, dir);
   }
 
@@ -181,6 +209,7 @@ const words = (title) => title.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,6})|#x(
 
 /** Windows refuses a look at what is just being removed: it is not there any more. */
 const statOf = (at, options) => { try { return fs.statSync(at, { throwIfNoEntry: false, ...options }); } catch { return undefined; } };
+const fromOf = (note) => (note ? `${note.format} ${note.at}` : undefined);
 const folderAt = (dir) => statOf(dir, { bigint: true });
 const same = (a, b) => Boolean(a && b) && a.ino === b.ino && a.dev === b.dev && a.birthtimeNs === b.birthtimeNs;
 
@@ -189,8 +218,9 @@ const READ = 8 * 1024 * 1024;
 
 /** The files of a graphic as they are now: what a person edits, and the control panel. By what is in them,
  *  because the check of a graphic writes all of its files again as they were.
- *  @param {Map<string, { stat: string, holds: string }>} known what was read before, by file */
-function marks(dir, known) {
+ *  @param {Map<string, { stat: string, holds: string }>} known what was read before, by file
+ *  @param {object} [note] of a template from elsewhere, where every file is somebody's own */
+function marks(dir, known, note) {
   const mark = (name) => {
     const at = path.join(dir, name);
     const stat = statOf(at);
@@ -206,5 +236,5 @@ function marks(dir, known) {
   };
   let names = [];
   try { names = fs.readdirSync(dir, { recursive: true }); } catch { /* it is being removed */ }
-  return { graphic: names.filter((name) => isSource(path.basename(name))).map(mark).join('\n'), panel: mark('controlpanel.html') };
+  return { graphic: names.filter((name) => note || isSource(path.basename(name))).map(mark).join('\n'), panel: mark('controlpanel.html') };
 }

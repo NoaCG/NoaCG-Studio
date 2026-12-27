@@ -43,18 +43,21 @@ export const inWords = (error) => SAID[missing(error)] ?? (error === 'fetch fail
 /** What a graphic calls itself on its page. */
 const named = (file) => { const page = fs.readFileSync(file, 'utf8'); return [/<title>[^<]*/i, /"?description"?\s*:\s*"[^"]*/].map((sign) => sign.exec(page)?.[0] ?? '').join('\n'); };
 
-/** Folders that hold a graphic: the highest ones with an HTML file and its style or script beside it. */
-export function packagesIn(project) {
+/** Folders that hold a graphic: the highest ones with an HTML file and its style or script beside it.
+ *  @param {string[]} [known] graphics by their folders, whatever is in them: those that came from elsewhere */
+export function packagesIn(project, known = []) {
   const found = [];
   const walk = (dir) => {
+    if (dir !== project && known.includes(nameIn(project, dir))) return void found.push({ dir, pages: [], known: true });
     let all;
     // An agent can remove a folder while this looks.
     try { all = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) { if (dir === project) throw error; return; }
     const entries = all.filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules');
     // What `noacg pack` made for OBS and vMix holds copies of the graphics, with a program that serves them.
     if (dir !== project && ['payload.json', 'relay.py'].every((name) => entries.some((entry) => entry.isFile() && entry.name === name))) return;
-    const pages = entries.filter((entry) => entry.isFile() && /\.html$/i.test(entry.name)).map((entry) => entry.name);
-    if (pages.length) found.push({ dir, pages });
+    // Beside a graphic from elsewhere there can be a copy of it, and an OGraf graphic needs no page.
+    const pages = entries.filter((entry) => entry.isFile() && (/\.html$/i.test(entry.name) || (known.length && /\.(htm|ograf\.json)$/i.test(entry.name)))).map((entry) => entry.name);
+    if (pages.length || (dir === project && known.includes('.'))) found.push({ dir, pages });
     // The project's own folder can be a graphic and still hold more of them.
     if (!pages.length || dir === project) for (const entry of entries) if (entry.isDirectory()) walk(path.join(dir, entry.name));
   };
@@ -62,7 +65,7 @@ export function packagesIn(project) {
   const [top] = found;
   if (top?.dir !== project) return found.map(({ dir }) => dir);
   // Only with a style or a script beside it: a folder inside a graphic can hold a page as well.
-  const inside = found.slice(1).filter(({ dir }) => ['css', 'js'].some((name) => fs.existsSync(path.join(dir, name))));
+  const inside = found.slice(1).filter(({ dir, known: sure }) => sure || ['css', 'js'].some((name) => fs.existsSync(path.join(dir, name))));
   // An agent that names the whole project to a NoaCG tool can leave a copy of its one graphic there.
   const copy = inside.some(({ dir, pages }) => pages.some((name) => name !== 'controlpanel.html' && top.pages.includes(name) && named(path.join(dir, name)) === named(path.join(project, name))));
   return [...(copy ? [] : [top]), ...inside].map(({ dir }) => dir);
@@ -70,7 +73,7 @@ export function packagesIn(project) {
 
 const nameIn = (project, dir) => path.relative(project, dir).split(path.sep).join('/') || '.';
 /** The same folders by their names in the project. */
-export const graphicsIn = (project) => packagesIn(project).map((dir) => nameIn(project, dir));
+export const graphicsIn = (project, known) => packagesIn(project, known).map((dir) => nameIn(project, dir));
 
 /** Checks every graphic in the project and keeps its pictures. It works on a copy, because `noacg
  *  validate` also writes: it renews the parts of a package that it generates. The copy after that is

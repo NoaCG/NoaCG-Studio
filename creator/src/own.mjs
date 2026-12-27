@@ -6,10 +6,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
+import { keepZip } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
+import { freeName, KITS, maker, oldProjects, put, readPackage, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, isValueSheet, manyValues, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
@@ -35,6 +36,8 @@ export class Own {
   #ask = false;
   #busy = null;
   #old = null;
+  /** ZIPs with several graphics from elsewhere, of which the person chooses one. */
+  #choosing = [];
 
   /**
    * @param {import('./workbench.mjs').Workbench} bench
@@ -53,6 +56,7 @@ export class Own {
     return {
       busy: this.#busy,
       ask: this.#ask,
+      choosing: this.#choosing.map(({ name, elsewhere }) => ({ name, templates: elsewhere.templates.map(({ at, title }) => ({ at, title })) }))[0] ?? null,
       given: given.map(({ name, label = name, use }) => ({ name, label, ...(use && { use, uses: usesOf(name) }) })),
       dropped: dropped.map(({ name, label = name }) => ({ name, label }))[0] ?? null,
       brand: brand && !brand.agreed ? brand.text.slice(0, SHOWN) : null,
@@ -75,6 +79,7 @@ export class Own {
     this.#given = [];
     this.#dropped = null;
     this.#ask = false;
+    this.#choosing = [];
   }
 
   // ── Beside the message ──
@@ -89,7 +94,8 @@ export class Own {
       const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
       const found = await tried(() => readPackage(file));
       this.#here(project);
-      if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
+      if (found?.elsewhere) await tried(() => this.#comes(name, found));
+      else if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
       else if (found === undefined) continue; // told above
       else if (kindOf(name) === 'table') await tried(async () => this.#add(project, await readTables(file), passing.includes(file) ? {} : { file }));
       else {
@@ -177,8 +183,9 @@ export class Own {
 
   /** For the message that goes out now. */
   async take(project) {
-    const [given, ask] = [this.#given, this.#ask];
+    const [given, ask, choosing] = [this.#given, this.#ask, this.#choosing];
     this.#clear();
+    this.#choosing = choosing;
     const all = await brought(project.folder);
     const kept = (await this.#tables(project)).filter(({ again }) => again).map(({ name }) => name);
     const filled = this.bench.graphics.filter(({ name }) => project.sheets?.[name]).map(({ title }) => title);
@@ -403,7 +410,7 @@ export class Own {
     const all = titles(read.rows);
     const fits = [];
     let mine = null;
-    for (const { name, title } of this.bench.graphics) {
+    for (const { name, title } of this.bench.graphics.filter(({ elsewhere }) => !elsewhere)) {
       const { folder, entry } = this.bench.graphic(name);
       const about = await graphicAbout(folder, entry);
       const { values, missing } = await sheetValues(about, read);
@@ -661,6 +668,41 @@ export class Own {
     const wanted = kit?.graphics.filter(({ design }) => designs.includes(design)) ?? [];
     if (!wanted.length) throw new Error('Choose a graphic first.');
     await this.#build(wanted.length === 1 ? `Added ${wanted[0].name}` : `Added ${wanted.length} graphics from ${kit.name}`, wanted.map((one) => ({ ...one, palette: kit.palette })));
+  }
+
+  /** A graphic that was made elsewhere. Of several in one ZIP the person chooses one. */
+  async #comes(name, { elsewhere, note }) {
+    if (elsewhere.templates.length === 1) return this.#takeIn(name, elsewhere, elsewhere.templates[0], note);
+    this.#choosing = [...this.#choosing.filter((one) => one.name !== name), { name, elsewhere, note }];
+    return this.bench.onChange();
+  }
+
+  /** @param {string|null} at the page or manifest that was chosen, or null for none */
+  async choose(at) {
+    const [one, ...others] = this.#choosing;
+    if (!one) return;
+    const template = one.elsewhere.templates.find((each) => each.at === at);
+    if (at !== null && !template) return;
+    this.#choosing = others;
+    if (template) await this.#takeIn(one.name, one.elsewhere, template, one.note);
+    else this.bench.onChange();
+  }
+
+  /** The files go into the project as they came, and the ZIP itself is kept, for the way out. */
+  async #takeIn(file, { bytes, files, top, out }, { format, at, title }, note) {
+    let done = false;
+    await this.bench.step(`Opened ${title}`, async ({ project, history }) => {
+      const known = project.elsewhere ?? {};
+      const folder = await freeName(project.folder, title, Object.keys(known));
+      const zip = await keepZip(this.bench.projects.came(project.id), bytes);
+      // Known before its files are there: nothing may take it for one of NoaCG's, whatever happens now.
+      history.form = 2;
+      await this.bench.remember({ ours: project.ours ?? this.bench.graphics.filter(({ elsewhere }) => !elsewhere).map(({ name }) => name), elsewhere: { ...known, [folder]: { format, at, title, zip, top, out, file } } });
+      try { await put(path.join(project.folder, folder), files); } catch (error) { await fs.rm(path.join(project.folder, folder), { recursive: true, force: true, maxRetries: 5 }); throw error; }
+      done = true;
+      return [folder];
+    });
+    if (note && done) this.bench.say(note);
   }
 
   async #build(label, graphics, { tables = [], note } = {}) {

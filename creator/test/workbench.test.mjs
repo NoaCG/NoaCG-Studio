@@ -11,7 +11,7 @@ import { Workbench } from '../src/workbench.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
 const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
-const PAGE = '<html><head><script>window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
+const PAGE = '<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
 /** What the page of a graphic is called, or its folder. */
 const titleOf = (name) => { try { return /<title>([^<]*)/.exec(read(name, 'index.html'))[1]; } catch { return name; } };
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };

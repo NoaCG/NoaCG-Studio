@@ -1,6 +1,7 @@
 // The small pictures above the large one: each graphic is played once out of sight, at its own size.
 import { BrowserWindow, session } from 'electron';
 import { firstPlay } from './frames.mjs';
+import { playOnce } from './outside.mjs';
 
 const WIDTH = 300; // twice what the page shows, for sharp screens
 const QUIET = 700; // files often change several at a time
@@ -13,7 +14,8 @@ export class Thumbnails {
   #busy = false;
   #closed = false;
 
-  constructor(onChange) { this.onChange = onChange; }
+  /** @param {(width: number, height: number) => BrowserWindow} window opens one out of sight */
+  constructor(onChange, window) { Object.assign(this, { onChange, window }); }
 
   /** The newest picture of each graphic, as an address for an image. */
   of(graphic) { return this.#kept.get(graphic.origin)?.picture ?? null; }
@@ -21,10 +23,10 @@ export class Thumbnails {
   /** Takes what is new or changed, one at a time. */
   follow(graphics) {
     for (const origin of this.#kept.keys()) if (!graphics.some((one) => one.origin === origin)) this.#kept.delete(origin);
-    for (const { origin, changes: stamp, entry, width, height } of graphics) {
+    for (const { origin, address: url, changes: stamp, width, height, elsewhere } of graphics) {
       const kept = this.#kept.get(origin);
       if (kept?.stamp === stamp) continue;
-      this.#kept.set(origin, { stamp, picture: kept?.picture ?? null, due: Date.now() + QUIET, url: `${origin}/${encodeURIComponent(entry)}`, width, height });
+      this.#kept.set(origin, { stamp, picture: kept?.picture ?? null, due: Date.now() + QUIET, url, width, height, elsewhere });
     }
     void this.#work();
   }
@@ -57,12 +59,13 @@ export class Thumbnails {
     this.#busy = false;
   }
 
-  async #take({ url, width, height }) {
-    this.#window ??= this.#open(width, height);
+  async #take({ url, width, height, elsewhere }) {
+    this.#window ??= this.window(width, height);
     const { webContents } = this.#window;
     this.#window.setContentSize(width, height);
     await this.#window.loadURL(url);
-    await webContents.executeJavaScript(firstPlay());
+    if (elsewhere) await playOnce(webContents, { elsewhere });
+    else await webContents.executeJavaScript(firstPlay());
     // Some come in later than others, and a busy computer is slower.
     for (let left = 3; ; left -= 1) {
       await later(SETTLED);
@@ -71,9 +74,15 @@ export class Thumbnails {
     }
   }
 
-  #open(width, height) {
-    const own = session.fromPartition('creator-thumbnails');
-    closed(own);
+}
+
+/** Windows that nobody sees, for the pictures. They keep nothing.
+ *  @param {() => string[]} origins as for `closed`
+ *  @returns {(width: number, height: number) => BrowserWindow} */
+export function outOfSight(origins) {
+  const own = session.fromPartition('creator-thumbnails');
+  closed(own, origins);
+  return (width, height) => {
     const window = new BrowserWindow({
       show: false, width, height, useContentSize: true, transparent: true, frame: false, enableLargerThanScreen: true,
       webPreferences: { session: own, offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, disableDialogs: true, backgroundThrottling: false },
@@ -83,11 +92,26 @@ export class Thumbnails {
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     return window;
-  }
+  };
 }
 
-/** A graphic gets no camera, no notifications and no downloads, and nothing fetches dictionaries. */
-export function closed(own) {
+const originOf = (url) => URL.parse(url)?.origin.replace(/^ws:/, 'http:');
+
+/** Whether a page may ask for this: Creator's own for what its policy lets through, and a graphic only for what
+ *  its own address has. Other programs on this computer listen at addresses of the same kind. */
+function mayAsk({ url, resourceType, frame }, origins) {
+  if (!/^(http|ws)s?:/.test(url) || resourceType === 'mainFrame') return true;
+  const to = originOf(url);
+  let from;
+  // A frame on its way out has no address any more.
+  try { from = (resourceType === 'subFrame' ? frame.parent : frame).url; } catch { /* told apart below */ }
+  return from && /^https?:/.test(from) ? to === originOf(from) : origins().includes(to);
+}
+
+/** A graphic gets no camera, no notifications and no downloads, and nothing fetches dictionaries.
+ *  @param {() => string[]} origins the addresses of the graphics */
+export function closed(own, origins) {
+  own.webRequest.onBeforeRequest((details, done) => done({ cancel: !mayAsk(details, origins) }));
   own.setSpellCheckerEnabled(false);
   own.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   own.setPermissionCheckHandler(() => false);

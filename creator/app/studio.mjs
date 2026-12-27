@@ -1,6 +1,7 @@
 // The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
 // the list, NoaCG Studio is asked only whether they are signed in. The graphics and the rundown go there, for the
 // plan and to be added, when they press the button.
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
@@ -72,7 +73,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
    *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault' */
   const heldBack = (file, upright, { cannot = [], checks = {}, show }) => {
     const bare = (show?.tiles ?? []).filter(({ state }) => state === 'bare').map(({ name }) => name);
-    const own = bench.graphics.filter((one) => isUpright(one) === upright);
+    const own = bench.graphics.filter((one) => !one.elsewhere && isUpright(one) === upright);
     const missed = missing(strip(file, bench.graphics, bare)).filter((title) => !bench.graphics.some((one) => one.title.trim() === title && isUpright(one) !== upright));
     return [
       ...missed.map((title) => ({ title, why: 'missing' })),
@@ -180,7 +181,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { stop: { ...nothing, held: aboutHeld(held, file, titles, all) } };
 
     // The shape of one that cannot be shown is not known, and it can be the wide one.
-    const hasWide = bench.graphics.some((one) => !isUpright(one)) || Boolean(state.cannot?.length);
+    const hasWide = bench.graphics.some((one) => !one.elsewhere && !isUpright(one)) || Boolean(state.cannot?.length);
     const what = {
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.
@@ -314,7 +315,17 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
           ...Object.entries(data).flatMap(([field, value]) => ['--data', `${field}=${value}`]), ...presses.flatMap((press) => ['--event', press]), '--out', file]);
       },
       /** All the graphics in one file for NoaCG Studio. */
-      pack: () => write(`${bench.project.name}.json`, bench.graphics.map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
+      pack: () => write(`${bench.project.name}.json`, bench.graphics.filter(({ elsewhere }) => !elsewhere).map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
+      /** How one that was made elsewhere differs from the way it came. */
+      changes: async (graphic) => { const { same, changed, added, removed } = await bench.goesOut(String(graphic)); return { same, changed, added, removed }; },
+      /** Such a one as a file of the kind it came as. */
+      asitcame: async (graphic) => {
+        const { file: name, bytes } = await bench.goesOut(String(graphic));
+        const file = await where(name);
+        if (!file) return false;
+        await fs.writeFile(file, bytes);
+        return path.basename(file);
+      },
     },
   };
 }

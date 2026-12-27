@@ -1,0 +1,137 @@
+// Templates from elsewhere: which files are read as one, what stays out, and that it goes out as it came.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
+import JSZip from 'jszip';
+import { isForeign, keepZip, knownIn, leftOut, outAgain, strangeIn, templatesIn, topOf, touchesForeign } from '../src/elsewhere.mjs';
+import { readZip } from '../src/zip.mjs';
+
+let root;
+beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-elsewhere-')); });
+afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+const zipOf = (files, options = {}) => {
+  const zip = new JSZip();
+  for (const [name, data] of Object.entries(files)) zip.file(name, data, { createFolders: false, ...options });
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', platform: 'UNIX' });
+};
+const found = (files) => templatesIn(Object.keys(files), (name) => files[name]).map(({ format, at, title }) => [format, at, title]);
+const page = (definition, rest = '') => `<html><head><title>From the title</title>${rest}<script>window.SPXGCTemplateDefinition = ${definition};</script></head><body></body></html>`;
+
+test('a ZIP that wants more than its place is refused as a whole', async () => {
+  const wrong = async (files, words, options) => assert.rejects(readZip(await zipOf(files, options)), words);
+  // The library cleans such a name, so it is put in afterwards.
+  const named = async (name) => { const bytes = await zipOf({ ['x'.repeat(name.length)]: 'a' }); return Buffer.from(bytes.toString('latin1').replaceAll('x'.repeat(name.length), name), 'latin1'); };
+  for (const name of ['../up.txt', 'a/../../up.txt', '/etc/passwd', 'C:\\x.txt', '..\\up.txt']) await assert.rejects(readZip(await named(name)), /names a file outside itself/, name);
+  for (const name of ['a\nb', 'a//b', './a']) await assert.rejects(readZip(await named(name)), /name that cannot be used/, name);
+  await wrong({ [`${'d/'.repeat(17)}x`]: 'a' }, /too long/);
+  await wrong({ ['x'.repeat(241)]: 'a' }, /too long/);
+  await wrong({ 'Logo.png': 'a', 'logo.PNG': 'b' }, /holds "logo\.PNG" twice/);
+  await wrong({ 'link.css': '/etc/passwd' }, /holds a link/, { unixPermissions: 0o120777 });
+  await assert.rejects(readZip(Buffer.from('not a zip at all, only words')), /cannot be opened/);
+  await assert.rejects(readZip(await zipOf(Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`f${i}`, '']))), { entries: 10 }), /too large/);
+});
+
+test('a ZIP is read whichever kind of bytes it comes as', async () => {
+  const pack = await new JSZip().file('a.txt', 'A').generateAsync({ type: 'uint8array' });
+  // NoaCG's own maker gives a part of a larger memory.
+  const larger = new Uint8Array(pack.length + 10);
+  larger.set(pack, 7);
+  assert.equal(String((await readZip(larger.subarray(7, 7 + pack.length))).get('a.txt')), 'A');
+});
+
+test('a ZIP that unpacks to more than it says is stopped', async () => {
+  const bytes = await zipOf({ 'big.bin': Buffer.alloc(5e6) });
+  await assert.rejects(readZip(bytes, { bytes: 1e6 }), /too large/);
+  // It says that the file has one byte.
+  const lies = Buffer.from(bytes);
+  const at = lies.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+  lies.writeUInt32LE(1, at + 24);
+  await assert.rejects(readZip(lies), /damaged/);
+  const broken = Buffer.from(await zipOf({ 'a.txt': 'words that are here' }, { compression: 'STORE' }));
+  broken[broken.indexOf('words')] ^= 1;
+  await assert.rejects(readZip(broken), /damaged/);
+  assert.equal(deflateRawSync(Buffer.alloc(5e6)).length < bytes.length, true);
+});
+
+test('SPX pages are found by their definition, wherever it is written', () => {
+  assert.deepEqual(found({
+    'pack/a/one.html': page('{ description: "First \\"one\\"", DataFields: [{ field: "f0", },], }'),
+    'pack/a/two.htm': '<html><head><title>Second</title><script src="../js/two.js"></script></head><body></body></html>',
+    'pack/js/two.js': "var SPXGCTemplateDefinition = { 'steps': 2 }",
+    'pack/after.html': '<html><body></body></html><script>window.SPXGCTemplateDefinition = {}</script>',
+    'pack/plain.html': '<html></html>',
+    'pack/away.html': '<script src="https://example.com/two.js"></script>',
+  }), [['spx', 'pack/a/one.html', 'First "one"'], ['spx', 'pack/a/two.htm', 'Second'], ['spx', 'pack/after.html', 'after']]);
+});
+
+test('an OGraf graphic is found by its manifest, with or without a page', () => {
+  const manifest = (more) => JSON.stringify({ name: 'Strap', main: './lib/graphic.mjs', ...more });
+  assert.deepEqual(found({ 'g/strap.ograf.json': manifest(), 'g/lib/graphic.mjs': '' }), [['ograf', 'g/strap.ograf.json', 'Strap']]);
+  assert.deepEqual(found({ 'g/strap.ograf.json': manifest() }), []);
+  assert.deepEqual(found({ 'strap.ograf.json': manifest({ main: '../graphic.mjs' }), 'graphic.mjs': '' }), []);
+  assert.deepEqual(found({ 'strap.ograf.json': '{', 'graphic.mjs': '' }), []);
+});
+
+test('what NoaCG made opens as before', () => {
+  const definition = page('{}');
+  assert.deepEqual(found({ 'a.html': definition.replace('<title>', '<meta name="noacg-project-format" content="width=1920; height=1080"><title>') }), []);
+  assert.deepEqual(found({ 'a.html': definition.replace('<script>', '<script id="spx-template-definition">') }), []);
+  assert.deepEqual(found({ 'a.html': definition, 'css/template.css': '', 'js/template.js': '' }), []);
+  assert.deepEqual(found({ 'a.html': definition, 'a.ograf.json': JSON.stringify({ main: 'graphic.mjs', v_noacg: { format: 'noacg-graphic' } }), 'graphic.mjs': '' }), []);
+});
+
+test('what tells an agent what to do stays out, and so do programs', () => {
+  const names = ['a.html', 'CLAUDE.md', 'x/claude.local.md', '.claude/settings.json', '.mcp.json', 'x/.git/config', '_agents/one.md', 'AGENTS.override.md', 'Gemini.md', 'run.bat', 'x/node_modules/y/z.js', '__MACOSX/._a.html', '.DS_Store', 'Thumbs.db', 'agents.html'];
+  assert.deepEqual(leftOut(names, true).told, names.slice(1, 11));
+  assert.deepEqual(leftOut(names, false).told, names.slice(1, 9));
+  assert.deepEqual(leftOut(names, true).out, names.slice(1, 14));
+  assert.deepEqual([topOf(['p/a', 'p/b/c']), topOf(['p/a', 'q']), topOf(['a']), topOf([])], ['p/', '', '', '']);
+});
+
+test('it goes out as the very file that came, and after a change with only that change', async () => {
+  const [store, folder] = [path.join(root, 'store'), path.join(root, 'graphic')];
+  const files = { 'pack/a.html': page('{}'), 'pack/css/a.css': 'a{}', 'pack/old.js': '1', 'pack/run.bat': 'x', 'pack/desktop.ini': 'y' };
+  const came = await zipOf(files);
+  const { out } = leftOut(Object.keys(files), true);
+  const note = { zip: await keepZip(store, came), top: 'pack/', out };
+  for (const [name, data] of await readZip(came)) if (!out.includes(name)) { const at = path.join(folder, name.slice(5)); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, data); }
+  // Windows writes this one by itself.
+  fs.writeFileSync(path.join(folder, 'desktop.ini'), 'other');
+  const first = await outAgain(folder, note, store);
+  assert.equal(first.same, true);
+  assert.equal(first.bytes.equals(came), true);
+
+  fs.writeFileSync(path.join(folder, 'css', 'a.css'), 'a{color:red}');
+  fs.writeFileSync(path.join(folder, 'new.png'), 'p');
+  fs.rmSync(path.join(folder, 'old.js'));
+  try { fs.symlinkSync(path.join(root, 'store'), path.join(folder, 'link'), 'junction'); } catch { /* not everybody may */ }
+  const second = await outAgain(folder, note, store);
+  assert.deepEqual([second.same, second.changed, second.added, second.removed], [false, ['pack/css/a.css'], ['pack/new.png'], ['pack/old.js']]);
+  const again = Object.fromEntries([...await readZip(second.bytes)].map(([name, data]) => [name, data.toString()]));
+  assert.deepEqual(again, { 'pack/a.html': files['pack/a.html'], 'pack/css/a.css': 'a{color:red}', 'pack/run.bat': 'x', 'pack/desktop.ini': 'y', 'pack/new.png': 'p' });
+
+  fs.appendFileSync(path.join(store, note.zip), 'x');
+  await assert.rejects(outAgain(folder, note, store), /damaged/);
+  fs.rmSync(path.join(store, note.zip));
+  await assert.rejects(outAgain(folder, note, store), /not there any more/);
+});
+
+test('a copy beside one from elsewhere is protected too, and nothing in other projects', () => {
+  const put = (name, data) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), data); };
+  for (const name of ['came', 'copy', 'mine']) put(`${name}/a.html`, page('{ "description": "A" }'));
+  put('made/a.html', page('{}').replace('<script>', '<script id="spx-template-definition">'));
+  assert.deepEqual(knownIn(root), { names: ['came', 'copy', 'made', 'mine'], elsewhere: {} });
+  assert.deepEqual(Object.keys(strangeIn(root)), ['came', 'copy', 'mine']);
+  // One without a page, as OGraf allows, counts beside another one.
+  put('strap/strap.ograf.json', '{ "main": "graphic.mjs", "name": "Strap" }');
+  put('strap/graphic.mjs', '');
+  const note = { format: 'spx', at: 'a.html', title: 'My name' };
+  const known = knownIn(root, { elsewhere: { came: note, gone: note }, ours: ['mine'] });
+  assert.deepEqual(known, { names: ['came', 'copy', 'made', 'mine', 'strap'], elsewhere: { came: note, copy: { format: 'spx', at: 'a.html', title: 'A' }, strap: { format: 'ograf', at: 'strap.ograf.json', title: 'Strap' } } });
+  assert.deepEqual(['came/README.md', 'made/README.md', 'camel/a.css', 'rundown.json'].map((name) => isForeign(name, known)), [true, false, false, false]);
+  assert.deepEqual(['came', 'came/css', '', '.', 'made', 'made/a.html', 'new'].map((name) => touchesForeign(name, known)), [true, true, true, true, false, false, false]);
+});

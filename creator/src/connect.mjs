@@ -43,18 +43,19 @@ export const toolServer = (agent, project, env = process.env) => {
 /** @param {object} options
  *  @param {boolean} [options.auto] the agent reviews its own steps
  *  @param {string|null} [options.pays] what the person chose: 'account', 'key' for the key in this computer's
- *   settings, or the one other kind of sign-in that they agreed to */
-export async function connect({ agent, project, resume, signal, auto, pays, answer, ask, onEvent }) {
+ *   settings, or the one other kind of sign-in that they agreed to
+ *  @param {boolean} [options.tools] whether it gets the NoaCG tools */
+export async function connect({ agent, project, resume, signal, auto, pays, tools = true, known, answer, ask, onEvent }) {
   const { file, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
   const { env } = agentEnv(process.env, pays === 'key' ? agent : null);
   const start = launch(agent, file, project, env);
   try {
     return await AgentSession.start({
-      agent, start, project, resume, signal, auto, answer, ask, onEvent,
+      agent, start, project, resume, signal, auto, known, answer, ask, onEvent,
       signIns: pays === 'key' ? KINDS : ['account', pays].filter((kind) => KINDS.includes(kind)),
       env: { ...env, ...start.env, ...noLibrary() },
-      mcpServers: [toolServer(agent, project, env)],
+      mcpServers: tools ? [toolServer(agent, project, env)] : [],
     });
   } catch (error) {
     if (/authenticat|log ?in|sign ?in/i.test(error.message)) error.message = `${error.message}. ${agent.signIn}`;

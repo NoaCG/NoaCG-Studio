@@ -1,0 +1,134 @@
+// How a template from elsewhere is played and shown: what its page is told, and what is made of its answers.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import vm from 'node:vm';
+import { ografControls, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
+import { aboutTemplate, addressOf, besideItself, serveTemplate } from '../src/serve.mjs';
+
+/** A page with only what the stand-in needs of a browser. */
+function page(code) {
+  const window = { calls: [], setTimeout, addEventListener() {} };
+  window.window = window;
+  const context = vm.createContext(window);
+  const run = (script) => vm.runInContext(script, context);
+  run(`(${spxServer})()`);
+  run(besideItself(code));
+  return { run, calls: window.calls, controls: () => spxControls(structuredClone(run(reads()))) };
+}
+const HEARS = 'function update(data) { calls.push(["update", data]); } function play() { calls.push(["play"]); } function next() { calls.push(["next"]); } function stop() { calls.push(["stop"]); }';
+
+test('a definition is read however it is written, and its values go as SPX sends them', async () => {
+  const { run, calls, controls } = page(`${HEARS} window.SPXGCTemplateDefinition = { description: "Strap", steps: '2', DataFields: [
+    { ftype: "instruction", value: "Type <b>names</b>" }, { ftype: "divider" }, { field: "name", ftype: "textfield", title: "Name", value: "Maya", },
+    { field: "f1", ftype: "textarea", title: "Lines", value: "One\\nTwo" }, { field: "f2", ftype: "checkbox", title: "Logo", value: "1" },
+    { field: "f3", ftype: "dropdown", title: "Size", value: "b", items: [{ text: "Small", value: "a" }, { text: "Large", value: "b" }] },
+    { field: "f4", ftype: "hidden", value: "7" }, { field: "f5", ftype: "button", title: "Goal", fcall: "calls.push(['goal'])" }, { field: "f6", ftype: "newthing", value: "x" }, ], };`);
+  const about = controls();
+  assert.deepEqual(about.fields.map(({ key, type, title, value }) => [key, type, title, value]), [
+    [undefined, 'note', 'Type <b>names</b>', undefined], ['name', 'text', 'Name', 'Maya'], ['f1', 'lines', 'Lines', 'One\nTwo'], ['f2', 'check', 'Logo', true], ['f3', 'choice', 'Size', 'b'], ['f6', 'text', 'f6', 'x']]);
+  assert.deepEqual([about.steps, about.more, about.actions, about.fields[4].items], [2, 0, [{ key: 0, title: 'Goal' }], [{ title: 'Small', value: 'a' }, { title: 'Large', value: 'b' }]]);
+  const values = valuesFor({ format: 'spx' }, about, { name: 'Lee "L"', f1: 'A\nB\r\nC', f2: false, nobody: 'x', f4: 'x' });
+  assert.deepEqual(values, { name: 'Lee "L"', f1: 'A\nB\nC', f2: '0' });
+  for (const what of ['play', 'update', 'next', 'stop']) await run(presses(what, values));
+  await run(presses('action', 0));
+  const sent = calls.filter(([what]) => what === 'update').map(([, data]) => JSON.parse(data));
+  assert.deepEqual(sent, Array(2).fill({ name: 'Lee "L"', f1: 'A<br>B<br>C', f2: '0', f3: 'b', f4: '7', f5: '', f6: 'x' }));
+  assert.deepEqual(calls.map(([what]) => what), ['update', 'play', 'update', 'next', 'stop', 'goal']);
+});
+
+test('a template that asks the page around it for its server finds the stand-in', async () => {
+  const { run, calls, controls } = page(`window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", value: "Maya" }] };
+    if (window.top && window.top.spxRenderer) { window.top.spxRenderer.on('play', () => calls.push(['play', spxData.f0])); window.parent.spxRenderer.on('continue', () => calls.push(['next'])); top.spxRenderer.on('stop', () => calls.push(['stop'])); }`);
+  assert.equal(controls().fields.length, 1);
+  await run(presses('play', { f0: 'Lee' }));
+  await run(presses('next'));
+  await run(presses('stop'));
+  assert.deepEqual(calls.map((one) => [...one]), [['play', 'Lee'], ['next'], ['stop']]);
+  // Only what asks for the page around it is read in another way.
+  for (const same of ['el.top.x', 'style.top = 1', 'var top = 3', 'node.parent.x', 'desktop.spxRenderer', 'window.topic.x']) assert.equal(besideItself(same), same);
+});
+
+test('the form for older templates is XML', async () => {
+  const { run, calls } = page(`${HEARS} var SPXGCTemplateDefinition = { dataformat: 'xml', DataFields: [{ field: "f0", ftype: "textfield", value: "A" }] };`);
+  await run(presses('play', { f0: '<Lee> & "co"' }));
+  assert.equal(calls[0][1], '<templateData><componentData id="f0"><data id="text" value="&lt;Lee&gt; &amp; &quot;co&quot;"/></componentData></templateData>');
+});
+
+test('nothing that a page says of itself is believed', async () => {
+  assert.equal(page('').controls().wrong, 'Its definition is missing');
+  assert.match(page('window.SPXGCTemplateDefinition = { get DataFields() { throw new Error("no <b>way</b>"); } }').controls().wrong, /cannot be read: "no <b>way<\/b>"$/);
+  const many = page('window.SPXGCTemplateDefinition = { DataFields: Array.from({ length: 1000 }, (_, i) => ({ field: "f" + i, ftype: "textfield", title: "<img src=x>\\u0007".repeat(100), value: "x".repeat(20000) })) }');
+  const about = many.controls();
+  assert.deepEqual([about.fields.length, about.more], [200, 800]);
+  assert.equal(about.fields.every(({ title, value }) => title.length <= 120 && value.length === 10_000), true);
+  const throws = page('window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", value: "a" }, { get title() { throw 1; }, field: "f1" }, 5, null] }').controls();
+  assert.deepEqual([throws.fields.length, throws.more], [1, 1]);
+  for (const said of [null, 5, 'x', [], { fields: 'x' }, { fields: [], wrong: {} }, { fields: [[], { field: {}, ftype: '__proto__' }], count: -4 }]) assert.deepEqual(spxControls(said).fields, []);
+  assert.deepEqual(saidOf({ asked: ['https://example.com/a.js', 'inline', 5, 'https://example.com/b.js'], faults: ['a\nb', {}] }), { asked: ['example.com'], faults: ['a b'] });
+  assert.deepEqual(saidOf(5), { asked: [], faults: [] });
+  const broken = page(`function play() { throw new Error('gone'); }`);
+  await broken.run(presses('play', {}));
+  assert.deepEqual(saidOf(broken.run(says())).faults, ['gone']);
+});
+
+test('the fields of an OGraf graphic come from its manifest', () => {
+  const manifest = { stepCount: 3, customActions: [{ id: 'goal', name: 'Goal' }, { id: 'card', name: 'Card', schema: { properties: { who: {} } } }], schema: { type: 'object', properties: {
+    name: { type: 'string', title: 'Name', default: 'Maya' }, about: { type: 'string', gddType: 'multi-line' }, size: { type: 'integer', default: 4 }, on: { type: 'boolean', default: true },
+    kind: { type: 'number', enum: [1, 2], default: 2, gddOptions: { labels: { 1: 'One' } } }, tint: { type: 'string', gddType: 'color-rrggbb', default: '#ff0000' },
+    rows: { type: 'array', default: [{ a: 1 }] }, deep: { type: 'object', properties: { x: { type: 'number', default: 3 } } }, secret: { type: 'string', hidden: true, default: 's' } } } };
+  const about = ografControls(manifest);
+  assert.deepEqual(about.fields.map(({ key, type, value }) => [key, type, value]), [['name', 'text', 'Maya'], ['about', 'lines', ''], ['size', 'number', '4'], ['on', 'check', true], ['kind', 'choice', '2'], ['tint', 'color', '#ff0000']]);
+  assert.deepEqual([about.more, about.steps, about.actions, about.others, about.fields[4].items], [2, 3, [{ key: 'goal', title: 'Goal' }], ['Card'], [{ title: 'One', value: '1' }, { title: '2', value: '2' }]]);
+  assert.deepEqual(valuesFor({ format: 'ograf', manifest }, about, { name: 'Lee', size: '7', kind: '1', on: false }), { name: 'Lee', about: '', size: 7, on: false, kind: 1, tint: '#ff0000', rows: [{ a: 1 }], deep: { x: 3 }, secret: 's' });
+  assert.equal(valuesFor({ format: 'ograf', manifest }, about, { size: 'seven' }).size, 4);
+  assert.deepEqual(ografControls({ schema: 5, customActions: 'x', stepCount: -1 }), { fields: [], more: 0, steps: -1, actions: [], others: [] });
+});
+
+let root;
+before(() => { root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-serve-'))); });
+after(() => { fs.rmSync(root, { recursive: true, force: true }); });
+const put = (name, data) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), data); };
+
+test('its files are served as they are, and nothing else', async () => {
+  put('spx/pages/a b.html', '<!DOCTYPE html>\n<html><head><script src="../js/x.js"></script></head><body><script>window.top.spxRenderer.on("play", go)</script></body></html>');
+  put('spx/js/x.js', 'if (window.parent.spxRenderer) {}');
+  put('spx/.secret/key', 'k');
+  put('outside.txt', 'o');
+  fs.symlinkSync(path.join(root, '.'), path.join(root, 'spx', 'link'), 'junction');
+  let heard = 0;
+  const one = await serveTemplate({ dir: path.join(root, 'spx'), note: { format: 'spx', at: 'pages/a b.html' }, embedIn: 'noacg-creator://app', onChange: () => { heard += 1; } });
+  const get = (address, options) => fetch(`${one.origin}${address}`, options);
+  assert.equal(one.page, '/pages/a%20b.html');
+  const answer = await get(one.page);
+  const served = await answer.text();
+  assert.match(answer.headers.get('content-security-policy'), /default-src 'self' data: blob:.*'unsafe-eval'.*connect-src 'self'.*frame-ancestors noacg-creator:\/\/app$/);
+  assert.match(served, /^<!DOCTYPE html>\n<html><head><script>\(\(\) => /);
+  assert.match(served, /window\.spxRenderer\.on\("play", go\)/);
+  assert.equal(await (await get('/js/x.js')).text(), 'if (window.spxRenderer) {}');
+  for (const address of ['/media/logo.png', '/.secret/key', '/link/outside.txt', '/%2e%2e/outside.txt', '/js', '/js%5cx.js', '/%', '/.creator/other']) assert.equal((await get(address)).status, 404, address);
+  assert.equal((await get('/js/x.js', { method: 'POST' })).status, 403);
+  assert.deepEqual(one.missing().slice(0, 2), ['/media/logo.png', '/.secret/key']);
+  await get(one.page);
+  assert.deepEqual(one.missing(), []);
+  await one.close();
+  await assert.rejects(get('/js/x.js'));
+});
+
+test('an OGraf graphic gets a player around it, and keeps its own files', async () => {
+  put('ograf/g.ograf.json', JSON.stringify({ name: 'G', main: './lib/graphic.mjs', renderRequirements: [{ resolution: { width: { ideal: 1080 }, height: { exact: 1920 } } }] }));
+  put('ograf/lib/graphic.mjs', 'export default 1');
+  const note = { format: 'ograf', at: 'g.ograf.json', title: 'Mine' };
+  const about = await aboutTemplate(path.join(root, 'ograf'), note);
+  assert.deepEqual([about.title, about.width, about.height], ['Mine', 1080, 1920]);
+  const one = await serveTemplate({ dir: path.join(root, 'ograf'), note, embedIn: 'noacg-creator://app', onChange: () => {} });
+  const served = await (await fetch(`${one.origin}${one.page}`)).text();
+  assert.equal(served.includes(`"main":"${one.origin}/lib/graphic.mjs","width":1080,"height":1920`), true);
+  assert.equal((await fetch(`${one.origin}/lib/graphic.mjs`)).headers.get('content-type'), 'text/javascript; charset=utf-8');
+  await one.close();
+  put('ograf/g.ograf.json', '{');
+  await assert.rejects(aboutTemplate(path.join(root, 'ograf'), note), /manifest cannot be read/);
+  assert.equal(addressOf('a/#1 ?.html'), '/a/%231%20%3F.html');
+});

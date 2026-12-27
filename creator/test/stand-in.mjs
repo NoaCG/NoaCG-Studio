@@ -97,7 +97,7 @@ async function answer(sessionId, prompt) {
   const { text } = prompt.at(-1);
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
   const think = (words) => update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: words } });
-  fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text)]));
+  fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text ?? `[${part.type}]`)]));
   const graphic = process.env.STAND_IN_GRAPHIC;
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
   if (prompt.some((part) => /the person wants three versions/.test(part.text))) {
@@ -307,6 +307,14 @@ async function answer(sessionId, prompt) {
     write('lower-third/css/template.css', 'b { color: gold }')();
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', kind: 'other', name: 'done', rawInput: { result: 'ok' } });
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: text.includes('gone') ? `${picture}.gone.jpg` : picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Write \S+: /.test(text)) {
+    const [, name, words] = /^Write (\S+): ([\s\S]*)$/.exec(text);
+    await edit(sessionId, name, words);
+    talk('Changed it.');
+  } else if (/^Run noacg /.test(text)) {
+    const [, command, at] = /^Run noacg (\S+) ?(\S*)$/.exec(text);
+    await act(sessionId, { kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, ...(at && { path: path.join(project, at) }) } } }, true, () => { fs.writeFileSync(path.join(project, at, 'ran.txt'), command); return []; });
+    talk('Ran it.');
   } else if (/^Say nothing at a no/.test(text)) {
     await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
   } else if (/^Write after the stop/.test(text)) {
@@ -355,7 +363,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (!method) return void open.get(id)?.(result);
   if (method === 'initialize') {
     notices = Boolean(params.clientCapabilities?.session?.notices);
-    send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
+    send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, ...(wrong !== 'sees-nothing' && { promptCapabilities: { image: true } }) }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
   } else if (method === 'session/new' || method === 'session/load') {
     project = params.cwd;
     const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default', ...(wrong === 'no-review' ? [] : ['review'])]).map((one) => ({ id: one, name: one })) };

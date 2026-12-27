@@ -51,8 +51,8 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
     },
 
     actions: {
-      files: async () => {
-        const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'] });
+      files: async (packed) => {
+        const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], ...(packed === true && { filters: [{ name: 'ZIP', extensions: ['zip'] }] }) });
         if (!canceled) await own.add(filePaths);
       },
       sheet: (text) => own.sheet(String(text)),
@@ -71,6 +71,7 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
       kits: () => own.kits(),
       pictures: async (designs) => Object.fromEntries(await Promise.all(designs.slice(0, ONCE).map(async (design) => [design, await pictureOf(design)]))),
       start: (kit, designs) => own.start(String(kit), designs.map(String)),
+      choose: (at) => own.choose(at === null ? null : String(at)),
       earlier: (id) => own.openEarlier(String(id)),
       dictate: () => start?.(),
     },

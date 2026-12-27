@@ -1,0 +1,201 @@
+// Plays a template from elsewhere the way its own program does: an SPX server, or an OGraf player. The first two
+// functions run in the page of the template. Nothing that comes back from there is believed before it is looked at.
+
+/** So many fields are shown. The others keep the values that they came with. */
+const FIELDS = 200;
+const CHOICES = 200;
+const VALUE = 10_000;
+
+/** What both share. It is written into the page before each of them. */
+function around() {
+  const [asked, faults] = [new Set(), []];
+  const short = (value) => String(value).slice(0, 200);
+  const fault = (value) => { if (faults.length < 5) try { faults.push(short(value?.message ?? value)); } catch { faults.push('An error without words'); } };
+  addEventListener('error', (event) => { if (event.message) fault(event.message); });
+  addEventListener('unhandledrejection', ({ reason }) => fault(reason));
+  addEventListener('securitypolicyviolation', ({ blockedURI }) => { if (asked.size < 20) asked.add(short(blockedURI)); });
+  /** @param {object} does by the names of the buttons */
+  const offer = (does, more) => Object.defineProperty(window, 'creatorTemplate', { value: Object.freeze({
+    ...more,
+    /** Presses a button. An animation can take longer than anybody waits here. */
+    async press(what, ...args) {
+      try { await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]); } catch (error) { fault(error); }
+    },
+    said: () => ({ asked: [...asked], faults: [...faults] }),
+  }) });
+  return { offer, short };
+}
+
+/** Stands in for an SPX server. */
+function asSpx({ offer, short }, most, choices) {
+  const heard = {};
+  const definition = () => (typeof SPXGCTemplateDefinition === 'undefined' ? null : SPXGCTemplateDefinition);
+  const fields = () => { const all = definition()?.DataFields; return Array.isArray(all) ? all.filter((one) => one && typeof one === 'object') : []; };
+  const lines = (value) => value.replace(/\r?\n/g, '<br>');
+  let typed = {};
+  const data = () => ({
+    ...Object.fromEntries(fields().flatMap((one) => { try { return one.field === undefined ? [] : [[String(one.field), lines(String(one.value ?? ''))]]; } catch { return []; } })),
+    ...Object.fromEntries(Object.entries(typed).map(([field, value]) => [field, lines(value)])),
+  });
+  const xml = () => definition()?.dataformat === 'xml';
+  const safe = (value) => value.replace(/[&<>"]/g, (sign) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[sign]);
+  const inForm = () => (xml() ? `<templateData>${Object.entries(data()).map(([field, value]) => `<componentData id="${safe(field)}"><data id="text" value="${safe(value)}"/></componentData>`).join('')}</templateData>` : JSON.stringify(data()));
+  const asPage = () => {
+    const all = document.implementation.createDocument(null, 'spxData');
+    for (const [field, value] of Object.entries(data())) try { all.documentElement.append(Object.assign(all.createElement(field), { textContent: value })); } catch { /* no name for an element */ }
+    return all;
+  };
+  window.spxRenderer = { on: (name, work) => { (heard[name] ??= []).push(work); }, off: (name, work) => { heard[name] = (heard[name] ?? []).filter((one) => one !== work); }, fps: 25 };
+  let own;
+  Object.defineProperty(window, 'spxData', { configurable: true, get: () => own ?? (xml() ? asPage() : data()), set: (value) => { own = value; } });
+  // The browser has a function of its own for "stop".
+  const call = (name, ...args) => { if (typeof window[name] === 'function' && !/\{\s*\[native code\]\s*\}\s*$/.test(Function.prototype.toString.call(window[name]))) return window[name](...args); return undefined; };
+  const tell = (name) => { for (const work of heard[name] ?? []) work(data()); };
+  offer({
+    play(values) { typed = values; call('update', inForm()); call('play'); tell('play'); },
+    update(values) { typed = values; call('update', inForm()); tell('update'); },
+    next() { call('next'); tell('continue'); },
+    stop() { call('stop'); tell('stop'); },
+    // What a button does is a line of code in the definition.
+    action(at) { return (0, eval)(String(fields().filter((one) => one.ftype === 'button')[at].fcall)); },
+  }, {
+    read() {
+      try {
+        if (!definition()) return { none: true };
+        const all = fields();
+        const read = (one) => { try { return { field: one.field === undefined ? null : short(one.field), ftype: short(one.ftype), title: short(one.title ?? ''), value: String(one.value ?? '').slice(0, 10_000), items: Array.isArray(one.items) ? one.items.slice(0, choices).map((item) => ({ text: short(item?.text ?? ''), value: short(item?.value ?? '') })) : null }; } catch { return null; } };
+        return { steps: Number(definition().steps), count: all.length, fields: all.slice(0, most).map(read) };
+      } catch (error) { return { wrong: short(error?.message ?? error) }; }
+    },
+  });
+}
+export const spxServer = `() => (${asSpx})((${around})(), ${FIELDS}, ${CHOICES})`;
+
+/** Stands in for an OGraf player. */
+function asOgraf({ offer }, { main, width, height }) {
+  let element;
+  const made = (async () => {
+    if (!main) throw new Error('Its script is outside of the graphic.');
+    const { default: Graphic } = await import(main);
+    if (typeof Graphic !== 'function') throw new Error('Its script exports no graphic.');
+    let name = 'creator-graphic';
+    try { customElements.define(name, Graphic); } catch (error) { name = customElements.getName(Graphic); if (!name) throw error; }
+    element = document.createElement(name);
+    Object.assign(element.style, { position: 'absolute', left: 0, top: 0, display: 'block', width: `${width}px`, height: `${height}px` });
+    document.body.append(element);
+  })();
+  const good = (answer) => { if (answer?.statusCode >= 400) throw new Error(`${answer.statusCode} ${answer.statusMessage ?? ''}`.trim()); };
+  let loaded = null;
+  let on = false;
+  /** Nothing is asked of a graphic before it has loaded. */
+  const ready = (data) => { loaded ??= made.then(() => element.load({ data, renderType: 'realtime', renderCharacteristics: { resolution: { width, height }, frameRate: 50 } })).then(good); return loaded; };
+  offer({
+    async play(data) {
+      const first = !loaded;
+      await ready(data);
+      if (on) good(await element.stopAction({ skipAnimation: true }));
+      if (!first) good(await element.updateAction({ data, skipAnimation: true }));
+      on = true;
+      good(await element.playAction({}));
+    },
+    async update(data) { await ready(data); good(await element.updateAction({ data })); },
+    async next() { await loaded; good(await element.playAction({ delta: 1 })); },
+    async stop() { await loaded; on = false; good(await element.stopAction({})); },
+    async action(id) { await loaded; good(await element.customAction({ id, payload: {} })); },
+  }, { read: () => null });
+}
+export const ografPlayer = `(size) => (${asOgraf})((${around})(), size)`;
+
+// ── In Creator ──
+
+const text = (value, most) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n]+/gu, ' ').slice(0, most) : '');
+const line = (value, most = 120) => text(value, most).replace(/\s+/g, ' ').trim();
+/** Text as it is typed: a template has its lines divided for a page. */
+const typed = (value) => text(value, VALUE).replace(/<br\s*\/?>/gi, '\n');
+
+const KINDS = { textfield: 'text', textarea: 'lines', dropdown: 'choice', number: 'number', checkbox: 'check', color: 'color', filelist: 'text', caption: 'note', instruction: 'note' };
+
+/** The controls of an SPX template, from what its page said about its definition.
+ *  @returns {{ fields: object[], more: number, steps: number, actions: object[], others: string[], wrong?: string }} */
+export function spxControls(said) {
+  const none = { fields: [], more: 0, steps: 1, actions: [], others: [] };
+  if (!said || typeof said !== 'object' || !Array.isArray(said.fields)) return { ...none, wrong: said?.none ? 'Its definition is missing' : `Its definition cannot be read${typeof said?.wrong === 'string' ? `: ${JSON.stringify(line(said.wrong))}` : ''}` };
+  const fields = [];
+  const actions = [];
+  let more = Number.isInteger(said.count) ? Math.max(0, said.count - said.fields.length) : 0;
+  let buttons = 0;
+  for (const one of said.fields.slice(0, FIELDS)) {
+    if (!one || typeof one !== 'object') { more += 1; continue; }
+    const title = line(one.title);
+    if (one.ftype === 'button') { actions.push({ key: buttons, title: title || `Button ${buttons + 1}` }); buttons += 1; continue; }
+    const type = Object.hasOwn(KINDS, one.ftype) ? KINDS[one.ftype] : ['hidden', 'divider', 'spacer'].includes(one.ftype) ? null : 'text';
+    if (!type) continue;
+    if (type === 'note') { const note = line(one.value, 400) || title; if (note) fields.push({ type, title: note }); continue; }
+    const key = typeof one.field === 'string' ? one.field.slice(0, 200) : '';
+    if (!key || fields.some((other) => other.key === key)) continue;
+    const items = type === 'choice' && Array.isArray(one.items) ? one.items.slice(0, CHOICES).map((item) => ({ title: line(item?.text) || line(item?.value), value: text(item?.value, 200) })) : null;
+    const value = type === 'choice' ? text(one.value, 200) : typed(one.value);
+    fields.push({ key, type: type === 'choice' && !items?.length ? 'text' : type === 'text' && value.includes('\n') ? 'lines' : type, title: title || key, value: type === 'check' ? value === '1' : value, ...(items?.length && { items }) });
+  }
+  return { fields, more, steps: Number.isInteger(said.steps) && said.steps > 1 ? said.steps : 1, actions, others: [] };
+}
+
+const record = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+/** What a schema starts with, also for the parts that Creator has no field for. */
+const startOf = (schema) => {
+  const { type, default: start, properties } = record(schema);
+  if (start !== undefined) return start;
+  if (properties) return Object.fromEntries(Object.entries(record(properties)).map(([key, one]) => [key, startOf(one)]).filter(([, value]) => value !== undefined));
+  return { string: '', number: 0, integer: 0, boolean: false, array: [] }[type];
+};
+
+/** The controls of an OGraf graphic, from its manifest. */
+export function ografControls(manifest) {
+  const all = Object.entries(record(record(manifest.schema).properties)).filter(([, one]) => record(one).hidden !== true);
+  const fields = [];
+  for (const [key, raw] of all) {
+    const one = record(raw);
+    const start = startOf(one);
+    const choices = Array.isArray(one.enum) ? one.enum.filter((value) => ['string', 'number'].includes(typeof value)) : [];
+    const gdd = typeof one.gddType === 'string' ? one.gddType : '';
+    const type = choices.length ? 'choice' : one.type === 'boolean' ? 'check' : ['number', 'integer'].includes(one.type) ? 'number' : one.type !== 'string' ? null : /^color-rrggbb$/.test(gdd) ? 'color' : /^multi-line/.test(gdd) || String(start).includes('\n') ? 'lines' : 'text';
+    if (!type || fields.length === FIELDS) continue;
+    const labels = record(record(one.gddOptions).labels);
+    fields.push({ key, type, title: line(one.title) || line(key), value: type === 'check' ? start === true : text(String(start ?? ''), VALUE), ...(choices.length && { items: choices.slice(0, CHOICES).map((value) => ({ title: line(labels[value]) || line(String(value)), value: String(value).slice(0, 200) })) }) });
+  }
+  const named = (Array.isArray(manifest.customActions) ? manifest.customActions : []).filter((one) => typeof record(one).id === 'string').slice(0, 50);
+  const needs = (one) => Object.keys(record(record(one.schema).properties)).length > 0;
+  const titleOf = (one) => line(one.name) || line(one.id);
+  return {
+    fields, more: all.length - fields.length, steps: Number.isInteger(manifest.stepCount) ? manifest.stepCount : 1,
+    actions: named.filter((one) => !needs(one)).map((one) => ({ key: one.id, title: titleOf(one) })), others: named.filter(needs).map(titleOf),
+  };
+}
+
+/** What the person typed, for the fields that are there, in the form that the template takes.
+ *  @param {{ format: string, manifest?: object }} about */
+export function valuesFor({ format, manifest }, { fields }, wanted) {
+  const own = fields.filter(({ key }) => key !== undefined && Object.hasOwn(wanted, key));
+  if (format === 'spx') return Object.fromEntries(own.map(({ key, type }) => [key, type === 'check' ? (wanted[key] === true ? '1' : '0') : text(String(wanted[key]), VALUE)]));
+  const properties = record(record(manifest.schema).properties);
+  const right = ({ key, type }) => {
+    if (type === 'check') return wanted[key] === true;
+    const value = text(String(wanted[key]), VALUE);
+    if (type === 'choice') return properties[key].enum.find((one) => String(one) === value) ?? startOf(properties[key]);
+    if (type !== 'number') return value;
+    return value.trim() && Number.isFinite(Number(value)) ? Number(value) : startOf(properties[key]);
+  };
+  return { ...record(startOf({ ...record(manifest.schema), type: 'object', properties })), ...Object.fromEntries(own.map((one) => [one.key, right(one)])) };
+}
+
+/** What the page of a template said of itself: addresses that it asked for, and its errors. */
+export const saidOf = (raw) => {
+  const list = (all) => [...new Set((Array.isArray(all) ? all : []).slice(0, 20).map((one) => line(one, 200)).filter(Boolean))];
+  const address = (one) => { try { return new URL(one).host || one; } catch { return one; } };
+  return { asked: [...new Set(list(raw?.asked).filter((one) => !['inline', 'eval', 'data', 'blob', 'self'].includes(one)).map(address))], faults: list(raw?.faults) };
+};
+/** A value in code that runs in a page. */
+const written = (value) => JSON.stringify(value ?? null).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const reads = () => 'globalThis.creatorTemplate?.read()';
+export const says = () => 'globalThis.creatorTemplate?.said()';
+export const presses = (what, value) => `globalThis.creatorTemplate?.press(${written(what)}, ${written(value)})`;

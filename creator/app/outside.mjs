@@ -1,0 +1,162 @@
+// Plays the graphics that were made elsewhere, in their frame on the picture, and tries them out of sight. The
+// calls come from here, never from the page of the window, and nobody waits long for an answer.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
+
+const PATIENCE = 3000;
+const LOADING = 15_000;
+const SETTLED = 2500; // after this the graphic has come in
+const LATER = 1500; // a font or a picture can be missed a moment after the press
+/** The names of the buttons, as the keys of the window have them. */
+const BUTTONS = { Play: 'play', Update: 'update', Next: 'next', Stop: 'stop' };
+const STUCK = 'It stopped answering, for example because its code never comes to an end.';
+/** Behind the picture that an agent gets: neither white nor black type gets lost on it. */
+const GROUND = 'html { background: #4b5563 !important; }';
+
+const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const within = (ms, work) => Promise.race([work, later(ms)]);
+/** Runs code in the page of a graphic. @returns {Promise<unknown>} undefined when it did not answer, null when that failed */
+const ask = (page, code) => within(PATIENCE, page.executeJavaScript(code).then((answer) => answer ?? null, () => null));
+
+/** The controls of a graphic, or null when its page did not answer. */
+async function controlsOf(page, { format, manifest }) {
+  if (format === 'ograf') return ografControls(manifest);
+  const said = await ask(page, reads());
+  return said === undefined ? null : spxControls(said);
+}
+
+export class Templates {
+  /** By the address of its server: what is known of each, and what the person typed. */
+  #all = new Map();
+  /** By the same address: the last try, for as long as the files stay. */
+  #tries = new Map();
+  #turn = Promise.resolve();
+
+  /** @param {{ frame: (name: string) => object|undefined, window: () => object, folder: string, onChange: () => void }} options
+   *   `window` opens one out of sight, `folder` is where a picture for an agent lies */
+  constructor(options) { Object.assign(this, options); }
+
+  follow(graphics) {
+    for (const all of [this.#all, this.#tries]) for (const origin of all.keys()) if (!graphics.some((one) => one.origin === origin)) all.delete(origin);
+  }
+
+  /** What the page of the window shows, all of it plain. */
+  of({ origin, changes, elsewhere: { format, came, out }, missing }) {
+    const { controls = null, typed = {}, on = false, asked = [], faults = [] } = this.#all.get(origin) ?? {};
+    const tried = this.#tries.get(origin);
+    const gone = missing().map((address) => { try { return decodeURIComponent(address).replace(/^\/+/, ''); } catch { return address; } });
+    return {
+      format, came, controls, typed, asked, faults,
+      // One without steps goes away by itself.
+      on: on && controls?.steps !== 0,
+      left: gone.filter((name) => out.includes(name)), missing: gone.filter((name) => !out.includes(name)),
+      empty: tried?.changes === changes && tried.empty === true,
+    };
+  }
+
+  #about(origin) {
+    if (!this.#all.has(origin)) this.#all.set(origin, { controls: null, typed: {}, on: true, asked: [], faults: [] });
+    return this.#all.get(origin);
+  }
+
+  /** The frame of a graphic has loaded, for the first time or because its files changed. What was on comes back. */
+  async loaded({ name, origin, elsewhere }) {
+    const frame = this.frame(name);
+    if (!frame || await ask(frame, "document.readyState === 'complete' && !globalThis.creatorBegun && (globalThis.creatorBegun = true)") !== true) return;
+    const one = this.#about(origin);
+    const controls = await controlsOf(frame, elsewhere);
+    if (!controls) return;
+    one.controls = controls;
+    if (one.on) await this.#press(frame, one, 'play', valuesFor(elsewhere, controls, one.typed));
+    else await this.#hear(frame, one);
+  }
+
+  /** @param {string} button as in BUTTONS, or 'action' with the key of one of the graphic's own */
+  async press({ name, origin, elsewhere }, button, key) {
+    const one = this.#about(origin);
+    const frame = this.frame(name);
+    if (!frame || !one.controls) return;
+    const what = Object.hasOwn(BUTTONS, button) ? BUTTONS[button] : one.controls.actions.some((own) => own.key === key) ? 'action' : null;
+    if (!what) return;
+    if (what === 'play' || what === 'stop') one.on = what === 'play';
+    await this.#press(frame, one, what, what === 'action' ? key : ['play', 'update'].includes(what) ? valuesFor(elsewhere, one.controls, one.typed) : undefined);
+  }
+
+  /** Keeps what the person typed, until the next press sends it. */
+  type({ origin }, key, value) {
+    const one = this.#about(origin);
+    if (one.controls?.fields.some((field) => field.key === key)) one.typed = { ...one.typed, [key]: value };
+  }
+
+  async #press(frame, one, what, value) {
+    await ask(frame, presses(what, value));
+    await this.#hear(frame, one);
+    void later(LATER).then(() => this.#hear(frame, one)).catch(() => { /* it is gone */ });
+  }
+
+  async #hear(frame, one) {
+    Object.assign(one, saidOf(await ask(frame, says())));
+    this.onChange();
+  }
+
+  /** Whether a graphic loads and plays, seen out of sight. The same files are tried once.
+   *  @returns {Promise<{ ok: boolean, output: string, picture: Buffer|null }>} */
+  tryOut(graphic) {
+    const was = this.#tries.get(graphic.origin);
+    if (was?.changes === graphic.changes) return was.done;
+    const one = { changes: graphic.changes, empty: false, done: null };
+    one.done = this.#turn.then(() => this.#try(graphic, one));
+    this.#turn = one.done.catch(() => {});
+    // A fault of the computer is not one of the graphic, and the next look tries again.
+    one.done.catch(() => { if (this.#tries.get(graphic.origin) === one) this.#tries.delete(graphic.origin); });
+    this.#tries.set(graphic.origin, one);
+    return one.done;
+  }
+
+  async #try({ address, width, height, elsewhere }, one) {
+    const window = this.window(width, height);
+    const { webContents: page } = window;
+    const bad = (...output) => ({ ok: false, output: output.join('\n'), picture: null });
+    try {
+      const loaded = await within(LOADING, window.loadURL(address).then(() => true, () => false));
+      if (loaded === undefined) return bad(STUCK);
+      if (!loaded) return bad('Its page cannot be loaded.');
+      const controls = await controlsOf(page, elsewhere);
+      if (!controls) return bad(STUCK);
+      if (controls.wrong) return bad(`${controls.wrong}.`);
+      if (await ask(page, presses('play', valuesFor(elsewhere, controls, {}))) === undefined) return bad(STUCK);
+      await later(SETTLED);
+      const said = await ask(page, says());
+      if (said === undefined) return bad(STUCK);
+      const { faults } = saidOf(said);
+      const plain = await within(PATIENCE, page.capturePage());
+      one.empty = Boolean(plain) && !plain.isEmpty() && !plain.toBitmap().some((byte) => byte > 0);
+      await page.insertCSS(GROUND);
+      await later(150);
+      const picture = await within(PATIENCE, page.capturePage());
+      this.onChange();
+      return { ok: !faults.length, output: faults.map((text) => `Its page reports: “${text}”`).join('\n'), picture: picture && !picture.isEmpty() ? picture.resize({ width: Math.min(1280, width) }).toPNG() : null };
+    } finally {
+      // One that never answers does not end by a kind word either.
+      if (!window.isDestroyed()) { if (await within(PATIENCE, page.executeJavaScript('1').catch(() => 1)) === undefined) page.forcefullyCrashRenderer(); window.destroy(); }
+    }
+  }
+
+  /** How it looks now, for an agent that cannot look by itself.
+   *  @returns {Promise<{ bytes: Buffer, file: string }|null>} */
+  async picture(graphic) {
+    const { picture } = await this.tryOut(graphic);
+    if (!picture) return null;
+    const file = path.join(this.folder, `picture-${new URL(graphic.origin).port}.png`);
+    await fs.mkdir(this.folder, { recursive: true });
+    await fs.writeFile(file, picture);
+    return { bytes: picture, file };
+  }
+}
+
+/** Plays one once, for its small picture. */
+export async function playOnce(page, { elsewhere }) {
+  const controls = await controlsOf(page, elsewhere);
+  if (controls) await ask(page, presses('play', valuesFor(elsewhere, controls, {})));
+}

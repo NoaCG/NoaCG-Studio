@@ -6,7 +6,8 @@ import path from 'node:path';
 import { rules } from './agents.mjs';
 import { brought, broughtForGit } from './brought.mjs';
 import { graphicsIn } from './check.mjs';
-import { cameOf, Conversation, graphicsWith, isSource, waitsIn } from './conversation.mjs';
+import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
+import { knownIn, outAgain } from './elsewhere.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { FOLDER } from './material.mjs';
@@ -73,13 +74,15 @@ export class Workbench {
    * @param {(agent: object, options: { way: number }) => Promise<void>} options.signIn opens the agent's own sign-in
    * @param {(agent: object, file: string|null, key: boolean) => Promise<boolean|'key'|null>} [options.signedIn] what the agent's program says of it
    * @param {(folder: string, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} options.validate
+   * @param {(about: object, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} [options.tryOut] the check of a graphic that was made elsewhere
+   * @param {(about: object) => Promise<{ bytes: Buffer, file: string }|null>} [options.picture] how such a one looks now
    * @param {(family: string, folder: string) => Promise<void>} options.addTypeface
    * @param {(picture: Buffer) => string|null} [options.shrink] a small one of a picture that an agent made
    * @param {(options: { project: string, onChange: () => void }) => import('./stage.mjs').Stage} options.stage
    * @param {() => void} options.onChange
    */
   constructor(options) {
-    Object.assign(this, options);
+    Object.assign(this, { tryOut: async () => ({ ok: true, output: '' }), picture: async () => null }, options);
     this.projects = new Projects({ data: path.join(options.data, 'projects'), documents: options.documents, ...(options.home && { home: options.home }) });
     /** What the person brings: files, tables, templates and earlier projects. */
     this.own = new Own(this, options.own);
@@ -105,6 +108,8 @@ export class Workbench {
     return {
       notice: open ? open.notice : this.#notice,
       auto,
+      // Why agents ask in this project whatever the person chose.
+      asks: Boolean(open && this.#strange(open)),
       messages: this.#choices.messages,
       sounds: this.#choices.sounds,
       agents: this.#agents.map((one) => {
@@ -166,9 +171,20 @@ export class Workbench {
   }
 
   #withVersions() {
-    const sets = versionsOf(this.graphics.map(({ name }) => name));
+    const sets = this.#versions();
     return this.graphics.map((one) => (sets.has(one.name) ? { ...one, version: sets.get(one.name) } : one));
   }
+
+  /** Between graphics that were made elsewhere nobody chooses here: keeping one gives it another folder. */
+  #versions() {
+    const strange = this.graphics.filter(({ elsewhere }) => elsewhere).map(({ name }) => name);
+    return new Map([...versionsOf(this.graphics.map(({ name }) => name))].filter(([, { all }]) => !all.some((name) => strange.includes(name))));
+  }
+
+  /** The graphics by their folders, and what is known of those that were made elsewhere. */
+  #knownOf({ project }) { return project.elsewhere ? knownIn(project.folder, project) : { names: graphicsIn(project.folder), elsewhere: {} }; }
+  /** Whether the project has one of those now. */
+  #strange(open) { try { return Object.keys(this.#knownOf(open).elsewhere).length > 0; } catch { return Boolean(open.project.elsewhere); } }
 
   /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
    *  answer, 'done', 'fault' or 'unchecked' by its check, 'unfinished' when some of the show is missing, or 'failed'. */
@@ -266,14 +282,16 @@ export class Workbench {
     await kept;
   }
 
-  /** Whether agents review their own steps in this project: its own choice, or the one for all. */
-  #autoOf(open) { return open?.project.auto ?? this.#choices.auto; }
+  /** Whether agents review their own steps in this project: its own choice, or the one for all. Not beside a
+   *  graphic that was made elsewhere: what its files say could reach an agent as if it was asked for. */
+  #autoOf(open) { return !(open && this.#strange(open)) && (open?.project.auto ?? this.#choices.auto); }
 
   /** A project with a choice of its own changes only that. Otherwise it is the choice for all: an agent that
    *  works in another project asks at once when that is chosen, and hears of the other choice with its next
    *  message. */
   async setAuto(auto) {
     const here = this.#open;
+    if (here && this.#strange(here)) return;
     const own = here?.project.auto !== undefined;
     if (own) await this.rememberFor(here.project.id, { auto });
     else await this.#choose({ auto });
@@ -347,7 +365,8 @@ export class Workbench {
     const names = stage.graphics.map(({ name }) => name);
     const of = `${history.now} ${names.join('/')}`;
     if (marks?.of === of) return marks.all;
-    const files = [...await history.files()].filter(([name]) => isSource(name) && name !== RUNDOWN && !name.startsWith(`${FOLDER}/`)).sort(([a], [b]) => (a < b ? -1 : 1));
+    const known = this.#knownOf(open);
+    const files = [...await history.files()].filter(([name]) => counts(name, known) && name !== RUNDOWN && !name.startsWith(`${FOLDER}/`)).sort(([a], [b]) => (a < b ? -1 : 1));
     const all = {};
     for (const graphic of names) {
       const own = files.filter(([name]) => (graphic === '.' ? !names.some((one) => one !== '.' && name.startsWith(`${one}/`)) : name.startsWith(`${graphic}/`)));
@@ -456,7 +475,9 @@ export class Workbench {
       },
       pays: ({ id }) => this.#pays(id),
       choose: async ({ id }, pays) => { if (this.#signing?.id === id) this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
-      validate: (folder) => this.validate(folder),
+      validate: (folder) => this.#check(open, path.relative(project.folder, folder).split(path.sep).join('/') || '.'),
+      known: () => this.#knownOf(open),
+      picture: async (name) => { await this.#follow(open); const about = open.stage.graphics.find((one) => one.name === name); return about ? this.picture(about) : null; },
       look: () => this.#follow(open),
       bare: project[REMEMBERED.bare],
       keepBare: (names) => this.rememberFor(id, { [REMEMBERED.bare]: names }),
@@ -770,6 +791,8 @@ export class Workbench {
       const before = this.graphics.map(({ name }) => name);
       await this.#follow(open);
       if (moved) await this.own.stepped(step, way, before, history.steps);
+      const label = moved && open.project.labels?.[step.at];
+      if (label) await this.#keepLabel(open, label.graphic, way === 'undo' ? label.from : label.to);
       if (moved) await open.talk.moved(step, way);
       if (moved) {
         // The other graphics still wait for their check. The check after this edit may not have run before it was undone.
@@ -800,7 +823,7 @@ export class Workbench {
   }
 
   /** What a person can change of a graphic with a slider, a color or a list, as its files have it now. */
-  tuned(graphic) { return tuned(this.#folder(graphic), this.#shape(graphic)); }
+  tuned(graphic) { return tuned(this.#ownFolder(graphic), this.#shape(graphic)); }
 
   /** One such change, as the rows of the preview tell it. */
   async tune(graphic, change) {
@@ -816,6 +839,7 @@ export class Workbench {
     // As a page reads it, and so everything that reads the page: with one space where there are more.
     const name = wanted.trim().replace(/\s+/g, ' ');
     if (!name) return;
+    if (this.graphics.some((one) => one.name === graphic && one.elsewhere)) return this.#label(graphic, name);
     return this.#edit(graphic, `Name: ${name}`, async (folder, { project }) => {
       const [title] = this.#titlesOnlyOf([graphic]);
       // While two graphics have one name nobody can tell whose cues are whose.
@@ -823,6 +847,34 @@ export class Workbench {
       await setName(folder, this.#entry(graphic), name);
       if (title && !taken) await follow(project.folder, (rundown) => renamed(rundown, title, name));
     });
+  }
+
+  /** The name of a graphic from elsewhere is only Creator's. Its files stay as they are. */
+  #label(graphic, name) {
+    return this.#next(async (open) => {
+      const { project, history } = open;
+      const [title] = this.#titlesOnlyOf([graphic]);
+      const { title: from } = this.graphics.find((one) => one.name === graphic);
+      const taken = this.graphics.some((one) => one.name !== graphic && one.title === name);
+      const { step } = title && !taken ? await history.turn({ label: `Name: ${name}`, by: 'person' }, () => follow(project.folder, (rundown) => renamed(rundown, title, name))) : {};
+      // Undo of the rundown takes the name back with it.
+      await this.#keepLabel(open, graphic, name, step && { labels: { ...Object.fromEntries(Object.entries(project.labels ?? {}).filter(([at]) => history.steps.some((one) => one.at === at))), [step.at]: { graphic, from, to: name } } });
+    });
+  }
+  async #keepLabel(open, graphic, title, more) {
+    const { project } = open;
+    const known = this.#knownOf(open).elsewhere[graphic] ?? project.elsewhere?.[graphic];
+    if (known) await this.rememberFor(project.id, { elsewhere: { ...project.elsewhere, [graphic]: { ...known, title } }, ...more });
+    await this.#follow(open);
+  }
+
+  /** A graphic from elsewhere as a ZIP, in the format that it came in. */
+  async goesOut(graphic) {
+    const open = this.#need();
+    const { names, elsewhere } = this.#knownOf(open);
+    if (!elsewhere[graphic]) throw new Error('This graphic is not there any more');
+    const { format, title, file = `${title}.zip` } = elsewhere[graphic];
+    return { format, file, ...await outAgain(path.join(open.project.folder, graphic), elsewhere[graphic], this.projects.came(open.project.id), graphic === '.' ? [...names.filter((name) => name !== '.'), FOLDER, RUNDOWN] : []) };
   }
 
   /** The names of these graphics that no other graphic has. */
@@ -852,7 +904,7 @@ export class Workbench {
       const { title = graphic } = this.graphics.find((one) => one.name === graphic);
       const titles = this.#titlesOnlyOf([graphic]);
       // Its preview holds the folder open.
-      await stage.follow(this.graphics.map((one) => one.name).filter((name) => name !== graphic));
+      await stage.follow(this.graphics.map((one) => one.name).filter((name) => name !== graphic), false, this.#knownOf(open).elsewhere);
       try {
         const was = this.project.sheets;
         const { step } = await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
@@ -877,7 +929,7 @@ export class Workbench {
     await this.#next(async (open) => {
       const { history, stage, project } = open;
       const from = this.#folder(graphic);
-      const set = versionsOf(this.graphics.map(({ name }) => name)).get(graphic);
+      const set = this.#versions().get(graphic);
       if (!set) throw new Error('There is nothing to choose from any more.');
       const { base, number, all } = set;
       await this.#refuseWithGit(all);
@@ -885,7 +937,7 @@ export class Workbench {
       const original = this.graphics.find((one) => one.name === base)?.title;
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
       // Their previews hold the folders open.
-      await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)));
+      await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)), false, this.#knownOf(open).elsewhere);
       const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
       try {
         const was = this.project.sheets;
@@ -916,6 +968,7 @@ export class Workbench {
 
   /** What can be edited by hand of an element. `text` is null when only the agent can change it. */
   async about(graphic, selector) {
+    if (this.graphics.some(({ name, elsewhere }) => name === graphic && elsewhere)) return { text: null, typefaces: [], fixed: true };
     const folder = this.#folder(graphic);
     const css = await fs.readFile(path.join(folder, 'css', 'template.css'), 'utf8').catch(() => '');
     return {
@@ -926,7 +979,7 @@ export class Workbench {
   }
 
   /** The values that the fields of a graphic start with in its files. */
-  valuesOf(graphic) { return valuesOf(this.#folder(graphic), this.#entry(graphic)); }
+  valuesOf(graphic) { return valuesOf(this.#ownFolder(graphic), this.#entry(graphic)); }
 
   #shape(graphic) { const { width, height } = this.graphics.find((one) => one.name === graphic); return { width, height }; }
 
@@ -939,7 +992,7 @@ export class Workbench {
   }
 
   #edit(graphic, label, work) {
-    return this.step(label, async (open) => { await work(this.#folder(graphic), open); return [graphic]; });
+    return this.step(label, async (open) => { await work(this.#ownFolder(graphic), open); return [graphic]; });
   }
 
   /** One change by the person as one step of undo.
@@ -964,11 +1017,24 @@ export class Workbench {
   }
 
   /** The folder and the page of a graphic that is really there. The name comes from the window. */
-  graphic(name) { return { folder: this.#folder(name), entry: this.#entry(name) }; }
+  graphic(name) { return { folder: this.#ownFolder(name), entry: this.#entry(name) }; }
+  /** Creator writes only into graphics that were made with NoaCG. */
+  #ownFolder(graphic) {
+    if (this.graphics.some(({ name, elsewhere }) => name === graphic && elsewhere)) throw new Error('This graphic was made elsewhere. Ask the agent to change it.');
+    return this.#folder(graphic);
+  }
   #folder(graphic) {
     const { stage, project } = this.#need();
     if (!stage.graphics.some((one) => one.name === graphic)) throw new Error('This graphic is not there any more');
     return path.join(project.folder, graphic);
+  }
+
+  /** NoaCG's own check, or for a graphic from elsewhere whether it still loads and plays. */
+  async #check(open, graphic, signal) {
+    if (!this.#knownOf(open).elsewhere[graphic]) return this.validate(path.join(open.project.folder, graphic), signal);
+    await this.#follow(open);
+    const about = open.stage.graphics.find(({ name }) => name === graphic);
+    return about ? this.tryOut(about, signal) : { ok: false, output: open.stage.failed.find(({ name }) => name === graphic)?.why ?? 'It cannot be shown.' };
   }
 
   /** The generated half of a graphic follows an edit by hand a moment later, as a part of that step. */
@@ -988,7 +1054,7 @@ export class Workbench {
         if (open.why.get(graphic) === 'slow') continue;
         // Renamed or removed by the agent.
         if (!this.graphics.some((one) => one.name === graphic)) { open.owed.delete(graphic); await this.#keepOwed(open); continue; }
-        const { result } = await history.turn({ label: 'Check', by: 'person', amend: true }, () => this.validate(this.#folder(graphic), stop.signal));
+        const { result } = await history.turn({ label: 'Check', by: 'person', amend: true }, () => this.#check(open, graphic, stop.signal));
         if (stop.signal.aborted) return;
         if (result.away) {
           this.#say(AWAY[result.away]);
@@ -1041,7 +1107,8 @@ export class Workbench {
 
   async #follow(open, writing = false) {
     if (open.leaving) return;
-    await open.stage.follow(graphicsIn(open.project.folder), writing);
+    const { names, elsewhere } = this.#knownOf(open);
+    await open.stage.follow(names, writing, elsewhere);
   }
 }
 

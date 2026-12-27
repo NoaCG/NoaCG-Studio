@@ -87,6 +87,9 @@ export class History {
   noticed = null;
   /** Work that Creator was closed in the middle of: `{ by, step }`, where `step` is null when it changed nothing. */
   interrupted = null;
+  /** The form of the notes on the disk. A project with a graphic from elsewhere has 2, so that an older Creator,
+   *  which would check and change such a graphic, does not open it. */
+  form = 1;
   #steps = [];
   #at = -1;
   /** What was going on, so that a stop in the middle can be made good at the next start. */
@@ -185,7 +188,8 @@ export class History {
     if (text !== null) {
       let kept;
       try { kept = JSON.parse(text); } catch { throw new Error('The undo history of this project cannot be read'); }
-      if (kept.version !== 1) throw new Error('The undo history of this project was made by a newer version');
+      if (![1, 2].includes(kept.version)) throw new Error('The undo history of this project was made by a newer version');
+      this.form = kept.version;
       this.#steps = kept.steps;
       this.#at = kept.at;
       this.#pending = kept.pending;
@@ -405,7 +409,7 @@ export class History {
 
   async #save(pending = null) {
     await writeWhole(path.join(this.store, 'seen.json'), JSON.stringify([...this.#seen]));
-    await writeWhole(path.join(this.store, 'history.json'), JSON.stringify({ version: 1, at: this.#at, pending, steps: this.#steps }));
+    await writeWhole(path.join(this.store, 'history.json'), JSON.stringify({ version: this.form, at: this.#at, pending, steps: this.#steps }));
     this.#pending = pending;
   }
 
