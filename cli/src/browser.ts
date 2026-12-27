@@ -126,13 +126,13 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
   });
   // A part of the page that is lost on the way (a font, code it loads later) leaves no trace in a
   // verdict: the graphic is judged, or written, without it. What was cancelled or refused here is no
-  // such loss, and a 404 says something about the graphic.
+  // such loss, nor what a graphic asks for too often at once, and a 404 says something about the graphic.
   const lost = (url: string, why: string) => {
     if (!site.kept && url.startsWith(`${origin}/`)) site.broke ??= `${url}: ${why}`;
   };
   context.on('requestfailed', (request) => {
     const why = request.failure()?.errorText ?? '';
-    if (!/ERR_(ABORTED|BLOCKED_BY_|FAILED)|^csp$/.test(why)) lost(request.url(), why);
+    if (!/ERR_(ABORTED|BLOCKED_BY_|FAILED|INSUFFICIENT_RESOURCES)|^csp$/.test(why)) lost(request.url(), why);
   });
   context.on('response', (response) => {
     const status = response.status();

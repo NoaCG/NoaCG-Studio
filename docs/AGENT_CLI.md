@@ -277,8 +277,8 @@ renderer for ONE Graphic with a driver the CLI calls.
 Every verb that judges, makes or shows a graphic needs the `/bridge` page. A part of it that is lost on the
 way (its fonts and most of its code load when a call needs them) used to leave no trace: the graphic was
 judged, or written, without it. Now a request to the site's own address that fails at the connection, or is
-answered with 403, 429 or 5xx, ends the command with `No NoaCG bridge at ... any more` before anything is
-written, and an MCP session opens the page anew with its next call. A 404 stays a finding about the graphic,
+answered with 403, 429 or 5xx, ends the command with `No NoaCG bridge at ... any more`, nothing made without
+that part is written, and an MCP session opens the page anew with its next call. A 404 stays a finding about the graphic,
 and what the containment refuses or the page cancels does not count.
 
 `NOACG_KEPT_PAGE=<folder>` is for a program that keeps copies of the page, as NoaCG Creator does. Nobody

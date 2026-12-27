@@ -19,6 +19,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { BridgeClient } from '../dist/bridgeClient.js';
 import { closeBrowser, launchBrowser } from '../dist/browser.js';
 import { findKeptPage, noteSite } from '../dist/keptPage.js';
+import { shootSequence } from '../dist/screenshot.js';
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
 const OLD = { commit: 'a'.repeat(40), made: '2026-12-01T10:00:00.000Z' };
@@ -49,6 +50,7 @@ const pageOf = (build, types = []) => ({
       hello: async () => ({ channel: 'noacg-bridge', v: 1, app: await (await fetch('/version.json')).json(), origin: location.origin }),
       types: async () => ${JSON.stringify(types)},
       get,
+      scaffold: async () => { await get('/fonts/a.woff2'); return { template: {}, notes: [] }; },
       fonts: async () => { await get('/fonts/a.woff2'); return []; },
       wander: async () => [await get('/font/other.woff2'), await get('/api/picture'), await get('/version.json', { method: 'POST' })],
     };
@@ -314,6 +316,31 @@ test('a part of the page that is lost on the way ends the check, with and withou
   }
 });
 
+test('a command whose page breaks off after it was ready writes nothing', needsBrowser, async (t) => {
+  const s = await site(t);
+  s.answer = (url) => (url === '/fonts/a.woff2' ? 'cut' : null);
+  const out = path.join(root, 'made');
+  const { code, stderr } = await run(['scaffold', '--type', 'x', '--out', out], { NOACG_URL: s.url });
+  assert.notEqual(code, 0);
+  assert.match(stderr, /could not be reached while it was in use/);
+  assert.equal(fs.existsSync(out), false);
+});
+
+test('a font that only the data of a Take needs ends the picture too', needsBrowser, async (t) => {
+  const s = await site(t);
+  const html = `<!doctype html><style>@font-face { font-family: One; src: url(/fonts/b.woff2); }</style><p>-</p><script>
+    window.update = () => { document.querySelector('p').textContent = 'New'; document.querySelector('p').style.fontFamily = 'One'; };
+    window.play = () => {};
+  </script>`;
+  const shoot = (file) => shootSequence({ origin: s.url }, html, file, { width: 640, height: 360, data: { f0: 'New' }, ops: [{ kind: 'wait', ms: 500 }], buttons: [] });
+  const [lost, missing] = ['lost.png', 'missing.png'].map((name) => path.join(root, name));
+  await shoot(missing);
+  assert.ok(fs.existsSync(missing), 'one that is not there says something about the graphic');
+  s.answer = (url) => (url === '/fonts/b.woff2' ? 'cut' : null);
+  await assert.rejects(shoot(lost), /could not be reached while it was in use/);
+  assert.equal(fs.existsSync(lost), false);
+});
+
 test('a missing file, a refused address and a cancelled request are no broken page', needsBrowser, async (t) => {
   const s = await site(t);
   const client = await connect(t, s.url);
@@ -349,8 +376,20 @@ test('a session asks the site first with every call that follows a kept or a bro
   const saved = await call({ command: 'save', path: root });
   assert.ok(saved.isError);
   assert.match(saved.said, /No NoaCG bridge at/, 'a save does not take the kept page');
-  const two = await Promise.all([call({ command: 'types' }), call({ command: 'types' })]);
-  for (const one of two) assert.match(one.said, /kept-type/, 'two calls at once');
+  const [one, other, docs] = await Promise.all([call({ command: 'types' }), call({ command: 'types' }), call({ command: 'docs' })]);
+  for (const { said } of [one, other]) assert.match(said, /kept-type[^]*rests on a kept copy/, 'calls at once each say it');
+  assert.doesNotMatch(docs.said, /kept copy/, 'nor does one say it that opened no page');
+  // A save waits for the site as long as ever, and holds up nobody.
+  await s.up();
+  s.answer = () => 'silent';
+  let waits = true;
+  const late = call({ command: 'save', path: root }).then(() => { waits = false; }, () => undefined);
+  const beside = await call({ command: 'types' });
+  assert.match(beside.said, /kept-type[^]*rests on a kept copy/, 'a save beside it changes nothing');
+  assert.ok(waits, 'and it did not wait for the save');
+  await s.down();
+  await late;
+  s.answer = () => null;
 
   await s.up();
   s.build = NEW;

@@ -23,7 +23,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { adjustedValue } from './adjustedValue.js';
-import { launchBrowser, newBenchContext, withTimeout, type BenchContext, type Site } from './browser.js';
+import { launchBrowser, newBenchContext, SiteUnreachable, withTimeout, type BenchContext, type Site } from './browser.js';
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
@@ -758,6 +758,8 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       at = offsets[k];
     }
     await rasterPausedFrame(page);
+    // The data can need a file that the first frame did not, such as a font for other letters.
+    own.unbroken();
     strip.push({ atMs: at, image: await capture(page, k === offsets.length - 1 ? outPath : undefined, opts) });
   }
   const tickerLabels = opts.readTickerLabel ? await page.evaluate(visibleTickerLabels) : undefined;
@@ -773,6 +775,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
     else if (!await onlyBackground(page, opts, image)) shot.standingsProblem = 'Hide the entire standings board when no team names are supplied.';
     else shot.standingsProblem = null;
   }
+  own.unbroken();
   return shot;
 }
 
@@ -1281,6 +1284,7 @@ async function buttonWarnings(bridge: BridgeClient, template: SpxTemplate, ops: 
   try {
     ({ merged } = await bridge.validate((await bridge.normalize(template)).template, { bench: false }));
   } catch (e) {
+    if (e instanceof SiteUnreachable) throw e;
     // The pictures are made: they are worth more than what could be said about them.
     return [`What validate says of these buttons could not be read (${e instanceof Error ? e.message.split('\n')[0] : String(e)}).`];
   }
