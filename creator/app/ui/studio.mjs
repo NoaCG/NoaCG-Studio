@@ -1,4 +1,5 @@
 // "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
+// NoaCG Studio hears of the graphics only after the press.
 import { by, make } from './dom.mjs';
 
 const UP = 'Move up';
@@ -24,7 +25,35 @@ const action = (text, onclick, first = true) => make('button', { type: 'button',
 const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data', cues: 'device cues' };
 const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
 
-/** What the person reads before they press the button. */
+const cueList = (cues, moves, again, layer = () => '') => cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', { title: layer(name) },
+  make('span', {}, label),
+  moves && make('button', { type: 'button', class: 'quiet', ariaLabel: `${UP}: ${label}`, title: UP, disabled: i === 0, onclick: async () => { await act('cue', i, i - 1, upright); await again(); } }, '↑'))));
+const bothShapes = () => new Set(view.graphics.map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a production of their own.' : 'Only the wide graphics. The upright ones have a production of their own.', { class: 'dim' });
+const cannotBeShown = () => view.cannot.length > 0 && line(`${list(view.cannot.map(({ name }) => `“${name}”`))} cannot be shown and ${view.cannot.length > 1 ? 'are' : 'is'} not added`, { class: 'bad' });
+const nearlyFull = (storage) => Boolean(storage) && storage.used + storage.adds > 0.8 * storage.limit;
+
+/** What this computer knows by itself. The order can be changed for a production that is not there yet. */
+async function drawBefore() {
+  const mine = asked += 1;
+  const production = by('production').value.trim();
+  if (!production) return say();
+  const cues = await act('cues', upright);
+  if (mine !== asked || !cues) return;
+  const known = production === (upright ? view.uprightInStudio : view.inStudio)?.production;
+  say(
+    bothShapes(),
+    cueList(cues, !known && cues.length > 1, drawBefore),
+    cannotBeShown(),
+    line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
+    make('div', { class: 'row' }, action('Add to Studio', () => look(null, true))),
+  );
+}
+
+/** Whether a plan only says what the person saw already: a new production, and nothing to think about. */
+const isPlain = ({ id, plan, ask, error, leftOut, lost = [], typed = [] }) => Boolean(id && plan?.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
+  && ![leftOut, lost, typed].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
+
+/** What Studio says to it, before anything there changes. */
 function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [], typed = [] }, changed) {
   if (!plan) return say(line(error ?? 'NoaCG Studio did not answer.', { class: 'bad' }));
   const { production, graphics, cues, storage } = plan;
@@ -40,11 +69,9 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [], typed = []
   const again = action('Add again', () => look('add'), false);
   say(
     changed && line(changed, { class: 'bad' }),
-    new Set(view.graphics.map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a production of their own.' : 'Only the wide graphics. The upright ones have a production of their own.', { class: 'dim' }),
+    bothShapes(),
     line(production.isNew ? 'A new production' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
-    cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', { title: `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}` },
-      make('span', {}, label),
-      moves && make('button', { type: 'button', class: 'quiet', ariaLabel: `${UP}: ${label}`, title: UP, disabled: i === 0, onclick: async () => { await act('cue', i, i - 1, upright); await look(); } }, '↑')))),
+    cueList(cues, moves, look, (name) => `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
     there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
     place && line(`${place} in the rundown`, { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
@@ -52,9 +79,9 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [], typed = []
     plan.cuesLeftOut > 0 && line(`${plan.cuesLeftOut === 1 ? 'One cue is' : `${plan.cuesLeftOut} cues are`} not added, because ${plan.cuesLeftOut === 1 ? 'its graphic is' : 'their graphics are'} there already`),
     graphics.filter((one) => one.askedLayer !== undefined).map((one) => line(`“${one.poolName}” stays on layer ${one.layer}`, { class: 'dim' })),
     left.length > 0 && line(`Not added, since the production exists already: ${left.join(', ').toLowerCase()}`),
-    storage && storage.used + storage.adds > 0.8 * storage.limit && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
+    nearlyFull(storage) && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
     typed.length > 0 && line(`What you typed under the picture of ${list(typed.map((name) => `“${name}”`))} does not go along. Its files keep their own words, and you can type yours in Studio`),
-    view.cannot.length > 0 && line(`${list(view.cannot.map(({ name }) => `“${name}”`))} cannot be shown and ${view.cannot.length > 1 ? 'are' : 'is'} not added`, { class: 'bad' }),
+    cannotBeShown(),
     only && line('This production is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
     stop && line(error, { class: 'bad' }),
     stop && ['published', 'unknown'].includes(reason) && make('div', { class: 'row' }, again, reason === 'unknown' && action('Sign in again', signIn, false)),
@@ -64,14 +91,19 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [], typed = []
   );
 }
 
-/** Asks what would happen, for the name that is there now. */
-async function look(repeat) {
+/** Asks what would happen, for the name that is there now.
+ *  @param {'update'|'add'|null} [repeat] for what is there already
+ *  @param {boolean} [pressed] the person pressed the button that adds: nothing new to read, and it is done */
+async function look(repeat, pressed = false) {
   const mine = asked += 1;
   const production = by('production').value.trim();
   if (!production) return say();
   say(line('Looking at the production…', { class: 'now' }));
   const plan = await act('plan', { graphics: view.graphics.filter((one) => shaped(one) === upright).map(({ name }) => name), production, ...(repeat && { repeat }) });
-  if (mine === asked) { if (plan) drawPlan(plan); else say(); }
+  if (mine !== asked) return;
+  if (!plan) return drawBefore();
+  if (pressed && isPlain(plan)) return add(plan.id, true);
+  drawPlan(plan);
 }
 
 /** @param {string} id of the plan that is shown */
@@ -121,7 +153,7 @@ async function opened() {
   if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them to a production.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   by('studioname').hidden = false;
   if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && view.graphics.some((one) => !shaped(one)) ? ' upright' : ''}`;
-  await look();
+  await drawBefore();
 }
 
 /** A file is written where the person says. */
@@ -147,7 +179,7 @@ export function startStudio(ask) {
     void opened();
   });
   by('production').addEventListener('input', () => { asked += 1; say(); });
-  const typed = () => { if (!by('studioplan').childElementCount) void look(); };
+  const typed = () => { if (!by('studioplan').childElementCount) void drawBefore(); };
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });

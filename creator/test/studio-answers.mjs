@@ -31,6 +31,7 @@ export function studioAnswers(root) {
         fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at) }));
         return { ok: true, production: { name: production.name, url: 'https://noacg.studio' }, updated: repeat === 'update' ? [{ name: 'lower-third', dropped: ['f9'], alsoIn: ['Morning show'] }] : [] };
       }
+      fs.writeFileSync(path.join(root, 'planned.txt'), production.name);
       const graphics = args.slice(0, at).map((folder) => path.basename(folder)).map((name, i) => ({
         name, poolName: name, layer: 20 + i,
         action: production.isNew || i ? 'add' : repeat ?? 'ask',
