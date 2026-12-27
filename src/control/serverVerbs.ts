@@ -14,7 +14,7 @@ import type { PlayoutResult, PlayoutSettings } from './playoutLink';
 import type { PlayoutAction, SequenceEntry, Slot, VmixPlayer } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
-import type { TakeOut } from './takesOut';
+import type { ServerTakeOut } from './serverTakesOut';
 import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
 import { obsRefused } from './obsTally.ts';
 import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
@@ -105,11 +105,11 @@ export async function finishVmixAllOut(
   allOut: (cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>, report: (note: string) => void) => Promise<void>,
   cut: (cue: ShowCue, scope: VmixAllOutCut) => Promise<ServerVerbOutcome | null>,
   /** What no cue of the rundown names (./serverState.ts `vmixWithoutCue`), and how each is cut. */
-  unnamed: { held: readonly VmixUnnamed[]; cut: (held: VmixUnnamed | TakeOut, scope: Pick<VmixAllOutCut, 'settings' | 'pairing' | 'current'>) => Promise<string | null> } = { held: [], cut: async () => null },
+  unnamed: { held: readonly VmixUnnamed[]; cut: (held: VmixUnnamed | ServerTakeOut, scope: Pick<VmixAllOutCut, 'settings' | 'pairing' | 'current'> & { before?: string }) => Promise<string | null> } = { held: [], cut: async () => null },
   report: (note: string) => void = () => {},
-  /** The Takes that were out at the press (./takesOut.ts), cut by `unnamed.cut` too, each by the
+  /** The Takes that were out at the press (./serverTakesOut.ts), cut by `unnamed.cut` too, each by the
    *  playback its own answer names. */
-  outNow: readonly TakeOut[] = [],
+  outNow: readonly ServerTakeOut[] = [],
 ): Promise<void> {
   const pairing = store.vmixBinding();
   const { onAir: original } = store.ownership.get();
@@ -122,7 +122,13 @@ export async function finishVmixAllOut(
   let ofUnnamed = '';
   const say = () => report([ofCues, ofUnnamed].filter(Boolean).join(' '));
   // At once, on its own: a graphic's clear below may wait for the network.
-  const cuts = pairing ? [...outNow, ...unnamed.held].map(held => unnamed.cut(held, { settings, pairing, current: () => paired })) : [];
+  const scope = { settings, pairing: pairing!, current: () => paired };
+  /** What played at the press on the player a Take went to. */
+  const before = ({ slot }: ServerTakeOut) => slot && Object.values(original).find(live => slotAddress(live.slot) === slotAddress(slot))?.instance;
+  const cuts = pairing ? [
+    ...outNow.map(take => unnamed.cut(take, { ...scope, before: before(take) })),
+    ...unnamed.held.map(held => unnamed.cut(held, scope)),
+  ] : [];
   // All out does not wait for a cut whose player still opens a clip, and the pairing is watched to the last.
   const ofLayers: Promise<unknown>[] = [];
   const settled = Promise.all(cuts).then(notes => {
@@ -142,8 +148,8 @@ export async function finishVmixAllOut(
       const sent = cut(cue, { settings, pairing, get instance() { return target()?.instance ?? instance; }, current: () => paired, owns });
       ofLayers.push(sent);
       const result = await sent;
-      // A Take that was out replaced this clip, and its own cut speaks for the player.
-      if (result?.unheld && outNow.some(take => (take.instance || take.lost) && take.slot && slotAddress(take.slot) === slotAddress(slot))) return null;
+      // A Take that was out replaced this clip or was refused over it, and its own cut speaks for the player.
+      if (result?.unheld && outNow.some(take => take.slot && slotAddress(take.slot) === slotAddress(slot))) return null;
       return result ?? { ok: false, note: 'All out: The vMix connection or playback instance changed before the cut.', accepted: [] };
     }, note => { ofCues = note; say(); });
   } finally {
@@ -169,21 +175,34 @@ export function outVmixUnnamed(
 
 /** All out for a Take that was out at its press (issue #4694): it joins the player's queue behind that
  *  Take and ahead of any later one, and cuts the playback the Take's own answer named. A Take that was
- *  refused or never sent started nothing. */
+ *  refused or lost leaves the page not knowing the player, so what played there `before`, at the press,
+ *  is cut instead: the Bridge refuses that once anything else plays there. */
 export function outVmixTake(
   store: ServerPlayoutStore,
   io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'wake'>,
-  take: TakeOut,
+  take: ServerTakeOut,
   current: () => boolean,
+  before?: string,
 ): Promise<string | null> {
   const { slot } = take;
   if (slot?.adapter !== 'vmix' || !('player' in slot)) return Promise.resolve(null);
-  return cutVmixPlayer(store, io, slot, current, () => {
-    if (take.lost) return `All out: ${take.item.name} may still be on ${slotAddress(slot)}: its Take was not confirmed. Check the output.`;
-    // Taken off already, by an earlier All out or by what the page knows plays there since.
-    const other = Object.values(store.ownership.get().onAir).some(live => slotAddress(live.slot) === slotAddress(slot) && live.instance !== take.instance);
-    return !take.instance || take.off || other ? null : { instance: take.instance, file: take.item.name };
-  }, () => { take.off = true; });
+  const unsure = `All out: ${take.item.name} may still be on ${slotAddress(slot)}: its Take was not confirmed. Check the output.`;
+  const cut = cutVmixPlayer(store, io, slot, current, () => {
+    const instance = take.instance ?? before;
+    // Off already by an earlier All out, or known to the page, whose own cut of it follows this one.
+    const known = Object.values(store.ownership.get().onAir).some(live => slotAddress(live.slot) === slotAddress(slot) && live.instance !== take.instance);
+    return !instance || cutAlready(store).has(instance) || known ? null : { instance, file: take.item.name };
+  }, (instance) => { cutAlready(store).add(instance); });
+  return cut.then(failure => take.lost ? unsure : failure);
+}
+
+/** The vMix playbacks All out has taken off for a Take that was out, so a second press or a second Take
+ *  on the player never cuts one twice. */
+const cutPlaybacks = new WeakMap<ServerPlayoutStore, Set<string>>();
+function cutAlready(store: ServerPlayoutStore): Set<string> {
+  let cut = cutPlaybacks.get(store);
+  if (!cut) cutPlaybacks.set(store, (cut = new Set()));
+  return cut;
 }
 
 /** One cut of a vMix playback in its player's own turn. `find`, read in that turn: the playback, or
@@ -194,7 +213,7 @@ function cutVmixPlayer(
   slot: VmixUnnamed['slot'],
   current: () => boolean,
   find: () => { instance: string; file: string } | string | null,
-  done: () => void = () => {},
+  done: (instance: string) => void = () => {},
 ): Promise<string | null> {
   const binding = store.vmixBinding();
   const failed = (why: string) => `All out: ${slotAddress(slot)} did not clear: ${why}`;
@@ -205,7 +224,7 @@ function cutVmixPlayer(
     const result = await io.act(io.loadSettings(), { verb: 'out', slot, item: { kind: 'media', name: file }, expectedPlayerInstance: instance }, current);
     if (store.vmixBinding() !== binding) return failed('the vMix connection changed.');
     if (result.state !== 'ok') return failed(result.detail);
-    done();
+    done(instance);
     if (!result.session || result.generation === undefined || !accept(result.session, result.generation)) return failed('its state changed before the reply.');
     const { generation, session } = result;
     store.apply(parts => applyClearedSlot(parts, { slot, generation, session }));

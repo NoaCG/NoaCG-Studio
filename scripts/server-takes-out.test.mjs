@@ -1,4 +1,4 @@
-// guards: src/control/takesOut.ts
+// guards: src/control/serverTakesOut.ts
 //
 // ALL OUT AND THE SERVER TAKES STILL OUT (issue #4694), against a pretend Bridge that runs one slot's
 // commands in the order they came, as the real one does (cli/src/playout/slots.ts `serial`). The page's
@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { cutTakes, stoppedOutcome, takesOut, UNCERTAIN_TAKE_MS } = await import('../src/control/takesOut.ts');
+const { cutTakes, stoppedOutcome, serverTakesOut, UNCERTAIN_TAKE_MS } = await import('../src/control/serverTakesOut.ts');
 const { runAndRecord } = await import('../src/control/serverVerbs.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
@@ -33,7 +33,7 @@ function rig() {
   const cues = items.map((item) => ({ id: `c-${item.id}`, sourceId: item.id, source: 'playout', label: item.name, values: {} }));
   const clock = timers();
   const store = createServerPlayoutStore();
-  const takes = takesOut(clock.after);
+  const takes = serverTakesOut(clock.after);
   const sent = [];
   /** What plays on each layer, whatever the page believes. */
   const plays = {};

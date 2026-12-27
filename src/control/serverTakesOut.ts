@@ -12,7 +12,7 @@
 // right before each send), and those that have are handed back to be cut where they went. The cut goes
 // at the press, never after the answer: the Bridge runs one slot's commands in the order they came, so
 // it lands behind the Take and ahead of whatever is taken next. Plain and Node-tested
-// (scripts/takes-out.test.mjs).
+// (scripts/server-takes-out.test.mjs).
 
 import type { ShowCue } from '../model/shows';
 import type { PlayoutResult, PlayoutSettings } from './playoutLink';
@@ -28,7 +28,7 @@ import { workerTimeout } from './workerTicker.ts';
 /** How long the Bridge watches for a CasparCG Take that was not answered in time. */
 export const UNCERTAIN_TAKE_MS = 30_000;
 
-export interface TakeOut {
+export interface ServerTakeOut {
   readonly cue: ShowCue;
   readonly item: { id: string; name: string };
   /** Where the Take itself went and with which settings, set as it leaves the page. */
@@ -44,34 +44,32 @@ export interface TakeOut {
   held?: true;
   /** Its file was taken again after that All out: its late answer says nothing of the newer Take. */
   again?: true;
-  /** All out's cut took it off. */
-  off?: true;
   /** Resolved once its outcome is in the page's map. */
   readonly settled: Promise<void>;
 }
 
-export interface TakesOut {
+export interface ServerTakesOut {
   /** Whether All out has a Take to stop. */
   part: StorePart<boolean>;
-  begin: (cue: ShowCue, item: { id: string; name: string }) => TakeOut;
+  begin: (cue: ShowCue, item: { id: string; name: string }) => ServerTakeOut;
   /** Asked right before the Take is sent: false once All out was pressed. */
-  mayLeave: (take: TakeOut, slot: Slot, settings: PlayoutSettings) => boolean;
+  mayLeave: (take: ServerTakeOut, slot: Slot, settings: PlayoutSettings) => boolean;
   /** The server's own answer to the Take; null when it was cancelled before it was sent. */
-  answered: (take: TakeOut, result: PlayoutResult | null) => void;
+  answered: (take: ServerTakeOut, result: PlayoutResult | null) => void;
   /** What the Take came to; null when it ended with nothing said. */
-  end: (take: TakeOut, outcome: Pick<ServerVerbOutcome, 'ok' | 'uncertain'> | null) => void;
+  end: (take: ServerTakeOut, outcome: Pick<ServerVerbOutcome, 'ok' | 'uncertain'> | null) => void;
   /** The server accepted something newer on this slot: a Take not confirmed there cannot be what plays. */
   replaced: (slot: Slot) => void;
   /** All out was pressed: every Take here, those that never left the page included. */
-  stop: () => TakeOut[];
+  stop: () => ServerTakeOut[];
 }
 
-export function takesOut(after: (ms: number, fn: () => void) => () => void = workerTimeout): TakesOut {
-  const out = new Set<TakeOut>();
-  const unconfirmed = new Set<TakeOut>();
-  const settle = new Map<TakeOut, () => void>();
+export function serverTakesOut(after: (ms: number, fn: () => void) => () => void = workerTimeout): ServerTakesOut {
+  const out = new Set<ServerTakeOut>();
+  const unconfirmed = new Set<ServerTakeOut>();
+  const settle = new Map<ServerTakeOut, () => void>();
   const part = storePart(false);
-  const drop = (take: TakeOut) => {
+  const drop = (take: ServerTakeOut) => {
     out.delete(take);
     unconfirmed.delete(take);
     part.set(out.size > 0);
@@ -81,7 +79,7 @@ export function takesOut(after: (ms: number, fn: () => void) => () => void = wor
     begin: (cue, item) => {
       for (const older of out) if (older.stopped && older.item.id === item.id) older.again = true;
       let done!: () => void;
-      const take: TakeOut = { cue, item, settled: new Promise((resolve) => { done = resolve; }) };
+      const take: ServerTakeOut = { cue, item, settled: new Promise((resolve) => { done = resolve; }) };
       settle.set(take, done);
       out.add(take);
       part.set(true);
@@ -121,7 +119,7 @@ export function takesOut(after: (ms: number, fn: () => void) => () => void = wor
 
 /** What a Take that All out stopped came to, for its note and whatever would follow an accepted one;
  *  null when its own answer says it. `passed`: accepted, and left out of the page's map (`again`). */
-export function stoppedOutcome(take: TakeOut, outcome: ServerVerbOutcome, label: string, passed = false): ServerVerbOutcome | null {
+export function stoppedOutcome(take: ServerTakeOut, outcome: ServerVerbOutcome, label: string, passed = false): ServerVerbOutcome | null {
   if (!take.stopped) return null;
   if (take.held || !take.slot) return { ...outcome, ok: false, note: `${label} was not sent: All out was pressed after it.` };
   return outcome.ok || passed ? { ...outcome, ok: false, note: `${label}: All out was pressed after it.` } : null;
@@ -145,7 +143,7 @@ export interface TakesCut {
  */
 export function cutTakes(
   store: Pick<ServerPlayoutStore, 'ownership' | 'apply'>,
-  taken: readonly TakeOut[],
+  taken: readonly ServerTakeOut[],
   io: {
     /** Off at once, whatever is on the slot. Sent before it returns. */
     cut: (slot: Slot, settings: PlayoutSettings) => Promise<PlayoutResult>;
@@ -153,7 +151,7 @@ export function cutTakes(
     wake: () => void;
   },
 ): TakesCut {
-  const sent = new Map<string, { slot: Slot; settings: PlayoutSettings; takes: TakeOut[] }>();
+  const sent = new Map<string, { slot: Slot; settings: PlayoutSettings; takes: ServerTakeOut[] }>();
   const players = new Set<string>();
   for (const take of taken) {
     if (!take.slot || !take.settings) continue;

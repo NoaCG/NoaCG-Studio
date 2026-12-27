@@ -46,7 +46,7 @@
 // (control/hostedControl.ts, control/controlModel.ts) arrive through `io`. Runtime imports carry `.ts`
 // so Node resolves them (scripts/graphic-verbs.test.mjs); everything else is a type.
 
-import type { TakesCut } from './takesOut';
+import type { TakesCut } from './serverTakesOut';
 import type { ShowCue } from '../model/shows';
 import type { ControlButton, PressSend } from './controlModel';
 import type { ControlSendItem } from './hostedControl';

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, outVmixTake, outVmixUnnamed, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
-const { stoppedOutcome, takesOut } = await import('../src/control/takesOut.ts');
+const { stoppedOutcome, serverTakesOut } = await import('../src/control/serverTakesOut.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
@@ -621,11 +621,13 @@ test('Out, Re-take, then All out: the Re-take still out when its cut begins is t
   }
 });
 
-/** `vmixRig` with the page's list of Takes out (./takes-out.test.mjs): `hold` keeps the next Take's
+/** `vmixRig` with the page's list of Takes out (./server-takes-out.test.mjs): `hold` keeps the next Take's
  *  answer back, and `allOut` is the page's, its Takes stopped first. */
 function vmixTaking() {
   const r = vmixRig();
-  const takes = takesOut(() => () => {});
+  // The hold on an answered Take runs out by hand.
+  const drawn = [];
+  const takes = serverTakesOut((_, fn) => { drawn.push(fn); return () => {}; });
   let reply;
   r.h.io.act = async (_, action, canSend) => {
     if (canSend && !canSend()) return { state: 'config', detail: 'cancelled' };
@@ -654,11 +656,11 @@ function vmixTaking() {
       async (c, vmixCut) => vmixCut.current() && vmixCut.owns()
         ? runVmixAndRecord(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && vmixCut.owns()) }, intentOf(r.rundown, c, 'out', { label: 'All out', options: { cut: true, vmixCut } }), vmixCut.current)
         : null,
-      { held: [], cut: (held, { current }) => outVmixTake(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && current()) }, held, current) },
+      { held: [], cut: (held, { current, before }) => outVmixTake(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && current()) }, held, current, before) },
       note => notes.push(note), taken);
     return { notes, cuts };
   };
-  return { ...r, takes, take, allOut, hold: () => (reply = Promise.withResolvers()) };
+  return { ...r, takes, take, allOut, drawn: () => drawn.splice(0).forEach(fn => fn()), hold: () => (reply = Promise.withResolvers()) };
 }
 
 test('All out cuts a vMix Take still out by the playback its answer names, ahead of any later Take (#4694)', async () => {
@@ -684,13 +686,16 @@ test('All out over a vMix clip with another Take out: everything is off and noth
   const lost = { state: 'bridge', detail: 'no answer', unknownAction: true, playerUncertain: true };
   for (const [answer, note, plays] of [
     [undefined, [], undefined],
-    // Refused, with the player as it was: the ordinary cut takes the clip that was up.
+    // Refused before the Bridge acted on it: the ordinary cut takes the clip that was up.
     [{ state: 'refused', detail: 'its key' }, [], undefined],
-    [lost, ['All out: clip.mov may still be on NoaCG Clips: its Take was not confirmed. Check the output.'], 'a'],
+    // Refused by vMix, after which the page no longer knows the player: the clip that was up goes too.
+    [{ state: 'server', detail: 'file missing', playerUncertain: true }, [], undefined],
+    [lost, ['All out: clip.mov may still be on NoaCG Clips: its Take was not confirmed. Check the output.'], undefined],
   ]) {
     const r = vmixTaking();
     assert.equal((await r.take(r.a)).ok, true);
-    for (const t of r.takes.stop()) t.off = true;
+    r.drawn();
+    assert.equal(r.takes.part.get(), false);
     const held = r.hold();
     const take = r.take(r.b);
     await tick();

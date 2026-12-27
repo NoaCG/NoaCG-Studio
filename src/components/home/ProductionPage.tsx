@@ -131,7 +131,7 @@ import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
-import { cutTakes, stoppedOutcome, takesOut, type TakeOut, type TakesCut } from '../../control/takesOut';
+import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
@@ -1116,8 +1116,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
-  /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/takesOut.ts). */
-  const [outTakes] = useState(() => takesOut());
+  /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/serverTakesOut.ts). */
+  const [outTakes] = useState(() => serverTakesOut());
   const anyTakeOut = useStorePart(outTakes.part);
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
@@ -5061,7 +5061,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const takeOffAir = verbs.takeOff;
   /** ALL OUT'S FIRST ACT (issue #4694): the server Takes still out are stopped, and those that left the
    *  page are cut where they went. A Take of the same cue pressed after this is a new one. */
-  const stopTakes = (): { taken: TakeOut[]; cut: TakesCut } => {
+  const stopTakes = (): { taken: ServerTakeOut[]; cut: TakesCut } => {
     const taken = outTakes.stop();
     for (const take of taken) serverTakes.release(take.cue.id);
     const cut = cutTakes(serverPlayout, taken, {
@@ -5093,8 +5093,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         report,
       }, takesCut),
       (cue, vmixCut) => serverVerb(cue, 'out', 'All out', { cut: true, vmixCut }, true),
-      { held: vmixWithoutCue(serverPlayout.ownership.get(), cues, playoutItems), cut: (held, { settings, pairing, current }) => 'cue' in held
-        ? outVmixTake(serverPlayout, vmixIo(settings, pairing), held, current)
+      { held: vmixWithoutCue(serverPlayout.ownership.get(), cues, playoutItems), cut: (held, { settings, pairing, current, before }) => 'cue' in held
+        ? outVmixTake(serverPlayout, vmixIo(settings, pairing), held, current, before)
         : outVmixUnnamed(serverPlayout, vmixIo(settings, pairing), held, current) },
       note => { if (pageCanDispatch()) setNote(note); }, taken)
       : verbs.allOut(undefined, takesCut);
