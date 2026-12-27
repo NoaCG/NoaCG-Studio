@@ -1088,6 +1088,7 @@ try {
   // The site cannot be reached, and Creator has a copy of its page from before.
   const kept = path.join(root, 'data', 'page');
   const nowhere = 'http://127.0.0.1:47';
+  assert.ok(fs.readdirSync(kept).some((name) => fs.existsSync(path.join(kept, name, 'kept.json'))), 'Creator fetched the page of the site by itself');
   fs.rmSync(kept, { recursive: true, force: true });
   const { commit } = await getPage({ fetch, to: kept });
   const list = path.join(kept, commit, 'kept.json');
