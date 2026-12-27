@@ -1529,12 +1529,20 @@ export async function benchTemplateRuntime(
       motionLeft -= Date.now() - started;
       return [...stood.values()];
     };
-    /** Record a frame at rest, and what stood wrong on the way there and is gone from it. */
+    /** Record a frame at rest, and what stood wrong on the way there and is gone from it, or is less
+     *  wrong in it: of the same fault the error is kept, not the warning. */
     const recordRest = (rest: FrameIssues[], onTheWay: FrameIssues[], where: string, rule?: string) => {
-      const known = new Set(rest.flatMap((f) => [...f.errors, ...f.warnings].map((i) => subject(i.message))));
-      for (const found of rest) recordLayout(found, where, rule);
+      const named = (list: ValidationIssue[]) => list.map((i) => subject(i.message));
+      const bad = new Set(rest.flatMap((f) => named(f.errors)));
+      const poor = new Set(rest.flatMap((f) => named(f.warnings)));
+      const worse = onTheWay.filter((f) => f.errors.length && !named(f.errors).some((one) => bad.has(one)));
+      const outranked = new Set(worse.flatMap((f) => named(f.errors)));
+      for (const found of rest) {
+        recordLayout({ ...found, warnings: found.warnings.filter((i) => !outranked.has(subject(i.message))) }, where, rule);
+      }
       for (const found of onTheWay) {
-        if (![...found.errors, ...found.warnings].some((i) => known.has(subject(i.message)))) recordLayout(found, where, rule);
+        const fresh = found.errors.length ? worse.includes(found) : !named(found.warnings).some((one) => bad.has(one) || poor.has(one));
+        if (fresh) recordLayout(found, where, rule);
       }
     };
     const recordLayout = layoutRecorder(errors, warnings);

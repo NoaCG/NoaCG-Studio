@@ -587,6 +587,10 @@ test.describe('runtime bench detection fixtures', () => {
     // Half of the line sticks out from under the panel: that is no clean cover.
     const wide = (style: string) => panel.replace('width:700px', 'width:260px').replace('background:#c00', style).replace('left:20px;top:20px', 'left:20px;top:20px;font-size:20px');
     expect(await found(rest + wide('background:#c00'), visit), 'half covered').not.toEqual([]);
+    // Two thirds of the line are covered for 4 s, an eighth of it from then on: the hold is the error.
+    const block = '<div id="a" style="position:absolute;left:180px;top:80px;width:300px;height:100px;background:#c00"></div>';
+    const eases = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { x: -230, duration: 0.2 }, 4.2);";
+    expect(await found(rest + block, eases), 'covered less at rest').toEqual(['bench-occluded']);
     // A panel that lets the line through, in any way of writing its colour, and a transparent picture.
     for (const paint of ['background:rgba(200,0,0,0.9)', 'background:color-mix(in srgb, #c00 30%, transparent)',
       'background:linear-gradient(90deg, #c00, transparent)', 'opacity:0.7;background:#c00']) {
