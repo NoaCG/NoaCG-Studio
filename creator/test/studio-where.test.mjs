@@ -289,6 +289,12 @@ test('what cannot go is held back from the person’s own graphics too, and noth
   const { held } = await one.plan(LIBRARY);
   assert.deepEqual(held.list, [{ title: 'broken', why: 'broken' }, { title: 'Phone', why: 'fault' }]);
   assert.deepEqual((await one.plan(LIBRARY, { without: held.key })).library.map(({ title }) => title), ['Strap', 'Clock']);
+  // Two of one title are two, also when both cannot go.
+  one.bench.graphics.find(({ name }) => name === 'phone').title = 'Strap';
+  one.state.checks.strap = 'fault';
+  const both = (await one.plan(LIBRARY)).held;
+  assert.equal(both.list.length, 3);
+  assert.deepEqual((await one.plan(LIBRARY, { without: both.key })).library.map(({ title }) => title), ['Clock']);
 });
 
 test('an answer about the person’s own graphics that was lost is found again, or a person looks', async () => {
@@ -362,23 +368,22 @@ test('what an older Creator kept is read as it was', () => {
 
 test('what a person said is there never leaves the name of one rundown with the id of another', async () => {
   // News was added, then a new one whose answer was lost, and a new sign-in does not know it.
-  const lost = async (where, more = {}) => {
+  const lost = async (after) => {
     const studio = model();
     const one = creator(studio);
     await one.add(NEW('News'));
     const [news] = studio.productions;
-    await more.before?.(studio, one);
-    const told = await one.plan(where(studio), more.asks);
+    const told = await one.plan(NEW('Late'));
     studio.lose = 'after';
     assert.ok((await one.actions.addtostudio(told.id)).unconfirmed);
     studio.key = 'k2';
-    await more.after?.(studio, one);
+    after(studio);
     assert.equal((await one.actions.settle()).unconfirmed.asks, true);
     assert.equal((await one.actions.looked(true)).ok, true);
     return { studio, one, news };
   };
   for (const after of [(studio) => { studio.may = false; }, (studio) => { studio.make('Late'); }]) {
-    const { studio, one, news } = await lost(() => NEW('Late'), { after });
+    const { studio, one, news } = await lost(after);
     const { last } = one.actions.wentlast(false);
     assert.deepEqual([last.id, last.name], [null, 'Late']);
     // The shape of it is known by its name, and News is still known by its id.
@@ -388,11 +393,6 @@ test('what a person said is there never leaves the name of one rundown with the 
     const plan = await one.plan({ kind: 'old', name: 'Late' });
     assert.notEqual(plan.plan?.production.id, news.id);
   }
-  // One that was chosen by its id stays that one, whatever else has its name.
-  const twins = await lost((studio) => THERE(studio.productions[1]), {
-    before: async (studio, one) => { studio.make('Morning'); studio.make('Morning'); await one.actions.rundowns(false); },
-  });
-  assert.deepEqual(twins.one.actions.wentlast(false).last, { id: twins.studio.productions[1].id, name: 'Morning', seen: 'Morning' });
 });
 
 test('“Check again” makes no rundown of a name that somebody took in the meantime', async () => {

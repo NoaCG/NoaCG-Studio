@@ -79,10 +79,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
 
   /** The graphics that cannot go along now, each with its reason. One that is not checked yet goes: the save checks it.
-   *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault' */
+   *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault'. Without `upright` it is about both shapes */
   const heldBack = (file, upright, { cannot = [], checks = {}, show }) => {
     const bare = (show?.tiles ?? []).filter(({ state }) => state === 'bare').map(({ name }) => name);
-    const own = ours(bench.graphics).filter((one) => isUpright(one) === upright);
+    const own = ours(bench.graphics).filter((one) => upright === undefined || isUpright(one) === upright);
     const missed = missing(strip(file, bench.graphics, bare)).filter((title) => !bench.graphics.some((one) => one.title.trim() === title && isUpright(one) !== upright));
     return [
       ...missed.map((title) => ({ title, why: 'missing' })),
@@ -135,14 +135,16 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
 
   /** What the page hears of an adding that ended. */
-  const ended = async (id, was, upright, result, { last }, marks) => {
+  const ended = async (id, was, upright, answer, { last }, marks) => {
+    // Names as the plan has them.
+    const result = { ...answer, ...Object.fromEntries(['notes', 'done', 'left'].filter((key) => answer[key]).map((key) => [key, readable(answer[key])])) };
     // Closed and opened again in the meantime, it is another object.
     const project = bench.project?.id === id ? bench.project : was;
     if (result.unconfirmed && !result.done) return { ok: false, ...open(last ?? {}, { error: result.error }) };
     if (result.asks) return { ok: false, ...open(last, { asks: true }) };
     if (result.unconfirmed) return result;
     await landed(id, project, upright, result, last);
-    const { about: _, refused, changed, ...told } = { ...result, ...(result.notes && { notes: result.notes.map(seen) }) };
+    const { about: _, refused, changed, ...told } = result;
     if (changed) return { ...told, again: true };
     if (refused) {
       if (marks && bench.project?.id === id) await bench.keepChecks(refused.map((graphic) => ({ graphic, ok: false })), marks);
@@ -210,10 +212,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const wrong = inTheWay(file, all);
     if (wrong) return { stop: wrong };
     const held = heldBack(file, upright, state);
-    const stays = (one) => held.some(({ name, title, why }) => (why === 'fault' && name === one.name) || (why === 'missing' && title === one.title.trim()));
-    const going = asked.graphics.map((name) => bench.graphics.find((one) => one.name === name)).filter((one) => !stays(one));
-    const titles = going.map(({ title }) => title);
-    if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { stop: { ...nothing, held: aboutHeld(held, file, titles, all) } };
+    const { going, titles, stop } = goingOf(asked, held, file, all);
+    if (stop) return { stop };
 
     // The shape of one that cannot be shown is not known, and it can be the wide one.
     const hasWide = ours(bench.graphics).some((one) => !isUpright(one)) || ours(state.cannot).length > 0;
@@ -226,13 +226,20 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     };
     return { project, upright, file, marks, held, going, what, target };
   };
+  /** Those that the person wants there without the ones that are held back, or what to read before that. */
+  const goingOf = (asked, held, file, all) => {
+    const stays = (one) => held.some(({ name, title, why }) => (why === 'fault' && name === one.name) || (why === 'missing' && title === one.title.trim()));
+    const going = asked.graphics.map((name) => bench.graphics.find((one) => one.name === name)).filter((one) => !stays(one));
+    const titles = going.map(({ title }) => title);
+    const stop = held.length && (asked.without !== JSON.stringify(held) || !going.length) ? { ...nothing, held: aboutHeld(held, file, titles, all) } : null;
+    return { going, titles, stop };
+  };
   /** The same for the person's own graphics. Only what cannot go is held back: there the running order means nothing. */
   const prepareLibrary = async (project, asked) => {
     const [state, marks] = await Promise.all([bench.view(), bench.marks()]);
-    const held = [false, true].flatMap((upright) => heldBack(null, upright, { ...state, show: null })).filter((one, i, all) => all.findIndex(({ title, why }) => title === one.title && why === one.why) === i);
-    const going = asked.graphics.map((name) => bench.graphics.find((one) => one.name === name)).filter(({ name }) => !held.some((one) => one.name === name));
-    if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { stop: { ...nothing, held: aboutHeld(held, null, going.map(({ title }) => title), []) } };
-    return { marks, held, going, what: { project: project.folder, library: true, graphics: going.map(({ name }) => name), titles: going.map(({ title }) => title), all: bench.graphics.map(({ title }) => title) } };
+    const held = heldBack(null, undefined, { ...state, show: null });
+    const { going, titles, stop } = goingOf(asked, held, null, []);
+    return { stop, marks, held, going, what: { project: project.folder, library: true, graphics: going.map(({ name }) => name), titles } };
   };
   const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
   /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue
@@ -314,9 +321,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const had = told.plan?.production.id && rundownsOf(project).find(({ id }) => id === told.plan.production.id);
     const renamed = had ? renamedSince(had.graphics, going) : [];
-    const shows = told.plan && { ...told.plan, production: { ...told.plan.production, name: seen(told.plan.production.name) }, graphics: told.plan.graphics?.map((one) => (one.alsoIn ? { ...one, alsoIn: one.alsoIn.map(seen) } : one)), ...(told.plan.position?.beside && { position: { ...told.plan.position, beside: seen(told.plan.position.beside) } }) };
     return {
-      ...told, ...(shows && { plan: shows }), typed, ...(says && { asSeen }),
+      ...told, ...(told.plan && { plan: readable(told.plan), lost: readable(told.lost) }), typed, ...(says && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
       ...without(held),
       ...(renamed.length && { renamed }),

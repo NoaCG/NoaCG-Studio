@@ -448,10 +448,11 @@ export class Studio {
         if (!leftAll(receipt)) return deleted(sending, receipt);
         return { ok: true, message: IN_LIBRARY, notes: [], about: aboutOf(sending, undefined, sending.graphics) };
       }
-      const production = ok && receipt?.resources?.find(({ kind }) => kind === 'production');
+      const { id, link: url } = (ok && receipt?.resources?.find(({ kind }) => kind === 'production')) || {};
+      const production = id && { id, name: sending.called, url };
       // The receipt names no graphic, so they are known by their files and names alone.
-      if (production && receipt.resources.some(({ state }) => state === 'missing')) return deleted(sending, receipt, { id: production.id, name: sending.called, url: production.link });
-      if (production) return { ...this.#outcome(sending, copy, { ok: true, production: { id: production.id, name: sending.called, url: production.link } }), about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) };
+      if (production && receipt.resources.some(({ state }) => state === 'missing')) return deleted(sending, receipt, production);
+      if (production) return { ...this.#outcome(sending, copy, { ok: true, production }), about: aboutOf(sending, production, sending.graphics) };
       if (!ok && reason !== 'not-found') return { ok: false, unconfirmed: true, error };
     }
     if (!whole || what.repeat === 'add' || Date.now() - Date.parse(at) > KNOWN_FOR || version !== packageVersion('@noacg/cli') || who !== is) return { ok: false, asks: true };
@@ -473,10 +474,14 @@ export class Studio {
     }
     // One that was there went by its id. Only a new one is known by its name. Which rundown it is can stay unknown,
     // but the graphics are the person's now.
-    const { productions = [] } = sending.isNew ? await this.answer(['productions']) : { productions: [{ id: sending.what.production, name: sending.called, url: sending.url }] };
-    const [one, ...more] = productions.filter(({ name }) => sameName(name, sending.called));
+    let one = { id: sending.what.production, name: sending.called, url: sending.url };
+    if (sending.isNew) {
+      const { productions = [] } = await this.answer(['productions']);
+      const same = productions.filter(({ id, name }) => id && sameName(name, sending.called));
+      one = same.length === 1 ? same[0] : { name: sending.called };
+    }
     await this.forget(sending);
-    return { ok: true, message: ADDED, notes: [], ...(sending.leftToDo && { leftToDo: sending.leftToDo }), ...(one?.id && !more.length ? { production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) } : { production: sending.called, about: aboutOf(sending, { name: sending.called }, sending.graphics) }) };
+    return { ok: true, message: ADDED, notes: [], ...(sending.leftToDo && { leftToDo: sending.leftToDo }), production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) };
   }
 
   /** The copy of an adding that is settled. */
