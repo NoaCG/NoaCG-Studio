@@ -528,8 +528,9 @@ export function sentWith(was, rundown, titles) {
  * @param {string[]} what.all every title of the project
  * @param {string[]} [what.adding] the ones that come now, with their cues
  * @param {boolean} [what.equipment] whether the equipment cues belong to this production
- * @returns {{ what: 'cue' | 'folder' | 'pins' | 'data' | 'order', row?: number, kind?: string, label?: string, state: 'before' | 'changed' | 'new' }[]}
- *   `row`: its place in the project's file. `kind`: of a cue that is no graphic's
+ * @returns {{ what: 'cue' | 'folder' | 'pins' | 'data' | 'order', row?: number, kind?: string, label?: string, state: 'before' | 'changed' | 'new' | 'gone' }[]}
+ *   `row`: its place in the project's file. `kind`: of a cue that is no graphic's. 'gone': in the production, and
+ *   not in the file any more
  */
 export function againstSent(rundown, sent, { titles, all, adding = [], equipment = (sent?.cues ?? []).some(kindOf) }) {
   const was = sent ?? { cues: [] };
@@ -544,12 +545,16 @@ export function againstSent(rundown, sent, { titles, all, adding = [], equipment
     const alike = before && labelOf(before) === labelOf(cue) && text(before.note) === text(cue.note) && isDeepStrictEqual(did[same.get(i)], does[i]);
     return [{ what: 'cue', row, ...(kindOf(cue) && { kind: kindOf(cue) }), label: labelOf(cue), state: !before ? 'new' : alike ? 'before' : 'changed' }];
   });
+  // By the whole file: a cue whose graphic is left out now is not one that somebody took away.
+  const whole = { ...rundown, cues: rowsOf(rundown, all).map((row, i) => rundown.cues[i] ?? row) };
+  const still = new Set(pairs(was, whole).values());
+  const gone = was.cues.filter((_, i) => !still.has(i)).map((cue) => ({ what: 'cue', ...(kindOf(cue) && { kind: kindOf(cue) }), label: labelOf(cue), state: 'gone' }));
   const [asked, had] = [readHandover(now), readHandover(was)];
   const compare = (one, before) => (before === undefined ? 'new' : isDeepStrictEqual(one, before) ? 'before' : 'changed');
   const shared = ({ data, bindings, sheets }) => filled({ data, bindings, sheets });
   const [values, got] = [shared(now), shared(was)];
   return [
-    ...found,
+    ...found, ...gone,
     ...(asked.folders ?? []).map((folder) => ({ what: 'folder', label: folder.name, state: compare(folder, had.folders?.find(({ name }) => name === folder.name)) })),
     ...(asked.pins ? [{ what: 'pins', state: compare(asked.pins, had.pins) }] : []),
     ...(Object.keys(values).length ? [{ what: 'data', state: compare(values, Object.keys(got).length ? got : undefined) }] : []),

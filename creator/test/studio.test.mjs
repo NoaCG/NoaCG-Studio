@@ -431,6 +431,16 @@ test('a lost answer that landed is found, and nothing is sent again', async () =
   assert.deepEqual([heard.find(([command]) => command === 'status'), saves(), left()], [['status', OP], [], []]);
 });
 
+test('one that landed and was deleted before it was found is not said to be there', async () => {
+  const { kept } = await lost();
+  const resources = (production, graphic) => ({ ok: true, receipt: { resources: [{ kind: 'graphic', id: 'g1', state: graphic, link: 'x' }, { kind: 'production', id: 'p1', state: production, link: 'https://studio/x' }] } });
+  for (const [status, id] of [[resources('missing', 'saved'), undefined], [resources('saved', 'missing'), 'p1']]) {
+    const { one, saves } = later({ status: () => status });
+    const found = await one.settle(kept);
+    assert.deepEqual([found.ok, found.reason, found.unconfirmed, found.about?.production.id, saves()], [false, 'deleted', undefined, id, []]);
+  }
+});
+
 test('one that did not land is sent once more, the very same, and only where the command knows it', async () => {
   const { kept } = await lost();
   put('strap/index.html', page('f0', 'f1'));

@@ -93,9 +93,11 @@ const PART = { pins: 'the pinned cues', data: 'the shared values', order: 'the o
 function drawAgainst(against, ask) {
   const words = (state) => against.filter((one) => one.state === state && !(ask && one.what === 'cue' && !one.kind)).map(({ what, label }) => (what === 'cue' ? `“${label}”` : what === 'folder' ? `the folder “${label}”` : PART[what]));
   const [before, changed, fresh] = ['before', 'changed', 'new'].map(words);
+  const gone = against.filter(({ state }) => state === 'gone').map(({ label }) => `“${label}”`);
   return [
     before.length > 0 && line(`Added before: ${list(before)}`, { class: 'dim' }),
     changed.length > 0 && line(`Changed since, change it in Studio: ${list(changed)}`),
+    gone.length > 0 && line(`Still in Studio, but not in the running order any more: ${list(gone)}. Delete ${gone.length > 1 ? 'them' : 'it'} there`),
     fresh.length > 0 && line(`New, not added: ${list(fresh)}`),
     fresh.length > 0 && row(action('Choose a new name to add the whole show', () => {
       here = true;

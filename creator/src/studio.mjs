@@ -36,6 +36,9 @@ const fits = (storage) => !storage?.adds || storage.used + storage.adds <= stora
 const PUBLISHED = 'This production is published, so Creator does not change its graphics. Add them again as new, or choose another production.';
 const UNKNOWN = 'NoaCG Studio did not say what this update would change, so nothing is updated from here. Add the graphics again, or sign in again and try once more.';
 export const CHANGED = 'Something changed since you looked, so nothing was added. Look at it again.';
+const DELETED = 'This was added before, but it or a part of it was deleted in NoaCG Studio since. Look there, or try again to add it as new.';
+/** Whether the production of a receipt is still there. */
+const stands = (receipt) => receipt?.resources?.some(({ kind, state }) => kind === 'production' && state !== 'missing') === true;
 const FAULTS = 'The check found something, so nothing was added.';
 const UNLIKE = 'NoaCG Studio would make other cues than the ones Creator can show you, so nothing can be added from here. Look for a newer Creator.';
 /** How long the command knows an adding again, and so does it only once. */
@@ -275,7 +278,7 @@ export class Studio {
     const result = await this.#save(what, copy, rundown, [], heard);
     // The command names the operation before it sends anything, so without one nothing was sent.
     const unconfirmed = !result.ok && (result.reason === 'unverified' || Boolean(result.lost) || (!result.reason && operation !== null));
-    return { ...this.#outcome(sending, copy, result), ...(unconfirmed && { unconfirmed: true, ...(/fetch failed/.test(result.error) && { error: 'No answer came from NoaCG Studio.' }) }) };
+    return { ...this.#outcome(sending, copy, result), ...(unconfirmed && { unconfirmed: true }) };
   }
 
   #outcome(sending, copy, result) {
@@ -288,8 +291,9 @@ export class Studio {
       const left = sending.planned.filter((one) => one.action !== 'keep' && !done.includes(one.poolName)).map((one) => one.poolName);
       const refused = refusedBy(result, copy, sending.what.graphics);
       if (refused.length) return { ok: false, error: FAULTS, reason, refused };
-      // The very same was added before and is not there any more. The command forgets it now, so a new look can add it.
-      if (reason === 'deleted') return { ok: false, error: 'This was added before and deleted in NoaCG Studio since. Try again to add it as new.', reason };
+      // The very same was added before, and something of it is not there any more. The command forgets it now, so a
+      // new look can add it. A production that is still there keeps what it got.
+      if (reason === 'deleted') return { ok: false, error: DELETED, reason, ...(stands(result.receipt) && about) };
       // What the command says after this is for a terminal.
       return { ok: false, error: String(error || 'NoaCG Studio did not answer.').replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
     }
@@ -344,6 +348,7 @@ export class Studio {
       const { ok, receipt, reason, error } = await this.answer(['status', operation]);
       const production = ok && receipt?.resources?.find(({ kind }) => kind === 'production');
       // The receipt names no graphic, so they are known by their files and names alone.
+      if (production && receipt.resources.some(({ state }) => state === 'missing')) return { ok: false, error: DELETED, reason: 'deleted', ...(stands(receipt) && { about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) }) };
       if (production) return { ...this.#outcome(sending, copy, { ok: true, production: { id: production.id, name: sending.called, url: production.link } }), about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) };
       if (!ok && reason !== 'not-found') return { ok: false, unconfirmed: true, error };
     }

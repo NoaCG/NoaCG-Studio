@@ -253,6 +253,8 @@ test('what a production got is remembered, and adds up', () => {
   const changed = { ...later, cues: [row('C'), row('A'), light('Goal light'), row('B'), light('Second', '/two')], data: { x: 2 }, folders: [{ name: 'Moment', cues: ['A', 'Goal light'] }] };
   assert.deepEqual(states(changed, sent), { C: 'before', A: 'before', 'Goal light': 'changed', B: 'before', Second: 'new', Moment: 'changed', data: 'changed', order: 'changed' });
   assert.deepEqual(againstSent(changed, sent, { titles: all, all })[4], { what: 'cue', row: 4, kind: 'osc', label: 'Second', state: 'new' });
+  // A row that somebody took away is still there, and its light can still be sent. One that is only left out is not gone.
+  assert.deepEqual(againstSent({ ...rundown, cues: [row('A'), row('B')], folders: [] }, first, { titles: ['A'], all }).filter(({ state }) => state === 'gone'), [{ what: 'cue', kind: 'osc', label: 'Light', state: 'gone' }]);
   assert.deepEqual(states(rundown, undefined, { equipment: true }), { A: 'new', Light: 'new', B: 'new', Moment: 'new', data: 'new' });
   assert.deepEqual(renamedSince({ table: { title: 'Table' }, name: { title: 'Name' }, old: {} }, [{ name: 'table', title: 'League table' }, { name: 'name', title: 'Name' }, { name: 'old', title: 'Old' }]), [{ name: 'table', title: 'League table', before: 'Table' }]);
 
