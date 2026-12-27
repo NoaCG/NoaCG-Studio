@@ -394,7 +394,7 @@ export class Workbench {
     }
     const { project, history } = await this.projects.open(id);
     const open = { project, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
-    const look = () => this.#follow(open).catch(() => { /* the next change looks again */ });
+    const look = () => this.#follow(open, true).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
       this.#learnAuto(open);
@@ -881,8 +881,12 @@ export class Workbench {
   step(label, work) {
     this.#stopCheck();
     return this.#next(async (open) => {
-      const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, () => work(open));
-      await this.#follow(open);
+      const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, async () => {
+        const made = await work(open);
+        // Before the step is there to be undone, the picture knows of it.
+        await this.#follow(open);
+        return made;
+      });
       if (step) for (const name of graphics) open.why.delete(name);
       if (step && graphics.some((name) => !open.owed.has(name))) {
         for (const name of graphics) open.owed.add(name);
@@ -968,9 +972,9 @@ export class Workbench {
     this.onChange();
   }
 
-  async #follow(open) {
+  async #follow(open, writing = false) {
     if (open.leaving) return;
-    await open.stage.follow(graphicsIn(open.project.folder));
+    await open.stage.follow(graphicsIn(open.project.folder), writing);
   }
 }
 

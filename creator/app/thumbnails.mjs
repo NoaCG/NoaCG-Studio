@@ -78,6 +78,7 @@ export class Thumbnails {
       show: false, width, height, useContentSize: true, transparent: true, frame: false, enableLargerThanScreen: true,
       webPreferences: { session: own, offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, disableDialogs: true, backgroundThrottling: false },
     });
+    window.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     window.webContents.setAudioMuted(true);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -91,6 +92,9 @@ export function closed(own) {
   own.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   own.setPermissionCheckHandler(() => false);
   own.on('will-download', (event) => event.preventDefault());
+  // Its pages come from this computer. A call between browsers (WebRTC) is not held back by the policy
+  // of a page: with this and the window's own setting it finds no way out.
+  void own.setProxy({ proxyRules: 'http://127.0.0.1:9', proxyBypassRules: '127.0.0.1' });
 }
 
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
