@@ -476,8 +476,9 @@ export class Studio {
     // but the graphics are the person's now.
     let one = { id: sending.what.production, name: sending.called, url: sending.url };
     if (sending.isNew) {
-      const { productions = [] } = await this.answer(['productions']);
-      const same = productions.filter(({ id, name }) => id && sameName(name, sending.called));
+      const [{ productions = [] }, { account }] = await Promise.all([this.answer(['productions']), this.#account()]);
+      // The rundowns of another account say nothing about this one.
+      const same = productions.filter(({ id, name }) => id && sameName(name, sending.called) && (!sending.account || sending.account === account));
       one = same.length === 1 ? same[0] : { name: sending.called };
     }
     await this.forget(sending);

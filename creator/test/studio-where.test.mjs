@@ -557,6 +557,23 @@ test('the project’s own upright rundown is not refused for the old name of its
   assert.deepEqual(texts(phones), ['Phone two']);
 });
 
+test('what a person saw in one account is not looked for in another one', async () => {
+  const studio = model();
+  const one = creator(studio);
+  const { id } = await one.plan(NEW('News'));
+  studio.lose = 'after';
+  await one.actions.addtostudio(id);
+  const [mine] = studio.productions;
+  [studio.account, studio.key] = ['bo', 'k2'];
+  studio.make('News');
+  assert.equal((await one.actions.settle()).unconfirmed.asks, true);
+  await one.actions.looked(true);
+  assert.deepEqual(one.actions.wentlast().last, { id: null, name: 'News', seen: 'News' });
+  studio.account = 'anna';
+  await one.actions.rundowns(true);
+  assert.match((await one.plan(THERE(mine), {}, true)).error, /holds the wide graphics/);
+});
+
 test('hidden characters in a name from Studio are seen in the plan too', async () => {
   const studio = model();
   const one = creator(studio);
@@ -575,6 +592,11 @@ async function walk(seed, seenKinds) {
     const one = creator(studio, run % 3 === 0 ? { production: 'News', page: 'https://studio/x' } : {});
     const shapes = new Map(); // what each rundown got, by its id
     const onlyNamed = new Set(); // those that the project can know by their names alone
+    // Once another one of the same name and shape has its id, the name is taken for that one.
+    const nameGoesTo = (id) => {
+      const { name } = studio.productions.find((now) => now.id === id) ?? {};
+      for (const other of studio.productions) if (name && other.id !== id && onlyNamed.has(other.id) && sameName(other.name, name) && shapes.get(other.id) === shapes.get(id)) shapes.delete(other.id);
+    };
     let version = 0;
     const settle = async () => {
       const { unconfirmed } = one.actions.wentlast();
@@ -643,6 +665,7 @@ async function walk(seed, seenKinds) {
           const had = shapes.get(now.id);
           assert.ok(had === undefined || had === upright, 'a rundown has one shape');
           shapes.set(now.id, upright);
+          nameGoesTo(now.id);
           // Nothing comes a second time unless the person said so.
           const was = before.productions.find(({ id }) => id === now.id)?.graphics ?? [];
           if (repeat !== 'add') assert.ok(now.graphics.slice(was.length).every(({ name }) => !was.some((other) => other.name === name)), 'twice');
