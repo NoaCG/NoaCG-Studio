@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as cuePress from '../src/model/cuePress.ts';
 import * as history from '../src/model/rundownHistory.ts';
 import * as teamMerge from '../src/model/teamShowMerge.ts';
 import { rolldown } from 'rolldown';
@@ -42,7 +43,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
   let retained = 'outbox' in env ? env.outbox : { local };
   const stubs = {
-    './supabase': { hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_overview' && env.overview) return env.overview(); if (NOT_HERE.has(name)) return NO_FUNCTION; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
+    './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: words => (words === 'Failed to fetch' ? 'no answer' : words), hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_overview' && env.overview) return env.overview(); if (NOT_HERE.has(name)) return NO_FUNCTION; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
     './teams': env.teams ?? {},
     './assets': assets,
     './pacing': pacing,
@@ -55,6 +56,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     './sync': { libraryHasArrived: () => false },
     '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; shown.push(doc); }, clearTeamShows: () => {}, applyServerTeamShows: () => {}, setTeamShowsStatus: () => {}, onTeamShowEdit: () => () => {} },
     '../model/rundownHistory': history,
+    '../model/cuePress': cuePress,
     '../model/teamShowMerge': teamMerge,
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; nothing here differs in design.
     '../model/copySettle': settle,
@@ -312,6 +314,44 @@ test('network/permission failure leaves the expected data and allows a checked r
   assert.equal((await h.controller.restoreTeamRundown('show', expected, expected, () => true)).status, 'saved');
 });
 
+test('a goal of this page while an Undo is out: the edit is undone and the goal stays, one lost answer included (#4592)', async () => {
+  const graphics = [{ id: 'g', name: 'G', template: { fields: [] } }];
+  const cues = (label, home) => [{ id: 'score', sourceId: 'g', label, values: { home } }];
+  const run = async (answers, goalAt = -1) => {
+    const h = harness(false, graphics, undefined, undefined, undefined, cues('Edited', '0'));
+    const slice = label => history.rundownSlice({ ...h.local(), cues: cues(label, '0') });
+    const presses = [];
+    answers.forEach((answer, at) => h.answers.push({ then(done) {
+      if (at === goalAt) { h.typeCue('score', 'Edited', { home: '1' }); presses.push({ cueId: 'score', values: { home: '1' }, was: { home: '0' } }); }
+      done(typeof answer === 'function' ? answer(h.local()) : answer);
+    } }));
+    const result = await h.controller.restoreTeamRundown('show', slice('Edited'), slice('Score'), () => true, () => presses);
+    return { h, result, shown: [h.local().cues[0].label, h.local().cues[0].values.home] };
+  };
+  const lost = { data: null, error: { message: 'Failed to fetch' } };
+  const saved = { data: { saved: true, updated_at: 'inverse' }, error: null };
+  const held = label => local => ({ data: { saved: false, updated_at: 'held', doc: { ...local, cues: cues(label, '0') } }, error: null });
+
+  const taken = await run([lost, held('Score')]);
+  assert.equal(taken.result.status, 'saved'); assert.equal(taken.h.requests.length, 2);
+  assert.deepEqual(taken.shown, ['Score', '0']);
+  const twice = await run([lost, lost]);
+  assert.equal(twice.result.status, 'failed'); assert.equal(twice.h.requests.length, 2, 'asked once more, never on and on');
+  assert.deepEqual(twice.shown, ['Edited', '0']);
+
+  for (const answers of [[saved], [lost, held('Score')], [lost, saved], [held('Edited'), saved]]) {
+    const { h, result, shown } = await run(answers, 0);
+    assert.equal(result.status, 'saved');
+    assert.deepEqual(shown, ['Score', '1']);
+    // The goal is still owed, over the undone rundown: a reload never brings the edit back.
+    assert.equal(h.outboxEntry().local.cues[0].values.home, '1');
+    assert.deepEqual([h.outboxEntry().base.cues[0].label, h.outboxEntry().base.cues[0].values.home], ['Score', '0']);
+  }
+  const theirs = await run([held('Theirs')], 0);
+  assert.equal(theirs.result.error, history.RUNDOWN_CHANGED);
+  assert.deepEqual(theirs.shown, ['Theirs', '1']);
+});
+
 test('inverse refuses pending writes and never adopts over a newer local edit during RPC', async () => {
   const waiting = harness(), expected = history.rundownSlice(waiting.local());
   assert.equal((await waiting.controller.restoreTeamRundown('show', expected, expected, () => true)).status, 'refused');
@@ -517,7 +557,7 @@ function refreshHarness(env = {}) {
   };
   const teams = () => reads.held ? new Promise(() => {}) : Promise.resolve({ teams: env.teams ?? [], members: [], error: null });
   const stubs = {
-    './supabase': { hasSession: async () => env.session ?? true, getSupabase: async () => sb },
+    './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: words => (words === 'Failed to fetch' ? 'no answer' : words), hasSession: async () => env.session ?? true, getSupabase: async () => sb },
     './teams': { listMyTeams: teams, listMyTeamMembers: teams },
     './assets': assets,
     './pacing': pacing,
@@ -540,6 +580,7 @@ function refreshHarness(env = {}) {
       setTeamShowsStatus: () => {},
     },
     '../model/rundownHistory': history,
+    '../model/cuePress': cuePress,
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => env.durable ?? false, libraryInUse: () => env.library ?? 'owner', commitDurableKey: async () => null },
@@ -1643,7 +1684,7 @@ test('of two tabs taking over one closed tab\'s edit at once, only the first kee
 test('the team save checks compare a view of the record and give the verdict the copied comparison gave (#3293)', () => {
   // Every check in the module compares `rundownView(record)`; the cases below are what each one sees.
   const checks = source.match(/sameRundown\([^;]*?\)\)?(?=[ |;)])/g) ?? [];
-  assert.equal(checks.length, 8, 'the eight checks in commitTeamRundownEdit and restoreTeamRundown');
+  assert.equal(checks.length, 7, 'the seven checks in commitTeamRundownEdit and restoreTeamRundown');
   for (const call of checks) assert.match(call, /^sameRundown\(rundownView\(/, call);
   assert.doesNotMatch(source, /rundownSlice\(/, 'no check copies the production');
 

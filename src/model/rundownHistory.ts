@@ -7,6 +7,7 @@ import { foldersContiguous, throughRefusal } from './showFolders.ts';
 import { selectionFrozen, selectionKeep, selectionReadOnly } from './productionData.ts';
 import { typedFrozen, typedKeep, typedValuesOf } from './ografTyped.ts';
 import { scrubAudienceCues } from './quizCues.ts';
+import { pressing, type CuePress } from './cuePress.ts';
 import { controlFrozen, controlKeep, isControlCue, isServerCue, readLocked } from './controlCue.ts';
 
 /** Only prepared rundown data. Air, publication, datasets and production metadata stay outside. */
@@ -297,6 +298,18 @@ export class RundownHistory {
       if (!this.undo.length) { this.clear(); return 'too-large'; }
     }
     return 'recorded';
+  }
+  /** This page's own press (./cuePress.ts): every rundown kept takes its values. A step that was only about
+   *  them has nothing left to undo and goes. */
+  press(press: CuePress, take = pressing(press)): void {
+    const value = (slice: RundownSlice, key: string) => slice.cues.find(cue => cue.id === press.cueId)?.values[key];
+    const kept = (entry: RundownHistoryEntry) => {
+      const moved = Object.keys(press.values).some(key => value(entry.before, key) !== value(entry.after, key));
+      entry.before = take(entry.before); entry.after = take(entry.after);
+      return !moved || !sameRundown(entry.before, entry.after);
+    };
+    this.undo = this.undo.filter(kept);
+    this.redo = this.redo.filter(kept);
   }
   peek(direction: 'undo' | 'redo'): RundownHistoryEntry | undefined { return this[direction][this[direction].length - 1]; }
   /** `landed` is the rundown the restore landed as when it differs from the snapshot it restored (a
