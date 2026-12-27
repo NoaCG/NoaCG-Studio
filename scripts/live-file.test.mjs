@@ -44,7 +44,7 @@ test('connecting a new file changes nothing, and its formulas come to what NoaCG
     const p = plan(show, book);
     assert.deepEqual(p.changes, [], id);
     assert.equal(p.fills.length, liveView(show).can.length, id);
-    assert.ok(!tooMuch(book, liveView(show)), id);
+    assert.ok(!tooMuch(book, book.read, 's1', false), id);
     const saved = await parseXlsx(await typeAndSave(book.bytes), 'NoaCG');
     assert.deepEqual(saved.rows, book.read.rows, id);
     assert.equal(saved.noValue, undefined, id);
@@ -82,6 +82,10 @@ test('a switch and a menu take a word and give a value, and anything else is an 
   // Two labels that a spreadsheet takes for one are shown by their values.
   assert.deepEqual(await shows(show, { 'Card!B4': 'maybe', 'Card!B5': 'Same', 'Card!B6': 'E*' }), { f0: null, f1: null, f2: null });
   assert.deepEqual(await shows(show, { 'Card!B4': null, 'Card!B5': null }), { f0: null, f1: null, f2: 'x' });
+  // Two forms of one letter are one to some programs; a "-" in a label is only a "-".
+  const alike = one(field('f0', 'dropdown', 'Pick', 'v2', { items: [{ text: 'ς', value: 'v1' }, { text: 'σ', value: 'v2' }, { text: 'Lower-third', value: 'v3' }] }));
+  assert.equal((await shows(alike, { 'Card!B4': 'σ' })).f0, null);
+  assert.equal((await shows(alike, { 'Card!B4': 'Lower-third' })).f0, 'v3');
   // One that is empty now stays empty.
   assert.equal((await shows(one(field('f0', 'checkbox', 'On', '')))).f0, '');
   const unknown = one(field('f0', 'dropdown', 'Pick', 'gone', { items }));
@@ -176,6 +180,8 @@ test('only what is ticked goes in, and what moved between the list and the write
 
   const moved = (change) => { const s = show(); change(s); return plan(s, book); };
   assert.deepEqual(moved((s) => { s.cues[0].values = { f0: 'Uno' }; }).changes.map((c) => [c.from, c.to]), [['Uno', 'One']]);
+  // A graphic without a cue shows its defaults, which can move too.
+  assert.deepEqual(moved((s) => { s.graphics[2] = graphic('Three', [field('f0', 'textfield', 'Name', 'Tre'), field('f1', 'textfield', 'Title', 'T')]); }).changes, [{ graphic: 'Three', cue: 'Three', fieldId: 'f0', from: 'Tre', to: 'Three' }]);
   assert.match(why(moved((s) => { s.cues.push({ id: 'n', sourceId: 'id One', label: 'n', values: { f0: 'Else' } }); }), 'One'), /words of their own/);
   assert.match(why(moved((s) => { s.graphics[0].name = 'First'; }), 'One'), /not in the production/);
   assert.match(why(moved((s) => s.graphics.shift()), 'One'), /not in the production/);
@@ -191,12 +197,18 @@ test('only what is ticked goes in, and what moved between the list and the write
 });
 
 test('more than one write can carry is said before the save', async () => {
-  const many = (n, size) => showOf(Array.from({ length: n }, (_, i) => graphic(`G${i}`, [field('f0', 'textfield', 'Name', 'ä'.repeat(size))])));
-  const over = async (show) => tooMuch(await made(show), liveView(show));
+  const many = (n, size, fields = 1) => showOf(Array.from({ length: n }, (_, i) => graphic(`G${i}`, Array.from({ length: fields }, (_, f) => field(`f${f}`, 'textfield', `Quarter-final ${f}, upper player: name`, 'ä'.repeat(size))))));
+  const over = async (show, typed = false) => { const book = await made(show); return tooMuch(book, book.read, 's1234567890', typed); };
   assert.equal(await over(many(40, 10)), false);
   assert.equal(await over(many(41, 10)), true);
   assert.equal(await over(many(2, 12_000)), false);
   assert.equal(await over(many(2, 13_000)), true);
+  // Many short values: each goes with its path.
+  assert.equal(await over(many(40, 5, 10)), false);
+  assert.equal(await over(many(40, 5, 25)), true);
+  // A file that was typed in may use the room that the first one leaves.
+  assert.equal(await over(many(2, 15_000), true), false);
+  assert.equal(await over(many(2, 21_000), true), true);
 });
 
 test('the two files are told apart', async () => {

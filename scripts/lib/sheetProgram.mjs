@@ -15,7 +15,7 @@ const escaped = (text) => text.replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_').replac
 const text = (v) => (v === null ? '' : typeof v === 'boolean' ? String(v).toUpperCase() : String(v));
 const alike = (a, b) => text(a).toLowerCase() === text(b).toLowerCase();
 /** MATCH's own signs as a regular expression. */
-const pattern = (key) => new RegExp(`^${[...key.matchAll(/~([~*?])|([*?])|([^])/gu)].map(([, literal, sign, other]) => (sign ? (sign === '*' ? '[^]*' : '[^]') : (literal ?? other).replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&'))).join('')}$`, 'iu');
+const pattern = (key) => new RegExp(`^${[...key.matchAll(/~([~*?])|([*?])|([^])/gu)].map(([, literal, sign, other]) => (sign ? (sign === '*' ? '[^]*' : '[^]') : (literal ?? other).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'))).join('')}$`, 'iu');
 
 /** The tokens of a formula. */
 const tokens = (formula) => [...formula.matchAll(/"((?:[^"]|"")*)"|'((?:[^']|'')*)'!|(\$?[A-Z]+\$?\d+)(?![A-Z(])|([A-Z]+)\(|(\d+(?:\.\d+)?)|(<>|[&=>(),:])|(.)/g)].map((m) =>

@@ -161,6 +161,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
       // The first time it must be the workbook itself; after that it is the operator's.
       if (!book.handle && !sameCells(back, book.read)) return say(`${handle.name} did not come back as it was saved. Nothing is connected. Save it again under another name.`);
       if (book.handle && !sameCells(back, book.read)) {
+        if (book.live && tooMuch(book.live, back, book.id, true)) return say(`${handle.name} has too much in it to go on air at once. Take some of it out, save it and press again. Nothing is connected.`);
         setBook({ ...book, read: back });
         return say(`${handle.name} has changed. Look at what it would do, then press again.`);
       }
@@ -174,7 +175,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   const airing = plan && onAir ? plan.fills.filter((g) => onAir.has(g)) : [];
   const changes = plan?.changes.length ?? 0;
   const live = book?.live;
-  const large = !!live && tooMuch(live, liveView(show));
+  const large = !!live && !book.handle && tooMuch(live, book.read, book.id, false);
   // A graphic that cannot go in has its reason below, not a tick.
   const ticks = live && show.graphics.map((g) => g.name).filter((name) => plan!.fills.includes(name) || (off.has(name) && !plan!.left.some((l) => l.graphic === name)));
   return (

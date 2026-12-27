@@ -551,8 +551,8 @@ or more graphics can go into a file. A production with a kit's workbook keeps th
     stands outside the sorted columns. A cut cell leaves the workbook's Normal style behind, so that style is Text and not locked. The end line of a list says that nothing under it is read.
 11. **It opens anywhere, and it is small enough to go out**: part 1's rule 8 on programs. Tab names have at most 31 characters, none of `[ ] : * ? / \`, no apostrophe at an end, are unique whatever their
     capitals, and none is NoaCG, History, Choices or the first tab's. A list over 200 rows or a text over 32,767 characters leaves its graphic out, named. In a published production one write with its state may have
-    262,144 bytes (which hold the values three times) and 50 graphics in five seconds; a file over that would say connected and never reach the output. So the first write is measured before the save, with room to
-    type: about 50 KB of values and 40 graphics. Above it the page asks to take a tick away.
+    262,144 bytes (which hold the values and their rows' names three times) and 50 graphics in five seconds; a file over that would say connected and never reach the output. So the first write is measured before the save, with room to
+    type: 150,000 bytes as they are sent and 40 graphics. Above it the page asks to take a tick away. A saved file that somebody typed in before it is connected is measured again, against 240,000 bytes.
 
 **When the page cannot connect it.** Which row belongs to which field is known only to the open page. "Connect the file you saved" works until it is closed. After that it is connected with Connect data
 from the NoaCG tab, each field picked by hand, because the rows carry the graphic's name. So Firefox and Safari get no download here; they say "in Chrome or Edge".

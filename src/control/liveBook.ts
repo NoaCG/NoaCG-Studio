@@ -32,8 +32,10 @@ const CHOICES = 'Choices';
 const MAX_ROWS = 200;
 const MAX_PARTS = 30;
 const MAX_CELL = 32_767;
-/** What a published production's one write can carry, with room to type (rule 11 of the spec). */
-const MAX_VALUES = 50_000;
+/** Bytes that a published production's one write can carry are 262,144 (rule 11 of the spec): the first
+ *  file leaves room to type, and one that was typed in may use nearly all of it. */
+const ROOM_TO_TYPE = 150_000;
+const MAX_WRITE = 240_000;
 export const MAX_GRAPHICS = 40;
 /** Lines joined by one formula, which holds at most 8,192 characters. */
 const CHUNK = 25;
@@ -114,7 +116,7 @@ const placed = (col: number, head: number, end: number, row: number, tab?: strin
 const partOf = (at: string, typed: string): Typed => ({ formula: `SUBSTITUTE(SUBSTITUTE(${at}&"","|","/"),CHAR(10)," ")`, text: typed.replace(/\|/g, '/').replace(/\n/g, ' ') });
 
 /** Letters that spreadsheet programs may take for the same: MATCH does not tell capitals apart. */
-const folded = (text: string) => text.normalize('NFKC').toLowerCase().replace(/ß/g, 'ss');
+const folded = (text: string) => text.normalize('NFKC').toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ');
 
 /** What a menu's or a switch's cell shows for each choice, or null where two could not be told apart. */
 function choicesOf(d: FieldDescriptor): { word: string; value: string }[] | null {
@@ -404,10 +406,11 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
 }
 
 /** Whether a file is more than one write to a published production, or one read of a file, can carry. */
-export function tooMuch(book: LiveBook, view: LiveView): boolean {
-  const names = new Set(book.rows.map((r) => r.graphic));
-  const text = view.can.filter((g) => names.has(g.name)).flatMap((g) => g.fields.map((d) => g.values[d.key])).join('');
-  return names.size > MAX_GRAPHICS || new TextEncoder().encode(JSON.stringify(text)).length > MAX_VALUES || book.bytes.byteLength > FILE_MAX_BYTES;
+export function tooMuch(book: LiveBook, read: Rows, id: string, typed: boolean): boolean {
+  // A row goes as a write, in the snapshot and in the content the reader keeps.
+  const row = [...liveValues(read, id, book.rows).values()];
+  const bytes = new TextEncoder().encode(JSON.stringify([row, row, row])).length;
+  return new Set(book.rows.map((r) => r.graphic)).size > MAX_GRAPHICS || bytes > (typed ? MAX_WRITE : ROOM_TO_TYPE) || book.bytes.byteLength > FILE_MAX_BYTES;
 }
 
 // ── What connecting it does ───────────────────────────────────────────────────
@@ -439,7 +442,7 @@ export function planLive(view: LiveView, read: Rows, id: string, book: Pick<Live
     if (wrong) { skip(`the file has nothing it can show for ${wrong.d.label}`); continue; }
     plan.fills.push(name);
     for (const { row, path } of values) plan.entries.push({ graphic: name, fieldId: row.field, path: path! });
-    for (const cue of g.cues) {
+    for (const cue of g.cues.length > 0 ? g.cues : [{ label: g.name, values: g.values }]) {
       for (const { d, to } of values) {
         if (plainText(d, to!) !== plainText(d, cue.values[d.key])) plan.changes.push({ graphic: name, cue: cue.label, fieldId: d.key, from: cue.values[d.key], to: to! });
       }
