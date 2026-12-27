@@ -35,6 +35,7 @@ import {
   CANVAS_MARK,
 } from './canvasControlProtocol';
 import { COUNT_RECOVERY_JS } from '../model/countRecovery';
+import { HIDDEN_TIME_JS } from './hiddenTime';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 
@@ -294,10 +295,19 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(reportGraphicBox, 'report')}
   ${serializeHelper(measureGraphic, 'measureBox')}
   ${COUNT_RECOVERY_JS}
+  ${HIDDEN_TIME_JS}
+  /* The wait the queue stands on now, or null: is it over, and what ends it. A hidden page's timers run
+     rarely, so a page that comes back ends a wait that is over itself (below), or an old command would
+     play after its return. A wait that is not over yet goes on as on any page. */
+  var queueWait = null;
+  function waitUntil(at, end) {
+    queueWait = { over: function () { return Date.now() >= at; }, end: end };
+  }
   function waitFonts(cb) {
     if (document.fonts && document.fonts.ready) {
       var done = false;
-      var go = function () { if (done) return; done = true; cb(); };
+      var go = function () { if (done) return; done = true; queueWait = null; cb(); };
+      waitUntil(Date.now() + 400, go);
       document.fonts.ready.then(go, go);
       setTimeout(go, 400);
     } else {
@@ -384,9 +394,23 @@ window.addEventListener('unhandledrejection', function (ev) {
   var waiting = false;
   var backlog = [];
   function drain() {
-    while (!waiting && backlog.length > 0) run(backlog.shift());
+    while (!waiting && backlog.length > 0) {
+      var next = backlog.shift();
+      /* A hidden page's animations stand still: they are brought to this command's own time first. */
+      bringUp(next.arrived);
+      run(next);
+    }
     holdStill();
   }
+  /* The page is hidden, or back (#4619, preview/hiddenTime.ts). Its own event, heard before its first
+     new frame: what still waits runs now, each command at the time it came, and the animations come
+     level with now. */
+  document.addEventListener('visibilitychange', function () {
+    if (pageHidden()) { if (stoodAt === null) leave(); return; }
+    while (queueWait && queueWait.over()) queueWait.end();
+    comeBack();
+  });
+  if (pageHidden()) leave();
   /* A STILL PREVIEW (previewProtocol.ts 'settle' with still, the wizard on a phone, #3159): the
      settled frame with the clock stopped. GSAP wakes its own ticker whenever anything new is
      tweened, a refit or an update included, so being still is a MODE that is restated after every
@@ -643,13 +667,19 @@ window.addEventListener('unhandledrejection', function (ev) {
     waiting = true;
     if (!stepsUntil) stepsUntil = Date.now() + ms;
     var until = stepsUntil;
-    var watch = setInterval(function () {
-      if (Date.now() < until && motionRunning()) return;
+    function go() {
       clearInterval(watch);
+      queueWait = null;
       cb();
       waiting = false;
       drain();
-    }, 50);
+    }
+    function over() {
+      bringUp(Date.now());
+      return Date.now() >= until || !motionRunning();
+    }
+    var watch = setInterval(function () { if (over()) go(); }, 50);
+    queueWait = { over: over, end: go };
   }
   /* TYPE AND COLOUR (previewProtocol.ts 'style'). The variables go on documentElement, which no
      reset under the graphic's root wipes, and REPLACE the ones set before; the faces they name are
@@ -771,9 +801,11 @@ window.addEventListener('unhandledrejection', function (ev) {
     function release() {
       if (released) return;
       released = true;
+      queueWait = null;
       waiting = false;
       drain();
     }
+    waitUntil(Date.now() + 400, release);
     setTimeout(release, 400);
     Promise.all(loads).then(function () {
       if (seq !== styleSeq) return release();
@@ -796,6 +828,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     if (ev.source !== window.parent) return;
     var msg = ev.data;
     if (!msg || msg.type !== ${JSON.stringify(PREVIEW_CMD_TYPE)}) return;
+    msg.arrived = Date.now();
     backlog.push(msg);
     drain();
   });

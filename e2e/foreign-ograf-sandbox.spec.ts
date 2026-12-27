@@ -255,6 +255,22 @@ test.describe('a foreign OGraf package on the output stage', () => {
     await expect(board).toHaveAttribute('data-on', 'false');
     expect(await returnsOf(page, 'benign')).toHaveLength(7);
 
+    // Not one of those skipped its animation. While the page is hidden each does (#4619): no frame
+    // comes, so an animation would wait and play at the return, on air.
+    await expect(board).not.toHaveAttribute('data-skips');
+    const hide = (state: string) => page.evaluate((state) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state }), state);
+    await hide('hidden');
+    await apply(page, 'benign', { t: 'play' });
+    await apply(page, 'benign', { t: 'update', data: { score: '8' } });
+    await apply(page, 'benign', { t: 'event', event: 'highlight', payload: { tint: 'gold' } });
+    await apply(page, 'benign', { t: 'stop' });
+    await expect(board).toHaveAttribute('data-skips', 'play update custom stop ');
+    await hide('visible');
+    await apply(page, 'benign', { t: 'play' });
+    await apply(page, 'benign', { t: 'stop' });
+    await expect(board).toHaveAttribute('data-on', 'false');
+    await expect(board).toHaveAttribute('data-skips', 'play update custom stop ');
+
     // Off air is taken from INSIDE the document, as for a NoaCG layer: the frame stays composited.
     const hostStage = page.frameLocator('iframe[title="benign"]').locator('#stage');
     await page.evaluate(() => (window as unknown as { __stage: { setVisible(v: boolean): void } }).__stage.setVisible(false));

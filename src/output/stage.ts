@@ -876,8 +876,10 @@ export function createOutputStage(
     if (call === 'custom') acts.set(key, (acts.get(key) ?? 0) + 1);
     if (msg.t === 'step' && msg.step.goto !== undefined) wentTo.add(key);
     else if (call === 'play' || call === 'stop') wentTo.delete(key);
-    // A late Take replays out of sight and lands at once (G2 section 3, S4).
-    layer.send(msg, hiddenPackages.has(key));
+    // A late Take replays out of sight and lands at once (G2 section 3, S4). So does every action while
+    // the page itself is hidden: a package's clock cannot be moved on from here, so its animation would
+    // wait and play at the return, on air (#4619; for our own graphics, preview/hiddenTime.ts).
+    layer.send(msg, hiddenPackages.has(key) || document.visibilityState === 'hidden');
     // Said at once, not with the answer: a report banked meanwhile counts the row as applied, so a
     // restart before the answer must read an action as `acted` and a Take, step or Out as no known
     // step, never the state before it.

@@ -6,7 +6,7 @@
 // covers: {src/preview/composeDocument.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
 // AC-4 of docs/work-specs/obs-scenes/spec.md (a scene link's settled Take) is the last describe.
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Frame, type Page } from '@playwright/test';
 
 /**
  * WHAT A BROWSER SOURCE SEES WHILE THE OUTPUT PAGE LOADS (docs/CLOUD_PLAYOUT.md §3).
@@ -81,10 +81,33 @@ const steps = {
   }),
 };
 
+// And one whose moves start the next: an entrance, a card that clears itself five seconds after it, a
+// "goal" of two parts, a count that a call on the timeline starts, and sounds. Every call is written down.
+const chain = {
+  create: () => ({
+    ...lt01.create(),
+    html: '<div id="card">On</div><div id="goal">GOAL</div><div id="after">1-0</div><div id="spin">~</div>',
+    css: '#card, #goal, #after { opacity: 0; }',
+    js: [
+      'window.calls = []; window.heard = []; window.countFrom = 0;',
+      'window.noacgSoundStart = function (s) { window.heard.push(s.mode); };',
+      "gsap.to('#spin', { x: 100, duration: 1, repeat: -1, ease: 'none' });",
+      'var leave = null;',
+      "window.update = function (d) { window.calls.push('update'); if (JSON.parse(d).bad) throw new Error('bad'); };",
+      "window.play = function () { window.calls.push('play'); if (leave) leave.kill();",
+      "  noacgSoundStart({ mode: 'one' });",
+      "  gsap.timeline().fromTo('#card', { opacity: 0 }, { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); noacgSoundStart({ mode: 'one' }); noacgSoundStart({ mode: 'loop' }); });",
+      "  leave = gsap.delayedCall(6, function () { gsap.to('#card', { opacity: 0, duration: 1 }); }); };",
+      "window.stop = function () { window.calls.push('stop'); if (leave) leave.kill(); gsap.to('#card', { opacity: 0, duration: 1 }); };",
+      "window.next = function () { window.calls.push('next'); gsap.to('#goal', { opacity: 1, duration: 1, onComplete: function () { gsap.to('#goal', { opacity: 0, duration: 1, delay: 2, onComplete: function () { gsap.to('#after', { opacity: 1, duration: 1 }); } }); } }); };",
+    ].join(' '),
+  }),
+};
+
 // As main.ts does: the page's code runs, so output.html need not open the page again.
 window.__outputStarted?.();
 const q = new URLSearchParams(location.search);
-const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps };
+const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps, chain };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
 const graphics = [];
@@ -801,4 +824,279 @@ test.describe('the /output shell, a scene link\'s settled Take', () => {
       await expect.poll(travel, { message: 'it moves after a new Take', timeout: 8_000 }).toBeGreaterThan(0.2);
     });
   }
+});
+
+/**
+ * AN OUTPUT THAT WAS HIDDEN COMES BACK (#4619). An OBS source whose scene is not shown, or a minimised
+ * window, says `hidden` and gets no animation frames, while commands still arrive. Everything they
+ * started used to wait there and play at the return, on air: graphics taken off minutes ago, one after
+ * another. The return is read in the page's own `visibilitychange`, before any new frame, so "never in
+ * one frame" is a fact about what the first frame would draw, not a picture that might fall between.
+ */
+test.describe('the /output shell, hidden and shown again', () => {
+  let harness: { swapped: boolean };
+
+  /** In every document of the page, before its scripts: hidden, no animation frame runs and no timer
+   *  fires sooner than a second. `__pass(ms)` moves the wall clock on, so minutes need no waiting. */
+  const HIDEABLE = `(() => {
+    let hidden = !!window.__startHidden, skew = 0, held = [];
+    const now = Date.now.bind(Date), RealDate = Date;
+    window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(now() + skew); } static now() { return now() + skew; } };
+    const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => { let id; const go = (t) => { if (hidden) held.push([id, cb]); else cb(t); }; id = raf(go); return id; };
+    window.cancelAnimationFrame = (id) => { held = held.filter((h) => h[0] !== id); caf(id); };
+    const st = window.setTimeout.bind(window), si = window.setInterval.bind(window);
+    window.setTimeout = (fn, ms, ...rest) => st(fn, hidden ? Math.max(1000, Number(ms) || 0) : ms, ...rest);
+    window.setInterval = (fn, ms, ...rest) => si(fn, hidden ? Math.max(1000, Number(ms) || 0) : ms, ...rest);
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden });
+    window.__pass = (ms) => { skew += ms; };
+    window.__hide = (on, silent) => {
+      hidden = on;
+      if (!silent) document.dispatchEvent(new Event('visibilitychange'));
+      if (!on) held.splice(0).forEach((h) => raf(h[1]));
+    };
+  })();`;
+
+  type W = { __hide(on: boolean, silent?: boolean): void; __pass(ms: number): void; gsap: { globalTimeline: { time(): number }; ticker: { time: number } }; calls: string[]; heard: string[]; countFrom: number };
+  type Stage = { apply(g: string, m: unknown): void; whenLoaded(): Promise<void> };
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 270 });
+    await page.addInitScript(HIDEABLE);
+    harness = await mountHarness(page);
+  });
+
+  test.afterEach(() => {
+    expect(harness.swapped, 'the /output shell still loads its boot module the way this spec swaps').toBe(true);
+  });
+
+  async function open(page: Page, designs: string) {
+    await page.goto(`/first-paint/output?designs=${designs}`);
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady, undefined, { polling: 50 });
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.whenLoaded());
+    const docs = new Map<string, Frame>();
+    for (const f of page.frames()) if (f !== page.mainFrame()) docs.set((await (await f.frameElement()).getAttribute('title')) ?? '', f);
+    const doc = (key: string) => docs.get(key)!;
+    const each = async (run: (f: Frame) => Promise<unknown>) => { for (const f of page.frames()) await run(f); };
+    return {
+      doc,
+      hide: () => each((f) => f.evaluate(() => (window as unknown as W).__hide(true))),
+      pass: (ms: number) => each((f) => f.evaluate((ms) => (window as unknown as W).__pass(ms), ms)),
+      /** Commands, each run in its document before this answers. */
+      send: async (key: string, ...msgs: unknown[]) => {
+        await page.evaluate(([k, list]) => { for (const m of list as unknown[]) (window as unknown as { __stage: Stage }).__stage.apply(k as string, m); }, [key, msgs] as const);
+        await motionOf(page, key);
+      },
+      /** Show the page and read, in the same task, what each graphic's first frame will draw. */
+      show: async (read: (id: string) => number = drawnOpacity) => {
+        const out: Record<string, number> = {};
+        for (const [key, f] of docs) {
+          out[key] = await f.evaluate(([src]) => {
+            (window as unknown as W).__hide(false);
+            return (new Function(`return (${src})`)() as (id: string) => number)('');
+          }, [String(read)] as const);
+        }
+        await page.evaluate(() => (window as unknown as W).__hide(false));
+        return out;
+      },
+    };
+  }
+
+  /** The most any text or panel of the document draws: 0 is a graphic with nothing on screen. */
+  function drawnOpacity(): number {
+    let most = 0;
+    document.querySelectorAll('body *').forEach((el) => {
+      if (/^(SCRIPT|STYLE)$/.test(el.tagName) || (el as HTMLElement).offsetWidth === 0) return;
+      let shown = 1;
+      for (let at: Element | null = el; at; at = at.parentElement) {
+        const css = getComputedStyle(at);
+        if (css.visibility === 'hidden' || css.display === 'none') shown = 0;
+        shown *= Number(css.opacity);
+      }
+      most = Math.max(most, shown);
+    });
+    return Math.round(most * 100) / 100;
+  }
+  const parts = (f: Frame) => f.evaluate(() => Object.fromEntries(['card', 'goal', 'after'].map((id) => [id, Math.round(Number(getComputedStyle(document.getElementById(id)!).opacity) * 100) / 100])));
+  const running = (f: Frame) => f.evaluate(() => {
+    type Kid = { isActive(): boolean; duration(): number; totalDuration(): number };
+    return (window as unknown as { gsap: { globalTimeline: { getChildren(a: boolean, b: boolean, c: boolean): Kid[] } } }).gsap.globalTimeline.getChildren(false, true, true).filter((k) => k.isActive() && k.duration() > 0 && k.totalDuration() < 1e9).length;
+  });
+
+  test('what went off while hidden is not in one frame, and what is on stands there finished', async ({ page }) => {
+    const out = await open(page, 'lt01,st01,rs01,br01');
+    await out.send('lt01', { t: 'play' });
+    await out.send('br01', { t: 'play' });
+    await page.waitForTimeout(2_500);
+    const onAir = await out.doc('br01').evaluate(() => document.body.innerHTML);
+    await out.hide();
+    await out.send('lt01', { t: 'stop' });
+    await out.pass(60_000);
+    await out.send('st01', { t: 'play' });
+    await out.pass(60_000);
+    await out.send('st01', { t: 'stop' });
+    await out.send('rs01', { t: 'play' });
+    await out.pass(60_000);
+    expect(await out.show()).toEqual({ lt01: 0, st01: 0, rs01: 1, br01: 1 });
+    for (const key of ['lt01', 'st01', 'rs01', 'br01']) expect(await running(out.doc(key)), `${key}: nothing with an end still runs`).toBe(0);
+    expect(await out.doc('br01').evaluate(() => document.body.innerHTML), 'the graphic on air throughout was not touched').toBe(onAir);
+    // And it stays so.
+    await page.waitForTimeout(600);
+    for (const key of ['lt01', 'st01']) expect(await out.doc(key).evaluate(drawnOpacity), `${key} later`).toBe(0);
+  });
+
+  test('a Take from just before the return is part way, and one after it plays its entrance', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.hide();
+    await out.pass(120_000);
+    // Posted, not waited for: a hidden page's timers are slow, and this is about the last 0.4 s.
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('chain', { t: 'play' }));
+    await expect.poll(() => out.doc('chain').evaluate(() => (window as unknown as W).calls), { intervals: [20] }).toEqual(['play']);
+    await out.pass(400);
+    await out.show();
+    const card = (await parts(out.doc('chain'))).card;
+    expect(card, 'the entrance is about 0.4 s in').toBeGreaterThan(0.3);
+    expect(card).toBeLessThan(0.95);
+    await expect.poll(async () => (await parts(out.doc('chain'))).card, { timeout: 5_000 }).toBe(1);
+    await out.send('chain', { t: 'stop' });
+    await expect.poll(async () => (await parts(out.doc('chain'))).card, { timeout: 5_000 }).toBe(0);
+    await out.send('chain', { t: 'play' });
+    expect((await parts(out.doc('chain'))).card, 'a Take on a shown page starts from nothing').toBeLessThan(0.5);
+  });
+
+  test('what a move starts at its end has its own time: a goal of parts, a card that clears itself, a count', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await out.hide();
+    const taken = await doc.evaluate(() => Date.now());
+    await out.send('chain', { t: 'play' }, { t: 'next' });
+    await out.pass(1_000);
+    // Read by the state reply, which every command brings up to its own time.
+    await motionOf(page, 'chain');
+    expect(await parts(doc), 'the goal is up').toMatchObject({ card: 1, goal: 1, after: 0 });
+    await out.pass(3_600_000);
+    await out.show();
+    expect(await parts(doc), 'the goal is over, its result stands, the card has cleared itself').toEqual({ card: 0, goal: 0, after: 1 });
+    expect(await running(doc)).toBe(0);
+    const from = await doc.evaluate(() => (window as unknown as W).countFrom);
+    expect(from - taken, 'the count started a second after the Take, not at the return').toBeGreaterThan(900);
+    expect(from - taken).toBeLessThan(1_700);
+    expect(await doc.evaluate(() => (window as unknown as W).calls), 'each command ran once, in order').toEqual(['play', 'next']);
+    expect(await doc.evaluate(() => Math.abs(Date.now() - new Date().getTime())), 'the wall clock is the real one again').toBeLessThan(50);
+  });
+
+  test('a one-shot sound long past is not played at the return, a loop still is', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.hide();
+    await out.send('chain', { t: 'play' });
+    await out.pass(4_000);
+    await out.show();
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).heard)).toEqual(['one', 'loop']);
+  });
+
+  test('hidden and shown over and over, the animation clock neither runs ahead nor falls back', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    const drift = await doc.evaluate(async () => {
+      const w = window as unknown as W;
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const from = { wall: Date.now(), at: w.gsap.globalTimeline.time() };
+      let last = from.at;
+      let back = 0;
+      for (let i = 0; i < 12; i++) {
+        w.__hide(true);
+        w.__pass(i % 3 === 0 ? 40 : i % 3 === 1 ? 300 : 5_000);
+        // A second thing that hears of the change twice, and a command meanwhile, change nothing.
+        document.dispatchEvent(new Event('visibilitychange'));
+        w.__hide(false);
+        await wait(70);
+        const at = w.gsap.globalTimeline.time();
+        if (at < last) back += 1;
+        last = at;
+      }
+      await wait(100);
+      return { back, off: Math.round((w.gsap.globalTimeline.time() - from.at) * 1000 - (Date.now() - from.wall)) };
+    });
+    expect(drift.back).toBe(0);
+    expect(Math.abs(drift.off), `off by ${drift.off} ms`).toBeLessThan(250);
+  });
+
+  for (const away of [300, 450, 600]) {
+    test(`a graphic on its way in stands where it should after ${away} ms away`, async ({ page }) => {
+      const out = await open(page, 'chain');
+      const doc = out.doc('chain');
+      const off = await doc.evaluate(async (away) => {
+        const w = window as unknown as W & { play(): void };
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const card = () => Number(getComputedStyle(document.getElementById('card')!).opacity);
+        w.play();
+        await wait(200);
+        const from = { wall: Date.now(), card: card() };
+        w.__hide(true);
+        for (const t = performance.now(); performance.now() - t < away;);
+        w.__hide(false);
+        await wait(60);
+        return Math.round((card() - from.card) * 1000 - (Date.now() - from.wall));
+      }, away);
+      expect(Math.abs(off), `the entrance is off by ${off} ms`).toBeLessThan(120);
+    });
+  }
+
+  test('a computer whose clock is set back while the page is hidden still shows only what is on', async ({ page }) => {
+    const out = await open(page, 'lt01,rs01');
+    await out.send('lt01', { t: 'play' });
+    await page.waitForTimeout(1_500);
+    await out.hide();
+    await out.pass(60_000);
+    await out.send('lt01', { t: 'stop' });
+    await out.pass(-3_600_000);
+    await out.send('rs01', { t: 'play' });
+    await page.waitForTimeout(3_000);
+    expect(await out.show()).toEqual({ lt01: 0, rs01: 1 });
+  });
+
+  test('a page that opens hidden shows its graphics finished when it is first seen', async ({ page }) => {
+    await page.addInitScript(() => { (window as unknown as { __startHidden: boolean }).__startHidden = true; });
+    // The one above runs after HIDEABLE has read it, so HIDEABLE runs again behind it.
+    await page.addInitScript(HIDEABLE);
+    const out = await open(page, 'lt01,rs01');
+    await out.send('lt01', { t: 'play' });
+    await out.send('rs01', { t: 'play' });
+    await out.pass(60_000);
+    await out.send('lt01', { t: 'stop' });
+    await out.pass(60_000);
+    expect(await out.show()).toEqual({ lt01: 0, rs01: 1 });
+  });
+
+  test('a page that stalls while it is shown is left alone', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    // Four seconds with no frame and no word that the page is hidden, then the Take plays from its start.
+    await doc.evaluate(() => (window as unknown as W).__hide(true, true));
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('chain', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls), { timeout: 5_000 }).toEqual(['play']);
+    await out.pass(4_000);
+    await doc.evaluate(() => (window as unknown as W).__hide(false, true));
+    await page.waitForTimeout(60);
+    expect((await parts(doc)).card).toBeLessThan(0.6);
+  });
+
+  test('an hour behind a ticker, a holding screen and a card with a fault costs no noticeable time', async ({ page }) => {
+    const out = await open(page, 'tk01,ss21,chain');
+    for (const key of ['tk01', 'ss21', 'chain']) await out.send(key, { t: 'play' });
+    await page.waitForTimeout(1_500);
+    await out.hide();
+    await out.pass(1_800_000);
+    await out.send('chain', { t: 'update', data: { bad: 'x' } }, { t: 'stop' });
+    await out.pass(1_800_000);
+    const took: Record<string, number> = {};
+    for (const key of ['tk01', 'ss21', 'chain']) {
+      took[key] = await out.doc(key).evaluate(() => { const t = performance.now(); (window as unknown as W).__hide(false); return Math.round(performance.now() - t); });
+    }
+    for (const key of Object.keys(took)) expect(took[key], `${key}: ${JSON.stringify(took)} ms`).toBeLessThan(1_000);
+    expect((await parts(out.doc('chain'))).card).toBe(0);
+    expect(await out.doc('tk01').evaluate(drawnOpacity)).toBe(1);
+    expect(await out.doc('ss21').evaluate(drawnOpacity)).toBe(1);
+  });
 });
