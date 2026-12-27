@@ -1,4 +1,4 @@
-// guards: src/control/obsSceneSend.ts, src/control/obsSceneLook.ts, src/control/controlSend.ts, src/control/playoutLink.ts, src/model/controlCue.ts
+// guards: src/control/obsSceneSend.ts, src/control/bridgeLook.ts, src/control/controlSend.ts, src/control/playoutLink.ts, src/model/controlCue.ts
 //
 // AN OBS SCENE CUE'S TAKE (docs/work-specs/obs-scene-cues/spec.md), run in Node: what one press sends and
 // why it would not, what the row warns of before, a cue of a later version, and the page's call to the
@@ -10,7 +10,7 @@ import './lib/tsResolve.mjs';
 
 const { controlBlocker, controlDetails, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { obsSceneTake, obsSceneWarning } = await import('../src/control/obsSceneSend.ts');
-const { watchObsScenes } = await import('../src/control/obsSceneLook.ts');
+const { watchLook } = await import('../src/control/bridgeLook.ts');
 const { storePart } = await import('../src/control/storePart.ts');
 const { controlFrozen, controlKeep, controlReadOnly, emptyObsSceneControl, oscOutMessage, readControl } = await import('../src/model/controlCue.ts');
 const { throughMisfit } = await import('../src/model/showFolders.ts');
@@ -112,7 +112,7 @@ test('the page looks at OBS every three seconds while it is visible, one questio
   let answers = [];
   let asked = 0;
   const has = (program) => ({ found: { program, scenes: ['Camera 1'], transitions: [] } });
-  const watch = watchObsScenes(look, {
+  const watch = watchLook(look, {
     every: (ms, run) => (assert.equal(ms, 3000), timers.add(run), () => timers.delete(run)),
     onVisible: (run) => (visible.add(run), () => visible.delete(run)),
     hidden: () => hidden,

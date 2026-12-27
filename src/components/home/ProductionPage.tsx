@@ -7377,6 +7377,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
+            timers={BRIDGE_IO}
             onSendTest={practised === null ? (cue) => void sendTest(cue) : undefined}
             writeRundown={writeDeviceCue}
             pendingRef={oscPending}
@@ -7393,6 +7394,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
+            timers={BRIDGE_IO}
             onSendTest={practised === null ? (cue) => void sendTest(cue) : undefined}
             writeRundown={writeDeviceCue}
             pendingRef={oscPending}
@@ -7458,6 +7460,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
+            timers={BRIDGE_IO}
             onSendTest={practised === null ? (cue, which) => void sendTest(cue, which) : undefined}
             setNote={setNote}
             writeRundown={writeDeviceCue}
