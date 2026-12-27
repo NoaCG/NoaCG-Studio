@@ -160,6 +160,9 @@ export function pressMarker(book: MarkerBook, live: LiveCueMap, graphic: string,
  * them, unless a newer press stands, or the marker names a cue none of them did (another screen moved
  * it since). Another screen's cue marker heard meanwhile is what stood before them from then on
  * (`foreignMarker`). An older press still out does not count: the marker names it once it lands.
+ * Nor does one answered as landed after a newer press's row was heard: if it did commit later, its
+ * own row says so, and a lost answer counts as landed for every graphic of the send, those the
+ * server left alone included (hostedControl.ts `sendControlVerbOnce`).
  *
  * `ordered` false is protocol 1 (hostedControl.ts `sendsInOrder`): the server keeps no per-graphic
  * order, so an older press can commit after a newer one and be what airs. There the last answer is
@@ -172,14 +175,15 @@ export function answerMarker(book: MarkerBook, live: LiveCueMap, graphic: string
   if (!t || !press) return { book };
   const out = t.out.filter((p) => p.n !== n);
   const newerLanded = ordered && t.landed !== null && t.landed.n > n;
-  const kept = landed && !newerLanded && !press.replaced ? press : t.landed;
+  const rowOver = ordered && landed && (t.row ?? 0) > n;
+  const kept = landed && !newerLanded && !rowOver && !press.replaced ? press : t.landed;
   let next: MarkerBook;
   if (out.length > 0) next = { ...book, [graphic]: { ...t, out, landed: kept } };
   else {
     const { [graphic]: _done, ...rest } = book;
     next = rest;
   }
-  if (press.replaced) return { book: next };
+  if (press.replaced || rowOver) return { book: next };
   if (landed && !newerLanded && (!ordered || !out.some((p) => p.n > n))) return { book: next, write: press.cue };
   if (landed || newerLanded || out.some((p) => p.n > n)) return { book: next };
   const now = live[graphic] ?? null;

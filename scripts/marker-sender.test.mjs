@@ -258,105 +258,153 @@ function rng(seed) {
   };
 }
 
+/** The page above sends one All out of two graphics; the server takes only `Lower` off, because its
+ *  own newer Take on `Bug` committed first. The answer is lost, and `Lower`'s row makes it a landing
+ *  for the whole send (hostedControl.ts `sendControlVerbOnce`). */
+test("a lost All out heard landing on one graphic never marks over a newer Take's row on another (#4565)", () => {
+  for (const answerFirst of [true, false]) {
+    const { state, sender } = page({ Bug: 'c0', Lower: 'l0' });
+    const send = (...items) => {
+      const { batches, pressed } = sender.stamp([items.map(([graphic, cue]) => ({ graphic, msg: { t: 'cue', cue } }))]);
+      sender.press(pressed);
+      for (const [graphic, cue] of items) state.live = withLiveCue(state.live, graphic, cue);
+      return { rows: batches[0], pressed };
+    };
+    const allOut = send(['Bug', null], ['Lower', null]);
+    const take = send(['Bug', 'c2']);
+    if (answerFirst) sender.answer(take.pressed, () => true);
+    sender.heardOwn([take.rows[0]]);
+    if (!answerFirst) sender.answer(take.pressed, () => true);
+    sender.heardOwn([allOut.rows[1]]);
+    sender.answer(allOut.pressed, () => true);
+    assert.deepEqual(state.live, { Bug: 'c2' }, `answer first: ${answerFirst}`);
+  }
+});
+
 /**
- * One page, other screens and timed cues on one graphic, against a server that keeps the numbered
- * log's rules (migrations 0071, 0130, 0166): a press is refused as stale when another screen moved
- * the graphic after what the page had heard at the press, an All out never is, and an older press of
- * the page is skipped while its own newer one is the head. An arm row names what the head holds and
- * moves no revision. The page hears the log in order, any distance behind, whatever the answers do.
+ * One page, other screens and timed cues on two graphics, against a server that keeps the numbered
+ * log's rules (migrations 0071, 0130, 0166). A press leaves alone a graphic whose head is the page's
+ * own newer press. It is refused whole as stale when another screen moved one of its graphics after
+ * what the page knew at the press (never while the head is the page's own, and never an All out), and
+ * as superseded when an All out pressed after it has landed. An arm row names what the head holds and
+ * moves no revision. The page hears the log in order, any distance behind, whatever the answers do. A
+ * lost answer ends as a landing of the whole send once one of its rows was heard, else as a failure.
  */
 function logWalk(seed, steps) {
   const random = rng(seed);
   const pick = (list) => list[Math.floor(random() * list.length)];
-  const p = logPage({}, { fast: random() < 0.5 });
+  const graphics = ['Bug', 'Lower'];
+  const fast = random() < 0.5;
+  const { state, sender } = page({});
+  const on = (graphic) => state.live[graphic] ?? null;
   const log = [];
   const presses = [];
   const trace = [];
   let heard = 0;
-  /** Other screens' moves so far, and how many the page knows of. */
-  let moves = 0;
-  let known = 0;
-  let head = { cue: null, mine: 0 };
+  let rows = 0;
+  const head = { Bug: { cue: null, mine: 0, moves: 0 }, Lower: { cue: null, mine: 0, moves: 0 } };
+  const known = { Bug: 0, Lower: 0 };
+  const lastHeard = { Bug: null, Lower: null };
   const commit = (press) => {
     press.settled = true;
-    if (!press.allOut && press.base < moves) press.fate = 'refused';
-    else if (head.mine > press.n) press.fate = 'skipped';
-    else {
-      press.fate = 'landed';
-      head = { cue: press.cue, mine: press.n };
-      log.push({ row: press.row, press });
+    press.landed = [];
+    const over = presses.some((q) => q.allOut && q.n > press.n && q.landed?.length);
+    const mine = press.graphics.filter((g) => head[g].mine <= press.n);
+    const stale = !press.allOut && mine.some((g) => head[g].mine === 0 && head[g].moves > press.base[g]);
+    if (!over && !stale) press.landed = mine;
+    if (stale) press.stale = true;
+    for (const g of press.landed) {
+      Object.assign(head[g], { cue: press.cue, mine: press.n });
+      log.push({ graphic: g, row: press.rows.find((row) => row.graphic === g), press });
     }
   };
   const check = (when) => {
-    const out = presses.filter((q) => !q.answered);
-    assert.deepEqual(p.sender.out(), out.length ? ['Bug'] : [], `seed ${seed} ${when}`);
-    const ownHeard = Math.max(0, ...presses.filter((q) => q.heard).map((q) => q.n));
-    const holds = out.filter((q) => !q.heard && q.n > ownHeard).at(-1);
-    assert.equal(p.sender.onLayer('Bug'), holds ? holds.cue : p.on(), `seed ${seed} ${when}: onLayer\n${trace.join('\n')}`);
-    // Nothing of this page is out, or landed with its row to come: the marker is the last row heard.
-    if (out.some((q) => !q.heard) || presses.some((q) => q.answered === 'landed' && !q.heard)) return;
-    assert.equal(p.on(), heard ? log[heard - 1].row.msg.cue : null, `seed ${seed} ${when}: marker\n${trace.join('\n')}`);
+    const why = () => `seed ${seed} ${when}\n${trace.join('\n')}`;
+    const open = presses.filter((q) => !q.answered);
+    assert.deepEqual([...sender.out()].sort(), graphics.filter((g) => open.some((q) => q.graphics.includes(g))), why());
+    for (const g of graphics) {
+      const here = presses.filter((q) => q.graphics.includes(g));
+      const out = here.filter((q) => !q.answered && !q.heard.has(g));
+      const ownHeard = Math.max(0, ...here.filter((q) => q.heard.has(g)).map((q) => q.n));
+      const holds = out.filter((q) => q.n > ownHeard).at(-1);
+      assert.equal(sender.onLayer(g), holds ? holds.cue : on(g), `onLayer ${g} ${why()}`);
+      // Nothing of this page is out there, or landed with its row to come: the last row heard.
+      const toCome = here.some((q) => q.landed?.includes(g) && !q.heard.has(g));
+      const told = here.some((q) => q.answered === 'landed' && !q.heard.has(g));
+      if (out.length === 0 && !(toCome && told)) assert.equal(on(g), lastHeard[g], `marker ${g} ${why()}`);
+    }
   };
   const act = {
     press: () => {
       const allOut = random() < 0.25;
-      const cue = allOut || random() < 0.2 ? null : pick(['c1', 'c2', 'c3']);
-      presses.push({ ...p.press(cue), n: presses.length + 1, cue, allOut, base: known });
-      trace.push(`press ${presses.length} ${allOut ? 'all out' : cue}`);
+      const n = presses.length + 1;
+      const to = allOut || random() < 0.2 ? graphics : [pick(graphics)];
+      const cue = allOut || random() < 0.2 ? null : `c${n}`;
+      const { batches, pressed } = sender.stamp([to.map((graphic) => ({ graphic, msg: { t: 'cue', cue } }))]);
+      sender.press(pressed);
+      if (fast) for (const g of to) state.live = withLiveCue(state.live, g, cue);
+      presses.push({ n, allOut, cue, graphics: to, rows: batches[0], pressed, base: { ...known }, heard: new Set() });
+      trace.push(`press ${n} ${allOut ? 'all out' : cue} on ${to}`);
     },
     theirs: () => {
+      const graphic = pick(graphics);
       const cue = pick(['x1', 'x2', null]);
-      moves += 1;
-      head = { cue, mine: 0 };
-      log.push({ row: p.theirs(cue), moves });
-      trace.push(`theirs ${cue}`);
+      const moves = head[graphic].moves + 1;
+      head[graphic] = { cue, mine: 0, moves };
+      log.push({ graphic, moves, row: { graphic, msg: { t: 'cue', cue, oid: `theirs-${(rows += 1)}` } } });
+      trace.push(`theirs ${cue} on ${graphic}`);
     },
     arm: () => {
-      log.push({ row: p.arm(head.cue) });
-      trace.push(`arm ${head.cue}`);
+      const graphic = pick(graphics);
+      log.push({ graphic, row: { graphic, msg: { t: 'cue', cue: head[graphic].cue, arm: { state: 'armed' } } } });
+      trace.push(`arm ${head[graphic].cue} on ${graphic}`);
     },
     commit: (press) => {
       commit(press);
-      trace.push(`commit ${press.n} ${press.fate}`);
+      trace.push(`commit ${press.n} on ${press.landed}`);
     },
     answer: (press) => {
-      press.answered = press.fate;
+      press.answered = press.landed.length ? 'landed' : 'refused';
       // A refusal says where the head is: the next press is based on it, its rows unheard.
-      if (press.fate === 'refused') known = moves;
-      press.answer(press.fate === 'landed');
-      trace.push(`answer ${press.n} ${press.fate}`);
+      if (press.stale) for (const g of press.graphics) known[g] = head[g].moves;
+      sender.answer(press.pressed, (m) => press.landed.includes(m.graphic));
+      trace.push(`answer ${press.n} ${press.answered}`);
     },
     lose: (press) => {
-      press.answered = 'lost';
-      press.lose();
-      trace.push(`lose ${press.n}`);
+      press.answered = press.heard.size ? 'landed' : 'lost';
+      if (press.heard.size) sender.answer(press.pressed, () => true);
+      else sender.failed(press.pressed, 0, [], true);
+      trace.push(`no answer ${press.n} ${press.answered}`);
     },
     hear: () => {
-      const { row, press, moves: at } = log[heard];
+      const { graphic, row, press, moves } = log[heard];
       heard += 1;
-      if (press) press.heard = true;
-      if (at) known = Math.max(known, at);
-      p.hear(row);
-      trace.push(`hear ${press ? press.n : 'other'} ${row.msg.cue}`);
+      press?.heard.add(graphic);
+      if (moves) known[graphic] = Math.max(known[graphic], moves);
+      lastHeard[graphic] = row.msg.cue;
+      sender.heardOwn([row]);
+      for (const item of sender.withoutOwn([row])) state.live = withLiveCue(state.live, item.graphic, item.msg.cue);
+      trace.push(`hear ${press ? press.n : 'other'} ${row.msg.cue} on ${graphic}`);
     },
   };
   for (let step = 0; step < steps; step += 1) {
     const going = presses.filter((q) => !q.settled);
     const answers = presses.filter((q) => q.settled && !q.answered);
-    const open = presses.filter((q) => !q.answered && !q.heard);
+    const open = presses.filter((q) => !q.answered);
     const kind = pick(['press', 'theirs', 'arm', ...(going.length ? ['commit', 'commit'] : []), ...(answers.length ? ['answer', 'answer'] : []), ...(open.length ? ['lose'] : []), ...(heard < log.length ? ['hear', 'hear', 'hear'] : [])]);
     act[kind](kind === 'commit' ? pick(going) : kind === 'answer' ? pick(answers) : kind === 'lose' ? pick(open) : undefined);
     check(`step ${step}`);
   }
-  while (heard < log.length || presses.some((q) => !q.answered)) {
-    const press = presses.find((q) => !q.answered);
-    if (press && (heard === log.length || random() < 0.5)) {
-      if (!press.settled) act.commit(press);
-      act.answer(press);
-    } else act.hear();
+  for (;;) {
+    const going = presses.find((q) => !q.settled);
+    const press = presses.find((q) => q.settled && !q.answered);
+    if (going) act.commit(going);
+    else if (press && (heard === log.length || random() < 0.5)) act.answer(press);
+    else if (heard < log.length) act.hear();
+    else break;
     check('at the end');
   }
-  assert.equal(p.on(), head.cue, `seed ${seed}: what airs\n${trace.join('\n')}`);
+  for (const g of graphics) assert.equal(on(g), head[g].cue, `seed ${seed}: what airs on ${g}\n${trace.join('\n')}`);
 }
 
 test('4000 seeded walks beside other screens and timed cues: all heard and answered, the marker names what airs (#4565)', () => {
