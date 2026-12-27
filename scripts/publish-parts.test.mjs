@@ -211,7 +211,7 @@ test('a publish that met a failed switch read goes out in parts once the server 
   const entry = path.join(dir, 'entry.ts');
   const from = (file) => JSON.stringify(path.join(root, file));
   writeFileSync(entry, `export { publishRevision } from ${from('src/control/publishRevision.ts')}; export { createAutoPublisher } from ${from('src/control/autoPublish.ts')}; export { resetPartialWritesForTest } from ${from('src/backend/partialWrites.ts')};`);
-  const bundle = await rolldown({ input: entry, platform: 'node', plugins: [standIn, rawSuffix], logLevel: 'silent' });
+  const bundle = await rolldown({ input: entry, platform: 'node', plugins: [standIn, rawSuffix], logLevel: 'silent', transform: { define: { 'import.meta.env': '{}' } } });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
   writeFileSync(`${entry}.mjs`, output[0].code);
@@ -268,7 +268,7 @@ test('a publish that met a failed switch read goes out in parts once the server 
   publisher.saved();
   await settled(1);
   assert.deepEqual(outcomes, ['publishing in parts is off']);
-  assert.deepEqual(landed, []);
+  assert.deepEqual([landed, whole], [[], []]);
   online = true;
   now += 2_000;
   for (const timer of timers.filter((x) => x.at <= now)) timer.run();
