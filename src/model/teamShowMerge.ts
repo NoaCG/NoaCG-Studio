@@ -499,12 +499,14 @@ function alignNames(base: Show, ours: Show, theirs: Show, given: readonly string
  *  another published, is no edit lost. */
 const PUBLISH_BOOKKEEPING = new Set(['publishedAt', 'publishedRecord', 'outputOpenedAt', 'hostedSlug', 'outputSlug', 'joinSlug', 'presenterSlug']);
 
-/** Members that are written along with another one, and are nobody's edit by themselves. */
-const STAMPS = new Set([...IGNORED, 'savedAt', 'designAt', 'feedQuietSince']);
+/** Members of a production, and of a graphic, that are written along with another one and are nobody's
+ *  edit by themselves. */
+const SHOW_STAMPS = new Set([...IGNORED, ...PUBLISH_BOOKKEEPING, 'feedQuietSince']);
+const GRAPHIC_STAMPS = new Set(['savedAt', 'designAt', 'updatedAt']);
 
 /** Whether `result` holds a change of our side, made since `base`, that `theirs` does not have. A side
- *  without the member counts as empty, as the merge reads it. */
-function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown): boolean {
+ *  without the member counts as empty, as the merge reads it. `stamps`: members that never count. */
+function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown, stamps?: ReadonlySet<string>): boolean {
   if (same(ours, base) || same(result, theirs)) return false;
   if (ours === undefined || result === undefined) return ours === result;
   const sides = [base, ours, theirs, result];
@@ -512,16 +514,18 @@ function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown
   if (held.every(isItemList)) {
     const lists = sides.map((side) => (side ?? []) as Item[]);
     const [b, o, t, r] = lists.map((list) => new Map(list.map((item) => [item.id, item])));
-    return [...new Set([...b.keys(), ...o.keys()])].some((id) => tookOurs(b.get(id), o.get(id), t.get(id), r.get(id))) || tookOrder(lists);
+    return [...new Set([...b.keys(), ...o.keys()])].some((id) => tookOurs(b.get(id), o.get(id), t.get(id), r.get(id), stamps)) || tookOrder(lists);
   }
   if (held.every((side) => side !== null && typeof side === 'object' && !Array.isArray(side))) {
     const [b, o, t, r] = sides.map((side) => (side ?? {}) as Record<string, unknown>);
-    return [...new Set([...Object.keys(b), ...Object.keys(o)])].some((key) => !STAMPS.has(key) && tookOurs(b[key], o[key], t[key], r[key]));
+    return [...new Set([...Object.keys(b), ...Object.keys(o)])].some((key) => !stamps?.has(key) && tookOurs(b[key], o[key], t[key], r[key], stamps));
   }
   if (same(result, ours)) return true;
-  // Both sides' entries, put together (`mergeStops`).
+  // One list of both sides' entries (`mergeStops`): one we added, or one we took out.
   const has = (side: unknown, entry: unknown) => Array.isArray(side) && side.some((one) => same(one, entry));
-  return Array.isArray(ours) && ours.some((entry) => has(result, entry) && !has(base, entry) && !has(theirs, entry));
+  const only = (from: unknown, kept: unknown, others: unknown[]) =>
+    Array.isArray(from) && from.some((entry) => has(kept, entry) && !others.some((side) => has(side, entry)));
+  return only(ours, result, [base, theirs]) || only(base, theirs, [ours, result]);
 }
 
 /** Whether the merged list stands in an order our side gave it. */
@@ -556,8 +560,8 @@ export function putOver(base: Show, ours: Show, theirs: Show, result: Show): str
   const names = lostCues(cues, result.graphics);
   if (tookOrder(lists)) names.push('the order of the rundown');
   for (const key of new Set([...Object.keys(b), ...Object.keys(o)])) {
-    if (key === 'cues' || STAMPS.has(key) || PUBLISH_BOOKKEEPING.has(key)) continue;
-    if (tookOurs(b[key], o[key], t[key], r[key])) names.push(FIELD_LABEL[key] ?? 'the production');
+    if (key === 'cues' || SHOW_STAMPS.has(key)) continue;
+    if (tookOurs(b[key], o[key], t[key], r[key], key === 'graphics' ? GRAPHIC_STAMPS : undefined)) names.push(FIELD_LABEL[key] ?? 'the production');
   }
   return [...new Set(names)];
 }

@@ -749,6 +749,10 @@ test("an edit put back beside a teammate's own, or tidied on the way, is still n
   ]) assert.deepEqual(over(bare, { ...bare, [key]: mine }, { ...bare, [key]: hers }), [name], key);
   assert.deepEqual(over(bare, { ...bare, feedQuietMs: 5, feedQuietSince: 9 }, { ...bare, name: 'Hers' }), ['the quiet feed warning'], 'once');
   assert.deepEqual(over(bare, { ...bare, graphics: [{ ...bug, savedAt: 'now', designAt: 'now' }] }, { ...bare, name: 'Hers' }), [], 'a stamp is no edit');
+  const stops = { ...bare, ownReaderStops: ['x', 'y'] };
+  assert.deepEqual(over(stops, { ...bare, ownReaderStops: ['y'] }, { ...bare, ownReaderStops: ['x', 'y', 'h'] }), ['the stopped Sheet readers'], 'one started here, stopped there again');
+  const data = (version) => ({ ...bare, data: { version } });
+  assert.deepEqual(over(data('1'), data('2'), { ...data('1'), name: 'Hers' }), ['the production data'], 'a value of the person\'s own, whatever its name');
   const two = show([bug], { datasets: [{ id: 'x' }, { id: 'y' }] });
   assert.deepEqual(over(two, { ...two, datasets: [{ id: 'y' }, { id: 'x' }] }, { ...two, datasets: [{ id: 'x', rows: 1 }, { id: 'y' }] }), ['the data tables'], 'an order');
 });
