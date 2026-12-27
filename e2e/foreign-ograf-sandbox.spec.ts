@@ -271,6 +271,13 @@ test.describe('a foreign OGraf package on the output stage', () => {
     await apply(page, 'benign', { t: 'stop' });
     await expect(board).toHaveAttribute('data-on', 'false');
     await expect(board).toHaveAttribute('data-skips', 'play stop ');
+    // Nor one read from the log after its time (stage.ts `lateRows`).
+    await page.evaluate(() => {
+      const stage = (window as unknown as { __stage: { lateRows(run: (sentAt: (at: number | null) => void) => void): void; apply(g: string, m: unknown): void } }).__stage;
+      stage.lateRows((sentAt) => { sentAt(Date.now() - 60_000); stage.apply('benign', { t: 'play' }); stage.apply('benign', { t: 'stop' }); });
+    });
+    await expect(board).toHaveAttribute('data-skips', 'play stop play stop ');
+    await expect(board).toHaveAttribute('data-on', 'false');
 
     // Off air is taken from INSIDE the document, as for a NoaCG layer: the frame stays composited.
     const hostStage = page.frameLocator('iframe[title="benign"]').locator('#stage');
