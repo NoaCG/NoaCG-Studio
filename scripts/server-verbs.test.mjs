@@ -15,6 +15,8 @@ import './lib/tsResolve.mjs';
 const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, outVmixUnnamed, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
+const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
+const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
 const { applyVmixReading, NO_OWNERSHIP, vmixWithoutCue } = await import('../src/control/serverState.ts');
 
@@ -559,12 +561,7 @@ test('All out reaches the Re-takes that were out at its press, however long an e
       return act(settings, action, canSend);
     };
     const results = [];
-    const done = finishVmixAllOut(r.h.store, SETTINGS, () => () => {},
-      async cut => { for (const c of [r.sound, r.a]) results.push((await cut(c)).ok); },
-      // As the page does: the cut is checked before it queues and again before it is sent.
-      async (c, vmixCut) => vmixCut.current() && vmixCut.owns()
-        ? runVmixAndRecord(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && vmixCut.owns()) }, intentOf(r.rundown, c, 'out', { label: 'All out', options: { cut: true, vmixCut } }), vmixCut.current)
-        : null);
+    const done = allOutAsPage(r, [r.sound, r.a], results);
     await cutting.promise;
     r.answer();
     assert.equal((await r.retake).ok, true);
@@ -572,9 +569,54 @@ test('All out reaches the Re-takes that were out at its press, however long an e
     if (after) assert.equal((await r.press(r.a, 'take')).ok, true);
     audioCut.resolve();
     await done;
-    assert.deepEqual(results, [true, !after]);
+    assert.deepEqual(results.map(o => o.ok), [true, !after]);
     assert.equal(r.selected.get('clips'), after ? 'a' : undefined);
     if (!after) assert.equal(r.actions.at(-1).expectedPlayerInstance, instance);
+  }
+});
+
+/** All out as the page sends it: each cut is checked before it queues and again before it is sent. */
+const allOutAsPage = (r, cues, results, watch = () => () => {}) => finishVmixAllOut(r.h.store, SETTINGS, watch,
+  async cut => { for (const c of cues) results.push(await cut(c)); },
+  async (c, vmixCut) => vmixCut.current() && vmixCut.owns()
+    ? runVmixAndRecord(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && vmixCut.owns()) }, intentOf(r.rundown, c, 'out', { label: 'All out', options: { cut: true, vmixCut } }), vmixCut.current)
+    : null);
+
+test('Out, Re-take, then All out: the Re-take still out when its cut begins is taken off too (#4692)', async () => {
+  for (const ends of ['accepted', 'refused', 'pairing']) {
+    const r = vmixRig();
+    await r.press(r.a, 'take');
+    await r.press(r.sound, 'take');
+    const held = { audio: Promise.withResolvers(), out: Promise.withResolvers(), retake: Promise.withResolvers() };
+    const actions = [];
+    r.h.io.act = async (_, action, canSend) => {
+      if (!canSend()) return { state: 'config', detail: 'cancelled' };
+      actions.push(`${action.slot.player} ${action.verb} ${action.expectedPlayerInstance ?? ''}`.trim());
+      if (action.slot.player === 'audio') await held.audio.promise;
+      else if (action.verb === 'take') { if (await held.retake.promise === 'refused') return { state: 'refused', detail: 'its key' }; }
+      else if (actions.filter(a => a.startsWith('clips out')).length === 1) await held.out.promise;
+      return r.accept(action);
+    };
+    const out = r.press(r.a, 'out');
+    const retake = r.press(r.a, 'take');
+    let changed;
+    const results = [];
+    const done = allOutAsPage(r, [r.sound, r.a], results, stop => { changed = stop; return () => {}; });
+    held.out.resolve();
+    assert.equal((await out).ok, true);
+    held.audio.resolve();
+    for (let i = 0; i < 50 && !results.length; i += 1) await tick();
+    await tick();
+    // The first cut is over and the Re-take is still out: nothing of the cue is on air now.
+    assert.equal(r.h.store.ownership.get().onAir[r.clips.id], undefined);
+    if (ends === 'pairing') changed();
+    held.retake.resolve(ends);
+    await retake;
+    await done;
+    assert.deepEqual(actions, ['clips out mix.1', 'clips take', 'audio out mix.2', ...(ends === 'accepted' ? ['clips out mix.5'] : [])]
+      .sort((a, b) => actions.indexOf(a) - actions.indexOf(b)));
+    assert.equal(results[1].ok, ends === 'accepted');
+    assert.equal(r.selected.get('clips'), ends === 'pairing' ? 'a' : undefined);
   }
 });
 
@@ -779,6 +821,15 @@ test('Out and All out still take a vMix sequence off when it plays its next file
     assert.equal(result.ok, true, result.note);
     assert.deepEqual([again.sent.at(-1).verb, again.sent.at(-1).expectedPlayerInstance, again.own().onAir], ['out', instance, {}]);
   }
+  // Pause and Resume too, when the run they were pressed on is replaced by its Re-take.
+  for (const verb of ['pause', 'resume']) {
+    const again = await vmixSequence();
+    const run = again.press(again.cues[0], 'take');
+    const pressed = again.press(again.cues[0], verb);
+    await run;
+    assert.equal((await pressed).ok, true);
+    assert.deepEqual([again.sent.at(-1).verb, again.sent.at(-1).expectedPlayerInstance], [verb, 'mix.2']);
+  }
   // On air at its second file and taken again from the first: an Out of the second is not the new run's.
   const second = await vmixSequence();
   second.read(1);
@@ -786,6 +837,57 @@ test('Out and All out still take a vMix sequence off when it plays its next file
   const ofSecond = second.press(second.cues[1], 'out');
   assert.deepEqual([(await fromFirst).ok, (await ofSecond).ok], [true, false]);
   assert.deepEqual(second.sent.map(a => a.verb), ['sequence', 'sequence']);
+});
+
+test('a Play-through folder on vMix taken again, then Out or All out: one Out is sent and nothing is refused (#4692)', async () => {
+  for (const stop of ['out', 'all-out']) {
+    const T = { id: 'T', name: 'Opening', mode: 'through' };
+    const items = ['one', 'two'].map(id => vt(id, { adapter: 'vmix', name: id + '.mov' }));
+    const cues = items.map(item => cue(item.id, item.id, { folderId: 'T' }));
+    const rundown = rundownOf(cues, items, [T]);
+    rundown.slots = { itemSlot: () => vmixSlot('clips'), folderSlot: () => vmixSlot('clips') };
+    const h = harness();
+    h.store.bindVmix('paired');
+    const sent = [];
+    let held = Promise.resolve();
+    let generation = 0;
+    h.io.act = async (_, action, canSend) => {
+      if (!canSend()) return { state: 'config', detail: 'cancelled' };
+      sent.push(`${action.verb} ${action.expectedPlayerInstance ?? ''}`.trim());
+      await held;
+      await tick();
+      const count = ++generation;
+      return { state: 'ok', detail: 'accepted', generation: count, session: 'mix', instance: 'mix.' + count };
+    };
+    const outcomes = [];
+    const serverVerb = async (c, verb, label, options) => {
+      const outcome = await runVmixAndRecord(h.store, h.io, intentOf(rundown, c, verb, { label, options }), () => true, 'show');
+      outcomes.push([verb, !!options?.late, outcome.ok, !!outcome.unheld]);
+      return outcome;
+    };
+    const notes = [];
+    const folders = createFolderPlayout(createPlayoutSession('show'), { now: () => 1000 }, () => ({
+      cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
+      folderSteps: {}, stepMembers: () => [], folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
+      ownership: () => h.store.ownership.get(), liveCueOf: () => ({}), setLiveCue: () => {},
+      serverVerb, flush: async () => {}, note: text => notes.push(text),
+    }));
+    await folders.take(T);
+    const answer = Promise.withResolvers();
+    held = answer.promise;
+    const again = folders.take(T);
+    for (let i = 0; i < 50 && sent.length < 2; i += 1) await tick();
+    const results = [];
+    const off = stop === 'out' ? folders.out(T)
+      : Promise.all([folders.stopAll('all-out'), allOutAsPage({ h, rundown }, [cues[0]], results)]);
+    answer.resolve();
+    await Promise.all([again, off]);
+    assert.deepEqual(sent, ['sequence', 'sequence', 'out mix.2']);
+    assert.deepEqual(h.store.ownership.get().onAir, {});
+    assert.deepEqual(outcomes.at(-1), ['out', true, false, true], 'the late Out found the clip already let go');
+    if (stop === 'out') assert.equal(notes.at(-1), '✓ Out: Opening');
+    else assert.deepEqual([notes.length, results.map(o => o.ok)], [1, [true]]);
+  }
 });
 
 test('a vMix folder that loops goes as one looping sequence on its player, from whichever clip is taken', async () => {
