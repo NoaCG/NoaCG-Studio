@@ -297,7 +297,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
   const some = view === undefined ? answer !== null && placesOf(answer).size > 0 : found.size > 0;
   const calm = !!answer?.calm;
   useEffect(() => {
-    const typing = !!document.activeElement?.closest('.pd-fields');
+    const typing = !!document.activeElement?.closest('.pd-fields, .pic-editor');
     if ((wordless && !gone && (calm || typing)) || keeps) onView(some && wordless ? box : 'nothing', typing);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wordless, keeps, calm, some, box, gone]);

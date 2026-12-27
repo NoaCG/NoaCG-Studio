@@ -4,7 +4,7 @@
 // The place is there from the start and keeps its height, so that no box moves under a press, and the
 // picture is loaded once its cue has been open for a moment: rows chosen quickly load nothing.
 
-import { Component, lazy, Suspense, useEffect, useState, type ComponentProps, type CSSProperties } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
 import { pictureTrial, showPicture } from '../../model/pictureTrial';
 import type { GraphicBox } from '../../preview/frameGraphic';
 
@@ -25,6 +25,8 @@ type Props = Omit<ComponentProps<typeof PictureEditor>, 'view' | 'onView' | 'onS
 function AfterAMoment({ graphic, cue, ...props }: Props) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => views.get(cue) ?? views.get(graphic));
+  /** What the picture turned out to be is known: from then on its place stays as it is. */
+  const known = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => setOpen(true), 500);
     return () => clearTimeout(timer);
@@ -36,8 +38,9 @@ function AfterAMoment({ graphic, cue, ...props }: Props) {
         if (next !== 'nothing') {
           views.set(graphic, next);
           views.delete(cue);
-        } else if (view === undefined) views.set(cue, next);
-        if (view === undefined) setView(still ? null : next);
+        } else if (!known.current) views.set(cue, next);
+        if (!known.current && (view === undefined || next === 'nothing')) setView(still ? view ?? null : next);
+        known.current = true;
       }} />
     </Suspense>
   ) : place;

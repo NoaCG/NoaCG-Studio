@@ -183,7 +183,8 @@ alone. This tab remembers it, also over a reload, for as long as the setting is 
 4. **The copy is loaded half a second after the cue was opened.** Rows chosen quickly load nothing.
 5. **The picture's place keeps its height.** It is there from the start. The first time a graphic is
    opened in a page its height is not known, so it changes once, just before the picture appears, and not at
-   all if a box below has the focus then. After that a graphic opens at the height it had. A picture that
+   all if a box below has the focus then. After that a graphic opens at the height it had, also with a cue that then turns out to have
+   nothing to type on. A picture that
    finds nothing to type on, or keeps a search word, is gone while its cue is open and when
    that cue is opened again; one that stops or cannot be loaded leaves its place empty until another cue is
    opened, so nothing moves under a press.

@@ -58,8 +58,8 @@ const drawnAs = (text: string) => `(function () { var own = update; update = win
   document.getElementById('f0').style.display = document.getElementById('f1').style.display = 'none'; ${text} }; }());`;
 
 /** An edit of the production that this page did not make by hand. */
-const change = (page: Page, what: 'second cue' | 'source', graphic = 'House Standings') =>
-  page.evaluate(async ({ what, graphic }) => {
+const change = (page: Page, what: 'second cue' | 'source', graphic = 'House Standings', values?: Record<string, string>) =>
+  page.evaluate(async ({ what, graphic, values }) => {
     const shows = await __noacgImport('/src/model/shows.ts');
     const show = shows.loadShows().find((one) => location.hash.includes(one.id))!;
     const drawn = () => new Promise((done) => setTimeout(done)); // the page answers the write first
@@ -69,9 +69,9 @@ const change = (page: Page, what: 'second cue' | 'source', graphic = 'House Stan
     }
     const first = show.cues![0];
     if (!('sourceId' in first)) throw new Error('no graphic to add a cue of');
-    shows.addShowCue(show.id, first.sourceId!, { label: 'Second' });
+    shows.addShowCue(show.id, first.sourceId!, { label: 'Second', values });
     await drawn();
-  }, { what, graphic });
+  }, { what, graphic, values });
 /** A press that moves no focus, as when the page does the same by itself. */
 const pressed = (target: Locator) => target.evaluate((one) => (one as HTMLElement).click());
 
@@ -523,6 +523,21 @@ test('a cue left within half a second loads nothing, and the picture keeps its h
   await expect(picture).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { copies: number }).copies)).toBe(1);
   expect(await height()).toBeCloseTo(before, 0);
+});
+
+test('a cue whose values are not drawn has no picture, also after one that has', async ({ page }) => {
+  const { picture, on } = await onAir(page, 'Hairline', { js: drawnAs("e.textContent = v.f0; document.body.style.visibility = v.f1 === 'off' ? 'hidden' : '';") });
+  await expect(on('Name')).toBeVisible();
+  await change(page, 'second cue', '', { f0: 'Ann', f1: 'off' });
+  const cues = page.getByTestId('cue-list').locator('.pd-cue-label');
+  for (let time = 0; time < 2; time += 1) {
+    await cues.nth(1).click();
+    if (time) await expect(place(page)).toBeHidden({ timeout: 300 }); // known from the start now
+    await expect(picture).toBeHidden();
+    await expect(place(page)).toBeHidden();
+    await cues.nth(0).click();
+    await expect(on('Name')).toBeVisible();
+  }
 });
 
 test('a picture that does not answer goes, and the letters typed on it are in the draft', async ({ page }) => {
