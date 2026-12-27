@@ -175,21 +175,22 @@ function closedBoxAt(x: number, y: number): Element | null {
 /** A box somebody writes in, or gives a key to: no list, slider, colour or file. */
 const writtenIn = (el: Element): boolean =>
   el.matches('[role="textbox"]') || (typingInto(el) && !el.matches('select, [type="range"], [type="color"], [type="file"]'));
-/** A box that goes away this soon after Enter went because of it. */
-const ENTER_TAKES_AWAY_MS = 300;
+/** A box that goes away this soon after Enter, or a list after a choice in it, went because of it. */
+const TAKES_AWAY_MS = 300;
 
 /**
  * Who types in a box that closes to edits (`inert`: the account's session ran out, the cue became
- * read-only) or goes away (another page connected its field, removed its folder) is still typing, and the
- * browser takes the focus from the box. The next Space would take a graphic off or on air
- * (https://github.com/NoaCG/NoaCG-Studio/issues/4532, https://github.com/NoaCG/NoaCG-Studio/issues/4572),
- * so the keys are held until its person leaves: Escape, a press elsewhere, or another control.
+ * read-only) or goes away (another page connected its field, removed its folder or its cue) is still
+ * typing, and the browser takes the focus from the box. The next Space would take a graphic off or on air
+ * (https://github.com/NoaCG/NoaCG-Studio/issues/4532, #4572, #4574), so the keys are held until its
+ * person leaves: Escape, a press elsewhere, or another control.
  */
 function holdKeysOfClosedBox(): () => void {
   /** The box typed in, until its person leaves it, and what it stands in. */
   let box: Element | null = null;
   let around: Element[] = [];
-  /** The last thing they did takes the box away, if it goes: Escape, a press outside it, Enter for a moment. */
+  /** The last thing they did takes the box away, if it goes: Escape, a press outside it, and for a moment
+   *  Enter, or a choice in a list. */
   let leaving = false;
   let entered = 0;
   const enter = (into: Element | null) => {
@@ -199,11 +200,17 @@ function holdKeysOfClosedBox(): () => void {
     around = [];
     for (let el = into; el; el = el.parentElement) around.push(el);
   };
+  /** Leaving, if the box goes within a moment. */
+  const leaveForNow = () => {
+    leaving = true;
+    clearTimeout(entered);
+    entered = window.setTimeout(() => (gone() ? enter(null) : (leaving = false)), TAKES_AWAY_MS);
+  };
   /** Its area is closed to edits. The same change may have taken the box out of it. */
   const closed = () => !!around.find((el) => el.isConnected)?.closest('[inert]');
   const gone = () => !!box && !(box.isConnected && box.checkVisibility() && !box.matches(':disabled'));
   const lost = () => !!box && document.activeElement === document.body
-    && (closed() || !gone() || (!leaving && writtenIn(box)));
+    && (closed() || !gone() || !leaving);
   const on = <K extends keyof WindowEventMap>(type: K, listen: (e: WindowEventMap[K]) => void) => {
     window.addEventListener(type, listen, true);
     return () => window.removeEventListener(type, listen, true);
@@ -230,15 +237,18 @@ function holdKeysOfClosedBox(): () => void {
       if (!box) releaseFocus();
       else leaving = !e.composedPath().includes(box);
     }),
+    on('change', (e) => {
+      if (box && e.target === box && !writtenIn(box)) leaveForNow();
+    }),
     on('keydown', (e) => {
       if (box && e.target === box) {
         clearTimeout(entered);
         // A key that belongs to a composed word is typing. Safari gives the last one away only by its code.
         leaving = !e.isComposing && e.keyCode !== 229 && (e.key === 'Escape' || (e.key === 'Enter' && box instanceof HTMLInputElement));
         // Enter sends a dialog, which may close when the answer comes.
-        if (leaving && e.key === 'Enter' && !box.matches('[role="dialog"] input')) {
-          entered = window.setTimeout(() => (gone() ? enter(null) : (leaving = false)), ENTER_TAKES_AWAY_MS);
-        }
+        if (leaving && e.key === 'Enter' && !box.matches('[role="dialog"] input')) leaveForNow();
+        // A slider may take its arrows without a change event.
+        if (box.matches('[type="range"]') && e.key.startsWith('Arrow')) leaveForNow();
       }
       if (e.key === 'Tab' || !(isHolding(e.target) || lost())) return;
       if (e.key === 'Escape') {

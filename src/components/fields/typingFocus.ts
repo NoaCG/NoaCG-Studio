@@ -38,7 +38,7 @@ export function holdFocus(): void {
   place.readOnly = true;
   place.className = HOLDING;
   place.value = 'Editing closed. Esc for keys';
-  place.setAttribute('aria-label', 'The box you typed in closed. Escape gives the keys back.');
+  place.setAttribute('aria-label', 'The box you were in closed. Escape gives the keys back.');
   place.addEventListener('blur', (e) => elsewhere(e) || place.remove());
   place.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') place.blur();

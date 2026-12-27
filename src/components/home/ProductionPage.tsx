@@ -7179,6 +7179,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               const others = mine.filter((c) => c.id !== editingCue.id).map((c) => c.adjust);
               return (
                 <CueAdjust
+                  cueId={editingCue.id}
                   graphicName={g.name}
                   cueCount={mine.length}
                   kept={keptWords(others)}
