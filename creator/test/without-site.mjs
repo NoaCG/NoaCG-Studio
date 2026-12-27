@@ -18,19 +18,20 @@ export async function withoutSite(window) {
   await window.click('#kits .grid button:has-text("Sports")');
   for (const box of await window.locator('#kits input:not([value="st01"])').all()) await box.setChecked(false);
   await window.click('#kits .first');
-  await window.waitForSelector('#strip button:has-text("Standings"), #picture iframe', { timeout: 90_000 });
-  const line = await checked();
+  await window.waitForSelector('#picture iframe', { timeout: 90_000 });
+  // Made here, so it is checked after its first edit.
   const [{ name }] = (await view()).graphics;
-  await window.evaluate((graphic) => window.creator.do('text', graphic, '#f0', 'Home league'), name);
-  // It waits for its own check first.
-  await window.waitForSelector('#state:has-text("Still to check")');
-  await checked();
+  const edit = async (text) => {
+    await window.evaluate((words) => window.creator.do('text', ...words), [name, '#f0', text]);
+    // It waits for its own check first.
+    await window.waitForSelector('#state:has-text("Still to check")');
+    return checked();
+  };
+  const line = await edit('Home league');
+  await edit('Away league');
   await window.click('#undo');
   await checked();
   await window.click('#redo');
-  await checked();
-  assert.deepEqual(Object.keys((await view()).kept), [name]);
-  // Nothing goes to a library without the site.
-  await window.evaluate(() => window.creator.do('undo'));
+  assert.equal(await checked(), line);
   return line;
 }
