@@ -138,7 +138,7 @@ export async function readPackage(file) {
   }
   if (saved.size) return { title: [...saved.values()][0].title, graphics: [...saved.values()].flatMap((one) => one.graphics), tables: [...saved.values()].length === 1 ? [...saved.values()][0].tables : [] };
   throw new Error(names.some((one) => /\.ograf\.json$/i.test(one))
-    ? 'This OGraf graphic comes without a page that can be edited. It plays in Studio, but Creator cannot change it.'
+    ? 'This OGraf graphic is not complete: its script is missing, or its manifest cannot be read.'
     : 'There is no graphic in this ZIP.');
 }
 

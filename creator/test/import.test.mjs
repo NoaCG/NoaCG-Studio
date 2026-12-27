@@ -230,3 +230,9 @@ test('an OGraf graphic without a page comes in, and one without its script says 
   await bench.own.add([await zip('none.zip', { 'g/a.ograf.json': '{"main":"gone.mjs"}' })]);
   assert.match(await notice(), /none\.zip/);
 });
+
+test('an OGraf graphic without its script is told as what it is', async () => {
+  await bench.own.add([await zip('Half.zip', { 'g/strap.ograf.json': OGRAF['g/strap.ograf.json'] })]).catch(() => {});
+  assert.match(await notice(), /Half\.zip: This OGraf graphic is not complete: its script is missing/);
+  assert.deepEqual(bench.graphics, []);
+});
