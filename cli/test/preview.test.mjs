@@ -25,7 +25,7 @@ import { closeBrowser, launchBrowser } from '../dist/browser.js';
 import { editedSinceCheck, findRunningPreview, previewPagesOpen, previewStatus, readPreviewPackage, startPreview } from '../dist/preview/server.js';
 import { withFrameClient } from '../dist/preview/frame.js';
 import { isMotionParts, motionName, motionText, offered, pickMotion, putMotionText, readMotion } from '../dist/preview/motion.js';
-import { controlFor, controlOf, parseColor, readPlacement, readRootSelector, readRootVars, readSpeed, replaceable, writePlacement, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
+import { controlFor, controlOf, parseColor, plainName, readPlacement, readRootSelector, readRootVars, readSpeed, replaceable, writePlacement, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
 import { applyTune, readTune, undoTune } from '../dist/preview/tuning.js';
 
 const run = promisify(execFile);
@@ -462,6 +462,26 @@ test('the style contract is read as its values, their labels and the control eac
   assert.deepEqual(readRootVars('.graphic { --a: 1; }'), []);
 });
 
+test('a value is called what somebody who has never read a stylesheet would call it', () => {
+  const name = (css) => plainName(readRootVars(`:root { ${css} }`)[0]);
+  // The scaffold's own comments, and none at all, give the plain name.
+  assert.equal(name('--scale: 1; /* whole-graphic size multiplier (also handles resolution) */'), 'Size');
+  assert.equal(name('--type-scale: 1; /* text-only size multiplier (on top of --scale) */'), 'Text size');
+  assert.equal(name('--display-weight: 700;'), 'Heading boldness');
+  // A comment written for this graphic is kept, less what it has in brackets.
+  assert.equal(name('--accent: #f00; /* YES - and the live cue */'), 'YES - and the live cue');
+  assert.equal(name('--team-a: #f00; /* team A colour (coral) */'), 'Team A colour');
+  assert.equal(name('--line: 2px; /* (thin) */'), '(thin)');
+  // No comment: the value's own name in words.
+  assert.equal(name('--card-bg: #fff;'), 'Card background');
+  assert.equal(name('--wire-dim: rgba(1, 2, 3, 0.4);'), 'Wire dim colour');
+  assert.equal(name('--name-color: #fff;'), 'Name colour');
+  assert.equal(name('--row_gap: 12px;'), 'Row gap');
+  assert.equal(name('--constructor: 1;'), 'Constructor');
+  const [scale] = readTune({ css: ':root { --scale: 1; /* whole-graphic size multiplier (also handles resolution) */ }', js: null }).vars;
+  assert.deepEqual([scale.label, scale.comment], ['Size', 'whole-graphic size multiplier (also handles resolution)'], 'the whole comment is the tooltip');
+});
+
 test('a write changes the bytes of one value and nothing else, and only for a value of the same kind', () => {
   const diff = (next) => {
     let start = 0;
@@ -715,6 +735,28 @@ test('a style value named speed is the stylesheet\'s, and writes arriving togeth
   for (let i = 0; i < 5; i++) assert.equal((await post('tune/undo', {})).status, 200);
   assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('--gap: 12px;', '--gap: 12px;\n  --speed: 2s;'));
   assert.equal(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8'), JS);
+});
+
+test('what Tune reports is never half a write: the undo count and the file go together', async () => {
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const css = `${CSS}\n/* ${'x'.repeat(4_000_000)} */\n`; // Long enough that a write can be caught half done.
+  await fs.writeFile(cssFile, css);
+  const running = await preview(dir);
+  const { post } = await tuneAccess(running);
+  const state = async () => (await fetch(`${running.url}tune`)).json();
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await post('tune', { name: 'gap', value: '30px' })).status, 200);
+    let busy = true;
+    const undone = post('tune/undo', {}).finally(() => (busy = false));
+    while (busy) {
+      const { undo, vars } = await state();
+      const file = await fs.readFile(cssFile, 'utf8');
+      assert.equal(vars.find((v) => v.name === 'gap')?.value, undo ? '30px' : '12px');
+      if (!undo) assert.ok(file === css, 'every byte is back once the undo is reported');
+    }
+    assert.equal((await undone).status, 200);
+  }
 });
 
 test('a graphic of many parts can be given an animation: the request carries them all', async () => {
@@ -1560,7 +1602,8 @@ test('in a browser: a control changes the playing graphic at once, the file when
     await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
 
     // Every value of the contract has a row; the one that is neither a colour nor a number has no control.
-    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['left', 'bottom', '--accent', '--panel-bg', '--font-heading', '--scale']);
+    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['left', 'bottom', '--accent', '--panel-bg', '--font-heading', '--scale', '--gap']);
+    assert.deepEqual(await page.locator('#tune-rows .what span').allTextContents(), ['From the left edge', 'From the bottom edge', 'Accent colour', 'Panel background', 'Font', 'Size', 'Gap', 'Motion speed']);
     assert.equal(await page.locator('#tune-rows .row').count(), 8, 'five values, the position pair and the motion speed');
     assert.equal(await page.locator('#tune-rows .row').nth(4).locator('input').count(), 0);
     assert.equal(await page.locator('#undo').isDisabled(), true);
@@ -1971,7 +2014,7 @@ test('in a browser: the position pair moves the graphic the way its anchor says,
     await page.locator('[data-tab="tune"]').click();
     const across = page.locator('[data-key="@x:range"]');
     await across.waitFor();
-    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['right', 'top', '--accent', '--panel-bg', '--font-heading', '--scale']);
+    assert.deepEqual(await page.locator('#tune-rows .row code').allTextContents(), ['right', 'top', '--accent', '--panel-bg', '--font-heading', '--scale', '--gap']);
     assert.deepEqual(await page.locator('#tune-rows .row .what span').nth(0).textContent(), 'From the right edge');
     await graphic.locator('html').evaluate(() => (window.noacgTestMark = true));
     const start = await where();

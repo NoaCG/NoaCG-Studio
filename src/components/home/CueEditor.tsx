@@ -16,12 +16,13 @@ import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
-import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
+import { clockSettingFields, graphicClocks } from '../../control/airState';
+import { clockFieldsOf } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
-import { countdownField, zoneField } from '../../templates/shared/clock';
 import { isForeignGraphic } from '../../model/foreignPackage';
+import { sharedLayerSays } from '../../control/ografOutcome';
 import { hidePicture, pictureHidden, pictureTrial } from '../../model/pictureTrial';
 import type { PictureField } from './PictureEditor';
 import { PictureSlot } from './PictureSlot';
@@ -1653,6 +1654,8 @@ export default function CueEditor({
   advancedOpen,
   setAdvancedFor,
   clashFix,
+  meeting,
+  layerPeers,
   endsRow,
   sounds,
   sourceStatus,
@@ -1732,6 +1735,10 @@ export default function CueEditor({
   advancedOpen: boolean;
   setAdvancedFor: (graphicId: string | null) => void;
   clashFix: Ref<HTMLButtonElement>;
+  /** What a Take of this cue meets on its layer now (control/layerMeeting.ts), whole. */
+  meeting: string | undefined;
+  /** What a Take of a graphic replaces on its layer (control/ografOutcome.ts `layerPeers`). */
+  layerPeers: (graphic: string) => readonly string[];
   /** How the cue ends (home/CueTiming's CueEndsRow), built by the page when the setup fields
    *  are open. */
   endsRow: () => ReactNode;
@@ -1795,11 +1802,8 @@ export default function CueEditor({
   /** CLEAR ALL empties the table as if each cell were typed empty: it airs on Take or Update and never
    *  by itself. Undo brings back every cell nobody has written in since. */
   const buttons = eventButtons(poolGraphic.template.js);
-  const clocks = clockFieldsOf(
-    clockSpecFromHtml(poolGraphic.template.html, poolGraphic.template.js),
-    speakingClocksFromHtml(poolGraphic.template.html),
-    declaredClocksFromHtml(poolGraphic.template.html),
-  );
+  const itsClocks = graphicClocks(poolGraphic.template.html, poolGraphic.template.js);
+  const clocks = clockFieldsOf(itsClocks.clock, itsClocks.pair, itsClocks.declared);
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {
@@ -1911,7 +1915,8 @@ export default function CueEditor({
     );
   };
   /** An empty clock field would set the clock on air, so it is no text to type on the picture either. */
-  const setsClock = (key: string) => clocks.includes(key) || [countdownField, zoneField].some((of) => key === of(poolGraphic.template.js));
+  const clockSetting = clockSettingFields(poolGraphic.template.html, poolGraphic.template.js);
+  const setsClock = (key: string) => clockSetting.includes(key);
   /** What is typed for a field, in its box or on the picture. Undo of a Clear all keeps a list's rows. */
   const typeValue = (key: string, value: string, list: boolean) => {
     const was = clearedCues.of(editingCue.id)[key];
@@ -1967,7 +1972,7 @@ export default function CueEditor({
     const columns = listColumns(d);
     const row = (
       <FieldRow
-        key={columns ? `${editingCue.id}:${d.key}` : d.key}
+        key={`${editingCue.id}:${d.key}`}
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
         onChange={(v) => typeValue(d.key, String(v), !!columns)}
@@ -2009,7 +2014,7 @@ export default function CueEditor({
     return (
       <div className="pd-field-with-fill" key={d.key}>
         {field}
-        <CueMessageFill show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
+        <CueMessageFill key={editingCue.id} show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
       </div>
     );
   };
@@ -2029,7 +2034,11 @@ export default function CueEditor({
         </span>
         {/* The cue's own title, editable HERE: mislabelling "Guest lower third" as "Host"
             is a live-show mistake and must be fixable without leaving the surface. */}
+        {/* A box belongs to one cue, as in every other cue's editor. When the editor turns to another cue under
+            somebody's typing (the cue was removed, a timer took the next one) the box goes, and what is typed
+            next is held (../playoutKeys.ts), not written into the other cue (#4574). */}
         <input
+          key={editingCue.id}
           className="pd-cue-title"
           value={editingView.label}
           onChange={(e) => editDraft({ label: e.target.value })}
@@ -2050,7 +2059,7 @@ export default function CueEditor({
               : null}
         </span>
         <CueOverflowNote keys={overflowKeys} descriptors={descriptors} />
-        {picker && <CandidateMenu picker={picker} />}
+        {picker && <CandidateMenu key={`candidate:${editingCue.id}`} picker={picker} />}
         {picker?.waitsForUpdate && !hasUnsent && <CandidateWaits waits={picker.waitsForUpdate} rehearsing={rehearsing} />}
         {candidate && (!picker || candidate.readOnly || candidate.notReady) && (candidate.readOnly || candidate.notReady || candidate.label) && (
           <span className={candidate.readOnly || candidate.notReady ? 'pd-unsent-note' : 'muted'} data-testid="cue-candidate">
@@ -2122,9 +2131,8 @@ export default function CueEditor({
           quiz's words are set before the cue airs, and once they are the operator works
           from the ⚡ block above. Folded, the bar reads back what is set, so nothing is out
           of sight that the operator cannot check at a glance; the unsent line and the
-          too-long warning stay in the head above it. A layer clash keeps it open: that
-          repair must never sit behind a closed fold. */}
-      {liveFirst && !layerClash && (
+          too-long warning stay in the head above it. */}
+      {liveFirst && (
         <button
           type="button"
           className="pd-fields-fold"
@@ -2159,7 +2167,7 @@ export default function CueEditor({
             EDITED CUE's draft — data prepares, only Take (or ✎ Update, deliberately)
             airs. Unmatched columns are skipped; untouched fields keep their values. */}
         {loadableRows.length > 0 && (
-          <label className="pd-field pd-field-load">
+          <label key={`load:${editingCue.id}`} className="pd-field pd-field-load">
             <span>
               Load data row
               {/* THE SIDE PICKER. Only a board with A/B fields shows it, and it says
@@ -2285,6 +2293,7 @@ export default function CueEditor({
         <label className="pd-field pd-field-note">
           <span>Operator note</span>
           <input
+            key={editingCue.id}
             value={editingView.note}
             placeholder="e.g. after the intro"
             onChange={(e) => editDraft({ note: e.target.value })}
@@ -2301,22 +2310,19 @@ export default function CueEditor({
 
       {/* ADVANCED: the graphic's PLAYOUT LAYER (docs/CLIP_PLAYBACK_PLAN.md §6.5). Closed by
           default with the number in its summary, because most productions never change it
-          (§5 counts from 20, distinct by construction). WHEN IT CLASHES it is open and
-          cannot be closed: two graphics on one layer cover or replace each other on air, so the
-          repair must never be one click away behind a closed disclosure. The rundown's
-          clash badge lands here too (`openLayerRepair`). */}
+          (§5 counts from 20, distinct by construction). A SHARED LAYER is ordinary, so it only
+          reads in the summary (#4552). The rundown's shared-layer badge opens it here
+          (`openLayerRepair`). */}
       {designUpdate && (
         <DesignUpdate key={poolGraphic.id} update={designUpdate} disabled={!authoringAllowed} />
       )}
-      <div className={`pd-advanced${layerClash ? ' clash' : ''}`} data-testid="cue-advanced">
+      <div className="pd-advanced" data-testid="cue-advanced">
         <button
           type="button"
           className="pd-advanced-toggle"
           aria-expanded={advancedOpen}
           aria-controls="pd-advanced-graphic"
-          disabled={layerClash}
           onClick={() => setAdvancedFor(advancedOpen ? null : poolGraphic.id)}
-          title={layerClash ? 'Two graphics share this layer' : undefined}
           data-testid="cue-advanced-toggle"
         >
           <span className="pd-advanced-caret" aria-hidden="true">{advancedOpen ? '▾' : '▸'}</span>
@@ -2331,7 +2337,7 @@ export default function CueEditor({
           <div className="pd-advanced-body" id="pd-advanced-graphic">
             {pickedFields.map((d) => (
               <FieldRow
-                key={d.key}
+                key={`${editingCue.id}:${d.key}`}
                 descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
                 value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
                 onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
@@ -2341,6 +2347,7 @@ export default function CueEditor({
             <label className="pd-field pd-field-layer">
               <span>Playout layer</span>
               <input
+                key={editingCue.id}
                 type="number"
                 min={MIN_PLAYOUT_LAYER}
                 max={MAX_PLAYOUT_LAYER}
@@ -2376,9 +2383,9 @@ export default function CueEditor({
               <span className="muted">In Google Sheets, import it with “Convert text to numbers, dates and formulas” off.</span>
             </div>
             {sharingLayer && (
-              <p className="status-warn pd-layer-clash" data-testid="layer-clash">
+              <p className="muted pd-layer-clash" data-testid="layer-clash">
                 {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}.{' '}
-                {sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.'}
+                {meeting ?? sharedLayerSays(sharingLayer.map((g) => g.name).filter((name) => name !== poolGraphic.name), layerPeers(poolGraphic.name), nameList)}{' '}
                 <button
                   ref={clashFix}
                   onClick={() => setShows(setShowGraphicLayer(show.id, poolGraphic.id, nextFreeLayer(show.graphics)))}

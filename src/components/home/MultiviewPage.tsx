@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePageTitle } from '../../app/pageTitle';
-import { claimAndApply, clockSpecsFrom, programItems, reportedPoses, restoreItems, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSpecsFrom, reportedPoses, restoreProgram, type ClockSpecs } from '../../control/airState';
 import { selfClearing } from '../../control/controlModel';
 import { appendLogEntries } from '../../control/eventLog';
 import { createCueArmWire } from '../../control/cueArmWire';
@@ -161,10 +161,7 @@ export default function MultiviewPage({ id }: { id: string }) {
       const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
       if (Object.keys(only).length === 0) return;
       fold(
-        (a, s, now) => {
-          const restore = restoreItems(a, poses.fresh(machineStates.current), s, only, poses.steps());
-          return programItems(restore.air, restore.items, s, now);
-        },
+        (a, s, now) => restoreProgram(a, poses.fresh(machineStates.current), s, now, only, poses.steps()),
         (out) => view.current?.applyTo(cardId, out),
       );
     },
@@ -200,10 +197,7 @@ export default function MultiviewPage({ id }: { id: string }) {
       }
       // Every card drawn by now is rebuilt from it, once, through the cards that draw each graphic.
       recovered.current = true;
-      fold((a, sp, now) => {
-        const restore = restoreItems(a, poses.fresh(reportedPoses(r.live)), sp, undefined, poses.steps());
-        return programItems(restore.air, restore.items, sp, now);
-      });
+      fold((a, sp, now) => restoreProgram(a, poses.fresh(reportedPoses(r.live)), sp, now, undefined, poses.steps()));
     },
     cues: () => show?.cues ?? [],
     clocks: () => specs.current,
@@ -281,7 +275,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     rows,
     server: (output?.playoutCues ?? []).length > 0,
     // Not ready from the published roles (obs-scene-operations AC-8): the tab reads no saved record.
-    notReady: notReadyWords(sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air })),
+    notReady: notReadyWords(sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air, layerOf: (g) => output?.graphics.find((x) => x.key === g)?.layer ?? null })),
   });
 
   if (needsSignIn) {

@@ -3,9 +3,48 @@
 // The order of a list's rows: the rule a graphic declares, one column by a press, and one row moved.
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import nodeTest from 'node:test';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const { counted, movedRow, ordered, orderOf, orderRuleOf, readOrderRule, sortedBy, valueOf } = await import('../src/control/listOrder.ts');
+const root = fileURLToPath(new URL('..', import.meta.url));
+const { listOrdering, LIST_ORDER_PAGE_JS, orderRuleOf, readOrderRule } = await import('../src/control/listOrder.ts');
+const page = (js) => {
+  const context = vm.createContext({});
+  vm.runInContext(js, context);
+  return context.listOrdering;
+};
+/** The page script as the production build emits it: Vite's own rolldown, its target, minified. */
+async function built() {
+  const fromVite = createRequire(createRequire(join(root, 'package.json')).resolve('vite'));
+  const { rolldown } = await import(pathToFileURL(fromVite.resolve('rolldown')).href);
+  const out = mkdtempSync(join(tmpdir(), 'list-order-'));
+  try {
+    const bundle = await rolldown({ input: join(root, 'src/control/listOrder.ts'), transform: { target: 'es2017' } });
+    await bundle.write({ dir: out, format: 'es', minify: true, entryFileNames: 'list-order.mjs' });
+    await bundle.close();
+    return (await import(pathToFileURL(join(out, 'list-order.mjs')).href)).LIST_ORDER_PAGE_JS;
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+
+// Every case runs on the module, on its source as the exported operator pages carry it, and on that source
+// as the build minifies it.
+const makes = [['the module', listOrdering], ['the page script', page(LIST_ORDER_PAGE_JS)], ['the built page script', page(await built())]];
+let counted, countedRows, movedRow, ordered, orderOf, rowIn, sortedBy, unplaced, valueOf;
+const test = (title, run) => {
+  for (const [name, make] of makes) {
+    nodeTest(`${name}: ${title}`, () => {
+      ({ counted, countedRows, movedRow, ordered, orderOf, rowIn, sortedBy, unplaced, valueOf } = make());
+      run();
+    });
+  }
+};
 
 const LEAGUE = ['Team', 'Won', 'Drawn', 'Lost', 'For', 'Against', 'Points'];
 const rule = (json, columns = LEAGUE) => readOrderRule(JSON.stringify(json), columns);
@@ -22,7 +61,7 @@ test('a win adds its points, the team moves up, and ordering twice changes nothi
   const table = [ash, won, oak].join('\n');
   const next = ordered(table, LEAGUE, league);
   assert.deepEqual(names(next), ['Elm', 'Ash', 'Oak']);
-  assert.deepEqual(orderOf(table, LEAGUE, league), [1, 0, 2]);
+  assert.deepEqual([...orderOf(table, LEAGUE, league)], [1, 0, 2]);
   assert.equal(ordered(next, LEAGUE, league), next);
 });
 
@@ -173,4 +212,31 @@ test('a rule is read from an element alone, however its attributes are written',
     orderRuleOf(`${hostile.repeat(20_000)}data-order`, 'f2', ['A']);
     assert.ok(performance.now() - from < 1000, `slow on ${hostile}`);
   }
+});
+
+test('wins pasted down a column count in every row they land on, and points typed there stay', () => {
+  const was = 'Ann | 1 | 0 | 0 | 0 | 0 | 3\nBo | 1 | 0 | 0 | 0 | 0 | 3';
+  const now = 'Ann | 2 | 0 | 0 | 0 | 0 | 3\nBo | 4 | 0 | 0 | 0 | 0 | 3\nCy | 1';
+  assert.equal(countedRows(was, now, LEAGUE, league, () => false), 'Ann | 2 | 0 | 0 | 0 | 0 | 6\nBo | 4 | 0 | 0 | 0 | 0 | 12\nCy | 1 |  |  |  |  | 3');
+  assert.equal(countedRows(was, now, LEAGUE, league, (row, col) => row === 0 && col === 6).split('\n')[0], 'Ann | 2 | 0 | 0 | 0 | 0 | 3');
+});
+
+test('a row is found again by the name no rule writes, and one that cannot be told is not', () => {
+  const columns = ['Pos', 'Name', 'Pts'];
+  const by = rule({ by: [{ column: 'Pts', top: 'high' }], place: 'Pos' }, columns);
+  const was = '1 | Ann | 9\n2 | Bo | 6';
+  assert.equal(rowIn(was, '1 | Bo | 12\n2 | Ann | 9', 1, columns, by), 0);
+  assert.equal(rowIn(was, '1 | Bo | 12', 0, columns, by), -1);
+  assert.equal(rowIn(was, '1 | Bo | 12\n2 | Bo | 9', 1, columns, by), -1);
+  assert.equal(rowIn(was, '1 | Ann | 9', 2, columns, by), 1); // the empty row after the last
+  assert.equal(rowIn(was, '', 2, columns, by), 0);
+  assert.equal(rowIn('1 |  | 9', '1 | Bo | 9', 0, columns, by), -1);
+  assert.equal(rowIn('Ann | 9\nBo | 6', 'Bo | 6\nAnn | 9', 0, ['Name', 'Pts']), 1);
+});
+
+test('a row under another place is the same row', () => {
+  const columns = ['Pos', 'Name', 'Pts'];
+  const by = rule({ by: [{ column: 'Pts', top: 'high' }], place: 'Pos' }, columns);
+  assert.equal(unplaced('1 | Ann | 9', columns, by), unplaced('12|Ann | 9', columns, by));
+  assert.notEqual(unplaced('1 | Ann | 9', columns, by), unplaced('1 | Ann | 8', columns, by));
 });

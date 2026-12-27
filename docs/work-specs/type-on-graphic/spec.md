@@ -53,11 +53,74 @@ reads it:
 - A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
   checkbox stands empty and one press orders it.
 - The checkbox is kept in this browser, for all its tabs. An operator on another device sees it only by
-  the order: while the rows still stand in the rule's order, an edit there orders them (#4524).
+  the order: while the rows still stand in the rule's order, an edit there orders them (#4568).
 - A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
   shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
 - The list is one value, so of two people changing one table the last Update stands, as today.
 - On air the new order replaces the old at once. Rows that glide to their places are the graphic's own.
+
+## A ranking on the two exported pages
+
+The exported control panel (`src/control/controlPanelHtml.ts`) and the exported production controller
+(`src/control/productionControllerHtml.ts`) draw a list as the cue editor does, by the same rules (#4524).
+High risk: what the table hands on is what Update, Take or the panel's Live puts on air.
+
+1. **One rule, one code.** Both pages carry the source of `src/control/listOrder.ts`; the graphic's rule is read once,
+   when the page is written. Everything under "A ranking that orders itself" holds here.
+2. **Every list table** can move a row and sort by a pressed heading, with or without a rule. Only a list with a
+   rule shows "Order by itself", and only there does anything order or count.
+3. **What is handed on is in order at every letter**, counted columns included, so any press that sends the list sends
+   what will stand there. The drawn rows stand still until the row is left.
+4. **With Live on, a row of a ranking goes out when it is left**, typed or pasted, not letter by letter: a 12 typed as
+   1 and 2 would throw a team to the bottom and back on air. Until then the card says "staged", and the panel's own log
+   holds the list as unsent, apart from the values it replays to a restarted graphic. A reload brings it back staged,
+   and like after Clear all nothing goes out as it is typed before Update or Play; a button of the graphic that adds a
+   line to the list sends the row with it, as it always sent what was staged. Any send, and loading an entry, drops that copy. A window or tab that comes in
+   front sends it too, and the rows stand still. Leaving a row sends what the panel holds at that moment, once, and only
+   where Live would send a letter; the table never writes a list of its own back. Update, Play and the graphic's
+   buttons do not wait: a press on one leaves the row first, so the same list can go out twice, which changes nothing.
+   A list without a rule, or one that is ordered by hand, goes out at each letter as before.
+5. **With Live on, a move, a sort, a removed row and the checkbox go out at once**, as a removed row does today: one
+   Update for each press, with a row that was being filled in inside it. They too send only where Live would send a
+   letter, so nothing after Clear all. Unticking changes no list, so it only
+   sends such a row.
+6. **A press, a key or a letter belongs to the row it was meant for**, also when another page, a button of the graphic or
+   the relay changes the list meanwhile: the focus goes with its row, or the box keeps the focus and takes no letters.
+   On the controller letters without a box in focus are verbs.
+7. **Clear all itself sends nothing.** A row left by the press on it goes out first, as its letters did before. Nothing
+   typed after Clear all goes out before Update or Play, leaving a row included. Undo brings back what it did
+   before. A button of the graphic that adds a line still tells what was typed since from what air has, also where the
+   rule has written new places in the rows: no row is added twice.
+8. **The choice to order by hand** is kept in the browser and followed by its other tabs: on the controller by cue and
+   field, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
+   share it at one address, as they share the panel's log. Where the browser stores nothing it lasts as long as the
+   page. A list edited while it stands in another order does not begin to order itself when a value brings it in
+   line, nor when Clear all or Undo of another table draws it anew.
+
+Unchanged: the text of a list and every message's form; a list nobody edits; lists without a rule, but for the new
+buttons; outputs and the graphics' code. A package exported before keeps its pages until it is exported again, and a
+show on air changes nothing.
+
+Failure cases, tested in `e2e/field-table.spec.ts`, or in `scripts/list-order.test.mjs` for the ones on text alone:
+
+- Live on: a win typed in two digits sends one Update, in order and counted, when the row is left. Update pressed with
+  the box still in focus sends no other list. Typing after Clear all and leaving the row sends nothing.
+- Live on: the panel is reloaded in the middle of a row: the row is back, staged, and nothing goes out, also when
+  another field is typed in, until Update.
+- Live on: Clear all, a row typed and then moved: nothing goes out.
+- Live on: a row half filled in and then a move, a heading or Remove: one Update with both.
+- Clear all, a row typed, a button that adds a line, the checkbox, the button again, with a column of places.
+- A list edited out of order, then Clear all of another table: an edit still orders nothing.
+- The next box pressed is another team's: once the rows have moved, the focus is still on that team, also when
+  another tab has just switched the ordering off.
+- A row between others is emptied and Update pressed: the button does not move away under the press.
+- Another window comes in front in the middle of a row: the list goes out, and the rows stand still.
+- A row moved by hand, or a heading pressed, empties the checkbox, and an edit then orders nothing, after a reload too.
+- A list that arrives in another order is not ordered by an edit until the checkbox is pressed.
+- The list changes from outside while a box is typed in: the letters stay with the team, or stop.
+- A name with a space at its end, points typed by hand, wins emptied and typed again, wins pasted down a column.
+- A ± press after a letter, before the row was left.
+- The rule's code as the production build emits it gives the same answers as the module.
 
 ## How a value finds its place
 
@@ -97,6 +160,10 @@ High risk: what is typed is what the operator's Update puts on air.
    told takes no more letters, says so by its look, and keeps the focus. If the cue, the field or the
    picture goes away, the focus moves to a place that takes no letters and fires no verb, until the
    operator presses elsewhere. Enter goes to the next row or nowhere; Escape leaves.
+   The same holds for every box of the production page that closes to edits or goes away while it is typed
+   in, as when the account's session runs out or another page connects its field
+   (`src/components/playoutKeys.ts`). A box of the cue editor belongs to one cue: when the editor turns to
+   another, it goes away, and what is typed next reaches neither cue (#4574).
 5. **One draft, one set of rules.** A field passes the same handler as its box: limits of a number, Undo
    after Clear all, counting, ordering, the order fixed by hand. A number without a digit is sent as
    empty, otherwise as the number typed so far.
@@ -132,6 +199,229 @@ Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless 
 - `update()` throws; the picture's file is gone after a deploy: the boxes below work.
 - The graphic keeps a search word: it is never shown.
 - Lists of hundreds of rows: measured by hand.
+
+## The workbook that looks like its graphics
+
+Step 3, Home Ice first. The kit's workbook of today asks for the facts of a game in plain lists. The new one
+has a tab for each graphic, drawn like it, and the facts are typed there. It comes in two parts: the workbook
+alone, connected with "Connect data…" and "Fill more graphics…" as today, then "Make my sheet".
+
+### Part 1: the workbook
+
+High risk: what its NoaCG tab says goes on air without Update.
+
+1. **The NoaCG tab keeps its name and its rows' names**, and gets no row for the score, period, clock or running
+   penalties, which are buttons. A production on today's workbook can move: a Google Sheet with "Another
+   sheet…", an Excel file by saving the new workbook under the old one's name and place.
+2. **The same complete facts give the same values** as today's workbook, row for row. Only rule 5 differs.
+3. **A fact is typed in one place**, and other tabs show it by formula. Where a graphic orders, picks or shortens
+   a list, its rows are typed in a fixed list on one tab and the picture shows the result. The league has an
+   optional column that fixes a team's place by hand; empty follows the points.
+4. **What can be typed in is told by its look**: a dashed edge, on every tab the same. In Excel all other cells
+   are locked, without a password. Google Sheets drops the locks, so nothing may depend on them.
+5. **An unfinished or wrong entry does not reach the graphics.** A goal or penalty counts once its period, time,
+   team and player are there and the player is found (a penalty on the bench needs no player, a shoot-out goal
+   only its team); until then what would use it holds. A chosen goal that is not there shows the newest. A list or player with a wrong entry gives an error, not an empty text, so NoaCG keeps what it had.
+   Only "nothing typed yet" gives an empty text.
+6. **Renaming a team changes its name and nothing else**: rows hold team 1 or 2.
+7. **A wrong entry is said beside it, in words**, never by colour alone.
+8. **It opens anywhere**: no macros, pictures, links to other files or functions that Excel, Google Sheets and
+   LibreOffice do not share; no formula over 8,192 characters; under 1 MB; fonts that come with Excel.
+9. **The filled example shows what the kit's own sample shows**, cell by cell. The sample texts of the line-ups and
+   the stars are changed to it.
+10. **The next game is cleared in a few steps**, with ranges that hold no locked cell.
+
+Unchanged: the graphics' code and fields, the buttons, and workbooks and productions people already have.
+
+**A show on air when it deploys**: nothing changes; a connected file is the operator's own copy.
+
+Failure cases, proved by `packs/home-ice/parts/sheet.py` as it builds:
+
+- A goal row with only its team, or with a number ("?" too, an assist too) that is not in Players: score, periods and Goal are held.
+- Team 1 is renamed: only its name changes. The newest row is emptied: the one before it shows.
+- "Goal to show" is 9 of 5. A formula is broken: its fields hold an error, never an empty text.
+- A name with `|`, `*`, `?`, `<` or a comma; a team named with a number; a time taken for a time of day.
+- The next game after the clearing: nothing of the last one comes back with the first new number.
+- Two teams of one name or colour; a shirt number twice; ties in the league; one place given to two teams.
+
+### The other kits
+
+The ten rules hold for every kit's workbook, with the NoaCG tab's rows of that kit. Each kit adds its own
+exceptions and failure cases below, reviewed before it is built. What the kits share (the drawn tab, names compared
+as text, the trial of failure cases) is one file, `packs/workbook.py`, and moving Home Ice onto it changes no cell, apart from the rule on started rows below.
+
+**Home Ground (soccer).** High risk, for the same reason.
+
+- **The line-up is typed on the pitch**: a goalkeeper and up to five lines of five places. A shirt number stands
+  where its player stands; lines and places left empty are left out. The formation is counted from the pitch, so
+  it cannot disagree with the eleven. Each line is listed from the team's right to its left, as today. Everybody
+  else in Players is a substitute, in that order. An empty pitch sends an empty text in all three.
+- **A team's formation, eleven and substitutes hold together.** An unknown number, one number twice, no
+  goalkeeper, or a line of Players with its name or number missing or a number twice puts an error in all three. So
+  does any count from one but eleven, unless the team's "Fewer than eleven" says yes, which is emptied with the pitch
+  for the next match; more than eleven is always an error.
+- **A row that is started and not right holds what would use it** (Home Ice too, instead of showing the row before):
+  the same for a new row, and a correction in the newest row no longer puts the one before it on air. A goal holds the
+  score and the scorers from its row on; a card or a substitution only itself. An emptied row is no row. A finished one
+  chosen by hand still shows.
+- A goal needs its minute, team and scorer. Penalty or Own goal stands before the scorer, and no other word is taken.
+  For an own goal the team is the one that gets the goal, and the scorer is looked for in the other team. A scorer nobody
+  knows yet is the word Unknown: the goal counts without a name, and two of them are never one player's.
+- A card needs its minute, team, card and player. A coach's card has the word Coach for a number, which the
+  graphic does not get: today an empty number means the coach, and a row on its way to a player's number would show the wrong person.
+  Without the coach's name it is held.
+- A substitution needs its minute, team and two different players.
+- A number that stands twice in Players is found by nobody, on every tab.
+- A minute is digits, or 45+2. A minute mark after it is dropped, since the graphics write their own.
+- The player to show has a cell for each team, and exactly one is filled, so a change of team never passes through
+  somebody else. While both are filled the heading and the numbers beside the player hold too, so all change together.
+- Also held: a colour or kit that is not in the list; added minutes that are not a whole number; a kick that is neither
+  goal nor miss or comes after an empty one; a match number with one side or without a name.
+- A second plain yellow for one player is asked about in words, and goes out as typed.
+
+Its values differ from today's workbook only where these rules say so.
+
+Failure cases, besides Home Ice's that apply here: a goal with only its minute and team, and with a scorer of "?";
+"Own goal" picked late; two unknown scorers; two goals of one scorer around somebody else's; the newest goal, card and
+substitution corrected to a wrong number and then emptied; a card without a number, and the coach's with no coach
+named; a line-up with twelve, ten, no goalkeeper, one number twice, an unknown number; a player moved from the bench;
+an empty pitch with Players filled; the player to show changed to the other team;
+a gap in the kicks; two teams of one colour, and of white; minutes 45+2, 67' and x; a broken formula in each list;
+the next game after the clearing.
+
+**Squad Cup (Counter-Strike) and Duel Cup with Toon Cup (StarCraft II).** High risk, for the same reason. Both are a
+knockout of two to eight, fed by the maps played, so they share these rules.
+
+- **A match has its own rows in Match, its maps side by side**, up to nine, each filled from the top down. No entry
+  names its match, so a map can't land in another one. Match on now is chosen above them, and lights its rows. The rows
+  of all matches stand straight under each other with only cells to type in between them: the match, its sides, the
+  score, Finished and the red words are in the margin. So all maps are emptied as one range, and
+  all Finished cells as another.
+- **Whose map, ban or pick it was is 1 or 2**, the sides of that match, and the menu offers only those.
+- **The first round is typed in one place**, in Schedule for Squad Cup and in Bracket for Duel Cup, from a menu of the
+  names. Anybody without an opponent in a round, and with four or two everybody, is typed in the next round, where a
+  typed name goes before the winner that would come there. So a loser can also stand in for a winner who left. An empty
+  place is right.
+- A typed name that is not in Teams or Players, that stands twice there, or that has two places in one round, typed or arrived
+  as a winner, holds its match, and with it the lists that show it. So a team that is renamed after it was chosen is held until it is chosen
+  again, in the first round and as the team of a player: rule 6 cannot hold there.
+- **All that follows Match on now holds together**: round, time, both sides with colours, races, teams and players, and
+  the maps. The graphic counts the score from the maps, so one match's sides must never stand over another's maps. The
+  champion's fields hold together too, and so do the player of the match, the team, the colour and the numbers.
+- **A map that is started and not right holds what its match feeds**: the maps, the score, the schedule, the bracket, the
+  group tables and whoever moves on. An empty column is skipped, and the maps after it count. One whose map is not known yet is named Map 4 or
+  Game 4 by hand; in Squad Cup it can also say only pick or decider.
+  - Squad Cup: a ban with rounds or a winner; one side's rounds without the other's; rounds that are not whole numbers;
+    a score no map can have, until its winner is chosen; anything beside a map without a name, unless it says pick or
+    decider; an unknown word for pick, ban or decider; a chooser or a winner
+    that is not 1 or 2. A score that is still running is right, and has no winner. A chosen winner goes before the
+    rounds, since a team can give up.
+  - Duel Cup: a winner that is not 1 or 2. A winner without a map name is right.
+- **A winner or rounds in a knockout match with a side missing hold that match and what it feeds.** Map names alone are
+  right, so maps can be listed before the sides are known. When an earlier winner is corrected, the results stay with
+  place 1 or 2.
+- **Finished takes yes and no other word.** It is right when one side has won more maps and every map with rounds has a
+  winner; maps that were listed and not played do not matter. Otherwise it holds the winner's place and the lists.
+- Match on now that is not one of the matches holds what follows it. Empty, it sends empty texts.
+- A colour or a race that is not in the list holds every field that shows it. Empty is right, as today.
+- What to correct is said in the margin beside the match. A match that only waits for an earlier one says so, not that
+  something is missing: a name typed there would stay when that match is corrected. The top of every tab whose graphic
+  waits names what feeds that graphic and is not right.
+- Round names stay cells to type in, filled in from the start.
+- **Squad Cup.** Teams are eight cards like Line-ups: a name, a colour, five players. Line-ups itself shows the match
+  on now and takes nothing. The player of the match is found in Teams. With a team chosen beside the name, that team
+  goes out: for a name that two teams have, and for a stand-in who is in none. A name that is in Teams but not in the
+  chosen one is held, so that the last player's team is not left there, and so is an unknown name without a team. A stand-in
+  is said beside the cell.
+  Kills, deaths and damage are numbers or empty.
+- **Duel Cup.** Players sit in four groups of four seats, and the seat makes the pairs, so somebody who leaves moves
+  nobody else's results. An emptied seat takes its three matches out of the table; the guide says to empty them before
+  somebody new sits there. Without groups the seats are only a list, and Groups is not taken. A name that has two seats
+  holds the tables and its matches. A tie order or a number of places that is not a whole number holds the tables;
+  empty is right. One workbook serves both looks, drawn as Duel Cup.
+
+Their values differ from today's workbooks only where these rules say so.
+
+Failure cases, besides those of the other kits that apply: a team renamed after the first round was typed, typed twice
+in a round, named with a number; eight, six, four and two to start; a loser who stands in for a winner; Match on now
+changed to a match that is held, emptied and mistyped; a map changed from a ban to a pick; rounds 13 and nothing, 14-3,
+12-12, 16-14, 13-12, "?"; a winner by hand against the rounds; a winner of "x"; an empty column between two maps; a loser typed where the winner arrives too; Finished with no map, level, with a map
+listed and not played, with a map still running, and "no"; a quarter-final's yes emptied while the semi-final has
+maps; its winner corrected; maps listed before the sides are known; a player's name in two teams, a stand-in, a team left from
+the last player; a group of three; an emptied seat with results; a tie split by hand; a broken formula in each list; the
+next event after the clearing.
+
+### Part 2: "Make my sheet"
+
+High risk: it connects graphics, and what a connected file says goes on air without Update. First for a production
+made from a kit that has a workbook; part 3 makes one for any other production.
+
+On the Data tab a card says "Make my sheet: one Excel file that looks like your graphics". Its press downloads the
+workbook and shows what would be connected and what would change; "Save the file…" opens the browser's save window; then
+the file is connected.
+
+1. **The workbook** is the kit's filled example, the one whose rows would connect the most fields by rule 2, in two graphics
+   or more. A tie between two workbooks, or none, is no card, and so is a production in which a graphic follows a sheet or a
+   file already: Fill more is for that. A new production goes on showing what it shows, but for what the example itself has otherwise: the
+   cups' example is in the middle of the event, so its match on now is another, its groups are three instead of two and its champion is empty.
+2. **Whole graphics are connected, by Fill more's rule for what it ticks**: the graphic follows nothing yet, two or more
+   of its fields and over half of them have a row of their own with their title and a value they can hold, and its cues agree in every
+   one of these. Any other graphic is left alone, and named with the reason. The refusals of today stay: pictures, prepared messages,
+   recipes, a graphic that reads a sheet itself. A field that a button of the graphic changes is never connected, and is not
+   counted: the score, the clock and the penalties are half of a scoreboard.
+3. **The page says first**: which graphics it fills; how many values would change and how many would become empty, in
+   which cues, counted in every cue of every graphic it connects; which graphics it leaves alone and why. Spaces beside
+   a "|" and empty lines at the end of a list are no change. When something changes, the button says so: "Save the file and
+   change 14 values". What was typed in those cues is then no longer shown.
+4. **Nothing goes on air by this press.** While a graphic it would fill is on air, or it is not known what is, the page names it
+   and connects nothing. The operator takes it out first.
+5. **The workbook is downloaded and read before the save window can open**, so a download that fails costs no file.
+6. **Nothing is connected before the file is there and right**: written, closed, read back by the reader that will go on
+   reading it, and equal, cell by cell, to what was downloaded.
+7. **One write connects every listed graphic or none.** Inside it the list is made again from the production as it is
+   stored then, and another list or another change refuses it. "Connected" is said once the write is
+   kept. In a team's production the check is made on this page's copy, as for every other change there. After a refusal
+   the page keeps the saved file: "Connect the file you saved" reads it again and makes the list from what it holds
+   now. After a reload that file is connected with Connect data, as today.
+8. **A file that feeds something is never written over.** The browser empties a file that is picked again before
+   the page can stop it. So the suggested name is one that no file source of any production here has, nor any file this browser has linked, and the page says beside the button that picking an old file
+   replaces it. A picked file that this browser has linked, a picked name that such a source has, read by the browser or by NoaCG Bridge, or one that does not end in .xlsx, is refused: nothing is
+   written, but the linked files that could be read just before the window opened are kept in memory, and a picked one of
+   them gets its content back. Otherwise the page says that the file may now be empty. A file that only another computer
+   has linked cannot be recognised; the line beside the button is all that covers it.
+9. **Only where it can be kept**: Chrome and Edge on a computer. Elsewhere the card offers the download, to connect as
+   today. When the browser refuses to remember the file, the page says that it must be chosen again after a reload.
+10. A cancelled save window, a refused write or a full disk connects nothing, and says so, a write that failed with the warning that
+   a picked old file may now be empty. "Connect the file you saved" is offered after a refusal by the production only, never when rule 6 failed.
+
+Not here: a lost file is chosen again with "Choose the file…", or its graphics are disconnected first, which keeps their values.
+
+Unchanged: Connect data, Fill more and Choose the file; sources and productions that exist; the workbooks' NoaCG tab. The
+guide on their first tab gets one line for a file made this way.
+
+**A show on air when it deploys**: nothing changes. The card appears, only a press connects, and not while a graphic it
+fills is on air.
+
+Failure cases, in `scripts/make-sheet.test.mjs` for the list and the write, and in `e2e/make-sheet.spec.ts` for the page:
+
+- Each kit's own pack finds its own workbook, also with half its graphics, and Home Ground with only the graphics whose
+  names Home Ice has too. Every graphic of each pack is connected. The changes are exactly the example's known ones. No button's
+  field has a row.
+- Two kits' graphics in one production; a renamed graphic; a graphic of the user's own with one title that has a row.
+- A cue typed over; two cues of one graphic with different values; one field connected to another source; a row
+  the field cannot hold.
+- The download fails; the save window is cancelled; the file comes back cut short, empty or changed; the write fails.
+- Between the list and the write, in another tab: a value typed, a field connected, a graphic removed, a cue added. A
+  graphic taken on air. Nothing is connected, the new list shows, and the saved file can then be connected.
+- The saved file is typed in before "Connect the file you saved": its values are counted, not the example's.
+- The picked file already fills this production or another one, through the browser or the Bridge; it is named .csv.
+- The browser's store refuses the production, or the file's handle.
+- A reload after connecting asks for permission once, and all graphics follow again.
+
+### Part 3: a workbook for any production
+
+Its rules are written and reviewed before it is built. The page is part 2's; only the workbook is new: a tab for each
+graphic with its values in the table its titles make, and the same NoaCG tab.
 
 ## Still to prove
 

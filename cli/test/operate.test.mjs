@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 
-import { pickControl, pickCue, standingText } from '../dist/commands/operate.js';
+import { askingAgent, pickControl, pickCue, standingText } from '../dist/commands/operate.js';
 
 const exec = promisify(execFile);
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
@@ -33,6 +33,9 @@ const STATE = {
   ],
 };
 
+/** Whichever agent runs these tests, the command sees none. */
+const UNMARKED = { CLAUDECODE: '', CODEX_THREAD_ID: '', ANTIGRAVITY_AGENT: '', AGENT: '' };
+
 /** A fake deployment: `answer(method, body, query)` gives [status, body]. One login folder a run. */
 async function world(answer) {
   const seen = [];
@@ -50,7 +53,7 @@ async function world(answer) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'noacg-operate-'));
   const run = async (...args) => {
     try {
-      const { stdout } = await exec(process.execPath, [cli, 'operate', ...args], { env: { ...process.env, NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: KEY, NOACG_CREDENTIALS_DIR: dir } });
+      const { stdout } = await exec(process.execPath, [cli, 'operate', ...args], { env: { ...process.env, ...UNMARKED, NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: KEY, NOACG_CREDENTIALS_DIR: dir } });
       return { code: 0, stdout: stdout.trim() };
     } catch (e) {
       return { code: e.code ?? 1, stdout: (e.stdout ?? '').trim() };
@@ -58,6 +61,16 @@ async function world(answer) {
   };
   return { seen, run, dir, close: async () => { await new Promise((r) => server.close(r)); await rm(dir, { recursive: true, force: true }); } };
 }
+
+test('an agent is named only when exactly one is recognised', () => {
+  assert.equal(askingAgent({}), undefined);
+  assert.equal(askingAgent({ CLAUDECODE: '1' }), 'claude');
+  assert.equal(askingAgent({ CODEX_THREAD_ID: 't', CLAUDECODE: '' }), 'codex');
+  assert.equal(askingAgent({ ANTIGRAVITY_AGENT: '1' }), 'antigravity');
+  assert.equal(askingAgent({ CODEX_THREAD_ID: 't', CLAUDECODE: '1' }), undefined, 'one started by the other');
+  assert.equal(askingAgent({ CLAUDECODE: '1', AGENT: 'amp' }), undefined, 'one that borrows the mark');
+});
+
 const allowed = (over = {}) => ({ status: 'allowed', page: true, state: STATE, ...over });
 
 test('ask waits for Allow, then shows the cues; a press carries what was read and says its outcome', async () => {

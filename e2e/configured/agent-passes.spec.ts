@@ -1,4 +1,4 @@
-// covers: supabase/migrations/0182_agent_passes.sql, supabase/migrations/0201_agent_passes_on_air.sql
+// covers: supabase/migrations/0182_agent_passes.sql, supabase/migrations/0201_agent_passes_on_air.sql, supabase/migrations/0204_agent_ask_named.sql
 //
 // THE PASS AN AGENT KEY NEEDS (docs/work-specs/agent-operation/spec.md AC-1, AC-4 to AC-6), asked of the
 // database itself: who may allow one, that a press is handed out once and never late or after the end,
@@ -160,6 +160,33 @@ test('only the holder lets an agent in, a press is handed out once, and a publis
     await publish();
     expect(await airPress()).toEqual({ refused: 'no-pass' });
     expect(await reason(onAir)).toBe('unpublished');
+    await unpublish();
+
+    // R25: an ask that says which agent made it shows that before the sign-in, once, and gains nothing by it.
+    await ago();
+    const signIn = `Agent ${emails.holder}`;
+    const named = (agent: string, air = false, who = holder) => server('agent_ask_named', { p_user: who.id, p_key: who.keyId, p_production: show, p_air: air, p_agent: agent });
+    const shown = async (fn = 'agent_pass_look') => ((await holder.call(fn, { p_production: show })) as { agent: string } | null)?.agent;
+    expect((await holder.as.rpc('agent_ask_named', { p_user: holder.id, p_key: holder.keyId, p_production: show, p_air: false, p_agent: 'Codex' })).error?.code).toBe('42501');
+    expect(await named('Codex', false, stranger)).toEqual({ refused: 'access' });
+    expect(await named('Codex', true)).toEqual({ refused: 'unpublished' });
+    expect(await named('Codex')).toEqual({ status: 'asked' });
+    expect(await shown()).toBe(`Codex (signed in as ${signIn})`);
+    expect(await named('Claude'), 'asked again while it waits').toEqual({ status: 'asked' });
+    expect(await ask()).toEqual({ status: 'asked' });
+    expect(await shown()).toBe(`Codex (signed in as ${signIn})`);
+    const byName = await open();
+    expect(await press()).toEqual({ refused: 'asked' });
+    await allow(byName);
+    // Two agents with one sign-in share the pass. The name is who asked, as the person read it at Allow.
+    expect(await named('Claude')).toEqual({ status: 'allowed' });
+    expect(await shown()).toBe(`Codex (signed in as ${signIn})`);
+    expect(await press()).toEqual({ n: 1 });
+    await publish();
+    expect(await named('Claude')).toEqual({ refused: 'published' });
+    expect(await named('Claude', true)).toEqual({ status: 'asked' });
+    expect(await shown('agent_air_look')).toBe(`Claude (signed in as ${signIn})`);
+    expect(await holder.call('agent_pass_record', { p_production: show })).toMatchObject([{ agent: `Claude (signed in as ${signIn})` }, { agent: `Codex (signed in as ${signIn})`, reason: 'published' }, ...Array(6).fill({ agent: signIn })]);
     await unpublish();
 
     // A revoked key ends its pass in the same step.

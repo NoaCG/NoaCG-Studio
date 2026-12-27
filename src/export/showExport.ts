@@ -56,7 +56,7 @@ import { EXPORT_TARGETS } from './registry';
 import { emitGraphic, renderShowControlPanelHtml } from '../control/controlPanelHtml';
 import { arrangeFor } from '../control/controlModel';
 import { pinnedGraphicsOf } from '../model/profile';
-import { controllerPins } from './controllerPins';
+import { controllerPins, controllerReplaces } from './controllerPins';
 import { renderProductionControllerHtml, type EmittedCue } from '../control/productionControllerHtml';
 import type { ExportAppearances } from '../control/exportAppearance';
 import { withAppearanceFaces } from '../control/cueStyle';
@@ -455,6 +455,12 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       if (!graphicName || !preparedCue(cue)) return [];
       return [{ id: cue.id, label: cue.label || graphicName, graphic: graphicName, values: { ...cue.values }, note: cue.note ?? '', appearance: opts?.appearances?.cues[cue.id] }];
     });
+    // What a Take of each replaces on its layer, as on the production page (control/ografOutcome.ts
+    // `layerPeers`): the page cannot work it out, since it does not know the OBS scenes.
+    const replaces = controllerReplaces(
+      panelGraphics.map(({ template }, i) => ({ name: template.name, pool: show.graphics[i]?.name ?? template.name, layer: showGraphicLayer(show.graphics[i]) })),
+      obsScenesOf(show),
+    );
     const first = panelGraphics[0]?.template;
     root.file(
       'controller.html',
@@ -480,6 +486,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
           }),
           file: `${slug(template.name)}/${slug(template.name)}.html`,
           layer: showGraphicLayer(show.graphics[i]),
+          ...(replaces[i].length > 0 ? { replaces: replaces[i] } : {}),
         })),
         cues,
         // PINNED LIVE CONTROLS (docs/work-specs/pinned-live-controls/spec.md), baked like ARRANGE:

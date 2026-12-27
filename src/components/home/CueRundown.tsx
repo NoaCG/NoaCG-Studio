@@ -27,7 +27,7 @@ import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
-import { isForeignGraphic, libraryKind } from '../../model/foreignPackage';
+import { libraryKind } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
@@ -88,6 +88,7 @@ import { obsSceneWarning, type ObsScenesLook } from '../../control/obsSceneSend'
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 import { said } from '../../control/practiceWords';
+import { IconLayers } from '../icons';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
 export function nameList(names: string[]): string {
@@ -95,13 +96,13 @@ export function nameList(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** What sharing its layer does to `graphic`, for the shared-layer mark (control/ografOutcome.ts).
+/** What sharing its layer does to a graphic whose Take `replaces` those, for the shared-layer mark (control/ografOutcome.ts).
  *  Warned before air: its Take is refused while one of `refused` is up (AC-2), so of those it says
  *  only that. */
-function layerSays(graphic: SavedGraphic, mates: readonly SavedGraphic[], refused: readonly string[]): string {
-  const sharing = mates.filter((g) => !refused.includes(g.name)).map((g) => ({ name: g.name, foreign: isForeignGraphic(g.template) }));
+function layerSays(replaces: readonly string[], mates: readonly SavedGraphic[], refused: readonly string[]): string {
+  const sharing = mates.map((g) => g.name).filter((name) => !refused.includes(name));
   return [
-    sharing.length ? sharedLayerSays({ foreign: isForeignGraphic(graphic.template) }, sharing, nameList) : '',
+    sharing.length ? sharedLayerSays(sharing, replaces, nameList) : '',
     refused.length ? `Its Take is refused while ${nameList([...refused])} is on air: not in this OBS scene.` : '',
   ].filter(Boolean).join(' ');
 }
@@ -152,7 +153,7 @@ interface Aim {
  * ONE LINE A ROW (docs/CLIP_PLAYBACK_PLAN.md §6.2), so about twenty rows show at 1080p where ten
  * did. What the old second line carried is moved, never dropped: the kind and the graphic's name
  * are the kind icon's accessible name and tooltip, the operator note is the ✎ mark's, the layer
- * or the server address is the slot at the row's end (still the clash warning when two graphics
+ * or the server address is the slot at the row's end (with the shared-layer mark when two graphics
  * share a layer), and ON AIR / PVW stay as words beside the tint. e2e/playout-rail-width.spec.ts
  * holds that table.
  *
@@ -219,7 +220,9 @@ export default function CueRundown({
   rundownNote,
   feedbackTarget,
   clashes,
+  meeting,
   sceneClash,
+  layerPeers,
   offstage,
   draft,
   cueGraphicName,
@@ -341,9 +344,13 @@ export default function CueRundown({
   feedbackTarget: RefObject<HTMLDivElement | null>;
   /** Layers two or more graphics share (model/shows `duplicateLayers`). */
   clashes: ReadonlyMap<number, SavedGraphic[]>;
+  /** What a Take of the selected cue meets on its layer now (control/layerMeeting.ts), or nothing. */
+  meeting: { text: string; title: string } | null;
   /** The graphics sharing this one's layer that a Take of it would be refused over, being of another
    *  OBS scene or of none (control/sceneLayers.ts, obs-scene-operations AC-2). Absent: none. */
   sceneClash?: (graphic: string) => readonly string[];
+  /** What a Take of a graphic replaces on its layer (control/ografOutcome.ts `layerPeers`). */
+  layerPeers: (graphic: string) => readonly string[];
   /** A workspace is in front: the rail stays mounted, out of sight. */
   offstage: boolean;
   /** The cue being typed: a row reads its label, note and words from it, so the row redraws as the
@@ -369,7 +376,7 @@ export default function CueRundown({
   /** A row was clicked: with shift it extends the range, with Ctrl (Cmd) it adds or drops the row. */
   clickRow: (row: RundownRow, shift: boolean, toggle: boolean) => void;
   clearRange: () => void;
-  /** A row's clash badge was pressed: select that cue and put its layer repair in front. */
+  /** A row's shared-layer number was pressed: select that cue and put its layer's setting in front. */
   onLayerRepair: (cueId: string) => void;
   removeCue: (cue: ShowCue) => Promise<void>;
   /** Remove the selected cues, in one write, each taken off air first as one removal would be. */
@@ -1092,8 +1099,10 @@ export default function CueRundown({
             const { folder } = row;
             const hidden = folder.collapsed === true ? row.runCues : [];
             const hiddenSelected = hidden.find((c) => c.id === selectedCueId);
-            // A clash never hides behind a collapsed header (§6.2): the header carries it.
-            const hiddenClash = hidden
+            // A shared layer never hides behind a collapsed header (§6.2): the header carries it, the
+            // selected cue's first while its Take meets something.
+            const hiddenMeets = hiddenSelected && meeting ? meeting : null;
+            const hiddenClash = (hiddenMeets ? [hiddenSelected!] : hidden)
               .map((c) => ({ c, g: graphicByPoolId.get(c.sourceId) }))
               .find(({ g }) => g && (clashes.get(graphicLayer(g))?.length ?? 0) > 1);
             const hiddenReplaced = hidden.map((c) => replacedCues.get(c.id)).find(Boolean);
@@ -1116,7 +1125,8 @@ export default function CueRundown({
                 clash={
                   hiddenClash
                     ? {
-                        title: `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(hiddenClash.g!, (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id), sceneClash?.(hiddenClash.g!.name) ?? [])} Click to repair.`,
+                        title: `${hiddenMeets ? hiddenMeets.title : `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(layerPeers(hiddenClash.g!.name), (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id), sceneClash?.(hiddenClash.g!.name) ?? [])}`} Click to change its layer.`,
+                        meets: !!hiddenMeets,
                         onRepair: () => {
                           toggleFolder(folder.id);
                           onLayerRepair(hiddenClash.c.id);
@@ -1202,6 +1212,7 @@ export default function CueRundown({
           const pictures = poolEntry?.type === 'picture' ? poolEntry.template.assets.length : 0;
           const layer = poolEntry ? graphicLayer(poolEntry) : 0;
           const clashWith = poolEntry ? (clashes.get(layer) ?? []).filter((g) => g.id !== poolEntry.id) : [];
+          const meets = isSelected ? meeting : null;
           const sceneClashWith = poolEntry && clashWith.length ? (sceneClash?.(poolEntry.name) ?? []) : [];
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
@@ -1275,7 +1286,7 @@ export default function CueRundown({
           return (
             <div
               key={cue.id}
-              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
+              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? (ografSays || offProgram ? ' up-off' : ' up-here') : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={finding ? 'rundown-find-match' : rowTestId(row)}
               {...(finding && row.id === matchIds[activeAt] ? { 'aria-current': 'true' as const } : {})}
               data-row={row.id}
@@ -1501,21 +1512,22 @@ export default function CueRundown({
                 </span>
               )}
               {/* The LAYER, and the one place a shared layer is announced now that the layer
-                  list is gone (§5): two graphics on one number cover or replace each other on air, so both
-                  rows wear the warning where the operator is already looking, and the badge IS
-                  the door to the repair - it selects the cue and opens its layer under Advanced. */}
+                  list is gone (§5): both rows wear a quiet mark, and the badge IS the door to the
+                  layer - it selects the cue and opens its layer under Advanced. Only the selected
+                  row turns amber, while a Take of it would meet a graphic that is up (#4552). */}
               {poolEntry &&
                 (clashWith.length ? (
                   <button
-                    className="pd-cue-layer clash"
+                    className={`pd-cue-layer shared${meets ? ' meets' : ''}`}
                     tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(poolEntry, clashWith, sceneClashWith)} Click to repair.`}
+                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(layerPeers(poolEntry.name), clashWith, sceneClashWith)}`} Click to change its layer.`}
+                    aria-label={`${graphicBadge}, ${meets ? meets.text : 'shared layer'}`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >
-                    {graphicBadge}
+                    <IconLayers size={11} /> {graphicBadge}
                   </button>
                 ) : (
                   <span

@@ -282,11 +282,9 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
         typedIn.current = e.target;
         setFocused(e.target.dataset.on ?? null);
       }}
-      onBlur={(e: FocusEvent<HTMLElement>) => {
+      onBlur={() => {
         if (!document.hasFocus()) return;
         typedIn.current = null;
-        // The whole editor closed to edits, as when another page takes the show over.
-        if (e.target.closest('[inert]')) queueMicrotask(() => document.activeElement === document.body && holdFocus());
         setFocused(null);
       }}>
       <iframe ref={frame} title="The graphic, to type on" sandbox="allow-scripts" srcDoc={doc} tabIndex={-1} aria-hidden="true"

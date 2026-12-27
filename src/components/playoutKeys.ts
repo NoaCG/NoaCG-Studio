@@ -3,6 +3,7 @@ import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode
 import { loadPrefs, savePrefs } from '../model/prefs';
 import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
+import { holdFocus, isHolding, releaseFocus } from './fields/typingFocus';
 
 /**
  * THE VERB KEYS of the playout dashboard (docs/PLAYOUT_DASHBOARD.md §2), as one implementation.
@@ -161,6 +162,109 @@ export function useCueShortcutSet(cues: readonly Pick<ShowCue, 'id' | 'hotkey'>[
  *  rundown behind it. */
 const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
 
+/** The box seen at a pressed point inside an area closed to edits. The browser passes such a press on to
+ *  what is behind the area, so the areas are open for the moment of the question. */
+function closedBoxAt(x: number, y: number): Element | null {
+  const closed = [...document.querySelectorAll<HTMLElement>('[inert]')];
+  for (const area of closed) area.inert = false;
+  const at = closed.length ? document.elementFromPoint(x, y) : null;
+  for (const area of closed) area.inert = true;
+  return at?.closest('[inert]') && typingInto(at) ? at : null;
+}
+
+/** A box somebody writes in, or gives a key to: no list, slider, colour or file. */
+const writtenIn = (el: Element): boolean =>
+  el.matches('[role="textbox"]') || (typingInto(el) && !el.matches('select, [type="range"], [type="color"], [type="file"]'));
+/** A box that goes away this soon after Enter, or a list after a choice in it, went because of it. */
+const TAKES_AWAY_MS = 300;
+
+/**
+ * Who types in a box that closes to edits (`inert`: the account's session ran out, the cue became
+ * read-only) or goes away (another page connected its field, removed its folder or its cue) is still
+ * typing, and the browser takes the focus from the box. The next Space would take a graphic off or on air
+ * (https://github.com/NoaCG/NoaCG-Studio/issues/4532, #4572, #4574), so the keys are held until its
+ * person leaves: Escape, a press elsewhere, or another control.
+ */
+function holdKeysOfClosedBox(): () => void {
+  /** The box typed in, until its person leaves it, and what it stands in. */
+  let box: Element | null = null;
+  let around: Element[] = [];
+  /** The last thing they did takes the box away, if it goes: Escape, a press outside it, and for a moment
+   *  Enter, or a choice in a list. */
+  let leaving = false;
+  let entered = 0;
+  const enter = (into: Element | null) => {
+    box = into;
+    leaving = false;
+    clearTimeout(entered);
+    around = [];
+    for (let el = into; el; el = el.parentElement) around.push(el);
+  };
+  /** Leaving, if the box goes within a moment. */
+  const leaveForNow = () => {
+    leaving = true;
+    clearTimeout(entered);
+    entered = window.setTimeout(() => (gone() ? enter(null) : (leaving = false)), TAKES_AWAY_MS);
+  };
+  /** Its area is closed to edits. The same change may have taken the box out of it. */
+  const closed = () => !!around.find((el) => el.isConnected)?.closest('[inert]');
+  const gone = () => !!box && !(box.isConnected && box.checkVisibility() && !box.matches(':disabled'));
+  const lost = () => !!box && document.activeElement === document.body
+    && (closed() || !gone() || !leaving);
+  const on = <K extends keyof WindowEventMap>(type: K, listen: (e: WindowEventMap[K]) => void) => {
+    window.addEventListener(type, listen, true);
+    return () => window.removeEventListener(type, listen, true);
+  };
+  const off = [
+    on('focusin', (e) => {
+      if (isHolding(e.target)) return;
+      enter(e.target instanceof Element && (typingInto(e.target) || writtenIn(e.target)) ? e.target : null);
+    }),
+    on('focusout', (e) => {
+      // Another window in front, or the holding place itself: nobody left the box.
+      const left = box;
+      if (!left || e.target !== left || !document.hasFocus()) return;
+      // Asked when the page has finished its change.
+      queueMicrotask(() => {
+        if (box !== left || document.activeElement === left) return;
+        if ((closed() || gone()) && lost()) holdFocus();
+        else enter(null);
+      });
+    }),
+    on('pointerdown', (e) => {
+      // A press may leave the focus in the box, as a Shift-click on a row does: it can still be typed in.
+      enter(closedBoxAt(e.clientX, e.clientY) ?? (document.activeElement === box ? box : null));
+      if (!box) releaseFocus();
+      else leaving = !e.composedPath().includes(box);
+    }),
+    on('change', (e) => {
+      if (box && e.target === box && !writtenIn(box)) leaveForNow();
+    }),
+    on('keydown', (e) => {
+      if (box && e.target === box) {
+        clearTimeout(entered);
+        // A key that belongs to a composed word is typing. Safari gives the last one away only by its code.
+        leaving = !e.isComposing && e.keyCode !== 229 && (e.key === 'Escape' || (e.key === 'Enter' && box instanceof HTMLInputElement));
+        // Enter sends a dialog, which may close when the answer comes.
+        if (leaving && e.key === 'Enter' && !box.matches('[role="dialog"] input')) leaveForNow();
+        // A slider may take its arrows without a change event.
+        if (box.matches('[type="range"]') && e.key.startsWith('Arrow')) leaveForNow();
+      }
+      if (e.key === 'Tab' || !(isHolding(e.target) || lost())) return;
+      if (e.key === 'Escape') {
+        enter(null);
+        releaseFocus();
+      } else if (lost()) holdFocus();
+      e.stopImmediatePropagation();
+    }),
+  ];
+  return () => {
+    off.forEach((stop) => stop());
+    enter(null);
+    releaseFocus();
+  };
+}
+
 /**
  * Bind the verb keys while the playout surface is the one ON SCREEN. Never while typing - the
  * cue title and the fields live on these same surfaces, and SPACE inside a name must stay a
@@ -180,6 +284,7 @@ const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
  * theirs to press.
  */
 export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) => void, enabled = true, shortcuts: Record<string, string> = {}): void {
+  useEffect(() => (enabled ? holdKeysOfClosedBox() : undefined), [enabled]);
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {

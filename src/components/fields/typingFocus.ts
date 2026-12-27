@@ -19,13 +19,26 @@ export function hush(box: HTMLElement): void {
   for (const event of by) box.addEventListener(event, free);
 }
 
-/** Holds the focus of a box that is gone. */
+const HOLDING = 'typing-gone';
+/** The place that holds the focus. */
+export const isHolding = (target: EventTarget | null): boolean => target instanceof Element && target.classList.contains(HOLDING);
+
+/** Its person left: the keys are the operator's again. */
+export function releaseFocus(): void {
+  for (const place of document.querySelectorAll<HTMLElement>(`.${HOLDING}`)) {
+    place.blur(); // removes it, unless another window is in front
+    place.remove();
+  }
+}
+
+/** Holds the focus of a box that is gone, or closed to edits. */
 export function holdFocus(): void {
+  releaseFocus();
   const place = document.createElement('input');
   place.readOnly = true;
-  place.className = 'typing-gone';
-  place.value = 'The box is gone';
-  place.setAttribute('aria-label', 'The box you typed in is gone');
+  place.className = HOLDING;
+  place.value = 'Editing closed. Esc for keys';
+  place.setAttribute('aria-label', 'The box you were in closed. Escape gives the keys back.');
   place.addEventListener('blur', (e) => elsewhere(e) || place.remove());
   place.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') place.blur();

@@ -129,6 +129,13 @@ test('one press is one entrance on the sender, on another operator, and on air',
   const showId = await openProductionWithCurrent(page, showName);
   // For the walk's last leg: a card that takes itself off after seven seconds (#4163).
   await addCatalogGraphic(page, showId, 'House Event Card');
+  // On the scorebug's layer, so the operator who selects it is told what is up there (#4552).
+  await page.evaluate(async (id) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const [bug, card] = S.loadShows().find((s) => s.id === id)!.graphics;
+    S.setShowGraphicLayer(id, card.id, S.graphicLayer(bug));
+    await new Promise((resolve) => setTimeout(resolve));
+  }, showId);
 
   await publishProduction(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
@@ -197,6 +204,9 @@ test('one press is one entrance on the sender, on another operator, and on air',
   await expect(opProgram).toHaveAttribute('data-plays', '1');
   await expect.poll(airPlays, { timeout: 30_000 }).toBe('1');
   await expect(op.getByTestId('live-cue-chip')).toContainText('on air:');
+  // What the other operator's own Take would meet is the shared state too, not this page's presses.
+  await op.getByTestId('cue-list').locator('.pd-cue').nth(1).getByTestId('select-cue').click();
+  await expect(op.getByTestId('layer-meets')).toHaveText('Replaces House Scorebug');
 
   // ── TWO presses are two entrances. Re-take is the operator deliberately replaying the
   //    entrance of a cue that is already up: same cue, same values, same three commands, and the
@@ -218,6 +228,7 @@ test('one press is one entrance on the sender, on another operator, and on air',
   await awaitDurable(air, rowsAt, 2); // `clearCueItems`: stop, cue
   await expect(op.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect(op.getByTestId('layer-meets')).toHaveText('');
   await expect(deskProgram).toHaveAttribute('data-plays', '2');
   await expect(opProgram).toHaveAttribute('data-plays', '2');
   await expect.poll(airPlays, { timeout: 30_000 }).toBe('2');
