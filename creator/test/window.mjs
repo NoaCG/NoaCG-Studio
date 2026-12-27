@@ -75,6 +75,49 @@ async function open(more = {}) {
   // own scripts cannot be half there: without them nothing below works.
   window.on('pageerror', (error) => { if (error.message !== 'Unexpected end of input') throw error; });
 }
+/** An empty canvas for the next graphic: the one that is there goes to the strip, and the chat goes on. */
+async function another() {
+  const chat = await window.locator('#talk > *').count();
+  await window.click('#another');
+  await window.waitForSelector('#strip button:has-text("Strap")');
+  await window.waitForSelector('#strip [aria-current]:has-text("New graphic")');
+  assert.deepEqual([await window.isVisible('#room'), await window.isVisible('#fields'), await window.isVisible('#which')], [false, false, false]);
+  assert.equal(await window.locator('#talk > *').count(), chat);
+  assert.equal(await window.evaluate(() => document.activeElement.id), 'message');
+  await see('1c empty canvas');
+  // A click on the other one goes back to it.
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.isVisible('#picture iframe'), true);
+  assert.equal(await window.locator('#strip [aria-current]').count(), 0);
+  await window.click('#another');
+  await say('The results of the evening');
+  await window.waitForSelector('#talk .person:has-text("New graphic"):has-text("The results of the evening")');
+  await window.waitForSelector('#empty:has-text("as soon as it is ready")');
+  await see('1c2 on its way');
+  await until(async () => (await view()).graphics.length, 2);
+  await until(async () => (await view()).graphics.find(({ name }) => name === 'results')?.title.length > 0, true);
+  await until(() => window.isVisible('#picture iframe'), true);
+  assert.equal(await window.locator('#strip button').nth(0).getAttribute('aria-pressed'), 'false');
+  await until(async () => (await view()).state, 'idle');
+  await see('1c3 two graphics');
+  await window.click('#undo');
+  await until(async () => (await view()).graphics.length, 1);
+  await until(() => window.isVisible('#picture iframe'), true);
+  // An empty canvas that is opened while the agent works stays empty.
+  await window.click('#another');
+  await say('The results of the evening');
+  await window.waitForSelector('#state.now');
+  await window.click('#another');
+  await until(async () => (await view()).graphics.length, 2);
+  await until(async () => (await view()).state, 'idle');
+  await window.waitForSelector('#strip [aria-current]:has-text("New graphic")');
+  assert.equal(await window.locator('#strip img').count(), 2);
+  assert.equal(await window.isVisible('#room'), false);
+  await window.click('#undo');
+  await until(async () => (await view()).graphics.length, 1);
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.isVisible('#picture iframe'), true);
+}
 /** Three versions of one design with one press, and one of them is kept. */
 async function versions() {
   await window.keyboard.press('Escape');
@@ -622,6 +665,8 @@ try {
   const name = await shown('#f0')();
   await until(() => field('f0').inputValue(), name);
   await see('1 made');
+
+  await another();
 
   // Its thinking is there to read along, and one line afterwards.
   await say('Think until it was seen');

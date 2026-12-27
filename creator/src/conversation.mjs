@@ -120,6 +120,11 @@ export function graphicsWith(names, graphics) {
 
 const changedIn = (step, graphics) => graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], graphics);
 
+/** Goes with a message that is sent from an empty canvas, while the project has other graphics. */
+const ANOTHER = 'From Creator: the person opened an empty canvas for this message. Make what it asks for as a new graphic, in a folder of its own, and leave the other graphics as they are unless the message asks for a change of them.';
+/** Goes with the others of a project with several graphics. */
+const onPicture = (name) => `From Creator: the person looks at the graphic in the folder "${name}". Take that as a hint when the message does not say which graphic it is about.`;
+
 export class Conversation {
   /** 'idle' | 'starting' | 'working' | 'waiting' | 'checking' */
   state = 'idle';
@@ -217,6 +222,8 @@ export class Conversation {
    *  @param {object} about
    *  @param {{ graphic: string, selector: string, text: string }[]} [about.points] what the person points at
    *  @param {boolean} [about.versions] three versions to choose from
+   *  @param {boolean} [about.fresh] it is for a new graphic, on an empty canvas
+   *  @param {string} [about.on] the folder of the graphic on the picture
    *  @param {string} [about.model] one of the agent's own, when it is known
    *  @param {boolean} [about.auto] the agent reviews its own steps, instead of asking about each
    *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
@@ -267,14 +274,14 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [], versions, material, halted = false, auto = false } = about;
+    const { points = [], versions, fresh, material, halted = false, auto = false } = about;
     this.auto = auto;
     this.#begin();
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
-    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(material?.names.length && { given: material.names }) };
+    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(material?.names.length && { given: material.names }) };
     let told = false;
     try {
       const noticed = await this.history.notice();
@@ -418,7 +425,7 @@ export class Conversation {
     if (this.#late) await Promise.race([this.#late, new Promise((resolve) => { setTimeout(resolve, 5000); })]);
   }
 
-  async #work(agent, text, { points = [], versions, style, unchecked = [], model, material }) {
+  async #work(agent, text, { points = [], versions, fresh, on, style, unchecked = [], model, material }) {
     const start = touched(this.project);
     const session = await this.#ready(agent);
     if (session && !this.stopped) await this.#paying(agent, session);
@@ -426,7 +433,7 @@ export class Conversation {
       try { await session.useModel(model); } catch (error) { this.#trouble(agent, error); }
     }
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}:\n${points.map((one) => `- in the folder "${one.graphic}": ${one.selector}${one.text ? `, which shows ${JSON.stringify(one.text)}` : ''}`).join('\n')}`;
-    const news = [await this.#news(agent, material?.first), at, versions && NOTE, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
+    const news = [await this.#news(agent, material?.first), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && NOTE, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
     this.#newest = { known: new Set(this.#graphics()), own: new Set(), from: new Map() };

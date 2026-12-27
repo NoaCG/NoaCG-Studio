@@ -223,8 +223,8 @@ export async function start(options = {}) {
     /** A link in an answer, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: async (text, points = [], versions = false) => {
-      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true);
+    send: async (text, points = [], versions = false, { fresh = false, on = null } = {}) => {
+      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true, { fresh: fresh === true, on: on && String(on) });
       return true;
     },
     back: (id) => bench.takeBack(String(id)),

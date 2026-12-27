@@ -114,6 +114,15 @@ async function answer(sessionId, prompt) {
       if (graphic) await new Promise((resolve) => { setTimeout(resolve, 700); });
     }
     talk('Three versions.');
+  } else if (prompt.some((part) => /the person opened an empty canvas/.test(part.text))) {
+    // Time for the window to show the empty canvas with a message under way.
+    if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
+    await act(sessionId, { kind: 'edit', title: 'Edit results', locations: [{ path: path.join(project, 'results') }] }, false, () => {
+      if (graphic) fs.cpSync(graphic, path.join(project, 'results'), { recursive: true });
+      else write('results/index.html', '<b>RESULTS</b>')();
+      return [];
+    });
+    talk('Made another one.');
   } else if (/for upright video too/.test(text) && process.env.STAND_IN_UPRIGHT) {
     await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { fs.cpSync(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright'), { recursive: true }); return []; });
     talk('Made it upright.');

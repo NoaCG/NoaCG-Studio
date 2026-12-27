@@ -611,8 +611,9 @@ export class Workbench {
 
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
-   *  @param {boolean} versions three versions to choose from */
-  async send(text, points = [], versions = false) {
+   *  @param {boolean} versions three versions to choose from
+   *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture */
+  async send(text, points = [], versions = false, { fresh = false, on = null } = {}) {
     const open = this.#need();
     if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
     if (!text.trim()) return;
@@ -622,7 +623,7 @@ export class Workbench {
       const material = this.own.take(open.project);
       open.taken = Promise.allSettled([open.taken, material]);
       await open.taken;
-      const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), material: await material };
+      const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), material: await material };
       if (open.leaving) return this.#keep(open, message);
       if (open.talk.state !== 'idle' || open.sending) {
         // Written after a stop, it is what the person wants instead, so it goes first.
@@ -685,7 +686,7 @@ export class Workbench {
   }
 
   async #hand(open, message) {
-    const { text, points, versions, material } = message;
+    const { text, points, versions, fresh, on, material } = message;
     const { talk, project } = open;
     const agent = this.#about(open.agent);
     open.notice = null;
@@ -702,7 +703,7 @@ export class Workbench {
       const brand = await this.own.brand(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, versions, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
+      await talk.send(agent, text, { points, versions, fresh, on, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
       const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       // An answer is the best proof. Antigravity's program does not tell it in another way.
       if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, ['account', undefined].includes(this.#pays(agent.id)) ? true : 'key');

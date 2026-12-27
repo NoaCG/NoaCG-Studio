@@ -678,6 +678,28 @@ test('one of three versions is kept under the name they share, as one step of un
   assert.match(heard(), /files were changed/);
 });
 
+test('the agent hears of an empty canvas, and which graphic is on the picture, also after a wait', async () => {
+  await open();
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
+  const count = (words) => heard().split(words).length - 1;
+  const first = bench.send('Think longer', [], false, { on: 'strap' });
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('The results', [], false, { fresh: true });
+  await bench.send('Hello', [], false, { on: 'gone' });
+  assert.deepEqual((await bench.view()).later.map(({ fresh }) => fresh), [true, undefined]);
+  await answerAll(first);
+  await until(async () => (await bench.view()).entries.filter(({ type }) => type === 'done').length === 3);
+  assert.equal(count('looks at the graphic in the folder "strap"'), 1);
+  assert.equal(count('looks at the graphic'), 1, 'one that is not there any more is not named');
+  assert.equal(count('opened an empty canvas'), 1);
+  const { entries, graphics } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ fresh }) => fresh), [undefined, true, undefined]);
+  assert.deepEqual(graphics.map(({ name }) => name), ['reporter', 'results', 'strap']);
+  // Parts that somebody points at say it better.
+  await answerAll(bench.send('Hello', [{ graphic: 'strap', selector: '#f0', text: 'Maya' }], false, { on: 'strap' }));
+  assert.equal(count('looks at the graphic'), 1);
+});
+
 test('versions of a graphic that is there: the original can be kept too', async () => {
   await open();
   for (const number of [1, 2]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${number}`), { recursive: true });
