@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
 import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
-import { beforehand, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
+import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 import { inLibrary, inLibraryNow, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
 
@@ -248,19 +248,19 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return { stop, marks, held, going, what: { project: project.folder, library: true, graphics: going.map(({ name }) => name), titles } };
   };
   const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
-  /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue
-   *  and the files of the graphics. So a press on it is a press on these and on no later ones. */
-  const keyOf = async (project, { graphics, production }, held, show) => createHash('sha256')
-    .update(JSON.stringify([production, held, show, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
+  /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue,
+   *  what was typed below the pictures and the files of the graphics. So a press on it is a press on these and on no later ones. */
+  const keyOf = async (project, { graphics, production }, held, show, typed) => createHash('sha256')
+    .update(JSON.stringify([production, held, show, typed, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
 
   /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
   const before = async (asked) => {
     const mine = turn += 1;
-    const { stop, project, file, held, what, library } = await prepare(asked);
+    const { stop, project, file, held, going, what, library } = await prepare(asked);
     if (library) return planLibrary(asked, mine, project, library);
     if (stop) return stop;
     const show = beforehand(file, what);
-    const key = await keyOf(project, what, held, show);
+    const key = await keyOf(project, what, held, show, await typedOf(project, going));
     // Only its rows can be moved by this one: there is no plan yet that could be added.
     if (mine === turn) planned = { id: project.id, file, show };
     return { show: readable(show), key, ...without(held) };
@@ -343,7 +343,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     }
     const stands = await unlike(project, upright, target, told);
     if (stands) return stands;
-    if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [] };
+    if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [], going, typed };
     // A graphic that is there keeps its cues, and with several nobody can tell which one is meant.
     const stay = Object.keys(typed).filter((title) => !isOnly(file, title) || told.plan?.graphics.some((one) => one.name === title.trim() && one.action !== 'add'));
     // In a new production a shared value stands over the one of the cue.
@@ -352,7 +352,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     // Whether the answer is about a new production, and just the one that the person read about before the press. The
     // copy was made after the press, so the files are looked at again. `add` compares them with the copy.
     const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
-    const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
+    const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, held, says, typed) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const had = told.plan?.production.id && rundownsOf(project).find(({ id }) => id === told.plan.production.id);
     const renamed = had ? renamedSince(had.graphics, going) : [];
     return {
@@ -428,10 +428,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       /** What was planned, and only that: anything else has to be planned first.
        *  @param {string} plan the id of the plan that the person sees */
       addtostudio: async (which) => {
-        const { id, project, upright, marks, more } = planned ?? {};
+        const { id, project, upright, marks, more, going = [], typed = {} } = planned ?? {};
         if (!project || id !== bench.project?.id) throw new Error('Look at what will be added first.');
         // It takes a while, and another project can be open by the end.
         return once(id, String(which), async () => {
+          // What goes along is what was typed when the person looked.
+          if (!isDeepStrictEqual(await typedOf(bench.project, going), typed)) return { ok: false, again: true, error: CHANGED };
           const kept = keeper(id);
           return ended(id, project, upright, await studio.add(String(which), kept.keep, { ...more, ended: endedOf(project).map((one) => one.id) }), kept, marks);
         });

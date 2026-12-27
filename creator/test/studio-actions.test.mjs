@@ -65,13 +65,13 @@ test('what Studio calls the graphics is kept, also after half an update', async 
 function typing({ rundown = null } = {}) {
   const at = fs.mkdtempSync(path.join(root, 'typing-'));
   if (rundown) fs.writeFileSync(path.join(at, 'rundown.json'), JSON.stringify(rundown));
-  const it = { asked: [], files: { f0: 'Anna', f1: 3 }, action: 'add', isNew: true, on: { data: { f0: 'Anna', f1: 3 } } };
+  const it = { asked: [], added: 0, files: { f0: 'Anna', f1: 3 }, action: 'add', isNew: true, on: { data: { f0: 'Anna', f1: 3 } } };
   it.bench = { ...bench, project: { id: 'three', name: 'Points', folder: at }, graphics: [{ name: 'strap', title: 'Strap', origin: 'http://a' }, { name: 'clock', title: 'Clock', origin: 'http://b' }], valuesOf: async () => it.files };
   const was = { was: { f0: 'Anna', f1: 3 }, files: { f0: 'Anna', f1: '3' } };
   const { actions } = studioActions({
     ...rest, bench: it.bench,
     shown: async (name) => (name === 'strap' && it.on ? { ...was, ...it.on } : null),
-    studio: { plan: async (what) => { it.asked.push(what); return { id: 'a1', ...(what.library && { library: it.library }), plan: { production: { isNew: it.isNew }, cues: [], graphics: [{ name: 'Strap', action: it.action }] } }; } },
+    studio: { plan: async (what) => { it.asked.push(what); return { id: 'a1', ...(what.library && { library: it.library }), plan: { production: { isNew: it.isNew }, cues: it.cues ?? [], graphics: [{ name: 'Strap', action: it.action }] } }; }, add: async () => { it.added += 1; return { ok: true }; } },
   });
   it.actions = actions;
   it.values = (origin, data) => actions.values(origin, { ...was, data });
@@ -110,6 +110,22 @@ test('what was typed does not go to the person’s own graphics, and they hear i
   // One that lies there already does not go, so nothing of it is left behind.
   it.bench.project.library = [{ account: 'anna', graphic: 'strap', version: 'v1', title: 'Strap', at: '2026-12-27T10:00:00Z' }];
   assert.deepEqual((await it.actions.plan({ graphics: ['strap', 'clock'], where: { kind: 'library' } })).typed, []);
+});
+
+test('what is typed between the look and the press is looked at first', async () => {
+  const it = typing();
+  const asked = { graphics: ['strap', 'clock'], where: { kind: 'new', name: 'News' } };
+  it.on.data = { f0: 'Bo', f1: 3 };
+  const { key, show } = await it.actions.before(asked);
+  it.cues = show.rows;
+  assert.equal((await it.actions.plan({ ...asked, seen: key })).asSeen, true);
+  it.on.data = { f0: 'Cid', f1: 3 };
+  const { ok, again, error } = await it.actions.addtostudio('a1');
+  assert.deepEqual([ok, again, it.added], [false, true, 0]);
+  assert.match(error, /Something changed since you looked/);
+  assert.equal((await it.actions.plan({ ...asked, seen: key })).asSeen, false);
+  assert.equal((await it.actions.addtostudio('a1')).ok, true);
+  assert.equal(it.added, 1);
 });
 
 test('a word that changed in the files wins over the one below the picture, on the screen or not', async () => {
@@ -233,13 +249,16 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
   const kept = [];
   let done;
+  let sent;
+  const begun = new Promise((resolve) => { sent = resolve; });
   const own = { ...bench, project: { ...project }, graphics: [{ name: '.', title: 'Bug' }, { name: 'more/strap', title: 'Strap' }], rememberFor: async (...what) => { kept.push(what); } };
   const asked = [];
-  const studio = { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, add: () => { return new Promise((resolve) => { done = () => resolve({ ok: true, production: 'News', url: 'https://noacg.studio' }); }); } };
+  const studio = { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, add: () => { return new Promise((resolve) => { done = () => resolve({ ok: true, production: 'News', url: 'https://noacg.studio' }); sent(); }); } };
   const { actions } = studioActions({ ...rest, bench: own, studio });
   await actions.plan({ graphics: ['.', 'more/strap'], where: { kind: 'new', name: 'News' } });
   const adding = actions.addtostudio('a1');
   assert.deepEqual(asked[0].graphics, ['.', 'more/strap']);
+  await begun;
   own.project = { id: 'two', name: 'Sports', folder: root };
   await assert.rejects(actions.addtostudio('a1'), /Look at what/, 'a plan belongs to its project');
   done();
