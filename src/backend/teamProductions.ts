@@ -586,12 +586,14 @@ async function saveRpc(sb: Backend, name: 'team_production_save' | 'team_product
 }
 
 /** One save request, and whether it may have landed without an answer (#4591): the browser or a
- *  gateway gave the error, which then has no database code, or the code says that the database's
- *  connection was lost. Offline before it left, it never did; offline after, it may have. */
+ *  gateway gave the error, which then has no code of the database's (`PGRST116`, `42501`), or the
+ *  code says that the database's connection was lost. Offline before it left, it never did; offline
+ *  after, it may have. */
 async function askSave<T extends { error: { code?: string } | null }>(ask: () => PromiseLike<T>): Promise<T & { unanswered: boolean }> {
   const online = typeof navigator === 'undefined' || navigator.onLine !== false;
   const answer = await ask();
-  const lost = !!answer.error && (!answer.error.code || /^(PGRST00[0-2]|08|57P)/.test(answer.error.code));
+  const code = String(answer.error?.code ?? '');
+  const lost = !!answer.error && (!/^(PGRST\d+|[0-9A-Z]{5})$/.test(code) || /^(PGRST00[0-2]|08|57P)/.test(code));
   return { ...answer, unanswered: online && lost };
 }
 
@@ -1427,9 +1429,9 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
     ].join(' ');
     const note: TeamLine = left ? `An ${over.length > 0 ? 'edit whose save was not confirmed' : 'unsaved edit'} met a newer version saved at ${at}. ${detail}`
       : { teamId: head.teamId, updatedBy: head.updatedBy, at, detail };
-    const unread = [state.notes[id] ?? []].flat().filter(line => putOverNotes.get(id)?.includes(line) && JSON.stringify(line) !== JSON.stringify(note));
-    putOverNotes.set(id, over.length > 0 ? [...unread, note] : unread);
-    setState({ notes: { ...state.notes, [id]: unread.length > 0 ? [...unread, note] : note } });
+    const unread = [state.notes[id] ?? []].flat().filter(line => putOverNotes.get(id)?.includes(line));
+    if (over.length > 0) putOverNotes.set(id, [...(putOverNotes.get(id) ?? []), note]);
+    setState({ notes: { ...state.notes, [id]: unread.length > 0 ? eachOnce([...unread, note]) : note } });
   }
   applyServerTeamShow({ ...next, teamId: head.teamId });
   const sent = { ...next, teamId: head.teamId };
@@ -1576,11 +1578,16 @@ async function pushSave(id: string): Promise<void> {
     // The lines it covered come back, before one written since, also when the failure's was read.
     if (state.notes[id] === failureNotes.get(id)) dismissTeamNote(id);
     const covered = coveredNotes.get(id);
-    if (covered) setState({ notes: { ...state.notes, [id]: covered.concat(state.notes[id] ?? []) } });
+    if (covered) setState({ notes: { ...state.notes, [id]: eachOnce(covered.concat(state.notes[id] ?? [])) } });
     failureNotes.delete(id);
     coveredNotes.delete(id);
     if (dirty.has(id)) scheduleSave(id);
   }
+}
+
+/** Lines read together, the same one once: a second merge in the same minute can say it again. */
+function eachOnce(lines: TeamLine[]): TeamLine[] {
+  return lines.filter((line, index) => lines.findIndex(other => JSON.stringify(other) === JSON.stringify(line)) === index);
 }
 
 function noteFailure(id: string, message: string): void {

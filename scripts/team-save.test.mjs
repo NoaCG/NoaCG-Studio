@@ -87,6 +87,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     export function seedTokenForTest(id: string, token: string) { server.set(id, { ...server.get(id)!, token }); }
     export function seedBaseForTest(doc: Show) { server.set(doc.id, { token: 'base', doc, teamId: 'team', updatedBy: 'owner' }); }
     export function seedHeadForTest(doc: Show, token: string, updatedBy: string) { server.set(doc.id, { token, doc, teamId: 'team', updatedBy }); }
+    export function forgetForTest(id: string) { forgetHeldEdit(running!, id); }
     export function pacingForTest() { return { readFailures, readsResumeAt, saveFailures, savesResumeAt }; }
     export function noteReadForTest(failed: boolean) { noteRead(failed); }
     export function noteSaveForTest(failed: boolean) { noteSave(failed); }
@@ -2042,7 +2043,7 @@ async function afterLostSave(lost, rest, { globals = {}, between = () => {} } = 
   h.disk.resolve(null);
   const base = h.local();
   h.typeCue('cue', 'Result', { f0: '2' });
-  h.answers.push(lost);
+  h.answers.push(...[lost].flat());
   await h.controller.pushForTest('show');
   between(h, base);
   for (const answers of rest(base)) {
@@ -2054,7 +2055,8 @@ async function afterLostSave(lost, rest, { globals = {}, between = () => {} } = 
 
 test('a save without an answer, then a teammate who set the field back: the edit goes on top, and the notice says so (#4591)', async () => {
   const back = (base) => [[refusedBy('two', { ...base, name: 'Anna was here' }), SAVED]];
-  for (const lost of [NO_ANSWER, { data: null, error: { message: '<html>502 Bad Gateway</html>' } }, { data: null, error: { message: 'no connection', code: 'PGRST001' } }, { data: null, error: null }]) {
+  for (const lost of [NO_ANSWER, { data: null, error: { message: '<html>502 Bad Gateway</html>' } }, { data: null, error: { message: 'no connection', code: 'PGRST001' } },
+    { data: null, error: { message: 'terminating connection', code: '57P01' } }, { data: null, error: { message: 'upstream', code: 502 } }, { data: null, error: null }]) {
     const h = await afterLostSave(lost, back);
     assert.equal(h.requests.at(-1).p_doc.cues[0].values.f0, '2', 'the merge decides as before');
     assert.equal(h.requests.at(-1).p_doc.name, 'Anna was here');
@@ -2149,4 +2151,64 @@ test('an edit restored from the outbox says what it was put over, met at once or
     }
     assert.equal(h.requests.filter(r => r.p_doc).at(-1).p_doc.cues[0].values.f0, '2');
   }
+});
+
+test('a line not read yet outlives a failed save and the conflicts after it, and is said once (#4591)', async () => {
+  const h = await afterLostSave(NO_ANSWER, (base) => [
+    [refusedBy('two', base), NO_ANSWER],
+    // Refused in the same minute with the same change back, beside a plain loss.
+    [refusedBy('two', base), { data: null, error: { message: 'busy', code: '57014' } }],
+  ]);
+  h.edit('Mine');
+  h.answers.push(refusedBy('three', { ...h.requests.at(-1).p_doc, name: 'Hers' }), SAVED);
+  await h.controller.pushForTest('show');
+  assert.equal(lines(h).split(CHECK).length, 2, lines(h));
+  assert.match(lines(h), /the name was replaced by theirs/);
+  h.edit('Mine again');
+  h.answers.push(refusedBy('four', { ...h.requests.at(-1).p_doc, name: 'Hers again' }), SAVED);
+  await h.controller.pushForTest('show');
+  assert.equal(lines(h).split(CHECK).length, 2, 'still there after a later conflict');
+});
+
+test('two refusals in one push keep both lines, and an edit made while the save was out is named too (#4591)', async () => {
+  const h = await afterLostSave(NO_ANSWER, (base) => [
+    [refusedBy('two', base), refusedBy('three', { ...base, cues: [scored('9')] }), SAVED],
+  ], { between: (page) => page.typeCue('cue', 'Final result', { f0: '2' }) });
+  assert.match(lines(h), /change to the name and “f0” in the cue “Final result” was put on top of it.* was replaced by theirs\.$/);
+  let page;
+  const during = await afterLostSave(NO_ANSWER, (base) => [
+    [{ then(resolve) { page.edit('Renamed meanwhile'); resolve(refusedBy('two', base)); } }, SAVED],
+  ], { between: (h) => { page = h; } });
+  assert.ok(lines(during).includes('change to “f0” in the cue “Result” and the name was put on top'), lines(during));
+});
+
+test('a refusal whose follow-up read fails did not land, and signing out or deleting forgets the doubt (#4591)', async () => {
+  const h = await afterLostSave([{ data: { saved: false, updated_at: 'two', ...ANNA }, error: null }, NO_ANSWER],
+    (base) => [[refusedBy('two', { ...base, name: 'Anna was here' }), SAVED]]);
+  assert.equal(h.names[1], 'team_production_changes', 'the read after the refusal');
+  assert.equal(lines(h), undefined);
+  for (const forget of [(page) => page.controller.stopTeamSync(), (page, base) => page.controller.forgetForTest(base.id)]) {
+    const again = await afterLostSave(NO_ANSWER, (base) => [[refusedBy('two', base), SAVED]], {
+      between: (page, base) => { forget(page, base); page.controller.seedForTest(base, false); page.typeCue('cue', 'Result', { f0: '2' }); },
+    });
+    assert.equal(lines(again), undefined);
+  }
+});
+
+test('a save in parts that gets no answer is as uncertain as a whole one (#4591)', async () => {
+  const at = (second) => `2026-01-01T00:00:0${second}.000Z`;
+  let read = 0;
+  const from = () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { rev: 9, doc_units: { f: 1, rev: 9, m: {} }, updated_at: at(read) }, error: null }) }) }) });
+  const h = harness(false, [], undefined, undefined, undefined, [scored('1')], {}, { inParts: true, from });
+  h.controller.seedTokenForTest('show', at(0));
+  const base = h.local();
+  h.disk.resolve(null);
+  h.typeCue('cue', 'Result', { f0: '2' });
+  h.answers.push(NO_ANSWER);
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names, ['team_production_patch_v2']);
+  read = 1;
+  h.answers.push(refusedBy(at(1), base), { data: { saved: true, updated_at: at(2), rev: 10, units: true }, error: null });
+  await h.controller.pushForTest('show');
+  assert.ok(lines(h)?.includes(CHECK), lines(h));
 });

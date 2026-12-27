@@ -735,3 +735,20 @@ test("only this side's own edit counts as put over a teammate's version (#4591)"
   const two = show([bug], { folders: [{ id: 'f', name: 'F' }], cues: [rowOf('A', { folderId: 'f' }), rowOf('B', { folderId: 'f' })] });
   assert.deepEqual(over(two, { ...two, name: 'Mine' }, { ...two, cues: [two.cues[0], rowOf('N'), two.cues[1]] }), ['the name'], 'a folder the merge put together is not an edit');
 });
+
+test("an edit put back beside a teammate's own, or tidied on the way, is still named (#4591)", () => {
+  const base = show([bug], { folders: [{ id: 'f', name: 'F' }], cues: [rowOf('A', { folderId: 'f' })] });
+  const bare = show([bug], { cues: [rowOf('A')] });
+  assert.deepEqual(over(base, { ...base, cues: [...base.cues, rowOf('N', { folderId: 'f' })] }, bare), ['the cue “N”'], 'the cue comes back without its folder');
+  const at = (id) => ({ ...bug, id, name: id, template: { ...bug.template, name: id }, layer: 21 });
+  assert.deepEqual(over(bare, { ...bare, graphics: [bug, at('mine')] }, { ...bare, graphics: [bug, at('hers')] }), ['the graphics'], 'on a layer of its own');
+  for (const [key, mine, hers, name] of [
+    ['datasets', [{ id: 'm' }], [{ id: 'h' }], 'the data tables'],
+    ['hostPicks', { m: 'on' }, { h: 'on' }, 'the production'],
+    ['ownReaderStops', ['m'], ['h'], 'the stopped Sheet readers'],
+  ]) assert.deepEqual(over(bare, { ...bare, [key]: mine }, { ...bare, [key]: hers }), [name], key);
+  assert.deepEqual(over(bare, { ...bare, feedQuietMs: 5, feedQuietSince: 9 }, { ...bare, name: 'Hers' }), ['the quiet feed warning'], 'once');
+  assert.deepEqual(over(bare, { ...bare, graphics: [{ ...bug, savedAt: 'now', designAt: 'now' }] }, { ...bare, name: 'Hers' }), [], 'a stamp is no edit');
+  const two = show([bug], { datasets: [{ id: 'x' }, { id: 'y' }] });
+  assert.deepEqual(over(two, { ...two, datasets: [{ id: 'y' }, { id: 'x' }] }, { ...two, datasets: [{ id: 'x', rows: 1 }, { id: 'y' }] }), ['the data tables'], 'an order');
+});
