@@ -1,6 +1,7 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
 import { above, by, fresh, icon, make } from './dom.mjs';
+import { chooseFirst, perhaps, ready } from './first.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
 import { drawStudio, startStudio } from './studio.mjs';
@@ -784,23 +785,70 @@ function drawProjects() {
     make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id)) }, '⋯'))));
 }
 
-function drawAgents() {
-  const needed = view.agents.length > 0 && !view.agent && !view.project;
+// ── The first screen ──
+
+/** 'agents' is the page to sign in on, 'projects' the list. Null until it is known which one this start needs. */
+let first = null;
+let late = false; // the agents' programs took too long to say anything
+function goTo(where) {
+  first = where;
+  draw();
+  begin();
+}
+
+const wayOf = (one) => {
+  if (one.help) return make('button', { onclick: () => act('help', one.id) }, 'Install');
+  if (one.part) return make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; target.closest('.row').querySelector('small').textContent = own; }); } }, 'Get it');
+  return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
+};
+function stateOf(one, needed) {
+  if (signing === one.id) return GO_ON;
+  if (one.problem) return one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem;
+  if (one.asking) return 'Installed. One moment…';
+  if (one.hasKey && !one.pays && one.signedIn !== 'key') return `${one.signedIn ? 'Signed in' : 'Not signed in'}. Your API key was found too, and your first message asks which to use`;
+  if (needed && one.signedIn === false && one.needs) return one.needs;
+  return [{ true: 'Signed in', key: 'Signed in with an API key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ');
+}
+
+let at = null; // the button in the list that the keyboard was on last
+function drawAgents(needed) {
+  const list = by('agents');
+  const { activeElement } = document;
+  const held = list.contains(activeElement);
+  if (held && activeElement.closest('.row')) at = { id: activeElement.closest('.row').dataset.id, text: activeElement.textContent };
   for (const about of document.querySelectorAll('.claude')) about.hidden = view.agents.some(({ id, missing }) => id === 'claude' && missing);
-  by('agents').classList.toggle('needed', needed);
-  // Without one nothing can start, so it stands on the first screen then.
-  if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('heard').before(by('agents')); }
-  if (fresh('settings', view.agents, needed, signing)) by('agents').replaceChildren(
-    ...(needed ? [make('h2', {}, 'Creator works with an AI agent of your own'), view.agents.some((one) => one.help) && make('p', {}, view.agents.some((one) => one.part) ? 'Claude Code is on this computer. Press “Get it” to use it, or install another' : 'Install one of these. On its page, take the one for the terminal, and come back here')] : []),
-    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', { class: !one.problem && one.signedIn ? 'good' : '' }, !one.problem && one.signedIn && icon(CHECK), signing === one.id ? GO_ON : (one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem) ?? [one.asking ? 'Installed. One moment…' : (one.hasKey && !one.pays && one.signedIn !== 'key' ? `${one.signedIn ? 'Signed in' : 'Not signed in'}. Your API key was found too, and your first message asks which to use` : { true: 'Signed in', key: 'Signed in with an API key', false: 'Not signed in' }[one.signedIn]) ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), one.part && make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; target.parentElement.querySelector('small').textContent = own; }); } }, 'Get it'), !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id))),
-    ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
+  if (needed !== by('needed').contains(list)) { if (needed) by('tip').before(list); else by('heard').before(list); }
+  const tip = !needed ? '' : !navigator.onLine ? 'There is no internet now. Signing in needs it.' : view.agents.some((one) => one.help) ? 'On the page of the agent, take the version for the terminal. Then come back here.' : '';
+  if (fresh('tip', tip)) { by('tip').textContent = tip; by('tip').hidden = !tip; }
+  // It may turn out that one is signed in after all.
+  by('without').textContent = perhaps(view) || view.agents.some((one) => one.asking) ? 'Continue' : 'Continue without an agent';
+  if (!fresh('settings', view.agents, needed, signing)) return;
+  list.replaceChildren(
+    ...view.agents.map((one) => {
+      const good = !one.problem && one.signedIn;
+      const row = make('div', { class: 'row' }, make('b', {}, one.name), make('small', { class: good ? 'good' : '' }, good && icon(CHECK), stateOf(one, needed)), make('div', { class: 'ways' }, wayOf(one)));
+      row.dataset.id = one.id;
+      return row;
+    }),
+    ...(view.agents.some((one) => one.problem) ? [make('button', { class: 'quiet', onclick: () => act('agents') }, 'Look again')] : []),
   );
+  // The keyboard stays where it was, though the buttons are new ones.
+  const lost = document.activeElement === document.body;
+  if (signing || !lost || !(held || needed) || (needed && document.querySelector('dialog[open]'))) return;
+  const buttons = [...list.querySelectorAll('.row button:enabled')];
+  (buttons.find((one) => at && one.closest('.row').dataset.id === at.id && one.textContent === at.text) ?? buttons.find((one) => at && one.closest('.row').dataset.id === at.id) ?? (needed ? buttons[0] : null))?.focus();
 }
 
 function draw() {
   if (!view) return;
   const { project, state } = view;
-  by('projects').hidden = Boolean(project);
+  const before = first;
+  first = chooseFirst(view, first, late);
+  const needed = first === 'agents';
+  by('wait').hidden = Boolean(first);
+  by('needed').hidden = !needed;
+  by('projects').hidden = Boolean(project) || first !== 'projects';
+  by('tosignin').hidden = ready(view) || perhaps(view) || !view.agents.length || view.agents.some((one) => one.asking);
   by('work').hidden = !project;
   by('title').textContent = project?.name ?? 'NoaCG Creator';
   by('home').hidden = !project;
@@ -814,7 +862,8 @@ function draw() {
   }
   const others = view.runs.filter(({ here, work }) => project && !here && work);
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
-  drawAgents();
+  drawAgents(needed);
+  if (first !== before && !project) begin();
   // Only when it changed: an older view can still come right after a press.
   for (const what of ['messages', 'sounds']) if (fresh(what, view[what])) by(what).checked = view[what];
   const notice = own ?? view.busy ?? view.notice;
@@ -889,8 +938,19 @@ creator.onNews((news) => say(news, () => act('open', news.project)));
 creator.onSound(sound);
 new ResizeObserver(fit).observe(by('room'));
 
-/** The first thing to do on each screen is to write: a message, or the name of a project. */
-const begin = () => by(project ? 'message' : 'name').focus();
+/** The keyboard starts at the first thing to do on each screen. */
+function begin() {
+  if (document.querySelector('dialog[open]')) return;
+  askName(false);
+  if (first === 'agents') (by('agents').querySelector('.row button:enabled') ?? by('without')).focus();
+  else by(project ? 'message' : 'newproject').focus();
+}
+/** The name is asked for once a new project is wanted. */
+function askName(on) {
+  by('new').hidden = !on;
+  by('newproject').hidden = on;
+  if (on) by('name').focus();
+}
 
 /** Whether the next message asks for three versions. It counts for one message. */
 let versions = false;
@@ -930,12 +990,18 @@ for (const what of ['messages', 'sounds']) by(what).addEventListener('change', (
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
 for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
 by('datafolder').addEventListener('click', () => act('datafolder'));
-by('new').addEventListener('submit', (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; void act('create', name); });
+by('newproject').addEventListener('click', () => askName(true));
+by('notnew').addEventListener('click', () => { askName(false); by('newproject').focus(); });
+by('new').addEventListener('keydown', (event) => { if (event.key !== 'Escape' || event.isComposing) return; event.stopPropagation(); askName(false); by('newproject').focus(); });
+by('new').addEventListener('submit', async (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; await act('create', name); if (own) by('name').value = name; });
+by('without').addEventListener('click', () => goTo('projects'));
+by('tosignin').addEventListener('click', () => goTo('agents'));
+for (const what of ['online', 'offline']) window.addEventListener(what, () => draw());
 /** Studio's keys. The space bar plays, and takes off what is on air. */
 const KEYS = { ' ': 'Play', r: 'Play', u: 'Update', n: 'Next', 0: 'Stop' };
 window.addEventListener('keydown', (event) => {
   // An open list or window closes first.
-  if (event.key === 'Escape' && !view.project && !event.isComposing && !document.querySelector(':popover-open:not(#news), dialog[open]')) return goBack();
+  if (event.key === 'Escape' && !view.project && !event.isComposing && !document.querySelector(':popover-open:not(#news), dialog[open]')) return first === 'agents' ? goTo('projects') : goBack();
   const name = KEYS[event.key.toLowerCase()];
   const typing = event.target.closest?.('input, textarea, select, button, summary, [popover]');
   if (name && shown && view.project && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
@@ -953,12 +1019,13 @@ window.addEventListener('keydown', (event) => {
 });
 
 // Someone who installed an agent comes back to the window.
-window.addEventListener('focus', () => { if (view?.agents.length && !view.agent) void act('agents'); });
+window.addEventListener('focus', () => { if (view?.agents.length && !signing && (!view.agent || (first === 'agents' && view.agents.some((one) => one.problem)))) void act('agents'); });
 
 startMaterial(act, (files) => told(() => creator.add(files)));
 startStudio(act);
 startTune(act, tell, (name, hidden) => frames.get(name)?.element.classList.toggle('entering', hidden), draw);
 view = await act('view');
 project = view?.project?.id;
+setTimeout(() => { late = true; draw(); }, 5000);
 draw();
 begin();

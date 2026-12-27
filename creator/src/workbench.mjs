@@ -210,6 +210,8 @@ export class Workbench {
   #knowSignedIn(id, known) {
     if (this.#signedIn[id] === known) return;
     this.#signedIn[id] = known;
+    // Nobody has written to the chosen one yet, and it cannot be used: the one that can is meant.
+    if (this.#signedIn[this.#agent] === false && !this.#pays(this.#agent) && !this.#open?.talk.entries.length) this.#take(this.#agents.find((one) => !one.problem && this.#signedIn[one.id])?.id ?? this.#agent);
     this.onChange();
   }
 
