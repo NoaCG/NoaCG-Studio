@@ -5998,9 +5998,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       fields: m.descriptors,
       cue: slot || (shown && shown.label !== b.graphic) ? { label: shown?.label ?? '', slot } : null,
       figures: liveNumbersOf(m.descriptors, m.buttons),
-      // While the page cannot tell what is on air, a prepared figure would read as the one there.
+      // While the page cannot tell what is on air it shows none: a prepared figure would read as the one
+      // there, and a Take's answer moves the cue before the log says what it carried.
       // Typed data airs beside the fields and leaves them as they were (graphicVerbs.ts `sendData`): unknown.
-      values: liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed && airKnown.current ? takeValuesOf(meant, meant.values) : null,
+      values: !airKnown.current ? null : liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed ? takeValuesOf(meant, meant.values) : null,
       airKnown: airKnown.current,
       published: !!hostedSlug,
     };

@@ -505,7 +505,7 @@ test('unpublished and published again on an open page: PROGRAM shows what a team
 
 // The live card on trial (#4685): while the page cannot tell what is on air it never reads "Off air", and
 // a prepared figure never stands as the one there.
-test('the live card, published: a reload while on air shows what air was sent, and nothing prepared before that', async ({ page }) => {
+test('the live card, published: figures are shown once the page hears what is on air, never before', async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => sessionStorage.setItem('noacg-live-card-trial', '1'));
   let gate = Promise.resolve<object>({});
@@ -517,24 +517,35 @@ test('the live card, published: a reload while on air shows what air was sent, a
   const card = page.getByTestId('live-block');
   const state = card.getByTestId('machine-state-chip');
   const score = card.getByTestId('live-value-f1');
-  // The stand-in's log is never heard, so the page cannot tell.
+  // The log is not heard, so the page cannot tell.
   await expect(state).toHaveText('Checking what is on air');
   await expect(score).toHaveText('–');
   await expect(card.getByTestId('cue-action-pointA')).toBeDisabled();
 
   await page.getByTestId('verb-take').click();
-  // Up by the send's answer; what it carried is read from the log, which is not heard here.
+  // Up by the send's answer; what it carried is read from the log.
   await expect(state).toHaveText(/^Last heard on air/);
   await expect(score).toHaveText('–');
 
   const cue = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.hostedSlug)!.cues![0].id);
   let release!: (air: object) => void;
   gate = new Promise((resolve) => { release = resolve; });
+  // From here on the log is heard.
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+    ws.onMessage((raw) => {
+      const sent: unknown = JSON.parse(String(raw));
+      const listed = Array.isArray(sent);
+      const [join, ref, topic, event] = listed ? sent : [(sent as Record<string, unknown>).join_ref, (sent as Record<string, unknown>).ref, (sent as Record<string, unknown>).topic, (sent as Record<string, unknown>).event];
+      if (event !== 'phx_join' && event !== 'heartbeat') return;
+      const payload = { status: 'ok', response: { postgres_changes: [] } };
+      ws.send(JSON.stringify(listed ? [join, ref, topic, 'phx_reply', payload] : { join_ref: join, ref, topic, event: 'phx_reply', payload }));
+    });
+  });
   await page.reload();
   await expect(state).toHaveText('Checking what is on air');
   await expect(score).toHaveText('–');
   release({ live: { 'Guest Strap': { data: { f0: 'ANNA', f1: '3', f2: 'SAM', f3: '2' } } }, live_cue: { v: 2, layers: { 'Guest Strap': { cue } } } });
-  await expect(state).toHaveText(/^Last heard on air/);
+  await expect(state).toHaveText(/^On air/);
   await expect(score).toHaveText('3');
   await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('ANNA');
 });
