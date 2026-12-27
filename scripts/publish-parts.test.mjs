@@ -1,8 +1,14 @@
-// guards: src/control/publishParts.ts
+// guards: src/control/publishParts.ts, src/control/publishRevision.ts, src/backend/partialWrites.ts
 // A publish in parts (live-publishing G4 section 4) names only images the server stores by content
 // (base64 data URLs); a sound's reference or a text file stays inline in its part.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
 import './lib/tsResolve.mjs';
 
 const { publishInParts, forgetPublishedParts } = await import('../src/control/publishParts.ts');
@@ -188,4 +194,99 @@ test('a publish names the stored stamp by its number and its time, and builds on
   before = reads;
   await publish(stamp(4, 15), stamp(3, 14));
   assert.ok(reads > before);
+});
+
+// #4627: a page that lost its connection for a moment could not read whether publishes go in parts,
+// and refused to publish for the next 30 s. The publisher and one publish, bundled over a stand-in
+// backend, on a clock the test moves.
+test('a publish that met a failed switch read goes out in parts once the server answers, never whole', async (t) => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = mkdtempSync(path.join(tmpdir(), 'publish-parts-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const standIn = {
+    name: 'stand-in-supabase',
+    resolveId: (source) => (/(^|\/)(backend\/)?supabase(\.ts)?$/.test(source) ? '\0stand-in-supabase' : null),
+    load: (id) => (id === '\0stand-in-supabase' ? { code: "const sb = async () => globalThis.__partsBackend; export const getSupabase = sb; export const getSignedInSupabase = sb; export const hasSession = async () => true; export const sessionState = async () => 'live'; export const answeredFetch = async (url) => { globalThis.__partsBackend.whole.push(url); return new Response('[{}]'); }; export const NO_SESSION = '';", moduleType: 'js' } : null),
+  };
+  const entry = path.join(dir, 'entry.ts');
+  const from = (file) => JSON.stringify(path.join(root, file));
+  writeFileSync(entry, `export { publishRevision } from ${from('src/control/publishRevision.ts')}; export { createAutoPublisher } from ${from('src/control/autoPublish.ts')}; export { resetPartialWritesForTest } from ${from('src/backend/partialWrites.ts')};`);
+  const bundle = await rolldown({ input: entry, platform: 'node', plugins: [standIn, rawSuffix], logLevel: 'silent', transform: { define: { 'import.meta.env': '{}' } } });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  writeFileSync(`${entry}.mjs`, output[0].code);
+  const app = await import(pathToFileURL(`${entry}.mjs`).href);
+
+  // The app's steps then wait on a timer: an open message port would keep this process running.
+  const { MessageChannel } = globalThis;
+  delete globalThis.MessageChannel;
+  t.after(() => void (globalThis.MessageChannel = MessageChannel));
+  let now = Date.parse('2026-12-27T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  let online = false;
+  const landed = [];
+  const q = { select: () => q, eq: () => q, delete: () => q, lt: async () => ({ error: null }), maybeSingle: async () => ({ data: { ver: { n: 7, at: '2026-12-27T11:00:00.000Z', h: 'h', g: {} }, hver: null, published_rev: 48, scenes: [] }, error: null }) };
+  /** Writes of the whole publication: an automatic publish makes none (#2670). */
+  const whole = [];
+  globalThis.__partsBackend = {
+    whole,
+    auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) },
+    from: () => q,
+    rpc: async (name, args) => {
+      if (name === 'partial_writes_state') return online ? { data: { installed: true, on: true }, error: null } : { data: null, error: { message: 'Failed to fetch' } };
+      if (name === 'control_publish_parts') landed.push([args.p_named_n, args.p_ver.r]);
+      return { data: { landed: true, brand: null }, error: null, status: 200 };
+    },
+  };
+  t.after(() => delete globalThis.__partsBackend);
+  const show = { id: 'p1', name: 'Show', graphics: [], cues: [], updatedAt: '2026-12-27T12:00:00.000Z' };
+
+  // The publisher: the first attempt meets the failed read, the connection comes back, and the first
+  // retry (2 s) publishes.
+  const timers = [];
+  const outcomes = [];
+  const publisher = app.createAutoPublisher({
+    now: () => now,
+    setTimer: (ms, run) => {
+      const timer = { at: now + ms, run };
+      timers.push(timer);
+      return () => void timers.splice(timers.indexOf(timer), 1);
+    },
+    confirmed: async () => ({ rev: 50 }),
+    stored: async () => null,
+    catchUp: async () => {},
+    publish: async (rev) => {
+      const outcome = await app.publishRevision(show, rev);
+      outcomes.push(outcome.reason ?? outcome.kind);
+      return outcome;
+    },
+    changed: () => {},
+  });
+  const settled = async (count) => {
+    for (let i = 0; i < 200 && (outcomes.length < count || publisher.view().running); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  publisher.saved();
+  await settled(1);
+  assert.deepEqual(outcomes, ['publishing in parts is off']);
+  assert.deepEqual([landed, whole], [[], []]);
+  online = true;
+  now += 2_000;
+  for (const timer of timers.filter((x) => x.at <= now)) timer.run();
+  await settled(2);
+  publisher.stop();
+  assert.deepEqual(outcomes, ['publishing in parts is off', 'published']);
+  assert.deepEqual(landed, [[7, 50]], 'in parts, over the stamp just read');
+
+  // The answer changes from "off" to "on" inside one publish: the same, on the stamp it read.
+  app.resetPartialWritesForTest();
+  landed.length = 0;
+  online = false;
+  const outcome = await app.publishRevision({ ...show, id: 'p2' }, 50, async () => {
+    online = true;
+    now += 2_000;
+    return undefined;
+  });
+  assert.equal(outcome.kind, 'published');
+  assert.deepEqual(landed, [[7, 50]]);
+  assert.deepEqual(whole, []);
 });
