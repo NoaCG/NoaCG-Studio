@@ -2617,13 +2617,13 @@ test("Out on a folder uses each clip's own fade out; All out cuts, as it always 
 
   await page.keyboard.press(' ');
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
+  // Both up: a clip whose Take is still out would be cut with a clear instead (#4694).
+  for (const clip of ['VT', 'BED']) await expect(cue(page, clip)).toContainText('ON AIR');
   await expect(page.getByTestId('verb-out-all')).toBeEnabled();
   await page.getByTestId('verb-out-all').click();
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
   await expect(cue(page, 'VT')).not.toContainText('ON AIR');
-  // Pressed before the page had drawn the last clip up, All out cuts that one with a clear.
-  const offs = fake.actions.filter((a) => a.verb === 'out' || a.verb === 'clear').map((a) => `${a.slot.layer} ${a.fadeOut ?? 'cut'}`);
-  expect([...offs.slice(0, 2), ...offs.slice(2).sort()]).toEqual(['10 0.5', '5 cut', '10 cut', '5 cut']);
+  expect(outs()).toEqual(['10 0.5', '5 cut', '10 cut', '5 cut']);
   await expect(page.getByTestId('verb-out-all')).toBeDisabled();
 });
 

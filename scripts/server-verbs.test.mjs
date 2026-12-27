@@ -626,9 +626,8 @@ test('Out, Re-take, then All out: the Re-take still out when its cut begins is t
  *  answer back, and `allOut` is the page's, its Takes stopped first. */
 function vmixTaking() {
   const r = vmixRig();
-  // The hold on an answered Take runs out by hand.
-  const drawn = [];
-  const takes = serverTakesOut((_, fn) => { drawn.push(fn); return () => {}; });
+  // The page draws an answer when a test says so.
+  const takes = serverTakesOut(() => false, () => () => {});
   let reply;
   r.h.io.act = async (_, action, canSend) => {
     if (canSend && !canSend()) return { state: 'config', detail: 'cancelled' };
@@ -664,7 +663,7 @@ function vmixTaking() {
       note => notes.push(note), taken);
     return { notes, cuts };
   };
-  return { ...r, takes, take, allOut, drawn: () => drawn.splice(0).forEach(fn => fn()), hold: () => (reply = Promise.withResolvers()) };
+  return { ...r, takes, take, allOut, drawn: takes.drawn, hold: () => (reply = Promise.withResolvers()) };
 }
 
 test('All out cuts a vMix Take still out by the playback its answer names, ahead of any later Take (#4694)', async () => {

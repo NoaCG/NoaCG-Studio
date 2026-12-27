@@ -1118,7 +1118,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
   /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/serverTakesOut.ts). */
-  const [outTakes] = useState(() => serverTakesOut());
+  const drawnOwnership = useRef(serverPlayout.ownership.get());
+  const [outTakes] = useState(() => serverTakesOut(() => drawnOwnership.current === serverPlayout.ownership.get()));
   const anyTakeOut = useStorePart(outTakes.part);
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
@@ -1237,6 +1238,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [folderPlayout, rundownLoaded]);
   const serverOwnership = useStorePart(serverPlayout.ownership);
   const serverOnAir = serverOwnership.onAir;
+  useEffect(() => {
+    drawnOwnership.current = serverOwnership;
+    outTakes.drawn();
+  }, [outTakes, serverOwnership]);
   /** How many times this page has rendered - published on its root as `data-renders`, which is how
    *  e2e/playout-clock.spec.ts proves the server's readings do not re-render it. */
   const renders = useRef(0);

@@ -13,7 +13,6 @@ const { cutTakes, stoppedOutcome, serverTakesOut, UNCERTAIN_TAKE_MS } = await im
 const { runAndRecord } = await import('../src/control/serverVerbs.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
-const { PRESS_DRAW_MS } = await import('../src/control/panelFeedback.ts');
 
 const SETTINGS = { channel: 2 };
 const at = (layer) => ({ adapter: 'casparcg', channel: 2, layer });
@@ -32,8 +31,10 @@ function rig() {
   const items = [['one', 10], ['two', 10], ['three', 11]].map(([id, layer]) => ({ id, adapter: 'casparcg', kind: 'media', name: id.toUpperCase(), layer, mediaKind: 'movie', frames: 250, fps: 25 }));
   const cues = items.map((item) => ({ id: `c-${item.id}`, sourceId: item.id, source: 'playout', label: item.name, values: {} }));
   const clock = timers();
+  /** The page draws an answer when `takes.drawn` says so, unless a test draws at once. */
+  const page = { drawn: false };
   const store = createServerPlayoutStore();
-  const takes = serverTakesOut(clock.after);
+  const takes = serverTakesOut(() => page.drawn, clock.after);
   const sent = [];
   /** What plays on each layer, whatever the page believes. */
   const plays = {};
@@ -87,7 +88,7 @@ function rig() {
   };
   const allOut = () => cutTakes(store, takes.stop(), { cut: (slot) => bridge({ verb: 'clear', slot }), cleared: takes.replaced, wake: () => {} });
   const up = () => Object.fromEntries(Object.entries(store.ownership.get().onAir).map(([id, live]) => [id, live.slot.layer]));
-  return { items, clock, store, takes, sent, plays, holds, answers, press, allOut, up, hold: (name) => (holds[name] = Promise.withResolvers()) };
+  return { items, clock, page, store, takes, sent, plays, holds, answers, press, allOut, up, hold: (name) => (holds[name] = Promise.withResolvers()) };
 }
 
 test('a Take still out at All out is cut in the press itself, on its own layer, and is off once both are answered', async () => {
@@ -105,11 +106,22 @@ test('a Take still out at All out is cut in the press itself, on its own layer, 
   assert.deepEqual([outcome.ok, outcome.note], [false, 'ONE: All out was pressed after it.']);
   assert.deepEqual(await cut.failed, []);
   assert.deepEqual([r.plays, r.up()], [{}, {}]);
-  r.clock.run(PRESS_DRAW_MS);
+  r.takes.drawn();
   assert.equal(r.takes.part.get(), false);
   // Nothing is left to cut: the next All out sends nothing for it.
   r.allOut();
   assert.equal(r.sent.length, 2);
+});
+
+test('an answered Take is All out\'s to stop only until the page has drawn it', async () => {
+  for (const drawn of [false, true]) {
+    const r = rig();
+    r.page.drawn = drawn;
+    await r.press('one');
+    assert.equal(r.takes.part.get(), !drawn);
+    r.allOut();
+    assert.deepEqual(r.sent, ['take 10 ONE', ...(drawn ? [] : ['clear 10'])]);
+  }
 });
 
 test('a Take pressed after All out stays: another cue on the layer, and the same cue there or moved to another', async () => {
@@ -140,7 +152,7 @@ test('a Take that has not left the page is never sent, and a moved Re-take stops
   assert.deepEqual([(await asking).note, r.sent, [...cut.slots]], ['ONE was not sent: All out was pressed after it.', [], []]);
 
   await r.press('one');
-  r.clock.run(PRESS_DRAW_MS);
+  r.takes.drawn();
   r.items[0].layer = 12;
   const out = r.hold('ONE');
   const moving = r.press('one');
@@ -172,7 +184,7 @@ test('what was up on the layer goes with the Take, also when the Take is refused
   for (const refused of [false, true]) {
     const r = rig();
     await r.press('one');
-    r.clock.run(PRESS_DRAW_MS);
+    r.takes.drawn();
     if (refused) r.answers.TWO = { state: 'server', detail: 'no such file' };
     const held = r.hold('TWO');
     const take = r.press('two');
@@ -191,7 +203,7 @@ test('a Take not confirmed is cut for 30 seconds, or until this page\'s next acc
     const r = rig();
     r.answers.ONE = answer;
     await r.press('one');
-    r.clock.run(PRESS_DRAW_MS);
+    r.takes.drawn();
     await then(r);
     const before = r.sent.length;
     r.allOut();
@@ -199,9 +211,9 @@ test('a Take not confirmed is cut for 30 seconds, or until this page\'s next acc
   };
   assert.deepEqual(await cuts(() => {}), ['clear 10']);
   assert.deepEqual(await cuts((r) => r.clock.run(UNCERTAIN_TAKE_MS)), []);
-  assert.deepEqual(await cuts(async (r) => { await r.press('two'); r.clock.run(PRESS_DRAW_MS); }), []);
+  assert.deepEqual(await cuts(async (r) => { await r.press('two'); r.takes.drawn(); }), []);
   assert.deepEqual(await cuts(async (r) => { r.answers.TWO = { state: 'server', detail: 'refused' }; await r.press('two'); }), ['clear 10']);
-  assert.deepEqual(await cuts(async (r) => { await r.press('three'); r.clock.run(PRESS_DRAW_MS); }), ['clear 10'], 'another layer says nothing of it');
+  assert.deepEqual(await cuts(async (r) => { await r.press('three'); r.takes.drawn(); }), ['clear 10'], 'another layer says nothing of it');
   assert.deepEqual(await cuts(() => {}, { state: 'server', detail: 'no such file' }), []);
 });
 

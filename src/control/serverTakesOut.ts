@@ -22,7 +22,6 @@ import { notConfirmed, playoutTrouble, type ServerVerbOutcome } from './serverPl
 import { applyClearedSlot } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { storePart, type StorePart } from './storePart.ts';
-import { PRESS_DRAW_MS } from './panelFeedback.ts';
 import { workerTimeout } from './workerTicker.ts';
 
 /** How long the Bridge watches for a CasparCG Take that was not answered in time. */
@@ -58,20 +57,26 @@ export interface ServerTakesOut {
   answered: (take: ServerTakeOut, result: PlayoutResult | null) => void;
   /** What the Take came to; null when it ended with nothing said. */
   end: (take: ServerTakeOut, outcome: Pick<ServerVerbOutcome, 'ok' | 'uncertain'> | null) => void;
+  /** The page has drawn its on-air map as it stands, so its own All out reaches what was answered. */
+  drawn: () => void;
   /** The server accepted something newer on this slot: a Take not confirmed there cannot be what plays. */
   replaced: (slot: Slot) => void;
   /** All out was pressed: every Take here, those that never left the page included. */
   stop: () => ServerTakeOut[];
 }
 
-export function serverTakesOut(after: (ms: number, fn: () => void) => () => void = workerTimeout): ServerTakesOut {
+/** `isDrawn`: whether the page has drawn its on-air map as it stands. */
+export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: () => void) => () => void = workerTimeout): ServerTakesOut {
   const out = new Set<ServerTakeOut>();
   const unconfirmed = new Set<ServerTakeOut>();
+  /** Answered, and kept until the page has drawn that. */
+  const undrawn = new Set<ServerTakeOut>();
   const settle = new Map<ServerTakeOut, () => void>();
   const part = storePart(false);
   const drop = (take: ServerTakeOut) => {
     out.delete(take);
     unconfirmed.delete(take);
+    undrawn.delete(take);
     part.set(out.size > 0);
   };
   return {
@@ -103,8 +108,11 @@ export function serverTakesOut(after: (ms: number, fn: () => void) => () => void
       if (outcome?.uncertain && take.slot?.adapter === 'casparcg') {
         unconfirmed.add(take);
         after(UNCERTAIN_TAKE_MS, () => drop(take));
-      } else if (outcome?.ok || outcome?.uncertain) after(PRESS_DRAW_MS, () => drop(take));
+      } else if ((outcome?.ok || outcome?.uncertain) && !isDrawn()) undrawn.add(take);
       else drop(take);
+    },
+    drawn: () => {
+      for (const take of [...undrawn]) drop(take);
     },
     replaced: (slot) => {
       for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) drop(take);
