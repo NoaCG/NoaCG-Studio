@@ -258,6 +258,19 @@ function rng(seed) {
   };
 }
 
+test("an older press that fails after a newer row was heard gives back the last row heard (#4565)", () => {
+  const p = logPage({});
+  const allOut = p.press(null);
+  const second = p.press('c2');
+  const third = p.press('c3');
+  p.hear(third.row);
+  third.answer(true);
+  p.hear(p.theirs('x1'));
+  p.hear(allOut.row);
+  second.answer(false);
+  assert.equal(p.on(), null, 'the All out is the last row heard');
+});
+
 /** The page above sends one All out of two graphics; the server takes only `Lower` off, because its
  *  own newer Take on `Bug` committed first. The answer is lost, and `Lower`'s row makes it a landing
  *  for the whole send (hostedControl.ts `sendControlVerbOnce`). */
@@ -308,11 +321,12 @@ function logWalk(seed, steps) {
   const commit = (press) => {
     press.settled = true;
     press.landed = [];
-    const over = presses.some((q) => q.allOut && q.n > press.n && q.landed?.length);
+    const over = presses.some((q) => q.allOut && q.n > press.n && q.took);
     const mine = press.graphics.filter((g) => head[g].mine <= press.n);
     const stale = !press.allOut && mine.some((g) => head[g].mine === 0 && head[g].moves > press.base[g]);
     if (!over && !stale) press.landed = mine;
-    if (stale) press.stale = true;
+    press.took = !over && !stale;
+    press.stale = stale;
     for (const g of press.landed) {
       Object.assign(head[g], { cue: press.cue, mine: press.n });
       log.push({ graphic: g, row: press.rows.find((row) => row.graphic === g), press });
@@ -365,7 +379,7 @@ function logWalk(seed, steps) {
     },
     answer: (press) => {
       press.answered = press.landed.length ? 'landed' : 'refused';
-      // A refusal says where the head is: the next press is based on it, its rows unheard.
+      // Kinder than the page, which learns another screen's move from its row alone: more orders walked.
       if (press.stale) for (const g of press.graphics) known[g] = head[g].moves;
       sender.answer(press.pressed, (m) => press.landed.includes(m.graphic));
       trace.push(`answer ${press.n} ${press.answered}`);
