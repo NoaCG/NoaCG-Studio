@@ -87,11 +87,26 @@ function frameClient(pageOrigin: string): void {
     box.style.outline = style(px);
     return px;
   };
+  /** On air or not, as the graphic's own machine says; null when it has none, or it threw. */
+  const machine = (): { state: Record<string, string> | null; onAir: boolean | null } => {
+    try {
+      const state = typeof runtime.noacgMachineState === 'function' ? (runtime.noacgMachineState().groups ?? null) : null;
+      // The first group is the graphic's lifecycle; off air is the state it starts in.
+      const main = runtime.noacgMachine?.groups?.[0];
+      return { state, onAir: state && main ? state[main.id] !== main.initial : null };
+    } catch {
+      return { state: null, onAir: null };
+    }
+  };
+  const canBeSeen = (el: Element | null) => el?.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
   const draw = () => {
+    // Off air the picture is empty, though its elements are still there. The selection stays, and
+    // its line comes back with the next Play.
+    const up = machine().onAir !== false;
     // A dark ring outside the line, so it reads over a bright ground as over a dark one.
-    const px = place(selectedBox, selected, (n) => `${n}px solid #3aa0ff`);
+    const px = place(selectedBox, up ? selected : null, (n) => `${n}px solid #3aa0ff`);
     selectedBox.style.boxShadow = px ? `0 0 0 ${px * 2}px rgba(0,0,0,.5)` : 'none';
-    place(hoverBox, hovered === selected ? null : hovered, (n) => `${n}px dashed rgba(58,160,255,.85)`);
+    place(hoverBox, up && hovered !== selected && canBeSeen(hovered) ? hovered : null, (n) => `${n}px dashed rgba(58,160,255,.85)`);
   };
 
   // ── What an element is, in words an agent can find it by ──
@@ -139,16 +154,7 @@ function frameClient(pageOrigin: string): void {
   const shownBy = (el: Element): string =>
     (el instanceof HTMLImageElement ? el.getAttribute('src') : el instanceof SVGImageElement ? (el.getAttribute('href') ?? el.getAttribute('xlink:href')) : el.textContent) ?? '';
   const live = () => {
-    let state: Record<string, string> | null = null;
-    let onAir: boolean | null = null;
-    try {
-      state = typeof runtime.noacgMachineState === 'function' ? (runtime.noacgMachineState().groups ?? null) : null;
-      // The first group is the graphic's lifecycle; off air is the state it starts in.
-      const main = runtime.noacgMachine?.groups?.[0];
-      if (state && main) onAir = state[main.id] !== main.initial;
-    } catch {
-      // A graphic with no machine, or one that threw: nothing is known.
-    }
+    const { state, onAir } = machine();
     const fields: Record<string, string | null> = {};
     for (const id of Object.keys(fieldTitles())) {
       const el = document.getElementById(id);
@@ -325,8 +331,8 @@ function frameClient(pageOrigin: string): void {
     'click',
     (event) => {
       const el = event.target instanceof Element ? event.target : null;
-      // Empty ground, or the same element again, clears it.
-      selected = !el || el === root || el === document.body || el === selected ? null : el;
+      // Empty ground, or the same element again, clears it. Off air there is nothing to point at.
+      if (machine().onAir !== false) selected = !el || el === root || el === document.body || el === selected ? null : el;
       acted = true;
       draw();
       report(true);
