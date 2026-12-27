@@ -165,7 +165,8 @@ export class AgentSession {
     });
     this.agentVersion = hello.agentInfo?.version ?? null;
     const can = hello.agentCapabilities ?? {};
-    const back = can.loadSession ? acp.methods.agent.session.load : can.sessionCapabilities?.resume ? acp.methods.agent.session.resume : null;
+    const { load, resume: goOn } = acp.methods.agent.session;
+    const back = can.sessionCapabilities?.resume && (this.agent.resumes || !can.loadSession) ? goOn : can.loadSession ? load : null;
     if (resume && !back) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
     this.#replaying = Boolean(resume);
     const where = { cwd: this.project, mcpServers, ...this.agent.session };

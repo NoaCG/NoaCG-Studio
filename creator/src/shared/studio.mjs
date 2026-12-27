@@ -1482,7 +1482,7 @@ function quizFields(template) {
   return { question, answers, correct, ...count3 ? { count: count3 } : {}, clear };
 }
 function emptyAnswersHide(js, fields) {
-  return parseBehaviourData(js)?.kinds?.[fields.correct]?.inUse !== void 0;
+  return /^function applyEmptyAnswers\(/m.test(js) || parseBehaviourData(js)?.kinds?.[fields.correct]?.inUse !== void 0;
 }
 function columnOf2(cell, max) {
   const name = norm(cell);
