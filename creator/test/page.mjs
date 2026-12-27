@@ -88,18 +88,20 @@ async function compare(name, make) {
     seen.add(site);
     await make(site);
     fs.cpSync(site, kept, { recursive: true });
+    // Two run side by side, and the other one can bring a newer copy meanwhile.
+    const used = copy;
     const [online, without] = await Promise.all([
       run(['validate', site, '--json'], { env: { ...env, NOACG_KEPT_PAGE: path.join(root, 'none') } }),
-      run(['validate', kept, '--json'], { env: copy.env, alone: off }),
+      run(['validate', kept, '--json'], { env: used.env, alone: off }),
     ]);
-    if (online.page[1] !== copy.commit && left > 1) { copy = await keep(); continue; }
+    if (online.page[1] !== used.commit && left > 1) { if (copy === used) copy = await keep(); continue; }
     const one = answer(online, site);
     const answers = { site: [one], kept: [answer(without, kept)] };
     // The check looks at some graphics while they still move (#4640, #4656), so a few get another answer now
     // and then, from the site too. Then both are asked again, and an answer that both gave is the same.
     for (let again = 1; again < 5 && !both(answers); again += 1) {
       unsteady.add(name);
-      for (const [from, at, own] of [['site', site, { env }], ['kept', kept, { env: copy.env, alone: off }]]) {
+      for (const [from, at, own] of [['site', site, { env }], ['kept', kept, { env: used.env, alone: off }]]) {
         const more = path.join(path.dirname(at), `again-${again}`);
         await make(more);
         answers[from].push(answer(await run(['validate', more, '--json'], own), more));
@@ -110,7 +112,7 @@ async function compare(name, make) {
     const [of, other] = both(answers) ?? (steady ? [one, answers.kept[0]] : [answers.site, answers.kept].map(([said]) => withoutRoom(said)));
     if (!steady && !both(answers)) console.log(`${name}: the site itself says something else each time about the room for text`);
     try {
-      assert.deepEqual([online.page, without.page], [['site', copy.commit], ['kept', copy.commit]]);
+      assert.deepEqual([online.page, without.page], [['site', used.commit], ['kept', used.commit]]);
       assert.deepEqual(other, of);
       assert.deepEqual(files(kept), files(site));
     } catch (error) { trouble.push(name); console.error(`${name}: ${error.message.slice(0, 2000)}`); }
