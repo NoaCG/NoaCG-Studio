@@ -36,7 +36,8 @@ element of the list field, in single quotes, with the column names of its title:
 
 The operator's table then has a checkbox "Order by itself". They type a win or the points, the row moves when they
 leave it, and Update sends the list in its order. The value that arrives is in order already: draw the rows as they
-come and write no sorting. Say the rule to the user in a sentence ("points, then goal difference"), and ask when
+come and write no sorting. Put the sample in that order too: one in another order counts as sorted by hand, and the
+checkbox starts empty. Say the rule to the user in a sentence ("points, then goal difference"), and ask when
 the sport has more than one. `noacg validate` warns `list-order` when a rule cannot be read; without a readable rule
 there is no checkbox. A list that a sheet fills keeps the order of the sheet.
 

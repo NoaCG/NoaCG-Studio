@@ -102,12 +102,14 @@ export function orderRuleOf(html: string, field: string, columns: readonly strin
   return null;
 }
 
+const QUOTES = 'it is no JSON. Write the attribute in single quotes and everything in it in double ones.';
 /** What is wrong with the rules that a graphic declares, a sentence each. Where a rule cannot be read the
  *  operator sees no "Order by itself" and nothing says why, so `noacg validate` does. `columns`: those of
  *  each list field, null for a field that is no table. */
 export function orderRuleProblems(html: string, columns: ReadonlyMap<string, string[] | null>): string[] {
   if (!html.includes('data-order')) return [];
-  const problems: string[] = [];
+  // The first inner quote ends such an attribute, and the element is not read at all.
+  const problems = /\sdata-order\s*=\s*"\s*\{\s*"/.test(html.replace(/<!--[\s\S]*?-->/g, '')) ? [`data-order: ${QUOTES}`] : [];
   for (const { id = '', 'data-order': text } of elementsOf(html)) {
     // Others use the attribute for a number of their own.
     if (!text?.trim().startsWith('{')) continue;
@@ -125,7 +127,7 @@ function unread(text: string, columns: string[]): string {
   try {
     raw = JSON.parse(text);
   } catch {
-    return 'it is no JSON. Write the attribute in single quotes and everything in it in double ones.';
+    return QUOTES;
   }
   const { by, count, place } = raw as { by?: unknown; count?: unknown; place?: unknown };
   const keys = (Array.isArray(by) ? by : []).filter(isRecord);
