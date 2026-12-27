@@ -272,6 +272,33 @@ Third-party OGraf packages are mounted under the app origin at `/__noacg-package
 `new URL(…, import.meta.url)` needs a base) and hosted by `src/control/ografHost.ts` - a minimal
 renderer for ONE Graphic with a driver the CLI calls.
 
+### When the site cannot be reached
+
+Every verb that judges, makes or shows a graphic needs the `/bridge` page. A part of it that is lost on the
+way (its fonts and most of its code load when a call needs them) used to leave no trace: the graphic was
+judged, or written, without it. Now a request to the site's own address that fails at the connection, or is
+answered with 403, 429 or 5xx, ends the command with `No NoaCG bridge at ... any more`, nothing made without
+that part is written, and an MCP session opens the page anew with its next call. A 404 stays a finding about the graphic,
+and what the containment refuses or the page cancels does not count.
+
+`NOACG_KEPT_PAGE=<folder>` is for a program that keeps copies of the page, as NoaCG Creator does. Nobody
+else has to set it, and without it there is no such copy. The site always comes first. When it refuses,
+answers with no success, does not answer within 8 seconds or is not ready after 15, a copy from that folder
+is served to the browser under the site's own address with the site's own headers. The folder holds one
+folder for each copy, named by its commit: the files of `/bridge-files.json` at their paths, and
+`kept.json` with `{ from, list }`. The command keeps a file `site-….json` beside them for each address,
+a note of the page the site had last.
+
+- A copy is used only when it is the page of that note or was built later, and only when every file has the
+  size and checksum of its list. An older page refuses parts of newer graphics and writes their generated
+  files without them.
+- It answers what its list names. Everything else is 404, never the network.
+- `save`, and `pack` with `--save` or a share, are checked by the site alone.
+- The command says on stderr which page it used, and `validate --json` and `doctor --json` carry
+  `page: { from: "site" | "kept", commit, made }`. An MCP answer says when it rests on a copy.
+
+The rules and why: `docs/work-specs/creator-offline-check/spec.md`. Tests: `cli/test/kept-page.test.mjs`.
+
 ### Verifying the CLI
 
 `cli/` is its own package with its own gate, and it runs in two tiers for one reason: only the

@@ -416,7 +416,7 @@ test('validate names the buttons its state frames do not show pressed', () => {
 
 test('a state walk that fails part way keeps what came before it; a usage error still refuses', async () => {
   const template = { resolution: { width: 1920, height: 1080 } };
-  const failing = (error) => ({ origin: 'http://127.0.0.1:1', compose: async () => '<!doctype html>', bench: { newPage: async () => { throw error; } } });
+  const failing = (error) => ({ origin: 'http://127.0.0.1:1', compose: async () => '<!doctype html>', bench: { unbroken: () => undefined, newPage: async () => { throw error; } } });
   const shot = await shootValidateFrames(failing(new Error('the browser went away')), template, {});
   assert.equal(shot.failure, 'the browser went away');
   assert.deepEqual(shot.frames, []);
