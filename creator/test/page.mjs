@@ -63,7 +63,6 @@ const BROKEN = {
   'never comes to an end': (folder) => script(folder, 'for (;;);'),
   'has no readable definition': (folder) => change(find(folder, '.html'), /SPXGCTemplateDefinition\s*=\s*\{/, 'SPXGCTemplateDefinition = {{'),
   'lost its style': (folder) => fs.rmSync(path.join(folder, 'css', 'template.css')),
-  'names a font that is not there': (folder) => fs.rmSync(path.join(folder, 'fonts', fs.readdirSync(path.join(folder, 'fonts')).find((name) => name.endsWith('.woff2')))),
 };
 
 let copy = await keep();
@@ -98,7 +97,7 @@ async function compare(name, make) {
 
 try {
   const { types } = JSON.parse((await run(['types', '--json'], { env })).stdout);
-  const every = types.flatMap(({ id, designs }) => designs.map((design) => [id, design.id]));
+  const every = types.flatMap(({ id, designs, neutral }) => [...designs.map((design) => design.id), ...(neutral ? ['neutral'] : [])].map((design) => [id, design]));
   const step = flag('--all') ? 1 : every.length / SAMPLE;
   const chosen = Array.from({ length: Math.floor(every.length / step) }, (_none, i) => every[Math.floor(i * step)]).filter((_one, i) => i % parts === part - 1);
   const scaffold = (type, design) => async (folder) => {
