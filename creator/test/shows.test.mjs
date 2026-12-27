@@ -212,6 +212,21 @@ test('a starting template that nobody touched is not made yet, until an agent lo
   await bench.setText({ graphic: folder, selector: '#f0', text: 'B' });
   await bench.settled();
   assert.deepEqual([await bare(), (await bench.view()).show.rest], [[], undefined]);
+  // Undo of the edit gives the template back too, also after a restart and when more edits came after it.
+  await bench.setText({ graphic: folder, selector: '#f0', text: 'C' });
+  await bench.settled();
+  await bench.close();
+  await bench.open(id);
+  await bench.undo();
+  assert.deepEqual(await bare(), []);
+  await bench.undo();
+  assert.deepEqual([await bare(), Boolean((await bench.view()).show.rest)], [[name], true]);
+  await bench.redo();
+  assert.deepEqual(await bare(), []);
+  await bench.undo();
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual(await bare(), [name]);
 });
 
 test('a running order that is gone or cut off is told, and the graphics stay', async () => {

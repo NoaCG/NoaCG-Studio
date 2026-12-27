@@ -1,0 +1,112 @@
+// guards: src/control/liveCard.ts
+//
+// THE LIVE CARD'S LAYOUT (#4685): which buttons and figures stand beside which team's name, what a
+// button says there, and what a name and a figure read. The same layout over every catalog graphic and
+// starter pack is scripts/live-controls-catalog.test.mjs.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import './lib/tsResolve.mjs';
+
+const { cardFigure, cardTeamNames, liveCardLayout } = await import('../src/control/liveCard.ts');
+const { arrangeControls } = await import('../src/control/controlModel.ts');
+
+const field = (key, label, kind = 'text') => ({ key, label, kind, defaultValue: '' });
+/** As `machineControls` gives it: a label that names a field also reads with the field's fallback. */
+const button = (event, label, section, extra = {}) => ({ event, label: label.replace(/\{\w+\|([^}]*)\}/g, '$1'), ...(label.includes('{') ? { labelTemplate: label } : {}), section, ...extra });
+const HOCKEY = [field('f0', 'Short name 1'), field('f1', 'Score 1', 'number'), field('f2', 'Short name 2'), field('f3', 'Score 2', 'number'), field('f4', 'Period')];
+const goal = (n, name, score) => button(`goal${n}`, `Goal {${name}|${n}}`, 'Goals', { adjust: { [score]: 1 } });
+const PRESSES = [button('start', 'Start clock', 'Clock'), goal(1, 'f0', 'f1'), goal(2, 'f2', 'f3')];
+
+const numbersOf = (fields) => fields.filter((f) => f.kind === 'number');
+const layout = (buttons, fields, config, pick) => liveCardLayout(arrangeControls(buttons, config, pick), numbersOf(fields), fields);
+const said = (sections) => sections.map((s) => `${s.caption ? `${s.caption}: ` : ''}${s.controls.map((c) => c.words).join(', ')}`);
+const rows = (l) => l.teams.map((t) => [t.nameField, t.numbers.map((n) => n.field.key).join(), ...said(t.sections)]);
+
+test('a button and a figure stand beside the team they are about, without repeating its name', () => {
+  const l = layout(PRESSES, HOCKEY);
+  assert.deepEqual(rows(l), [['f0', 'f1', 'Goal'], ['f2', 'f3', 'Goal']]);
+  assert.deepEqual(said(l.sections), ['Start clock'], 'a caption its buttons already say is left out');
+  assert.equal(l.teams[0].numbers[0].words, null, 'a team\'s only figure needs no word');
+});
+
+test('teams named only by the labels are rows too, with the figure their buttons move', () => {
+  const fields = [field('f0', 'Home'), field('f1', 'Goals for home', 'number'), field('f2', 'Visitors'), field('f3', 'Their goals', 'number')];
+  const l = layout(PRESSES, fields);
+  assert.deepEqual(rows(l), [['f0', 'f1', 'Goal'], ['f2', 'f3', 'Goal']]);
+  assert.equal(l.teams[0].numbers[0].words, 'Goals for home', 'only its button says it is this team\'s, so it says what it is');
+});
+
+test('two names in one band are two teams in one row, so nothing is grouped', () => {
+  const matches = [1, 2, 3].flatMap((n) => [field(`h${n}`, `Match ${n}: home`), field(`hs${n}`, `Match ${n}: home score`, 'number'), field(`a${n}`, `Match ${n}: away`), field(`as${n}`, `Match ${n}: away score`, 'number')]);
+  const goals = [1, 2, 3].flatMap((n) => [button(`gh${n}`, `Goal {h${n}}`, 'Goals', { adjust: { [`hs${n}`]: 1 } }), button(`ga${n}`, `Goal {a${n}}`, 'Goals', { adjust: { [`as${n}`]: 1 } })]);
+  assert.deepEqual(layout(goals, matches).teams, []);
+  assert.deepEqual(layout([], matches).teams, [], 'nor under the home side\'s name alone');
+  // The scorer beside the team: a booking names the player, never the row.
+  const scorers = ['A', 'B'].flatMap((s) => [field(`t${s}`, `Team ${s}`), field(`s${s}`, `Score ${s}`, 'number'), field(`p${s}`, `Scorer ${s}`)]);
+  const presses = ['A', 'B'].flatMap((s) => [button(`g${s}`, `Goal {t${s}}`, 'Goals', { adjust: { [`s${s}`]: 1 } }), button(`b${s}`, `Booking {p${s}}`, 'Cards')]);
+  assert.deepEqual(layout(presses, scorers).teams, []);
+  assert.deepEqual(rows(layout(presses.filter((b) => b.event[0] === 'g'), scorers)).map(([name]) => name), ['tA', 'tB']);
+});
+
+test('a table\'s rows are teams, with a word for each figure where a row has several', () => {
+  const fields = [1, 2, 3].flatMap((n) => [field(`n${n}`, `Team ${n}: name`), field(`p${n}`, `Team ${n}: points`, 'number'), field(`w${n}`, `Team ${n}: wins`, 'number')]);
+  const l = layout([], fields);
+  assert.deepEqual(rows(l), [['n1', 'p1,w1'], ['n2', 'p2,w2'], ['n3', 'p3,w3']]);
+  assert.deepEqual(l.teams[0].numbers.map((n) => n.words), ['Points', 'Wins']);
+  assert.deepEqual(l.numbers, []);
+});
+
+test('a press about two teams, and one whose label names two, stay in their section', () => {
+  const swap = button('swap', 'Swap ends', 'Match', { set: { f1: '0', f3: '0' } });
+  const versus = button('versus', '{f0|1} against {f2|2}', 'Match');
+  const crossed = button('own', 'Own goal {f0|1}', 'Goals', { adjust: { f3: 1 } });
+  const l = layout([...PRESSES, swap, versus, crossed], HOCKEY);
+  assert.deepEqual(rows(l), [['f0', 'f1', 'Goal'], ['f2', 'f3', 'Goal']]);
+  assert.deepEqual(l.sections.flatMap((s) => s.controls.map((c) => c.control.button.event)).sort(), ['own', 'start', 'swap', 'versus']);
+});
+
+test('a button that names a figure, not a team, heads no row and stays in its section', () => {
+  const undo = (n, score) => button(`undo${n}`, `Undo {${score}|0}`, 'Goals', { adjust: { [score]: -1 } });
+  const l = layout([...PRESSES, undo(1, 'f1'), undo(2, 'f3')], HOCKEY);
+  assert.deepEqual(rows(l).map(([name]) => name), ['f0', 'f2']);
+  assert.deepEqual(said(l.sections), ['Start clock', 'Goals: Undo 0, Undo 0']);
+});
+
+test('unless every team has enough for a row, nothing is grouped', () => {
+  const oneSided = layout([PRESSES[0], PRESSES[1]], HOCKEY.slice(0, 2));
+  assert.deepEqual(oneSided.teams, []);
+  assert.deepEqual(oneSided.sections.flatMap((s) => s.controls.map((c) => c.words)), ['Start clock', 'Goal 1'], 'the whole label');
+  assert.deepEqual(oneSided.numbers.map((n) => n.words), ['Score 1']);
+  // A row of one button and no figure says less than the section it left.
+  assert.deepEqual(layout(PRESSES, HOCKEY.map((f) => ({ ...f, kind: 'text' }))).teams, []);
+});
+
+test('the production\'s arrangement stays: its word, its order, what it lifted and what it put under More', () => {
+  const config = { goal1: { name: 'Home scores' }, goal2: { pinned: true }, start: { hidden: true } };
+  const l = layout([...PRESSES, button('less1', '-1 {f0|1}', 'Goals', { adjust: { f1: -1 } })], HOCKEY, config);
+  assert.deepEqual(l.lifted.map((c) => c.button.event), ['goal2']);
+  assert.deepEqual(l.more.map((c) => c.button.event), ['start']);
+  assert.deepEqual(rows(l)[0], ['f0', 'f1', 'Goals: Home scores, -1']);
+});
+
+test('a one-press pick stays whole in its section', () => {
+  const pick = { field: 'f1', options: [{ value: '1', label: '1' }, { value: '2', label: '2' }] };
+  const l = layout(PRESSES, HOCKEY, undefined, (b) => (b.event === 'goal1' ? pick : null));
+  assert.deepEqual(l.sections.flatMap((s) => s.controls.map((c) => c.control.button.event)).sort(), ['goal1', 'start']);
+});
+
+test('a team reads its own name, its declared title when that is empty, and both when two are the same', () => {
+  const teams = [{ nameField: 'f0', title: 'Short name 1' }, { nameField: 'f2', title: 'Short name 2' }];
+  assert.deepEqual(cardTeamNames(teams, { f0: ' NPI ', f2: 'TIM' }), ['NPI', 'TIM']);
+  assert.deepEqual(cardTeamNames(teams, { f0: '', f2: 'TIM' }), ['Short name 1', 'TIM']);
+  assert.deepEqual(cardTeamNames(teams, { f0: 'TIM', f2: 'tim' }), ['Short name 1: TIM', 'Short name 2: tim']);
+  assert.deepEqual(cardTeamNames(teams, null), ['Short name 1', 'Short name 2']);
+  assert.deepEqual(cardTeamNames([{ nameField: 'constructor', title: 'A' }], {}), ['A']);
+});
+
+test('a figure the page does not know is a dash, never a number', () => {
+  assert.equal(cardFigure('f1', { f1: '0' }), '0');
+  for (const values of [null, {}, { f1: '' }]) assert.equal(cardFigure('f1', values), '–');
+  assert.equal(cardFigure('toString', {}), '–');
+});

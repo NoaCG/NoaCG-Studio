@@ -19,6 +19,8 @@ export const RUNDOWN = 'rundown.json';
 export const REMEMBERED = {
   /** Folders of starting templates that no agent looked at and no person changed. */
   bare: 'bare',
+  /** Those that a change by hand made the person's, by the time of its step: Undo takes that back. */
+  byHand: 'byHand',
   /** The adding whose answer is not known yet. */
   pending: 'pending',
   /** The production that took the equipment cues: { id, name }. */
