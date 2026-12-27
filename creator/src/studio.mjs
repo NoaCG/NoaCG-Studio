@@ -147,7 +147,7 @@ function versionOf(files, graphic) {
 
 export class Studio {
   #adding = new Map(); // by the id of its plan
-  #inUse = null; // the copy that is being added
+  #inUse = new Set(); // the copies that are being added, or wait for their turn
   /** The plan that was asked for last, and the copy it speaks about. */
   #shown = null;
   #asked = 0;
@@ -205,7 +205,7 @@ export class Studio {
     const turn = this.#asked += 1;
     const before = this.#shown;
     this.#shown = null;
-    if (before && before.copy !== this.#inUse) await gone(before.copy);
+    if (before && !this.#inUse.has(before.copy)) await gone(before.copy);
     const copy = await this.#copy(what.project, what.graphics);
     try {
       return await this.#show({ what, copy, had: await contents(copy) }, turn);
@@ -267,25 +267,23 @@ export class Studio {
   add(id, onLine) {
     const same = this.#adding.get(id);
     if (same) return same;
+    // Taken now: until its turn comes, somebody can look at another plan.
+    const shown = this.#shown;
+    if (!id || shown?.id !== id) return Promise.reject(new Error('Look at what will be added first.'));
+    const turn = this.#asked;
+    this.#inUse.add(shown.copy);
     const before = [...this.#adding.values()].at(-1);
-    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(id, onLine)).finally(() => this.#adding.delete(id));
+    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(shown, turn, onLine)).finally(async () => {
+      this.#adding.delete(id);
+      this.#inUse.delete(shown.copy);
+      if (this.#shown?.copy !== shown.copy) await gone(shown.copy);
+    });
     this.#adding.set(id, done);
     return done;
   }
 
-  async #add(id, onLine) {
-    const shown = this.#shown;
-    if (!id || shown?.id !== id) throw new Error('Look at what will be added first.');
-    this.#inUse = shown.copy;
-    try { return await this.#addShown(shown, onLine); } finally {
-      this.#inUse = null;
-      if (this.#shown?.copy !== shown.copy) await gone(shown.copy);
-    }
-  }
-
-  async #addShown(shown, onLine) {
+  async #add(shown, turn, onLine) {
     const { what, copy, had, told } = shown;
-    const turn = this.#asked;
     const now = await this.#copy(what.project, what.graphics).catch(() => null);
     const same = now && isDeepStrictEqual(await contents(now), had);
     if (!same) {

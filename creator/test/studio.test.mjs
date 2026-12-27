@@ -204,9 +204,14 @@ test('a plan of another project waits for the one that is being added, and takes
   while (!saves()) await new Promise((resolve) => { setTimeout(resolve, 5); });
   const second = one.add((await one.plan({ ...what(), project: other, production: 'Sports' })).id);
   assert.equal(saves(), 1);
+  // Looking at another plan meanwhile, or adding a third, takes nothing away from the one that waits.
+  const third = one.add((await one.plan({ ...what(), production: 'Weather' })).id);
+  const seen = await one.plan({ ...what(), project: other, production: 'Later' });
   waits.resolve();
-  assert.deepEqual([(await first).production, (await second).production], ['News', 'Sports']);
-  assert.deepEqual([saves(), left()], [2, []]);
+  assert.deepEqual((await Promise.all([first, second, third])).map(({ production }) => production), ['News', 'Sports', 'Weather']);
+  assert.deepEqual([saves(), left().length], [3, 1]);
+  assert.equal((await one.add(seen.id)).ok, true);
+  assert.deepEqual(left(), []);
 });
 
 test('files that have no room are refused in the plan already, and a full storage takes what adds nothing', async () => {

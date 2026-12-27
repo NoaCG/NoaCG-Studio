@@ -12,7 +12,12 @@ const isUpright = ({ width, height }) => height > width;
 const wentTo = (project, upright) => (upright ? project?.upright : project) ?? {};
 const pageOf = (project, upright) => { const { page } = wentTo(project, upright); return /^https?:\/\//.test(page) ? page : null; };
 const inStudio = (project, upright) => (pageOf(project, upright) ? { production: wentTo(project, upright).production } : null);
-const cuesOf = async (bench) => await readRundown(bench.project.folder) ?? { cues: bench.graphics.map(({ title }) => ({ graphic: title, label: title })) };
+/** The cues as Studio would make them: a graphic that nobody arranged gets one at the end. */
+const cuesOf = async (bench) => {
+  const rundown = await readRundown(bench.project.folder) ?? { cues: [] };
+  const rest = bench.graphics.filter(({ title }) => !rundown.cues.some((cue) => cue.graphic === title));
+  return { ...rundown, cues: [...rundown.cues, ...rest.map(({ title }) => ({ graphic: title, label: title }))] };
+};
 
 /**
  * @param {object} parts
@@ -104,7 +109,7 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
           const to = { production: production.name, page: production.url, ...(added && { added }) };
           const went = upright ? { upright: to } : to;
           // It takes a while, and another project can be open by now.
-          await (bench.project?.id === id ? bench.remember(went) : bench.projects.update(id, went));
+          await bench.rememberFor(id, went);
           onChange();
           if (!result.ok) return result;
           // Studio reads the same spreadsheet, but only a person can give it the file.

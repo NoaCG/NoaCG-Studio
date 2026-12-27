@@ -16,7 +16,7 @@ const bench = {
   graphic(name) { if (!this.graphics.some((one) => one.name === name)) throw new Error('This graphic is not there any more'); return { folder: path.join(root, name) }; },
   step: (label, work) => work({ project }),
   say: () => {},
-  remember: async (change) => { Object.assign(project, change); },
+  rememberFor: async (_id, change) => { Object.assign(project, change); },
 };
 const rest = { bench, scratch: root, onChange: () => {}, open: () => {}, where: async () => null, command: async () => ({ ok: true, output: '' }) };
 
@@ -47,7 +47,7 @@ test('what Studio calls the graphics is kept, also after half an update, and val
   const results = [{ ok: false, error: 'no', done: ['Strap'], left: ['Clock'], ...about({ strap: { id: 'g1' } }) }, { ok: true, production: 'News', url: 'https://noacg.studio/1', ...about({ clock: { id: 'g2' } }) }];
   const { actions } = studioActions({
     ...rest,
-    bench: { ...bench, project: own, remember: async (change) => { Object.assign(own, change); }, valuesOf: async () => ({ f0: 'Anna', f1: 3 }) },
+    bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); }, valuesOf: async () => ({ f0: 'Anna', f1: 3 }) },
     shown: async (name) => ({ data: name === 'strap' ? { f0: 'Bo', f1: '3' } : { f1: 3, other: 'x' } }),
     studio: { plan: async () => ({ id: 'a1' }), add: async () => results.shift() },
   });
@@ -67,6 +67,10 @@ test('the order is kept with the project, from the graphics when nobody arranged
   const { actions } = studioActions({ ...rest, studio: {} });
   await actions.cue(1, 0);
   assert.deepEqual((await readRundown(root)).cues.map((one) => one.label), ['Clock', 'Strap']);
+  // One that came later stands at the end, and can be moved from there.
+  const more = studioActions({ ...rest, bench: { ...bench, graphics: [...bench.graphics, { name: 'bug', title: 'Bug' }] }, studio: {} }).actions;
+  await more.cue(2, 1);
+  assert.deepEqual((await readRundown(root)).cues.map((one) => one.label), ['Clock', 'Bug', 'Strap']);
 });
 
 test('the button is there only when the command can plan, and the exports go where the person says', async () => {
@@ -92,7 +96,7 @@ test('the button is there only when the command can plan, and the exports go whe
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
   const kept = [];
   let done;
-  const own = { ...bench, project: { ...project }, graphics: [{ name: '.', title: 'Bug' }, { name: 'more/strap', title: 'Strap' }], projects: { update: async (...what) => { kept.push(what); } } };
+  const own = { ...bench, project: { ...project }, graphics: [{ name: '.', title: 'Bug' }, { name: 'more/strap', title: 'Strap' }], rememberFor: async (...what) => { kept.push(what); } };
   const asked = [];
   const studio = { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, add: () => { return new Promise((resolve) => { done = () => resolve({ ok: true, production: 'News', url: 'https://noacg.studio' }); }); } };
   const { actions } = studioActions({ ...rest, bench: own, studio });
@@ -112,7 +116,7 @@ test('wide and upright graphics go to a production each', async () => {
   const asked = [];
   const own = { ...bench, project: { id: 'two', name: 'Evening', folder: shapes, production: 'News', page: 'https://noacg.studio/1' }, graphics: [{ name: 'strap', title: 'Strap', width: 1920, height: 1080 }, { name: 'tall', title: 'Strap upright', width: 1080, height: 1920 }, { name: 'clock', title: 'Clock', width: 1920, height: 1080 }] };
   own.step = (label, work) => work({ project: own.project });
-  own.remember = async (change) => { Object.assign(own.project, change); };
+  own.rememberFor = async (_id, change) => { Object.assign(own.project, change); };
   const studio = { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, add: async () => ({ ok: true, production: 'Phones', url: 'https://noacg.studio/2' }) };
   const { actions, also } = studioActions({ ...rest, bench: own, studio });
   await assert.rejects(actions.plan({ graphics: ['strap', 'tall'], production: 'News' }), /production of their own/);
