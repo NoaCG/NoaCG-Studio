@@ -160,7 +160,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     // finished); the comparisons below keep fixed times, so a pressed and an unpressed timeline
     // are shot at the same moments.
     const renderOne = (r: CoverageRender, settle = true, more: Partial<SequenceOptions> = {}) =>
-      shootSequence(bridge.origin, offHtml, undefined, {
+      shootSequence(bridge.site, offHtml, undefined, {
         ...(settle ? { settleAt: SETTLED_MS } : {}),
         ...size,
         background: PLATES[r.ground],

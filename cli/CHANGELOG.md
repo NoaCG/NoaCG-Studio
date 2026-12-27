@@ -19,6 +19,11 @@ internal names.
   WebM too, when FFmpeg is on the computer. Rates such as 59.94 and 23.98 are written exactly. It refuses
   one that would show the cut, says what to change, and prints the setup with the moment of the cut as that program
   counts it. The skill has a recipe for it: `noacg docs recipe stinger`.
+- **A check no longer passes when the connection breaks off under it.** Fonts and other parts of NoaCG load while
+  a graphic is checked. When one was lost on the way, the graphic was judged, or written, without it, and nothing
+  said so. Now the command stops with "could not be reached" before it writes anything. Run it again.
+- **A program that keeps a copy of NoaCG's page can have graphics checked while the site cannot be reached.** NoaCG
+  Creator is to use this. It is off unless `NOACG_KEPT_PAGE` is set, and saving always needs the site.
 
 ## 0.23.0 - 2026-12-27
 

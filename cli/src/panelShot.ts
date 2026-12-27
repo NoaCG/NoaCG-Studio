@@ -51,7 +51,7 @@ export async function shootPanel(
   if (!entry || !files.has(PANEL)) throw new Error('The exported package has no control panel to show.');
 
   // A context of its own: the panel remembers what it sent, and the next picture starts clean.
-  const own = await newBenchContext(await launchBrowser(), bridge.origin);
+  const own = await newBenchContext(await launchBrowser(), bridge.site);
   try {
     const base = `${bridge.origin}/__noacg-package/${randomBytes(6).toString('hex')}/`;
     await serveFiles(own, base, files);
@@ -89,6 +89,7 @@ export async function shootPanel(
           }),
         ),
       ) as Record<string, string>;
+      own.unbroken();
       const image = await panel.screenshot({ fullPage: true });
       await fs.mkdir(path.dirname(outPath), { recursive: true });
       await fs.writeFile(outPath, image);

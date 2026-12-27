@@ -23,7 +23,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { adjustedValue } from './adjustedValue.js';
-import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
+import { launchBrowser, newBenchContext, withTimeout, type BenchContext, type Site } from './browser.js';
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
@@ -199,6 +199,7 @@ export async function shoot(bench: BenchContext, appOrigin: string, html: string
       await new Promise((resolve) => setTimeout(resolve, settleMs));
     }, opts.settleMs ?? 1500);
     await rasterSettledFrame(page);
+    bench.unbroken();
     return await capture(page, outPath, opts);
   } finally {
     await page.close().catch(() => undefined);
@@ -507,10 +508,11 @@ async function timelinesEndIn(page: Page): Promise<number> {
 }
 
 /** Drive the bare document through `ops` and shoot `atMs` after the last one. */
-export async function shootSequence(appOrigin: string, html: string, outPath: string | undefined, opts: SequenceOptions): Promise<SequenceShot> {
+export async function shootSequence(from: string | Site, html: string, outPath: string | undefined, opts: SequenceOptions): Promise<SequenceShot> {
   // A contained context of its own: Playwright's clock belongs to a CONTEXT, and pausing the
   // bench's would stop the bridge page's timers too, and every other render's.
-  const own = await newBenchContext(await launchBrowser(), appOrigin);
+  const own = await newBenchContext(await launchBrowser(), from);
+  const appOrigin = typeof from === 'string' ? from : from.origin;
   try {
     return await withTimeout(runSequence(own, appOrigin, html, outPath, opts), opts.deadlineMs ?? SEQUENCE_DEADLINE_MS, 'the state render', () => own.close());
   } finally {
@@ -541,6 +543,7 @@ export async function openPaused(own: BenchContext, appOrigin: string, html: str
   ]);
   // A document is loaded a moment before anyone takes it: let its load-time timers run.
   await advance(page, 500);
+  own.unbroken();
   return page;
 }
 
@@ -1060,7 +1063,7 @@ export const safe = (s: string, fallback = 'state') => s.toLowerCase().replace(/
  * caller to infer.
  */
 export async function walkStates(
-  appOrigin: string,
+  from: string | Site,
   html: string,
   opts: ShotOptions & {
     data: Record<string, string>;
@@ -1076,7 +1079,7 @@ export async function walkStates(
   },
 ): Promise<StateWalk> {
   const deadlineMs = () => (opts.until === undefined ? undefined : Math.max(0, opts.until - Date.now()) + UNTIL_GRACE_MS);
-  const render = (ops: FrameOp[]) => shootSequence(appOrigin, html, undefined, { ...opts, ops, deadlineMs: deadlineMs() });
+  const render = (ops: FrameOp[]) => shootSequence(from, html, undefined, { ...opts, ops, deadlineMs: deadlineMs() });
   // A render that fails ends the walk, keeping every frame shot before it and naming the rest.
   let failure: string | undefined;
   const batchOf = async (paths: FrameOp[][]) => {
@@ -1234,7 +1237,7 @@ export async function shootValidateFrames(
     if (failed) throw failed.reason;
 
     const inspection = await bridge.inspect({ template });
-    const walk = await walkStates(bridge.origin, html[0], {
+    const walk = await walkStates(bridge.site, html[0], {
       ...frame,
       data: await bridge.stateData(template, 'onair'),
       buttons: inspection.buttons,
@@ -1256,6 +1259,7 @@ export async function shootValidateFrames(
     if (e instanceof UsageError) throw e;
     out.failure = e instanceof Error ? e.message : String(e);
   }
+  bridge.bench.unbroken();
   return out;
 }
 
@@ -1294,7 +1298,7 @@ export async function shootEvents(
   const inspection = await bridge.inspect({ template });
   const ops = parseOps(opts.events, inspection.buttons, template.fields.map((f) => f.field), opts.args.event);
   const data = { ...(await bridge.stateData(template, opts.state)), ...(opts.values ?? {}) };
-  const shot = await shootSequence(bridge.origin, await bridge.compose(template, 'off'), outPath, {
+  const shot = await shootSequence(bridge.site, await bridge.compose(template, 'off'), outPath, {
     ...opts,
     width: template.resolution.width,
     height: template.resolution.height,
@@ -1358,7 +1362,7 @@ export async function shootPresses(
   const html = await bridge.compose(template, 'off');
   const run: EachPress = { presses: [], until: opts.until };
   let failure: string | undefined;
-  const own = await newBenchContext(await launchBrowser(), bridge.origin);
+  const own = await newBenchContext(await launchBrowser(), bridge.site);
   try {
     const deadline = opts.until === undefined ? SEQUENCE_DEADLINE_MS + asked.length * PRESS_MS : Math.max(0, opts.until - Date.now()) + UNTIL_GRACE_MS;
     await withTimeout(runPresses(own, bridge.origin, html, frame, run), deadline, 'pressing the actions', () => own.close());
@@ -1368,6 +1372,7 @@ export async function shootPresses(
   } finally {
     await own.close();
   }
+  own.unbroken();
   const ran = [...run.presses]; // a run that timed out may still be adding to its own list
   const all = fromTake(asked).map(describeOp);
   const notRun = all.slice(ran.length);

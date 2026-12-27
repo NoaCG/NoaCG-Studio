@@ -169,11 +169,43 @@ function inputShape(offer: Offer): InputShape {
 type Content = Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
 type Result = { content: Content; isError?: boolean };
 
-let shared: BridgeClient | null = null;
-async function bridge(): Promise<BridgeClient> {
-  if (shared) return shared;
-  shared = await BridgeClient.connect();
+let shared: Promise<BridgeClient> | null = null;
+/** Pages that a call may still be using, though the next one opens its own. */
+const retired: Array<Promise<BridgeClient>> = [];
+let running = 0;
+
+function retire(): void {
+  if (shared) retired.push(shared);
+  shared = null;
+}
+
+/** The session's page. `siteOnly` is for what goes into somebody's library: the site checks that, so
+ *  a kept page is left for it. */
+async function bridge(siteOnly = false): Promise<BridgeClient> {
+  if (siteOnly && shared && (await shared.catch(() => null))?.source?.from === 'kept') retire();
+  shared ??= BridgeClient.connect({ siteOnly });
   return shared;
+}
+const siteBridge = () => bridge(true);
+
+/** Run one call. A session never stays on a kept page or on one that broke off: once no call uses it
+ *  any more it is closed, and the next call asks the site first. */
+async function withPage(run: () => Promise<Result>): Promise<Result> {
+  running += 1;
+  try {
+    const result = await run();
+    const page = (await shared?.catch(() => null))?.source;
+    return page?.from === 'kept'
+      ? { ...result, content: [...result.content, ...text(`${noacgUrl()} could not be reached, so this rests on a kept copy of its page, from ${page.made?.slice(0, 10)}.`)] }
+      : result;
+  } finally {
+    running -= 1;
+    const opened = shared;
+    const client = await opened?.catch(() => null);
+    const stale = !client || client.source?.from === 'kept' || client.site.broke || client.page.isClosed();
+    if (opened && opened === shared && stale) retire();
+    if (!running) for (const page of retired.splice(0)) await page.then((old) => old.close()).catch(() => undefined);
+  }
 }
 
 const text = (s: string): Content => [{ type: 'text', text: s }];
@@ -414,7 +446,7 @@ async function docs(input: Input): Promise<Result> {
  *  first delivery and saves nothing twice (docs/AGENT_SAVE.md §10). `replace` is the terminal's
  *  `--replace` (#3432): the same checks and the same door, through `savePackages`. `connect` is
  *  there for a test to hand in a bridge. */
-export async function save(input: Input, connect: () => Promise<BridgeClient> = bridge): Promise<Result> {
+export async function save(input: Input, connect: () => Promise<BridgeClient> = siteBridge): Promise<Result> {
   if (input.path !== undefined && input.paths !== undefined) throw new UsageError('noacg save takes "path" or "paths", not both.');
   const inputs = input.paths ?? (input.path ? [input.path] : []);
   if (!inputs.length) throw new UsageError('noacg save needs "path" (one graphic) or "paths" (several).');
@@ -438,7 +470,7 @@ export async function save(input: Input, connect: () => Promise<BridgeClient> = 
  *  `out`. With neither a key nor `out` there is nowhere for it to go, which is the refusal.
  *  `connect` is there for a test to hand in a bridge, as for `save`. `saves` false (`--no-save`)
  *  never sends, whatever key the machine holds. */
-export async function pack(input: Input, connect: () => Promise<BridgeClient> = bridge, saves = true): Promise<Result> {
+export async function pack(input: Input, connect: (siteOnly: boolean) => Promise<BridgeClient> = bridge, saves = true): Promise<Result> {
   const paths = input.paths ?? [];
   if (!paths.length) throw new UsageError('noacg pack needs "paths".');
   if (typeof input.name !== 'string' || !input.name.trim()) throw new UsageError('noacg pack needs "name".');
@@ -459,7 +491,7 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
       })
     : null;
   if (problem) return refuse(problem);
-  const b = await connect();
+  const b = await connect(save);
   const outcome = await makePack(
     paths,
     {
@@ -530,7 +562,8 @@ export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
     // the message; the SDK does that itself, so nothing is caught here.
     async (input) => {
       refuseUnreadArgs(input);
-      return openedPictures(await verbs[input.command](root ? await pathsInsideRoot(input) : input));
+      const placed = root ? await pathsInsideRoot(input) : input;
+      return openedPictures(await withPage(() => verbs[input.command](placed)));
     },
   );
 
@@ -542,7 +575,7 @@ export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
 
   const transport = new StdioServerTransport();
   const shutdown = async () => {
-    await shared?.close().catch(() => undefined);
+    await shared?.then((page) => page.close()).catch(() => undefined);
     await closeBrowser();
     process.exit(0);
   };
