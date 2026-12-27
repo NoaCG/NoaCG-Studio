@@ -2726,6 +2726,8 @@ test('controller.html: an Out during the read ends the press, and a log that doe
 
   await ctl.locator('#v-take').click();
   await expect.poll(clock).toBe('running');
+  // The page reads its own Take back from the log, so the log is held only once it has.
+  await expect(ctl.locator('#v-retake')).toBeEnabled();
   // A Take of it again during the read is waited for, and the log read again after it.
   hold.log = new Promise<void>((done) => { go = done; });
   await press('Second half');
