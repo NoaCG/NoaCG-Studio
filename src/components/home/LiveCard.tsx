@@ -15,11 +15,8 @@ export interface LiveCardFacts {
   /** The cue the values are of. `slot`: the graphic has several, so its name holds a place of its own
    *  and swapping them moves no button. Null where its name says nothing the graphic's does not. */
   cue: { label: string; slot: boolean } | null;
-  /** On air what it was last sent; off air what a Take of the one meant cue would send; or null. */
+  /** On air what it was last sent (null for typed data, whose fields are its own); off air what a Take of the one meant cue would send; or null. */
   values: Readonly<Record<string, string>> | null;
-  /** The figures one of the graphic's cues holds in more than four characters: their place is wider,
-   *  whichever cue is up. */
-  long: ReadonlySet<string>;
   /** The page knows what is on air. While it does not, the card never says "Off air". */
   airKnown: boolean;
   /** Unpublished, a graphic is up on this page and on no output, as its rundown row says. */
@@ -70,11 +67,12 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
         {delta > 0 ? '+' : '−'}
       </button>
     );
+    // Its place is as wide as the graphic declares, whatever it reads now; a longer figure is drawn smaller.
     return (
       <span key={field.key} className="pd-card-figure" data-testid={`live-number-${field.key}`}>
         {words && <span className="pd-card-caption">{words}</span>}
         {step(-1)}
-        <span className={`pd-card-value${card.long.has(field.key) || value.length > 4 ? ' long' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
+        <span className={`pd-card-value${String(field.defaultValue).length > 5 ? ' long' : ''}${value.length > 4 ? ' small' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
         {step(1)}
       </span>
     );
@@ -83,7 +81,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
     <span key={name} className="pd-card-section" role="group" aria-label={name}>
       {caption && <span className="pd-card-caption">{caption}</span>}
       {/* The words without the team's name; the whole label is the button's name and its hover's. */}
-      {controls.map(({ control, words }) => a.actionButton(control, caption ?? undefined, words))}
+      {controls.map(({ control, words }) => a.actionButton(control, name === 'Actions' && a.arranged.sections.length === 1 ? undefined : name, words))}
     </span>
   );
   // Only figures: they stand side by side as cells, where rows with buttons need a line each.

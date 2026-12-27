@@ -32,7 +32,21 @@ test('a button and a figure stand beside the team they are about, without repeat
 
 test('teams named only by the labels are rows too, with the figure their buttons move', () => {
   const fields = [field('f0', 'Home'), field('f1', 'Goals for home', 'number'), field('f2', 'Visitors'), field('f3', 'Their goals', 'number')];
-  assert.deepEqual(rows(layout(PRESSES, fields)), [['f0', 'f1', 'Goal'], ['f2', 'f3', 'Goal']]);
+  const l = layout(PRESSES, fields);
+  assert.deepEqual(rows(l), [['f0', 'f1', 'Goal'], ['f2', 'f3', 'Goal']]);
+  assert.equal(l.teams[0].numbers[0].words, 'Goals for home', 'only its button says it is this team\'s, so it says what it is');
+});
+
+test('two names in one band are two teams in one row, so nothing is grouped', () => {
+  const matches = [1, 2, 3].flatMap((n) => [field(`h${n}`, `Match ${n}: home`), field(`hs${n}`, `Match ${n}: home score`, 'number'), field(`a${n}`, `Match ${n}: away`), field(`as${n}`, `Match ${n}: away score`, 'number')]);
+  const goals = [1, 2, 3].flatMap((n) => [button(`gh${n}`, `Goal {h${n}}`, 'Goals', { adjust: { [`hs${n}`]: 1 } }), button(`ga${n}`, `Goal {a${n}}`, 'Goals', { adjust: { [`as${n}`]: 1 } })]);
+  assert.deepEqual(layout(goals, matches).teams, []);
+  assert.deepEqual(layout([], matches).teams, [], 'nor under the home side\'s name alone');
+  // The scorer beside the team: a booking names the player, never the row.
+  const scorers = ['A', 'B'].flatMap((s) => [field(`t${s}`, `Team ${s}`), field(`s${s}`, `Score ${s}`, 'number'), field(`p${s}`, `Scorer ${s}`)]);
+  const presses = ['A', 'B'].flatMap((s) => [button(`g${s}`, `Goal {t${s}}`, 'Goals', { adjust: { [`s${s}`]: 1 } }), button(`b${s}`, `Booking {p${s}}`, 'Cards')]);
+  assert.deepEqual(layout(presses, scorers).teams, []);
+  assert.deepEqual(rows(layout(presses.filter((b) => b.event[0] === 'g'), scorers)).map(([name]) => name), ['tA', 'tB']);
 });
 
 test('a table\'s rows are teams, with a word for each figure where a row has several', () => {

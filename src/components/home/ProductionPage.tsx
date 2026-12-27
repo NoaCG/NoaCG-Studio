@@ -5994,14 +5994,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const liveId = liveCue[b.graphic];
     const shown = liveId ? cues.find((c) => c.id === liveId) : meant;
     const slot = own.some((c) => c.label !== own[0].label);
-    const figures = liveNumbersOf(m.descriptors, m.buttons);
     return {
       fields: m.descriptors,
       cue: slot || (shown && shown.label !== b.graphic) ? { label: shown?.label ?? '', slot } : null,
-      figures,
-      long: new Set(figures.flatMap((f) => (own.some((c) => String(c.values[f.key] ?? f.defaultValue).length > 4) ? [f.key] : []))),
+      figures: liveNumbersOf(m.descriptors, m.buttons),
       // While the page cannot tell what is on air, a prepared figure would read as the one there.
-      values: liveId ? (airedData[b.graphic] ?? null) : meant && airKnown.current ? takeValuesOf(meant, meant.values) : null,
+      // Typed data airs beside the fields and leaves them as they were (graphicVerbs.ts `sendData`): unknown.
+      values: liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed && airKnown.current ? takeValuesOf(meant, meant.values) : null,
       airKnown: airKnown.current,
       published: !!hostedSlug,
     };
@@ -6028,12 +6027,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             steps: selectedSteps,
           }
         : pinnedBlock(b.graphic);
-    // A graphic with no live controls draws no block, pinned or not.
-    if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0 && !actions.steps)) return [];
+    const card = cardFacts(b);
+    // A graphic with no live controls draws no block, pinned or not. A card stays for the figures its live
+    // candidate supplies, greyed, so its Out does not go as the graphic comes on air.
+    if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0 && !card?.figures.length && !actions.steps)) return [];
     const cueId = liveCue[b.graphic];
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     const out = b.pinned ? { live: !!cueId, press: () => void verbs.takeOff(b.graphic) } : undefined;
-    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card: cardFacts(b) }];
+    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={writePin} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */

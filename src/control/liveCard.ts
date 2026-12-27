@@ -144,6 +144,7 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
   // A label may name a team the titles do not band: its team is that field and what its buttons move.
   const everyControl = [...entries.map((e) => e.control), ...arranged.pinned, ...arranged.more];
   const claims = new Map<string, Set<Band>>();
+  const namedBy = new Map<Band, string>();
   for (const control of everyControl) {
     const named = namedTeam(control, isName);
     if (!named) continue;
@@ -153,14 +154,20 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
       bands.push(band);
       bandOf.set(named.field, band);
     }
+    // Two names in one band (a match's home and away) are two teams in one row: nothing is grouped.
+    if ((namedBy.get(band) ?? named.field) !== named.field) return flat;
+    namedBy.set(band, named.field);
     band.nameField = named.field;
     for (const key of movedKeys(control.button)) if (!bandOf.has(key)) claims.set(key, (claims.get(key) ?? new Set()).add(band));
   }
+  /** Fields that are a team's only because its button moves them: a figure of these says what it is. */
+  const joined = new Set<string>();
   for (const [key, by] of claims) {
     if (by.size !== 1) continue;
     const [band] = by;
     band.keys.push(key);
     bandOf.set(key, band);
+    joined.add(key);
   }
 
   /** The one team a control is about, by its label and by what it moves. */
@@ -186,9 +193,10 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
     if (controls.length + figures.length === 0) return [];
     return [{
       key: band.key,
-      nameField: band.nameField ?? '',
+      // With no button to say it, a row of several texts and figures has no one name: a match, not a team.
+      nameField: namedBy.has(band) || figures.length < 2 || band.keys.filter(isName).length < 2 ? (band.nameField ?? '') : '',
       title: band.title,
-      numbers: figures.map((field) => ({ field, words: figures.length > 1 ? band.wordOf(field.key) : null })),
+      numbers: figures.map((field) => ({ field, words: joined.has(field.key) ? field.label : figures.length > 1 ? band.wordOf(field.key) : null })),
       sections: sectioned(controls.map((e) => ({ section: e.section, control: { control: e.control, words: e.team!.words } })), arranged.sections.length === 1),
     }];
   });
