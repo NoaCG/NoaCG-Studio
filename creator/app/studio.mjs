@@ -1,6 +1,7 @@
 // The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
 // the list, NoaCG Studio is asked only whether they are signed in. The graphics and the rundown go there, for the
 // plan and to be added, when they press the button.
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
@@ -191,18 +192,19 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return { project, upright, file, marks, held, going, what };
   };
   const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
-  /** Names all that the page shows before the press, to know it again in the answer. */
-  const keyOf = (production, held, show) => JSON.stringify([production, held, show]);
+  /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue
+   *  and the files of the graphics. So a press on it is a press on these and on no later ones. */
+  const keyOf = (...all) => createHash('sha256').update(JSON.stringify(all)).digest('hex');
 
   /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
   const before = async (asked) => {
     const mine = turn += 1;
-    const { stop, project, file, held, what } = await prepare(asked);
+    const { stop, project, file, marks, held, what } = await prepare(asked);
     if (stop) return stop;
     const show = beforehand(file, what);
     // Only its rows can be moved by this one: there is no plan yet that could be added.
     if (mine === turn) planned = { id: project.id, file, show };
-    return { show: readable(show), key: keyOf(what.production, held, show), ...without(held) };
+    return { show: readable(show), key: keyOf(what.production, held, show, file, marks), ...without(held) };
   };
 
   const plan = async (asked, second = false) => {
@@ -216,13 +218,14 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     }
     if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [] };
     const typed = await Promise.all(going.map(async ({ name, title }) => (await onlyTyped(name) ? title : null)));
-    // Whether the answer says about a new production just what the person read before the press.
+    // Whether the answer is about a new production, and just the one that the person read about before the press. The
+    // copy was made after the first look at the files, so they are looked at again.
     const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
-    const asSeen = Boolean(says) && asked.seen === keyOf(what.production, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
+    const asSeen = Boolean(says) && asked.seen === keyOf(what.production, held, says, ...await Promise.all([readRundown(project.folder), bench.marks()])) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const { added } = wentTo(project, upright);
     const renamed = added?.id && added.id === told.plan?.production.id ? renamedSince(added.graphics, going) : [];
     return {
-      ...told, typed: typed.filter(Boolean), ...(asSeen && { asSeen }),
+      ...told, typed: typed.filter(Boolean), ...(says && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
       ...without(held),
       ...(renamed.length && { renamed }),
@@ -269,7 +272,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add', without?: string, here?: boolean, seen?: string }} asked
        *   `without`: the `key` of what is held back, once the person chose to go on without it. `here`: the equipment
        *   cues go along though another production has them. `seen`: the `key` of what `before` showed. The answer has
-       *   `asSeen` when it says nothing else */
+       *   `asSeen` for a new production: whether it says nothing else, and nothing changed since */
       plan: (asked) => plan(asked),
       /** The same question answered by this computer alone, for a new production.
        *  @param {object} asked as for `plan` */

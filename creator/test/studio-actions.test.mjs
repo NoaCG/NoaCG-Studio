@@ -195,13 +195,27 @@ test('the list before the press comes from this computer, and only an answer tha
   await assert.rejects(one.actions.addtostudio('a1'), /Look at what will be added first/);
   assert.equal((await one.plan({ seen: key })).asSeen, true);
   assert.equal((await one.plan()).asSeen, undefined);
-  assert.equal((await one.plan({ seen: key, production: 'Other' })).asSeen, undefined, 'another name');
+  assert.equal((await one.plan({ seen: key, production: 'Other' })).asSeen, false, 'another name');
   assert.equal((await one.plan({ seen: key, here: true })).asSeen, true, 'they went along anyway');
   // A light that sends something else, a production that is there, and one that Studio reads in another way.
   await writeRundown(one.folder, { ...file, cues: [cues[0], cues[1], { ...cues[2], osc: { device: 'Desk', address: '/other' } }, cues[3]] });
-  assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  assert.equal((await one.plan({ seen: key })).asSeen, false);
+  // What the list does not say counts too: the words of a cue, a pin, shared values, the files of a graphic.
+  for (const other of [{ cues: [{ ...cues[0], values: { f0: 'Other' } }, ...cues.slice(1)] }, { pins: [{ cue: 'Anna' }] }, { data: { x: 1 } }]) {
+    await writeRundown(one.folder, { ...file, ...other });
+    assert.equal((await one.plan({ seen: key })).asSeen, false, JSON.stringify(other));
+  }
   await writeRundown(one.folder, file);
-  for (answer of [{ plan: { production: { isNew: false } } }, { show: { ...show, rows: show.rows.slice(1) } }, { id: null }]) assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  one.own.marks = async () => ({ goal: 'm2' });
+  assert.equal((await one.plan({ seen: key })).asSeen, false);
+  let looks = 0;
+  one.own.marks = async () => ({ goal: (looks += 1) > 1 ? 'm2' : 'm1' });
+  assert.equal((await one.plan({ seen: key })).asSeen, false, 'also while Studio is asked');
+  one.own.marks = async () => ({ goal: 'm1' });
+  assert.equal((await one.plan({ seen: key })).asSeen, true);
+  answer = { show: { ...show, rows: show.rows.slice(1) } };
+  assert.equal((await one.plan({ seen: key })).asSeen, false);
+  for (answer of [{ plan: { production: { isNew: false } } }, { id: null }]) assert.equal((await one.plan({ seen: key })).asSeen, undefined);
   // What is held back and an answer that is missing are told before the press too.
   assert.ok((await set(SHOW).actions.before(asked)).held);
   assert.equal((await set(null, { more: { pending: { called: 'News', what: {} } } }).actions.before(asked)).unconfirmed.production, 'News');
@@ -209,7 +223,7 @@ test('the list before the press comes from this computer, and only an answer tha
   const plain = set(null, { studio: { plan: async () => ({ id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: ['Strap', 'Clock', 'Goal'].map((name) => ({ graphic: name, label: name })) } }) } });
   const first = await plain.actions.before({ ...asked, graphics: ['strap', 'clock', 'goal'] });
   assert.equal((await plain.plan({ seen: first.key })).asSeen, true);
-  assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, undefined);
+  assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, false);
 });
 
 test('an untouched template counts as missing, in its own shape', async () => {

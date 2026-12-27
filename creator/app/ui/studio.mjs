@@ -217,7 +217,7 @@ async function look(repeat, changed, seen) {
   if (mine !== asked) return;
   if (!plan) return drawBefore();
   if (isPlain(plan)) return add(plan.id, true);
-  drawPlan(plan, changed);
+  drawPlan(plan, changed ?? (plan.asSeen === false ? 'Something changed since you looked. Look again:' : undefined));
 }
 
 /** @param {string} id of the plan that is shown */
