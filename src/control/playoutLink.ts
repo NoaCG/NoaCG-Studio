@@ -758,7 +758,9 @@ async function probeHealth(bridgeUrl: string): Promise<{
     }
     return { unreachable: { state: 'bridge', detail: `Something is listening on ${bridgeUrl}, but it is not NoaCG Bridge.` }, features: [] };
   }
-  return { unreachable: await unreachableBridge(bridgeUrl, health), features: [], timedOut: 'timedOut' in health };
+  const unreachable = await unreachableBridge(bridgeUrl, health);
+  // A request held up by the permission prompt says nothing of a slow Bridge.
+  return { unreachable, features: [], timedOut: 'timedOut' in health && unreachable.state !== 'permission' };
 }
 
 function outdatedBridge(bridgeUrl: string, version?: string): PlayoutResult {

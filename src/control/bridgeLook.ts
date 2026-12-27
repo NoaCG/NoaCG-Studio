@@ -51,8 +51,8 @@ export interface LookReader<T> {
   renew?: () => void;
 }
 
-/** The Bridge line of an open cue. While the browser still waits for its permission prompt no new
- *  request goes out, which could raise the prompt again. */
+/** The Bridge line of an open cue. While the browser still waits for its permission prompt no look
+ *  asks, which could raise the prompt again; the operator's own `renew` does. */
 export function cueBridgeReader(io: { state: () => Promise<CueBridge>; permission: () => Promise<string> }): LookReader<CueBridge> {
   let held: CueBridge | null = null;
   return {
@@ -61,6 +61,9 @@ export function cueBridgeReader(io: { state: () => Promise<CueBridge>; permissio
       const found = await io.state();
       held = found.permission ? found : null;
       return found;
+    },
+    renew: () => {
+      held = null;
     },
   };
 }
@@ -88,6 +91,7 @@ export function midiOutputsReader(io: { bridge: LookReader<CueBridge>; list: () 
       return found;
     },
     renew: () => {
+      io.bridge.renew?.();
       renewals++;
       listed = null;
     },

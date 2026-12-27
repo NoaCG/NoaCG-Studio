@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { cueBridgeReader, midiOutputsReader } = await import('../src/control/bridgeLook.ts');
-const { forgetBridges, oscBridgeState, sendHttp } = await import('../src/control/playoutLink.ts');
+const { forgetBridges, localNetworkPermission, oscBridgeState, sendHttp } = await import('../src/control/playoutLink.ts');
 
 const READY = { ready: true, detail: 'NoaCG Bridge ready' };
 const AWAY = { ready: false, detail: 'Could not reach it.' };
@@ -73,10 +73,10 @@ test('Refresh while a list is out lists once more', async () => {
 });
 
 /** `mode`: the Bridge answers, refuses the connection, or lets a request hang until the page gives up. */
-async function withBridge(run) {
+async function withBridge(run, origin = 'http://localhost:5173') {
   const old = globalThis.fetch;
   const oldWindow = globalThis.window;
-  globalThis.window = { location: { origin: 'http://localhost:5173' } };
+  globalThis.window = { location: { origin } };
   const bridge = { mode: 'answers', features: ['http'], calls: [] };
   globalThis.fetch = async (url, init = {}) => {
     const path = new URL(url).pathname;
@@ -95,6 +95,43 @@ async function withBridge(run) {
     forgetBridges();
   }
 }
+
+test('a hosted page asks once while the real permission is undecided, forgets the Bridge, and asks again at Refresh', async (t) => {
+  let state = 'granted';
+  Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state }) } });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await withBridge(async (bridge, settings) => {
+      const bridgeLine = cueBridgeReader({ state: () => oscBridgeState(settings, 'midi'), permission: localNetworkPermission });
+      const reader = midiOutputsReader({ bridge: bridgeLine, list: async () => ({ ports: ['Desk'] }) });
+      bridge.features = ['midi', 'http'];
+      assert.deepEqual(await reader.read(), { ports: ['Desk'] });
+      state = 'prompt';
+      bridge.mode = 'hangs';
+      const look = async () => {
+        const out = reader.read();
+        await new Promise((r) => setImmediate(r));
+        t.mock.timers.tick(6000);
+        return out;
+      };
+      bridge.calls.length = 0;
+      const held = await look();
+      assert.ok(held.detail);
+      assert.deepEqual(await look(), held);
+      assert.equal(bridge.calls.length, 1, 'the looks raise the prompt once');
+      reader.renew();
+      await look();
+      assert.equal(bridge.calls.length, 2, 'Refresh is the operator asking');
+      // The Bridge that could not be asked is not taken as known: a Take asks first and sends nothing.
+      bridge.mode = 'refuses';
+      bridge.calls.length = 0;
+      assert.equal((await sendHttp(settings, request)).state, 'no-bridge');
+      assert.deepEqual(bridge.calls, ['/health']);
+    }, 'https://noacg.studio');
+  } finally {
+    delete navigator.permissions;
+  }
+});
 
 const request = { sendId: 's', method: 'GET', url: 'http://desk/' };
 
