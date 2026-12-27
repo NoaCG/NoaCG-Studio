@@ -16,8 +16,7 @@ import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
-import { clockSettingFields, graphicClocks } from '../../control/airState';
-import { clockFieldsOf } from '../../control/matchClockWire';
+import { clockSettingFields } from '../../control/airState';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
@@ -1802,12 +1801,11 @@ export default function CueEditor({
   /** CLEAR ALL empties the table as if each cell were typed empty: it airs on Take or Update and never
    *  by itself. Undo brings back every cell nobody has written in since. */
   const buttons = eventButtons(poolGraphic.template.js);
-  const itsClocks = graphicClocks(poolGraphic.template.html, poolGraphic.template.js);
-  const clocks = clockFieldsOf(itsClocks.clock, itsClocks.pair, itsClocks.declared);
+  const clockSetting = clockSettingFields(poolGraphic.template.html, poolGraphic.template.js);
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {
-    const empty = Object.fromEntries(Object.entries(clearedCells(descriptors, keys, buttons, clocks)).filter(([key]) => !fixed(key)));
+    const empty = Object.fromEntries(Object.entries(clearedCells(descriptors, keys, buttons, clockSetting)).filter(([key]) => !fixed(key)));
     const was = clearedCues.of(editingCue.id);
     // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
     const list = (key: string) => {
@@ -1915,7 +1913,6 @@ export default function CueEditor({
     );
   };
   /** An empty clock field would set the clock on air, so it is no text to type on the picture either. */
-  const clockSetting = clockSettingFields(poolGraphic.template.html, poolGraphic.template.js);
   const setsClock = (key: string) => clockSetting.includes(key);
   /** What is typed for a field, in its box or on the picture. Undo of a Clear all keeps a list's rows. */
   const typeValue = (key: string, value: string, list: boolean) => {
@@ -1976,8 +1973,8 @@ export default function CueEditor({
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
         onChange={(v) => typeValue(d.key, String(v), !!columns)}
-        // One that sets a clock takes its old number back.
-        onEmpty={setsClock(d.key) ? undefined : () => editDraft({ values: { [d.key]: '' } })}
+        onEmpty={() => editDraft({ values: { [d.key]: '' } })}
+        setsClock={setsClock(d.key)}
         order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
         orderKey={`${editingCue.id}:${d.key}`}
         overflow={overflowSet.has(d.key)}

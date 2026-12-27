@@ -901,6 +901,13 @@ export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: Speakin
  *  is on air. */
 export const countdownField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
 
+/** The field of a countdown's start time or deadline, or null. Empty is a value there: the length counts. */
+export const countdownTargetField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('\w+'\) \+ '\|' \+ clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+
+/** Whether what stands in a box that sets a clock is no time and no number at all: empty, or a lone
+ *  "-" or ":" on the way to one. Every control page keeps the old value under such a box. */
+export const noClockValue = (typed: string): boolean => !/\d/.test(typed);
+
 /** The field a clock of another city takes its UTC offset from, or null. Emptied, the clock would show
  *  UTC under that city's name. */
 export const zoneField = (js: string): string | null => (js.includes('function paintZoneClock()') ? (/var src = document\.getElementById\('(\w+)'\)/.exec(js.slice(js.indexOf('function paintZoneClock()')))?.[1] ?? null) : null);

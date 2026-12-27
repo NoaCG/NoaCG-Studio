@@ -40,6 +40,8 @@ internal names.
   of `--card-bg`. Point at a name for the full comment, and long names take two lines instead of being cut off.
 - **A blocked first check no longer reads as something missing.** When your agent's own sandbox stops
   `noacg doctor`, the skill has it ask for permission and check again before it tells you to install anything.
+- **Stop leaves an empty picture in the preview.** The dashed line of the part under the mouse stayed on the picture
+  after Stop. Now no line is drawn off air, and the line of what you selected comes back with Play.
 
 ## 0.21.0 - 2026-12-26
 

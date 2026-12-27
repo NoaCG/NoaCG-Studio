@@ -2363,3 +2363,61 @@ test('in a browser: a window that frames the graphics itself hears a click in th
     host.close();
   }
 });
+
+test('in a browser: no outline is left on the empty picture after Stop, and the selected part has its own again after Play', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const open = async (script) => {
+    const p = await browser.newPage();
+    const doc = withFrameClient(`<!doctype html><html><head><style>.g div{position:absolute;left:100px;width:300px;height:80px}#a{top:100px}#b{top:300px}</style><script>
+      function show(on) { document.querySelector('.g').style.opacity = on ? 1 : 0; }
+      function play() { show(1); } function stop() { show(0); }
+      ${script}
+      addEventListener('message', (e) => { if (e.data && e.data.seen) window.told = e.data.seen; });
+      </script></head><body><div class="g"><div id="a">Name</div><div id="b">Title</div></div></body></html>`, 'http://x.test');
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: doc }));
+    await p.goto('http://x.test/');
+    // What the preview's page answers to the first hello.
+    await p.evaluate(() => postMessage({ noacgPreview: 1, select: null }, 'http://x.test'));
+    return p;
+  };
+  /** The outlines on the picture once the preview has looked again (it does four times a second). */
+  const lines = async (p) => {
+    await p.waitForTimeout(400);
+    return p.evaluate(() => [...document.querySelectorAll('[data-noacg-preview]')].filter((b) => b.style.display !== 'none').map((b) => `${b.style.outlineStyle} ${b.style.top}`));
+  };
+  const machine = "var up = false; play = function () { up = true; show(1); }; stop = function () { up = false; show(0); }; noacgMachine = { groups: [{ id: 'main', initial: 'off' }] }; noacgMachineState = function () { return { groups: { main: up ? 'on' : 'off' } }; };";
+  try {
+    const p = await open(machine);
+    await p.evaluate(() => play());
+    await p.mouse.click(150, 130);
+    await p.mouse.move(150, 330);
+    assert.deepEqual(await lines(p), ['solid 100px', 'dashed 300px']);
+    await p.evaluate(() => stop());
+    assert.deepEqual(await lines(p), [], 'the picture is empty');
+    // A click on the empty picture points at nothing, and keeps what was selected.
+    await p.mouse.click(150, 330);
+    assert.deepEqual(await lines(p), []);
+    assert.equal(await p.evaluate(() => told.selected.selector), '#a');
+    await p.evaluate(() => play());
+    assert.deepEqual(await lines(p), ['solid 100px', 'dashed 300px']);
+    // On air too, a part that is not shown yet gets no line under the mouse.
+    await p.evaluate(() => (document.getElementById('b').style.visibility = 'hidden'));
+    assert.deepEqual(await lines(p), ['solid 100px']);
+
+    // A graphic that cannot say whether it is on air keeps the line of what was selected.
+    const q = await open('');
+    await q.evaluate(() => play());
+    await q.mouse.click(150, 130);
+    await q.mouse.move(150, 330);
+    assert.deepEqual(await lines(q), ['solid 100px', 'dashed 300px']);
+    await q.evaluate(() => stop());
+    assert.deepEqual(await lines(q), ['solid 100px']);
+  } finally {
+    await browser.close();
+  }
+});

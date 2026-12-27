@@ -9,7 +9,7 @@ import { useCueView } from './CueEditor';
 export interface OperateField {
   descriptor: FieldDescriptor;
   source: boolean;
-  /** It sets a clock: a number box of it takes its old number back when it is emptied. */
+  /** It sets a clock: its box takes its old value back when it is emptied. */
   setsClock: boolean;
   /** The rule of a list that ranks itself (control/listOrder.ts). */
   order: OrderRule | null;
@@ -64,7 +64,8 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
                 descriptor={descriptor}
                 value={String(view.values[descriptor.key] ?? descriptor.defaultValue ?? '')}
                 onChange={(v) => onEdit({ [descriptor.key]: String(v) })}
-                onEmpty={setsClock ? undefined : () => onEdit({ [descriptor.key]: '' })}
+                onEmpty={() => onEdit({ [descriptor.key]: '' })}
+                setsClock={setsClock}
                 order={order}
                 orderKey={`${cue!.id}:${descriptor.key}`}
                 testIdPrefix="operate-field"
