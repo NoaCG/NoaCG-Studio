@@ -1007,6 +1007,15 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-pvw-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; isolation: isolate; /* its frames' layers stay inside the monitor */ }
 .pd-pvw-guides { position: absolute; pointer-events: none; outline: 2px dashed rgba(246, 166, 35, 0.55); }
 .pd-pgm .pd-frame { box-shadow: inset 0 0 0 2px rgba(239, 68, 68, 0.8); }
+/* PAINTED AFTER THE PAGE'S OWN CONTENT, for speed (#4545). PROGRAM holds a frame for every graphic
+   of the production, and Chromium compares whatever is painted after them with each one at every
+   repaint: with 100 graphics that made a letter or a Take wait about a tenth of a second. Anything
+   that opens over the monitors needs a z-index above this one. Not on a narrow window: a menu of the
+   cue editor can reach the monitors there, and in a browser where `container-type` also traps
+   z-index (Chrome before 129) it would open under PROGRAM. */
+@media (min-width: 901px) {
+  .pd-frame-pgm { z-index: 1; }
+}
 /* NOT LIVE (docs/work-specs/studio-day-playout AC-9): a production that is not started keeps its
    Takes on this page, so the monitor gives up the on-air red - grey heading, hollow dot, a dashed
    frame - and nothing about it reads as air. */
