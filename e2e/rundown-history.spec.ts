@@ -3,9 +3,10 @@
 // covers: src/model/{rundownHistory,shows,durableStore}.ts, src/backend/teamProductions.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/useRundownAuthoring.ts
+// covers: src/components/fields/{handOrder,useListRows}.ts, src/model/handOrdered.ts
 // covers: src/control/cueDraft.ts
 // covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
@@ -26,16 +27,20 @@ async function teamBackend(page: Page, server = false) {
   const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'history@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
+  /** Gives another tab of the browser the same server. */
+  const join = async (page: Page) => {
   await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);
     localStorage.setItem('sb-cloudmock-auth-token', JSON.stringify({ access_token: token, refresh_token: 'test-refresh', expires_in: 3600, expires_at: expires, token_type: 'bearer', user }));
   }, { owner, user, token, expires });
+  await page.route('https://cloudmock.invalid/**', answer);
+  };
   let revision = 0;
   const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null };
   const advance = () => { state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++revision).toISOString(); };
-  await page.route('https://cloudmock.invalid/**', async route => {
+  const answer = async (route: Route) => {
     const request = route.request(), url = new URL(request.url());
     const respond = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/auth/v1/user') return respond(user);
@@ -58,12 +63,13 @@ async function teamBackend(page: Page, server = false) {
     }
     if (url.pathname === '/rest/v1/documents' && request.method() === 'POST') return respond({ body: request.postDataJSON().body });
     return respond([]);
-  });
+  };
+  await join(page);
   const ids = await seed(page, server);
   state.doc = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!, ids.show);
   await page.evaluate(async owner => { const m = await __noacgImport('/src/backend/teamProductions.ts'); m.startTeamSync(owner); await m.refreshTeams(); }, owner);
   await expect.poll(() => page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)?.teamId, ids.show)).toBe(team);
-  return { ids, state, advance };
+  return { ids, state, advance, join };
 }
 
 async function seed(page: Page, server = false) {
@@ -1370,4 +1376,243 @@ test('Undo after New game brings the scores back on air and in the cue, once the
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('1');
   await expect(air).toContainText(/KETUT\s*1/);
   await expect(row(page, 'Four teams copy')).toBeVisible();
+});
+
+/** The first cue's graphic with a ranking for its f0: Ann, Bo and Cy by their points. */
+async function ranking(page: Page, ids: { show: string; cues: string[] }, state?: { doc: Show | null }, advance?: () => void) {
+  const make = (show: Show, cueId: string) => {
+    const cue = show.cues!.find(c => c.id === cueId)!, graphic = show.graphics.find(g => g.id === cue.sourceId)!;
+    const rule = JSON.stringify({ by: [{ column: 'Points', top: 'high' }] });
+    graphic.template.html = graphic.template.html.replace('id="f0"', `id="f0" data-order='${rule}'`);
+    graphic.template.fields = graphic.template.fields.map(f => (f.field === 'f0' ? { ...f, ftype: 'textarea', title: 'Table (team | points)' } : f));
+    graphic.savedAt = graphic.designAt = new Date().toISOString(); // another design, so the page reads it anew
+    cue.values = { ...cue.values, f0: 'Ann | 9\nBo | 6\nCy | 3' };
+    return show;
+  };
+  if (state) { state.doc = make(structuredClone(state.doc!), ids.cues[0]); advance!(); await synced(page); }
+  else await page.evaluate(async ([id, cueId, source]) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.upsertShow((new Function(`return ${source}`)() as typeof make)(structuredClone(m.loadShows().find(s => s.id === id)!), cueId));
+  }, [ids.show, ids.cues[0], make.toString()] as const);
+  await settleDurableWrites(page);
+  await select(page, 'Alpha');
+  await expect(page.getByTestId('cue-field-f0-order')).toBeChecked();
+}
+/** The presses kept in the browser that no tab has seen land. */
+const waiting = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('noacg-fixed-order:'))
+  .map(k => JSON.parse(localStorage.getItem(k)!)).filter(press => !press.landedAt).map(press => press.byHand as boolean));
+const synced = (page: Page) => page.evaluate(async () => (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams());
+/** The page knows that the server has its edits. Until then a reload sends them once more, and a teammate who sets back exactly what was there before is not seen. */
+const saved = (page: Page, show: string) => expect.poll(() => page.evaluate(async id => (await __noacgImport('/src/backend/teamProductions.ts')).teamEditOwed(id), show)).toBe(false);
+const teams = (page: Page) => page.getByTestId('cue-field-f0').locator('tbody tr td:first-child input').evaluateAll(all => all.map(one => (one as HTMLInputElement).value).filter(Boolean));
+const points = (page: Page, r: number) => page.getByTestId('cue-field-f0').getByLabel(`Points, row ${r}`, { exact: true });
+
+test('a list ordered by hand on another device keeps its order here, also while its cue is typed in (#4568)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await ranking(page, ids, state, advance);
+  const tick = page.getByTestId('cue-field-f0-order'), cue = () => state.doc!.cues!.find(c => c.id === ids.cues[0])!;
+  const teammate = async (change: object) => {
+    state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, ...change } : c)) };
+    advance(); await synced(page);
+  };
+  // A name being typed is kept beside the teammate's choice.
+  await page.getByTestId('cue-label').fill('Alpha league');
+  await teammate({ handOrdered: ['f0'] });
+  await expect(tick).not.toBeChecked();
+  await points(page, 3).fill('12');
+  await points(page, 1).click();
+  expect(await teams(page)).toEqual(['Ann', 'Bo', 'Cy']);
+  await parkFocusOffControls(page);
+  await expect.poll(() => [cue().label, cue().handOrdered, cue().values.f0]).toEqual(['Alpha league', ['f0'], 'Ann | 9\nBo | 6\nCy | 12']);
+
+  // Ticked here, the teammate's record orders itself again; unticked, it does not.
+  await tick.click();
+  await expect(tick).toBeChecked();
+  expect(await teams(page)).toEqual(['Cy', 'Ann', 'Bo']);
+  await expect.poll(() => ['handOrdered' in cue(), cue().values.f0]).toEqual([false, 'Cy | 12\nAnn | 9\nBo | 6']);
+  await tick.click();
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  // The teammate ticks it, with this browser having chosen last: the cue is right.
+  await expect.poll(() => waiting(page)).toEqual([]);
+  await teammate({ handOrdered: undefined });
+  await expect(tick).toBeChecked();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('the choice to order by hand is undone after the move it belongs to, and outlives a reload (#4568)', async ({ page }) => {
+  const ids = await seed(page);
+  await ranking(page, ids);
+  const tick = page.getByTestId('cue-field-f0-order');
+  const stored = () => page.evaluate(async ([id, cueId]) => {
+    const cue = (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.cues!.find(c => c.id === cueId)!;
+    return [cue.values.f0.split('\n').map(l => l[0]).join(''), cue.handOrdered ?? null];
+  }, [ids.show, ids.cues[0]] as const);
+  await page.getByTestId('cue-field-f0').getByLabel('Move row 3 up').click();
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ACB', ['f0']]);
+  await key(page, 'Control+z');
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+  await expect(tick).not.toBeChecked();
+  await key(page, 'Control+z');
+  await expect.poll(stored).toEqual(['ABC', null]);
+  await expect(tick).toBeChecked();
+  await key(page, 'Control+y');
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+  await tick.click();
+  await expect.poll(stored).toEqual(['ABC', null]);
+
+  // A third press on a heading puts back the list and the choice.
+  const team = page.getByTestId('cue-field-f0').getByRole('button', { name: 'Team', exact: true });
+  for (let press = 0; press < 3; press++) await team.click();
+  await expect(tick).toBeChecked();
+  await settleDurableWrites(page);
+  await expect.poll(stored).toEqual(['ABC', null]);
+
+  // Unticked, typed in at once and reloaded: both are there.
+  await tick.click();
+  await points(page, 3).fill('20');
+  await page.reload();
+  await select(page, 'Alpha');
+  await expect(points(page, 3)).toHaveValue('20');
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+
+  // A save that storage refuses leaves the box as it was pressed, and it is saved when the cue is opened again.
+  await settleDurableWrites(page);
+  await points(page, 3).fill('1');
+  await parkFocusOffControls(page);
+  await settleDurableWrites(page);
+  await tick.click();
+  await expect.poll(stored).toEqual(['ABC', null]);
+  await settleDurableWrites(page);
+  await failNextPut(page);
+  await tick.click();
+  await expect(page.getByTestId('rundown-note')).toContainText('storage is full');
+  await expect(tick).not.toBeChecked();
+  await select(page, 'Beta');
+  await select(page, 'Alpha');
+  await expect(tick).not.toBeChecked();
+  await expect.poll(stored).toEqual(['ABC', ['f0']]);
+});
+
+test('a choice this browser kept before cues held it goes to the cue once (#4568)', async ({ page }) => {
+  const ids = await seed(page);
+  await ranking(page, ids);
+  const kept = `noacg-fixed-order:${ids.cues[0]}:f0`;
+  await page.evaluate(k => localStorage.setItem(k, '1'), kept);
+  await page.reload();
+  await select(page, 'Alpha');
+  await expect(page.getByTestId('cue-field-f0-order')).not.toBeChecked();
+  await expect.poll(() => page.evaluate(async ([id, k]) => [
+    (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.cues![0].handOrdered, localStorage.getItem(k),
+  ], [ids.show, kept] as const)).toEqual([['f0'], null]);
+});
+
+test('another tab of the browser keeps to a choice that landed until its own cue says so (#4568)', async ({ page, context }) => {
+  const { ids, state, advance, join } = await teamBackend(page);
+  await ranking(page, ids, state, advance);
+  const cue = () => state.doc!.cues!.find(c => c.id === ids.cues[0])!;
+  const other = await context.newPage();
+  await join(other);
+  await other.goto(`/app#/operate/${ids.show}`);
+  // Asked for by nothing but the test, the other tab reads the server's newer record only at the end.
+  const box = other.getByTestId('operate-text'), theirs = box.getByTestId('operate-field-f0-order');
+  await expect(theirs).toBeChecked();
+  let blocked = true;
+  await other.route('**/rest/v1/team_productions**', route => (blocked ? route.abort() : route.fallback()));
+
+  // Three presses while the first save is out end where they began.
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const tick = page.getByTestId('cue-field-f0-order');
+  const team = page.getByTestId('cue-field-f0').getByRole('button', { name: 'Team', exact: true });
+  for (let press = 0; press < 3; press++) await team.click();
+  await expect(tick).toBeChecked();
+  release(); state.hold = null;
+  await expect.poll(() => waiting(page), { timeout: 15_000 }).toEqual([]);
+  await expect(tick).toBeChecked();
+  expect('handOrdered' in cue()).toBe(false);
+
+  await tick.click();
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  await expect.poll(() => waiting(page)).toEqual([]);
+  await expect(theirs).not.toBeChecked();
+  await other.waitForTimeout(500);
+  await expect(theirs).not.toBeChecked();
+  const at = (cell: string) => box.getByLabel(cell, { exact: true });
+  await at('Points, row 3').fill('12');
+  await at('Points, row 1').click();
+  await expect(at('Team, row 1')).toHaveValue('Ann');
+
+  // Ticked again before the other tab has read the first choice, while its save is out: the press is kept.
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  await tick.click();
+  await expect(tick).toBeChecked();
+  await other.waitForTimeout(500);
+  expect(await waiting(page)).toEqual([false]);
+  release(); state.hold = null;
+  blocked = false;
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await other.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a choice that landed hides no later one, in another tab and after a reload (#4568)', async ({ page, context }) => {
+  const { ids, state, advance, join } = await teamBackend(page);
+  await ranking(page, ids, state, advance);
+  const cue = () => state.doc!.cues!.find(c => c.id === ids.cues[0])!, tick = page.getByTestId('cue-field-f0-order');
+  const teammate = async (handOrdered: string[] | undefined, tab: Page) => {
+    await saved(page, ids.show);
+    state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, handOrdered } : c)) };
+    advance(); await synced(tab);
+  };
+  // Unticked, reloaded, ticked by a teammate: the tick stands, also once the cue is opened again.
+  await tick.click();
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  await saved(page, ids.show);
+  await page.reload();
+  await select(page, 'Alpha');
+  await expect(tick).not.toBeChecked();
+  await expect.poll(() => waiting(page)).toEqual([]);
+  await teammate(undefined, page);
+  await expect(tick).toBeChecked();
+  await select(page, 'Beta');
+  await select(page, 'Alpha');
+  await expect(tick).toBeChecked();
+  await page.waitForTimeout(500);
+  expect(cue().handOrdered).toBeUndefined();
+
+  // Unticked, another cue opened before the save has landed, and ticked by a teammate since.
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  await tick.click();
+  await select(page, 'Beta');
+  release(); state.hold = null;
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  await expect.poll(() => waiting(page)).toEqual([]);
+  await teammate(undefined, page);
+  await select(page, 'Alpha');
+  await expect(tick).toBeChecked();
+  await page.waitForTimeout(500);
+  expect(cue().handOrdered).toBeUndefined();
+
+  // By hand; ticked here while the other tab shows another cue, then by hand again: so it opens there.
+  await tick.click();
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  const other = await context.newPage();
+  await join(other);
+  await other.goto(`/app#/production/${ids.show}`);
+  await select(other, 'Beta');
+  await tick.click();
+  await expect.poll(() => cue().handOrdered).toBeUndefined();
+  await synced(other);
+  await expect.poll(() => waiting(page)).toEqual([]);
+  await teammate(['f0'], page);
+  await synced(other);
+  await other.evaluate(() => { const late = Date.now() + 21_000; Date.now = () => late; });
+  await select(other, 'Alpha');
+  await expect(other.getByTestId('cue-field-f0-order')).not.toBeChecked();
+  await expect(tick).not.toBeChecked();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await other.unrouteAll({ behavior: 'ignoreErrors' });
 });

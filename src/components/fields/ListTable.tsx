@@ -3,23 +3,26 @@
 
 import { useState } from 'react';
 import { movedRow, sortedBy, type OrderRule } from '../../control/listOrder';
+import type { SharedOrder } from './handOrder';
 import { useListRows } from './useListRows';
 
 /** What a press on a button of a row does with the focus: a mouse leaves it nowhere, so that no letter
  *  lands on the row that took this one's place, and a key goes with the row. */
 const byKey = (e: { detail: number }) => e.detail === 0;
 
-export function ListTable({ label, columns, value, onChange, testId, order, orderKey = '' }: {
+export function ListTable({ label, columns, value, onChange, testId, order, orderKey = '', shared }: {
   label: string;
   columns: string[];
   value: string;
   onChange: (value: string) => void;
   testId?: string;
-  /** The rule of a list that ranks itself, and the name this device keeps the operator's choice under. */
+  /** The rule of a list that ranks itself, the name this device keeps the operator's choice under, and
+   *  the cue that holds it for everyone. */
   order?: OrderRule | null;
   orderKey?: string;
+  shared?: SharedOrder;
 }) {
-  const list = useListRows({ columns, value, onChange, order, orderKey });
+  const list = useListRows({ columns, value, onChange, order, orderKey, shared });
   const { around, edits, drawnValue, rows, drawn, enter, change, goTo, drop, auto, fixed, fix, orderItself, going } = list;
   const [sorted, setSorted] = useState<{ column: number; top: 'high' | 'low'; before: string; after: string; fixed: boolean } | null>(null);
 

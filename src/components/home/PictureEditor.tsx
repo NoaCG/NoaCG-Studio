@@ -17,6 +17,7 @@ import { PLACES_TYPE, probeWords, withPlaces, type PlacesAnswer, type PlacesAsk,
 import { FieldControl } from '../fields/FieldControl';
 import { updatesFromBox } from '../playoutKeys';
 import { holdFocus } from '../fields/typingFocus';
+import type { SharedOrder } from '../fields/handOrder';
 import { useListRows } from '../fields/useListRows';
 
 /** A field typed on the picture. */
@@ -26,6 +27,7 @@ export interface PictureField {
   onChange: (value: string) => void;
   order: OrderRule | null;
   orderKey: string;
+  sharedOrder: SharedOrder;
 }
 
 /** The columns a list is edited with: those its title names, or as many as its longest row has. */
@@ -102,7 +104,7 @@ type Placed = (cell: { row: number; col: number; value: string }) => { style: CS
 
 function ListBoxes({ field, placed, onDrawn, onKey }: { field: PictureField; placed: Placed; onDrawn: (id: string, value: string) => void; onKey: (e: KeyboardEvent<HTMLInputElement>) => void }) {
   const columns = columnsOf(field.descriptor, field.value);
-  const { around, drawn, drawnValue, enter, set, paste, going } = useListRows({ columns, value: field.value, onChange: field.onChange, order: field.order, orderKey: field.orderKey });
+  const { around, drawn, drawnValue, enter, set, paste, going } = useListRows({ columns, value: field.value, onChange: field.onChange, order: field.order, orderKey: field.orderKey, shared: field.sharedOrder });
   // The picture shows the rows as they stand under the boxes, before a ranking puts them in order.
   const id = field.descriptor.key;
   useLayoutEffect(() => onDrawn(id, drawnValue), [id, drawnValue, onDrawn]);

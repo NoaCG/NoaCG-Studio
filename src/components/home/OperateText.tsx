@@ -2,6 +2,7 @@ import type { FieldDescriptor } from '../../model/fieldModel';
 import type { ShowCue } from '../../model/shows';
 import type { OrderRule } from '../../control/listOrder';
 import type { CueDraft } from '../../control/cueDraft';
+import type { SharedOrder } from '../fields/handOrder';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
 import { useCueView } from './CueEditor';
 
@@ -20,7 +21,7 @@ export interface OperateField {
  * with Update while the cue is on air. The page's one draft and its own verbs, so a correction made
  * here is the one the production page shows. Always the same height: a press below never moves.
  */
-export default function OperateText({ cue, draft, fields, images, locked, onEdit, onBlur, live, unsent, onUpdate, next, onNext }: {
+export default function OperateText({ cue, draft, fields, images, locked, onEdit, orderFor, onBlur, live, unsent, onUpdate, next, onNext }: {
   cue: ShowCue | null;
   draft: Pick<CueDraft, 'part'>;
   fields: readonly OperateField[];
@@ -28,6 +29,8 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
   /** Why the text cannot be typed here, or null. */
   locked: string | null;
   onEdit: (values: Record<string, string>) => void;
+  /** Whether a list of the cue is ordered by hand, and how to save it. */
+  orderFor: (cue: ShowCue, key: string) => SharedOrder;
   onBlur: () => void;
   /** The cue is on air: Update and Next act on it. */
   live: boolean;
@@ -68,6 +71,7 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
                 setsClock={setsClock}
                 order={order}
                 orderKey={`${cue!.id}:${descriptor.key}`}
+                sharedOrder={orderFor(cue!, descriptor.key)}
                 testIdPrefix="operate-field"
                 images={images}
                 imageHint="Add pictures on the production page."
