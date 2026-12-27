@@ -11,7 +11,8 @@
  *
  * WHEN A ROW WAS SENT, on this computer's clock: the server's time of it, corrected by the smallest
  * delay the last live rows showed, and never before the log was last known to be read to its end.
- * With no live row seen yet there is nothing to correct with, and only that bound holds.
+ * With no live row seen yet there is nothing to correct with, and only that bound holds. If every
+ * live row seen was itself held up (a computer that slept), an old row looks newer until the next.
  */
 export interface Lateness {
   /** The page is hidden, or shown again. */

@@ -178,7 +178,7 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
     const sent = A.appearanceOf(A.resolveFrame(eff, oldBox, RES, RES));
     const expected = A.appearanceOf(A.resolveFrame(eff, newBox, RES, RES));
     const hint = A.placeHintOf(eff, RES, RES);
-    const run = async (withHint: boolean) => {
+    const run = async (withHint: boolean, read?: (() => number | null)) => {
       document.body.innerHTML = '';
       const root = document.createElement('div');
       root.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
@@ -187,8 +187,12 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
       const stage = createOutputStage(root, { v: 1, resolution: RES, graphics: [spec], cues: [] }, { fit: () => ({ width: 1920, height: 1080 }) });
       const iframe = root.querySelector('iframe[title="Strap"]') as HTMLIFrameElement;
       for (let i = 0; i < 100 && iframe.style.visibility !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
-      stage.apply('Strap', { t: 'update', data: long, appearance: sent, ...(withHint ? { place: hint } : {}) });
-      stage.apply('Strap', { t: 'play' });
+      const take = () => {
+        stage.apply('Strap', { t: 'update', data: long, appearance: sent, ...(withHint ? { place: hint } : {}) });
+        stage.apply('Strap', { t: 'play' });
+      };
+      if (read) stage.lateRows((sentAt) => { sentAt(read()); take(); });
+      else take();
       // What the frame carries the moment the document is first told to play.
       const atOnce = iframe.dataset.appearance ?? null;
       for (let i = 0; i < 60 && (iframe.dataset.appearance ?? null) === atOnce && withHint; i++) await new Promise((r) => setTimeout(r, 50));
@@ -198,12 +202,17 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
     };
     const hinted = await run(true);
     const older = await run(false);
-    return { sent, expected, hinted, older };
+    // The same Take read from the log, on time and late (#4619): it is measured as well.
+    const readOnTime = await run(true, () => null);
+    const readLate = await run(true, () => Date.now() - 60_000);
+    return { sent, expected, hinted, older, readOnTime, readLate };
   });
   expect(result.expected).not.toEqual(result.sent);
   // New output: nothing reaches the frame until its own measurement answers, then the preset.
   expect(result.hinted.atOnce, 'nothing is shown at the sent place first').toBeNull();
   expect(result.hinted.landed).toEqual(result.expected);
+  expect(result.readOnTime).toEqual(result.hinted);
+  expect(result.readLate).toEqual(result.hinted);
   // Older output: the place sent, at once.
   expect(result.older.atOnce).toEqual(result.sent);
   expect(result.older.landed).toEqual(result.sent);

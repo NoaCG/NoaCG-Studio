@@ -1578,7 +1578,10 @@ async function boot(): Promise<void> {
       const take = hold.rows.filter((row) => isTake(row.msg.t)).pop();
       if (take) lateNotes.set(graphic, { ms: Date.now() - take.receivedAt, until: Date.now() + 60_000 });
     }
-    hold.rows.forEach((row, i) => applyCommand(graphic, row.msg, row.createdAt, undefined, !quiet.has(i), row.at, true));
+    stage.lateRows((sentAt) => hold.rows.forEach((row, i) => {
+      sentAt(row.sentAt ?? null);
+      applyCommand(graphic, row.msg, row.createdAt, undefined, !quiet.has(i), row.at, true);
+    }));
     if (mode === 'late') void showWhenSettled(graphic);
     readyChanged();
   };
@@ -1694,7 +1697,7 @@ async function boot(): Promise<void> {
     }
     // A late row (#4619) has been waiting since it was sent, so a Take from long ago is released
     // without its entrance.
-    const entry = { at, msg: row.msg, createdAt: row.created_at, receivedAt: lateFrom ?? Date.now() };
+    const entry = { at, msg: row.msg, createdAt: row.created_at, receivedAt: lateFrom ?? Date.now(), ...(lateFrom === null ? {} : { sentAt: lateFrom }) };
     const hold = holds.get(graphic);
     if (hold) {
       hold.rows.push(entry);

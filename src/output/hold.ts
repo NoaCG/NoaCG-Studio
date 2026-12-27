@@ -25,6 +25,8 @@ export interface HeldRow<M extends { t: string } = { t: string }> {
   msg: M;
   createdAt?: string;
   receivedAt: number;
+  /** When it was sent, if it was read late (./lateness.ts): it runs at that time once released. */
+  sentAt?: number;
 }
 
 export const isTake = (t: string) => t === 'play' || t === 'snap';

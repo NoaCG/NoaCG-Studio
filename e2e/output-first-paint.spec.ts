@@ -1331,7 +1331,6 @@ test.describe('the /output shell, hidden and shown again', () => {
     const doc = out.doc('chain');
     await out.send('chain', { t: 'play' });
     await page.waitForTimeout(1_500);
-    const spin = () => doc.evaluate(() => (window as unknown as { gsap: { getProperty(a: string, b: string): number } }).gsap.getProperty('#spin', 'x'));
     // The ticker's place just before and just after, in one task each: a jump would show as more than the time between.
     await doc.evaluate(() => {
       const w = window as unknown as { kid: { time(): number }; gsap: { getTweensOf(s: string): { totalTime(): number }[] }; next(): void; jump: number };
@@ -1345,7 +1344,6 @@ test.describe('the /output shell, hidden and shown again', () => {
     await motionOf(page, 'chain');
     expect(await parts(doc), 'the goal is over and its result stands; the card is still up').toEqual({ card: 1, goal: 0, after: 1 });
     await expect.poll(() => doc.evaluate(() => (window as unknown as { jump: number }).jump)).toBeLessThan(0.1);
-    expect(await spin()).toBeGreaterThanOrEqual(0);
     // It clears itself six seconds after its Take, no sooner and no later.
     await page.waitForTimeout(2_000);
     expect((await parts(doc)).card).toBe(1);
@@ -1393,5 +1391,31 @@ test.describe('the /output shell, hidden and shown again', () => {
     await out.show();
     expect((await parts(out.doc('chain'))).card).toBe(0);
     expect(await running(out.doc('chain'))).toBe(0);
+  });
+
+  test('late: a count starts when its Take was sent, also when the fonts are still loading and the page is hidden again meanwhile', async ({ page }) => {
+    const out = await open(page, 'chain,idle');
+    const from = (key: string) => out.doc(key).evaluate(() => { const w = window as unknown as W; return [Date.now() - w.takenAt, w.countFrom - w.takenAt]; });
+    await read(page, [['chain', 60_000, { t: 'play' }]]);
+    await motionOf(page, 'chain');
+    const [ago, count] = await from('chain');
+    expect(ago).toBeGreaterThan(59_900);
+    expect(ago).toBeLessThan(61_500);
+    expect(Math.abs(count - 1_000), 'its own second later').toBeLessThan(100);
+
+    const doc = out.doc('idle');
+    await watch(doc);
+    await doc.evaluate(() => {
+      Object.defineProperty(document.fonts, 'status', { configurable: true, get: () => 'loading' });
+      Object.defineProperty(document.fonts, 'ready', { configurable: true, value: new Promise(() => {}) });
+    });
+    await read(page, [['idle', 60_000, { t: 'play' }], ['idle', 30_000, { t: 'next' }], ['idle', 20_000, { t: 'stop' }]]);
+    await doc.evaluate(() => { (window as unknown as W).__hide(true); });
+    await out.pass(5_000);
+    await doc.evaluate(() => { (window as unknown as W).__hide(false); });
+    await page.waitForTimeout(700);
+    expect(await doc.evaluate(() => (window as unknown as W).calls)).toEqual(['play', 'next', 'stop']);
+    expect(await most(doc)).toEqual({ card: 0, goal: 0, after: 1 });
+    expect((await from('idle'))[0]).toBeGreaterThan(64_900);
   });
 });

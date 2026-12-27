@@ -491,7 +491,8 @@ export function createOutputStage(
   };
   /** When the row being handed over was sent, if it is late (`lateRows`). */
   let lateAt: number | null = null;
-  let takingLate = false;
+  /** …and of each such row, for one the placer keeps until its place is measured. */
+  const lateOf = new WeakMap<object, number>();
   const lateFrames = new Set<Frame>();
   /** The late commands a frame has been handed go to it as one, before anything after them. */
   const postLate = (frame: Frame) => {
@@ -499,6 +500,9 @@ export function createOutputStage(
     const items = frame.late;
     frame.late = [];
     postTo(frame, { cmd: 'late', items });
+  };
+  const postAllLate = () => {
+    for (const frame of [...lateFrames]) postLate(frame);
   };
   // ── OUTCOMES (live-publishing G2 section 1): every command handed over with its position gets
   // exactly one, by that position, never by counting. ──
@@ -1178,11 +1182,18 @@ export function createOutputStage(
   const applyNow = (graphic: string, msg: ControlEventRow['msg'], from?: object) => {
     const at = atOf.get(from ?? msg);
     currentAt = at;
+    // A late Take that waited for its place, and what waited behind it, still run at their own time.
+    const waited = lateAt === null ? lateOf.get(from ?? msg) : undefined;
+    if (waited !== undefined) {
+      lateAt = waited;
+      queueMicrotask(postAllLate);
+    }
     let outcome: StageOutcome | 'queued';
     try {
       outcome = route(graphic, msg);
     } finally {
       currentAt = undefined;
+      if (waited !== undefined) lateAt = null;
     }
     if (at !== undefined && outcome !== 'queued') settleAt(at, outcome);
   };
@@ -1213,11 +1224,10 @@ export function createOutputStage(
   /** A TAKE'S PRESET, RESOLVED HERE FROM THIS STAGE'S OWN MEASUREMENT (./placeOnOutput.ts, W1): a
    *  NoaCG graphic's commands wait behind a Take carrying a place hint until its values are measured
    *  in a frame of their own, capped; every other command goes straight to `applyNow`. Off air
-   *  (a restart's catch-up) the place is applied as sent, and so is a late Take's (`lateRows`): it
-   *  is up already, and waits for nothing. */
+   *  (a restart's catch-up) the place is applied as sent. */
   const placer = createPlacer<ControlEventRow['msg']>({
     apply: (graphic, msg, from) => applyNow(graphic, msg, from),
-    canPlace: (graphic) => !offAir && !takingLate && !destroyed && frames.has(graphic) && !foreign.has(graphic) && !waitingOgraf.has(graphic),
+    canPlace: (graphic) => !offAir && !destroyed && frames.has(graphic) && !foreign.has(graphic) && !waitingOgraf.has(graphic),
     measure,
     design: (graphic) => options.design?.(graphic),
     defer: (run) => void setTimeout(run, 0),
@@ -1258,16 +1268,15 @@ export function createOutputStage(
         atOf.set(msg, key);
         unsettled.set(key, { at, graphic, since: Date.now(), watch });
       }
+      if (lateAt !== null) lateOf.set(msg, lateAt);
       placer.apply(graphic, msg);
     },
     lateRows: (run) => {
-      takingLate = true;
       try {
         run((at) => void (lateAt = at));
       } finally {
         lateAt = null;
-        takingLate = false;
-        for (const frame of [...lateFrames]) postLate(frame);
+        postAllLate();
       }
     },
     onOutcome: (cb) => void outcomeCbs.push(cb),

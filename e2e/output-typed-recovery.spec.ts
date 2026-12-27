@@ -620,3 +620,27 @@ test('shown again after its connection was gone, the output reads the log at onc
   await expect(card).toHaveCSS('opacity', '1', { timeout: 15_000 });
   expect((await drawn()).filter((o) => o > 0 && o < 1).length, 'its entrance is drawn').toBeGreaterThan(5);
 });
+
+test('a late Take of a graphic that is still loading runs at the time it was sent once it has loaded (#4619)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let hidden = false;
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    (window as unknown as { __hide(on: boolean): void }).__hide = (on) => { hidden = on; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+  const slow = { ...probe('Bug', 30, false, true), js: "window.update = function () {}; window.play = function () { document.getElementById('s').textContent = String(Date.now()); };" };
+  const rows = [row(1, 'Strap', { t: 'play' })];
+  const backend = await standInBackend(page, {}, rows, ['Strap'], [probe('Strap', 20), slow], { slowMs: 9_000 });
+  await page.goto('/output?production=typed-probe');
+  await expect(doc(page, 'Strap').locator('#s')).toHaveText('step 0', { timeout: 30_000 });
+  const hide = (on: boolean) => page.evaluate((on) => (window as unknown as { __hide(on: boolean): void }).__hide(on), on);
+  await hide(true);
+  const sent = Date.now();
+  rows.push({ ...row(2, 'Bug', { t: 'play' }), created_at: new Date(sent).toISOString() });
+  await page.waitForTimeout(1_000);
+  const reads = backend.tails.length;
+  await hide(false);
+  await expect.poll(() => backend.tails.length).toBeGreaterThan(reads);
+  await expect(doc(page, 'Bug').locator('#s')).toHaveText(/^\d+$/, { timeout: 20_000 });
+  expect(Math.abs(Number(await doc(page, 'Bug').locator('#s').textContent()) - sent)).toBeLessThan(200);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
