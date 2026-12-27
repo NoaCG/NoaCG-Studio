@@ -304,3 +304,16 @@ test('an OGraf graphic without a page comes in, and one without its script says 
   await bench.own.add([await zip('none.zip', { 'g/a.ograf.json': '{"main":"gone.mjs"}' })]);
   assert.match(await notice(), /none\.zip: This OGraf graphic is not complete: its script is missing/);
 });
+
+test('the spreadsheet of a set passes a template from elsewhere by', async () => {
+  const page = '<!doctype html><html><head><title>Name strap</title><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"description":"Name strap","DataFields":[{"field":"f0","ftype":"textfield","title":"Name","value":"Maya"}]};</script></head><body><b id="f0">Maya</b></body></html>';
+  await bench.own.add([await zip('strap.zip', { 'strap/strap.html': page })]);
+  await bench.settled();
+  const at = path.join(root, 'from', 'All.csv');
+  fs.writeFileSync(at, 'Name,Value\nName,Lee\n');
+  await bench.own.add([at]);
+  await bench.settled();
+  assert.equal(fs.readFileSync(path.join(project, 'name-strap', 'strap.html'), 'utf8'), page);
+  // Nothing in it is for another graphic, so it is a table.
+  assert.deepEqual([bench.project.sheets, (await bench.view()).tables.map(({ label }) => label)], [undefined, ['All.csv']]);
+});

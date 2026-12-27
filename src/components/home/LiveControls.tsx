@@ -1,5 +1,6 @@
 import { useRef, type ComponentProps } from 'react';
 import CueActions from './CueActions';
+import type { CardPlay } from '../../control/pinChips';
 import LiveCard, { type LiveCardFacts } from './LiveCard';
 
 /** One block of the LIVE region: a graphic's ⚡ actions and ± numbers, its pin, and whether it is
@@ -15,6 +16,8 @@ export interface LiveBlockView {
   actions: Omit<ComponentProps<typeof CueActions>, 'pin' | 'heading'>;
   /** Drawn as one compact card (home/LiveCard.tsx), on trial. */
   card?: LiveCardFacts;
+  /** The card's own Plays (control/pinChips.ts), and their press. */
+  plays?: { list: readonly CardPlay[]; press: (cueId: string) => void };
 }
 
 /**

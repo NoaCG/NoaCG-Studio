@@ -13,6 +13,8 @@ import { OUTSIDE, readZip } from './zip.mjs';
 
 export const KITS = kits;
 
+/** Where NoaCG's own sets lie: the graphics, the Excel file and the picture of each. */
+export const PACKS = 'https://noacg.studio/packs';
 
 /** @param {string[]} [used] names that are not free although nothing is there
  *  @returns {Promise<string>} a folder name that is free in the project */
@@ -143,6 +145,26 @@ export async function readPackage(file) {
   throw new Error(names.some((one) => /\.ograf\.json$/i.test(one))
     ? 'This OGraf graphic is not complete: its script is missing, or its manifest cannot be read.'
     : 'There is no graphic in this ZIP.');
+}
+
+/**
+ * The chosen graphics of a set, and the Excel file that fills them.
+ * @param {{ set: string, sheet: string, name: string }} kit
+ * @param {string[]} names of its graphics
+ * @param {typeof fetch} request
+ */
+export async function readSet(kit, names, request = fetch) {
+  const get = async (at) => {
+    const answer = await request(`${PACKS}/${at}`, { credentials: 'omit' }).catch(() => null);
+    if (!answer?.ok) throw new Error(`${kit.name} could not be loaded. Check the internet connection and try again.`);
+    return Buffer.from(await answer.arrayBuffer());
+  };
+  const [pack, workbook] = await Promise.all([get(`${kit.set}.noacgpack.json`), get(`${kit.sheet}-example.xlsx`)]);
+  const all = fromJson(pack.toString('utf8'))?.graphics ?? [];
+  const graphics = names.map((name) => all.find((one) => one.name === name));
+  // The set on the site can be newer than this Creator.
+  if (graphics.includes(undefined)) throw new Error(`${kit.name} has changed since this Creator was made. Get the newest Creator.`);
+  return { graphics, workbook };
 }
 
 /** Opens NoaCG's own maker once for several graphics. */

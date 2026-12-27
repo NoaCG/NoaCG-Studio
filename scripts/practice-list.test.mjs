@@ -169,6 +169,9 @@ test('a refused press is listed once, with its reason', async () => {
   assert.equal(list.rows.get().length, 3);
   await list.pressed(clip, 'OPENER', async () => null);
   assert.equal(list.rows.get().length, 3, 'a press nothing was done for');
+  const gone = { ok: false, note: 'Out was not sent: This cue is no longer on its vMix player.', unheld: true };
+  await list.pressed(clip, 'OPENER', async () => gone, (done) => !!done.unheld);
+  assert.equal(list.rows.get().length, 3, 'a folder\'s late Out that had nothing left to take off');
   list.took(['g']);
   assert.deepEqual([...list.tried.get()], ['c', 'k', 'g']);
   assert.match(listText(list.rows.get()).split('\n').at(-1), /^\d\d:\d\d:\d\d\tLights\tLighting desk\t\/go "A" 5\tRefused: Lighting desk has no address yet\.\tLocked in the show$/);

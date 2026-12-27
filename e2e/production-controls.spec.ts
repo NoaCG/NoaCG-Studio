@@ -550,6 +550,39 @@ test('the live card, published: figures are shown once the page hears what is on
   await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('ANNA');
 });
 
+test('the live card, published: a Play still being sent goes once, and its Out goes when it is up', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => sessionStorage.setItem('noacg-live-card-trial', '1'));
+  let gate = Promise.resolve();
+  let sends = 0;
+  await publishedPage(
+    page,
+    (rpc) => {
+      if (rpc !== 'control_send_seq' && rpc !== 'control_send_many') return null;
+      sends += 1;
+      return { until: gate };
+    },
+    'sb26',
+  );
+  const card = page.getByTestId('live-block');
+  await card.getByTestId('live-pin').click();
+  const play = card.getByTestId('live-block-play');
+  await expect(play).toBeEnabled();
+  let release!: () => void;
+  gate = new Promise((resolve) => { release = resolve; });
+  await play.dblclick();
+  await expect(card.getByTestId('machine-state-chip')).toHaveText('Sending');
+  await expect(play).toBeDisabled();
+  await expect(play).toHaveAttribute('title', /still being sent/);
+  release();
+  await expect(card.getByTestId('machine-state-chip')).toHaveText(/^Last heard on air/);
+  expect(sends).toBe(1);
+  await expect(play).toHaveAttribute('title', /Out takes it off/);
+  await card.getByTestId('live-block-out').dblclick();
+  await expect(card.getByTestId('machine-state-chip')).toHaveText('Checking what is on air');
+  await expect(play).toBeEnabled();
+});
+
 test('published again, a scene card is rebuilt once, from the new answer, never first from what it held before (#4135)', async ({ page }) => {
   test.setTimeout(90_000);
   let answer: Record<string, unknown> = {};
