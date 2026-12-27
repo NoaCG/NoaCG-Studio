@@ -14,7 +14,7 @@ import { inWords, SAID } from './check.mjs';
 import { fieldsIn } from './handedit.mjs';
 import { freshPage } from './page.mjs';
 import { isSource } from './conversation.mjs';
-import { addedBy, againstSent, equipmentGoes, fault, inTheFile, kindOf, partFor, readRundown, rowsInStudio, RUNDOWN, samePlan, waiting } from './show.mjs';
+import { addedBy, againstSent, equipmentGoes, fault, inTheFile, kindOf, partFor, readRundown, rowsInStudio, RUNDOWN, samePlan, waiting, withTyped } from './show.mjs';
 
 export const ADDED = 'Added. Nothing is on air until you press Take.';
 /** One `noacg` command with its answer as an object. `onLine` hears its progress. `lost`: it ended without one. */
@@ -149,6 +149,8 @@ export class Studio {
    *  equipment cues of the project belong: see `equipmentGoes`
    * @param {Record<string, object>} [what.sent] what each production got before, by its id
    * @param {string} what.production a new name, or the name or id of one that is there
+   * @param {Record<string, Record<string, string>>} [what.typed] what the person typed below the pictures, by title and
+   *  field. It goes into the cues and not into what `sent` remembers, which is compared with the file
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
    * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string, repair?: string, refused?: string[], show?: object }>}
    *   `id`: names this plan to `add`; null when another one was asked for since, or when it cannot be done.
@@ -192,7 +194,8 @@ export class Studio {
     // What a production that is there takes of a running order is less.
     const leftOut = result.plan?.onlyForNew ?? [];
     if (leftOut.length) { part = partOf(file, what, true); result = await ask(); }
-    const { plan, reason } = result;
+    const { reason } = result;
+    const plan = result.plan && { ...result.plan, ...(result.plan.cuesLeftOut && { cuesLeftOut: result.plan.cuesLeftOut - madeFor(result.plan, part, what) }) };
     const refused = refusedBy(result, copy, what.graphics);
     const error = result.error && (part ? inTheFile(result.error, file, part.rows).replace(/--rundown (?:"[^"]*"|\S+)/g, RUNDOWN) : result.error);
     const about = {
@@ -418,7 +421,8 @@ export class Studio {
     }
   }
 
-  async #save({ graphics, production, repeat }, copy, rundown, more, onLine) {
+  async #save({ graphics, titles, production, repeat, typed }, copy, arranged, more, onLine) {
+    const rundown = withTyped(arranged, titles, typed);
     const args = ['save', ...graphics.map((name) => path.join(copy, name)), '--production', production, ...more];
     if (repeat) args.push(repeat === 'update' ? '--update' : '--again');
     if (!rundown) return this.answer(args, { onLine });
@@ -444,6 +448,12 @@ const gone = (copy) => fs.rm(path.dirname(copy), { recursive: true, force: true,
 
 /** What goes along of the running order, or null for a project without one. */
 const partOf = (file, { titles, all, equipment }, existing = false) => file && partFor(file, { titles, all, existing, equipment: Boolean(equipment) && equipmentGoes({ ...equipment, existing }).goes });
+
+/** How many cues of graphics that are there already exist only because something was typed: nobody misses them. */
+const madeFor = (plan, part, { titles, typed }) => {
+  const [own, comes] = [part?.rundown.cues ?? [], addedBy(plan)];
+  return withTyped({ cues: own }, titles, typed).cues.slice(own.length).filter(({ graphic }) => !comes.includes(graphic)).length;
+};
 
 /** What a new production would get, read on this computer alone. `what` is that of `Studio.plan`.
  *  @param {object | null} file the running order, one without a `fault` */

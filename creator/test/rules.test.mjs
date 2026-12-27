@@ -182,6 +182,16 @@ test('a copy that fits wins over an older one in front of it', { skip: process.p
   assert.deepEqual([found.file, found.version, found.fit], [path.join(root, 'new', 'codex'), '0.180.0', 'ok']);
 });
 
+test('a program that is slow to start is not called broken', { skip: process.platform === 'win32' }, async () => {
+  const put = (name, script) => {
+    fs.mkdirSync(path.join(root, name));
+    fs.writeFileSync(path.join(root, name, 'codex'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    return { env: { PATH: [path.join(root, name), '/usr/bin', '/bin'].join(path.delimiter) }, home: root, timeout: 300 };
+  };
+  assert.equal((await findAgent(AGENTS.codex, put('sleeps', 'exec sleep 20'))).fit, 'slow');
+  assert.equal((await findAgent(AGENTS.codex, { ...put('ends', 'exit 1'), timeout: 20_000 })).fit, 'broken');
+});
+
 test('the folders of the person\'s own shell are found, also from a desktop start', { skip: process.platform === 'win32', timeout: 30_000 }, async () => {
   const home = path.join(root, 'shell home');
   fs.mkdirSync(home);

@@ -31,7 +31,7 @@ export function studioAnswers(root) {
           fs.rmSync(half);
           return { ok: false, reason: 'unverified', production: { id: 'p1', name: THERE, url: 'https://noacg.studio' }, graphics: [{ id: 'g2', input: args[1], name: path.basename(args[1]) }], error: '"lower-third": NoaCG Studio did not answer. Done before it: "reporter". Run the same command again to finish the rest.' };
         }
-        fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at) }));
+        fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at), cues: args.includes('--rundown') ? JSON.parse(fs.readFileSync(args[args.indexOf('--rundown') + 1], 'utf8')).cues : [] }));
         return { ok: true, production: { name: production.name, url: 'https://noacg.studio' }, updated: repeat === 'update' ? [{ name: 'lower-third', dropped: ['f9'], alsoIn: ['Morning show'] }] : [] };
       }
       fs.writeFileSync(path.join(root, 'planned.txt'), production.name);

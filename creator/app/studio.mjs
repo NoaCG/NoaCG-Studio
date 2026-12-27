@@ -7,7 +7,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { besides, doubles, fault, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, writeRundown } from '../src/show.mjs';
+import { besides, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { beforehand, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 
@@ -25,6 +25,12 @@ const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `�
 const readable = (value) => (typeof value === 'string' ? seen(value) : Array.isArray(value) ? value.map(readable) : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, readable(one)])) : value);
 /** Those that Studio can take. One that was made elsewhere stays here. */
 const ours = (all = []) => all.filter(({ elsewhere }) => !elsewhere);
+/** A clock that was tried out carries the moment of its start, and would count from there on. What goes along is the time
+ *  that it was set to: the last part, where there is one (src/control/matchClockWire.ts of NoaCG Studio). */
+const unstarted = (value) => {
+  const [, time, set] = /^\s*([\d:]+)@(?:\d{10,}|[^\s/]*\/[\d:]+\/([\d:]*))$/.exec(value) ?? [];
+  return time === undefined ? value : set || time;
+};
 const nothing = { id: null, leftOut: [], ask: false, lost: [] };
 /** What the page needs of an adding whose answer is not known. */
 const open = (sending, more = {}) => ({ ...nothing, unconfirmed: { production: sending.called, at: sending.at, ...more } });
@@ -217,17 +223,45 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return { show: readable(show), key, ...without(held) };
   };
 
+  /** What stood below a picture when its panel was last on the screen, by the address of its preview. That one is new
+   *  each time a project is opened, as the panel is. */
+  const last = new Map();
+  /** The values below a picture that a person typed or pressed there: others than the ones that its panel started from.
+   *  `shown` has nothing to say about a graphic whose panel is not on the screen. */
+  const typedIn = async (project, { name, origin }) => {
+    // While its panel loads again it does not say yet what it started from.
+    const now = await shown(name);
+    const { data = {}, typed = {}, was, files } = (now?.was ? now : last.get(`${project.id} ${origin}`)) ?? {};
+    const own = was && files && await bench.valuesOf(name).catch(() => null);
+    if (!own || bench.project !== project) return {};
+    const text = (value) => String(value ?? '');
+    const say = Object.fromEntries(Object.entries({ ...data, ...typed }).map(([field, value]) => [field, unstarted(text(value))]));
+    // One that changed in the files since then wins, as it does below the picture.
+    return Object.fromEntries(Object.entries(say).filter(([field, value]) => field in own && value !== text(was[field]) && text(files[field]) === text(own[field])));
+  };
+
+  /** The same of several graphics, by their titles. */
+  const typedOf = async (project, graphics) => {
+    const all = await Promise.all(graphics.map((one) => typedIn(project, one)));
+    return Object.fromEntries(graphics.map(({ title }, i) => [title, all[i]]).filter(([, values]) => Object.keys(values).length));
+  };
+
   const plan = async (asked, second = false) => {
     const mine = turn += 1;
     const { stop, project, upright, file, marks, held, going, what } = await prepare(asked);
     if (stop) return stop;
-    const told = await studio.plan(what);
+    const typed = await typedOf(project, going);
+    const told = await studio.plan({ ...what, ...(Object.keys(typed).length && { typed }) });
     if (told.refused && !second) {
       await bench.keepChecks(told.refused.map((graphic) => ({ graphic, ok: false })), marks);
       return { ...await plan(asked, true), changed: told.error };
     }
     if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [] };
-    const typed = await Promise.all(going.map(async ({ name, title }) => (await onlyTyped(name) ? title : null)));
+    // A graphic that is there keeps its cues, and with several nobody can tell which one is meant.
+    const stay = Object.keys(typed).filter((title) => !isOnly(file, title) || told.plan?.graphics.some((one) => one.name === title.trim() && one.action !== 'add'));
+    // In a new production a shared value stands over the one of the cue.
+    const shared = (title) => Object.keys(Object.entries(file?.bindings ?? {}).find(([one]) => one.trim() === title.trim())?.[1] ?? {});
+    const follow = told.plan?.production.isNew ? Object.keys(typed).filter((title) => shared(title).some((field) => field in typed[title])) : [];
     // Whether the answer is about a new production, and just the one that the person read about before the press. The
     // copy was made after the press, so the files are looked at again. `add` compares them with the copy.
     const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
@@ -235,19 +269,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const { added } = wentTo(project, upright);
     const renamed = added?.id && added.id === told.plan?.production.id ? renamedSince(added.graphics, going) : [];
     return {
-      ...told, typed: typed.filter(Boolean), ...(says && { asSeen }),
+      ...told, typed: stay, ...(follow.length && { follow }), ...(says && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
       ...without(held),
       ...(renamed.length && { renamed }),
       ...(told.repair && { repair: `“Add to Studio” cannot use the running order. ${told.repair} Repair it.` }),
     };
-  };
-  /** Whether the picture shows other values than the files have. What is typed below it stays there.
-   *  `shown` has nothing to say about a graphic whose panel is not on the screen: all but one of a set. */
-  const onlyTyped = async (name) => {
-    const now = await shown(name);
-    const own = now && await bench.valuesOf(name).catch(() => null);
-    return Boolean(own) && Object.entries(now.data).some(([field, value]) => field in own && String(value ?? '') !== String(own[field] ?? ''));
   };
   const write = async (name, graphics, args) => {
     const file = await where(name);
@@ -262,6 +289,11 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     also: () => ({ studio: able, spx, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
     actions: {
       account: () => studio.account(),
+      /** What stands below the picture of a graphic now, told by its panel: see `nowShown` for `told`.
+       *  @param {string} origin the address of the panel. One of a project that was closed since is not known any more */
+      values: (origin, told) => {
+        if (bench.graphics.some((one) => one.origin === origin)) last.set(`${bench.project.id} ${origin}`, Object(told));
+      },
       signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
       /** The page of the sign-in once more, for a browser that did not open or was closed. */
       signinpage: () => (page ? openPage(page) : undefined),
@@ -320,15 +352,18 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
-      spx: (upright) => {
+      spx: async (upright) => {
         const [own, others] = [true, false].map((mine) => bench.graphics.filter((one) => (!one.elsewhere && isUpright(one) === (upright === true)) === mine));
         const { name } = bench.project;
+        const typed = await typedOf(bench.project, own);
         return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => {
-          const rundown = besides(await readRundown(bench.project.folder), others.map(({ title }) => title));
+          const arranged = besides(await readRundown(bench.project.folder), others.map(({ title }) => title));
           const cues = path.join(beside, RUNDOWN);
           const made = own.map(({ title }) => title.trim());
           // SPX plays only graphics: a clip or a device has no place in its rundown, and one that is not made yet neither.
-          if (rundown) await fs.writeFile(cues, JSON.stringify(rundown.cues.filter(({ graphic }) => made.includes(String(graphic ?? '').trim()))));
+          const plays = arranged && { cues: arranged.cues.filter(({ graphic }) => made.includes(String(graphic ?? '').trim())) };
+          const rundown = withTyped(plays, made, typed);
+          if (rundown) await fs.writeFile(cues, JSON.stringify(rundown.cues));
           return ['pack', ...folders, '--name', name, ...(rundown ? ['--rundown', cues] : []), '--for', 'spx', '--out', file];
         });
       },

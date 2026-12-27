@@ -3,6 +3,7 @@ import { useRouter, type Route } from '../../app/router';
 import { loadGraphics, type GraphicDoc } from '../../model/library';
 import { loadLooks } from '../../model/packets';
 import { loadShows } from '../../model/shows';
+import { dataChangeCount } from '../../model/dataChanges';
 import { newestFirst } from '../../model/newestFirst';
 import {
   listSavedVideoProjects,
@@ -52,12 +53,6 @@ const SECTIONS: { id: Section; label: string; icon: ReactNode }[] = [
 /** How often a burst of library changes may refresh Home (see the listener in HomePage). */
 const REFRESH_EVERY_MS = 250;
 
-/** Library changes announced so far. Counted from load, so Home can tell whether one landed between
- *  its first read and its listener: leaving a page saves its open edit as the page unmounts, which
- *  is inside the very render that mounts Home, after Home has read the store. */
-let dataChanges = 0;
-if (typeof window !== 'undefined') window.addEventListener('spx-data-changed', () => { dataChanges += 1; });
-
 /**
  * HOME (docs/SAVED_CONTENT_MODEL.md §3) — the routed dashboard over everything saved.
  * `#/home` is the DASHBOARD: productions first (open a dashboard, copy an output URL — one
@@ -85,7 +80,7 @@ export default function HomePage({ route }: { route: Route }) {
   // One nonce refreshes every list after any mutation (the model layer is the store).
   const [rev, setRev] = useState(0);
   const refresh = () => setRev((r) => r + 1);
-  const [readAt] = useState(() => dataChanges);
+  const [readAt] = useState(dataChangeCount);
   // Every model layer announces a persisted change (saves, deletes, sync pulls) with
   // 'spx-data-changed'. Refreshing on it is what lets Home stay MOUNTED under the wizard —
   // the old remount-on-key-change repainted a blank Home for one frame before the wizard
@@ -112,7 +107,7 @@ export default function HomePage({ route }: { route: Route }) {
       }, REFRESH_EVERY_MS);
     };
     window.addEventListener('spx-data-changed', onData);
-    if (dataChanges !== readAt) onData();
+    if (dataChangeCount() !== readAt) onData(); // a page left as this one opened saved what was typed there
     return () => {
       window.removeEventListener('spx-data-changed', onData);
       if (timer) clearTimeout(timer);
