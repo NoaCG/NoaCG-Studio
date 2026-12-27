@@ -1,5 +1,6 @@
 // The graphics of a project as the window shows them: `noacg preview`'s own server for each one, which
 // follows every change of its files. The window frames them in place of the preview's page.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readPreviewPackage, startPreview } from '@noacg/cli/dist/preview/server.js';
@@ -37,7 +38,7 @@ export class Stage {
   async shownAlready(name, work) {
     const one = this.#shown.get(name);
     if (!one) return work();
-    const now = () => marks(path.join(this.project, name)).graphic;
+    const now = () => marks(path.join(this.project, name), one.known).graphic;
     // The change before this one can still wait to be told. The picture does not show that one.
     const behind = now() !== one.seen.graphic;
     one.waiting = true;
@@ -53,14 +54,16 @@ export class Stage {
     }
   }
 
-  /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others. */
-  follow(names) {
+  /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others.
+   *  @param {boolean} [writing] whether somebody still writes: then a change is looked at a moment later. Otherwise
+   *    the pictures are told to load before this is through, however late the preview tells of the change */
+  follow(names, writing = false) {
     const done = this.#turn.then(async () => {
       let changed = false;
       const failed = new Map();
       for (const [name, one] of this.#shown) {
         // A folder that was removed and made again is another one: the preview follows the old one.
-        if (names.includes(name) && same(one.folder, folderAt(path.join(this.project, name)))) { this.#lookLater(name, one); continue; }
+        if (names.includes(name) && same(one.folder, folderAt(path.join(this.project, name)))) { if (writing) this.#lookLater(name, one); else await this.#look(name, one); continue; }
         await this.#end(name, one);
         changed = true;
       }
@@ -92,7 +95,8 @@ export class Stage {
       .catch((error) => { if (error.code === 'EACCES' && tries > 1) return begin(tries - 1); throw error; });
     const preview = await begin(5);
     const { hostname, port } = new URL(preview.contentUrl);
-    const one = { preview, folder, stop: new AbortController(), seen: marks(dir), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0, changes: 0 } };
+    const known = new Map();
+    const one = { preview, folder, stop: new AbortController(), known, seen: marks(dir, known), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0, changes: 0 } };
     this.#shown.set(name, one);
     void this.#listen(name, one, dir);
     // A preview can end by itself, when its folder went away.
@@ -132,7 +136,7 @@ export class Stage {
   /** A frame loads again only when its files are others than those it shows: on a slow computer the preview
    *  tells of a change after Creator saw it by itself, and that is not a second one. */
   async #renew(one, dir) {
-    const now = marks(dir);
+    const now = marks(dir, one.known);
     if (one.waiting) now.graphic = one.seen.graphic;
     const [graphic, panel] = [now.graphic !== one.seen.graphic, now.panel !== one.seen.panel];
     one.seen = now;
@@ -149,12 +153,14 @@ export class Stage {
    *  whenever Creator knows that something changed, it also looks itself, a moment later. */
   #lookLater(name, one) {
     clearTimeout(one.look);
-    one.look = setTimeout(() => {
-      if (this.#shown.get(name) !== one) return;
-      const dir = path.join(this.project, name);
-      const now = marks(dir);
-      if (now.graphic !== one.seen.graphic || now.panel !== one.seen.panel) void this.#renew(one, dir);
-    }, PATIENCE);
+    one.look = setTimeout(() => this.#look(name, one), PATIENCE);
+  }
+
+  async #look(name, one) {
+    if (this.#shown.get(name) !== one) return;
+    const dir = path.join(this.project, name);
+    const now = marks(dir, one.known);
+    if (now.graphic !== one.seen.graphic || now.panel !== one.seen.panel) await this.#renew(one, dir);
   }
 
   async #end(name, { preview, stop, look }) {
@@ -173,13 +179,31 @@ const words = (title) => title.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,6})|#x(
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
 });
 
-/** Windows refuses a look at a folder that is just being removed: it is not there any more. */
-const folderAt = (dir) => { try { return fs.statSync(dir, { throwIfNoEntry: false, bigint: true }); } catch { return undefined; } };
+/** Windows refuses a look at what is just being removed: it is not there any more. */
+const statOf = (at, options) => { try { return fs.statSync(at, { throwIfNoEntry: false, ...options }); } catch { return undefined; } };
+const folderAt = (dir) => statOf(dir, { bigint: true });
 const same = (a, b) => Boolean(a && b) && a.ino === b.ino && a.dev === b.dev && a.birthtimeNs === b.birthtimeNs;
 
-/** The files of a graphic as they are now: what a person edits, and the control panel. */
-function marks(dir) {
-  const mark = (name) => { const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false }); return stat?.isFile() ? `${name} ${stat.size} ${stat.mtimeMs}` : ''; };
+/** A file larger than this, such as a video, is another one when its time is another one. */
+const READ = 8 * 1024 * 1024;
+
+/** The files of a graphic as they are now: what a person edits, and the control panel. By what is in them,
+ *  because the check of a graphic writes all of its files again as they were.
+ *  @param {Map<string, { stat: string, holds: string }>} known what was read before, by file */
+function marks(dir, known) {
+  const mark = (name) => {
+    const at = path.join(dir, name);
+    const stat = statOf(at);
+    if (!stat?.isFile()) return '';
+    const now = `${stat.size} ${stat.mtimeMs}`;
+    if (known.get(name)?.stat !== now) {
+      let holds = now;
+      // One that cannot be read now, or is written this moment, is read again at the next look.
+      try { if (stat.size <= READ) holds = createHash('sha1').update(fs.readFileSync(at)).digest('hex'); } catch { return `${name} ${now}`; }
+      known.set(name, { stat: now, holds });
+    }
+    return `${name} ${known.get(name).holds}`;
+  };
   let names = [];
   try { names = fs.readdirSync(dir, { recursive: true }); } catch { /* it is being removed */ }
   return { graphic: names.filter((name) => isSource(path.basename(name))).map(mark).join('\n'), panel: mark('controlpanel.html') };

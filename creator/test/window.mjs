@@ -91,6 +91,10 @@ async function tune(strap) {
   await window.click('#totune');
   await window.waitForSelector('#rows .row');
   await see('3a tune');
+  // The change before this one is through, and its picture is here.
+  await until(async () => (await view()).undo, 'Typeface: JetBrains Mono');
+  const { stamp } = (await view()).graphics.find((one) => one.name === path.basename(strap));
+  await until(() => graphicFrame().locator('body').evaluate(() => document.readyState === 'complete' && location.search), `?v=${stamp}`);
   // The picture follows while the slider moves, and does not load again.
   await graphicFrame().locator('body').evaluate(() => { window.stillHere = true; });
   const place = window.locator('#rows input[type=number]').first();
