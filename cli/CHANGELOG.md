@@ -10,7 +10,10 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.24.0 - 2026-12-27
+
+This version turns a transition graphic into the file a mixer plays, and stops when the connection breaks off under a check.
+Nothing to do besides updating.
 
 - **`noacg stinger` makes a transparent transition a mixer can play over a cut.** `noacg stinger ./my-stinger
   --for obs --video 1080p50 --out my-stinger.mov --sound whoosh.wav` draws a transition graphic frame by frame on
@@ -23,8 +26,10 @@ internal names.
   a graphic is checked. When one was lost on the way, the graphic was judged, or written, without it, and nothing
   said so. Now the command stops with "could not be reached" and writes nothing that was made without it. Run it
   again.
-- **A program that keeps a copy of NoaCG's page can have graphics checked while the site cannot be reached.** NoaCG
-  Creator is to use this. It is off unless `NOACG_KEPT_PAGE` is set, and saving always needs the site.
+- **A program that keeps a copy of NoaCG's page can have graphics checked while the site cannot be reached.** It is
+  off unless `NOACG_KEPT_PAGE` is set, and saving always needs the site.
+- **The preview opens on every Windows computer.** Windows can hold the preview's usual port back, for
+  Docker for example, and `noacg preview` then stopped with "EACCES". It takes a free port now.
 
 ## 0.23.0 - 2026-12-27
 
