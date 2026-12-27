@@ -224,7 +224,8 @@ test('an unrelated follow-up acknowledgement preserves the exact normalized team
   h.typeCue(cue.id, cue.label, words('keep | 1\napple | 1\nnew | 1'));
   const submitted = history.cueTextKey(h.local(), cue.id);
   h.controller.bindTeamCueDraft(receipt, cue.id, submitted);
-  const saved = h.controller.commitTeamRundownEdit(receipt, history.rundownSlice(h.local()));
+  const edited = history.rundownSlice(h.local());
+  const saved = h.controller.commitTeamRundownEdit(receipt, () => edited);
   h.disk.resolve(null);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.requests.length, 1);
@@ -274,14 +275,14 @@ test('per-edit receipt requires an advanced revision and the exact intended rund
   const h = harness();
   const receipt = h.controller.beginTeamRundownEdit('show');
   const intended = history.rundownSlice(h.local());
-  const saved = h.controller.commitTeamRundownEdit(receipt, intended);
+  const saved = h.controller.commitTeamRundownEdit(receipt, () => intended);
   h.disk.resolve(null);
   await new Promise(resolve => setImmediate(resolve));
   h.request.resolve({ data: { saved: true, updated_at: 'confirmed' }, error: null });
   assert.equal(await saved, null);
   const wrong = { ...intended, graphics: [{ id: 'other' }] };
-  assert.equal(await h.controller.commitTeamRundownEdit(receipt, wrong), history.RUNDOWN_CHANGED);
-  assert.match(await h.controller.commitTeamRundownEdit(h.controller.beginTeamRundownEdit('show'), intended), /not been confirmed/);
+  assert.equal(await h.controller.commitTeamRundownEdit(receipt, () => wrong), history.RUNDOWN_CHANGED);
+  assert.match(await h.controller.commitTeamRundownEdit(h.controller.beginTeamRundownEdit('show'), () => intended), /not been confirmed/);
 });
 
 test('strict inverse adopts a conflicting teammate rundown without merging or overwriting it', async () => {

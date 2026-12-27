@@ -59,13 +59,13 @@ export function bindTeamCueDraft(receipt: TeamRundownReceipt, cueId: string, tex
 }
 
 /** A clean global saving flag alone cannot acknowledge a specific edit. */
-export async function commitTeamRundownEdit(receipt: TeamRundownReceipt, meant: RundownSlice | (() => RundownSlice)): Promise<string | null> {
+export async function commitTeamRundownEdit(receipt: TeamRundownReceipt, meant: () => RundownSlice): Promise<string | null> {
   const error = await flushTeamProduction(receipt.id);
   if (error) return error;
   const known = server.get(receipt.id), local = loadTeamShows().find(s => s.id === receipt.id);
   if (receipt.owner !== running || !receipt.token || !known || known.token === receipt.token) return 'This rundown save has not been confirmed.';
   // Read after the wait: a press of this page meanwhile belongs to it.
-  const intended = typeof meant === 'function' ? meant() : meant;
+  const intended = meant();
   if (!local || !sameRundown(rundownView(known.doc), intended) || !sameRundown(rundownView(local), intended)) return RUNDOWN_CHANGED;
   return null;
 }
