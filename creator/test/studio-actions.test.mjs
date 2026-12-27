@@ -94,7 +94,7 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, inStudio: null, uprightInStudio: null }, { studio: true, inStudio: null, uprightInStudio: null }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, spx: false, inStudio: null, uprightInStudio: null }, { studio: true, spx: false, inStudio: null, uprightInStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
@@ -105,6 +105,34 @@ test('the button is there only when the command can plan, and the exports go whe
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
   assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
+});
+
+test('for SPX go the graphics of one shape and their cues, in their order', async () => {
+  // Not in `root`: another test's Studio still empties that.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-spx-'));
+  after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const beside = path.join(folder, 'beside');
+  fs.mkdirSync(beside);
+  const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }];
+  const run = [];
+  const { actions, also } = studioActions({ ...rest,
+    bench: { ...bench, graphics, project: { id: 'one', name: 'Evening', folder } },
+    studio: { onCopy: async (project, names, work) => work(names.map((name) => path.join('copy', name)), beside) },
+    where: async (name) => path.join(root, name),
+    command: async (args) => { run.push(args); return { ok: true, output: '--plan --for spx' }; } });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(also().spx, true);
+  const out = ['--for', 'spx', '--out', path.join(root, 'Evening for SPX.zip')];
+  assert.equal(await actions.spx(false), 'Evening for SPX.zip');
+  assert.deepEqual(run.at(-1), ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', ...out], 'nobody arranged them');
+  const cues = [{ graphic: 'Clock', label: 'Now' }, { device: 'camera', label: 'Camera 2' }, { graphic: 'Phone', label: 'Phone' }, { graphic: 'Strap', label: 'Host', values: { f0: 'Aino' } }, { graphic: 'Table', label: 'Not made yet' }];
+  fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, pins: [{ cue: 'Host' }] }));
+  await actions.spx(false);
+  assert.deepEqual(run.at(-1).slice(3), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...out]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[0], cues[3]]);
+  await actions.spx(true);
+  assert.deepEqual(run.at(-1).slice(1, 2), [path.join('copy', 'phone')]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[2]]);
 });
 
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
