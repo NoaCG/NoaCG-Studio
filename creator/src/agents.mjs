@@ -72,6 +72,9 @@ export const AGENTS = {
     needs: 'Needs a ChatGPT account, free or paid',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     update: 'codex update',
+    // It gives an outside tool one second, and then answers the first message without it. NoaCG's tools take
+    // longer on a slow computer, or while a virus scanner looks at them. The wait ends when they are there.
+    session: { _meta: { mcpStartupAwaitTimeoutMs: 60_000 } },
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     ways: [{ name: 'Sign in', args: ['login'], is: true }],
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },

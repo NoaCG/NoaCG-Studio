@@ -58,6 +58,9 @@ function answerClaude(send, step, { body, request, id }) {
   return true;
 }
 
+/** What Codex says when a script takes longer than it waits by itself, on a busy computer. The model then asks again. */
+const RUNNING = /Script running with cell ID (\S+)/;
+
 function answerCodex(send, step, { project, id }) {
   // Codex runs its tools from a small script.
   const call = (name, input) => `text(await tools.${name}(${JSON.stringify(input)}))`;
@@ -77,7 +80,9 @@ function answerCodex(send, step, { project, id }) {
     send('response.output_text.delta', { output_index: 0, content_index: 0, item_id: `msg_${id}`, delta: step.say });
     return false;
   }
-  send('response.output_item.done', { output_index: 0, item: script
+  send('response.output_item.done', { output_index: 0, item: step.wait
+    ? { type: 'function_call', id: `fc_${id}`, call_id: `call_${id}`, status: 'completed', name: 'wait', namespace: 'functions', arguments: JSON.stringify({ cell_id: step.wait }) }
+    : script
     ? { type: 'custom_tool_call', id: `ctc_${id}`, call_id: `call_${id}`, status: 'completed', name: 'exec', namespace: 'functions', input: script }
     : { type: 'message', id: `msg_${id}`, role: 'assistant', content: [{ type: 'output_text', text: step.say }] } });
   send('response.completed', { response: { id: `resp_${id}`, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: null, output_tokens_details: null } } });
@@ -122,9 +127,10 @@ export async function pretendModel(project) {
       const since = items.slice(at + 1);
       const done = claude
         ? since.filter((item) => item.role === 'assistant' && !JSON.stringify(item.content).includes('"ToolSearch"')).length
-        : since.filter((item) => /call_output$/.test(item.type)).length;
+        : since.filter((item) => /call_output$/.test(item.type) && !RUNNING.test(JSON.stringify(item.output))).length;
+      const running = !claude && RUNNING.exec(JSON.stringify(since.findLast((item) => /call_output$/.test(item.type))?.output ?? ''))?.[1].replace(/[^\w-].*/, '');
       // Both programs also ask for a title of the conversation, without tools or with a text of their own.
-      const step = message && (!claude || request.tools?.length) ? next(message, done, project, body) : { say: '{"title":"Trial"}' };
+      const step = running ? { wait: running } : message && (!claude || request.tools?.length) ? next(message, done, project, body) : { say: '{"title":"Trial"}' };
       const send = event(response);
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       if ((claude ? answerClaude : answerCodex)(send, step, { body, request, project, id: `${process.pid}_${count++}` })) response.end();
