@@ -4,21 +4,15 @@
 // The place is there from the start and keeps its height, so that no box moves under a press, and the
 // picture is loaded once its cue has been open for a moment: rows chosen quickly load nothing.
 
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { pictureTrial, showPicture } from '../../model/pictureTrial';
-import type { GraphicBox } from '../../preview/frameGraphic';
+import { placeStyle, type PictureView } from './picturePlace';
 
 const PictureEditor = lazy(() => import('./PictureEditor'));
 
-/** The part of a graphic its picture shows: null for all of it, 'nothing' where none of its values was
- *  found. Kept for the page, by graphic, so that it opens again at the height it had; that nothing was
- *  found is by cue, as another cue may have values to show. */
-export type PictureView = GraphicBox | null | 'nothing';
+/** Kept for the page, by graphic, so that it opens again at the height it had; that nothing was found is
+ *  by cue, as another cue may have values to show. */
 const views = new Map<string, PictureView>();
-
-/** The size of the picture's place, as its style. */
-export const placeStyle = (view: PictureView | undefined, canvas: { width: number; height: number }): CSSProperties =>
-  view === 'nothing' ? { height: 0 } : { aspectRatio: Math.max(view ? view.w / view.h : 0, canvas.width / canvas.height), minHeight: 120, maxHeight: 560 };
 
 type Props = Omit<ComponentProps<typeof PictureEditor>, 'view' | 'onView' | 'onSilent'> & { graphic: string; cue: string };
 

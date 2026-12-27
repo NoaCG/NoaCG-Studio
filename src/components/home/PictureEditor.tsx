@@ -19,7 +19,7 @@ import { updatesFromBox } from '../playoutKeys';
 import { holdFocus } from '../fields/typingFocus';
 import type { SharedOrder } from '../fields/handOrder';
 import { useListRows } from '../fields/useListRows';
-import { placeStyle, type PictureView } from './PictureSlot';
+import { placeStyle, type PictureView } from './picturePlace';
 
 /** A field typed on the picture. */
 export interface PictureField {
