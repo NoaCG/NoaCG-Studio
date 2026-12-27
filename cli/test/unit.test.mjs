@@ -2460,6 +2460,10 @@ test('every reference the skill ships is a `noacg docs` topic, and --help lists 
   const files = (await fs.readdir(path.join(skillDir(), 'references'))).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
   const { docTopics } = await import('../dist/commands/docs.js');
   assert.deepEqual([...docTopics()].sort(), ['skill', ...files].sort());
+  // A page the main text does not name is never read, and what keeps a show on air safe is in it (#4641).
+  const skill = await shippedSkill();
+  for (const name of files) assert.ok(skill.includes(`references/${name}.md`), `SKILL.md never names references/${name}.md`);
+  assert.match(skill, /A published show is ON AIR: viewers see every press\.\*\* Add `--on-air` only when the user asked/);
   const help = await run(['docs', '--help']);
   const listed = /docs \[([^\]]+)\]/.exec(help.stdout)?.[1].split('|') ?? [];
   assert.deepEqual([...listed].sort(), [...docTopics()].sort());

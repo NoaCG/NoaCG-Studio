@@ -162,7 +162,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  how to set it up, and puts a picture of the moments beside it.
                                  Another mixer: --format mov|png|tga|prores|webm, as its manual says
                                  (prores and webm need FFmpeg, --ffmpeg names it).
-  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|values|design-notes]
+  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|values|design-notes|brand|svg|production|replace|delivery|operate]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   skill install antigravity      Give the skill to every Antigravity session on this computer. Run it again
                                  after an update. In Claude Code and Codex the noacg plugin brings it.
