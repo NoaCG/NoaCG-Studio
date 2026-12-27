@@ -1182,18 +1182,17 @@ export function createOutputStage(
   const applyNow = (graphic: string, msg: ControlEventRow['msg'], from?: object) => {
     const at = atOf.get(from ?? msg);
     currentAt = at;
-    // A late Take that waited for its place, and what waited behind it, still run at their own time.
-    const waited = lateAt === null ? lateOf.get(from ?? msg) : undefined;
-    if (waited !== undefined) {
-      lateAt = waited;
-      queueMicrotask(postAllLate);
-    }
+    // Each at its own time: a late Take that waited for its place, and what waited behind it, may be
+    // let go by a later row, or long after their read.
+    const handingOver = lateAt;
+    lateAt = lateOf.get(from ?? msg) ?? null;
+    if (lateAt !== null) queueMicrotask(postAllLate);
     let outcome: StageOutcome | 'queued';
     try {
       outcome = route(graphic, msg);
     } finally {
       currentAt = undefined;
-      if (waited !== undefined) lateAt = null;
+      lateAt = handingOver;
     }
     if (at !== undefined && outcome !== 'queued') settleAt(at, outcome);
   };
@@ -1268,7 +1267,8 @@ export function createOutputStage(
         atOf.set(msg, key);
         unsettled.set(key, { at, graphic, since: Date.now(), watch });
       }
-      if (lateAt !== null) lateOf.set(msg, lateAt);
+      if (lateAt === null) lateOf.delete(msg);
+      else lateOf.set(msg, lateAt);
       placer.apply(graphic, msg);
     },
     lateRows: (run) => {

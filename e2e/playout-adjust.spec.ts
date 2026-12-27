@@ -178,12 +178,16 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
     const sent = A.appearanceOf(A.resolveFrame(eff, oldBox, RES, RES));
     const expected = A.appearanceOf(A.resolveFrame(eff, newBox, RES, RES));
     const hint = A.placeHintOf(eff, RES, RES);
-    const run = async (withHint: boolean, read?: (() => number | null)) => {
+    // Each command of the document says when it ran, by the document's own clock.
+    const telling = "\n['play', 'next', 'stop'].forEach(function (n) { var f = window[n]; window[n] = function () { parent.postMessage({ ran: n, at: Date.now() }, '*'); return f && f.apply(this, arguments); }; });";
+    const ran: [string, number][] = [];
+    addEventListener('message', (ev) => { if (ev.data?.ran) ran.push([ev.data.ran, Date.now() - ev.data.at]); });
+    const run = async (withHint: boolean, read?: (() => number | null), after: [number, string][] = []) => {
       document.body.innerHTML = '';
       const root = document.createElement('div');
       root.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
       document.body.appendChild(root);
-      const spec = { key: 'Strap', html: template.html, css: template.css, js: template.js, assets: template.assets, resolution: RES, fps: 50, layer: 20 };
+      const spec = { key: 'Strap', html: template.html, css: template.css, js: template.js + telling, assets: template.assets, resolution: RES, fps: 50, layer: 20 };
       const stage = createOutputStage(root, { v: 1, resolution: RES, graphics: [spec], cues: [] }, { fit: () => ({ width: 1920, height: 1080 }) });
       const iframe = root.querySelector('iframe[title="Strap"]') as HTMLIFrameElement;
       for (let i = 0; i < 100 && iframe.style.visibility !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
@@ -191,12 +195,13 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
         stage.apply('Strap', { t: 'update', data: long, appearance: sent, ...(withHint ? { place: hint } : {}) });
         stage.apply('Strap', { t: 'play' });
       };
-      if (read) stage.lateRows((sentAt) => { sentAt(read()); take(); });
+      if (read) stage.lateRows((sentAt) => { sentAt(read()); take(); for (const [ago, t] of after) { sentAt(Date.now() - ago); stage.apply('Strap', { t }); } });
       else take();
       // What the frame carries the moment the document is first told to play.
       const atOnce = iframe.dataset.appearance ?? null;
       for (let i = 0; i < 60 && (iframe.dataset.appearance ?? null) === atOnce && withHint; i++) await new Promise((r) => setTimeout(r, 50));
       const landed = iframe.dataset.appearance ? JSON.parse(iframe.dataset.appearance) : null;
+      if (read) await new Promise((r) => setTimeout(r, 200));
       stage.destroy();
       return { atOnce: atOnce ? JSON.parse(atOnce) : null, landed };
     };
@@ -204,8 +209,11 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
     const older = await run(false);
     // The same Take read from the log, on time and late (#4619): it is measured as well.
     const readOnTime = await run(true, () => null);
+    ran.length = 0;
     const readLate = await run(true, () => Date.now() - 60_000);
-    return { sent, expected, hinted, older, readOnTime, readLate };
+    // An Out lets go of what waits for its place, each still at its own time.
+    await run(true, () => Date.now() - 60_000, [[50_000, 'next'], [200, 'stop']]);
+    return { sent, expected, hinted, older, readOnTime, readLate, ran: ran.map(([name, ago]) => [name, Math.round(ago / 10_000)]) };
   });
   expect(result.expected).not.toEqual(result.sent);
   // New output: nothing reaches the frame until its own measurement answers, then the preset.
@@ -213,6 +221,7 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
   expect(result.hinted.landed).toEqual(result.expected);
   expect(result.readOnTime).toEqual(result.hinted);
   expect(result.readLate).toEqual(result.hinted);
+  expect(result.ran, 'each at the time it was sent, in tens of seconds').toEqual([['play', 6], ['play', 6], ['next', 5], ['stop', 0]]);
   // Older output: the place sent, at once.
   expect(result.older.atOnce).toEqual(result.sent);
   expect(result.older.landed).toEqual(result.sent);
