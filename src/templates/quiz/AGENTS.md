@@ -34,6 +34,9 @@ reserve is a floor and a board going from four answers to two kept a four-answer
 `showBoardRowsHtml()` in shared.ts is the one place the row markup is written. `audience: false` and `lock: false` take the audience chips and the lock
 moment OUT of the emitted runtime, because a function no arrow can ever call reads as though it
 works. Absent, all three flags emit what the classic boards always did, byte for byte.
+**An answer with no text is not on the board** (`applyEmptyAnswers()`, #4606): its row draws nothing
+(`quiz-option-empty`) and KEEPS ITS PLACE, so filling or emptying an answer on air never moves the
+rest, and a pick or a key naming it marks nothing. Only "Answers shown" closes rows up.
 **A show board's state is never colour alone and a dimmed row keeps its ground**
 (docs/DESIGN_LANGUAGE.md section 8): each row wraps its content in `.quiz-face`, which is what
 gets pressed, ringed, flooded or faded, because the presets own the row's transform and opacity.

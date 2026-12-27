@@ -429,8 +429,8 @@ function quizRowUnused(row) {
 
 // applyEmptyAnswers(): an answer with no text draws nothing - no box, no letter - and keeps its
 // place, so filling or emptying one on air never moves the rest of the board, and every letter
-// stays with its own row. 'quiz-option-end' marks the last answer in use, for a design that
-// draws a line between the rows.
+// stays with its own row. 'quiz-option-end' marks the last answer in use when rows after it are
+// not, for a design that draws a line between the rows.
 function applyEmptyAnswers() {
   var options = document.querySelectorAll('.quiz-option');
   var last = null;
@@ -440,7 +440,7 @@ function applyEmptyAnswers() {
     options[i].classList.remove('quiz-option-end');
     if (!quizRowUnused(options[i])) last = options[i];
   }
-  if (last) last.classList.add('quiz-option-end');
+  if (last && last !== options[options.length - 1]) last.classList.add('quiz-option-end');
 }
 ${variable ? `
 // applyAnswerCount(): show as many answer rows as this question has. The count is DATA - the
