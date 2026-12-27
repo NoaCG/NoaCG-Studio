@@ -120,6 +120,10 @@ Landed in #4069. Issue #4059. A repair of what is live, separate from the approv
   later and used when its size and time are the same. One that keeps changing is used between two writes,
   so a file written all the time keeps updating the graphic; one that only grows gets about 2.5 seconds
   first. A file found empty must still be so at the next read before it clears anything.
+- **A file that is away for a moment (#4595):** Excel saves by deleting the old file and giving a new one its
+  name. A file that is not there, or that another program holds, is looked for every half second for 2.5
+  seconds before the line says so. After that it is not waited for again until it has been found once. It
+  writes and clears nothing meanwhile, and an empty file that was away must be found empty twice again.
 - **Excel cells:** an error cell has no value. Neither has a formula whose result is missing or empty,
   unless Excel marked the result as text: that is a real blank, and clears. (An untyped one reads as `0`
   today.) A keyed field without a value holds. In a list the cell is left empty and the other rows go on
