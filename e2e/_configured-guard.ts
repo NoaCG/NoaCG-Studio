@@ -72,7 +72,7 @@ async function servedBackend(base: string): Promise<string | null> {
     // fetching text; e2e/_env-probe.ts exists to be evaluated inside a real page, where it
     // resolves to exactly what the app sees.
     const probed = await page.evaluate(async () => {
-      const probe = (await import('/e2e/_env-probe.ts')) as { VITE_SUPABASE_URL?: unknown };
+      const probe = (await __noacgImport('/e2e/_env-probe.ts')) as { VITE_SUPABASE_URL?: unknown };
       return String(probe.VITE_SUPABASE_URL ?? '');
     });
     return probed;

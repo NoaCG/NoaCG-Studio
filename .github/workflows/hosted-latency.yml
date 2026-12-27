@@ -164,6 +164,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           SPEC: ${{ inputs.spec }}
+          NOACG_E2E_ON_BUILD: '1'
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         # A one-spec dispatch runs that file alone, a timing instrument under e2e/instruments/ through
         # its own config (no suite runs those), and its shard fails when the file does: there is no
