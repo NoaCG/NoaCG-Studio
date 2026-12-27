@@ -292,6 +292,12 @@ h2 { font-size: 14px; font-weight: 600; }
 #kits .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 #kits .grid > * { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 0; border: 0; border-radius: 8px; text-align: left; font-size: 13px; cursor: pointer; }
 #kits i { display: block; aspect-ratio: 1200 / 630; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; background: #1c2531; }
+#kits .set { display: flex; gap: 20px; }
+#kits .set > i { flex: 1; align-self: flex-start; aspect-ratio: 16 / 9; }
+#kits .set > div { flex: 0 1 380px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+#kits .set p { margin: 0 0 6px; }
+#kits .set small { margin-top: 6px; color: var(--dim); }
+#kits .set label { cursor: pointer; }
 #kits img { display: block; width: 100%; height: 100%; object-fit: cover; }
 #kits .grid > :hover i, #kits label:has(:checked) i { border-color: var(--amber); }
 #kits label > span { display: flex; align-items: center; gap: 7px; }

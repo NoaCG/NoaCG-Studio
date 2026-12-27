@@ -32,6 +32,9 @@ async function fromFile(file) {
     return { name, rows: [header, ...rows] };
   }
   if (fileFormatOf(name) !== 'xlsx') return { name, rows: parseCsvFile(csvText(bytes), name) };
+  // The Excel file of a set shows its own pages first. What NoaCG reads is on this one.
+  const own = await parseXlsx(bytes, 'NoaCG');
+  if (own.ok && isSetSheet(own.rows)) return { name, rows: own.rows };
   const read = await parseXlsx(bytes);
   if (!read.ok) throw new Error(`${name}: ${read.error}. ${read.fix}`);
   const workbook = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml')?.async('string') ?? '';
@@ -93,6 +96,9 @@ export const valueFile = (about) => graphicDataSheetFile(templateOf(about));
 
 /** Whether a table is such a spreadsheet, of whichever graphic. */
 export const isValueSheet = ([[first]]) => /^NoaCG (table|values)$/i.test(String(first).trim());
+
+/** Whether a table can be the one that fills all graphics of a set: a name and a value in each row. */
+export const isSetSheet = ([header]) => ['name', 'value'].every((one, at) => norm(header?.[at]) === one);
 
 /** What every field takes from a spreadsheet that somebody filled in.
  *  @returns {Promise<{ values: Record<string, string>, missing: string[], problems: string[] }>} */

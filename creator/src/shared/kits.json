@@ -251,6 +251,243 @@
   ]
  },
  {
+  "id": "duel-cup",
+  "name": "Duel Cup",
+  "description": "Around the games of your own StarCraft II event: opening, match and maps, bracket, groups, casters and champion. One sheet fills all six.",
+  "set": "duel-cup",
+  "sheet": "duel-cup/cup-sheet",
+  "note": "Drawn by NoaCG. Not connected to or endorsed by Blizzard Entertainment.",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "duel-cup/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "matchup",
+    "design": "duel-cup/Match",
+    "name": "Match",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "duel-cup/Bracket",
+    "name": "Bracket",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "duel-cup/Groups",
+    "name": "Groups",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "duel-cup/Champion",
+    "name": "Champion",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "duel-cup/Casters",
+    "name": "Casters",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "toon-cup",
+  "name": "Toon Cup",
+  "description": "A cartoon cast around the games of your own StarCraft II event: opening, match and maps, bracket, groups, casters and champion. One sheet fills all six.",
+  "set": "toon-cup",
+  "sheet": "duel-cup/cup-sheet",
+  "note": "Drawn by NoaCG. Not connected to or endorsed by Blizzard Entertainment.",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "toon-cup/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "matchup",
+    "design": "toon-cup/Match",
+    "name": "Match",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "toon-cup/Bracket",
+    "name": "Bracket",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "toon-cup/Groups",
+    "name": "Groups",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "toon-cup/Champion",
+    "name": "Champion",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "toon-cup/Casters",
+    "name": "Casters",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "squad-cup",
+  "name": "Squad Cup",
+  "description": "Around the games of your own Counter-Strike event: opening, schedule, line-ups, map picks and results, bracket, player of the match, casters and champion. One sheet fills all eight.",
+  "set": "squad-cup",
+  "sheet": "squad-cup/squad-sheet",
+  "note": "Drawn by NoaCG. Not connected to or endorsed by Valve.",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "squad-cup/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "squad-cup/Schedule",
+    "name": "Schedule",
+    "starter": true
+   },
+   {
+    "type": "matchup",
+    "design": "squad-cup/Line-ups",
+    "name": "Line-ups",
+    "starter": true
+   },
+   {
+    "type": "matchup",
+    "design": "squad-cup/Match",
+    "name": "Match",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "squad-cup/Bracket",
+    "name": "Bracket",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "squad-cup/Champion",
+    "name": "Champion",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "squad-cup/Player of the match",
+    "name": "Player of the match",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "squad-cup/Casters",
+    "name": "Casters",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "home-ground",
+  "name": "Home Ground",
+  "description": "A whole soccer match: score bug with the match clock, added time and red cards, opening, line-ups in formation, goals, cards, substitutions, added time, score and match numbers, penalty shoot-out, a player, league table and commentators. Buttons run the clock and the score, one sheet fills the rest.",
+  "set": "home-ground",
+  "sheet": "home-ground/home-ground-sheet",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "home-ground/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "matchup",
+    "design": "home-ground/Line-ups",
+    "name": "Line-ups",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "home-ground/Score and numbers",
+    "name": "Score and numbers",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "home-ground/League table",
+    "name": "League table",
+    "starter": true
+   },
+   {
+    "type": "scoreboard",
+    "design": "home-ground/Score and clock",
+    "name": "Score and clock",
+    "starter": true
+   },
+   {
+    "type": "scoreboard",
+    "design": "home-ground/Penalty shoot-out",
+    "name": "Penalty shoot-out",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ground/Goal",
+    "name": "Goal",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ground/Goal celebration",
+    "name": "Goal celebration",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ground/Card",
+    "name": "Card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ground/Substitution",
+    "name": "Substitution",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ground/Added time",
+    "name": "Added time",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "home-ground/Player",
+    "name": "Player",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ground/Commentators",
+    "name": "Commentators",
+    "starter": true
+   }
+  ]
+ },
+ {
   "id": "sports",
   "name": "Sports",
   "description": "Scorebug, match events, fixtures and the table - live match coverage for any sport.",
