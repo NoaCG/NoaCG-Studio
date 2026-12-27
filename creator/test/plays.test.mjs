@@ -178,6 +178,8 @@ test('a number of an OGraf graphic stays inside of what its schema permits', () 
   const typed = (wanted) => { const { count, goals, share } = valuesFor({ format: 'ograf', manifest }, about, wanted); return [count, goals, share]; };
   assert.deepEqual(typed({ count: '4.5', goals: '12', share: '0.25' }), [5, 9, 0.25]);
   assert.deepEqual(typed({ count: '-3', goals: '-1', share: '7' }), [-3, 1, 1]);
+  // Without a number of its own it starts with one that is permitted, and so does an empty field.
+  assert.deepEqual([about.fields[1].value, typed({}), typed({ goals: '' })], ['1', [4, 1, 0], [4, 1, 0]]);
 });
 
 let root;

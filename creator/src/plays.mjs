@@ -155,16 +155,6 @@ export function spxControls(said) {
 }
 
 const record = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
-/** What a schema starts with, also for the parts that Creator has no field for. */
-const startOf = (schema) => {
-  const { type, default: start, properties, enum: allowed } = record(schema);
-  if (start !== undefined) return start;
-  // Nothing else than one of these is right, and the list on the screen begins with the same one.
-  if (Array.isArray(allowed) && allowed.length) return allowed.find((one) => ['string', 'number'].includes(typeof one)) ?? allowed[0];
-  if (properties) return Object.fromEntries(Object.entries(record(properties)).map(([key, one]) => [key, startOf(one)]).filter(([, value]) => value !== undefined));
-  return { string: '', number: 0, integer: 0, boolean: false, array: [] }[type];
-};
-
 /** What a schema permits of a number: whole ones only, and from where to where. */
 const limitsOf = ({ type, minimum, maximum }) => {
   const whole = type === 'integer';
@@ -172,6 +162,16 @@ const limitsOf = ({ type, minimum, maximum }) => {
 };
 /** The nearest number that is permitted. */
 const within = (value, { whole, min = -Infinity, max = Infinity }) => Math.max(min, Math.min(max, whole ? Math.round(value) : value));
+/** What a schema starts with, also for the parts that Creator has no field for. */
+const startOf = (schema) => {
+  const { type, default: start, properties, enum: allowed } = record(schema);
+  if (start !== undefined) return start;
+  // Nothing else than one of these is right, and the list on the screen begins with the same one.
+  if (Array.isArray(allowed) && allowed.length) return allowed.find((one) => ['string', 'number'].includes(typeof one)) ?? allowed[0];
+  if (properties) return Object.fromEntries(Object.entries(record(properties)).map(([key, one]) => [key, startOf(one)]).filter(([, value]) => value !== undefined));
+  if (type === 'number' || type === 'integer') return within(0, limitsOf(record(schema)));
+  return { string: '', boolean: false, array: [] }[type];
+};
 
 /** The controls of an OGraf graphic, from its manifest. */
 export function ografControls(manifest) {
