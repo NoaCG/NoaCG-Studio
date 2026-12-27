@@ -321,8 +321,8 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await page.evaluate(async () => {
     const shows = await __noacgImport('/src/model/shows.ts');
     const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
-    const { cue } = shows.addShowCue(show.id, show.cues![0].sourceId);
-    shows.updateShowCue(show.id, cue!.id, { label: 'Second half', values: { ...show.cues![0].values, f1: '124213' } });
+    const first = show.cues![0];
+    shows.addShowCue(show.id, first.sourceId, { label: 'Second half', values: { ...first.values, f1: '124213' } });
   });
   const rows = page.getByTestId('cue-list').locator('.pd-cue');
   await expect(rows).toHaveCount(2);
