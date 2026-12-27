@@ -393,6 +393,37 @@ test('marks follow the answers in use, and a lit answer pops once', async ({ pag
   for (const step of run) expect(step.layout).toEqual(run[0].layout);
 });
 
+test('nothing follows the key before the verdict, and one Update can change an answer and the percentages', async ({ page }) => {
+  for (const locked of [false, true]) {
+    const run = await driveAnswers(page, 'qz02', [
+      ['update', { f5: 'C' }],
+      ['select', { f6: 'B' }],
+      ...(locked ? [['lock'] as [string]] : []),
+      ['update', { f1: 'x' }],
+      ['update', { f3: '' }],
+      ['update', { f3: 'M' }],
+    ]);
+    for (const step of run.slice(-2)) {
+      expect(step.popped, 'the key\'s answer went or came: no other row moves').toEqual([]);
+      expect(step.marks).toEqual(['', 'quiz-sel', '', '']);
+    }
+  }
+  const run = await driveAnswers(page, 'qz02', [
+    ['update', { f5: 'B', f3: '' }],
+    ['select', { f6: 'C' }],
+    ['lock'],
+    ['judge'],
+    ['audience', { f7: '1 | 2 | 3 | 4' }],
+    ['update', { f3: 'Pluto', f7: '10 | 20 | 30 | 40' }],
+    ['snap'],
+  ]);
+  for (const step of run.slice(-2)) {
+    expect(step.marks).toEqual(['quiz-dim', 'quiz-correct', 'quiz-wrong', 'quiz-dim']);
+    expect(step.chips).toEqual(['10%', '20%', '30%', '40%']);
+  }
+  expect(run.at(-2)!.popped).toEqual([2]);
+});
+
 test('"Answers shown" and an empty answer work together', async ({ page }) => {
   for (const id of QUIZ_DESIGNS) {
     const run = await driveAnswers(page, id, [

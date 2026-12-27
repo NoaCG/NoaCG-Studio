@@ -470,7 +470,8 @@ function applyAnswerCount() {
 }
 ` : ''}
 // The PAINT SIGNATURE: what the board currently shows, as one string — the machine state, the
-// two letters that drive the marks, and whether each letter names an answer in use.
+// two letters that drive the marks, and whether each letter names an answer in use. The key's
+// answer counts from the verdict on: before it, nothing on the board may follow the key.
 // ONLY a FULL repaint may stamp it (paintQuizState, and
 // revealAnswer — which clears first): a partial painter certifying it would lie after a SNAP,
 // where the target state's own call fires (${lock ? 'applyLock' : 'applySelection'}) but the previous state's classes remain
@@ -485,7 +486,7 @@ ${aud ? `  var resultsEl = document.getElementById('${id.results}');
 ` : ''}  return state + '|' + (correctEl ? correctEl.textContent : '') + '|' + (pickedEl ? pickedEl.textContent : '')${aud ? `
     + '|' + (resultsEl ? resultsEl.textContent : '')` : ''}${variable ? `
     + '|' + (countEl ? countEl.textContent : '')` : ''}
-    + '#' + (correctEl && quizRow(correctEl.textContent) ? 1 : 0) + (pickedEl && quizRow(pickedEl.textContent) ? 1 : 0);
+    + '#' + (${aud ? `(state === 'reveal' || state === 'audience')` : `state === 'reveal'`} && correctEl && quizRow(correctEl.textContent) ? 1 : 0) + (pickedEl && quizRow(pickedEl.textContent) ? 1 : 0);
 }
 function markQuizPaint() {
   var root = document.querySelector('.quiz');
@@ -565,10 +566,8 @@ function paintQuizState() {
   // state or the letters actually changed — fixing a typo in the question must not make the
   // correct row re-pop on air. Every painter stamps the signature; clearReveal removes it.
   var root = document.querySelector('.quiz');
-  var painted = (root && root.getAttribute('data-noacg-paint')) || '';
+  var painted = root && root.getAttribute('data-noacg-paint');
   if (painted === quizPaintSig()) return;
-  // Only an answer came into use or went out of it: the marks follow, and the lit row does not pop again.
-  var still = painted !== '' && painted.split('#')[0] === quizPaintSig().split('#')[0];
 ${aud ? `  if (state === 'audience') {
     // The verdict underneath repaints when it is MISSING (a recovery) or when it is on the
     // WRONG ROW — an operator who typed the answer key wrong has to be able to correct it on
@@ -577,12 +576,14 @@ ${aud ? `  if (state === 'audience') {
     // otherwise (found 2026-08-06). Comparing the marked row against the letter keeps the
     // reason the guard exists — a live percentage edit still refreshes the chips alone, so
     // nothing re-pops per keystroke.
+    // An answer that came into use or went out of it moves the marks too.
     var marked = document.querySelector('.quiz-option.quiz-correct');
-    if (still || !marked || marked !== quizRow(document.getElementById('${id.correct}').textContent)) revealAnswer(still);
+    var used = !painted || painted.split('#')[1] !== quizPaintSig().split('#')[1];
+    if (used || !marked || marked !== quizRow(document.getElementById('${id.correct}').textContent)) revealAnswer(true);
     applyAudienceResult();         // stamps
     return;
   }
-` : ''}  if (state === 'reveal') { revealAnswer(still); return; }   // clears first, then paints + stamps
+` : ''}  if (state === 'reveal') { revealAnswer(true); return; }   // clears first, then paints + stamps
   clearReveal();
 ${lock ? `  if (state === 'selected' || state === 'locked') applySelection();
   if (state === 'locked' || state === 'sealed') applyLock();` : `  if (state === 'selected') applySelection();`}
@@ -621,9 +622,9 @@ ${variable ? `  applyAnswerCount();              // the rows this question uses,
 
 // revealAnswer(): the money moment — read the correct letter from the hidden #${id.correct},
 // light that option up ('quiz-correct'), fade the ${content.answers.length === 2 ? 'other one' : content.answers.length === 3 ? 'other two' : 'other three'} ('quiz-dim'), and give the
-// winner a small spring pop. \`still\` repaints a verdict already on air: a row that stays lit
-// does not pop again.
-function revealAnswer(still) {
+// winner a small spring pop. \`repaint\`: the verdict is on air already, so only a mark that is
+// new moves.
+function revealAnswer(repaint) {
   var letter = document.getElementById('${id.correct}').textContent.trim().toUpperCase();
   // An empty key is no letter (see quizRow): a quiz staged from the Interaction page carries none
   // until the operator's Reveal, and indexOf('') would call row A correct. A verdict already shown
@@ -634,15 +635,16 @@ function revealAnswer(still) {
   if (index === -1 || !options[index]) return;  // unknown letter — do nothing
   // The key names an answer that is not on the board: there is no verdict to show.
   if (quizRowUnused(options[index])) { clearReveal(); return; }
-  still = still === true && options[index].classList.contains('quiz-correct');
+  var lit = repaint === true && options[index].classList.contains('quiz-correct');
   var picked = document.getElementById('${id.selected}');
   var pickedLetter = picked ? picked.textContent.trim().toUpperCase() : '';
+  var wasWrong = repaint === true ? document.querySelector('.quiz-option.quiz-wrong') : null;
   clearReveal();                   // a second Continue press stays clean
   for (var i = 0; i < options.length; i++) {
     options[i].classList.add(i === index ? 'quiz-correct' : 'quiz-dim');
   }
   // Pop the correct row: enter slightly enlarged, spring back to rest.
-  if (!still) gsap.fromTo(options[index],
+  if (!lit) gsap.fromTo(options[index],
     { scale: 1.06 },
     { scale: 1, duration: ${REVEAL_SECONDS} / motionSpeed(), ease: 'back.out(2)' }
   );
@@ -653,7 +655,7 @@ function revealAnswer(still) {
     if (wrong) {
       wrong.classList.remove('quiz-dim');
       wrong.classList.add('quiz-wrong');
-      gsap.fromTo(wrong, { x: -6 }, { x: 0, duration: 0.4 / motionSpeed(), ease: 'elastic.out(1, 0.4)' });
+      if (wrong !== wasWrong) gsap.fromTo(wrong, { x: -6 }, { x: 0, duration: 0.4 / motionSpeed(), ease: 'elastic.out(1, 0.4)' });
     }
   }
   markQuizPaint();
