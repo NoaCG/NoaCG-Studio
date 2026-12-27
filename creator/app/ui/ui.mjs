@@ -23,6 +23,7 @@ let together = false; // all graphics are on the picture
 let selected = null; // { graphic, selector, text, box }
 let points = []; // other parts that go with the message, chosen with Ctrl or Shift
 let own = null; // a notice of this page itself
+const pressed = { messages: null, sounds: null }; // the last press, until a view shows it
 
 const act = (name, ...args) => told(() => creator.do(name, ...args));
 /** Does something, and shows what went wrong. */
@@ -864,8 +865,11 @@ function draw() {
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents(needed);
   if (first !== before && !project) begin();
-  // Only when it changed: an older view can still come right after a press.
-  for (const what of ['messages', 'sounds']) if (fresh(what, view[what])) by(what).checked = view[what];
+  for (const what of ['messages', 'sounds']) {
+    // A view from before a press would take the press back for a moment.
+    if (pressed[what]?.taken && pressed[what].on === view[what]) pressed[what] = null;
+    if (!pressed[what]) by(what).checked = view[what];
+  }
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
   by('notice').textContent = notice ?? '';
@@ -986,7 +990,14 @@ by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
-for (const what of ['messages', 'sounds']) by(what).addEventListener('change', ({ target }) => { if (what === 'sounds' && target.checked) sound('done'); void act('news', what, target.checked); });
+for (const what of ['messages', 'sounds']) by(what).addEventListener('change', async ({ target }) => {
+  if (what === 'sounds' && target.checked) sound('done');
+  const press = pressed[what] = { on: target.checked, taken: false };
+  press.taken = await act('news', what, press.on) === true;
+  if (press.taken || press !== pressed[what]) return;
+  pressed[what] = null;
+  draw();
+});
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
 for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
 by('datafolder').addEventListener('click', () => act('datafolder'));

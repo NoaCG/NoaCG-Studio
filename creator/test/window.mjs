@@ -390,6 +390,20 @@ async function own() {
   await window.uncheck('#sounds');
   await until(async () => (await view()).sounds, false);
   await window.check('#sounds');
+  // Two quick presses, and a view from between them that comes late: the box stays as it was pressed last.
+  await until(async () => (await view()).sounds, true);
+  await window.waitForTimeout(300);
+  const between = { ...await view(), sounds: false };
+  const back = window.evaluate(async () => {
+    const box = document.getElementById('sounds');
+    let times = 0;
+    box.click();
+    box.click();
+    for (const end = performance.now() + 500; performance.now() < end; await new Promise((next) => setTimeout(next, 2))) if (!box.checked) times += 1;
+    return times;
+  });
+  await app.evaluate(({ BrowserWindow }, late) => BrowserWindow.getAllWindows().find(({ webContents }) => webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', late), between);
+  assert.equal(await back, 0);
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   await see('9b privacy');

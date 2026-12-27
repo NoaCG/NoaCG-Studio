@@ -225,7 +225,7 @@ export async function start(options = {}) {
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
     auto: (on) => bench.setAuto(on === true),
-    news: (what, on) => bench.setNews(String(what), on === true),
+    news: async (what, on) => { await bench.setNews(String(what), on === true); return true; },
     key: (id, on) => bench.setKey(String(id), on === true),
     /** The answers to a question of the agent's own, or null for none. */
     reply: (id, answers) => bench.answer(String(id), answers && typeof answers === 'object' ? answers : null),
