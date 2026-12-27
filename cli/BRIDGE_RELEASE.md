@@ -17,9 +17,10 @@ listens only on that machine and never exposes your playout server to the intern
 3. Your browser opens a NoaCG page. Press **Pair this browser**, and if the browser asks whether
    the site may reach your local network, allow it. To use another browser, copy the link into it
    instead.
-4. vMix and OBS on this computer connect by themselves. For CasparCG, enter the IP address of your
-   server and press **Connect**. NoaCG Bridge remembers the server and its channels, so the next
-   browser you pair connects by itself and opens with the same setup.
+4. Choose what you want to use NoaCG with. vMix and OBS on this computer are found by themselves. For
+   CasparCG, enter the IP address of your server and press **Connect**. NoaCG Bridge remembers the
+   server and its channels, so the next browser you pair connects by itself and opens with the same
+   setup.
 
 To pair another browser later, press Enter in the NoaCG Bridge window and copy the new link into
 it, or use the button for it in **Playout** settings. To put a production on air, open its

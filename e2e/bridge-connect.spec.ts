@@ -1030,6 +1030,30 @@ test('a Bridge that stops answering after pairing leaves the CasparCG step, as b
   await expect(page.getByTestId('bridge-uses')).toHaveCount(0);
 });
 
+test.describe('in Safari', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15' });
+
+  test('the hosted pairing page says at once that Safari cannot connect, and gives the link for another browser', async ({ page, baseURL }) => {
+    // The hosted studio is a public origin, where the browser gates a program on this computer.
+    const hosted = 'https://studio.example';
+    await page.route(`${hosted}/**`, async (route) => {
+      const asked = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: `${baseURL}${asked.pathname}${asked.search}` }) });
+    });
+    // Safari knows neither name of the permission.
+    await page.addInitScript(() => {
+      navigator.permissions.query = () => Promise.reject(new TypeError('not a permission name'));
+    });
+    const bridge = await fakeBridge(page, { pairCode: CODE });
+    await page.goto(`${hosted}/app?bridge=8899&code=${CODE}`);
+    await expect(page.getByTestId('bridge-pair-safari')).toContainText('Chrome, Edge or Firefox');
+    await expect(page.getByTestId('bridge-pair-connect')).toHaveCount(0);
+    await page.getByTestId('bridge-pair-copy-copy').click();
+    await expect(page.getByTestId('bridge-pair-copy-link')).toHaveValue(`${hosted}/app?bridge=8899&code=${CODE}`);
+    expect(bridge.paired).toEqual([]);
+  });
+});
+
 test.describe('on a Mac', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' });
 

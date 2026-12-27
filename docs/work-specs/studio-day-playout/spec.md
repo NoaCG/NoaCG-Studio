@@ -205,6 +205,9 @@ with the rest behind info buttons; it offers "This computer" and every server us
 after it has connected by itself; and it shows how to copy the pairing link into another browser.
 The Bridge window says the same.
 
+Changed by #4616: the page first asks what NoaCG is used with, and the server step shows when CasparCG
+is chosen or was used before. The Bridge window only sends the person to that page.
+
 ## Preserved behaviour
 
 Take, Out, Next and All out behave as before; nothing new waits or blocks except the output-slot

@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import BrandLogo from './BrandLogo';
 import CopyPairingLink from './CopyPairingLink';
 import InfoLine from './InfoLine';
 import BridgeConnectStep from './BridgeConnectStep';
-import { isFirefox, localNetworkGateApplies, pairBridge, parseBridgePair, type PlayoutResult } from '../control/playoutLink';
+import { isFirefox, isSafari, localNetworkGateApplies, localNetworkPermission, pairBridge, parseBridgePair, type PlayoutResult } from '../control/playoutLink';
 
 /**
  * The BRIDGE PAIRING page: `<app-url>?bridge=<port>&code=<code>` (docs/BRIDGE.md §2). NoaCG
@@ -26,6 +26,11 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PlayoutResult | null>(null);
   const gated = request ? localNetworkGateApplies(window.location.origin, `http://127.0.0.1:${request.port}`) : false;
+  // Safari reaches no program on this computer from a secure page and has nothing to allow
+  // (docs/BRIDGE.md §1b), so it is said before a press, unless this Safari knows the permission.
+  const [permission, setPermission] = useState<PermissionState | 'unknown'>('unknown');
+  useEffect(() => void localNetworkPermission().then(setPermission), []);
+  const cannotPair = gated && permission === 'unknown' && isSafari();
 
   const connect = async () => {
     if (!request) return;
@@ -57,6 +62,21 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
           ✓ Paired with NoaCG Bridge on <code>127.0.0.1:{request.port}</code>.
         </p>
         <BridgeConnectStep />
+      </Frame>
+    );
+  }
+
+  if (cannotPair) {
+    return (
+      <Frame>
+        <h1>Safari cannot connect to NoaCG Bridge</h1>
+        <p className="hint" data-testid="bridge-pair-safari">
+          Open this link in Chrome, Edge or Firefox on this computer. It works once, within two minutes.
+        </p>
+        <CopyPairingLink lead="" button="Copy this link" link={async () => window.location.href} testId="bridge-pair-copy" />
+        <div className="agent-consent-actions">
+          <button onClick={() => window.location.assign('/app#/home')}>Not now</button>
+        </div>
       </Frame>
     );
   }

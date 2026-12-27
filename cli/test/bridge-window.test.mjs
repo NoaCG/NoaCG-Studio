@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { connectStep } from '../dist/commands/bridge.js';
+import { CONNECT_STEP } from '../dist/commands/bridge.js';
 import { stopper } from '../dist/playout/stopServer.js';
 
 const ENTRY = fileURLToPath(new URL('../dist/playoutEntry.js', import.meta.url));
@@ -93,7 +93,7 @@ test('the window says one line per step, and Enter prints a new link that pairs 
     const window = bridge.text();
     assert.match(window, /1\. Pair your browser with this link\. It works once, within two minutes\./);
     assert.match(window, /To pair another browser, copy the link into it, or press Enter here for a new one\./);
-    assert.ok(window.replaceAll('\r', '').includes(connectStep().join('\n')), window);
+    assert.ok(window.replaceAll('\r', '').includes(CONNECT_STEP.join('\n')), window);
     assert.doesNotMatch(window, /—/, 'no em dash in what an operator reads');
     const first = window.match(/app\?bridge=\d+&code=([0-9a-f]+)/)[1];
 
@@ -110,9 +110,8 @@ test('the window says one line per step, and Enter prints a new link that pairs 
   }
 });
 
-test('the second step names vMix on Windows only, where it runs', () => {
-  assert.deepEqual(connectStep('win32'), ['  2. vMix and OBS on this computer connect by themselves. For CasparCG, enter', '     the IP address of your server on that page.']);
-  for (const platform of ['darwin', 'linux']) assert.equal(connectStep(platform).join(' ').replace(/\s+/g, ' ').trim(), '2. OBS on this computer connects by itself. For CasparCG, enter the IP address of your server on that page.');
+test('the second step sends the person to the page, which asks what to connect, and names no system', () => {
+  assert.doesNotMatch(CONNECT_STEP.join(' '), /CasparCG|vMix|OBS|IP address/);
 });
 
 test('a Bridge that cannot start says why, and promises only what its window does', { skip: process.platform === 'win32' && 'the window is held open there' }, async () => {
