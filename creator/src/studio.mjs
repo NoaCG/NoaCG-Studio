@@ -13,11 +13,11 @@ import { fieldsIn } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 
 /** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
- *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings? }. */
+ *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
 export const RUNDOWN = 'rundown.json';
 export const ADDED = 'Added. Nothing is on air until you press Take.';
 /** What an existing production cannot take from outside, by the name the plan has for it. */
-const ONLY_NEW = { folders: ['folders'], pins: ['pins'], data: ['data', 'bindings'] };
+const ONLY_NEW = { folders: ['folders'], pins: ['pins'], data: ['data', 'bindings', 'sheets'], cues: ['devices'] };
 
 /** One `noacg` command with its answer as an object. `onLine` hears its progress. */
 export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve) => {
@@ -104,9 +104,13 @@ export function besides(rundown, apart = []) {
   const gone = new Set(rundown.cues.filter(others).map(({ label }) => label).filter((label) => !labels.has(label)));
   // A folder that held nothing else goes too, and what is pinned with it.
   const empty = new Set((rundown.folders ?? []).filter(({ cues }) => cues?.length && cues.every((label) => gone.has(label))).map(({ name }) => name));
+  // A Google Sheet that only the others follow goes with them: Studio takes none that nothing follows.
+  const follows = (titles, name) => titles.some((title) => Object.values(rundown.bindings?.[title] ?? {}).some((where) => String(where).startsWith(`sheet.${name}.`)));
+  const [away, rest] = [true, false].map((is) => Object.keys(rundown.bindings ?? {}).filter((title) => apart.includes(title) === is));
   return {
     ...rundown,
     cues: rundown.cues.filter((cue) => !others(cue)),
+    ...(rundown.sheets && { sheets: rundown.sheets.filter(({ name }) => follows(rest, name) || !follows(away, name)) }),
     ...(rundown.folders && { folders: rundown.folders.filter(({ name }) => !empty.has(name)).map((one) => ({ ...one, ...(one.cues && { cues: one.cues.filter((label) => !gone.has(label)) }) })) }),
     ...(rundown.pins && { pins: rundown.pins.filter(({ cue, folder }) => !gone.has(cue) && !empty.has(folder)) }),
     ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).filter(([title]) => !apart.includes(title))) }),
@@ -363,5 +367,7 @@ const gone = (copy) => fs.rm(path.dirname(copy), { recursive: true, force: true,
 function without(rundown, names) {
   if (!rundown) return rundown;
   const drop = new Set(names.flatMap((name) => ONLY_NEW[name] ?? []));
-  return Object.fromEntries(Object.entries(rundown).filter(([key]) => !drop.has(key)));
+  const rest = Object.fromEntries(Object.entries(rundown).filter(([key]) => !drop.has(key)));
+  // Of the cues, only those of a device or a clip.
+  return names.includes('cues') ? { ...rest, cues: rest.cues.filter(({ graphic }) => graphic !== undefined) } : rest;
 }
