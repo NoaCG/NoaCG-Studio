@@ -1380,6 +1380,7 @@ async function ranking(page: Page, ids: { show: string; cues: string[] }, state?
     const rule = JSON.stringify({ by: [{ column: 'Points', top: 'high' }] });
     graphic.template.html = graphic.template.html.replace('id="f0"', `id="f0" data-order='${rule}'`);
     graphic.template.fields = graphic.template.fields.map(f => (f.field === 'f0' ? { ...f, ftype: 'textarea', title: 'Table (team | points)' } : f));
+    graphic.savedAt = graphic.designAt = new Date().toISOString(); // another design, so the page reads it anew
     cue.values = { ...cue.values, f0: 'Ann | 9\nBo | 6\nCy | 3' };
     return show;
   };
