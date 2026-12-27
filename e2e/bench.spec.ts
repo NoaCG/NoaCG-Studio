@@ -639,6 +639,11 @@ test.describe('runtime bench detection fixtures', () => {
     const alpha = line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>');
     const res = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text'), next: visit, fields: name });
     expect(rules(res.errors)).toEqual(['bench-stress']);
+    // The visitor is on its way home while another line is still too near the edge of the picture:
+    // what is said of that line says nothing about the visitor.
+    const homeward = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 3, ease: 'none' }, 3);";
+    const edge = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text') + line('c', 'left:10px;top:700px', 'Near the edge'), next: homeward, fields: name });
+    expect(edge.errors.map((e) => e.message).join('\n')).toContain('overlap');
     // A panel that covers the end of the long name for 4 s and then slides, fades or is wiped away.
     for (const leaves of ["{ x: 900, duration: 0.2 }", "{ autoAlpha: 0, duration: 0.2 }", "{ clipPath: 'inset(0% 0% 0% 100%)', duration: 0.2 }"]) {
       const away = `gsap.timeline().set('#p', { x: 0, autoAlpha: 1, clipPath: 'inset(0% 0% 0% 0%)' }).to('#p', ${leaves}, 4.2);`;
