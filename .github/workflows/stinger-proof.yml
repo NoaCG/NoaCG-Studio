@@ -1,18 +1,12 @@
 # Prove `noacg stinger` on Windows: draw and refuse with the browser that machine has, then play a
-# movie of its kind in the real OBS and CasparCG and read every frame of the recording
-# (cli/scripts/stinger-proof/prove.mjs). It publishes nothing.
+# numbered movie in the real OBS and CasparCG and read every frame of the recording
+# (cli/scripts/stinger-proof/prove.mjs). Started by hand, after a change to cli/src/stinger or a new
+# version of either program. It publishes nothing.
 # The machine has no graphics card, so both programs draw on the processor.
 name: Stinger proof
 
 on:
   workflow_dispatch:
-  push:
-    branches: [noacg/project-thread-p3jtd2]
-    paths:
-      - 'cli/src/stinger/**'
-      - 'cli/src/commands/stinger.ts'
-      - 'cli/scripts/stinger-proof/**'
-      - '.github/workflows/stinger-proof.yml'
 
 permissions:
   contents: read

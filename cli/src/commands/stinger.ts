@@ -58,25 +58,32 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     const rel = path.relative(path.resolve(input), file);
     if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new UsageError('Write the stinger outside the graphic\'s folder, or the next validate packs it as part of the graphic.');
   }
+  if (sequence) await earlierPictures(file, path.basename(file));
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
   try {
     const pkg = await bridge.readPackage(bytes, fileName);
     if (!pkg.imported) throw new UsageError('stinger takes a NoaCG/SPX package.');
     const template = pkg.imported.template;
-    const data = dataFromFlags(args);
+    // The values are drawn into the file, so one that would not show is refused and not only said.
+    const given = dataFromFlags(args) ?? {};
+    const defaults = await bridge.stateData(template, 'onair');
+    const unknown = Object.keys(given).filter((key) => !(key in defaults));
+    if (unknown.length) throw new UsageError(`--data: no field ${unknown.join(', ')} in this graphic. Its fields: ${Object.keys(defaults).join(', ')}.`);
+    const missing = missingPictures(template, given);
+    if (missing.length) throw new UsageError(missing.join('\n'));
     const own = template.resolution;
     const scale = video ? video.height / own.height : 1;
     const size = { width: Math.round(own.width * scale), height: Math.round(own.height * scale) };
     if (video && size.width * 9 !== size.height * 16) throw new UsageError(`The graphic is ${own.width}x${own.height}, which is not the shape of ${videoName}.`);
     out.log(`noacg: drawing "${template.name}" at ${size.width}x${size.height}, ${rate.name} frames a second, one frame at a time`);
-    const drawn = await drawStinger(bridge, template, rate, data, scale, (n) => {
+    const drawn = await drawStinger(bridge, template, rate, { ...defaults, ...given }, scale, (n) => {
       if (n % 50 === 0) out.log(`noacg: ${n} frames drawn`);
     });
     const verdict = judge(drawn.alpha, drawn.same, rate, drawn.ended);
     const { cover, cut, frames } = verdict;
     const errors = [...drawn.threw, ...verdict.errors];
-    const notes = [...missingPictures(template, data ?? {}), ...verdict.notes];
+    const notes = verdict.notes;
     if (!videoName && !fpsName) notes.unshift(`Drawn at ${rate.name} frames a second, because no rate was given. If the show runs at another, give --fps.`);
     const lengthMs = frameMs(rate, frames);
     if (sound && !soundFits(sound, frames, rate)) errors.push(`The sound is ${Math.round(soundMs(sound))} ms and the stinger ${lengthMs} ms: the switcher would cut it off. Shorten the sound.`);
@@ -88,7 +95,7 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     // Refused or not, the moments are what shows why.
     const name = path.basename(file).replace(/\.(mov|webm)$/i, '');
     const beside = path.join(path.dirname(file), name);
-    const picture = `${beside}.jpg`;
+    const picture = `${beside}-moments.jpg`;
     await fs.mkdir(path.dirname(file), { recursive: true });
     const moments = momentsOf(frames, cover, cut);
     await fs.writeFile(picture, await composeStrip(moments.map((n) => ({ atMs: frameMs(rate, n), image: drawn.pictures[n] })), size));
@@ -105,7 +112,7 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     if (sequence) {
       bytesOut = await writeSequence(file, name, drawn.pictures, format, mixer?.premultiplied ?? false);
       if (sound) {
-        soundFile = `${beside}.wav`;
+        soundFile = `${beside}-sound.wav`;
         await fs.writeFile(soundFile, writeWav(sound));
         if (mixer?.sound === 'none') notes.push(`${mixer.name} plays pictures without sound. Add ${path.basename(soundFile)} as an input of its own and start it with the stinger.`);
       }
@@ -135,13 +142,7 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
 async function writeSequence(folder: string, name: string, pictures: Buffer[], format: 'png' | 'tga', premultiplied: boolean): Promise<number> {
   await fs.mkdir(folder, { recursive: true });
   const numbered = (n: number) => `${name}_${String(n).padStart(3, '0')}.${format}`;
-  const others: string[] = [];
-  for (const entry of await fs.readdir(folder)) {
-    const n = /_(\d{3})\.(png|tga)$/.exec(entry);
-    if (n && entry === `${name}_${n[1]}.${n[2]}`) await fs.rm(path.join(folder, entry));
-    else others.push(entry);
-  }
-  if (others.length) throw new UsageError(`${folder} holds other files (${others[0]}). The mixer takes every picture of the folder: give one of its own.`);
+  for (const old of await earlierPictures(folder, name)) await fs.rm(path.join(folder, old));
   let bytes = 0;
   for (const [i, picture] of pictures.entries()) {
     const file = format === 'tga' ? tga(picture, premultiplied) : picture;
@@ -149,6 +150,19 @@ async function writeSequence(folder: string, name: string, pictures: Buffer[], f
     bytes += file.length;
   }
   return bytes;
+}
+
+/** The pictures of an earlier stinger in this folder. Refuses a folder that holds anything else, but
+ *  for what Windows and macOS put into one by themselves. */
+async function earlierPictures(folder: string, name: string): Promise<string[]> {
+  const entries = await fs.readdir(folder).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return [];
+    throw e.code === 'ENOTDIR' ? new UsageError(`${folder} is a file. The pictures go in a folder of their own.`) : e;
+  });
+  const own = entries.filter((entry) => { const n = /_\d{3,}\.(png|tga)$/.exec(entry); return n && entry === name + n[0]; });
+  const other = entries.find((entry) => !own.includes(entry) && !['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(entry));
+  if (other) throw new UsageError(`${folder} holds other files (${other}). The mixer takes every picture of the folder: give one of its own.`);
+  return own;
 }
 
 async function loadSound(file: string): Promise<Sound> {

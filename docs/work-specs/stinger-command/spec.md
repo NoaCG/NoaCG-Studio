@@ -63,7 +63,8 @@ when the picture behind changed (`cli/scripts/stinger-proof/prove.mjs`).
 
 A first frame that already shows something; a picture never fully covered, down to one pixel inside it;
 a cover that is not solid; a cover shorter than five frames; a graphic that does not clear itself; a
-sound that is longer than the stinger, or has more than 48000 samples a second; no word on sound (`--sound` or `--silent`); a mixer that plays no
+value for a field the graphic does not have, or a picture that is not in its package, because the values
+are drawn into the file for good; a sound that is longer than the stinger, or has more than 48000 samples a second; no word on sound (`--sound` or `--silent`); a mixer that plays no
 stinger; a size or length the mixer does not take. The outermost pixels are not judged, because a
 browser draws them soft.
 

@@ -306,6 +306,8 @@ test('a see-through cover is refused and writes no movie; the same design made s
     assert.match(gap.stdout, /see-through/);
     await assert.rejects(fs.stat(out));
     await fs.writeFile(css, solid);
+    // A value goes into the file for good, so one that would not show stops it.
+    assert.match((await stinger(pkg, '--out', out, '--silent', '--data', 'label=GOAL')).stderr, /no field label in this graphic\. Its fields: f0/);
     const made = await stinger(pkg, '--out', out, '--silent', '--fps', '25', '--json');
     assert.equal(made.code, 0, made.stdout + made.stderr);
     const json = JSON.parse(made.stdout);
@@ -322,8 +324,14 @@ test('a see-through cover is refused and writes no movie; the same design made s
     await fs.writeFile(path.join(folder, 'atem_900.tga'), 'old');
     const whoosh = path.join(dir, 'w.wav');
     await fs.writeFile(whoosh, wav(1, 2, 16, Buffer.alloc(4800, 7)));
-    const pictures = JSON.parse((await stinger(pkg, '--for', 'atem-1me-ps4k', '--video', '720p25', '--out', folder, '--sound', whoosh, '--json')).stdout);
-    const files = (await fs.readdir(folder)).sort();
+    // The folder is looked at before anything is drawn or removed.
+    const atem = ['--for', 'atem-1me-ps4k', '--video', '720p25', '--out', folder, '--sound', whoosh, '--json'];
+    await fs.writeFile(path.join(folder, 'notes.txt'), 'mine');
+    assert.match((await stinger(pkg, ...atem)).stderr, /holds other files \(notes\.txt\)/);
+    assert.equal(await fs.readFile(path.join(folder, 'atem_900.tga'), 'utf8'), 'old');
+    await fs.rename(path.join(folder, 'notes.txt'), path.join(folder, '.DS_Store'));
+    const pictures = JSON.parse((await stinger(pkg, ...atem)).stdout);
+    const files = (await fs.readdir(folder)).filter((f) => f !== '.DS_Store').sort();
     assert.deepEqual([files.length, files[0]], [pictures.frames, 'atem_001.tga']);
     assert.equal((await fs.stat(path.join(folder, files[0]))).size, 18 + 1280 * 720 * 4);
     assert.equal(readWav(await fs.readFile(pictures.soundFile)).samples.length, 4800);
