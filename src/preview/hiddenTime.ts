@@ -17,6 +17,10 @@
 //
 // ES5, for composeDocument's live-control script. `bringUp(to)` is the only way time is moved, and
 // `inItsTime(run)` is how a command that waited runs: `Date` and the sounds at the graphic's time.
+//
+// A LATE COMMAND (`runLate`) was sent before the page came back and is read from the log only now,
+// so everything else is level already. It runs at the time it was sent, and only what it starts is
+// moved on to now: a roll or a card's own exit under way keeps its place.
 
 /** Steps near a command, and near now: what starts something else is settled at this grain. */
 const FINE_MS = 50;
@@ -33,6 +37,8 @@ export const HIDDEN_TIME_JS = `
   var stoodTick = 0;
   var stoodFor = 0; /* performance.now() then: it never goes back. */
   var moving = false;
+  /* While late commands run: the animations that are level already, which keep their place. */
+  var level = null;
   /* When a sound asked for now was due, where that is not the graphic's own time (a countdown). */
   var soundDue = 0;
   var clockNow = Date.now;
@@ -69,6 +75,7 @@ export const HIDDEN_TIME_JS = `
     var kids = parent.getChildren(false, true, true);
     for (var i = 0; i < kids.length; i++) {
       var kid = kids[i];
+      if (level && level.indexOf(kid) >= 0) continue;
       var speed = kid.timeScale();
       if (kid.paused() || !speed) continue;
       var due = kid.startTime() - now;
@@ -143,6 +150,7 @@ export const HIDDEN_TIME_JS = `
         var step = Math.min(rest, Math.max(1, Math.min(grain, edge)));
         stoodAt += step;
         g.globalTimeline.startTime(g.globalTimeline.startTime() - step / 1000);
+        if (level) level.forEach(function (kid) { if (kid.parent) kid.startTime(kid.startTime() + step / 1000); });
         /* A callback that throws costs its own animation, as it does on a frame, never the rest. */
         try { g.updateRoot(g.ticker.time); } catch (e) { console.error(e); }
       }
@@ -167,6 +175,36 @@ export const HIDDEN_TIME_JS = `
       return dispatch.apply(this, arguments);
     };
   }
+  /* Run the items ({ at }, oldest first), each at the time it was sent, in this one task. Answers what
+     is left when one of them has to wait after all (stops). */
+  function runLate(items, run, stops) {
+    var shown = stoodAt === null;
+    if (shown) leave();
+    var g = animations();
+    var now = stoodAt;
+    items = items.slice();
+    if (items.length && items[0].at < now) {
+      level = g ? g.globalTimeline.getChildren(false, true, true) : [];
+      stoodAt = items[0].at;
+    }
+    try {
+      while (items.length && !stops()) {
+        var item = items.shift();
+        if (level && item.at >= now) { bringUp(now); level = null; }
+        bringUp(item.at);
+        var before = (level || []).map(standsAs);
+        inItsTime(function () { run(item); });
+        /* What the command resumed, restarted or turned round is its own from here. */
+        if (level) level = level.filter(function (kid, i) { return standsAs(kid) === before[i]; });
+      }
+      bringUp(now);
+    } finally {
+      level = null;
+      if (shown) comeBack();
+    }
+    return items;
+  }
+  function standsAs(kid) { return [kid.startTime(), kid.timeScale(), kid.paused()].join(); }
   function leave() {
     var g = animations();
     /* The page was shown until now, so this is a frame like any other. */

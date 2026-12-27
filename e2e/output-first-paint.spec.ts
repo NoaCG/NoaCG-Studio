@@ -1281,4 +1281,117 @@ test.describe('the /output shell, hidden and shown again', () => {
     expect(await out.doc('tk01').evaluate(drawnOpacity)).toBe(1);
     expect(await out.doc('ss21').evaluate(drawnOpacity)).toBe(1);
   });
+
+  // READ FROM THE LOG AFTER THE RETURN (stage.ts `lateRows`): commands sent while the page was hidden,
+  // which reach it only now.
+  type Late = { lateRows(run: (sentAt: (at: number | null) => void) => void): void; apply(g: string, m: unknown): void };
+  /** Hand over one read: each row with how long ago it was sent, null for one that is not late. */
+  const read = (page: Page, rows: [string, number | null, unknown][]) => page.evaluate((rows) => {
+    const stage = (window as unknown as { __stage: Late }).__stage;
+    stage.lateRows((sentAt) => { for (const [key, ago, msg] of rows) { sentAt(ago === null ? null : Date.now() - ago); stage.apply(key, msg); } });
+  }, rows);
+  /** The most each part of the document drew in any frame from now on. */
+  const watch = (f: Frame) => f.evaluate(() => {
+    const w = window as unknown as { most: Record<string, number> };
+    w.most = {};
+    const look = () => {
+      for (const id of ['card', 'goal', 'after']) w.most[id] = Math.max(w.most[id] ?? 0, Math.round(Number(getComputedStyle(document.getElementById(id)!).opacity) * 100) / 100);
+      requestAnimationFrame(() => setTimeout(look, 0));
+    };
+    requestAnimationFrame(() => setTimeout(look, 0));
+  });
+  const most = (f: Frame) => f.evaluate(() => (window as unknown as { most: Record<string, number> }).most);
+
+  test('late: an Out from a minute ago is gone at once, a Take from then stands finished, one from just now is part way', async ({ page }) => {
+    const out = await open(page, 'lt01,rs01,chain');
+    await out.send('lt01', { t: 'play' });
+    await page.waitForTimeout(2_000);
+    await read(page, [['lt01', 60_000, { t: 'stop' }], ['rs01', 50_000, { t: 'play' }], ['chain', 400, { t: 'play' }]]);
+    for (const key of ['lt01', 'rs01', 'chain']) await motionOf(page, key);
+    expect(await out.doc('lt01').evaluate(drawnOpacity)).toBe(0);
+    expect(await running(out.doc('lt01'))).toBe(0);
+    expect(await out.doc('rs01').evaluate(drawnOpacity)).toBe(1);
+    expect(await running(out.doc('rs01'))).toBe(0);
+    const card = (await parts(out.doc('chain'))).card;
+    expect(card).toBeGreaterThan(0.35);
+    expect(card).toBeLessThan(0.95);
+  });
+
+  test('late: a Take, a step and an Out in one read draw nothing at all', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await watch(out.doc('chain'));
+    await read(page, [['chain', 60_000, { t: 'update', data: { a: '1' } }], ['chain', 60_000, { t: 'play' }], ['chain', 50_000, { t: 'next' }], ['chain', 5_000, { t: 'stop' }]]);
+    await page.waitForTimeout(700);
+    expect(await most(out.doc('chain'))).toEqual({ card: 0, goal: 0, after: 1 });
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).calls)).toEqual(['update', 'play', 'next', 'stop']);
+  });
+
+  test('late: what was on its way already keeps its time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await out.send('chain', { t: 'play' });
+    await page.waitForTimeout(1_500);
+    const spin = () => doc.evaluate(() => (window as unknown as { gsap: { getProperty(a: string, b: string): number } }).gsap.getProperty('#spin', 'x'));
+    // The ticker's place just before and just after, in one task each: a jump would show as more than the time between.
+    await doc.evaluate(() => {
+      const w = window as unknown as { kid: { time(): number }; gsap: { getTweensOf(s: string): { totalTime(): number }[] }; next(): void; jump: number };
+      const roll = w.gsap.getTweensOf('#spin')[0];
+      const next = w.next;
+      const from = performance.now();
+      const was = roll.totalTime();
+      w.next = function () { next(); setTimeout(() => { w.jump = Math.abs(roll.totalTime() - was - (performance.now() - from) / 1000); }, 0); };
+    });
+    await read(page, [['chain', 60_000, { t: 'next' }]]);
+    await motionOf(page, 'chain');
+    expect(await parts(doc), 'the goal is over and its result stands; the card is still up').toEqual({ card: 1, goal: 0, after: 1 });
+    await expect.poll(() => doc.evaluate(() => (window as unknown as { jump: number }).jump)).toBeLessThan(0.1);
+    expect(await spin()).toBeGreaterThanOrEqual(0);
+    // It clears itself six seconds after its Take, no sooner and no later.
+    await page.waitForTimeout(2_000);
+    expect((await parts(doc)).card).toBe(1);
+    await expect.poll(async () => (await parts(doc)).card, { timeout: 5_000 }).toBe(0);
+  });
+
+  test('late: an exit that a late Out lets go on, or turns round, ends at its own time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      type T = { play(): T; reverse(): T; progress(p: number): T };
+      const w = window as unknown as W & { play(): void; stop(): void; next(): void; gsap: { fromTo(s: string, a: object, b: object): T; to(s: string, v: object): T } };
+      const leave = w.gsap.fromTo('#card', { opacity: 1 }, { opacity: 0, duration: 1, paused: true, immediateRender: false });
+      let goal: T | null = null;
+      w.play = () => { w.gsap.to('#card', { opacity: 1, duration: 0.1 }); goal = w.gsap.to('#goal', { opacity: 1, duration: 0.1 }); };
+      w.stop = () => { leave.play(); goal!.reverse(); };
+    });
+    await out.send('chain', { t: 'play' });
+    await page.waitForTimeout(500);
+    await read(page, [['chain', 30_000, { t: 'stop' }]]);
+    await motionOf(page, 'chain');
+    expect(await parts(doc)).toEqual({ card: 0, goal: 0, after: 0 });
+  });
+
+  test('late rows and a live one keep their order, and the live Take plays its entrance', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await read(page, [['chain', 60_000, { t: 'play' }], ['chain', 30_000, { t: 'stop' }], ['chain', null, { t: 'play' }]]);
+    await motionOf(page, 'chain');
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).calls)).toEqual(['play', 'stop', 'play']);
+    expect((await parts(out.doc('chain'))).card).toBeLessThan(0.7);
+    await expect.poll(async () => (await parts(out.doc('chain'))).card).toBe(1);
+  });
+
+  test('late: an old Out read while the page is still hidden is gone at the return', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.send('chain', { t: 'play' });
+    await page.waitForTimeout(1_300);
+    await out.hide();
+    await out.pass(60_000);
+    // Another command came live meanwhile, so the graphic stands level with it already.
+    await out.send('chain', { t: 'update', data: { a: '1' } });
+    await out.pass(20);
+    await page.evaluate(() => { const s = (window as unknown as { __stage: Late }).__stage; s.lateRows((sentAt) => { sentAt(Date.now() - 58_000); s.apply('chain', { t: 'stop' }); }); });
+    await expect.poll(() => out.doc('chain').evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBe(3);
+    await out.show();
+    expect((await parts(out.doc('chain'))).card).toBe(0);
+    expect(await running(out.doc('chain'))).toBe(0);
+  });
 });

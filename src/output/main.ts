@@ -80,6 +80,7 @@ import {
 } from '../control/outputRecovery';
 import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
+import { createLateness } from './lateness';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
@@ -367,6 +368,15 @@ async function boot(): Promise<void> {
   /** Per graphic and design digest, its cues as published with that design: the boxes a place made
    *  for another design resolves against (control/cueAdjust.ts `placeOnDesign`). */
   const boxed = new Map<string, Record<string, OutputPayload['cues']>>();
+  // SHOWN AGAIN (#4619): the log is read at once, and what was sent before runs as if it had come in
+  // time (./lateness.ts), so nothing taken off meanwhile plays its exit on air.
+  const lateness = createLateness(document.visibilityState !== 'hidden');
+  let readLog: (() => void) | null = null;
+  document.addEventListener('visibilitychange', () => {
+    const shown = document.visibilityState !== 'hidden';
+    lateness.visible(shown);
+    if (shown) readLog?.();
+  });
   const stage = createOutputStage(document.body, payload, {
     ografReplaced,
     onPlaced: (graphic, look) => void placedOn.set(graphic, look.from?.design || swapper.design(graphic)),
@@ -1348,6 +1358,8 @@ async function boot(): Promise<void> {
   // history, replayed hidden as it always was. ──
   /** True once the live follow has started: before it, rows are the boot's catch-up. */
   let following = false;
+  /** When the row being applied was sent, if it is late. */
+  let lateFrom: number | null = null;
   /** `from`: the position of the hold's first command, kept when making room drops it. */
   const holds = new Map<string, { rows: HeldRow<ControlEventRow['msg']>[]; from: number }>();
   /** Graphics whose hold failed, from where and why (cleared by a later Take or Out that runs). */
@@ -1680,7 +1692,9 @@ async function boot(): Promise<void> {
       if (road) live.duplicate(row.msg);
       return true;
     }
-    const entry = { at, msg: row.msg, createdAt: row.created_at, receivedAt: Date.now() };
+    // A late row (#4619) has been waiting since it was sent, so a Take from long ago is released
+    // without its entrance.
+    const entry = { at, msg: row.msg, createdAt: row.created_at, receivedAt: lateFrom ?? Date.now() };
     const hold = holds.get(graphic);
     if (hold) {
       hold.rows.push(entry);
@@ -2308,6 +2322,7 @@ async function boot(): Promise<void> {
       epoch: followEpoch,
       tail: async (after, epoch) => {
         catchUp.reading();
+        lateness.reading();
         const tail = await untilAnswered(() => controlOutputTailSeq(outputSlug, after, epoch), { limit: 5 });
         // An empty read reached the log's end, and the follow hands an empty refill to no one.
         if (tail.ok && !tail.value.reset && tail.value.rows.length === 0) markHeld(gap.emptyRead());
@@ -2324,9 +2339,23 @@ async function boot(): Promise<void> {
         if (replayed && rows.length) stage.setSoundQuiet(true);
         // History the boot catch-up left unread (control/ografRecovery.ts `bootGap`).
         const { readPast, mark } = gap.batch(rows, replayed);
-        for (const row of rows) {
+        const handOver = (row: (typeof rows)[number]) => {
           if (readPast.has(row)) apply(row, 'tail', true, false);
           else apply(row, replayed ? 'tail' : 'log', !quiet?.has(row.seq));
+        };
+        if (replayed) {
+          stage.lateRows((sentAt) => {
+            for (const row of rows) {
+              sentAt((lateFrom = lateness.sentAt(row.created_at)));
+              handOver(row);
+            }
+          });
+          lateFrom = null;
+        } else {
+          for (const row of rows) {
+            lateness.live(row.created_at);
+            handOver(row);
+          }
         }
         for (const row of rows) if (!readPast.has(row)) heard(row.msg.t);
         markHeld(mark);
@@ -2337,7 +2366,11 @@ async function boot(): Promise<void> {
       onHead: (head) => noteHead(head.graphics),
       // IN SYNC (READY's guarantee 6, R8): in sync only once a read has reached the end (./inSync.ts).
       onBusy: catchUp.busy,
-      onLevel: catchUp.level,
+      onLevel: () => {
+        catchUp.level();
+        lateness.level();
+      },
+      onFollower: (read) => void (readLog = read),
       // REPUBLISHED under the same address (unpublish + publish keeps the id and the slugs): a new
       // log numbered from 1, so no baseline this renderer holds means anything in it, and every
       // graphic that carries something reports again, in the new log, within the forced spread

@@ -396,11 +396,31 @@ window.addEventListener('unhandledrejection', function (ev) {
   function drain() {
     while (!waiting && backlog.length > 0) {
       var next = backlog.shift();
+      if (next.cmd === 'late') { lateRows(next); continue; }
       /* A hidden page's animations stand still: they are brought to this command's own time first. */
       bringUp(next.arrived);
       inItsTime(function () { run(next); });
     }
     holdStill();
+  }
+  /* COMMANDS READ FROM THE LOG AFTER THEIR TIME (previewProtocol.ts 'late', #4619): all of one read
+     in one task, so nothing between them is drawn. Only the fonts are waited for in real time, and
+     before any of it. */
+  var together = false;
+  function lateRows(msg) {
+    function go() {
+      together = true;
+      var rest;
+      try { rest = runLate(msg.items, function (item) { run(item.cmd); }, function () { return waiting; }); } finally { together = false; }
+      if (rest.length) backlog.unshift({ cmd: 'late', items: rest });
+    }
+    if (!document.fonts || document.fonts.status !== 'loading') return go();
+    waiting = true;
+    var done = false;
+    function on() { if (done) return; done = true; queueWait = null; waiting = false; go(); drain(); }
+    waitUntil(Date.now() + 400, on);
+    document.fonts.ready.then(on, on);
+    setTimeout(on, 400);
   }
   /* The page is hidden, or back (#4619, preview/hiddenTime.ts). Its own event, heard before its first
      new frame: what still waits runs now, each command at the time it came, and the animations come
@@ -648,6 +668,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     } catch (e) {}
   }
   function afterFonts(cb) {
+    if (together) return cb();
     waiting = true;
     waitFonts(function () {
       /* finally: a callback that throws must never leave every later command stuck behind it. */
@@ -799,8 +820,8 @@ window.addEventListener('unhandledrejection', function (ev) {
         else if (face.status === 'loading' && face.loaded) loads.push(face.loaded.then(null, function () {}));
       });
     }
-    waiting = true;
-    var released = false;
+    waiting = !together;
+    var released = together;
     function release() {
       if (released) return;
       released = true;
@@ -808,8 +829,10 @@ window.addEventListener('unhandledrejection', function (ev) {
       waiting = false;
       drain();
     }
-    waitUntil(Date.now() + 400, release);
-    setTimeout(release, 400);
+    if (!released) {
+      waitUntil(Date.now() + 400, release);
+      setTimeout(release, 400);
+    }
     Promise.all(loads).then(function () {
       if (seq !== styleSeq) return release();
       styleOwed = false;
