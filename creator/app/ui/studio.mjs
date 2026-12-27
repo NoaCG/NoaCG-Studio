@@ -155,11 +155,11 @@ async function drawBefore() {
 }
 
 /** Whether an answer has nothing in it that the person did not read before the press. */
-const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], renamed = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
-  && ![leftOut, lost, typed, renamed].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
+const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], follow = [], renamed = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
+  && ![leftOut, lost, typed, follow, renamed].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
 
 /** What Studio says to it, before anything there changes. */
-function drawPlan({ id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, show, renamed = [], without: gone = [], lost = [], typed = [], changed: news }, changed = news) {
+function drawPlan({ id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [], changed: news }, changed = news) {
   if (unconfirmed) return drawUnconfirmed(unconfirmed);
   if (held) return drawHeld(held, changed);
   const mend = repair && view.agent && row(action('Ask for the repair', () => write(repair)));
@@ -193,6 +193,7 @@ function drawPlan({ id, plan, ask, error, reason, repair, leftOut, held, unconfi
     against && drawAgainst(against, ask),
     nearlyFull(storage) && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
     typed.length > 0 && line(`What you typed under the picture of ${named(typed)} does not go along. Its files keep their own words, and you can type yours in Studio`),
+    follow.length > 0 && line(`What you typed under the picture of ${named(follow)} does not show where it follows shared data. Change that data in Studio`),
     only && line('This production is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
     stop && line(error, { class: 'bad' }),
     stop && mend,

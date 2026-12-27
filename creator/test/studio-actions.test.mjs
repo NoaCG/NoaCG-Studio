@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { nowShown } from '../app/frames.mjs';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
 import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
@@ -44,21 +45,85 @@ test('nothing is added before its plan was seen, and then exactly that', async (
   assert.equal(opened.length, 2);
 });
 
-test('what Studio calls the graphics is kept, also after half an update, and values only on the picture are named', async () => {
+test('what Studio calls the graphics is kept, also after half an update', async () => {
   const own = { ...project, id: 'two' };
   const about = (graphics) => ({ about: { production: { id: 'p1', name: 'News', url: 'https://noacg.studio/1' }, graphics } });
   const results = [{ ok: false, error: 'no', done: ['Strap'], left: ['Clock'], ...about({ strap: { id: 'g1' } }) }, { ok: true, production: 'News', url: 'https://noacg.studio/1', ...about({ clock: { id: 'g2' } }) }];
   const { actions } = studioActions({
     ...rest,
-    bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); }, valuesOf: async () => ({ f0: 'Anna', f1: 3 }) },
-    shown: async (name) => ({ data: name === 'strap' ? { f0: 'Bo', f1: '3' } : { f1: 3, other: 'x' } }),
+    bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); } },
     studio: { plan: async () => ({ id: 'a1' }), add: async () => results.shift() },
   });
   for (const ok of [false, true]) {
-    assert.deepEqual((await actions.plan({ graphics: ['strap', 'clock'], production: 'News' })).typed, ['Strap']);
+    await actions.plan({ graphics: ['strap', 'clock'], production: 'News' });
     assert.equal((await actions.addtostudio('a1')).ok, ok);
   }
   assert.deepEqual([own.added.id, own.added.graphics], ['p1', { strap: { id: 'g1' }, clock: { id: 'g2' } }]);
+});
+
+/** Two graphics, the first with its panel on the screen, and what is asked of Studio. */
+function typing({ rundown = null } = {}) {
+  const at = fs.mkdtempSync(path.join(root, 'typing-'));
+  if (rundown) fs.writeFileSync(path.join(at, 'rundown.json'), JSON.stringify(rundown));
+  const it = { asked: [], files: { f0: 'Anna', f1: 3 }, action: 'add', isNew: true, on: { data: { f0: 'Anna', f1: 3 } } };
+  it.bench = { ...bench, project: { id: 'three', name: 'Points', folder: at }, graphics: [{ name: 'strap', title: 'Strap', origin: 'http://a' }, { name: 'clock', title: 'Clock', origin: 'http://b' }], valuesOf: async () => it.files };
+  const was = { was: { f0: 'Anna', f1: 3 }, files: { f0: 'Anna', f1: '3' } };
+  const { actions } = studioActions({
+    ...rest, bench: it.bench,
+    shown: async (name) => (name === 'strap' && it.on ? { ...was, ...it.on } : null),
+    studio: { plan: async (what) => { it.asked.push(what); return { id: 'a1', plan: { production: { isNew: it.isNew }, cues: [], graphics: [{ name: 'Strap', action: it.action }] } }; } },
+  });
+  it.values = (origin, data) => actions.values(origin, { ...was, data });
+  it.plan = async () => { const told = await actions.plan({ graphics: ['strap', 'clock'], production: 'News' }); return [it.asked.at(-1).typed, told.typed, told.follow]; };
+  return it;
+}
+
+test('what was typed below a picture goes along, also of a graphic that is not on the screen any more', async () => {
+  const it = typing();
+  assert.deepEqual(await it.plan(), [undefined, [], undefined]);
+  it.on.data = { f0: 'Bo', f1: '3', other: 'x' };
+  assert.deepEqual(await it.plan(), [{ Strap: { f0: 'Bo' } }, [], undefined]);
+  // One that is there keeps its cues, and the person hears it.
+  Object.assign(it, { action: 'update', isNew: false });
+  assert.deepEqual((await it.plan())[1], ['Strap']);
+  Object.assign(it, { action: 'add', isNew: true, on: null });
+  it.values('http://b', { f0: 'Cid', f1: 3 });
+  assert.deepEqual((await it.plan())[0], { Clock: { f0: 'Cid' } });
+  // The first one is on the screen again, and its panel loads: what it told before counts.
+  it.values('http://a', { f0: 'Eve', f1: 3 });
+  it.on = { was: undefined, data: { f0: 'Anna', f1: 3 } };
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Eve' }, Clock: { f0: 'Cid' } });
+  it.on = null;
+  // A panel of a project that was closed since, and the same one opened again with new panels.
+  it.values('http://old', { f0: 'Dan', f1: 3 });
+  it.bench.graphics = it.bench.graphics.map((one) => ({ ...one, origin: `${one.origin}2` }));
+  assert.equal((await it.plan())[0], undefined);
+});
+
+test('a word that changed in the files wins over the one below the picture, on the screen or not', async () => {
+  const it = typing();
+  it.files = { f0: 'Dora', f1: 3 };
+  it.values('http://b', { f0: 'Cid', f1: 4 });
+  // Nothing was typed in the first one: its panel has not loaded again yet.
+  assert.deepEqual((await it.plan())[0], { Clock: { f1: '4' } });
+});
+
+test('a clock that was tried out goes along with the time it was set to, and not running', async () => {
+  const it = typing();
+  it.files = { f0: '0:00', f1: 3 };
+  const say = async (f0) => { it.on = { was: { f0: '0:00', f1: 3 }, files: { f0: '0:00', f1: '3' }, data: { f0, f1: 3 } }; return (await it.plan())[0]; };
+  for (const tried of ['0:00@1798402231716/0:00/0:00', '0:18@/0:30/0:00', '0:18@p700/0:30/0:00', '0:00@1798402231716']) assert.equal(await say(tried), undefined, tried);
+  assert.deepEqual([await say('45:00@1798402231716/0:00/45:00'), await say('45:00@1798402231716'), await say('mail@home.fi'), await say('5@home')], ['45:00', '45:00', 'mail@home.fi', '5@home'].map((f0) => ({ Strap: { f0 } })));
+});
+
+test('a typed value that shared data stands over in a new production is named', async () => {
+  const it = typing({ rundown: { cues: [], data: { a: { b: '1' } }, bindings: { Strap: { f1: 'a.b' } } } });
+  it.on.data = { f0: 'Bo', f1: 3 };
+  assert.equal((await it.plan())[2], undefined);
+  it.on.data = { f0: 'Anna', f1: '95' };
+  assert.deepEqual((await it.plan())[2], ['Strap']);
+  it.isNew = false;
+  assert.equal((await it.plan())[2], undefined);
 });
 
 test('a set is planned also when only one of its graphics is on the screen', async () => {
@@ -107,6 +172,18 @@ test('the button is there only when the command can plan, and the exports go whe
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
 });
 
+test('a row that is still typed goes along to Studio, but is not in the picture that is saved', async () => {
+  const log = { data: { f0: 'Bo' }, typed: { f0: 'Bob' }, sent: [] };
+  const from = { was: { f0: 'Anna' }, files: { f0: 'Anna' } };
+  const now = new Function('localStorage', 'GRAPHICS', 'window', `return ${nowShown()}`)({ getItem: () => JSON.stringify(log) }, [{ channel: 'strap' }], { creatorFrom: from });
+  const it = typing();
+  Object.assign(it.on, now);
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Bob' } });
+  const run = [];
+  await studioActions({ ...rest, shown: async () => now, where: async (name) => path.join(root, name), studio: { onCopy: (project, names, work) => work(names) }, command: async (args) => { run.push(args); return { ok: true, output: '' }; } }).actions.still('strap');
+  assert.ok(run.at(-1).includes('f0=Bo'));
+});
+
 test('for SPX go the graphics of one shape and their cues, in their order', async () => {
   // Not in `root`: another test's Studio still empties that.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-spx-'));
@@ -115,8 +192,10 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   fs.mkdirSync(beside);
   const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }];
   const run = [];
+  let typed = null;
   const { actions, also } = studioActions({ ...rest,
-    bench: { ...bench, graphics, project: { id: 'one', name: 'Evening', folder } },
+    shown: async (name) => (name === 'strap' ? typed : null),
+    bench: { ...bench, graphics, valuesOf: async () => ({ f0: 'Aino' }), project: { id: 'one', name: 'Evening', folder } },
     studio: { onCopy: async (project, names, work) => work(names.map((name) => path.join('copy', name)), beside) },
     where: async (name) => path.join(root, name),
     command: async (args) => { run.push(args); return { ok: true, output: '--plan --for spx' }; } });
@@ -130,6 +209,10 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   await actions.spx(false);
   assert.deepEqual(run.at(-1).slice(3), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...out]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[0], cues[3]]);
+  // A word that was typed below the picture goes along, as to Studio.
+  typed = { data: { f0: 'Bo' }, was: { f0: 'Aino' }, files: { f0: 'Aino' } };
+  await actions.spx(false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[0], { ...cues[3], values: { f0: 'Bo' } }]);
   await actions.spx(true);
   assert.deepEqual(run.at(-1).slice(1, 2), [path.join('copy', 'phone')]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[2]]);

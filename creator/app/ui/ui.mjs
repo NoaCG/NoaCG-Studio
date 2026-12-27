@@ -583,6 +583,7 @@ function tell(name, message) {
 window.addEventListener('message', ({ source, origin, data }) => {
   const panel = [...panels.values()].find((one) => one.element.contentWindow === source);
   if (panel) {
+    if (origin === panel.origin && data?.creatorValues) void act('values', origin, data.creatorValues);
     if (origin === panel.origin && Number.isFinite(data?.creatorPanel)) { panel.height = data.creatorPanel; roomForPanel(); }
     return;
   }

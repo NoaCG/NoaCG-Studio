@@ -102,6 +102,19 @@ test('an edit by hand and the check after it are one step, and nothing else chan
   assert.deepEqual([read('reporter', 'index.html'), fs.readdirSync(path.join(project, 'reporter')).sort()], [before, ['css', 'index.html']]);
 });
 
+test('a text that is changed on the picture is changed in its cue too, as one step', async () => {
+  await open();
+  const { title } = bench.graphics.find(({ name }) => name === 'strap');
+  const { f0 } = await bench.valuesOf('strap');
+  const cues = (value) => JSON.stringify({ cues: [{ graphic: title, label: 'One', values: { f0: value } }] });
+  fs.writeFileSync(path.join(project, 'rundown.json'), cues(f0));
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  const said = () => JSON.parse(read('.', 'rundown.json')).cues[0].values.f0;
+  assert.equal(said(), 'Anna');
+  await bench.undo();
+  assert.equal(said(), f0);
+});
+
 test('an edit that was undone before its check is checked when it comes back', async () => {
   await open({ checkAfter: 200 });
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
@@ -961,6 +974,91 @@ test('an agent that is slow to be found does not undo the choice', async () => {
   slow.resolve();
   await found;
   assert.equal((await bench.view()).agent, 'other');
+});
+
+test('an agent that is slow to start does not keep the person from the others', async () => {
+  const slow = Promise.withResolvers();
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });
+  const found = bench.findAgents();
+  const agents = async () => (await bench.view()).agents.map(({ id, problem }) => [id, problem]);
+  await until(async () => (await agents()).length === 2);
+  assert.match((await agents())[0][1], /^Starting/);
+  assert.deepEqual([(await agents())[1], (await bench.view()).agent], [['stand-in', null], 'stand-in']);
+  slow.resolve();
+  await found;
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', null], ['stand-in', null]], 'stand-in']);
+});
+
+test('each agent shows as soon as it is found, also when several are slow to start', async () => {
+  const slow = { 'stand-in': Promise.withResolvers(), other: Promise.withResolvers() };
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: async ({ id }) => { await slow[id].promise; return { version: '1', problem: null, help: '' }; } });
+  const found = bench.findAgents();
+  const agents = async () => (await bench.view()).agents.map(({ id, starting }) => [id, starting]);
+  await until(async () => (await agents()).length === 2);
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', true], ['stand-in', true]], null]);
+  slow['stand-in'].resolve();
+  await until(async () => (await bench.view()).agent === 'stand-in');
+  assert.deepEqual(await agents(), [['other', true], ['stand-in', false]]);
+  slow.other.resolve();
+  await found;
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', false], ['stand-in', false]], 'stand-in']);
+});
+
+test('of two looks for agents at the same time, the newest answer for each one counts', async () => {
+  const looks = [];
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: ({ id }) => { const one = Promise.withResolvers(); looks.push([id, one]); return one.promise; } });
+  const answer = (which, id, problem = null) => looks.filter(([one]) => one === id)[which][1].resolve({ version: '1', problem, help: '' });
+  const now = async () => { const { agents, agent: chosen } = await bench.view(); return [...agents.map(({ problem }) => problem?.split(' ')[0] ?? null), chosen]; };
+  const first = bench.findAgents();
+  await until(async () => (await now()).length === 3);
+  const second = bench.findAgents();
+  await until(async () => looks.length === 4);
+  // Found by the first look. The second one still waits, and does not take it away.
+  answer(0, 'stand-in');
+  await until(async () => (await now())[2] === 'stand-in');
+  await wait(60);
+  assert.deepEqual(await now(), ['Starting.', null, 'stand-in']);
+  // Found by the second look, and the first one answers only then with what was before.
+  answer(1, 'other');
+  await until(async () => (await now())[0] === null);
+  answer(0, 'other', 'Not installed');
+  await first;
+  assert.deepEqual(await now(), [null, null, 'stand-in']);
+  answer(1, 'stand-in');
+  await second;
+  assert.deepEqual(await now(), [null, null, 'stand-in']);
+});
+
+test('while the agent of a project still starts, no other one takes its place unasked', async () => {
+  let slow = { promise: null };
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });
+  await bench.pickAgent('other');
+  slow = Promise.withResolvers();
+  const found = bench.findAgents();
+  // It was known already, so this start does not doubt it.
+  await wait(60);
+  assert.equal((await bench.view()).agent, 'other');
+  slow.resolve();
+  await found;
+  // After a restart it is not known yet.
+  const { id } = bench.project;
+  slow = Promise.withResolvers();
+  others.push(bench);
+  bench = make({ agents: bench.agents, startsWithin: 20, look: bench.look });
+  await others.pop().end();
+  const again = bench.findAgents();
+  await until(async () => (await bench.view()).agents.length === 2);
+  await bench.open(id);
+  assert.equal((await bench.view()).agent, 'other');
+  await assert.rejects(bench.send('Hello'), /Other is still starting/);
+  slow.resolve();
+  await again;
+  assert.equal((await bench.view()).agent, 'other');
+  // One that gave no answer in time keeps its project too.
+  bench.look = async ({ id: which }) => (which === 'other' ? { version: null, problem: 'It did not start in time', help: '', starting: true } : { version: '1', problem: null, help: '' });
+  await bench.findAgents();
+  assert.equal((await bench.view()).agent, 'other');
+  await assert.rejects(bench.send('Hello'), /Other did not start in time/);
 });
 
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {
