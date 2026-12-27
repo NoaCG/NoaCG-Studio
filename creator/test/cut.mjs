@@ -61,7 +61,7 @@ async function cut(id, when) {
   await wait(500);
   // On Linux an agent has a group of its own, so the one that Creator started is looked for first.
   const all = await programs();
-  const root = process.platform === 'win32' ? { pid: child.pid, since, ended: null } : { pid: fs.readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, 'utf8').trim().split(' ').map(Number)[0], since, ended: null };
+  const root = process.platform === 'win32' ? { pid: child.pid, since, ended: null } : { pid: Number((await promisify(execFile)('ps', ['-A', '-o', 'ppid=', '-o', 'pid='])).stdout.split('\n').map((line) => line.trim().split(/\s+/)).find(([parent]) => Number(parent) === child.pid)[1]), since, ended: null };
   const its = family(root, all).filter(({ pid }) => pid !== child.pid);
   // The part of Creator has the name of the script in its message.
   const own = command ? (await running(script)).filter((pid) => pid !== child.pid) : [];
