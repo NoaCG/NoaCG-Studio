@@ -435,8 +435,8 @@ function applyEmptyAnswers() {
   var options = document.querySelectorAll('.quiz-option');
   var last = null;
   for (var i = 0; i < options.length; i++) {
-    var text = document.getElementById('f' + (i + 1));
-    options[i].classList.toggle('quiz-option-empty', !(text && text.textContent.trim()));
+    var text = options[i].querySelector('.quiz-text');
+    options[i].classList.toggle('quiz-option-empty', !!text && !text.textContent.trim());
     options[i].classList.remove('quiz-option-end');
     if (!quizRowUnused(options[i])) last = options[i];
   }
@@ -470,7 +470,8 @@ function applyAnswerCount() {
 }
 ` : ''}
 // The PAINT SIGNATURE: what the board currently shows, as one string — the machine state, the
-// two letters that drive the marks, and whether each letter names an answer in use. ONLY a FULL repaint may stamp it (paintQuizState, and
+// two letters that drive the marks, and whether each letter names an answer in use.
+// ONLY a FULL repaint may stamp it (paintQuizState, and
 // revealAnswer — which clears first): a partial painter certifying it would lie after a SNAP,
 // where the target state's own call fires (${lock ? 'applyLock' : 'applySelection'}) but the previous state's classes remain
 // (snap clears inline styles, never classes) — a stamped signature then made the trailing
