@@ -99,14 +99,18 @@ export interface RemovalAsk extends Removal {
 /** What of it is asked about: none and the delete just goes. */
 export const askedOf = (leaves: readonly Leaves[]): Leaves[] => leaves.filter((l) => l.how !== 'quiet' && l.how !== 'hidden');
 
+const seenUp = (l: Leaves) => l.how === 'air' || l.how === 'maybe';
+/** Whether "remove anyway" was about `l`: its Out was sent, or the page could not see it and still cannot. */
+const missedCovers = (named: readonly Leaves[], l: Leaves) => named.some((n) => whichOf(n) === whichOf(l) && !(n.how === 'unseen' && seenUp(l)));
+
 /** Whether the answer to `ask` still covers the delete as it stands: nothing goes off that the question
  *  did not name that way, and no cue joined it. After a missed Out the question said it may be up, and
  *  that covers however it reads by now. */
 export function answerStands(ask: RemovalAsk, leaves: readonly Leaves[], cues: readonly ShowCue[]): boolean {
-  const keyOf = (l: Leaves) => (ask.missed ? whichOf(l) : `${whichOf(l)}:${l.how}`);
+  const keyOf = (l: Leaves) => `${whichOf(l)}:${l.how}`;
   const named = new Set(ask.leaves.map(keyOf));
   const known = new Set(ask.cueIds);
-  return askedOf(leaves).every((l) => named.has(keyOf(l))) && removalCues(ask, cues).every((c) => known.has(c.id));
+  return askedOf(leaves).every((l) => (ask.missed ? missedCovers(ask.leaves, l) : named.has(keyOf(l)))) && removalCues(ask, cues).every((c) => known.has(c.id));
 }
 
 /** What is up, or may be, once every Out went through: a Take pressed meanwhile, or one still on its way
@@ -117,8 +121,8 @@ export const stillUp = (removal: Removal, air: RemovalAir): Leaves[] => askedOf(
  *  was sent. A delete can wait for the save before it, and more can go off by then than when it was
  *  judged: another cue of the graphic deleted meanwhile, or a Take. */
 export function mayWrite(removal: Removal, air: RemovalAir, done: { leaves: readonly Leaves[]; missed?: boolean }): boolean {
-  const settled = new Set(done.leaves.filter((l) => done.missed || (l.how !== 'air' && l.how !== 'maybe')).map(whichOf));
-  return removalLeaves(removal, air).every((l) => settled.has(whichOf(l)) && (done.missed || (l.how !== 'air' && l.how !== 'maybe')));
+  const settled = new Set(done.leaves.filter((l) => !seenUp(l)).map(whichOf));
+  return removalLeaves(removal, air).every((l) => (done.missed ? missedCovers(done.leaves, l) : settled.has(whichOf(l)) && !seenUp(l)));
 }
 
 const NAMED = 3;
@@ -138,13 +142,14 @@ export function removalQuestion(ask: RemovalAsk, also: { graphic?: string; pictu
   const n = ask.cueIds.length;
   const what = also.graphic !== undefined ? `“${short(also.graphic)}” and its ${plural(n, 'cue')}` : n > 1 ? plural(n, 'cue') : 'it';
   const remove = `remove ${what}${also.pictures ? ` with ${plural(also.pictures, 'picture')}` : ''}`;
-  if (ask.missed) return `Out did not go through. ${listed(ask.leaves)} may still be on air. R${remove.slice(1)} anyway?`;
   const air = of('air'), maybe = of('maybe'), unseen = of('unseen');
+  const blind = unseen.length ? `NoaCG cannot see what is on air now. If ${listed(unseen)} is up, it stays up.` : '';
+  if (ask.missed) return ['Out did not go through.', `${listed(ask.leaves.filter((l) => l.how !== 'unseen'))} may still be on air.`, blind, `R${remove.slice(1)} anyway?`].filter(Boolean).join(' ');
   const off = air.length + maybe.length;
   return [
     air.length ? `${listed(air)} ${air.length === 1 ? 'is' : 'are'} on air.` : '',
     maybe.length ? `${listed(maybe)} may be on air.` : '',
-    unseen.length ? `NoaCG cannot see what is on air now. If ${listed(unseen)} is up, it stays up.` : '',
+    blind,
     off ? `Take ${off === 1 ? 'it' : 'them'} off air and ${remove}?` : `R${remove.slice(1)}?`,
   ].filter(Boolean).join(' ');
 }

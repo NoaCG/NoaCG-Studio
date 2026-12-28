@@ -126,6 +126,14 @@ test('after a missed Out the answer also covers what the page could not see', ()
   assert.equal(answerStands(ask, leaves, offline.cues), true);
   assert.equal(mayWrite(both, offline, { leaves, missed: true }), true);
   assert.equal(answerStands({ ...ask, leaves: leaves.slice(0, 1) }, leaves, offline.cues), false);
+  assert.equal(removalQuestion(ask), 'Out did not go through. “Anna” may still be on air. NoaCG cannot see what is on air now. If “Logo” is up, it stays up. Remove 3 cues anyway?');
+  // Seen on air by then, it is asked about first: no Out was ever sent for it.
+  const back = air({ liveCue: { Strap: 'anna', Bug: 'bug' } });
+  assert.deepEqual(said(both, back), ['air Anna', 'air Logo']);
+  assert.equal(answerStands(ask, removalLeaves(both, back), back.cues), false);
+  assert.equal(mayWrite(both, back, { leaves, missed: true }), false);
+  // Seen, and not up.
+  assert.equal(mayWrite(both, air({ liveCue: { Strap: 'anna' } }), { leaves, missed: true }), true);
 });
 
 test('a delete that waited for a save is judged again as it is written', () => {
