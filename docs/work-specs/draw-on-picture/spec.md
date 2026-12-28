@@ -68,6 +68,8 @@ Derived choices, all reversible.
   Take in `sessionStorage`; a window with no such number (new, or opened after one was closed) stays
   black until the next Take. A drawing page that starts first copies the stills, the shown state and the
   number from the window, or it would have nothing to give back. Without a drawing page it stays black.
+  Both pages are page loads of their own that never open the library: a sign-in or sign-out in another tab
+  reloads every page that has it open.
 - R9. Space and Enter never press Take or Marks off, also when that button was clicked last.
 - R10. A Take is prepared whole and then put up in one drawing step: no half picture, no empty frame. The
   picture window answers with the number of the Take it put up. With no answer in two seconds the page
@@ -81,7 +83,7 @@ Derived choices, all reversible.
   without the app shell. When the still is not 16:9 the rest is black. Outside full screen
   a mixer may also capture the title and address bar, so the drawing page says while that is so: "Not in
   full screen. Double-click the picture window, or crop it in your mixer."
-- R13. Take and Marks off are shut while no picture window answers, and while the one that answers says it
+- R13. Take and Marks off are shut while no picture window answers, and while one that answers says it
   is not visible (`visibilityState`): "The picture window is covered. Leave a part of it showing." Chrome
   stops painting a window that is completely covered or minimised, so the mixer would keep the old
   picture and get the new one at a later moment that nobody pressed. A picture that is put up while the
@@ -112,6 +114,7 @@ Derived choices, all reversible.
 | Escape in full screen | the title bar shows on that screen | the picture window is not in full screen |
 | The window is completely covered or minimised | the mixer keeps the old picture (minimised: black) | that it is covered; Take is shut |
 | The source is the programme picture | an old drawing can be frozen again | the guide says to use a clean feed |
+| Another tab signs in or out | unchanged | nothing |
 | A sleeping screen | kept awake while the browser allows it | nothing |
 
 ## Acceptance criteria
@@ -141,6 +144,8 @@ Seen on 28 December 2026 with OBS 32.0.4 and Chrome 159 on Windows Server 2025: 
 110 ms with the window in front or in full screen, and 12 of 12 with as little as 10 pixels of it showing
 beside another window; 0 of 16 when it was completely covered or minimised, while the window itself
 reported "hidden". OBS's older BitBlt method showed black.
+The same try with this page itself, window capture on Automatic: every Take arrived within 125 ms in full
+screen and with 10 pixels showing, and Take was shut while the window was completely covered.
 On Windows and on a Mac, with OBS: Take arrives with the picture window in front, covered, on another
 desktop and in full screen on a second display. What does not work is said on the page or in the guide.
 A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with

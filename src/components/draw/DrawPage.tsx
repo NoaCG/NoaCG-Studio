@@ -203,11 +203,15 @@ export default function DrawPage() {
 
   // ── Take ──
   const drawing = !!still && !live;
-  const seen = view.windows.some((w) => w.visible);
-  const canTake = drawing && sender === 'yes' && seen;
+  const [preparing, setPreparing] = useState(false);
+  // One press at a time while a picture is made ready, so that none overtakes another.
+  const ready = sender === 'yes' && !preparing && view.windows.length > 0 && view.windows.every((w) => w.visible);
+  const canTake = drawing && ready;
   const take = async () => {
     if (!canTake || !still) return;
+    setPreparing(true);
     const file = await still.file;
+    setPreparing(false);
     if (file) link.current?.take(file, marks);
     else setLine('The picture could not be prepared. Freeze it again.');
   };
@@ -282,7 +286,7 @@ export default function DrawPage() {
         ) : (
           <>
             <button className="primary draw-take" disabled={!canTake} onClick={() => void take()} {...noKeys}>Take</button>
-            <button disabled={sender !== 'yes' || !seen || !view.held?.shown} onClick={() => link.current?.marksOff()} {...noKeys}>Marks off</button>
+            <button disabled={!ready || view.press === 'waiting' || !view.held?.shown} onClick={() => link.current?.marksOff()} {...noKeys}>Marks off</button>
           </>
         )}
         {!answered && <button disabled={opening === 'waiting'} onClick={openWindow}>Open the picture window</button>}

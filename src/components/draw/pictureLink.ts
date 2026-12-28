@@ -84,7 +84,8 @@ export function createPictureEnd(o: {
   };
 }
 
-/** What became of the last press: `covered` went up in a window nobody could see. */
+/** What became of the last press, over every window that was open for it: `silent` when one did not
+ *  answer, `covered` when it went up in one that nobody could see. */
 export type PressState = 'none' | 'waiting' | 'up' | 'covered' | 'silent';
 export interface DrawView { windows: WindowState[]; held: Picture | null; press: PressState }
 export interface DrawEnd {
@@ -111,74 +112,82 @@ export function createDrawEnd(o: {
   const now = o.now ?? Date.now;
   const later = o.later ?? ((run, ms) => setTimeout(run, ms));
   const windows = new Map<string, WindowState & { missed: number }>();
-  /** The last picture sent or copied from a window. */
-  let known: Picture | null = null;
-  let press: { n: number; state: PressState } = { n: 0, state: 'none' };
+  /** What a window has said it holds, sent from here or copied from it. */
+  let held: Picture | null = null;
+  /** The last press: its picture, whether its time to answer is over, and what each window came to. */
+  let press: { picture: Picture; late: boolean; came: Map<string, 'waiting' | 'covered' | 'up'> } | null = null;
   let closed = false;
 
   // Above every number a window has said, so a page opened later never repeats one.
-  const next = () => Math.max(now(), press.n + 1, (known?.n ?? 0) + 1, ...[...windows.values()].map((w) => (w.n ?? 0) + 1));
+  const next = () => Math.max(now(), ...[press?.picture.n, held?.n, ...[...windows.values()].map((w) => w.n)].map((n) => (n ?? 0) + 1));
+  const holding = () => (held && [...windows.values()].some((w) => w.n === held?.n) ? held : null);
+  const pressState = (): PressState => {
+    const came = [...(press?.came.values() ?? [])];
+    if (!press || !came.length) return 'none';
+    if (came.includes('waiting')) return press.late ? 'silent' : 'waiting';
+    return came.includes('covered') ? 'covered' : 'up';
+  };
 
-  const sent = (n: number) => {
-    press = { n, state: 'waiting' };
+  const send = (picture: Picture, message: LinkMessage) => {
+    const mine = { picture, late: false, came: new Map([...windows.keys()].map((win) => [win, 'waiting' as const])) };
+    press = mine;
+    o.channel.postMessage(message);
     later(() => {
-      if (closed || press.n !== n || press.state !== 'waiting') return;
-      press = { n, state: 'silent' };
-      o.changed();
+      mine.late = true;
+      if (!closed && press === mine) o.changed();
     }, ANSWER_MS);
     o.changed();
   };
 
-  const holding = () => (known && [...windows.values()].some((w) => w.n === known?.n) ? known : null);
-
   const heard = (w: WindowState) => {
     windows.set(w.win, { ...w, missed: 0 });
-    if (w.n !== null && w.n === press.n && press.state !== 'none') {
-      if (w.visible) press = { ...press, state: 'up' };
+    if (press && w.n === press.picture.n) {
+      held = press.picture;
       // Seen once is up: covering the window afterwards takes nothing back.
-      else if (press.state !== 'up') press = { ...press, state: 'covered' };
+      const came = press.came.get(w.win);
+      if (came && came !== 'up') press.came.set(w.win, w.visible ? 'up' : 'covered');
     }
-    if (w.n !== null && !holding() && press.state !== 'waiting') o.channel.postMessage({ t: 'copy', win: w.win });
-    if (w.n === null && w.wants !== null && w.wants === known?.n && o.sends()) o.channel.postMessage({ t: 'give', win: w.win, picture: known });
+    if (w.n !== null && !holding()) o.channel.postMessage({ t: 'copy', win: w.win });
+    if (w.n === null && w.wants !== null && w.wants === held?.n && o.sends()) o.channel.postMessage({ t: 'give', win: w.win, picture: held });
+  };
+  const gone = (win: string) => {
+    press?.came.delete(win);
+    return windows.delete(win);
   };
 
   o.channel.onmessage = ({ data }) => {
     if (closed) return;
     if (data.t === 'here') heard({ win: data.win, n: data.n, wants: data.wants, visible: data.visible, full: data.full });
-    else if (data.t === 'held' && !holding() && press.state !== 'waiting') known = data.picture;
-    else if (data.t === 'bye') windows.delete(data.win);
+    else if (data.t === 'held' && !holding()) held = data.picture;
+    else if (data.t === 'bye') gone(data.win);
     else return;
     o.changed();
   };
 
   const ping = () => {
     if (closed) return;
-    let gone = false;
+    let left = false;
     for (const [win, w] of windows) {
       w.missed += 1;
-      if (w.missed > MISSED) gone = windows.delete(win) || gone;
+      if (w.missed > MISSED) left = gone(win) || left;
     }
     o.channel.postMessage({ t: 'ping' });
-    if (gone) o.changed();
+    if (left) o.changed();
   };
   ping();
 
   return {
-    view: () => ({ windows: [...windows.values()], held: holding(), press: press.state }),
+    view: () => ({ windows: [...windows.values()], held: holding(), press: pressState() }),
     take: (still, marks) => {
       if (!o.sends()) return;
-      const n = next();
-      known = { n, at: now(), still, marks, shown: true };
-      o.channel.postMessage({ t: 'take', picture: known });
-      sent(n);
+      const picture = { n: next(), at: now(), still, marks, shown: true };
+      send(picture, { t: 'take', picture });
     },
     marksOff: () => {
-      const held = holding();
-      if (!o.sends() || !held?.shown) return;
-      const n = next();
-      known = { ...held, n, shown: false };
-      o.channel.postMessage({ t: 'bare', n, of: held.n });
-      sent(n);
+      const up = holding();
+      if (!o.sends() || !up?.shown || pressState() === 'waiting') return;
+      const picture = { ...up, n: next(), shown: false };
+      send(picture, { t: 'bare', n: picture.n, of: up.n });
     },
     ping,
     close: () => {
@@ -197,10 +206,12 @@ export function windowWords(view: DrawView, was: boolean, opening: 'no' | 'waiti
     return opening === 'no' && was ? ['The picture window is closed.'] : [];
   }
   const words: string[] = [];
-  if (press === 'silent') words.push('The picture window did not answer.');
-  if (press === 'covered') words.push('The picture window was covered. The mixer may still show the old picture.');
-  if (windows.every((w) => !w.visible)) words.push('The picture window is covered. Leave a part of it showing.');
-  else if (windows.every((w) => !w.full)) words.push('Not in full screen. Double-click the picture window, or crop it in your mixer.');
-  if (windows.length > 1) words.push(`${windows.length} picture windows are open.`);
+  const many = windows.length > 1;
+  const one = many ? 'A picture window' : 'The picture window';
+  if (press === 'silent') words.push(`${one} did not answer.`);
+  if (press === 'covered') words.push(`${one} was covered. The mixer may still show the old picture.`);
+  if (windows.some((w) => !w.visible)) words.push(many ? 'A picture window is covered. Leave a part of it showing, or close it.' : 'The picture window is covered. Leave a part of it showing.');
+  else if (windows.some((w) => !w.full)) words.push('Not in full screen. Double-click the picture window, or crop it in your mixer.');
+  if (many) words.push(`${windows.length} picture windows are open.`);
   return words;
 }

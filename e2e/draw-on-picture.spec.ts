@@ -1,3 +1,4 @@
+// covers: src/components/draw/**, src/app/drawHash.ts
 // DRAW ON A PICTURE (docs/work-specs/draw-on-picture/spec.md AC-1, AC-2, AC-3, AC-5, AC-6): the picture
 // window, which a video mixer shows to viewers, changes on Take and Marks off and on nothing else.
 // The strokes and the line between the two pages have their own Node test, scripts/draw-on-picture.test.mjs.
@@ -86,10 +87,15 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 test('the picture window changes on Take and Marks off alone', async ({ page }) => {
-  const sent: string[] = [];
   const picture = await openPicture(page);
   await expect(page.getByTestId('draw-held')).toHaveText('Empty');
-  page.context().on('request', (r) => { if (r.method() !== 'GET') sent.push(`${r.url()} ${r.postData() ?? ''}`); });
+  // From here on both pages only load their own files: nothing is posted, no address carries more than a
+  // file's name, and no socket is written to (a dev server's own sends a short sign of life).
+  const sent: string[] = [];
+  page.context().on('request', (r) => {
+    if (r.method() !== 'GET' || (/^(https?|wss?):/.test(r.url()) && r.url().length > 300)) sent.push(`${r.method()} ${r.url().slice(0, 300)}`);
+  });
+  for (const p of [page, picture]) p.on('websocket', (s) => s.on('framesent', (f) => { if (f.payload.length > 200) sent.push(s.url()); }));
 
   await freezeCamera(page);
   await button(page, 'Circle').click();
@@ -130,7 +136,7 @@ test('the picture window changes on Take and Marks off alone', async ({ page }) 
   await expect(button(page, 'Marks off')).toBeDisabled();
   const [bare] = await pixels(picture, [[1160, 540]]);
   expect(near(bare, GREEN), `no circle left: ${bare}`).toBe(true);
-  expect(sent.filter((r) => /blob:|data:image|"marks"|noacg-draw/.test(r))).toEqual([]);
+  expect(sent).toEqual([]);
 });
 
 test('a Take never shows an empty or a half picture', async ({ page }) => {
@@ -215,6 +221,25 @@ test('one drawing page sends, and a second one takes over only by its button', a
   await freezeCamera(second);
   await button(second, 'Take').click();
   await expect.poll(async () => near((await pixels(picture, [[10, 10]]))[0], GREEN)).toBe(true);
+
+  // A second picture window that is covered shuts Take, though the first one is in view.
+  const other = await context.newPage();
+  await other.goto('/app#/draw/picture');
+  await expect(second.getByText('2 picture windows are open.')).toBeVisible();
+  const cover = (state: string) => other.evaluate((s) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await cover('hidden');
+  await expect(second.getByText('A picture window is covered. Leave a part of it showing, or close it.')).toBeVisible();
+  await expect(button(second, 'Take')).toBeDisabled();
+  await cover('visible');
+  await button(second, 'Take').click();
+  await expect.poll(async () => near((await pixels(other, [[10, 10]]))[0], GREEN)).toBe(true);
+
+  // The studio is another page load than this one, both ways (src/main.tsx).
+  await second.evaluate(() => { (window as unknown as { same: boolean }).same = true; window.location.hash = '#/home'; });
+  await expect.poll(() => second.evaluate(() => (window as unknown as { same?: boolean }).same ?? false).catch(() => true)).toBe(false);
 });
 
 test('a refused source says so, and a trim goes when the shared window changes size', async ({ page }) => {

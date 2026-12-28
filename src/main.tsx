@@ -9,6 +9,7 @@ import { commitDurableWrites, hydrateDurableStore, settleLibraryFormat } from '.
 import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
+import { isDrawHash } from './app/drawHash';
 import { installTabSuggest } from './components/tabSuggest';
 import { leavingPractice, practised } from './model/practicePage';
 
@@ -41,20 +42,29 @@ if (!standsDown) {
   if (hostedAdMeasurement()) mountAdMeasurement();
 }
 
+/** Put the open work on disk; whether it all landed. */
+async function settleWork(): Promise<boolean> {
+  // The debounced autosaves write on this event (store/templateStore.ts, store/videoProjectStore.ts,
+  // components/home/useDeferredEdits.ts), as before an account reload (backend/accountLibrary.ts).
+  window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
+  const failed = await commitDurableWrites();
+  // Claimed here, so announce it as an unclaimed one would be: the work stays open, unsaved.
+  if (failed) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: failed } }));
+  // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it), or the
+  // open video. Both stores are loaded by the time anything can fail, so this fetches nothing.
+  const [{ useTemplateStore }, { videoAutosaveKept }] = await Promise.all([import('./store/templateStore'), import('./store/videoProjectStore')]);
+  return !failed && useTemplateStore.getState().saved.status !== 'failed' && videoAutosaveKept();
+}
+
 // A page left open across a deploy asks for code files the new deploy no longer has: reload it at
 // a safe moment (app/deploySkew.ts, issue #758).
+if (!standsDown) installDeploySkewRecovery(LIVE_BUILD, settleWork);
+
+// Draw on a picture and the studio are two page loads, whichever way the address changes between them.
+const drawing = isDrawHash(window.location.hash);
 if (!standsDown) {
-  installDeploySkewRecovery(LIVE_BUILD, async () => {
-    // The debounced autosaves write on this event (store/templateStore.ts, store/videoProjectStore.ts,
-    // components/home/useDeferredEdits.ts), as before an account reload (backend/accountLibrary.ts).
-    window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
-    const failed = await commitDurableWrites();
-    // Claimed here, so announce it as an unclaimed one would be: the work stays open, unsaved.
-    if (failed) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: failed } }));
-    // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it), or the
-    // open video. Both stores are loaded by the time anything can fail, so this fetches nothing.
-    const [{ useTemplateStore }, { videoAutosaveKept }] = await Promise.all([import('./store/templateStore'), import('./store/videoProjectStore')]);
-    return !failed && useTemplateStore.getState().saved.status !== 'failed' && videoAutosaveKept();
+  window.addEventListener('hashchange', () => {
+    if (isDrawHash(window.location.hash) !== drawing) void settleWork().catch(() => false).then(() => window.location.reload());
   });
 }
 
@@ -80,7 +90,9 @@ async function boot(): Promise<void> {
   // delete became final once, and what this browser kept for their audience goes with them.
   const [{ startAutoSync }, { followProductionsGone }] = await Promise.all([import('./backend/syncController'), import('./audience/localAudience')]);
   followProductionsGone();
-  startAutoSync();
+  // The library reloads every page it is open in when the account changes; a picture on its way to a mixer
+  // must not go with it (docs/work-specs/draw-on-picture/spec.md R8).
+  if (!drawing) startAutoSync();
   if (hostedAdMeasurement()) {
     subscribeAuth((state) => {
       if (state.status === 'signed-in') void getAccessToken().then(measureRegistration).catch(() => undefined);

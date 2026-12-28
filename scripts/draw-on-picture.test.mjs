@@ -101,7 +101,7 @@ function rig() {
 const MARKS = addStroke([], [[500, 500], [600, 500]], 'ring', YELLOW, false);
 const still = (name) => new Blob([name]);
 
-test('Take puts up the picture and its marks together, Marks off the same picture without them', async () => {
+test('Take puts up the picture and its marks, and until it is answered the page shows what the window holds', async () => {
   const r = rig();
   const page = r.page();
   const win = r.picture('a');
@@ -111,6 +111,22 @@ test('Take puts up the picture and its marks together, Marks off the same pictur
   assert.equal(page.end.view().press, 'waiting');
   await settle();
   assert.equal(page.end.view().press, 'up');
+  win.hold = new Promise(() => {});
+  page.end.take(still('two'), []);
+  await settle();
+  assert.equal(await page.end.view().held.still.text(), 'one', 'an unanswered Take: the window still holds the one before');
+  r.late();
+  assert.equal(await page.end.view().held.still.text(), 'one');
+});
+
+test('Marks off keeps the picture and the time of its Take', async () => {
+  const r = rig();
+  const page = r.page();
+  const win = r.picture('a');
+  await settle();
+  const file = still('one');
+  page.end.take(file, MARKS);
+  await settle();
   const at = page.end.view().held.at;
   r.tick(5000);
   page.end.marksOff();
@@ -258,13 +274,27 @@ test('two windows show the same Take, and a crashed one is gone after its missed
   await settle();
   assert.deepEqual([a.painted.length, b.painted.length], [1, 1]);
   assert.match(windowWords(page.end.view(), true, 'no').join(' '), /2 picture windows/);
-  // A crash says nothing: the window's channel is simply gone.
+  // One of the two that is covered, or does not answer, is never hidden by the other.
+  b.visible = false;
+  page.end.take(still('two'), MARKS);
+  await settle();
+  assert.equal(page.end.view().press, 'covered');
+  assert.match(windowWords(page.end.view(), true, 'no').join(' '), /A picture window is covered/);
+  b.visible = true;
+  b.broken = true;
+  page.end.take(still('three'), MARKS);
+  await settle();
+  assert.equal(page.end.view().press, 'waiting');
+  r.late();
+  assert.equal(page.end.view().press, 'silent');
+  // A crash says nothing: the window's channel is simply gone, and with it what was said of it.
   b.channel.close();
   for (let i = 0; i < 3; i += 1) { page.end.ping(); await settle(); }
   assert.equal(page.end.view().windows.length, 2, 'a few late answers are forgiven');
   page.end.ping();
   await settle();
   assert.deepEqual(page.end.view().windows.map((w) => w.win), ['a']);
+  assert.equal(page.end.view().press, 'up');
 });
 
 test('the words say when no window opened and when one was closed', () => {
