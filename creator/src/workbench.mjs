@@ -1086,6 +1086,7 @@ export class Workbench {
       const { title } = this.graphics.find((one) => one.name === graphic);
       const original = this.graphics.find((one) => one.name === base)?.title;
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
+      const page = this.#entry(graphic);
       let chosen = null;
       // Their previews hold the folders open.
       await this.#letGo(open, all);
@@ -1101,12 +1102,12 @@ export class Workbench {
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
-          await this.own.moved(project.folder, graphic, base, was?.[base]);
+          await this.own.moved(project.folder, graphic, base, was?.[base], page);
           await remove(graphic);
           kept = base;
         });
         chosen = step;
-        await this.own.recorded(step, was, history.steps);
+        await this.own.recorded(step, was, history.steps, graphic === base ? undefined : base);
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);
@@ -1147,16 +1148,19 @@ export class Workbench {
   }
 
   /** One change by the person as one step of undo.
-   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it */
-  step(label, work) {
+   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
+   *  @param {{ even?: boolean }} [options] `even` when no file changes there is a step */
+  step(label, work, { even = false } = {}) {
     this.#stopCheck();
     return this.#next(async (open) => {
-      const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, async () => {
+      const { sheets } = this.project;
+      const { result: graphics, step } = await open.history.turn({ label, by: 'person', even }, async () => {
         const made = await work(open);
         // Before the step is there to be undone, the picture knows of it.
         await this.#follow(open);
         return made;
       });
+      if (step) await this.own.recorded(step, sheets, open.history.steps);
       if (step) for (const name of graphics) open.why.delete(name);
       if (step) await open.talk.touched(graphics, step);
       if (step && graphics.some((name) => !open.owed.has(name))) {

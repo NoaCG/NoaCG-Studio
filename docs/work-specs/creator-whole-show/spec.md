@@ -145,7 +145,7 @@ Everything below is a derived choice.
 - **R2.** Creator compares the file before and after a message and says in its own words what changed: rows added and removed by their
   labels, "Order changed", and each equipment row whose message changed, by itself. The agent's own words are not the source.
 - **R3.** An order that the person made by hand is a change of the project like any other: the agent hears of it with the next message, as of
-  other files today, and changes it only when asked. A row is moved by which row it is, never by its place in a shorter or gathered list.
+  other files today, and changes it only when asked. A new graphic for the show gets its row there without being asked for. A row is moved by which row it is, never by its place in a shorter or gathered list.
 - **R4.** Until a show is added, nothing of it is in Studio, so a change before that needs no question. The summary is made new each time it opens.
 - **R5.** Once it is added, Studio is the original. Adding again does what it does today: update the graphics or add them again. Changed cue words,
   order and equipment stay in Creator, and the summary says so (E9), until part E of [change a show](../change-show/spec.md) lands: then changed words and order go to Studio as a suggestion.
@@ -158,9 +158,8 @@ Everything below is a derived choice.
   so does a table that was added from the first sheet of a file before this.
 - **V2.** Refresh reads all sheets of the file again in one step of undo. As today, a graphic whose values cannot be read keeps all of its
   last ones, and the others follow. What stayed is named, with the sheet that is gone.
-- **V3.** The workbook in which a person types a whole show is Studio's "Make my sheet"; its part for any production is
-  issue #4636, part 3 of [type on graphic](../type-on-graphic/spec.md). Creator makes no second one. Until that part is live, the result names each graphic's
-  own spreadsheet, as today.
+- **V3.** One Excel file for the words of all graphics of a project: [its rules](spreadsheet.md). Studio's "Make my sheet" stays the workbook of a
+  production.
 
 ## Preserved behaviour
 

@@ -55,6 +55,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |
 | `src/material.mjs` | The project's folder `material`, and what the agent is told about it |
 | `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
+| `src/showbook.mjs` | The one Excel file with the words of all graphics of a project |
 | `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
 | `src/zip.mjs` | Reads a ZIP from outside within limits, before anything of it is written |
 | `src/elsewhere.mjs` | Templates for SPX and CasparCG, OGraf graphics and HTML pages that were not made with NoaCG: how they are found, what stays out, and how they go out again |

@@ -232,8 +232,8 @@ function done(entry, open, last) {
   if (missing.length) lines.push(did(WARN, `Not made yet: ${listOf(missing)}.`, true));
   // One line for all when they fare alike, and else one for each kind.
   const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
-  // And those of the message before, looked at in this one.
-  for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name)) looks.push([name, look]);
+  // And those of the message before, looked at in this one. One that was only written again as it was needs no look.
+  for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name) && look === 'after') looks.push([name, look]);
   for (const [kind, text, bad] of LOOKED) {
     const those = looks.filter(([, look]) => look === kind).map(([name]) => titleOf(name));
     if (those.length) lines.push(did(EYE, those.length === changed.length && looks.length === changed.length ? text : `${listOf(those)}: ${text[0].toLowerCase()}${text.slice(1)}`, bad));

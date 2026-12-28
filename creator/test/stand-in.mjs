@@ -332,6 +332,9 @@ async function answer(sessionId, prompt) {
     write('lower-third/css/template.css', 'b { color: gold }')();
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', kind: 'other', name: 'done', rawInput: { result: 'ok' } });
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: text.includes('gone') ? `${picture}.gone.jpg` : picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Save the same again/.test(text)) {
+    await edit(sessionId, 'lower-third/index.html', fs.readFileSync(path.join(project, 'lower-third', 'index.html'), 'utf8'));
+    talk('It is as it was.');
   } else if (/^Write \S+: /.test(text)) {
     const [, name, words] = /^Write (\S+): ([\s\S]*)$/.exec(text);
     await edit(sessionId, name, words);

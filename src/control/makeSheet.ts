@@ -9,8 +9,8 @@ import type { BindingEntry, OfferedValue, ProductionBindings } from '../model/pr
 import { ownReaderHolds } from '../model/ownReaderHolds';
 import { preparedMessageField, ownSheetGraphics, type Show } from '../model/shows';
 import { collectionFields } from '../model/productionData';
+import { pressedFields } from './cellWords';
 import { fieldDescriptors } from './controlModel';
-import { pressedFields } from './cueTyping';
 import { fillMatches } from './fillMore';
 import { KIT_SHEETS, type KitSheet } from './kitSheets';
 import { fieldValue } from './sheetSource';

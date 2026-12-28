@@ -767,8 +767,30 @@ async function own() {
   await until(async () => (await view()).state, 'idle');
   await until(() => window.isVisible('#given'), false);
 
-  // Escape goes back from the first screen to the same graphic, and a button there says so.
+  // One Excel file for all graphics: it opens, a cell is typed, and Refresh brings it.
   await window.click('#strip button:has-text("Reporter")');
+  const opened = path.join(root, 'opened.txt');
+  fs.rmSync(opened, { force: true });
+  await window.click('#data button:has-text("Spreadsheet for the show")');
+  await window.waitForSelector('#data span:has-text("show.xlsx")');
+  await until(async () => fs.existsSync(opened), true);
+  const show = fs.readFileSync(opened, 'utf8');
+  const zip = await JSZip.loadAsync(fs.readFileSync(show));
+  const words = await zip.file('xl/sharedStrings.xml').async('string');
+  const said = await field('f0').inputValue();
+  assert.ok(words.includes(`>${said}<`), `${said} is not in the spreadsheet`);
+  zip.file('xl/sharedStrings.xml', words.replace(`>${said}<`, '>Kim Virta<'));
+  fs.writeFileSync(show, await zip.generateAsync({ type: 'nodebuffer' }));
+  await see('6 spreadsheet for the show');
+  await window.click('#data button:has-text("Refresh")');
+  await until(() => field('f0').inputValue(), 'Kim Virta');
+  await until(shown('#f0'), 'Kim Virta');
+  await window.waitForSelector('#notice:has-text("Changed ")');
+  await see('6 spreadsheet refreshed');
+  await window.click('#undo');
+  await until(shown('#f0'), said);
+
+  // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.fill('#message', 'Not sent yet');
   await window.click('#home');
   await window.click('#settings');
@@ -1034,6 +1056,12 @@ try {
   await until(async () => (await window.locator('#talk .agent').last().innerText()).trim(), 'From the museum and https://example.org/c. See index.html.');
   assert.deepEqual(await window.locator('#talk .agent').last().locator('a').evaluateAll((all) => all.map((one) => one.href)), ['https://example.org/a_(b)', 'https://example.org/c']);
   await until(async () => (await view()).state, 'idle');
+
+  // A file that is written again with the same words is no change, so nobody has to look at it.
+  await say('Save the same again');
+  await window.waitForSelector('text=It is as it was.');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.locator('#talk .done').last().innerText().then((said) => said.trim()), 'Done');
 
   await say('Show a table');
   await until(() => window.locator('#talk .agent table').last().evaluate((table) => [...table.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join('/')).join(' ')), 'Name/Role Aino/Host | Guest Lee/');
