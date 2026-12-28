@@ -480,18 +480,20 @@ test('a newer file with another name changes nothing until the person says so, a
   await bench.settled();
   assert.deepEqual([await values(one), await values(two)], [{ f0: 'Maya', f1: 'South | 22\nNorth | 20' }, { f0: 'Lee', f1: '90' }]);
   let view = await bench.view();
+  let again;
   assert.equal(view.newer, null);
-  assert.match(view.notice, /^2 graphics follow results-22-40\.xlsx now\.$/);
+  assert.match(view.notice, /^2 graphics are connected to results-22-40\.xlsx now\.$/);
   assert.equal(linked()[one].table, 'results-22-40 Parties.csv');
   // Both files are still there, and one Undo takes all of it back.
   assert.equal(view.tables.length, 4);
   await bench.undo();
   assert.deepEqual([await values(one), await values(two)], before);
   assert.equal(linked()[two].table, 'results-20-15 People.csv');
-  // The same file once more asks once more.
-  await bench.own.add([path.join(root, 'from', 'results-22-40.xlsx')]);
-  assert.equal((await bench.view()).newer.instead.length, 1);
-  await bench.redo();
+  // The question is there again, and a logo that is added does not take it away.
+  await bench.own.add([file('Logo.png', 'a')]);
+  ({ newer: again } = await bench.view());
+  await bench.own.takeNewer(again.id, again.instead[0].id);
+  assert.equal((await values(two)).f1, '90');
   // The third file of the evening takes the place of the second.
   await bench.own.add([file('results-23-10.xlsx', await workbook(results({ people: [['Lee', '95']] })))]);
   view = await bench.view();
@@ -522,7 +524,22 @@ test('what a person wrote stays with a newer file, and a row that is gone is tol
   await bench.own.add([file('last.xlsx', await workbook(results({})))]);
   ({ newer } = await bench.view());
   await bench.own.takeNewer(newer.id, newer.instead[0].id);
-  assert.match((await bench.view()).notice, /Not connected to a table, so unchanged: /);
+  assert.match((await bench.view()).notice, /Not connected to it, so unchanged: /);
+});
+
+test('the numbers of a rehearsed election evening all follow the newer file, in the order of that file', async () => {
+  const { one, two } = await evening();
+  const parties = Array.from({ length: 8 }, (_, i) => [`Party ${i + 1}`, String(20 - i)]);
+  const people = Array.from({ length: 12 }, (_, i) => [`Person ${i + 1}`, String(9000 - i)]);
+  const moved = (rows) => rows.map(([name, votes]) => [name, String(Number(votes) * 3)]).reverse();
+  await bench.own.add([file('first.xlsx', await workbook(results({ parties, people: [...people, ['Lee', '1']] })))]);
+  let { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  await bench.own.add([file('second.xlsx', await workbook(results({ parties: moved(parties), people: moved([...people, ['Lee', '1']]) })))]);
+  ({ newer } = await bench.view());
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  assert.equal((await values(one)).f1, moved(parties).map((row) => row.join(' | ')).join('\n'));
+  assert.deepEqual(await values(two), { f0: 'Lee', f1: '3' });
 });
 
 test('a file of which only some sheets fit is not offered, and says which', async () => {
@@ -561,6 +578,74 @@ test('a file that got more sheets is still the newer one', async () => {
   const { newer } = await bench.view();
   await bench.own.takeNewer(newer.id, newer.instead[0].id);
   assert.deepEqual(await values(one), { f0: 'Aino', f1: 'Judge' });
+});
+
+test('a question about a newer file never stops the window, and goes away with the file', async () => {
+  await evening();
+  await bench.own.add([file('results-22-40.xlsx', await workbook(results(NEWER)))]);
+  const at = path.join(project, 'material', 'results-20-15 Parties.csv');
+  const text = fs.readFileSync(at);
+  fs.writeFileSync(at, '');
+  assert.equal((await bench.view()).newer, null);
+  fs.writeFileSync(at, text);
+  const { newer } = await bench.view();
+  assert.equal(newer.instead.length, 1);
+  await bench.own.takeNewer(newer.id, null);
+  await bench.own.takeNewer(newer.id, null);
+  assert.deepEqual([(await bench.view()).newer, (await bench.view()).notice], [null, null]);
+});
+
+test('graphics on two older files are asked about each, and the ones that stay are named', async () => {
+  const [one, two] = await graphics();
+  await bench.own.add([file('a.csv', CSV), file('b.csv', CSV)]);
+  await bench.own.follow(one, 'a.csv');
+  await bench.own.follow(two, 'b.csv');
+  await bench.own.add([file('c.csv', CSV.replace('Coach', 'Judge')), file('d.csv', CSV.replace('Coach', 'Mayor'))]);
+  let { newer } = await bench.view();
+  assert.deepEqual([newer.name, newer.instead.map(({ name }) => name)], ['c.csv', ['a.csv', 'b.csv']]);
+  await bench.own.takeNewer(newer.id, 'b.csv');
+  assert.match((await bench.view()).notice, /^1 graphic is connected to c\.csv now\. Not connected to it, so unchanged: /);
+  assert.deepEqual([(await values(one)).f1, (await values(two)).f1], ['Coach', 'Judge']);
+  ({ newer } = await bench.view());
+  assert.deepEqual([newer.name, newer.instead.map(({ name }) => name)], ['c.csv', ['a.csv']]);
+  await bench.own.takeNewer(newer.id, 'a.csv');
+  // Of two files that came together the second is asked about after the first.
+  ({ newer } = await bench.view());
+  assert.deepEqual([newer.name, newer.instead.map(({ name, graphics }) => [name, graphics])], ['d.csv', [['c.csv', 2]]]);
+});
+
+test('a second Google Sheet with the same columns is asked about too', async () => {
+  const [one] = await graphics();
+  const link = (letter) => `https://docs.google.com/spreadsheets/d/${letter.repeat(44)}/edit`;
+  for (const letter of ['a', 'b', 'c']) {
+    requests.push(CSV.replace('Coach', letter));
+    await bench.own.sheet(link(letter));
+    const { newer, tables: [first] } = await bench.view();
+    if (letter === 'a') await bench.own.follow(one, first.name);
+    else await bench.own.takeNewer(newer.id, newer.instead[0].id);
+    assert.deepEqual(await values(one), { f0: 'Aino', f1: letter });
+  }
+});
+
+test('old values beside a new table are named, whatever became of the table before', async () => {
+  const [one, two] = await graphics();
+  await bench.own.add([file('a.csv', CSV), file('b.csv', 'Nr,Name,Role\n7,Mo,Host\n'), file('names.csv', 'Nr,Name\n1,Olga\n')]);
+  for (const name of [one, two]) await bench.own.follow(name, 'a.csv');
+  await bench.own.follow(one, 'b.csv');
+  assert.match((await bench.view()).notice, /stays as it was\. "1" is not one row/);
+  await bench.own.follow(one, 'names.csv');
+  assert.match((await bench.view()).notice, /Not in the new table, so unchanged: Role\./);
+  fs.rmSync(path.join(project, 'material', 'a.csv'));
+  await bench.own.follow(two, 'names.csv');
+  assert.match((await bench.view()).notice, /Not in the new table, so unchanged: Role\./);
+  // What was typed is named also when both tables say the same.
+  await bench.own.add([file('c.csv', CSV), file('d.csv', CSV)]);
+  await bench.own.follow(two, null);
+  await bench.own.follow(two, 'c.csv');
+  await bench.setText({ graphic: two, selector: '#f1', text: 'Head coach' });
+  await bench.own.follow(two, 'd.csv');
+  assert.match((await bench.view()).notice, /keeps what was changed by hand: Role\./);
+  assert.equal((await values(two)).f1, 'Head coach');
 });
 
 test('a table without one of the columns says what it leaves as it was', async () => {
