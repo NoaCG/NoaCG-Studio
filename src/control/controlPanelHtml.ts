@@ -47,10 +47,11 @@ import { machineToFollow, type FollowedMachine } from './machineFollow';
 import { machineForPage, RELAY_FOLLOW_PAGE_JS } from './relayFollow';
 import { isImageAsset } from '../assets/assetUtils';
 import { listColumns, listShape } from './listTable';
-import { underHeadings, withListShapes } from './listShapes';
+import { linkedFields, withListShapes } from './listShapes';
 import { orderRuleOf, type OrderRule } from './listOrder';
 import { clearedCells, fieldTable, tableCells, type FieldTable } from './fieldTable';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
+import { NAME_BOX_PAGE_CSS, NAME_BOX_PAGE_JS } from './litNamesPageJs';
 
 interface EmittedControl extends Omit<FieldDescriptor, 'list'> {
   value: string;
@@ -172,7 +173,7 @@ function emitArrangement(
 /** The descriptors + their current values, serialized into the page's generic renderer. */
 function emitControls(fields: SpxField[], events: ControlButton[], html: string, js: string): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
-  return underHeadings(withListShapes(withPressMins(fieldDescriptors(fields), events), { html, js }), (key) => byId.get(key)?.value).map((descriptor) => {
+  return linkedFields(withListShapes(withPressMins(fieldDescriptors(fields), events), { html, js }), (key) => byId.get(key)?.value).map((descriptor) => {
     const { list: shape, ...d } = descriptor;
     // Under headings of its own a list is a table as soon as they name columns, so it is emitted as one without.
     const named = listColumns(descriptor);
@@ -181,6 +182,8 @@ function emitControls(fields: SpxField[], events: ControlButton[], html: string,
     const order = columns && orderRuleOf(html, d.key, columns);
     return {
       ...d,
+      // The page reads its list itself, as it stands there.
+      ...(d.names ? { names: { ...d.names, text: '' } } : {}),
       value: byId.get(d.key)?.value ?? '',
       ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events), ...(order ? { order } : {}), ...(reading ? { reading } : {}), ...(headings ? { headings } : {}) } } : {}),
     };
@@ -385,7 +388,7 @@ function renderPanelPage(title: string, graphics: EmittedGraphic[]): string {
   .thumb { width:40px; height:40px; object-fit:contain; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
   .nolisten { display:none; max-width:680px; margin:14px auto 0; padding:12px 16px; border:1px solid #8a4a2a; border-radius:10px; background:#2d1c12; color:#f0c9a8; font-size:13px; line-height:1.5; }
   .nolisten strong { color:#f5d8bd; }
-${FIELD_TABLE_PAGE_CSS}</style>
+${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}</style>
 </head>
 <body>
 <header>
@@ -488,7 +491,7 @@ ${RELAY_FOLLOW_PAGE_JS}
 var refusals = relayFollowers(GRAPHICS);
 relayReady.push(refusals.start);
 ${ADJUSTED_VALUE_PAGE_JS}
-${FIELD_TABLE_PAGE_JS}
+${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 function el(tag, attrs, kids) {
   var e = document.createElement(tag);
@@ -646,7 +649,7 @@ GRAPHICS.forEach(function (g) {
     for (var k in empty) {
       if (state[k] === empty[k]) continue;
       cleared[k] = cleared[k] === undefined ? state[k] : lists[k] ? takenList(lists[k], cleared[k], state[k]) : cleared[k];
-      state[k] = empty[k];
+      setText(k, empty[k]);
       any = true;
     }
     if (!any) return;
@@ -663,7 +666,7 @@ GRAPHICS.forEach(function (g) {
   }
   function undoTable(empty) {
     if (holds(function () { undoTable(empty); })) return;
-    for (var k in empty) if (cleared[k] !== undefined) { state[k] = lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]; delete cleared[k]; }
+    for (var k in empty) if (cleared[k] !== undefined) { setText(k, lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]); delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
     keepWaiting();
@@ -691,8 +694,18 @@ GRAPHICS.forEach(function (g) {
     held = false;
     paintStaged();
   }
-  function onChange(field, value, waits) {
+  // An edit of a list takes the box that names a row of it along (litNames.ts).
+  function setText(field, value) {
+    var was = state[field];
     state[field] = value;
+    g.controls.forEach(function (c) {
+      if (!c.names || c.names.list !== field) return;
+      state[c.key] = litBoxes.follow(g.channel + ':' + c.key, String(was || ''), String(value || ''), String(state[c.key] || ''), c.names.reading, onAirHere());
+      if (repaint[c.key]) repaint[c.key]();
+    });
+  }
+  function onChange(field, value, waits) {
+    setText(field, value);
     if (turns.length > 0 && !inTurn) typedAt[field] = ++typing;
     if (!lists[field]) delete cleared[field];
     if (sendsAsTyped() && !waits) { press(sendTyped); return; }
@@ -1074,6 +1087,10 @@ GRAPHICS.forEach(function (g) {
       paint(isel.value || v);
       isel.onchange = function () { paint(isel.value); onChange(c.key, isel.value); };
       wrap.appendChild(el('div', { class: 'row' }, [isel, img]));
+    } else if (c.names) {
+      var names = nameBox(c, g.channel + ':' + c.key, function () { return String(state[c.names.list] || ''); }, function () { return String(state[c.key] || ''); }, function (value) { onChange(c.key, value); }, holds);
+      repaint[c.key] = names.paint;
+      wrap.appendChild(names.element);
     } else {
       var t = el('input', { type: 'text' });
       // THE CLOCK FIELD HOLDS THE WIRE VALUE, which while the clock runs carries its origin

@@ -64,7 +64,7 @@ function clearBar(clear, undo) {
   bar.appendChild(tableElement('button', '${FIELD_TABLE_CLEAR}', { type: 'button', title: '${FIELD_TABLE_CLEAR_HINT}', 'data-testid': 'field-table-clear' })).onclick = clear;
   return bar;
 }
-// A list whose columns another field names (listShapes.ts underHeadings): draw() makes its box, for the
+// A list whose columns another field names (listShapes.ts linkedFields): draw() makes its box, for the
 // columns in c.list.columns or, with none, as text. follow() makes it again once headings() names others.
 function headedBox(c, headings, draw) {
   // The next cue's box shares c, so the export's own rule is kept beside the one these columns allow.
