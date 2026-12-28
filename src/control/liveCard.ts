@@ -220,6 +220,22 @@ export function cardTeamNames(teams: readonly Pick<CardTeam, 'nameField' | 'titl
   });
 }
 
+/** Each name in two parts where another begins alike ("Northview Basketball Blue" beside "… Gold"): cut
+ *  short, the first part gives way and the part that tells them apart stays. `end` is empty otherwise. */
+export function cardNameParts(names: readonly string[]): { start: string; end: string }[] {
+  const lower = names.map((n) => n.toLowerCase());
+  return names.map((name, i) => {
+    let alike = 0;
+    lower.forEach((other, j) => {
+      let n = 0;
+      while (j !== i && other !== lower[i] && n < name.length && other[n] === lower[i][n]) n++;
+      alike = Math.max(alike, n);
+    });
+    const cut = name.lastIndexOf(' ', alike);
+    return cut > 0 ? { start: name.slice(0, cut), end: name.slice(cut) } : { start: name, end: '' };
+  });
+}
+
 /** A figure as the card shows it: a dash where the page has none to show. */
 export function cardFigure(field: string, values: Readonly<Record<string, string>> | null): string {
   if (!values || !Object.prototype.hasOwnProperty.call(values, field)) return '\u2013';

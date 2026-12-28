@@ -2976,6 +2976,12 @@ span.pd-mv-name { cursor: default; }
   .pd-verb-aside { display: none; }
   .pd-editor-update { display: inline-flex; }
 }
+/* The narrowest phones: the bar's words need the room its padding took, or Next is drawn into Out. */
+@media (max-width: 380px) {
+  .pd-verbs { gap: 4px; padding-inline: 8px; }
+  .pd-verb { padding: 0 6px; }
+  .pd-verb-step > .pd-verb:last-child { padding: 0 4px; }
+}
 
 .prod-url {
   flex: 1;
