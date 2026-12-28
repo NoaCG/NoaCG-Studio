@@ -68,11 +68,13 @@ function local(page, address) {
 /** The letters that a page says it is written in. */
 export const lettersOf = (bytes) => /<meta\b[^<>]*\bcharset\s*=\s*["']?([\w-]{1,40})/i.exec(bytes.toString('latin1'))?.[1];
 /** The text of a page, a script or a style as a browser reads it. An older one without a word about its letters is mostly
- *  from Windows.
+ *  from Windows, unless it has letters of today beside a broken one.
  *  @param {Buffer} bytes
  *  @param {string} [letters] those of the page that asks for it */
 export function inLetters(bytes, letters = lettersOf(bytes)) {
   const marked = { fffe: 'utf-16le', feff: 'utf-16be' }[bytes.toString('hex', 0, 2)];
+  const today = !marked && !letters && new TextDecoder().decode(bytes);
+  if (today && /[^\p{ASCII}\ufffd]/u.test(today)) return today;
   for (const [one, fatal] of [[marked ?? 'utf-8', !marked], [letters ?? 'windows-1252', false]]) try { return new TextDecoder(one, { fatal }).decode(bytes); } catch { /* not in these */ }
   return new TextDecoder('windows-1252').decode(bytes);
 }

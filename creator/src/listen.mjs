@@ -32,9 +32,10 @@ export const callsOf = `(${calls})()`;
 /** One attempt, in a page that has just loaded.
  *  @param {'json'|'xml'} form of the text
  *  @param {boolean} guess whether names are tried that the page does not show, but only its scripts
+ *  @param {boolean} past whether what the page says of its fields is passed over, because it cannot be used
  *  @param {number} most how many fields, and how long one text
  *  @returns `seen`: names whose value turned up, `read`: that it asked for by themselves, `sure`: that count anyway */
-async function listen({ at, has, inForm, send }, form, guess, most, long) {
+async function listen({ at, has, inForm, send }, form, guess, past, most, long) {
   const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
   const plain = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   // Large ones by Adobe Animate begin a while after they have loaded.
@@ -43,7 +44,8 @@ async function listen({ at, has, inForm, send }, form, guess, most, long) {
 
   // The page says it by itself, in the way that is the standard for it.
   const block = document.querySelector('script[name="graphics-data-definition"]');
-  if (block) {
+  if (past) answer.broken = true;
+  else if (block) {
     try {
       const said = JSON.parse((block.src ? await (await fetch(block.src)).text() : block.textContent).slice(0, 1e6));
       if (!plain(said?.properties)) throw new Error('No fields');
@@ -54,15 +56,16 @@ async function listen({ at, has, inForm, send }, form, guess, most, long) {
 
   const all = () => [...document.querySelectorAll('body *')].filter((one) => !/^(script|style|template|noscript)$/i.test(one.tagName)).slice(0, 5000);
   const words = (one) => [...one.childNodes].filter(({ nodeType, nodeName }) => (nodeType === 1 && !/^(script|style)$/i.test(nodeName)) || nodeType === 3).map((node) => (node.nodeName === 'BR' ? '\n' : node.textContent.replace(/\s+/g, ' '))).join('').replace(/ *\n */g, '\n').trim();
-  const before = new Map(all().map((one) => [one, { text: words(one), attributes: Object.fromEntries([...one.attributes].map(({ name, value }) => [name, value])) }]));
+  const before = new Map(all().map((one) => [one, { text: words(one), styled: one.children.length > 0, attributes: Object.fromEntries([...one.attributes].map(({ name, value }) => [name, value])) }]));
   /** Names to try, each with what stands there now. Some are fields also when the page takes no notice of them. */
   const names = new Map();
-  const add = (name, start, sure = false) => { if (name && name.length <= 200 && (names.size < most || names.has(name))) { const known = names.get(name); names.set(name, { start: known?.start ?? start, sure: known?.sure || sure }); } };
+  const add = (name, start, sure = false, styled = false) => { if (name && name.length <= 200 && (names.size < most || names.has(name))) { const known = names.get(name); names.set(name, { start: known?.start ?? start, sure: known?.sure || sure, styled: known?.styled || styled }); } };
   const NUMBERED = /^_?f\d{1,3}$/;
   const example = plain(window.debugData) ? window.debugData : {};
   try { answer.examples = JSON.stringify(example); } catch { /* it cannot be sent */ }
+  if (answer.examples?.length > 1e6) delete answer.examples;
   for (const [name, value] of Object.entries(example)) if (!value || typeof value !== 'object' || typeof value.text === 'string') add(name, String(value?.text ?? value ?? ''), true);
-  for (const [one, { text }] of before) if (one.id && (NUMBERED.test(one.id) || (text && [...one.children].every(({ tagName }) => tagName === 'BR')))) add(one.id, text, NUMBERED.test(one.id));
+  for (const [one, { text, styled }] of before) if (one.id && (NUMBERED.test(one.id) || (text && [...one.children].every(({ tagName }) => tagName === 'BR')))) add(one.id, text, NUMBERED.test(one.id), styled);
   /** The texts of a page by Adobe Animate are no elements. */
   const drawn = (root, depth = 0) => (depth < 4 && plain(root) ? Object.entries(root).flatMap(([name, one]) => (name === 'parent' || !plain(one) ? [] : typeof one.text === 'string' ? [[name, one]] : one.children ? drawn(one, depth + 1) : [])) : []);
   const texts = drawn(at('exportRoot'));
@@ -85,15 +88,17 @@ async function listen({ at, has, inForm, send }, form, guess, most, long) {
     const data = parse.call(this, text, ...more);
     if (typeof text !== 'string' || text.trim() !== sent || !plain(data)) return data;
     const want = (name) => {
-      if (answer.lists || typeof name !== 'string' || name.length > 200 || OTHERS.test(name) || name in Array.prototype) return;
-      if (!Object.hasOwn(data, name) && marks.length < most) data[name] = markOf(name);
+      if (typeof name !== 'string' || name.length > 200 || OTHERS.test(name) || name in Array.prototype) return;
+      const there = Object.hasOwn(data, name);
+      // One that goes through all of them asks for each. One that is not there it wants by itself.
+      if (there && answer.lists) return;
+      if (!there && marks.length < most) data[name] = markOf(name);
       if (Object.hasOwn(data, name)) read.add(name);
     };
     return new Proxy(data, {
       get: (from, name, self) => { want(name); return Reflect.get(from, name, self); },
       has: (from, name) => { want(name); return Reflect.has(from, name); },
       getOwnPropertyDescriptor: (from, name) => { want(name); return Reflect.getOwnPropertyDescriptor(from, name); },
-      // It goes through all of them, so that a name says nothing any more.
       ownKeys: (from) => { answer.lists = true; return Reflect.ownKeys(from); },
     });
   };
@@ -104,13 +109,13 @@ async function listen({ at, has, inForm, send }, form, guess, most, long) {
     return was !== undefined && was.length >= head.length + tail.length && was.startsWith(head) && was.endsWith(tail) ? was.slice(head.length, was.length - tail.length) : '';
   };
   const look = () => {
-    const note = (now, was) => { for (const [mark, number] of now.matchAll(/9041(\d{4})7/g)) { const name = marks[number - 1000]; if (name !== undefined && !seen.has(name)) seen.set(name, startOf(was, now, mark)); } };
+    const note = (now, was, styled = false) => { for (const [mark, number] of now.matchAll(/9041(\d{4})7/g)) { const name = marks[number - 1000]; if (name !== undefined && !seen.has(name)) seen.set(name, { start: startOf(was, now, mark), styled }); } };
     for (const one of all()) {
       if (one.textContent.includes('9041') && ![...one.children].some((child) => child.textContent.includes('9041'))) {
         // The page can have put new elements there.
         let place = one;
         while (place && !before.has(place)) place = place.parentElement;
-        note(words(one), before.get(place)?.text);
+        note(words(one), before.get(place)?.text, before.get(place)?.styled);
       }
       for (const { name, value } of one.attributes) if (value.includes('9041')) note(value, before.get(one)?.attributes[name]);
     }
@@ -126,28 +131,35 @@ async function listen({ at, has, inForm, send }, form, guess, most, long) {
   await later(50);
   look();
   const sure = [...names.keys()].filter((name) => names.get(name).sure);
-  const about = (name) => ({ name, start: (names.get(name)?.start ?? seen.get(name) ?? null)?.slice(0, long) ?? null });
+  const about = (name) => { const [known, found] = [names.get(name), seen.get(name)]; return { name, start: (known?.start ?? found?.start ?? null)?.slice(0, long) ?? null, styled: Boolean(known?.styled || found?.styled) }; };
   return { ...answer, sure: sure.map(about), seen: [...seen.keys()].slice(0, most).map(about), read: [...read].slice(0, most).map(about) };
 }
-export const listens = (form, guess) => `(${listen})(${callsOf}, ${JSON.stringify(form)}, ${guess === true}, ${FIELDS}, ${VALUE})`;
+export const listens = (form, guess, past) => `(${listen})(${callsOf}, ${JSON.stringify(form)}, ${guess === true}, ${past === true}, ${FIELDS}, ${VALUE})`;
 
 const list = (value) => (Array.isArray(value) ? value : []);
 /**
  * Listens as often as it takes.
- * @param {(form: 'json'|'xml', guess: boolean) => Promise<object|null|undefined>} attempt one in a page that has just loaded
+ * @param {(form: 'json'|'xml', guess: boolean, past: boolean) => Promise<object|null|undefined>} attempt one in a page that has just loaded
+ * @param {(said: object) => boolean} fits whether what the page says of its fields can be used
  * @returns {Promise<object|null>} for `pageControls`, null when the page did not answer
  */
-export async function hear(attempt) {
+export async function hear(attempt, fits) {
+  let past = false;
   const both = async (form) => {
-    const first = await attempt(form, false);
+    const first = await attempt(form, false, past);
     if (!first) return null;
-    const second = first.more === true && await attempt(form, true);
+    const second = first.more === true && await attempt(form, true, past);
     const of = (what) => [...list(first[what]).slice(0, FIELDS), ...list(second?.[what]).slice(0, FIELDS)];
     return { ...first, seen: of('seen'), read: of('read'), lists: first.lists === true || second?.lists === true };
   };
-  const json = await both('json');
+  let json = await both('json');
+  if (typeof json?.said === 'string') {
+    if (fits(json)) return json;
+    past = true;
+    json = await both('json');
+  }
   if (json) json.sure = list(json.sure);
-  if (!json || typeof json.said === 'string' || json.has?.update !== true) return json;
+  if (!json || json.has?.update !== true) return json;
   if (json.seen.length) return { ...json, form: 'json', fields: [...json.sure, ...json.seen, ...json.read] };
   // One that stops here has at least said what it is.
   const xml = await both('xml');

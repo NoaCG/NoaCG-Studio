@@ -257,9 +257,13 @@ async function pages() {
   await goes();
 
   // One that keeps what it hears: the listening leaves nothing behind.
-  await comes('keeps.html', `${head}<div id="box"><b id="f0">First</b></div><script>f0.textContent = localStorage.last ?? 'First'; function update(text) { f0.textContent = localStorage.last = JSON.parse(text).f0; } function play() { box.className = 'on'; }</script>`, 'keeps', 'f0');
+  await comes('keeps.html', `${head}<div id="box"><b id="f0">First</b></div><script>f0.textContent = localStorage.last ?? 'First'; if (localStorage.last) document.body.style.background = '#f00'; function update(text) { f0.textContent = localStorage.last = JSON.parse(text).f0; } function play() { box.className = 'on'; }</script>`, 'keeps', 'f0');
   await on(true);
   assert.equal(await onPicture('#f0').innerText(), 'First');
+  // Nor in the small picture: the page would be red all over.
+  const small = async () => (await view()).graphics.find(({ title }) => title === 'keeps')?.thumbnail;
+  await until(async () => Boolean(await small()), true, 60);
+  assert.deepEqual(await window.evaluate(async (address) => { const picture = new Image(); picture.src = address; await picture.decode(); const at = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); at.drawImage(picture, 0, 0); return [...at.getImageData(0, 0, 1, 1).data]; }, await small()), [0, 0, 0, 0]);
   await goes();
 
   // One in which nothing can be heard. The person knows the name.
@@ -287,6 +291,49 @@ async function pages() {
   await goes();
   await window.click('#strip button:has-text("Tide")');
   await until(() => onPicture('b').innerText(), 'Kotka');
+}
+
+/** What the webcg tools and an export of Adobe Animate put into a page, as far as Creator looks at it. */
+const WEBCG = `const webcg = { _listeners: {}, on(name, work) { (this._listeners[name] ??= []).push(work); if (!window[name]) { window[name] = () => this.tell(name); window[name].webcg = true; } }, tell(name, ...all) { for (const work of this._listeners[name] ?? []) work(...all); } };
+  for (const name of ['play', 'stop', 'next', 'update']) { window[name] = (text) => { if (name !== 'update') return webcg.tell(name); const all = text[0] === '{' ? JSON.parse(text) : {}; if (text[0] === '<') for (const one of new DOMParser().parseFromString(text, 'text/xml').getElementsByTagName('componentData')) all[one.id || one.getAttribute('id')] = { text: one.firstElementChild.getAttribute('value') }; webcg.tell('data', all); }; window[name].webcg = true; }`;
+const ANIMATE = `class Clip { constructor(more) { Object.assign(this, more); } } const createjs = {}; let exportRoot;
+  setTimeout(() => { exportRoot = { children: [], name1: { text: 'Lee' }, inner: { children: [], topic: { text: 'Storm' } } }; exportRoot.name1.parent = exportRoot.inner.parent = exportRoot; const draw = () => { const at = drawn.getContext('2d'); drawn.width = 900; at.fillStyle = '#fff'; at.font = '60px sans-serif'; at.fillText(exportRoot.name1.text + ' / ' + exportRoot.inner.topic.text, 10, 100); document.title = exportRoot.name1.text + '/' + exportRoot.inner.topic.text; }; draw();
+    webcg.on('play', draw); webcg.on('data', (all) => { for (const name of Object.keys(all)) for (const root of [exportRoot, exportRoot.inner]) if (root[name]?.text) root[name].text = all[name].text ?? all[name]; draw(); }); }, 200);`;
+/** Pages as people write them. Each: its fields, what is typed into the first one, and what then stands in the page. */
+const WRITTEN = {
+  // Going through the names once does not mean that a page can do without the texts that nobody touched.
+  guard: ['<b id="f0">Maya</b><b id="f1">Harbour</b>', 'const f7 = 1; function update(s) { const d = JSON.parse(s); if (!Object.keys(d).length) return; f0.textContent = d.f0; f1.textContent = d.f1; } function play() {}', 'f0,f1', 'Eero', ['Eero', 'Harbour']],
+  copy: ['<b id="f0">Maya</b><b id="f1">Harbour</b>', 'let d; function update(s) { d = { ...JSON.parse(s) }; } function play() { if (d) { f0.textContent = d.f0; f1.textContent = d.f1; } }', 'f0,f1', 'Eero', ['Eero', 'Harbour'], 'Play'],
+  classes: ['<b class="n">Maya</b><p>Score: <b class="s">3</b></p>', 'window.update = (s) => { const d = JSON.parse(s); console.log(JSON.stringify(d)); document.querySelector(".n").textContent = d.name.toUpperCase(); document.querySelector(".s").innerHTML = d.score; }; window.play = () => {};', 'name,score', 'Eero', ['EERO', '3']],
+  examples: ['<b id="t">x</b><b id="l">y</b>', 'window.debugData = { f0: { text: "Lee" }, count: 3 }; function update(s) { const d = JSON.parse(s); t.textContent = d.f0.text; l.textContent = d.count + 1; } function play() {}', 'f0,count', 'Eero', ['Eero', '4']],
+  webcg: ['<div id="wrap"><b class="n">Maya</b></div>', `${WEBCG} webcg.on('data', (d) => { document.querySelector('.n').textContent = d.f0.text; }); webcg.on('play', () => {}); webcg.on('blink', () => {});`, 'f0', 'Eero <3', ['Eero <3']],
+  animate: ['<canvas id="drawn"></canvas>', `${WEBCG} ${ANIMATE}`, 'name1,topic', 'Eero', []],
+  wrong: ['<b id="f0">Maya</b>', '</script><script name="graphics-data-definition" type="application/json+gdd">{ "properties": { "x": { "type": "string", "default": { "toString": 1 } } } }</script><script>function update(s) { f0.textContent = JSON.parse(s).f0; } function play() {}', 'f0', 'Eero', ['Eero']],
+  // These are no templates that anybody could fill, and hold nothing up.
+  list: ['<b>Maya</b>', 'function update(s) { JSON.parse(s).forEach((one) => { document.querySelector("b").textContent = one; }); JSON.parse(s).constructor.x = 1; } function play() {}', '', null, ['Maya']],
+  leaves: ['<b>Maya</b>', 'function update(s) { location.href = "/other.html"; } function play() {}', '', null, ['Maya']],
+  many: [Array.from({ length: 5000 }, (_, i) => `<b id="n${i}">x</b>`).join(''), 'function update(s) { const d = JSON.parse(s); for (const id in d) document.getElementById(id).textContent = d[id]; } function play() {}', Array.from({ length: 200 }, (_, i) => `n${i}`).join(), null, null],
+};
+async function written() {
+  for (const [name, [body, code, fields, words, stands, button = 'Update']] of Object.entries(WRITTEN)) {
+    await drop(`${name}.html`, `<!doctype html><html><head><title>${name}</title></head><body style="color:#fff;font:60px sans-serif">${body}<script>${code}</script></body></html>`);
+    await until(async () => { const all = (await view()).graphics; return all.length === 3 && all.some((one) => one.title === name); }, true);
+    step = name;
+    await until(() => window.isVisible('#outsidebuttons'), true, 60);
+    await until(async () => (await window.locator('#outsidefields label > span').allInnerTexts()).join(), fields, 60);
+    if (words) {
+      await window.fill('#outsidefields input >> nth=0', words);
+      await press(button);
+    }
+    if (stands) await until(async () => (await onPicture('b').allInnerTexts()).join('|'), stands.join('|'));
+    if (name === 'animate') await until(() => onPicture('#drawn').evaluate((one) => one.ownerDocument.title), 'Eero/Storm');
+    if (name === 'webcg') await window.waitForSelector('#outsidenotes:has-text("Not available here: blink")');
+    if (name === 'wrong') await window.waitForSelector('#outsidenotes:has-text("What it says about its fields cannot be read")');
+    if (['list', 'leaves'].includes(name)) await window.waitForSelector('#outsidenotes:has-text("No fields were found.")');
+    await see(`5 written, ${name}`);
+    await window.click('#undo');
+    await until(async () => (await view()).graphics.length, 2);
+  }
 }
 
 /** A pack with two. The person says which one. */
@@ -421,7 +468,7 @@ try {
   await window.fill('#name', 'Evening news');
   await window.press('#name', 'Enter');
   await window.waitForSelector('#message:visible');
-  for (const journey of [straps, tides, pages, several, hostile, mixed, endless]) await journey();
+  for (const journey of [straps, tides, pages, written, several, hostile, mixed, endless]) await journey();
   console.log('Templates from elsewhere went through the window.');
 } catch (error) {
   console.error(`After "${step}":`, error);

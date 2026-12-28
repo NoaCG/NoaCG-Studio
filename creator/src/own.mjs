@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
-import { formOf, keepZip } from './elsewhere.mjs';
+import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
@@ -743,7 +743,9 @@ export class Own {
       // Known before its files are there: nothing may take it for one of NoaCG's, whatever happens now.
       const elsewhere = { ...known, [folder]: { format, at, title, zip, top, out, file, ...(single && { single }) } };
       history.form = Math.max(history.form, formOf(elsewhere));
-      const here = this.bench.graphics.filter((one) => !one.elsewhere).map(({ name }) => name);
+      // Also those that cannot be shown at the moment.
+      const now = knownIn(project.folder, project);
+      const here = now.names.filter((name) => !now.elsewhere[name]);
       await this.bench.remember({ ours: [...new Set([...project.ours ?? [], ...here])], elsewhere });
       try { await put(path.join(project.folder, folder), files); } catch (error) { await fs.rm(path.join(project.folder, folder), { recursive: true, force: true, maxRetries: 5 }); throw error; }
       done = true;

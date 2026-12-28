@@ -236,30 +236,38 @@ export const mayName = (name) => typeof name === 'string' && name !== '' && name
 export function pageControls(said, added = []) {
   const has = record(said?.has);
   let about = { fields: [], more: 0, starts: {} };
+  let broken = said?.broken === true;
   const parsed = (value) => { try { return record(JSON.parse(value)); } catch { return {}; } };
   let form = said?.form === 'xml' ? 'xml' : 'json';
   if (typeof said?.said === 'string') {
     const schema = parsed(said.said);
     if (record(record(schema.gddPlayoutOptions).client).dataformat === 'casparcg-xml') form = 'xml';
-    const { fields, more } = ografControls({ schema });
-    about = { fields, more, starts: startsOf({ schema }), schema };
+    // It is a stranger's word, and can be anything.
+    try {
+      const { fields, more } = ografControls({ schema });
+      const good = fields.filter(({ key }) => mayName(key));
+      const starts = startsOf({ schema });
+      JSON.stringify(starts);
+      about = { fields: good, more: more + fields.length - good.length, starts, schema };
+    } catch { broken = true; }
   } else if (Array.isArray(said?.fields)) {
     const starts = parsed(said.examples);
     const fields = [];
     for (const one of said.fields.slice(0, 5 * FIELDS)) {
       const key = typeof one?.name === 'string' ? one.name : '';
       if (fields.length === FIELDS || !mayName(key) || fields.some((other) => other.key === key)) continue;
-      const value = text(one.start, VALUE);
-      fields.push({ key, type: value.includes('\n') ? 'lines' : 'text', title: key, value, ...(typeof one.start !== 'string' && { unknown: true }) });
+      const start = own(starts, key);
+      const value = typeof start === 'boolean' ? start : text(one.start, VALUE);
+      fields.push({ key, type: typeof value === 'boolean' ? 'check' : value.includes('\n') ? 'lines' : 'text', title: key, value, ...(typeof one.start !== 'string' && { unknown: true }), ...(one.styled === true && { styled: true }) });
     }
     // The usual names have an order of their own.
     if (fields.every(({ key }) => /^_?f\d+$/.test(key))) fields.sort((a, b) => a.key.replace(/\D/g, '') - b.key.replace(/\D/g, ''));
     about = { fields, lists: said.lists === true, more: Object.keys(starts).filter((key) => !fields.some((one) => one.key === key)).length, starts };
   }
-  const own = added.filter((key) => mayName(key) && !about.fields.some((one) => one.key === key)).map((key) => ({ key, type: 'text', title: key, value: '', unknown: true, added: true }));
+  const more = added.filter((key) => mayName(key) && !about.fields.some((one) => one.key === key)).map((key) => ({ key, type: 'text', title: key, value: '', unknown: true, added: true }));
   return {
-    ...about, form, fields: [...about.fields, ...own], steps: has.next === true ? -1 : 1, actions: [], others: (Array.isArray(said?.others) ? said.others : []).slice(0, 20).map((name) => line(name)).filter(Boolean),
-    has: { update: has.update === true, stop: has.stop === true, broken: said?.broken === true },
+    ...about, form, fields: [...about.fields, ...more], steps: has.next === true ? -1 : 1, actions: [], others: (Array.isArray(said?.others) ? said.others : []).slice(0, 20).map((name) => line(name)).filter(Boolean),
+    has: { update: has.update === true, stop: has.stop === true, broken },
     ...(!said && { wrong: 'It stopped answering while Creator looked for its fields' }),
   };
 }
@@ -315,6 +323,9 @@ export function ografControls(manifest) {
   };
 }
 
+/** Whether what a page says of its fields can be used. */
+export const fits = (said) => !pageControls(said).has.broken;
+
 /** What the person typed, for the fields that are there, in the form that the template takes.
  *  @param {{ format: string, manifest?: object }} about */
 export function valuesFor({ format, manifest }, controls, wanted) {
@@ -338,14 +349,14 @@ function typedFor({ key, type }, schema, starts, wanted) {
 
 /** What a page gets, and in which form, or null for nothing. Texts that stand in it already are not sent until the
  *  person typed something: until then it shows its own. After that the others go with it, or the page would write
- *  "undefined" there. One that goes through all that it gets does not need them. */
+ *  "undefined" there. One that goes through all that it gets can do without those that would lose their line breaks. */
 function pageValues({ fields, starts, schema, form, lists }, wanted) {
   const typed = fields.filter(({ key }) => Object.hasOwn(wanted, key));
   /** An example shows in which form the page wants a value. */
-  const like = (start, value) => (typeof start?.text === 'string' ? { ...start, text: value } : typeof start === 'number' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value);
+  const like = (start, value) => (typeof start?.text === 'string' ? { ...start, text: value } : typeof start === 'number' && String(value).trim() && Number.isFinite(Number(value)) ? Number(value) : value);
   const values = {
     ...starts,
-    ...(typed.length && !schema && !lists && Object.fromEntries(fields.filter(({ key, unknown }) => !unknown && !Object.hasOwn(starts, key)).map(({ key, value }) => [key, value]))),
+    ...(typed.length && !schema && Object.fromEntries(fields.filter(({ key, unknown, styled }) => !unknown && !(lists && styled) && !Object.hasOwn(starts, key)).map(({ key, value }) => [key, value]))),
     ...Object.fromEntries(typed.map((one) => { const value = typedFor(one, schema, starts, wanted); return [one.key, schema ? value : like(own(starts, one.key), value)]; })),
   };
   // A list or a table has no place in the older form.

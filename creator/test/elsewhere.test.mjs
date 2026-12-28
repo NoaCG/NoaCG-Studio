@@ -221,6 +221,7 @@ test('a page is read in the letters that it has', () => {
   for (const bytes of [Buffer.from(words), Buffer.from(`\ufeff${words}`), old, little, big]) assert.equal(inLetters(bytes), words);
   assert.equal(inLetters(old, 'windows-1252'), words);
   assert.equal(inLetters(old, 'no such letters'), words);
+  assert.equal(inLetters(Buffer.concat([Buffer.from(words), Buffer.from([0xe4])])), `${words}\ufffd`, 'one broken letter does not change the others');
   assert.equal(inLetters(Buffer.concat([Buffer.from('<meta charset="iso-8859-5">'), Buffer.from([0xb4])])).at(-1), 'Д');
   assert.equal(inLetters(Buffer.alloc(0)), '');
 });

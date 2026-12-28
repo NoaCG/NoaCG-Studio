@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
 import { hear } from '../src/listen.mjs';
-import { mayName, ografPlayer, ografControls, pageControls, pageServer, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
+import { fits, mayName, ografPlayer, ografControls, pageControls, pageServer, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
 import { mayAsk } from '../app/frames.mjs';
 import { STUCK, Templates } from '../app/outside.mjs';
 import { aboutTemplate, addressOf, besideItself, LISTENS, serveTemplate } from '../src/serve.mjs';
@@ -492,7 +492,7 @@ const one = (name, start = null) => ({ name, start });
 
 test('a page is listened to as often as it takes, and the form that showed something wins', async () => {
   const asked = [];
-  const listened = async (answers) => { asked.length = 0; const about = await hear(async (form, guess) => { asked.push(`${form}${guess ? ' more' : ''}`); return answers[asked.at(-1)] ?? null; }); return about && [about.form, about.fields?.map(({ name }) => name), about.lists]; };
+  const listened = async (answers) => { asked.length = 0; const about = await hear(async (form, guess, past) => { asked.push(`${form}${guess ? ' more' : ''}`); return answers[`${asked.at(-1)}${past ? ' past' : ''}`] ?? null; }, fits); return about && [about.form, about.fields?.map(({ name }) => name), about.lists]; };
   assert.deepEqual([await listened({ json: said({ seen: [one('f0')], read: [one('f0'), one('late')], sure: [one('f1')] }) }), asked], [['json', ['f1', 'f0', 'f0', 'late'], false], ['json']]);
   assert.deepEqual([await listened({ json: said({ more: true, lists: true, seen: [one('f0')] }), 'json more': said({ seen: [one('f3')] }) }), asked], [['json', ['f0', 'f3'], true], ['json', 'json more']]);
   // This one reads a name in both, and shows it in one.
@@ -500,6 +500,8 @@ test('a page is listened to as often as it takes, and the form that showed somet
   assert.deepEqual(await listened({ json: said({ read: [one('f0')], xml: true }), xml: said() }), ['json', ['f0'], false]);
   assert.deepEqual(await listened({ json: said({ xml: true }) }), ['xml', [], false], 'it does not answer the second time');
   assert.deepEqual([await listened({ json: { has: {}, said: '{}' } }), asked], [[undefined, undefined, false], ['json']]);
+  // What it says of itself cannot be used, so it is listened to after all.
+  for (const wrong of ['{"properties":{"a":{"type":"string","default":{"toString":1}}}}', `{"properties":{"a":${'{"properties":{"a":'.repeat(20_000)}1${'}}'.repeat(20_000)}}}`]) assert.deepEqual([await listened({ json: { has: {}, said: wrong }, 'json past': said({ broken: true, seen: [one('f0')] }) }), asked], [['json', ['f0'], false], ['json', 'json']]);
   assert.deepEqual([await listened({}), asked], [null, ['json']]);
   // It can answer anything.
   assert.deepEqual(await listened({ json: { has: { update: true }, sure: 'x', seen: 7, read: { length: 9 } }, xml: 3 }), ['json', [], false]);
@@ -512,6 +514,8 @@ test('what a page answers is a stranger’s, and only what fits is shown', () =>
   assert.equal(pageControls({ ...said(), fields: Array.from({ length: 5000 }, (_, i) => one(`n${i}`)) }).fields.length, 200);
   for (const wrong of [null, 'x', 7, [], { has: 3, fields: {} }]) assert.deepEqual(pageControls(wrong).fields, []);
   assert.match(pageControls(null).wrong, /stopped answering/);
+  const named = pageControls({ said: `{"properties":{"__proto__":{"type":"string"},"constructor":{"type":"string"},"a\\nb":{"type":"string"},"${'x'.repeat(201)}":{"type":"string"},"f0":{"type":"string"}}}` });
+  assert.deepEqual([named.fields.map(({ key }) => key), named.more], [['f0'], 4]);
   assert.deepEqual(['f0', 'Nimi ä', '', ' f', 'a\tb', 'hasOwnProperty', null].map(mayName), [true, true, false, false, false, false, false]);
 });
 
@@ -519,7 +523,9 @@ test('a page gets nothing before the person typed, and then what it needs', () =
   const values = (more, typed, added) => valuesFor({ format: 'html' }, pageControls({ ...said(), form: 'json', fields: [one('f0', 'A'), one('f1', 'B'), one('late')], ...more }, added), typed);
   assert.equal(values({}, {}), null);
   assert.deepEqual(values({}, { f0: 'x <&' }), { form: 'json', values: { f0: 'x <&', f1: 'B' } }, 'the one whose text nobody knows stays away');
-  assert.deepEqual(values({ lists: true }, { f0: '' }), { form: 'json', values: { f0: '' } });
+  // One that goes through all that it gets can do without a text that would lose its line breaks, and only without that.
+  assert.deepEqual(values({ lists: true, fields: [one('f0', 'A'), one('f1', 'B'), { ...one('f2', 'C\nD'), styled: true }] }, { f0: '' }), { form: 'json', values: { f0: '', f1: 'B' } });
+  assert.deepEqual(values({ examples: '{"f0":"A","logo":true}', fields: [one('f0', 'A'), one('logo', 'true')] }, { logo: false }).values, { f0: 'A', logo: false });
   assert.deepEqual(values({}, { mine: 'x' }, ['mine']).values, { f0: 'A', f1: 'B', mine: 'x' });
   // Its own examples go with every Play, lists too, as far as the form has a place for them.
   const examples = '{"f0":{"text":"A"},"rows":[1]}';

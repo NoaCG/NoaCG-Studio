@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { hear, listens } from '../src/listen.mjs';
-import { hears, line as oneLine, ografControls, pageControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
+import { fits, hears, line as oneLine, ografControls, pageControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
 
 const PATIENCE = 3000;
 const LOADING = 15_000;
@@ -80,13 +80,13 @@ export class Templates {
 
   /** Each attempt has a page that has just loaded, in a window of its own. */
   #listen(address, width, height) {
-    return hear(async (form, guess) => {
+    return hear(async (...how) => {
       const window = await this.ear(width, height);
       try {
         if (!await within(LOADING, window.loadURL(address).then(() => true, () => false))) return null;
-        return await within(HEARING, window.webContents.executeJavaScript(listens(form, guess)).catch(() => null)) ?? null;
+        return await within(HEARING, window.webContents.executeJavaScript(listens(...how)).catch(() => null)) ?? null;
       } finally { await away(window); }
-    });
+    }, fits);
   }
 
   /** Plays one once, for its small picture. */
@@ -217,6 +217,8 @@ export class Templates {
   }
 
   async #try(graphic, one) {
+    // Others can be before it, and that is no time of its own.
+    if (graphic.elsewhere.format === 'html') await this.#controlsOf(null, graphic);
     const window = this.window(graphic.width, graphic.height);
     try {
       return await within(LONGEST, this.#play(window, graphic, one)) ?? bad(STUCK);
