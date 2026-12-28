@@ -120,6 +120,8 @@ import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
 import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { takenAt } from '../../control/airSince';
+import { newestMarkerRow } from '../../control/asRunRead';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -727,6 +729,7 @@ const SESSION_WIRE_IO: SessionWireIo = {
   bootMonitorReplay,
   hostedControlTail,
   hostedControlHistory,
+  newestMarkerRow,
   followControlLog,
   controlOutputSeenAt,
   controlPingSeq,
@@ -822,6 +825,8 @@ const liveCueOf = (air: AirPart) => air.liveCue;
 /** When each graphic was last taken: with `liveCue`, a Ready confirm's key (control/sceneReady.ts). */
 const tookAtOf = (air: AirPart) => air.tookAt;
 const selfClearedOf = (air: AirPart) => air.selfClear?.cleared;
+const airSinceOf = (air: AirPart) => air.since;
+const markerWaitsOf = (air: AirPart) => air.selfClear?.waits;
 
 /** The Live candidate menu's people per tree and recipe, so a render that did not change the tree
  *  reads them again rather than walking and sorting the collection. */
@@ -1197,6 +1202,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [liveCue]);
   const tookAt = usePacedPart(session.air, tookAtOf);
   const selfCleared = usePacedPart(session.air, selfClearedOf);
+  // Since when each graphic is on air: nothing decides by it (control/airSince.ts).
+  const airSince = usePacedPart(session.air, airSinceOf);
+  const markerWaits = usePacedPart(session.air, markerWaitsOf);
+  const graphicTakenAt = useMemo(() => takenAt(airSince, liveCue, markerWaits), [airSince, liveCue, markerWaits]);
   const heldJoins = useStorePart(session.held);
   /** The live map the last render drew, for the verbs and the modules that read it after a wait. */
   const drawnLiveCue = useRef(liveCue);
@@ -8017,6 +8026,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         playoutSettings={playoutSettings}
         liveCue={liveCue}
         started={started}
+        takenAt={graphicTakenAt}
         casparOn={casparOn}
         vmixOn={vmixOn}
         vmixMediaReady={vmixMediaReady}

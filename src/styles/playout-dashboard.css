@@ -943,6 +943,13 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   overflow: hidden;
 }
 .pd-monitor-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The time of day at the end of PROGRAM's heading, in digits that do not move it as they change. */
+.pd-time { flex: none; margin-left: auto; font-family: var(--mono); font-size: 11px; line-height: 1; font-weight: 400; letter-spacing: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pd-layer-badge ~ .pd-time { margin-left: 0; }
+/* It gives way where the heading has no room for it beside the monitor's own words: on a phone, or with
+   the rundown dragged wide. */
+.pd-pgm h2 { container: pd-pgm-head / inline-size; }
+@container pd-pgm-head (max-width: 250px) { .pd-time { display: none; } }
 .pd-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 /* The cue name only fills what the label and the badge leave (a zero basis never adds to the
    overflow), so the label is not handed a fraction of a shrink and an ellipsis while the name
@@ -2521,6 +2528,8 @@ span.pd-mv-name { cursor: default; }
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+/* A graphic's time on air reaches hours, and takes no more of the name than it needs. */
+.pd-cue-air { width: auto; }
 .pd-rundown .pd-cue-layer {
   flex: none;
   min-width: 34px;

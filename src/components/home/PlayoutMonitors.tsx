@@ -13,6 +13,7 @@ import { overlapNames } from '../../control/previewScene';
 import type { PreviewStyle } from './measureCue';
 import { geometryOf, NO_GEOMETRY, type createMeasurer, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import ProgramStage, { type ProgramStageHandle } from './ProgramStage';
+import { TimeOfDay } from './AirClock';
 import { isOgrafItem, ografGraphicName } from '../../model/ografItem';
 import { lengthText } from './clipLength';
 import { useServerThumbnail } from './serverThumbnail';
@@ -746,6 +747,7 @@ export default function PlayoutMonitors({
                 graphics - never its moving video. */}
             {serverBadge}
             {programChip}
+            <TimeOfDay />
           </h2>
           <div className="pd-screen">
             {/* A lost connection leaves no apparently fresh picture: the last one is dimmed and says so. */}
