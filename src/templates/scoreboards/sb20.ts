@@ -43,7 +43,7 @@ export const sb20: TemplateVariant = defineScoreboardVariant(
       <div class="scoreboard-accent"></div>
       <!-- The header row: when, what, and to whom. -->
       <div class="scoreboard-eventhead">
-        <div class="scoreboard-mask"><span id="f1" class="scoreboard-minute">58'</span></div>
+        <div class="scoreboard-mask scoreboard-minute-mask"><span id="f1" class="scoreboard-minute">58'</span></div>
         <div class="scoreboard-mask"><span id="f0" class="scoreboard-event">Substitution</span></div>
       </div>
       <div class="scoreboard-mask scoreboard-club-mask"><span id="f2" class="scoreboard-club">Ashton United</span></div>
@@ -104,6 +104,11 @@ ${colourHolderHtml('f5', '#d92b2b')}
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;       /* reads as a label, whatever the operator types */
   color: var(--label-color);       /* the family's label colour */
+}
+
+/* The minute keeps its width: a long event word beside it wraps, "67'" never does. */
+.scoreboard-minute-mask {
+  flex: none;
 }
 
 /* The club — the card's biggest line, in sentence case. */
