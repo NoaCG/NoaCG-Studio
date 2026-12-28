@@ -243,10 +243,15 @@ function done(entry, open, last) {
   const fields = !offer && !bad.length && buttonsOf(entry);
   if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => draft(`Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `) }, 'Change them')));
   // Where the person chose little movement or none, more of it is not what they want.
-  if (fields && !['Static', 'Essential'].includes(view.style.motion)) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: () => act('send', betterMovement(fields)) }, 'Better movement'));
+  if (fields && !lost && !view.cannot.length && !['Static', 'Essential'].includes(view.style.motion)) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
-/** Asked as plainly as this, an agent improves the movement as much as with a motion skill (measured 28 December 2026). */
+/** A press that starts a whole piece of work counts once: the button is there until the next view comes. */
+async function once(button, ...what) {
+  button.disabled = true;
+  if (await act(...what) === null) button.disabled = false;
+}
+/** Asked as plainly as this, an agent improves the movement as much as with a motion skill. */
 const betterMovement = (those) => `Make the movement of ${listOf(those.map(({ title }) => `“${title}”`))} better: how ${those.length === 1 ? 'it comes in and goes' : 'they come in and go'} out should look as if a motion designer had made it for television. Keep the look, the texts and the places as they are.`;
 /** The graphics that a message made, once somebody can try their buttons: asked about once, after that message.
  *  Of several versions one is chosen first. */
