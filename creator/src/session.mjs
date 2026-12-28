@@ -48,6 +48,11 @@ export function modelsIn(options) {
   return { id: one.id, value: twin && one.currentValue === twin.value ? usual.value : one.currentValue, choices: [first, ...others.filter((row) => row !== twin).map(plain)] };
 }
 
+/** The model that a new project begins with: the one that the agent recommends. Its own conversations can begin with a
+ *  dearer one that nobody chose here. An agent that recommends none: `own`, the one that they begin with. An update of
+ *  the agent can take a model away, that one too. */
+export const firstModel = ({ own, choices = [] } = {}) => (choices.find(({ usual, name }) => usual === 'recommended' || /\brecommended\b/i.test(name)) ?? choices.find(({ value }) => value === own))?.value;
+
 export class AgentSession {
   /** 'starting' | 'ready' | 'working' | 'waiting' | 'closed' | 'lost' */
   state = 'starting';
