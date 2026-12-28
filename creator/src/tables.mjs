@@ -37,7 +37,20 @@ async function unknownIn(broken, read) {
 }
 
 /** Whether what a graphic takes from a table depends on a cell with an error in it. */
-export const isUnknown = async ({ broken }, about, link) => (await unknownIn(broken, (rows) => { try { return valuesFrom(rows, about, link); } catch (error) { return { error: error.message }; } })).length > 0;
+export async function isUnknown({ broken }, about, link) {
+  if (!broken) return false;
+  const place = placeOf(broken.rows, link.row);
+  const own = ({ row }) => place < 0 || row === 0 || row === place;
+  const tried = (read) => (rows) => { try { return read(rows); } catch (error) { return { error: error.message }; } };
+  // A row is read only when all rows can be: a menu refuses the word that is tried in the row of another graphic.
+  // So the other rows count only for what comes from the whole table.
+  const whole = link.lists || link.cells || graphicListFormat(about);
+  const found = await Promise.all([
+    unknownIn({ ...broken, cells: broken.cells.filter(own) }, tried((rows) => valuesFrom(rows, about, link))),
+    whole ? unknownIn({ ...broken, cells: broken.cells.filter((cell) => !own(cell)) }, tried((rows) => fill(rows, about, link).values)) : [],
+  ]);
+  return found.flat().length > 0;
+}
 
 export const isTable = (name) => ['csv', 'xlsx'].includes(fileFormatOf(name)) || /\.json$/i.test(name);
 

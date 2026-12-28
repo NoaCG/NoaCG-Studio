@@ -246,3 +246,18 @@ test('what depends on a cell with an error in it is not known, for every kind of
     if (i > 1) assert.equal(await isUnknown({ rows: cell.rows, broken: cell }, { ...about, fields: about.fields.filter((_, at) => at !== i) }, { columns: others, row: mark }), false, title);
   }
 });
+
+test('a cell with an error in the row of another graphic is no reason to stop, unless the graphic lists the whole table', async () => {
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: [
+    { field: 'f0', ftype: 'textfield', title: 'Name', value: 'Aino' },
+    { field: 'f1', ftype: 'dropdown', title: 'Team', value: 'blue', items: [{ text: 'Red', value: 'red' }, { text: 'Blue', value: 'blue' }] },
+    { field: 'f2', ftype: 'textarea', title: 'All', value: '' }] };
+  const link = { columns: { f0: 'Name', f1: 'Team' }, row: { column: 'Name', value: 'Aino' } };
+  const rows = (own, other) => [['Name', 'Team', 'Points'], ['Aino', own, '3'], ['Lee', other, '']];
+  const unknown = (table, row, col, more) => isUnknown({ broken: { rows: table, cells: [{ row, col }] } }, about, { ...link, ...more });
+  assert.deepEqual(valuesFrom(rows('blue', ''), about, link), { f0: 'Aino', f1: 'blue' });
+  assert.equal(await unknown(rows('blue', ''), 2, 1), false);
+  assert.equal(await unknown(rows('', 'red'), 1, 1), true);
+  assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Team}' } }), true);
+  assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Points}' } }), false);
+});
