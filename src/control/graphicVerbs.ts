@@ -435,7 +435,7 @@ export interface GraphicVerbs {
   /** The operator's own press of a cue (`direct`: Play from a pin, a shortcut or a panel key; else a
    *  member of a folder's Take): a Take that does not air late by itself (#4830). `folder`: that folder's
    *  press (`pressed`), so a member sent after its delay ends no Take pressed since (#4878). */
-  pressGraphic: (cue: ShowCue, label: string, direct?: boolean, folder?: number) => Promise<GraphicTake | null>;
+  pressGraphic: (cue: ShowCue, label: string, direct?: boolean, folder?: number, again?: string) => Promise<GraphicTake | null>;
   /** The Outs a folder's step sends before its Take: half of that Take, so they are dropped with it
    *  when late and the server cannot be reached (#4830). Called at the press; what it returns sends them. */
   stepOuts: () => (batches: ControlSendItem[][], label: string) => Promise<Sent>;
@@ -1468,8 +1468,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
 
   // A folder's member is taken again on its own row: with another member up, the folder's own Take
   // would take that one off.
-  const pressGraphic = (cue: ShowCue, label: string, direct = false, folder?: number) =>
-    takeGraphicWith({ ...sender(), ...(folder === undefined ? {} : { folder }), dropLate: { as: 'play', again: direct ? 'press Play again' : `take ${cue.label} on its own` } }, page(), cue, label, direct);
+  const pressGraphic = (cue: ShowCue, label: string, direct = false, folder?: number, again = direct ? 'press Play again' : `take ${cue.label} on its own`) =>
+    takeGraphicWith({ ...sender(), ...(folder === undefined ? {} : { folder }), dropLate: { as: 'play', again } }, page(), cue, label, direct);
   const stepOuts = () => {
     const s: VerbSender = { ...sender(), dropLate: { as: 'all', again: 'take it again' } };
     const pressedAt = io.now();

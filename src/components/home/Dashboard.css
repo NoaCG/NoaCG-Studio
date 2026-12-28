@@ -1,0 +1,107 @@
+/* PAGES OF BUTTONS (docs/work-specs/dashboard-pages/spec.md D2 to D5). A button keeps its size and place
+   whatever it says, so nothing moves under a hand. Red is only ever what is on air. */
+.pd-views { display: inline-flex; flex: none; margin-left: 10px; }
+.pd-views button { font-size: 12px; padding: 5px 11px; border-radius: 0; }
+.pd-views button + button { margin-left: -1px; }
+.pd-views button:first-child { border-radius: 6px 0 0 6px; }
+.pd-views button:last-child { border-radius: 0 6px 6px 0; }
+.pd-views button[aria-pressed='true'],
+.pd-strip button[aria-pressed='true'],
+.pd-side button[aria-pressed='true']:not(.pd-swatch) { background: #e8ecf3; border-color: #e8ecf3; color: #0b0d11; font-weight: 600; }
+
+.pd-board { flex: 1 1 auto; min-height: 200px; min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+
+/* The page strip. It never moves: the name has one width, whatever it says. */
+.pd-strip { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 14px; }
+.pd-strip button { min-height: 36px; font-size: 13px; }
+.pd-strip-space { flex: 1; }
+.pd-strip-pages { display: flex; gap: 4px; min-width: 0; }
+.pd-strip-arrow { position: relative; min-width: 40px; padding: 0; font-size: 20px !important; line-height: 1; }
+.pd-strip-host { position: relative; min-width: 0; }
+.pd-strip-name { width: 200px; max-width: 100%; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.pd-strip-name span { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-strip-name small { color: var(--text-dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.pd-strip-fold { width: 118px; }
+.pd-strip-arrange { width: 84px; }
+.pd-dot::after { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
+.pd-strip-arrow.pd-dot::after { position: absolute; top: 4px; right: 4px; }
+.pd-strip-list { position: absolute; left: 0; top: calc(100% + 6px); z-index: var(--z-popover); min-width: 260px; max-height: min(420px, 60vh); overflow-y: auto; background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); }
+.pd-strip-list--up { top: auto; bottom: calc(100% + 6px); }
+.pd-strip-list > div > button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; background: transparent; border-color: transparent; }
+.pd-strip-list > div > button:hover { background: var(--bg-3); }
+.pd-strip-list > div > button[aria-current] { background: rgba(207, 216, 230, 0.16); font-weight: 600; }
+.pd-strip-edit { border-top: 1px solid var(--border); margin-top: 6px; padding: 8px 4px 2px; display: grid; gap: 8px; }
+
+/* The open page: groups side by side where they fit. */
+.pd-board-page { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 6px 10px; padding: 0 14px 12px; }
+.pd-group { position: relative; box-sizing: border-box; max-width: 100%; margin-top: 9px; padding: 15px 9px 9px; border: 2px solid var(--pd-group, #465064); border-radius: 10px; }
+.pd-group-name { position: absolute; top: -10px; left: 10px; max-width: calc(100% - 20px); margin: 0; padding: 0 6px; background: var(--bg); color: var(--text); font-size: 13px; font-weight: 600; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 4px; }
+.pd-group-buttons { display: flex; flex-wrap: wrap; gap: 8px; min-width: 120px; min-height: 46px; }
+.pd-key { box-sizing: border-box; flex: none; width: 152px; height: 66px; padding: 6px 9px; display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; text-align: left; font-size: 14px; font-weight: 600; line-height: 1.2; color: #f2f4f8; background: var(--pd-own, #1c2330); border: 2px solid transparent; border-radius: 7px; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pd-key:hover { border-color: #5a6b88; }
+.pd-key > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pd-key > i { flex: none; font-style: normal; font-size: 12px; font-weight: 700; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-key-S { width: 118px; height: 46px; padding: 3px 8px; font-size: 13px; }
+.pd-key-S > span { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-key-S.is-off:not(.said) { justify-content: center; }
+.pd-key-L { width: 234px; height: 100px; padding: 8px 11px; font-size: 21px; }
+.pd-key-L > i { font-size: 14px; line-height: 18px; }
+/* The colour the cue has in the rundown. A button's own fills it. */
+.pd-key.is-off { box-shadow: inset 5px 0 0 var(--pd-edge, transparent); }
+.pd-key.is-off.refused { color: #a3adbd; }
+.pd-key.is-air, .pd-key.is-air:hover { background: #d42424; border-color: #fff; }
+.pd-key.is-last, .pd-key.is-last:hover { background: #181d27; border-color: #ff5a5a; }
+.pd-key.is-up, .pd-key.is-up:hover { background: #181d27; border: 2px dashed #ff5a5a; }
+.pd-key.is-practice, .pd-key.is-practice:hover { background: #1d5f96; border-color: #7cc4ff; }
+.pd-key:is(.is-sending, .is-checking, .is-gone) { background: #181d27; border-color: #3a4456; }
+.pd-key:is(.is-sending, .is-checking) > i { color: #cfd8e6; }
+.pd-key.is-gone { color: #a3adbd; }
+.pd-key.said > i { text-decoration: underline; text-underline-offset: 2px; }
+.pd-key.is-off.said { border-color: #cfd8e6; }
+.pd-board-empty { width: 100%; padding: 22px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--text-dim); font-size: 14px; }
+.pd-board-empty p { width: 100%; margin: 0; font-size: 16px; color: var(--text); }
+p.pd-board-empty { margin: 0; }
+
+/* Arrange: nothing here is sent. */
+.pd-board.arranging .pd-board-page { outline: 2px dashed var(--amber); outline-offset: -2px; }
+.pd-board.arranging .pd-group { cursor: pointer; }
+.pd-group.chosen, .pd-key.chosen { box-shadow: 0 0 0 3px var(--amber); }
+.pd-group-add { min-width: 140px; min-height: 90px; margin-top: 9px; background: none; border: 2px dashed #465064; color: var(--text-dim); }
+
+/* What stands over the rundown's column: Arrange, or the cue's text. */
+.pd-side { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.pd-side-head { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.pd-side-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-side-part { display: grid; gap: 5px; font-size: 13px; color: var(--text-dim); }
+.pd-side-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-side button { min-height: 34px; font-size: 13px; }
+.pd-side-part input, .pd-side-find { box-sizing: border-box; width: 100%; min-height: 36px; font-size: 14px; }
+.pd-swatch { width: 40px; padding: 0; background: var(--pd-own, #1c2330); }
+.pd-swatch[aria-pressed='true'] { border: 3px solid #fff; }
+.pd-side-list { display: grid; gap: 5px; }
+.pd-side-list button { display: flex; align-items: center; gap: 8px; text-align: left; }
+.pd-side-list button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-side-list button em { font-style: normal; color: var(--text-dim); white-space: nowrap; }
+.pd-side-list p { margin: 4px 0; color: var(--text-dim); font-size: 13px; }
+
+/* The board in the place of the cue editor. Both stay mounted: turning to it, or folding the rundown
+   away, never loads a graphic again. */
+.pd-body[data-view='dashboard']:not([data-side='cue']) .pd-control-area { display: none; }
+@media (min-width: 901px) {
+  .pd-body[data-view='dashboard'] { --pd-monitor-h: clamp(150px, calc(23vh + (100vh - 768px) * 0.1), 300px); }
+  .pd-body[data-folded] { grid-template-columns: minmax(0, 1fr); }
+  .pd-body[data-folded] > :is(.pd-rail, .pd-rail-resizer) { display: none; }
+  .pd-body[data-view='dashboard'] .pd-stagehead { padding: 8px 14px 6px; }
+  .pd-body[data-view='dashboard'] .pd-status-slot { height: 22px; }
+  .pd-body[data-view='dashboard'] .pd-status-slot:not(:hover, :focus-visible) .pd-status-msgs p { -webkit-line-clamp: 1; line-clamp: 1; }
+  .pd-body[data-view='dashboard'] :is(.pd-side, .pd-control-area) { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; width: var(--pd-rail-w, 380px); box-sizing: border-box; background: var(--bg); border-left: 1px solid var(--border); }
+  .pd-body[data-view='dashboard'] .pd-control-area { padding-top: 12px; }
+}
+@media (max-width: 900px) {
+  .pd-board { order: 2; min-height: 0; }
+  .pd-board-page { overflow: visible; }
+  .pd-strip { flex-wrap: wrap; padding: 8px 12px; }
+  .pd-side { border-top: 1px solid var(--border); }
+  .pd-body[data-folded] > .pd-rail { display: none; }
+}

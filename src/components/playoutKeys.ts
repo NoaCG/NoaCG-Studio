@@ -168,6 +168,8 @@ export function useCueShortcutSet(cues: readonly Pick<ShowCue, 'id' | 'hotkey'>[
  *  `data-holds-keys` (the legend chip's colour, #2302), so Delete and Ctrl+Z there never edit the
  *  rundown behind it. */
 const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
+/** Something open on the page has the keys: a menu, or a dialog. */
+export const keysHeld = (): boolean => !!document.querySelector(`[aria-modal="true"], ${HOLDS_KEYS}`);
 
 /** The box seen at a pressed point inside an area closed to edits. The browser passes such a press on to
  *  what is behind the area, so the areas are open for the moment of the question. */

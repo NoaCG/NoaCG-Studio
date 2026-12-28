@@ -15,6 +15,7 @@ import {
   type RundownEditKey,
 } from '../playoutKeys';
 import { ProductionSetupMenu, VIEW_TARGET } from './ProductionSetupMenu';
+import type { DashboardState } from './useDashboard';
 import RailResizer, { useRailWidth } from './RailResizer';
 import StudioNav from '../StudioNav';
 import { IconTv } from '../icons';
@@ -63,6 +64,7 @@ export default function ProductionShell({
   onRename,
   onKey,
   onEditKey,
+  dashboard,
   renders,
   bring,
   children,
@@ -115,6 +117,8 @@ export default function ProductionShell({
   onRename?: (name: string, closing: boolean) => void;
   onKey: (key: PlayoutVerb, press?: VerbPress) => void;
   onEditKey: (key: RundownEditKey) => boolean;
+  /** Rundown or pages of buttons (home/Dashboard.tsx). Absent: only the rundown. */
+  dashboard?: DashboardState | null;
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
   renders?: number;
   /** The sync chip's "Sign in and bring this production" (home/bringOnSignIn.ts), when offered. */
@@ -248,6 +252,15 @@ export default function ProductionShell({
               );
             })}
           </nav>
+        )}
+        {dashboard && (
+          <div className="pd-views" role="group" aria-label="View">
+            {(['rundown', 'dashboard'] as const).map((view) => (
+              <button key={view} type="button" aria-pressed={view === dashboard.view} onClick={() => dashboard.change({ view })} data-testid={`view-${view}`}>
+                {view === 'rundown' ? 'Rundown' : 'Dashboard'}
+              </button>
+            ))}
+          </div>
         )}
         <h1 title={show.name}>
           <IconTv />{' '}
@@ -394,7 +407,14 @@ export default function ProductionShell({
         </div>
       )}
       {agentBar}
-      <main className="pd-body" ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>
+      <main
+        className="pd-body"
+        data-view={dashboard?.view === 'dashboard' ? 'dashboard' : undefined}
+        // Arrange and the cue's text stand over the rundown's column, so it is there while they are.
+        data-folded={(dashboard?.view === 'dashboard' && dashboard.folded && !dashboard.side) || undefined}
+        data-side={(dashboard?.view === 'dashboard' && dashboard.side) || undefined}
+        ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}
+      >
         {children}
         {/* Only beside the playout surface: Data and Audience take the whole body and have no
             rundown to resize. The phone hides it, where the rundown is a row of the one column. */}
