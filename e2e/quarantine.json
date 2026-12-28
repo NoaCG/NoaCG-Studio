@@ -17,11 +17,6 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52313271997"
     },
-    "e2e/configured/panel-relay.spec.ts": {
-      "since": "2026-12-28",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52226372550"
-    },
     "e2e/output-debate-clock.spec.ts": {
       "since": "2026-12-28",
       "count": 6,
@@ -105,6 +100,10 @@
     "e2e/configured/panel-lease.spec.ts": {
       "count": 1,
       "last": "2026-12-24"
+    },
+    "e2e/configured/panel-relay.spec.ts": {
+      "count": 1,
+      "last": "2026-12-28"
     },
     "e2e/configured/per-graphic-replacement.spec.ts": {
       "count": 3,
