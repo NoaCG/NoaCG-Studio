@@ -337,12 +337,15 @@ export default function Canvas({ template, sampleData, session, time, selection,
           select(hits[0]?.selector ?? null, false);
           return;
         }
+        // What a click here picks. A selected layer comes first only for a drag, so a large one never
+        // keeps the layers over it out of reach, and a full-frame box that paints nothing is empty space.
+        const clicked = hits.filter(p => !p.empty).sort((a, b) => a.width * a.height - b.width * b.height || parts.indexOf(b) - parts.indexOf(a))[0]?.selector;
         const handle = handleAt({ x, y });
         if (handle) { if (!finished) gesture.begin({ x, y }, single!, handle); return; }
         const index = event.altKey ? (hits.findIndex(p => p.selector === selection[0]) + 1) % Math.max(1, hits.length) : 0;
         const hit = hits[0], additive = !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey);
         if (!hit || (containers.has(hit.selector) && !selection.includes(hit.selector) && !event.altKey)) {
-          marqueeStart.current = { instance: session.instanceId, x, y, selection: [...selection], additive, revision: session.version(), hit: hit?.selector, moved: false };
+          marqueeStart.current = { instance: session.instanceId, x, y, selection: [...selection], additive, revision: session.version(), hit: clicked, moved: false };
           if (!additive) setSelection([]);
           return;
         }
@@ -350,8 +353,9 @@ export default function Canvas({ template, sampleData, session, time, selection,
         // Delay cycling until release so a cancelled copy gesture retains the original selection.
         if (event.altKey) clickSelection.current = hits[index]?.selector ?? null;
         if (additive || !selection.includes(hit.selector)) select(hit.selector, additive);
-        if (!additive && !event.altKey && selection.length > 1 && selection.includes(hit.selector)) clickSelection.current = hit.selector;
-        if (finished) { if (clickSelection.current) select(clickSelection.current, false); return; }
+        // An empty name clears the selection.
+        if (!additive && !event.altKey && selection.includes(hit.selector) && (selection.length > 1 || clicked !== hit.selector)) clickSelection.current = clicked ?? '';
+        if (finished) { if (clickSelection.current !== null) select(clickSelection.current || null, false); return; }
         if (!additive) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
       }}
       onDoubleClick={event => {
@@ -385,7 +389,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
         if (start?.instance === session.instanceId && start.hit && !start.moved && sameRevision(start.revision, session.version())) select(start.hit, start.additive);
         marqueeStart.current = null; setMarquee(null); drag.current = null;
         const moved = gesture.end(pointerPoint(event, size, pan, scale, width, height), event);
-        if (moved === false && clickSelection.current) select(clickSelection.current, false);
+        if (moved === false && clickSelection.current !== null) select(clickSelection.current || null, false);
         clickSelection.current = null;
       }}
       onLostPointerCapture={() => { if (pen.pressed()) pen.cancel(); clickSelection.current = null; if (drag.current) setPan(drag.current.pan); drag.current = null; if (gesture.captured()) gesture.cancel(); if (marqueeStart.current) { setSelection(marqueeStart.current.selection); marqueeStart.current = null; setMarquee(null); } }}

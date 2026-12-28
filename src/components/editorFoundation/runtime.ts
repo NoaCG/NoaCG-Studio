@@ -293,8 +293,21 @@ export const foundationRuntime = String.raw`
         appearance: { time: poseTime, cue: inspected ? activeStep : undefined, exiting: exiting || undefined, looping: looping || undefined, revision: current, motion: motion, initialMotion: initialMotion[selector], unit: unit, size: frame ? percentBox(element, style) : target !== element ? percentBox(element, style) : svg ? undefined : box, box: box, origin: svg && !frame && !cssSvgPivot ? undefined : origin, fontFamily: style.fontFamily, fontSize: parseFloat(style.fontSize) / (element instanceof SVGElement ? 1 : unit), fontWeight: Number(style.fontWeight), lineHeight: style.lineHeight === 'normal' ? undefined : parseFloat(style.lineHeight) / parseFloat(style.fontSize), letterSpacing: style.letterSpacing === 'normal' ? 0 : parseFloat(style.letterSpacing) / (element instanceof SVGElement ? 1 : unit), color: element instanceof SVGElement ? style.fill : style.color, fill: element instanceof SVGElement ? style.fill : style.backgroundColor, opacity: Number(style.opacity) },
         parent: [matrix.a * unit, matrix.b * unit, matrix.c * unit, matrix.d * unit],
         parentSpace: adapter && adapter.groupParent ? coordinateSpace(document.querySelector(adapter.groupParent)) : undefined,
-        corners: points, anchor: groupPivot || anchor(target, targetMatrix, points, origin),
+        empty: paintsNothing(element, rect) || undefined, corners: points, anchor: groupPivot || anchor(target, targetMatrix, points, origin),
         pathMatrix: pathMatrix ? [pathMatrix.a,pathMatrix.b,pathMatrix.c,pathMatrix.d,pathMatrix.e,pathMatrix.f] : undefined }];
+    });
+  }
+  function paintsNothing(element, rect) {
+    if (!(element instanceof HTMLElement) || /^(IMG|VIDEO|CANVAS|IFRAME|OBJECT|EMBED|INPUT)$/.test(element.tagName)) return false;
+    if (rect.left > .5 || rect.top > .5 || rect.right < window.innerWidth - .5 || rect.bottom < window.innerHeight - .5) return false;
+    if (Array.prototype.some.call(element.childNodes, function(node) { return node.nodeType === 3 && node.data.trim(); })) return false;
+    return [null, '::before', '::after'].every(function(pseudo) {
+      var style = getComputedStyle(element, pseudo);
+      if (pseudo && (style.content === 'none' || style.content === 'normal')) return true;
+      if (pseudo && style.content !== '""') return false;
+      return /^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) && style.backgroundImage === 'none' && style.boxShadow === 'none' &&
+        (style.outlineStyle === 'none' || style.outlineWidth === '0px') && (!style.backdropFilter || style.backdropFilter === 'none') &&
+        ['Top', 'Right', 'Bottom', 'Left'].every(function(side) { return style['border' + side + 'Width'] === '0px'; });
     });
   }
   // Translation cancels for pointer deltas. SVG supplies an exact CTM; HTML composes

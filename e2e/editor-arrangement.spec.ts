@@ -360,3 +360,42 @@ test('one composition pixel remains exact with normalized SVG coordinates',async
   await page.getByTestId('foundation-canvas').focus();await page.keyboard.press('ArrowRight');await ready(page);
   const moved=(await rects(page,['#normalized-art']))[0];expect(Math.abs(moved.x-initial.x-1)).toBeLessThan(.01);expect(Math.abs(moved.y-initial.y)).toBeLessThan(.01);await undo(page);expect(await source(page)).toEqual(before);
 });
+
+test('quick separate arrow presses all count, and the ones made while the preview draws undo together', async ({ page }) => {
+  await open(page); const ids = await create(page); await select(page, [ids[0]]); const before = await source(page), initial = (await rects(page, [ids[0]]))[0];
+  await page.getByTestId('foundation-canvas').focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await rects(page, [ids[0]]))[0].x).toBeCloseTo(initial.x + 10, 1); await ready(page);
+  await expect(page.locator('.ef-arrangement-error')).toHaveCount(0);
+  // Presses that end in a hold go on with the hold.
+  await page.keyboard.press('ArrowRight'); await page.keyboard.down('ArrowRight'); await holdKeyRepeats(page, 3, 'ArrowRight', 'ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  await expect.poll(async () => (await rects(page, [ids[0]]))[0].x).toBeCloseTo(initial.x + 15, 1); await ready(page);
+  for (let i = 0; i < 12 && !await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled(); i++) {
+    if (JSON.stringify(await source(page)) === JSON.stringify(before)) break;
+    await undo(page);
+  }
+  expect(await source(page)).toEqual(before);
+});
+test('on a blank graphic an empty place picks nothing, and a click reaches a layer over the selected one', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/app#/new');
+  await page.getByRole('button', { name: 'Blank graphic', exact: true }).click(); await ready(page);
+  const selected = () => evaluateInPage(page, async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts);
+  const at = async (id: string) => { const [r] = await rects(page, [id]); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+  const press = async (p: { x: number; y: number }) => {
+    const box = (await page.locator('.ef-artboard').boundingBox())!, { width, height } = (await source(page)).resolution;
+    await page.mouse.click(box.x + p.x / width * box.width, box.y + p.y / height * box.height); await ready(page);
+  };
+  const id = await evaluateInPage(page, async () => {
+    const s = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession();
+    return s.execute({ documentId: s.documentId, expected: s.version(), transactionId: crypto.randomUUID(), operations: [{ kind: 'layer.create', geometry: { shape: 'rectangle', x: 300, y: 300, width: 200, height: 120 } }] }).changedTargets[0];
+  });
+  await ready(page);
+  await press({ x: 1500, y: 900 }); expect(await selected()).toEqual([]);
+  await press(await at(id)); expect(await selected()).toEqual([id]);
+  await press({ x: 1500, y: 900 }); expect(await selected()).toEqual([]);
+  await select(page, ['.imported-design-box']);
+  await press(await at(id)); expect(await selected()).toEqual([id]);
+  await select(page, ['.imported-design-box']);
+  await press({ x: 1500, y: 900 }); expect(await selected()).toEqual([]);
+});
