@@ -7,15 +7,15 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52228312879"
     },
+    "e2e/configured/late-commit-notice.spec.ts": {
+      "since": "2026-12-28",
+      "count": 2,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52284025371"
+    },
     "e2e/configured/panel-relay.spec.ts": {
       "since": "2026-12-28",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52226372550"
-    },
-    "e2e/ograf-library.spec.ts": {
-      "since": "2026-12-28",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52190684759"
     }
   },
   "released": {
@@ -74,10 +74,6 @@
     "e2e/configured/hosted-reveal-after-reload.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
-    },
-    "e2e/configured/late-commit-notice.spec.ts": {
-      "count": 1,
-      "last": "2026-12-28"
     },
     "e2e/configured/late-send-abandoned.spec.ts": {
       "count": 17,
@@ -242,6 +238,10 @@
     "e2e/layout.spec.ts": {
       "count": 1,
       "last": "2026-10-03"
+    },
+    "e2e/ograf-library.spec.ts": {
+      "count": 1,
+      "last": "2026-12-28"
     },
     "e2e/output-debate-clock.spec.ts": {
       "count": 5,

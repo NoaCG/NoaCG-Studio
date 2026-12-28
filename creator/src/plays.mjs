@@ -1,8 +1,10 @@
-// Plays a template from elsewhere the way its own program does: an SPX server, or an OGraf player. The first two
+// Plays a template from elsewhere the way its own program does: an SPX server, an OGraf player, or CasparCG. The first
 // functions run in the page of the template. Nothing that comes back from there is believed before it is looked at.
 
-/** So many fields are shown. The others keep the values that they came with. */
-const FIELDS = 200;
+import { callsOf, FIELDS } from './listen.mjs';
+
+export { FIELDS };
+
 const CHOICES = 200;
 const VALUE = 10_000;
 
@@ -25,6 +27,8 @@ function around() {
   addEventListener('error', (event) => { if (event.message) fault(event.error?.name === 'AbortError' ? event.error : event.message); else tell(); }, true);
   addEventListener('unhandledrejection', ({ reason }) => fault(reason));
   addEventListener('securitypolicyviolation', ({ blockedURI }) => { const known = asked.size; if (known < 20) asked.add(short(blockedURI)); if (asked.size > known) tell(); });
+  // No page keeps a server from loading it again.
+  addEventListener('beforeunload', (event) => event.stopImmediatePropagation(), true);
   let own; // how many faults the page had before anything was pressed
   let turn = 0;
   /** @param {object} does by the names of the buttons */
@@ -62,8 +66,6 @@ function asSpx({ offer, short }, most, choices) {
   try { typed = JSON.parse(sessionStorage.getItem(KEPT)) ?? {}; } catch { /* nothing was typed */ }
   const began = JSON.stringify(typed);
   let played = false;
-  // No page keeps a server from loading it again.
-  addEventListener('beforeunload', (event) => event.stopImmediatePropagation(), true);
   /** SPX loads the page for each Play: a template can count its steps, or read its texts only then. The first Play
    *  is for the page as it is. One that cannot be told of new texts is loaded again with them.
    *  Who asked for the Play hears that the page has loaded, and asks again. */
@@ -170,6 +172,24 @@ function asOgraf({ offer }, { main, width, height }) {
 }
 export const ografPlayer = `(size) => (${asOgraf})((${around})(), size)`;
 
+/** Stands in for CasparCG, or for any program that shows a page and calls its functions. */
+function asServer({ offer }, { has, inForm, send }) {
+  // Many templates look for these to know that they are on air, and show their own test buttons without them.
+  window.caspar = window.casparcg = {};
+  // Each is a call of its own there: a fault in one does not keep the next from it.
+  const call = async (name) => (has(name) ? (0, eval)(`${name}()`) : undefined);
+  let fresh = true;
+  const tell = async (what) => { if (what && has('update')) return send(inForm(what.form, what.values)); return undefined; };
+  offer({
+    // The server loads the page for each new Play. Who asked hears of that, and asks again.
+    async play(what) { if (!fresh) { location.reload(); return false; } fresh = false; await Promise.all([tell(what), call('play')]); return true; },
+    async update(what) { fresh = false; await tell(what); },
+    async next() { fresh = false; await call('next'); },
+    async stop() { fresh = false; await call('stop'); },
+  });
+}
+export const pageServer = `() => (${asServer})((${around})(), ${callsOf})`;
+
 // ── In Creator ──
 
 const text = (value, most) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n]+/gu, ' ').slice(0, most) : '');
@@ -205,6 +225,51 @@ export function spxControls(said) {
   }
   const leaves = typeof said.out === 'string' && /^\s*[1-9]\d{0,8}\s*$/.test(said.out) && Number(said.out);
   return { fields, more, steps: Number.isInteger(said.steps) && said.steps > 1 ? said.steps : said.out === 'none' ? 0 : 1, actions, others: [], ...(leaves && { leaves }) };
+}
+
+/** Whether a field can have this name. */
+export const mayName = (name) => typeof name === 'string' && name !== '' && name.length <= 200 && line(name, 200) === name && !(name in Object.prototype);
+
+/** The controls of a page, from what was heard in it.
+ *  @param {object} said the answer of `listens`, null when there was none
+ *  @param {string[]} added fields that the person named */
+export function pageControls(said, added = []) {
+  const has = record(said?.has);
+  let about = { fields: [], more: 0, starts: {} };
+  let broken = said?.broken === true;
+  const parsed = (value) => { try { return record(JSON.parse(value)); } catch { return {}; } };
+  let form = said?.form === 'xml' ? 'xml' : 'json';
+  if (typeof said?.said === 'string') {
+    const schema = parsed(said.said);
+    if (record(record(schema.gddPlayoutOptions).client).dataformat === 'casparcg-xml') form = 'xml';
+    // It is a stranger's word, and can be anything.
+    try {
+      const { fields, more } = ografControls({ schema });
+      const good = fields.filter(({ key }) => mayName(key));
+      const starts = startsOf({ schema });
+      JSON.stringify(starts);
+      about = { fields: good, more: more + fields.length - good.length, starts, schema };
+    } catch { broken = true; }
+  } else if (Array.isArray(said?.fields)) {
+    const starts = parsed(said.examples);
+    const fields = [];
+    for (const one of said.fields.slice(0, 5 * FIELDS)) {
+      const key = typeof one?.name === 'string' ? one.name : '';
+      if (fields.length === FIELDS || !mayName(key) || fields.some((other) => other.key === key)) continue;
+      const start = own(starts, key);
+      const value = typeof start === 'boolean' ? start : text(one.start, VALUE);
+      fields.push({ key, type: typeof value === 'boolean' ? 'check' : value.includes('\n') ? 'lines' : 'text', title: key, value, ...(typeof one.start !== 'string' && { unknown: true }), ...(one.styled === true && { styled: true }) });
+    }
+    // The usual names have an order of their own.
+    if (fields.every(({ key }) => /^_?f\d+$/.test(key))) fields.sort((a, b) => a.key.replace(/\D/g, '') - b.key.replace(/\D/g, ''));
+    about = { fields, lists: said.lists === true, more: Object.keys(starts).filter((key) => !fields.some((one) => one.key === key)).length, starts };
+  }
+  const more = added.filter((key) => mayName(key) && !about.fields.some((one) => one.key === key)).map((key) => ({ key, type: 'text', title: key, value: '', unknown: true, added: true }));
+  return {
+    ...about, form, fields: [...about.fields, ...more], steps: has.next === true ? -1 : 1, actions: [], others: (Array.isArray(said?.others) ? said.others : []).slice(0, 20).map((name) => line(name)).filter(Boolean),
+    has: { update: has.update === true, stop: has.stop === true, broken },
+    ...(!said && { wrong: 'It stopped answering while Creator looked for its fields' }),
+  };
 }
 
 const own = (all, key) => (Object.hasOwn(all, key) ? all[key] : undefined);
@@ -258,21 +323,45 @@ export function ografControls(manifest) {
   };
 }
 
+/** Whether what a page says of its fields can be used. */
+export const fits = (said) => !pageControls(said).has.broken;
+
 /** What the person typed, for the fields that are there, in the form that the template takes.
  *  @param {{ format: string, manifest?: object }} about */
-export function valuesFor({ format, manifest }, { fields }, wanted) {
+export function valuesFor({ format, manifest }, controls, wanted) {
+  const { fields } = controls;
+  if (format === 'html') return pageValues(controls, wanted);
   const told = fields.filter(({ key }) => key !== undefined && Object.hasOwn(wanted, key));
   if (format === 'spx') return Object.fromEntries(told.map(({ key, type }) => [key, type === 'check' ? (wanted[key] === true ? '1' : '0') : text(String(wanted[key]), VALUE)]));
-  const properties = record(record(manifest.schema).properties);
   const starts = startsOf(manifest);
-  const right = ({ key, type }) => {
-    if (type === 'check') return wanted[key] === true;
-    const value = text(String(wanted[key]), VALUE);
-    if (type === 'choice') return properties[key].enum.find((one) => String(one) === value) ?? own(starts, key);
-    if (type !== 'number') return value;
-    return value.trim() && Number.isFinite(Number(value)) ? within(Number(value), limitsOf(record(properties[key]))) : own(starts, key);
+  return { ...starts, ...Object.fromEntries(told.map((one) => [one.key, typedFor(one, manifest.schema, starts, wanted)])) };
+}
+
+/** What was typed, as the schema wants it. */
+function typedFor({ key, type }, schema, starts, wanted) {
+  const properties = record(record(schema).properties);
+  if (type === 'check') return wanted[key] === true;
+  const value = text(String(wanted[key]), VALUE);
+  if (type === 'choice') return record(properties[key]).enum.find((one) => String(one) === value) ?? own(starts, key);
+  if (type !== 'number') return value;
+  return value.trim() && Number.isFinite(Number(value)) ? within(Number(value), limitsOf(record(properties[key]))) : own(starts, key);
+}
+
+/** What a page gets, and in which form, or null for nothing. Texts that stand in it already are not sent until the
+ *  person typed something: until then it shows its own. After that the others go with it, or the page would write
+ *  "undefined" there. One that goes through all that it gets can do without those that would lose their line breaks. */
+function pageValues({ fields, starts, schema, form, lists }, wanted) {
+  const typed = fields.filter(({ key }) => Object.hasOwn(wanted, key));
+  /** An example shows in which form the page wants a value. */
+  const like = (start, value) => (typeof start?.text === 'string' ? { ...start, text: value } : typeof start === 'number' && String(value).trim() && Number.isFinite(Number(value)) ? Number(value) : value);
+  const values = {
+    ...starts,
+    ...(typed.length && !schema && Object.fromEntries(fields.filter(({ key, unknown, styled }) => !unknown && !(lists && styled) && !Object.hasOwn(starts, key)).map(({ key, value }) => [key, value]))),
+    ...Object.fromEntries(typed.map((one) => { const value = typedFor(one, schema, starts, wanted); return [one.key, schema ? value : like(own(starts, one.key), value)]; })),
   };
-  return { ...starts, ...Object.fromEntries(told.map((one) => [one.key, right(one)])) };
+  // A list or a table has no place in the older form.
+  const all = form === 'xml' ? Object.fromEntries(Object.entries(values).map(([key, value]) => [key, record(value).text ?? value]).filter(([, value]) => typeof value !== 'object')) : values;
+  return Object.keys(all).length ? { form, values: all } : null;
 }
 
 /** What the page of a template said of itself: addresses that it asked for, and its errors. */

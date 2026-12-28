@@ -25,6 +25,7 @@ const LOOK = `
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
   .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
   .actions button { min-height:39px; padding:8px 16px; }
+  .creator-off .actions button:not(.primary) { opacity:.45; }
   .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
 `;
 
@@ -49,7 +50,7 @@ function panel(look, files) {
       if (data?.t !== 'graphic-online') return;
       there = true;
       window.creatorRun();
-      Object.assign(run, { waited: 0, pressed: run.pressed && answers });
+      Object.assign(run, { waited: 0, plays: 0, pressed: run.pressed && answers });
     };
     // What a person presses counts from then on.
     document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
@@ -67,6 +68,8 @@ function panel(look, files) {
     setInterval(() => {
       tell();
       const on = document.querySelector('.card.on-air') !== null;
+      // As in Studio: only Play brings a graphic in. A graphic that never says whether it is there keeps all its buttons.
+      document.body.classList.toggle('creator-off', answers && !on && !run);
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
       // The next load can come before this one is through.
@@ -83,7 +86,11 @@ function panel(look, files) {
       else if (answers && !on && run.plays < 3 && (word === 'Play' || sessionStorage.getItem('creator-air'))) {
         Object.assign(run, { plays: run.plays + 1, waited: 0 });
         click('Play');
-      } else end();
+      } else {
+        end();
+        // Never came on: its files can be half written yet, and the first Play is for the next load.
+        if (word === 'Play' && answers && !on) sessionStorage.setItem('creator-press', word);
+      }
     }, 250);
   }
   if (!window.creatorLook) {
@@ -171,6 +178,39 @@ function inBox(left, top, right, bottom) {
 }
 export const within = (box) => `(${inBox})(${box.map(Number).join(', ')})`;
 
+/** Where the texts and the filled shapes of a graphic are, in the units of a picture 1920 wide, for the drawing
+ *  that turns into it. `c` is 1 for a shape in a strong color. */
+function shapes() {
+  const parts = [];
+  const [full, tall] = [innerWidth, innerHeight];
+  const add = (k, c, { x, y, width, height }) => {
+    if (width < 4 || height < 4 || x >= full || y >= tall || x + width <= 0 || y + height <= 0 || (width >= full * 0.98 && height >= tall * 0.98)) return;
+    parts.push({ k, c, ...Object.fromEntries(Object.entries({ x, y, w: width, h: height }).map(([name, value]) => [name, Math.round(value * 1920 / full)])) });
+  };
+  for (const element of document.body?.querySelectorAll('*') ?? []) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const box = element.getBoundingClientRect();
+    // The ground of a box is often drawn by its own ::before or ::after, as large as the box.
+    const own = getComputedStyle(element);
+    const grounds = [own, ...['::before', '::after'].map((part) => getComputedStyle(element, part)).filter(({ content, position, width, height }) => content !== 'none' && position === 'absolute' && Number.parseFloat(width) >= element.offsetWidth * 0.9 && Number.parseFloat(height) >= element.offsetHeight * 0.9)];
+    const color = grounds.map(({ backgroundColor }) => (backgroundColor.match(/[\d.]+/g) ?? []).map(Number)).find(([, , , a = 1]) => a > 0.05);
+    if (color || grounds.some(({ backgroundImage }) => backgroundImage !== 'none') || element.matches('img, video, canvas, svg')) {
+      const corner = Number.parseFloat(own.borderTopLeftRadius);
+      const round = Math.abs(box.width - box.height) < 4 && (own.borderTopLeftRadius.endsWith('%') ? corner >= 50 : corner >= box.width * 0.45);
+      const [r, g, b] = color ?? [0, 0, 0];
+      add(round ? 'dot' : 'box', Math.max(r, g, b) - Math.min(r, g, b) > 70 ? 1 : 0, box);
+    }
+    for (const node of element.childNodes) {
+      if (node.nodeType !== 3 || !node.data.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      add('text', 0, range.getBoundingClientRect());
+    }
+  }
+  return parts.slice(0, 60);
+}
+export const shapesOf = () => `(${shapes})()`;
+
 /** The size, typeface and color of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);
@@ -251,4 +291,31 @@ export function mayAsk({ url, resourceType, frame }, origins) {
     from = one.url;
   } catch { /* A frame on its way out has no address any more. It is told apart below. */ }
   return from && /^https?:/.test(from) ? to === originOf(from) : origins().includes(to);
+}
+
+/** What goes with every answer to a page. The addresses of the graphics differ only in their port, which is not enough for
+ *  a process of its own: the first asks for one. The second keeps a page and the frames in it to its own address, and
+ *  Chromium ends a page that tries a call between browsers (WebRTC). */
+const ANSWERS = { 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] };
+
+/** Keeps the pages of a session to the graphics that are open: what else they ask for goes to a proxy that does not exist.
+ *  Chromium takes all of this computer for an exception until `<-loopback>`, so each graphic is named, before the first
+ *  request to it goes out.
+ *  @param {import('electron').Session} own
+ *  @param {() => string[]} origins the addresses of the graphics */
+export function only(own, origins) {
+  let named;
+  let set;
+  const name = (hosts) => {
+    if (named !== hosts) set = own.setProxy({ proxyRules: 'http://127.0.0.1:9', proxyBypassRules: ['<-loopback>', ...hosts ? [hosts] : []].join(';') });
+    named = hosts;
+    return set;
+  };
+  void name('');
+  own.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => done({ responseHeaders: { ...responseHeaders, ...ANSWERS } }));
+  own.webRequest.onBeforeRequest((details, done) => {
+    if (!mayAsk(details, origins)) return void done({ cancel: true });
+    if (!/^(http|ws):/.test(details.url)) return void done({ cancel: false });
+    void name(origins().map((one) => new URL(one).host).join(';')).then(() => done({ cancel: false }), () => done({ cancel: true }));
+  });
 }

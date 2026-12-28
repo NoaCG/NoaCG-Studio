@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/control/productionLook.ts, src/control/cueAdjust.ts, src/control/adjustGeometry.ts, src/control/cueStyle.ts, src/audience/audienceBrand.ts, src/model/shows.ts
+// guards: src/control/productionLook.ts, src/control/publishedLogoFiles.ts, src/control/cueAdjust.ts, src/control/adjustGeometry.ts, src/control/cueStyle.ts, src/audience/audienceBrand.ts, src/model/shows.ts, src/model/brandSlot.ts, src/export/lookLogo.ts
 //
 // THE PRODUCTION LOOK AT PLAYOUT (docs/work-specs/playout-adjustments/spec.md, phase 3), in Node:
 // the look as the fold's widest scope and `keepStyle` keeping it out (AC-6), what it reaches per
@@ -24,6 +24,8 @@ const A = await import('../src/control/cueAdjust.ts');
 const G = await import('../src/control/adjustGeometry.ts');
 const St = await import('../src/control/cueStyle.ts');
 const L = await import('../src/control/productionLook.ts');
+const { createPublishedLogoFiles } = await import('../src/control/publishedLogoFiles.ts');
+const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { audienceBrandFor } = await import('../src/audience/audienceBrand.ts');
 const { fontById, fontStack } = await import('../src/model/fonts.ts');
 
@@ -180,11 +182,11 @@ describe('the faces a look names reach the document', () => {
     // Published once, with the first graphic, unless a graphic already ships the file.
     const asset = L.lookImportedFace(show).asset;
     const specs = [{ key: 'A', assets: [] }, { key: 'B', assets: [] }];
-    const carried = L.withLookFaceIn(specs, asset);
+    const carried = L.withLookFileIn(specs, asset);
     assert.deepEqual(carried.map((g) => g.assets.map((x) => x.path)), [[LOOK_PATH], []]);
-    assert.deepEqual(L.withLookFaceIn(carried, asset), carried, 'never twice');
+    assert.deepEqual(L.withLookFileIn(carried, asset), carried, 'never twice');
     // E3.2a: never into an imported OGraf package, which is not composed; the first NoaCG graphic.
-    const behind = L.withLookFaceIn([{ key: 'Pkg', assets: [], ograf: { revision: 'r' } }, ...specs], asset);
+    const behind = L.withLookFileIn([{ key: 'Pkg', assets: [], ograf: { revision: 'r' } }, ...specs], asset);
     assert.deepEqual(behind[0].assets, []);
     assert.ok(behind[1].assets.some((a) => a.path === asset.path));
   });
@@ -213,7 +215,7 @@ describe('the faces a look names reach the document', () => {
     const css = St.facesCss(style.fonts, St.assetDataIn(L.withLookAssets(show, [other])));
     assert.match(css, /Brand Sans[^}]*base64,AAAA/, 'the look reads its own bytes');
     assert.doesNotMatch(css, /Brand Sans[^}]*OLD0/);
-    const carried = L.withLookFaceIn([{ key: 'A', assets: other.assets }], L.lookImportedFace(show).asset);
+    const carried = L.withLookFileIn([{ key: 'A', assets: other.assets }], L.lookImportedFace(show).asset);
     assert.deepEqual(carried[0].assets.map((x) => x.data), ['data:font/woff2;base64,OLD0', 'data:font/woff2;base64,AAAA'], 'both files publish');
   });
 
@@ -241,16 +243,16 @@ describe('Send to on-air graphics carries the look beside the place and size hel
     assert.equal(L.lookSentWords({ of: 3, updated: 2, gone: ['Quiz board'], changed: [], failed: [] }), '2 of 3 updated; Quiz board went off air');
     assert.equal(L.lookSentWords({ of: 0, updated: 0, gone: [], changed: [], failed: [] }), 'No graphic is on air, so nothing was sent.');
     // A send carries no font file: a published output lacking the look's face is told so.
-    assert.equal(L.lookSentWords({ of: 2, updated: 2, gone: [], changed: [], failed: [] }, true), 'Look sent to 2 graphics on air. Publish changes for the published output to show its typeface.');
-    assert.equal(L.lookSentWords({ of: 0, updated: 0, gone: [], changed: [], failed: [] }, true), 'No graphic is on air, so nothing was sent.', 'nothing sent, nothing to say about it');
+    assert.equal(L.lookSentWords({ of: 2, updated: 2, gone: [], changed: [], failed: [] }, ['typeface']), 'Look sent to 2 graphics on air. Publish changes for the published output to show its typeface.');
+    assert.equal(L.lookSentWords({ of: 0, updated: 0, gone: [], changed: [], failed: [] }, ['typeface']), 'No graphic is on air, so nothing was sent.', 'nothing sent, nothing to say about it');
     // The face is unpublished only when the graphic that carries it reads differently from what
     // was published; another change since (an accent) says nothing about the face.
     const show = { look: { ...LOOK, fontId: null, customFont: { family: 'Brand Sans', format: 'woff2', asset: { path: 'fonts/brand-sans.woff2', data: 'x' } } }, publishedAt: '2026-10-27T00:00:00Z', graphics: [{ name: 'A' }, { name: 'B' }] };
-    assert.equal(L.lookFaceUnpublished(show, { A: '1', B: '9' }, { A: '1', B: '2' }), false, 'the carrier matches: the face is out there');
-    assert.equal(L.lookFaceUnpublished(show, { A: '3', B: '2' }, { A: '1', B: '2' }), true);
-    assert.equal(L.lookFaceUnpublished({ ...show, publishedAt: undefined }, { A: '3' }, { A: '1' }), false, 'never published: nothing to say');
-    assert.equal(L.lookFaceUnpublished(show, { A: '3' }, null), false, 'unknown digests: no claim');
-    assert.equal(L.lookFaceUnpublished({ ...show, look: LOOK }, { A: '3' }, { A: '1' }), false, 'a bundled face has no file to miss');
+    assert.equal(L.lookFilesUnpublished(show, { A: '1', B: '9' }, { A: '1', B: '2' }), false, 'the carrier matches: the face is out there');
+    assert.equal(L.lookFilesUnpublished(show, { A: '3', B: '2' }, { A: '1', B: '2' }), true);
+    assert.equal(L.lookFilesUnpublished({ ...show, publishedAt: undefined }, { A: '3' }, { A: '1' }), false, 'never published: nothing to say');
+    assert.equal(L.lookFilesUnpublished(show, { A: '3' }, null), false, 'unknown digests: no claim');
+    assert.equal(L.lookFilesUnpublished({ ...show, look: LOOK }, { A: '3' }, { A: '1' }), false, 'a bundled face has no file to miss');
   });
 });
 
@@ -276,6 +278,128 @@ describe('a replaced imported face on air is warned before Publish (#1777)', () 
   });
 });
 
+// ── The brand's logo (#4758): one more thing the look carries, laid over the design's own picture ──
+const MARK = { path: 'images/Our mark.png', data: 'data:image/png;base64,AAAA' };
+const BRANDED = { ...LOOK, logo: MARK };
+/** A design with a place for the organisation's logo, holding a picture of its own. */
+const slotted = (over = {}) => ({
+  name: 'Bug', html: '<div id="root"><img id="f1" class="lt-logo" src="images/own.png"></div>', css: '', js: '',
+  fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }, { field: 'f1', ftype: 'filelist', title: 'Logo', value: 'images/own.png' }],
+  settings: {}, assets: [{ path: 'images/own.png', data: 'data:image/png;base64,OWN0' }], ...over,
+});
+const withLogo = (over = {}) => ({ look: BRANDED, lookApplied: true, lookLogo: true, graphics: [{ id: 'g', name: 'Bug' }], ...over });
+const styleOn = (show, template, graphicAdjust, cueAdjust) => {
+  const ctx = L.lookStyleContext(show, [template]);
+  return St.resolveStyle(A.effectiveAdjust(graphicAdjust, cueAdjust, ctx.lookFor?.('g')), ctx.imported);
+};
+
+describe('the look carries the brand\'s logo (#4758)', () => {
+  const LOGO_PATH = L.lookLogoFile(withLogo()).path;
+
+  test('into the design\'s own logo slot only, and a graphic that takes nothing else still sends, compares and clears it', () => {
+    assert.match(LOGO_PATH, /^images\/look\/[0-9a-f]+\/Our-mark\.png$/);
+    const style = styleOn(withLogo(), slotted());
+    assert.deepEqual(style, { logo: { field: 'f1', src: LOGO_PATH } }, 'nothing but the logo');
+    const sent = A.appearanceOf(null, style);
+    assert.deepEqual(sent, { v: 1, logo: { field: 'f1', src: LOGO_PATH } });
+    assert.deepEqual(A.readAppearance(JSON.parse(JSON.stringify(sent))), sent, 'reported, stored and read back the same');
+    assert.equal(A.isIdentity(sent), false);
+    assert.notEqual(A.styleKey(sent), '');
+    assert.notEqual(A.measureStyleKey(sent), A.measureStyleKey(null), 'another picture is measured again');
+    assert.deepEqual(G.lookAppearance({ style: null }, sent), A.IDENTITY, 'Off, sent, clears it');
+    assert.equal(G.lookAppearance({ style }, sent), undefined, 'already on air');
+    // Somebody else's mark, a portrait, a design with no slot, an imported package.
+    for (const title of ['Sponsor 1', 'Team A logo', 'Photo']) {
+      assert.equal(styleOn(withLogo(), slotted({ fields: [{ field: 'f1', ftype: 'filelist', title, value: '' }] })), null, title);
+    }
+    assert.equal(styleOn(withLogo(), slotted({ html: '<div></div>' })), null, 'the slot is gone from the design');
+  });
+
+  test('keepStyle keeps it out at either scope, and its switch or the look\'s own turns it off', () => {
+    assert.equal(styleOn(withLogo(), slotted(), { v: 1, keepStyle: true }), null);
+    assert.equal(styleOn(withLogo(), slotted(), undefined, { v: 1, keepStyle: true }), null);
+    for (const over of [{ lookLogo: false }, { lookLogo: undefined }, { lookApplied: undefined }, { look: LOOK }]) {
+      assert.equal(styleOn(withLogo(over), slotted()), null, JSON.stringify(Object.keys(over)));
+    }
+  });
+
+  test('a style without a logo reads and compares exactly as before there was one', () => {
+    const a = { v: 1, vars: { accent: '#ff7a00' }, fonts: [{ family: 'Archivo', src: 'fonts/archivo.woff2', weight: [100, 900] }] };
+    assert.equal(A.styleKey(a), JSON.stringify([[['accent', '#ff7a00']], [['Archivo', 'fonts/archivo.woff2', [100, 900], '', '']]]));
+    assert.deepEqual(A.readAppearance(a), a);
+  });
+
+  test('a logo this build cannot read is dropped, and the rest of the look applies', () => {
+    for (const logo of [null, 'x', {}, { field: 'f1' }, { field: 'f1"]', src: LOGO_PATH }, { field: '__proto__', src: LOGO_PATH }, { field: 'f1', src: 'https://elsewhere.example/a.png' }, { field: 'f1', src: 'images/look/../own.png' }, { field: 'f1', src: 'data:image/png;base64,AAAA' }, { field: 'f1', src: 'images/look/a.html' }]) {
+      assert.deepEqual(A.readAppearance({ v: 1, vars: { accent: '#fff' }, logo }), { v: 1, vars: { accent: '#fff' } }, JSON.stringify(logo));
+    }
+  });
+
+  test('a stored brand whose logo no output could draw is a look without one', () => {
+    for (const logo of [{ data: MARK.data }, { path: 7, data: MARK.data }, { path: 'images/a.png' }, { path: 'images/a.png', data: new Uint8Array(1) }, { path: 'images/a.html', data: 'data:text/html,x' }, { path: 'images/a.html', data: MARK.data }, { path: 'images/a', data: MARK.data }]) {
+      const show = withLogo({ look: { ...LOOK, logo } });
+      assert.deepEqual(L.lookFiles(show), []);
+      assert.equal(styleOn(show, slotted()), null);
+      assert.equal(L.lookReach([{ name: 'Bug', template: slotted() }], show.look, [], true).logo, null);
+      assert.equal(L.replacedLogoOnAir(show, {}, ['Bug']), false);
+    }
+  });
+
+  test('a surface that lacks the file is told no logo, so the design\'s own stays', () => {
+    const style = styleOn(withLogo(), slotted());
+    assert.deepEqual(St.documentStyle(style, () => null), { vars: null, faces: '' });
+    assert.deepEqual(St.documentStyle(style, St.assetDataIn(L.withLookAssets(withLogo(), [slotted()]))).logo, { field: 'f1', data: MARK.data });
+  });
+
+  test('its file travels on or off once somebody has chosen it, and never before', () => {
+    for (const on of [true, false]) {
+      assert.deepEqual(L.lookFiles(withLogo({ lookLogo: on })).map((f) => f.path), [LOGO_PATH]);
+      assert.deepEqual(L.lookFiles(withLogo({ lookLogo: on, lookApplied: undefined })).map((f) => f.path), [LOGO_PATH], 'the look off, still on air until it is sent');
+    }
+    assert.deepEqual(L.lookFiles(withLogo({ lookLogo: undefined })), [], 'a production from before the logo publishes what it always did');
+    const show = withLogo({ publishedAt: '2026-12-28T00:00:00Z' });
+    assert.equal(L.lookFilesUnpublished(show, { Bug: '2' }, { Bug: '1' }), true);
+    assert.equal(L.lookFilesUnpublished({ ...show, lookLogo: undefined }, { Bug: '2' }, { Bug: '1' }), false);
+    assert.match(L.lookSentWords({ of: 1, updated: 1, gone: [], changed: [], failed: [] }, ['typeface', 'logo']), /to show its typeface and logo\.$/);
+  });
+
+  test('a logo on air that the next Publish would not carry is named', () => {
+    const applied = { Bug: { v: 1, logo: { field: 'f1', src: LOGO_PATH } } };
+    assert.equal(L.replacedLogoOnAir(withLogo(), applied, ['Bug']), false);
+    assert.equal(L.replacedLogoOnAir(withLogo({ lookLogo: false }), applied, ['Bug']), false, 'turned off: still carried');
+    assert.equal(L.replacedLogoOnAir(withLogo({ look: { ...LOOK, logo: { ...MARK, data: 'data:image/png;base64,BBBB' } } }), applied, ['Bug']), true, 'replaced');
+    assert.equal(L.replacedLogoOnAir(withLogo({ look: LOOK }), applied, ['Bug']), true, 'removed');
+    assert.equal(L.replacedLogoOnAir(withLogo({ look: LOOK }), applied, []), false, 'off air');
+  });
+
+  test('a picture of what is on air finds a logo only among those the outputs hold (#4824)', () => {
+    const face = { path: 'fonts/a.woff2', data: 'data:,face' };
+    const next = 'images/look/b/m.png';
+    const first = L.publishedLogos(undefined, [{ path: LOGO_PATH, data: MARK.data }, face, { path: next }]);
+    assert.deepEqual([...first], [[LOGO_PATH, MARK.data]], 'only a logo, and only with its bytes');
+    assert.deepEqual([...L.publishedLogos(first, [{ path: next, data: 'data:,b' }]).keys()], [LOGO_PATH, next], 'a graphic on air may wear the replaced one');
+    assert.equal(L.onAirLookFile(withLogo(), new Map(), LOGO_PATH), null, 'chosen here, not published');
+    assert.equal(L.onAirLookFile(withLogo(), first, LOGO_PATH), MARK.data);
+    assert.equal(L.onAirLookFile(withLogo(), undefined, LOGO_PATH), MARK.data, 'no outputs, or not known');
+  });
+
+  test('a saved brand that changed is offered; an equal, deleted or unnamed one is not', () => {
+    const show = withLogo({ brandId: 'b' });
+    const shuffled = { logo: { data: MARK.data, path: MARK.path }, ...LOOK };
+    assert.equal(L.brandIsNewer(show, [{ id: 'b', brand: shuffled }]), false, 'the order of its keys is no change');
+    assert.equal(L.brandIsNewer(show, [{ id: 'b', brand: LOOK }]), true, 'its logo was removed');
+    assert.equal(L.brandIsNewer(show, []), false, 'deleted: the production keeps its copy');
+    assert.equal(L.brandIsNewer({ look: BRANDED }, [{ id: 'b', brand: OTHER }]), false);
+  });
+
+  test('the panel counts the places it reaches, and a graphic it alone reaches is not "as designed"', () => {
+    const pool = [{ name: 'Bug', template: slotted() }, { name: 'Art', template: { css: '', js: '', html: '', fields: [] } }];
+    assert.deepEqual(L.lookReach(pool, BRANDED, [], true), { pool: 2, type: 0, accent: 0, logo: 1, untouched: ['Art'] });
+    assert.deepEqual(L.lookReach(pool, BRANDED, [], false).untouched, ['Bug', 'Art']);
+    assert.equal(L.lookReach(pool, LOOK, [], true).logo, null);
+  });
+});
+
 describe('a light panel is a change of tone', () => {
   test('warned for a light panel, translucent or not, never for a dark one or a colour it cannot read', () => {
     assert.equal(L.lightPanel(LOOK), false);
@@ -291,11 +415,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(path.join(tmpdir(), 'production-look-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-async function loadShowsModule() {
-  const bundle = await rolldown({ input: path.join(root, 'src/model/shows.ts'), platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+async function loadModule(source) {
+  const bundle = await rolldown({ input: path.join(root, source), platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
-  const file = path.join(dir, 'shows.mjs');
+  const file = path.join(dir, `${path.basename(source, '.ts')}.mjs`);
   writeFileSync(file, output[0].code);
   return import(pathToFileURL(file).href);
 }
@@ -313,7 +437,7 @@ test('activation, Off, exceptions, "Clear exceptions", the duplicate and the joi
     },
   };
   try {
-    const shows = await loadShowsModule();
+    const shows = await loadModule('src/model/shows.ts');
     const template = { name: 'Strap', type: 'lowerThird', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: '<div></div>', css: ':root { --accent: #fa0; --font-heading: "Inter"; }\n.x { color: var(--accent); font-family: var(--font-heading); }', js: '', fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }], settings: {}, assets: [], layers: [] };
     const show = shows.createShowNamed('Look');
     shows.addGraphicToShow(show.id, template);
@@ -384,4 +508,147 @@ test('activation, Off, exceptions, "Clear exceptions", the duplicate and the joi
   } finally {
     globalThis.localStorage = previous;
   }
+});
+
+test('the logo joins the look when somebody first asks for a brand that has one, and their own Off stays (#4758)', async () => {
+  const stored = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)), removeItem: (k) => stored.delete(k), key: (i) => [...stored.keys()][i] ?? null, get length() { return stored.size; } };
+  try {
+    const shows = await loadModule('src/model/shows.ts');
+    const read = (id) => shows.loadShows().find((s) => s.id === id);
+    const { id } = shows.createShowNamed('Logo');
+    // Captured, and even turned on before there was a logo switch: nobody chose, nothing changes.
+    shows.setShowLook(id, BRANDED);
+    assert.equal(read(id).lookLogo, undefined);
+    shows.editShowLook(id, { ...BRANDED, fontId: 'inter' }, null);
+    assert.equal(read(id).lookLogo, undefined, 'a hand edit of the look is not a brand pick');
+    shows.editShowLook(id, BRANDED, 'b');
+    assert.equal(read(id).lookLogo, true, 'picking the brand is');
+    shows.setShowLookLogo(id, false);
+    shows.setShowLookApplied(id, true);
+    shows.editShowLook(id, { ...BRANDED, fontId: 'oswald' }, 'b');
+    assert.equal(read(id).lookLogo, false, 'the newest version, or turning the look on, never turns it back on');
+    const plain = shows.createShowNamed('Plain').id;
+    shows.setShowLookApplied(plain, true, LOOK);
+    assert.equal(read(plain).lookLogo, undefined, 'a look with no logo chooses none');
+    shows.setShowLookApplied(plain, true, BRANDED);
+    assert.equal(read(plain).lookLogo, true);
+  } finally {
+    globalThis.localStorage = previous;
+  }
+});
+
+test('an export bakes the logo where a cue still has the design\'s picture, and nothing it was given changes (#4758)', async () => {
+  const { withLookLogoBaked } = await loadModule('src/export/lookLogo.ts');
+  const template = slotted({ type: 'bug', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, layers: [] });
+  const cue = (id, f1, adjust) => ({ id, sourceId: 'g', label: id, values: f1 === undefined ? {} : { f1 }, ...(adjust ? { adjust } : {}) });
+  const keep = { v: 1, keepStyle: true };
+  const show = {
+    ...withLogo(), id: 's', name: 'S',
+    graphics: [{ id: 'g', graphicId: 'lib', name: 'Bug', template }, { id: 'k', name: 'Kept', template, adjust: keep }, { id: 'n', name: 'None', template: { ...template, html: '<div></div>' } }],
+    cues: [cue('same', 'images/own.png'), cue('own', 'images/guest.png'), cue('empty', ''), cue('unset'), cue('dotted', './images/own.png'), cue('kept', 'images/own.png', keep), cue('keptUnset', undefined, keep), { ...cue('other', 'images/own.png'), sourceId: 'k' }],
+  };
+  const library = [{ id: 'lib', name: 'Bug', template, entries: [{ id: 'e', label: 'E', values: { f1: 'images/own.png' } }, { id: 'o', label: 'O', values: { f1: 'images/guest.png' } }] }];
+  const before = structuredClone({ show, library });
+  const out = withLookLogoBaked(show, library);
+  assert.deepEqual({ show, library }, before, 'copies only');
+  const LOGO_PATH = L.lookLogoFile(show).path.replace(/^images\/look\/(\w+)\//, 'images/$1-');
+  assert.match(LOGO_PATH, /^images\/[^/]+$/, 'where a playout system offers its files');
+  const [g, k, n] = out.show.graphics;
+  assert.equal(g.template.fields[1].value, LOGO_PATH);
+  assert.ok(g.template.html.includes(`src="${LOGO_PATH}"`));
+  assert.deepEqual(g.template.assets.map((a) => a.path), ['images/own.png', LOGO_PATH], 'its own file stays for a cue that keeps it');
+  assert.equal(k, show.graphics[1], 'a graphic that keeps its style');
+  assert.equal(n, show.graphics[2], 'a graphic with no place for one');
+  assert.deepEqual(out.show.cues.map((c) => c.values.f1), [LOGO_PATH, 'images/guest.png', '', undefined, LOGO_PATH, 'images/own.png', 'images/own.png', 'images/own.png']);
+  const doc = out.library.find((d) => d.id === g.graphicId);
+  assert.deepEqual(doc.entries.map((e) => e.values.f1), [LOGO_PATH, 'images/guest.png']);
+  assert.equal(out.show.lookLogo, undefined);
+  // Connected data that names the design's picture, as on air; a cue that keeps its style keeps it.
+  assert.deepEqual(out.baked('g', undefined, { f1: 'images/own.png' }), { f1: LOGO_PATH });
+  assert.deepEqual(out.baked('g', { adjust: keep }, { f1: 'images/own.png' }), { f1: 'images/own.png' });
+  assert.deepEqual(out.baked('g', undefined, { f1: 'images/guest.png' }), { f1: 'images/guest.png' });
+  assert.equal(withLookLogoBaked(out.show, out.library).show, out.show, 'baked once');
+  for (const over of [{ lookLogo: false }, { lookLogo: undefined }, { lookApplied: undefined }]) {
+    const off = { ...show, ...over };
+    assert.equal(withLookLogoBaked(off, library).show, off, 'off: the export it always was');
+  }
+});
+
+test('a scene file saved for no network keeps the design\'s logo under a cue that keeps its style (#4758)', async () => {
+  const { settledLoads } = await loadModule('src/export/showExport.ts');
+  const template = slotted({ type: 'bug', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, layers: [] });
+  const graphic = { id: 'g', graphicId: 'lib', name: 'Bug', template };
+  const saved = (f1) => [{ id: 'lib', name: 'Bug', template, activeEntryId: 'e', entries: [{ id: 'e', label: 'E', values: { f1 } }] }];
+  const load = (cue, library, bound) => settledLoads({
+    ...withLogo(), id: 's', name: 'S', graphics: [graphic], obsScenes: true, folders: [{ id: 'sc', name: 'Desk', obsScene: true }],
+    cues: [{ id: 'c', sourceId: 'g', label: 'C', values: {}, folderId: 'sc', ...cue }],
+  }, library, bound).get('g').values.f1;
+  const keep = { adjust: { v: 1, keepStyle: true } };
+  // What it airs is a live choice, so its own values are not loaded.
+  const live = { selection: { v: 1 }, values: { f1: 'images/guest.png' } };
+  for (const cue of [keep, { ...live, ...keep }]) {
+    assert.equal(load(cue, []), 'images/own.png');
+    assert.equal(load(cue, saved('images/own.png')), 'images/own.png');
+    assert.equal(load(cue, saved('images/sponsor.png')), 'images/sponsor.png');
+    assert.equal(load(cue, [], { Bug: { f1: 'images/feed.png' } }), 'images/feed.png');
+  }
+  const LOGO_PATH = load({}, saved('images/own.png'));
+  assert.match(LOGO_PATH, /^images\/[^/]+-/);
+  assert.equal(load(live, saved('images/own.png')), LOGO_PATH);
+  assert.equal(load({}, [], { Bug: { f1: 'images/own.png' } }), LOGO_PATH);
+  assert.equal(load({ values: { f1: 'images/guest.png' } }, saved('images/own.png')), 'images/guest.png');
+});
+
+describe('the logo files the outputs hold (#4824)', () => {
+  const file = (path) => ({ path, data: `data:${path}` });
+  const page = (reads, hasLogo = true) => {
+    const session = createPlayoutSession('p1');
+    const waits = [];
+    const files = createPublishedLogoFiles(session, {
+      hasLogo: () => hasLogo,
+      read: async () => { asked.n += 1; return reads.shift() ?? null; },
+      wait: (run) => waits.push(run),
+    });
+    const asked = { n: 0 };
+    const next = async () => { waits.shift()?.(); await new Promise((r) => setImmediate(r)); };
+    return { session, files, waits, asked, next, held: () => session.air.get().logos && [...session.air.get().logos.keys()] };
+  };
+  const [ONE, TWO] = ['images/look/logo-1.png', 'images/look/logo-2.png'];
+
+  test('a failed read keeps the known files, and a later try adds the new one', async () => {
+    const p = page([null, [file(TWO), file('fonts/a.woff2')]]);
+    p.files.carried([file(ONE)]);
+    await p.files.readAgain();
+    assert.deepEqual(p.held(), [ONE]);
+    await p.next();
+    assert.deepEqual(p.held(), [ONE, TWO]);
+    assert.equal(p.waits.length, 0);
+  });
+
+  test('it gives up after five reads', async () => {
+    const p = page([]);
+    p.files.carried([file(ONE)]);
+    await p.files.readAgain();
+    for (let i = 0; i < 8; i += 1) await p.next();
+    assert.equal(p.asked.n, 5);
+    assert.deepEqual(p.held(), [ONE]);
+  });
+
+  test('an ended session reads no more', async () => {
+    const p = page([null, [file(TWO)]]);
+    p.files.carried([file(ONE)]);
+    await p.files.readAgain();
+    p.session.dispose();
+    await p.next();
+    assert.equal(p.asked.n, 1);
+  });
+
+  test('without a logo anywhere nothing is read', async () => {
+    const p = page([[file(TWO)]], false);
+    await p.files.readAgain();
+    assert.equal(p.asked.n, 0);
+    assert.equal(p.held(), undefined);
+  });
 });

@@ -87,6 +87,8 @@ import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { practised } from './practicePage.ts';
+import { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, sceneCopyLayer, seedValues } from './poolGraphic.ts';
+export { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, seedValues };
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -567,8 +569,8 @@ export interface Show {
    *  older build reads and rewrites the record untouched. */
   look?: ProjectBrand;
   /** The BRAND this production is in, by saved-look id (model/brand.ts). The wizard's chooser
-   *  preselects it when a graphic is created FOR this production, and "Apply brand to all
-   *  graphics" sets it.
+   *  preselects it when a graphic is created FOR this production, and Setup's Look panel
+   *  sets it.
    *
    *  It sits BESIDE `look` rather than replacing it, and when both exist the REFERENCE wins: a
    *  reference stays right when the brand is edited, while `look` is a copy taken from whichever
@@ -585,6 +587,12 @@ export interface Show {
    *  signed-out hosted page or an offline export never needs a library lookup. ADDITIVE
    *  OPTIONAL: absent = off; an older build reads and rewrites the record untouched. */
   lookApplied?: true;
+  /** THE LOOK'S LOGO IS ON, OFF, OR NOT CHOSEN (#4758): `look.logo` then stands in for the design's
+   *  own picture in each graphic's slot for the organisation's logo, while the look is on. Absent =
+   *  nobody has chosen, which is every production from before the logo was part of the look: it keeps
+   *  the logos it has and publishes what it always did. The first turning on, brand pick or newest
+   *  version with a logo chooses it (`chooseLogo`); `false` is somebody's own Off and stays. */
+  lookLogo?: boolean;
   /** The graphic POOL — which templates the production can air, each once. The order here is
    *  authoring order, NOT the layer stack: a graphic airs on the layer NUMBER its own entry
    *  carries (`graphicLayer`), which is what every z-order consumer reads. */
@@ -1534,7 +1542,7 @@ export function setSceneAirCues(showId: string, read: (() => ReadonlySet<string>
 function separationDeps(show: Show): { freeLayer: (graphics: Show['graphics']) => number; guard: SceneCopyGuard } {
   let air: ReadonlySet<string> | null = null;
   return {
-    freeLayer: (graphics) => nextFreeLayer([...graphics, ...(show.playoutItems ?? []).filter((i) => i.kind === 'template' && casparRouted(i))]),
+    freeLayer: sceneCopyLayer(show),
     guard: (cue) => {
       air ??= sceneAirCues.get(show.id)?.() ?? new Set();
       return sceneCopyRefusal(cue, air.has(cue.id));
@@ -1694,13 +1702,6 @@ function storedPatch(
     fresh.updatedAt = at;
     return null;
   };
-}
-
-/** A cue's starting values: the template's own field defaults (what update() falls back to). */
-export function seedValues(fields: SpxTemplate['fields']): Record<string, string> {
-  const values: Record<string, string> = {};
-  for (const f of fields) values[f.field] = f.value ?? '';
-  return values;
 }
 
 /** The playout item a cue drives, when it is that kind of cue. */
@@ -2882,6 +2883,19 @@ export function writeCueBook(showId: string, edit: (stored: Show) => CueBookEdit
     show.cues = cues;
     show.folders = folders;
     pruneShowFolders(show);
+    return true;
+  }, true);
+}
+
+/** A SUGGESTION'S TICKED CHANGES (docs/work-specs/change-show/spec.md): all of them in one write, or none.
+ *  `edit` makes the list again from the production as it is stored at the write, and refuses another one
+ *  (control/showChange.ts `agreedChange`); the production it answers is the stored one with those changes. */
+export function writeShowChange(showId: string, edit: (stored: Show, deps: ReturnType<typeof separationDeps>) => Show | string): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const next = edit(show, separationDeps(show));
+    if (typeof next === 'string') return next;
+    for (const key of Object.keys(show)) if (!(key in next)) delete (show as unknown as Record<string, unknown>)[key];
+    Object.assign(show, next);
     return true;
   }, true);
 }
@@ -4129,6 +4143,20 @@ export function setShowLook(showId: string, look: ProjectBrand | undefined): Sho
   });
 }
 
+/** The first time a look with a logo is asked for, its logo is part of it (`Show.lookLogo`). */
+function chooseLogo(show: Show): void {
+  if (show.lookLogo === undefined && show.look?.logo) show.lookLogo = true;
+}
+
+/** Turn the look's logo on or off, by hand. Nothing reaches air, as with the rest of the look. */
+export function setShowLookLogo(showId: string, on: boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (show.lookLogo === on) return false;
+    show.lookLogo = on;
+    return true;
+  });
+}
+
 /** TURN THE PRODUCTION LOOK ON OR OFF (phase 3). On writes `lookApplied` and, when given, the look
  *  it applies (the saved brand `brandId` names, copied here at activation); Off removes the
  *  activation only, keeping the look, so the join page and the wizard keep it. Nothing reaches air:
@@ -4142,6 +4170,7 @@ export function setShowLookApplied(showId: string, on: boolean, look?: ProjectBr
     }
     if (look) show.look = look;
     if (!show.look) return 'Choose a typeface or a brand first.';
+    chooseLogo(show);
     show.lookApplied = true;
     return true;
   });
@@ -4155,6 +4184,7 @@ export function editShowLook(showId: string, look: ProjectBrand, brandId?: strin
     const same = JSON.stringify(show.look ?? null) === JSON.stringify(look) && (brandId === undefined || (show.brandId ?? null) === brandId);
     if (same) return false;
     show.look = look;
+    if (brandId) chooseLogo(show);
     if (brandId) show.brandId = brandId;
     else if (brandId === null) delete show.brandId;
     return true;
@@ -4260,30 +4290,6 @@ export function setShowAudienceSlugs(
 // air, and nothing is gained by starting from a state the operator has to repair. The number
 // stays fully editable; nobody has to think about it.
 
-/** Where the count starts, and what a record saved before the field reads as. */
-export const DEFAULT_PLAYOUT_LAYER = 20;
-/** The range CasparCG accepts, and therefore the range the control offers. */
-export const MIN_PLAYOUT_LAYER = 1;
-export const MAX_PLAYOUT_LAYER = 100;
-
-/** A pool graphic's layer — the stored number, or the default for a record saved before the
- *  field existed (additive-optional read, `root/version-every-persisted-format-ship-breaking`). */
-export function graphicLayer(graphic: Pick<SavedGraphic, 'layer'>): number {
-  const n = Number(graphic.layer);
-  return Number.isFinite(n) && n >= MIN_PLAYOUT_LAYER && n <= MAX_PLAYOUT_LAYER
-    ? Math.round(n)
-    : DEFAULT_PLAYOUT_LAYER;
-}
-
-/** The lowest layer no graphic of the pool is using, from the default upward — what the
- *  duplicate-layer warning offers as its one-click fix. */
-export function nextFreeLayer(graphics: Pick<SavedGraphic, 'layer'>[]): number {
-  const used = new Set(graphics.map(graphicLayer));
-  for (let n = DEFAULT_PLAYOUT_LAYER; n <= MAX_PLAYOUT_LAYER; n++) if (!used.has(n)) return n;
-  for (let n = MIN_PLAYOUT_LAYER; n < DEFAULT_PLAYOUT_LAYER; n++) if (!used.has(n)) return n;
-  return DEFAULT_PLAYOUT_LAYER;
-}
-
 /**
  * Which pool graphics SHARE a layer, keyed by that layer. The surface says so rather than letting
  * it be found live; what a Take does there is `layerPeers` (docs/PLAYOUT_DASHBOARD.md §5).
@@ -4387,13 +4393,16 @@ export function setShowHostedSlug(showId: string, slug: string | undefined): Sho
 export function deleteShow(showId: string): Show[] {
   const all = loadAllShows();
   const show = all.find((s) => s.id === showId);
-  if (show) {
-    show.deleted = true;
-    show.graphics = [];
-    show.updatedAt = nowIso();
-  }
+  if (show) buryShow(show);
   saveAll(all);
   return all.filter((s) => !s.deleted);
+}
+
+/** Make a stored production the tombstone `deleteShow` leaves. */
+export function buryShow(show: Show): void {
+  show.deleted = true;
+  show.graphics = [];
+  show.updatedAt = nowIso();
 }
 
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). Answers

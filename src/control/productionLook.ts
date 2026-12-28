@@ -11,6 +11,10 @@
 // `cssPaintsWith`): an imported SVG takes nothing and keeps its "as designed" line, team colours
 // (`--team-a`, `--team-b`) and alert severities are not contract variables, so they stay.
 //
+// THE LOGO (#4758) goes the same way, into the field a design keeps for the organisation's own logo
+// (model/brandSlot.ts), and only while its own switch is on (`lookLogo`). It stands in for the
+// design's own picture and no other: the document judges that (preview/composeDocument.ts).
+//
 // Pure and Node-tested (scripts/production-look.test.mjs).
 
 import { readAdjust, readFont, styleValue, STYLE_VARS, type FontRef } from '../model/adjust.ts';
@@ -20,8 +24,10 @@ import { customFontFaceCss } from '../model/fonts.ts';
 import { COLOUR_VARS, SVG_DESIGN_MARKER, bundledFaceOf, faceOf, styleContextFor, styleReach, type ImportedFace, type StyleContext } from './cueStyle.ts';
 import type { AssetFile, SpxTemplate } from '../model/types.ts';
 import { isForeignGraphic } from '../model/foreignPackage.ts';
+import { canonicalJson } from '../backend/unitPatch.ts';
 import { contentHash } from '../model/contentHash.ts';
-import type { AppliedLooks, LookLayer } from './cueAdjust.ts';
+import { LOOK_FONT_DIR, LOOK_LOGO_DIR, isLogoSrc, type AppliedLooks, type LookLayer } from './cueAdjust.ts';
+import { brandSlotField } from '../model/brandSlot.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
 
 /** The look a production's graphics take: its `look` while it is on, else none. */
@@ -36,22 +42,18 @@ export function lookToActivate(show: { look?: ProjectBrand; brandId?: string }, 
   return named ? structuredClone(named) : (show.look ?? null);
 }
 
-/** Where the look's imported face file travels: under its own folder, never at a pool graphic's
- *  path, and named by its bytes. Import paths come from the file name (model/fonts.ts
- *  `fontAssetPath`), so a brand's font and a different pool font, or two brands' fonts, can share
- *  one; at one path a stage keeps the first bytes it read, and the other font would stand in. */
-export const LOOK_FONT_DIR = 'fonts/look/';
 const lookPaths = new Map<string, string>();
-function lookAssetPath(asset: { path: string; data?: unknown }): string {
-  const file = asset.path.replace(/^fonts\//, '');
-  if (typeof asset.data !== 'string') return `${LOOK_FONT_DIR}${file}`;
+/** Where one of the look's own files travels (`LOOK_FONT_DIR`, `LOOK_LOGO_DIR`): by its content. */
+function lookAssetPath(asset: { path: string; data?: unknown }, dir = LOOK_FONT_DIR): string {
+  const file = dir === LOOK_LOGO_DIR ? (asset.path.split('/').pop() ?? '').replace(/[^\w.-]+/g, '-').replace(/\.{2,}/g, '.') : asset.path.replace(/^fonts\//, '');
+  if (typeof asset.data !== 'string') return `${dir}${file}`;
   let hash = lookPaths.get(asset.data);
   if (hash === undefined) {
     hash = contentHash(asset.data);
     if (lookPaths.size > 8) lookPaths.clear();
     lookPaths.set(asset.data, hash);
   }
-  return `${LOOK_FONT_DIR}${hash}/${file}`;
+  return `${dir}${hash}/${file}`;
 }
 
 /** The imported faces a scope's Type row offers: never the look's own face to pick. The look gives
@@ -72,6 +74,36 @@ export function lookFontRef(look: ProjectBrand): FontRef | undefined {
   return look.fontId ? { fontId: look.fontId } : undefined;
 }
 
+/** Whether the saved brand this production's look was taken from has changed since. */
+export function brandIsNewer(show: { look?: ProjectBrand; brandId?: string }, saved: readonly { id: string; brand: ProjectBrand }[]): boolean {
+  const named = show.brandId ? saved.find((b) => b.id === show.brandId)?.brand : undefined;
+  return !!named && !!show.look && canonicalJson(named) !== canonicalJson(show.look);
+}
+
+/** What the look reads of a production. */
+type LookShow = { look?: ProjectBrand; lookApplied?: true; lookLogo?: boolean };
+
+/** A look's logo at the path a style names it by, or null for none, and for one no output would
+ *  draw: a stored or imported brand can hold any file (packs/graphicsPack.ts). */
+export function logoFileOf(look: ProjectBrand | null | undefined): AssetFile | null {
+  const logo = look?.logo;
+  if (!logo || typeof logo.path !== 'string' || typeof logo.data !== 'string' || !logo.data.startsWith('data:image/')) return null;
+  const path = lookAssetPath(logo, LOOK_LOGO_DIR);
+  return isLogoSrc(path) ? { ...logo, path } : null;
+}
+
+/** THE LOOK'S LOGO FILE, at the path a style names it by, once somebody has chosen it for this
+ *  production. On or off, for the reason `lookImportedFace` gives. Null while nobody has: such a
+ *  production's publish is what it always was. */
+export function lookLogoFile(show: LookShow | null | undefined): AssetFile | null {
+  return show?.lookLogo === undefined ? null : logoFileOf(show.look);
+}
+
+/** The look's own files, which travel with a production: its imported face and its logo. */
+export function lookFiles(show: LookShow | null | undefined): AssetFile[] {
+  return [lookImportedFace(show)?.asset, lookLogoFile(show)].filter((a): a is AssetFile => !!a);
+}
+
 /** The look as one scope of the fold, before any graphic: the four colours, the shape tokens a
  *  record may set (the heading weight among them), and the face. A value that could leave its
  *  declaration is dropped (`styleValue`), as a record's is. */
@@ -89,9 +121,20 @@ export function lookLayerOf(look: ProjectBrand): LookLayer {
   return { ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(font ? { font } : {}) };
 }
 
+/** What the look reads of a graphic. */
+type LookTemplate = { css: string; js: string } & Partial<Pick<SpxTemplate, 'foreign' | 'fields' | 'html'>>;
+
+/** The field a design keeps for the organisation's own logo, or null. */
+const logoSlotOf = (t: LookTemplate): string | null => (t.fields && t.html !== undefined ? (brandSlotField({ fields: t.fields, html: t.html })?.field ?? null) : null);
+
 /** THE LOOK ON ONE GRAPHIC: only what its stylesheet paints with, so a graphic that paints none of
  *  it (an imported SVG) takes nothing and sends nothing. Undefined for nothing. */
-export function lookLayerFor(layer: LookLayer, template: { css: string; js: string }): LookLayer | undefined {
+export function lookLayerFor(
+  layer: LookLayer,
+  template: LookTemplate,
+  /** The logo's path, while it is on. */
+  logo?: string,
+): LookLayer | undefined {
   const reach = styleReach(template);
   const vars: Record<string, string> = {};
   const artwork = template.js.includes(SVG_DESIGN_MARKER);
@@ -101,21 +144,23 @@ export function lookLayerFor(layer: LookLayer, template: { css: string; js: stri
     if (paints) vars[k] = v;
   }
   const font = reach.family ? layer.font : undefined;
-  if (Object.keys(vars).length === 0 && !font) return undefined;
-  return { ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(font ? { font } : {}) };
+  const slot = logo ? logoSlotOf(template) : null;
+  if (Object.keys(vars).length === 0 && !font && !slot) return undefined;
+  return { ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(font ? { font } : {}), ...(slot ? { logo: { field: slot, src: logo! } } : {}) };
 }
 
 /** THE LOOK ON EACH POOL GRAPHIC of a production while it is on, by pool graphic id (the fold's
  *  `lookFor`), or undefined when it is off. `templates` are the pool's, in pool order. An imported
  *  OGraf package takes none, whatever its stylesheet paints with (playout adjustments AC-10). */
 export function lookForOf(
-  show: { look?: ProjectBrand; lookApplied?: true; graphics: readonly { id: string }[] } | null | undefined,
-  templates: readonly ({ css: string; js: string } & Partial<Pick<SpxTemplate, 'foreign'>>)[],
+  show: (LookShow & { graphics: readonly { id: string }[] }) | null | undefined,
+  templates: readonly LookTemplate[],
 ): ((graphicId: string) => LookLayer | undefined) | undefined {
   const look = productionLookOf(show);
   if (!look || !show) return undefined;
   const layer = lookLayerOf(look);
-  const byId = new Map(show.graphics.map((g, i) => [g.id, templates[i] && !isForeignGraphic(templates[i]) ? lookLayerFor(layer, templates[i]) : undefined] as const));
+  const logo = show.lookLogo ? lookLogoFile(show)?.path : undefined;
+  const byId = new Map(show.graphics.map((g, i) => [g.id, templates[i] && !isForeignGraphic(templates[i]) ? lookLayerFor(layer, templates[i], logo) : undefined] as const));
   return (graphicId) => byId.get(graphicId);
 }
 
@@ -143,8 +188,8 @@ export function lookPanelImported(look: ProjectBrand, imported: readonly Importe
  *  (on or off: the look layer's face must resolve and its weights be known), and the look on each
  *  graphic while it is on (`lookForOf`). */
 export function lookStyleContext(
-  show: { look?: ProjectBrand; lookApplied?: true; graphics: readonly { id: string }[] } | null | undefined,
-  templates: readonly { css: string; js: string; assets: readonly { path: string }[] }[],
+  show: (LookShow & { graphics: readonly { id: string }[] }) | null | undefined,
+  templates: readonly (LookTemplate & { assets: readonly { path: string }[] })[],
 ): StyleContext {
   const ctx = styleContextFor(templates, lookForOf(show, templates));
   const own = lookImportedFace(show);
@@ -152,29 +197,31 @@ export function lookStyleContext(
   return { ...ctx, imported: [...ctx.imported, own.face] };
 }
 
-/** The pool with the look's imported face beside it, where a surface reads a face's bytes by path
+/** The pool with the look's own files beside it, where a surface reads a file's bytes by path
  *  (`assetDataIn`, `withAppearanceFaces`). */
-export function withLookAssets<T extends { assets: readonly AssetFile[] }>(show: { look?: ProjectBrand; lookApplied?: true } | null | undefined, pool: readonly T[]): (T | { css: string; assets: AssetFile[] })[] {
+export function withLookAssets<T extends { assets: readonly AssetFile[] }>(show: LookShow | null | undefined, pool: readonly T[]): (T | { css: string; assets: AssetFile[] })[] {
   const own = lookImportedFace(show);
+  const logo = lookLogoFile(show);
+  const beside = logo ? [{ css: '', assets: [logo] }] : [];
   // The look's own face with its licence, when it has one, so a copy of it can carry that too.
   // An entry for its licence even when a pool graphic already holds the bytes (that copy may predate it).
   const font = show?.look?.customFont;
   const css = own && font?.licence ? customFontFaceCss({ ...font, family: own.face.family, asset: own.asset }) : '';
-  if (!own) return [...pool];
+  if (!own) return [...pool, ...beside];
   const held = pool.some((t) => t.assets.some((a) => a.path === own.asset.path));
-  return held ? (css ? [...pool, { css, assets: [] }] : [...pool]) : [...pool, { css, assets: [own.asset] }];
+  return [...pool, ...(held ? (css ? [{ css, assets: [] }] : []) : [{ css, assets: [own.asset] }]), ...beside];
 }
 
-/** Whether the published output still lacks the look's imported face: the graphic Publish carries
+/** Whether the published output still lacks one of the look's own files: the graphic Publish carries
  *  it with (the first) reads differently now from what was published. Another change since the
- *  last Publish, an accent say, says nothing about the face. Unknown digests: unknown, false. */
-export function lookFaceUnpublished(
-  show: { look?: ProjectBrand; publishedAt?: string; graphics: readonly { name: string }[] },
+ *  last Publish, an accent say, says nothing about them. Unknown digests: unknown, false. */
+export function lookFilesUnpublished(
+  show: LookShow & { publishedAt?: string; graphics: readonly { name: string }[] },
   local: Readonly<Record<string, string>>,
   published: Readonly<Record<string, string>> | null | undefined,
 ): boolean {
   const first = show.graphics[0];
-  if (!show.publishedAt || !lookImportedFace(show) || !first || !published || !(first.name in published) || !(first.name in local)) return false;
+  if (!show.publishedAt || lookFiles(show).length === 0 || !first || !published || !(first.name in published) || !(first.name in local)) return false;
   return local[first.name] !== published[first.name];
 }
 
@@ -198,10 +245,34 @@ export function replacedFacesOnAir(
   return [...out];
 }
 
-/** A published payload's graphics with the look's imported face carried once, by the first
- *  graphic, unless one already ships that file: every stage reads a face's bytes from any graphic
+/** THE REPLACED LOGO STILL ON AIR, for the same reason: the look's logo was replaced or removed, and
+ *  a reloaded output would show the design's own until the graphic's next Take or Update. */
+export function replacedLogoOnAir(show: LookShow | null | undefined, applied: AppliedLooks, onAir: readonly string[]): boolean {
+  const carried = lookLogoFile(show)?.path;
+  return onAir.some((graphic) => !!applied[graphic]?.logo && applied[graphic].logo!.src !== carried);
+}
+
+/** THE LOGO FILES THE OUTPUTS HOLD, as this page knows them (`AirPart.logos`): those of the version
+ *  just read or published, after the ones it knew, since a graphic on air may wear a replaced one. */
+export function publishedLogos(held: ReadonlyMap<string, string> | undefined, files: readonly { path: string; data?: unknown }[]): ReadonlyMap<string, string> {
+  const out = new Map(held);
+  for (const f of files) if (isLogoSrc(f.path) && typeof f.data === 'string') out.set(f.path, f.data);
+  return out;
+}
+
+/** WHERE A PICTURE OF WHAT IS ON AIR FINDS THE LOOK'S FILES: a logo only among those the outputs hold,
+ *  once that is known, so PROGRAM never shows one they cannot draw (#4824); every other file, and a
+ *  logo while it is not known, in the production's own record. */
+export function onAirLookFile(show: LookShow | null | undefined, logos: ReadonlyMap<string, string> | undefined, src: string): string | null {
+  if (logos && isLogoSrc(src)) return logos.get(src) ?? null;
+  const data = lookFiles(show).find((a) => a.path === src)?.data;
+  return typeof data === 'string' ? data : null;
+}
+
+/** A published payload's graphics with one of the look's files carried once, by the first
+ *  graphic, unless one already ships that file: every stage reads a file's bytes from any graphic
  *  of the production (output/stage.ts `assetData`). */
-export function withLookFaceIn<G extends { assets: readonly { path: string; data: string }[]; ograf?: unknown }>(graphics: readonly G[], asset: AssetFile): G[] {
+export function withLookFileIn<G extends { assets: readonly { path: string; data: string }[]; ograf?: unknown }>(graphics: readonly G[], asset: AssetFile): G[] {
   // The first NoaCG graphic: an imported OGraf package is never composed, so a face in its files
   // would reach no document (E3.2a).
   const at = graphics.findIndex((g) => g.ograf === undefined);
@@ -212,7 +283,7 @@ export function withLookFaceIn<G extends { assets: readonly { path: string; data
 /** One pool graphic as the Look panel counts it. */
 export interface LookPoolGraphic {
   name: string;
-  template: { css: string; js: string } & Partial<Pick<SpxTemplate, 'foreign'>>;
+  template: LookTemplate;
 }
 
 /** THE REACH, PER PROPERTY, OVER THE POOL: how many graphics the look's typeface reaches (the face
@@ -222,23 +293,29 @@ export interface LookReach {
   pool: number;
   type: number;
   accent: number;
+  /** Graphics with a place for the logo, or null while the look has none to give. */
+  logo: number | null;
   /** Graphics the look reaches in nothing: their type and colour are the artwork's own. */
   untouched: string[];
 }
 
-export function lookReach(pool: readonly LookPoolGraphic[], look: ProjectBrand, imported: readonly ImportedFace[]): LookReach {
+export function lookReach(pool: readonly LookPoolGraphic[], look: ProjectBrand, imported: readonly ImportedFace[], logoOn = false): LookReach {
   const layer = lookLayerOf(look);
   const faceResolves = !!faceOf(layer.font, imported);
   let type = 0;
   let accent = 0;
+  let logo = 0;
+  const has = !!logoFileOf(look);
   const untouched: string[] = [];
   for (const g of pool) {
     const on = isForeignGraphic(g.template) ? undefined : lookLayerFor(layer, g.template);
     if (on?.font && faceResolves) type += 1;
     if (on?.vars?.accent) accent += 1;
-    if (!on) untouched.push(g.name);
+    const slot = has && !isForeignGraphic(g.template) && logoSlotOf(g.template);
+    if (slot) logo += 1;
+    if (!on && !(slot && logoOn)) untouched.push(g.name);
   }
-  return { pool: pool.length, type, accent, untouched };
+  return { pool: pool.length, type, accent, logo: has ? logo : null, untouched };
 }
 
 /** A scope that keeps its own style out of the look (`keepStyle`). */
@@ -275,12 +352,12 @@ export function lightPanel(look: ProjectBrand): boolean {
  *  partial count first, "2 of 3 updated; Quiz board went off air". */
 export function lookSentWords(
   r: { of: number; updated: number; gone: readonly string[]; changed: readonly string[]; failed: readonly { graphic: string; note: string }[] },
-  /** The published output does not hold the look's imported face yet: a send carries no font file,
-   *  so it draws the fallback there until the next Publish. */
-  faceUnpublished = false,
+  /** What the published output does not hold yet of the look's own files ("typeface", "logo"): a
+   *  send carries no file, so it draws the fallback there until the next Publish. */
+  unpublished: readonly string[] = [],
 ): string {
   const words = sentWords(r);
-  return faceUnpublished && r.updated > 0 ? `${words} Publish changes for the published output to show its typeface.` : words;
+  return unpublished.length > 0 && r.updated > 0 ? `${words} Publish changes for the published output to show its ${unpublished.join(' and ')}.` : words;
 }
 
 function sentWords(r: Parameters<typeof lookSentWords>[0]): string {

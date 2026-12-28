@@ -27,7 +27,7 @@ import type { SheetStatus, SourceStatusStore } from '../../control/sheetSource';
 import { FieldTable } from '../fields/FieldTable';
 import { fileAsk } from '../../control/fileSource';
 import { FEED_READ_MS } from '../../control/feedSource';
-import { FileAskButton, OwnReaderLine, ownSheetReaders, readerWords, statusWords, toggleSourcePause, useSourceStatus } from './SourcesLine';
+import { FileAskButton, OwnReaderLine, ownSheetReaders, problemWords, readerWords, statusWords, toggleSourcePause, useSourceStatus } from './SourcesLine';
 import { loadGraphics } from '../../model/library';
 import { ownReaderHolds, subscribeOwnReaderHolds } from '../../model/ownReaderHolds';
 import { stripLiveData } from '../../control/liveData';
@@ -550,8 +550,8 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
       </div>
       <p className="pd-source-state">
         <strong className={state.tone} data-testid="data-source-state">{state.word}</strong>
-        {!source.paused && status?.problems.map((p) => (
-          <span key={p} className="status-warn" data-testid="data-source-problem">{p}.</span>
+        {!source.paused && problemWords(status).map((p) => (
+          <span key={p} className="status-warn" data-testid="data-source-problem">{p}</span>
         ))}
         {status?.state === 'failing' && status.fix && !source.paused && !fileAsk(status.error) && <span className="status-warn">{status.fix}</span>}
         <span className="hint" title={readerWords(source.paused, status, source.kind)} data-testid="data-source-status">

@@ -190,6 +190,9 @@ export async function graphicAbout(folder, entry) {
   return { type, fields: fieldsOf(await text(entry)), template: { js: await text('js', 'template.js') }, assets: pictures.map((name) => ({ path: `images/${name}` })) };
 }
 
+/** Whether the columns of a newer table have all names of the ones before. */
+export const sameColumns = (before, after) => before.some((name) => name.trim()) && before.every((name) => !name.trim() || after.some((one) => norm(one) === norm(name)));
+
 /** A column that tells the rows apart: one that says so, or the first where every cell differs. */
 function keyColumn([header, ...rows]) {
   const apart = (at) => { const cells = rows.map((row) => (row[at] ?? '').trim()); return cells.every(Boolean) && new Set(cells).size === cells.length; };
@@ -221,15 +224,51 @@ function asLines([header, ...rows], line) {
   return rows.map((row) => line.replace(LINE, (_, name) => (row[at(name)] ?? '').replace(/\s*\n\s*/g, ' ').trim())).join('\n');
 }
 
+/** The first cell of a row that has something in it, where such a sheet has its names. */
+const nameAt = (row) => row.findIndex((cell) => cell.trim());
+/** The names in a sheet that has a value beside each of them, instead of names over its columns. */
+export const namesIn = (rows) => rows.filter((row) => nameAt(row) >= 0).map((row) => norm(row[nameAt(row)]));
+/** Whether each name that a graphic takes a value from is there once. */
+export const hasNames = (names, { cells = {} }) => Object.values(cells).every((name) => names.filter((one) => one === norm(name)).length === 1);
+
+function beside(rows, name) {
+  const fits = rows.filter((row) => nameAt(row) >= 0 && norm(row[nameAt(row)]) === norm(name));
+  if (fits.length !== 1) throw new Error(fits.length ? `The table has "${name}" more than once.` : `The table has no "${name}" any more.`);
+  return (fits[0][nameAt(fits[0]) + 1] ?? '').trim();
+}
+
+/** The fields that take a value beside a name, read as the cells of a row are: a menu, a color or a number too. */
+function cellsOf(rows, { fields, assets }, cells) {
+  const table = [fields.map(({ field }) => field), fields.map(({ field }) => beside(rows, cells[field]))];
+  // Without anything to read there is nothing to refuse either.
+  if (!table[1].some(Boolean)) return Object.fromEntries(fields.filter(({ ftype }) => ['textfield', 'textarea', 'number', 'filelist'].includes(ftype)).map(({ field }) => [field, '']));
+  const read = readGraphicSheet(table, { fields: fields.map((one) => ({ ...one, title: one.field })), assets });
+  if (!read.ok) throw new Error(fields.reduce((text, { field, title }) => text.replace(`: ${field} cannot`, `: ${title} cannot`), read.error).replace(/^Row 2: /, ''));
+  return read.cues[0].values;
+}
+
 /**
  * What a table gives a graphic.
  * @param {string[][]} rows
  * @param {Awaited<ReturnType<typeof graphicAbout>>} about
- * @param {{ columns?: Record<string, string>, lists?: Record<string, string> }} link
+ * @param {{ columns?: Record<string, string>, lists?: Record<string, string>, cells?: Record<string, string> }} link
  * @returns {{ values: Record<string, string>, rows: { label: string, mark: object, values: Record<string, string> }[] }}
  *   `values` come from the whole table, and each of `rows` adds those of one row
  */
 export function fill(rows, about, link = {}) {
+  const besides = about.fields.filter(({ field }) => link.cells?.[field] !== undefined);
+  if (besides.length) {
+    const values = cellsOf(rows, { ...about, fields: besides }, link.cells);
+    // The first row of such a sheet is a heading or a value, and names no columns. So no other field is guessed.
+    if (!link.columns && !link.lists && !link.row) return { values, rows: [] };
+    let rest;
+    try { rest = fill(rows, { ...about, fields: about.fields.filter((one) => !besides.includes(one)) }, { ...link, cells: undefined }); } catch (error) {
+      // A row that was left from another table, where no other field finds a column.
+      if (link.columns || link.lists) throw error;
+      return { values, rows: [] };
+    }
+    return { ...rest, values: { ...rest.values, ...values } };
+  }
   const format = graphicListFormat(about);
   if (format) {
     const { values, rows: lines } = fillList(format, rows);
@@ -295,15 +334,60 @@ export function changedValues(before, after, about, link, values) {
   return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
 }
 
+const textsIn = (value) => String(value ?? '').split(/[\n|]/).map((one) => one.trim()).filter(Boolean);
+const holds = (all, one) => {
+  const letter = (at) => /[\p{L}\p{N}]/u.test(all[at] ?? '');
+  for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + 1)) if (!letter(at - 1) && !letter(at + one.length)) return true;
+  return false;
+};
+/**
+ * Texts that a spreadsheet replaced and that another graphic still shows: a team that has another name now.
+ * Another choice is no other name: a graphic with a table may show what the tables in use still hold.
+ * @param {Record<string, Record<string, string>>} before the texts of all graphics
+ * @param {Record<string, Record<string, string>>} after
+ * @param {string[][]} old rows of all tables in use before. A text that was in none is a sample or typed by hand
+ * @param {string[][]} [rows] of all tables in use, as they are now
+ * @param {string[]} [follow] the graphics that have a table
+ * @returns {{ text: string, graphics: string[] }[]}
+ */
+export function stillThere(before, after, old, rows = [], follow = []) {
+  const low = (text) => text.toLowerCase();
+  const other = (graphic, field) => Boolean(before[graphic]) && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '');
+  const held = new Set(rows.flat().flatMap(textsIn).map(low));
+  const now = new Set();
+  const had = new Set(old.flat().flatMap(textsIn).map(low));
+  const gone = new Set();
+  // A long list is often in many graphics, so each text is looked at once.
+  const shown = new Map();
+  for (const graphic of Object.keys(after)) {
+    for (const [field, value] of Object.entries(after[graphic])) {
+      if (other(graphic, field)) {
+        for (const text of textsIn(before[graphic][field])) if (had.has(low(text))) gone.add(text);
+        for (const text of textsIn(value)) now.add(low(text));
+      } else for (const text of textsIn(value).map(low)) if (!held.has(text) || !follow.includes(graphic)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
+    }
+  }
+  // A name that a table holds is that name, also when an old one is a part of it.
+  const names = new Set([...gone].map(low));
+  const left = [...shown].filter(([text]) => !now.has(text) && (!held.has(text) || names.has(text)));
+  const together = left.map(([text]) => text).join('\n');
+  // Numbers, times and scores say nothing: they are in other graphics by chance.
+  return [...gone].filter((text) => text.length > 2 && /\p{L}/u.test(text) && !now.has(low(text)) && holds(together, low(text))).map((text) => {
+    const graphics = new Set(left.filter(([one]) => one === low(text) || (!held.has(one) && holds(one, low(text)))).flatMap(([, all]) => [...all]));
+    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic) && !(held.has(low(text)) && follow.includes(graphic))) };
+  }).filter(({ graphics }) => graphics.length);
+}
+
 /** The project's own note of which graphic takes its values from which table. An agent may write it. */
 export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
-  const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
-  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, row, last, hand }]) => [graphic, {
+  const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).length && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
     ...(words(lists) && { lists }),
+    ...(words(cells) && { cells }),
     ...(words(last) && { last }),
     ...(words(hand) && { hand }),
     ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),

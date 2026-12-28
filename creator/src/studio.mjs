@@ -19,17 +19,24 @@ import { sameName } from './where.mjs';
 
 export const ADDED = 'Added. Nothing is on air until you press Take.';
 const IN_LIBRARY = 'Added to your graphics in NoaCG Studio.';
-/** One `noacg` command with its answer as an object. `onLine` hears its progress. `lost`: it ended without one. */
-export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve) => {
-  const child = spawn(process.execPath, [noacgEntry(), ...args, '--json'], { env: { ...agentEnv().env, ...ownSignIn(), ...AS_NODE }, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+/** One `noacg` command with its answer as an object. `onLine` hears its progress. `lost`: it ended without one.
+ *  The answer counts as soon as it is whole: the command still closes its browser after it, and that can take long. */
+export const answerOf = (args, { onLine, signal, entry = noacgEntry() } = {}) => new Promise((resolve) => {
+  const child = spawn(process.execPath, [entry, ...args, '--json'], { env: { ...agentEnv().env, ...ownSignIn(), ...AS_NODE }, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   let said = '';
-  child.stdout.setEncoding('utf8').on('data', (text) => { out += text; });
+  let ended = false;
+  child.stdout.setEncoding('utf8').on('data', (text) => {
+    out += text;
+    if (out.trimEnd().endsWith('}')) try { JSON.parse(out); end(); } catch { /* more comes */ }
+  });
   child.stderr.setEncoding('utf8').on('data', (text) => {
     said += text;
     for (const line of text.split('\n')) if (line.trim()) onLine?.(line.trim());
   });
   const end = (problem) => {
+    if (ended) return;
+    ended = true;
     let answer;
     try { answer = JSON.parse(out); } catch { answer = { ok: false, lost: true, error: problem ?? said.trim().split('\n').at(-1) ?? '' }; }
     void freshPage();

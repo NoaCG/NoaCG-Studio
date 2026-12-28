@@ -2,16 +2,18 @@
 # the real Claude Code and Codex programs with a pretend model. No account and no cost.
 # The second job walks through Creator's window, with a stand-in agent and the real NoaCG tools.
 # CI calls it for a change that can reach Creator ("Does this change touch Creator?" in ci.yml). A
-# branch without a pull request gets it alone, without the rest of CI.
+# branch without a pull request gets it alone, without the rest of CI. Where CI runs the same steps for
+# a pull request, the run of the push keeps only what CI leaves out: the window walk on macOS.
 name: Creator agent test
 
 on:
   workflow_call:
   push:
     branches-ignore: [main, 'gh-readonly-queue/**']
-    # The window stands on the preview and starts the command line. Its tables and kits are made from
-    # Studio's own source (creator/scripts/shared*.ts), so a change there is tried in Creator. The
-    # same list is in ci.yml, and creator/scripts/build-shared.mjs compares both with what it reads.
+    # What Creator uses, and nothing else: ci.yml reads this very list ("Does this change touch
+    # Creator?"). The window stands on the preview and starts the command line. Its tables, kits and the
+    # delivery test are made from Studio's own source, file by file: creator/scripts/listed.mjs stops
+    # a file that is read and does not stand here.
     paths:
       - 'creator/**'
       - '.github/workflows/creator.yml'
@@ -19,13 +21,70 @@ on:
       - '!cli/src/playout/**'
       - 'cli/package.json'
       - 'cli/package-lock.json'
-      - 'src/control/**'
-      - 'src/model/**'
+      - 'api/_lib/me/**'
+      - 'api/_lib/adminAuth.ts'
+      - 'api/_lib/agentAccessStore.ts'
+      - 'api/_lib/aiLiteProfile.ts'
+      - 'api/_lib/aiModelCatalog.ts'
+      - 'api/_lib/auth.ts'
+      - 'api/_lib/connectorAuth.ts'
+      - 'api/_lib/connectorDiscovery.ts'
+      - 'api/_lib/connectorStore.ts'
+      - 'api/_lib/entitlements.ts'
+      - 'api/_lib/env.ts'
+      - 'api/_lib/http.ts'
+      - 'api/_lib/principal.ts'
+      - 'api/_lib/rateLimit.ts'
+      - 'api/_lib/systemSettings.ts'
       - 'src/templates/packs.ts'
       - 'src/templates/types/**'
-      - 'src/blocks/behaviourData.ts'
+      - 'src/ai/lite/contract.ts'
       - 'src/assets/assetUtils.ts'
       - 'src/assets/paletteExtract.ts'
+      - 'src/blocks/behaviourData.ts'
+      - 'src/control/actionButtons.ts'
+      - 'src/control/adjustedValue.ts'
+      - 'src/control/contentFormats.ts'
+      - 'src/control/controlModel.ts'
+      - 'src/control/controlWords.ts'
+      - 'src/control/cueAuto.ts'
+      - 'src/control/cuePlayback.ts'
+      - 'src/control/cueSheet.ts'
+      - 'src/control/dataSheet.ts'
+      - 'src/control/deliveredSheets.ts'
+      - 'src/control/externalSource.ts'
+      - 'src/control/fieldTable.ts'
+      - 'src/control/fileSource.ts'
+      - 'src/control/quizSheet.ts'
+      - 'src/control/serverState.ts'
+      - 'src/control/sheetCues.ts'
+      - 'src/control/sheetSource.ts'
+      - 'src/control/sheetTable.ts'
+      - 'src/control/sourceMapping.ts'
+      - 'src/control/xlsxFile.ts'
+      - 'src/entitlements/contract.ts'
+      - 'src/entitlements/permissions.ts'
+      - 'src/model/accountScope.ts'
+      - 'src/model/animLoopClock.ts'
+      - 'src/model/controlCue.ts'
+      - 'src/model/csv.ts'
+      - 'src/model/cueLength.ts'
+      - 'src/model/decodeText.ts'
+      - 'src/model/deliveredCues.ts'
+      - 'src/model/deliveredData.ts'
+      - 'src/model/deliveryPlan.ts'
+      - 'src/model/graphicDoc.ts'
+      - 'src/model/htmlText.ts'
+      - 'src/model/liveDataMark.ts'
+      - 'src/model/ografItem.ts'
+      - 'src/model/productionData.ts'
+      - 'src/model/productionDelivery.ts'
+      - 'src/model/productionHandover.ts'
+      - 'src/model/profile.ts'
+      - 'src/model/projectFormat.ts'
+      - 'src/model/types.ts'
+      - 'src/model/wizard.ts'
+      - 'src/render/limits.ts'
 
 concurrency:
   # A run of a branch cannot cancel the one that CI requires for landing.
@@ -36,8 +95,39 @@ permissions:
   contents: read
 
 jobs:
+  # 'true' only when CI has a run of this very commit. GitHub starts none for a pull request that
+  # conflicts with main, so an open pull request alone does not count. No answer runs everything.
+  pull-request:
+    name: Does CI run this too?
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && github.workflow != 'CI' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      covered: ${{ steps.ask.outputs.covered }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          FOUND="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f base=main -f head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq length)" || FOUND=unknown
+          case "$FOUND" in [1-9]*) OPEN=true ;; *) OPEN=false ;; esac
+          RUNS=0
+          if [ "$OPEN" = true ]; then
+            # Both runs start from the same push, so CI's can appear a little later.
+            for _ in 1 2 3 4 5 6; do
+              RUNS="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" -f event=pull_request -f head_sha="$GITHUB_SHA" --jq .total_count)" || RUNS=unknown
+              case "$RUNS" in [1-9]*) break ;; esac
+              sleep 10
+            done
+          fi
+          case "$RUNS" in [1-9]*) COVERED=true ;; *) COVERED=false ;; esac
+          echo "covered=${COVERED}" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Creator agent test::Open pull requests of ${BRANCH}: ${FOUND}. CI runs of this commit: ${RUNS}."
+
   test:
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: pull-request
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.pull-request.outputs.covered != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,13 +184,14 @@ jobs:
           retention-days: 7
 
   window:
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: pull-request
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' }}
     strategy:
       fail-fast: false
       matrix:
         # On macOS this walk has not proven itself yet, and CI's run decides about the pull requests of others.
         # Until it went through twenty times in a row, only the run of a pushed branch has it.
-        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || needs.pull-request.outputs.covered == 'true' && '["macos-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -128,6 +219,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-import.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-speak.mjs "$RUNNER_TEMP/pictures"
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-building.mjs "$RUNNER_TEMP/pictures/building"
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
         if: ${{ runner.os == 'Linux' }}
         run: node test/delivery.mjs

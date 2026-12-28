@@ -163,7 +163,7 @@ export function headingStackOf(ref: FontRef | 'designed' | undefined, imported: 
  * are refused at the fold: the first declaration wins.
  */
 export function resolveStyle(
-  eff: Pick<EffectiveAdjust, 'vars' | 'font'>,
+  eff: Pick<EffectiveAdjust, 'vars' | 'font' | 'logo'>,
   imported: readonly ImportedFace[],
 ): AppearanceStyle | null {
   const vars: Record<string, string> = {};
@@ -192,8 +192,8 @@ export function resolveStyle(
     if (vars['font-numeric'] === MONO_STACK) declare(bundledDeclarations(fontById('jetbrains-mono')));
   }
   if (label) declare(bundledDeclarations(label));
-  if (Object.keys(vars).length === 0 && fonts.length === 0) return null;
-  return { ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(fonts.length > 0 ? { fonts } : {}) };
+  if (Object.keys(vars).length === 0 && fonts.length === 0 && !eff.logo) return null;
+  return { ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(fonts.length > 0 ? { fonts } : {}), ...(eff.logo ? { logo: eff.logo } : {}) };
 }
 
 /** The bundled face a declaration is, by its file AND its family: an upload keeps its file name
@@ -219,6 +219,24 @@ export function facesCss(fonts: readonly FontDeclaration[] | undefined, assetDat
   }
   return rules.join('\n');
 }
+
+/** THE STYLE A DOCUMENT IS TOLD (preview/previewProtocol.ts `style`): the variables, the faces' rules
+ *  and the look's logo with its bytes. A logo whose bytes this surface does not hold is the one that
+ *  stands in for it (`LogoSlot.was`), else left out, so the document keeps the design's own. */
+export interface DocumentStyle {
+  vars: Record<string, string> | null;
+  faces: string;
+  logo?: { field: string; data: string };
+}
+
+export function documentStyle(style: AppearanceStyle | null | undefined, assetData: (src: string) => string | null): DocumentStyle {
+  const { src, was } = style?.logo ?? {};
+  const data = (src && assetData(src)) || (was && assetData(was)) || null;
+  return { vars: style?.vars ?? null, faces: facesCss(style?.fonts, assetData), ...(style?.logo && data ? { logo: { field: style.logo.field, data } } : {}) };
+}
+
+/** Whether an appearance carries any style for a document at all. */
+export const hasStyle = (a: AppearanceStyle | null | undefined): a is AppearanceStyle => !!a && (!!a.vars || !!a.fonts || !!a.logo);
 
 /** What a graphic's stylesheet paints with, which decides the rows drawn: the typeface, the heading
  *  weight, and each colour role (model/cssVars.ts `cssPaintsWith`), so a dead control is never

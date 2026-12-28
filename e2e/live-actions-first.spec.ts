@@ -297,6 +297,10 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await card.getByTestId('live-number-f3-up').click();
   await expect(card.getByTestId('live-value-f3')).toHaveText('1');
 
+  // The point plays its move and the plus corrects in silence: a finger's slip from one is not on the other.
+  const [plus, point] = [(await card.getByTestId('live-number-f1-up').boundingBox())!, (await pointA.boundingBox())!];
+  expect(point.x - plus.x - plus.width).toBeGreaterThanOrEqual(10);
+
   // An unsent name is not on the card; sent, however long, it moves nothing.
   const name1 = page.getByTestId('cue-field-f0');
   await name1.fill('ALEXANDRA THE GREAT OF THE NORTHERN HALL');
@@ -309,6 +313,15 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await page.getByTestId('verb-update').click();
   await expect(players.nth(0)).toHaveAccessibleName('Player 1: SAM');
   await expect(players.nth(1)).toHaveAccessibleName('Player 2: SAM');
+  // Two long names that begin alike are cut short, and what tells them apart is still read whole.
+  await name1.fill('NORTHVIEW COMMUNITY RED');
+  await page.getByTestId('cue-field-f2').fill('NORTHVIEW COMMUNITY BLUE');
+  await page.getByTestId('verb-update').click();
+  await expect(players.nth(1)).toHaveAccessibleName('NORTHVIEW COMMUNITY BLUE');
+  const ends = card.locator('.pd-card-team-name .end');
+  await expect(ends).toHaveText(['RED', 'BLUE']);
+  for (const end of await ends.all()) expect(await end.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await read()).toEqual(off);
 
   // Pinned, the card has its own Out, and a double press on it leaves the graphic off.
   await card.getByTestId('live-pin').click();
@@ -393,8 +406,12 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await expect(plays).toHaveAttribute('title', /Out takes it off/);
   await expect(row('Strap')).toHaveClass(/\bselected\b/);
   expect(await places()).toEqual(before);
+  const said = page.getByTestId('production-note');
+  await expect(said).toHaveText('✓ Play now Sticker Score');
   await out.dblclick();
   await expect(state).toHaveText('Off air');
+  // Beside "Nothing on air", the line of its Play would read as if it were up.
+  await expect(said).toHaveCount(0);
   await page.waitForTimeout(600);
   await expect(state).toHaveText('Off air');
   expect(await places()).toEqual(before);
@@ -413,6 +430,13 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   // A strap has no buttons, so pinned it is the chip it always was.
   await (await pinItem('Strap')).click();
   await expect(page.getByTestId('pin-chip')).toHaveCount(1);
+  // It says its state in words, and unpublished it is on no output.
+  const strap = page.getByTestId('pin-state');
+  await expect(strap).toHaveAccessibleName('Off air');
+  await page.getByTestId('pin-play').click();
+  await expect(strap).toHaveAccessibleName('Up, not live');
+  await page.getByTestId('pin-out').click();
+  await expect(strap).toHaveAccessibleName('Off air');
 
   // Unpinning one cue keeps the card for the other. The card's own pin takes the rest, and says so.
   const unpin = await pinItem('Sticker Score');
@@ -436,6 +460,54 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await expect(page.getByTestId('production-page')).toContainText('Unpinned Sticker Score, Second half');
   await expect(page.getByTestId('pin-chip')).toHaveCount(1);
   await expect(await pinItem('Second half')).toHaveText('Pin');
+  await page.keyboard.press('Escape');
+
+  // On the narrowest phone the bar's Next stands whole beside Out, not under it.
+  await page.setViewportSize({ width: 320, height: 760 });
+  const next = page.getByTestId('verb-next');
+  await expect.poll(() => next.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const [step, off] = [(await next.boundingBox())!, (await page.getByTestId('verb-out').boundingBox())!];
+  expect(step.x + step.width).toBeLessThanOrEqual(off.x);
+});
+
+// The widest cards there are: the two sports sets' scoreboards, the hockey one also with two buttons lifted out.
+test('the live card on trial: in every window its buttons are read whole, inside the card and off each other', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/app?livecard');
+  await page.keyboard.press('Escape');
+  const card = page.getByTestId('live-block');
+  for (const [pack, lifted] of [['home-ground', []], ['home-ice', []], ['home-ice', ['clockStart', 'clockStop']]] as const) {
+    const id = await page.evaluate(
+      async ({ raw, lifted }) => {
+        const packs = await __noacgImport('/src/packs/graphicsPack.ts');
+        const shows = await __noacgImport('/src/model/shows.ts');
+        const { id } = await packs.installPack(packs.parsePack(raw).pack!);
+        const show = shows.loadShows().find((s) => s.id === id)!;
+        show.profile = { ...show.profile!, arrange: { 'Score and clock': Object.fromEntries(lifted.map((e) => [e, { pinned: true }])) } };
+        shows.upsertShow(show);
+        return id;
+      },
+      { raw: readFileSync(`public/packs/${pack}.noacgpack.json`, 'utf8'), lifted: [...lifted] },
+    );
+    await settleDurableWrites(page);
+    await page.goto(`/app#/production/${id}`);
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('cue-actions-pinned')).toHaveCount(lifted.length ? 1 : 0);
+    for (const width of [1536, 1366, 1180, 820, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const faults = () =>
+        card.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const all = [...el.querySelectorAll('button, .pd-card-value')].map((b) => ({ b, r: b.getBoundingClientRect() }));
+          return all.flatMap(({ b, r }, i) => [
+            ...(b.scrollWidth > b.clientWidth + 1 ? [`cut: ${b.textContent}`] : []),
+            ...(r.left < box.left || r.right > box.right || r.bottom > box.bottom ? [`outside: ${b.textContent}`] : []),
+            ...all.slice(i + 1).filter((o) => r.left < o.r.right - 1 && o.r.left < r.right - 1 && r.top < o.r.bottom - 1 && o.r.top < r.bottom - 1).map((o) => `over: ${b.textContent} / ${o.b.textContent}`),
+          ]);
+        });
+      await expect.poll(faults, { message: `${pack} at ${width}` }).toEqual([]);
+    }
+  }
 });
 
 // U and N are keys of their own (components/playoutKeys.ts), and until phase 12 of the

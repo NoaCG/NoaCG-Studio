@@ -473,6 +473,52 @@ test('a pin made while a graphic moved aside is kept beside its own', () => {
   }
 });
 
+test('two people pinning and arranging buttons at once keep both, and only one graphic arranged by both is lost', () => {
+  // The database hands keys back in another order, which is no member of a newer build.
+  const cue = (id) => (id === 'b' ? { id, kind: 'cue' } : { kind: 'cue', id });
+  const with_ = (profile) => show([live, logo], profile ? { profile: { v: 1, arrange: {}, ...profile } } : {});
+  const both = (base, a, b, want, lost = []) => {
+    for (const [ours, theirs, expected] of [[a, b, want[0]], [b, a, want[1] ?? want[0]]]) {
+      const merged = mergeTeamShow(with_(base), with_(ours), with_(theirs), AT);
+      assert.deepEqual(merged.doc.profile, expected && { v: 1, arrange: {}, ...expected });
+      assert.deepEqual(merged.lost, lost);
+    }
+  };
+  // The first two pins ever, each a cue with its graphic: the later save's stand last.
+  both(null, { pinnedItems: [cue('a')], pinnedGraphics: ['Logo'] }, { pinnedItems: [cue('b')], pinnedGraphics: ['House Live'] }, [
+    { pinnedItems: [cue('b'), cue('a')], pinnedGraphics: ['House Live', 'Logo'] },
+    { pinnedItems: [cue('a'), cue('b')], pinnedGraphics: ['Logo', 'House Live'] },
+  ]);
+  // One unpins while the other pins, and both unpin the last pins there were.
+  both({ pinnedItems: [cue('a'), cue('b')] }, { pinnedItems: [cue('b')] }, { pinnedItems: [cue('a'), cue('b'), { kind: 'folder', id: 'a' }] }, [{ pinnedItems: [cue('b'), { kind: 'folder', id: 'a' }] }]);
+  both({ pinnedItems: [cue('a'), cue('b')] }, { pinnedItems: [cue('b')] }, { pinnedItems: [cue('a')] }, [undefined]);
+  // Buttons of two graphics, a pin beside them, and one graphic both arranged: the saved one stands.
+  const named = (name) => ({ goal: { name } });
+  both(null, { arrange: { Logo: named('Mine') } }, { arrange: { 'House Live': named('Theirs') }, pinnedGraphics: ['Logo'] }, [
+    { arrange: { 'House Live': named('Theirs'), Logo: named('Mine') }, pinnedGraphics: ['Logo'] },
+  ]);
+  both(null, { arrange: { Logo: named('Mine') } }, { arrange: { Logo: named('Theirs') }, pinnedItems: [cue('b')] }, [
+    { arrange: { Logo: named('Theirs') }, pinnedItems: [cue('b')] },
+    { arrange: { Logo: named('Mine') }, pinnedItems: [cue('b')] },
+  ], ['the control panel layout']);
+});
+
+test('a control panel layout this build cannot read whole is kept as it was saved', () => {
+  const base = show([live], { profile: { v: 1, arrange: {} } });
+  const ours = show([live], { profile: { v: 1, arrange: {}, pinnedGraphics: ['House Live'] } });
+  for (const profile of [
+    { v: 2, layout: ['x'] },
+    { v: 1, arrange: {}, pinnedLater: ['x'] },
+    { v: 1, arrange: {}, pinnedItems: [{ kind: 'scene', id: 'z' }] },
+    { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'z', size: 'big' }] },
+    { v: 1, arrange: { 'House Live': { goal: { name: 'x', colour: 'red' } } } },
+  ]) {
+    const { doc, lost } = mergeTeamShow(base, ours, show([live], { profile }), AT);
+    assert.deepEqual(doc.profile, profile);
+    assert.deepEqual(lost, ['the control panel layout']);
+  }
+});
+
 test('a pin of a new graphic follows it to the name it gets, and never lands on another graphic', () => {
   const pins = (...names) => ({ profile: { v: 1, arrange: {}, pinnedGraphics: names } });
   const pinned = ({ doc, lost }) => {
@@ -703,6 +749,15 @@ test('two people choosing the quiet feed warning: the later start stands and not
   assert.deepEqual([other.doc.feedQuietMs, other.lost], [60_000, ['the quiet feed warning']]);
 });
 
+test('the look\'s logo being on merges beside another edit of the look, and theirs stands when both chose (#4758)', () => {
+  const never = show([]);
+  const base = { ...never, lookLogo: true };
+  const beside = mergeTeamShow(base, { ...base, lookLogo: false }, { ...base, lookApplied: true }, AT);
+  assert.deepEqual([beside.doc.lookLogo, beside.doc.lookApplied, beside.lost], [false, true, []]);
+  const both = mergeTeamShow(never, { ...never, lookLogo: false }, { ...never, lookLogo: true }, AT);
+  assert.deepEqual([both.doc.lookLogo, both.lost], [true, ['the look’s logo being on']]);
+});
+
 /** What a merge of the three puts over the teammate's version, by name (#4591). */
 const over = (base, ours, theirs) => putOver(base, ours, theirs, mergeTeamShow(base, ours, theirs, AT).doc);
 const bug = { ...graphic('g', 20), template: { name: 'g', fields: [{ field: 'f0', title: 'Score' }] } };
@@ -723,6 +778,10 @@ test("what the merge put over a teammate's version is named as a lost change is 
   assert.deepEqual(named({ graphics: [{ ...bug, template: { ...bug.template, js: 'x' } }] }, edit({ graphics: [{ ...bug, name: 'Bug', template: { ...bug.template, name: 'Bug' } }] })), ['the graphics'], 'beside their rename');
   assert.deepEqual(named({ name: 'Finals' }), ['the name']);
   assert.deepEqual(named({ hostPicks: { g: 'on' } }), ['the production'], 'no raw member name');
+  const inFolder = (label) => ({ folders: [{ id: 'f1', name: 'Opening' }], cues: [rowOf('A', { folderId: 'f1', label })] });
+  assert.ok(!over(edit(inFolder('A')), edit({ cues: [], folders: [] }), edit(inFolder('X'))).some((n) => n.includes('cue')), 'a cue taken out here and kept for their edit is not ours');
+  const pins = (...names) => ({ profile: { v: 1, arrange: {}, pinnedGraphics: names } });
+  assert.deepEqual(over(edit(pins('g')), base, edit(pins('g', 'x'))), ['the control panel layout'], 'the last pin here taken out, beside a new one there');
 });
 
 test("only this side's own edit counts as put over a teammate's version (#4591)", () => {

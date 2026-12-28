@@ -17,11 +17,10 @@ import { mappedCueIds } from '../model/resultCues';
 import type { Show } from '../model/shows';
 import { bookFile, type BookSheet, type GridCell } from './bookFile';
 import { asCell, headingOf, oneEach, tabNames } from './cueBook';
+import { quizBoard } from './cueTyping';
 import { fieldTable } from './fieldTable';
 import { FILE_MAX_BYTES, parseXlsx } from './fileSource';
 import { plainText, sheetView, type SheetPlan } from './makeSheet';
-import { isQuizBoard } from './messageStaging';
-import { quizFields } from './quizSheet';
 import { cellName, fieldValue, offeredValues, sheetContent, type SheetRead } from './sheetSource';
 import { columnName } from './xlsxFile';
 
@@ -74,7 +73,7 @@ export function liveView(show: Show): LiveView {
     const { template, id } = show.graphics[i];
     const fields = g.fields.filter((d) => d.kind !== 'image' && !view.refuses(g.name, d.key));
     const why = template.foreign ? 'its values are typed in its own form'
-      : quizFields(template) || isQuizBoard(template.fields ?? []) ? 'a quiz board'
+      : quizBoard(show.graphics[i]) ? 'a quiz board'
         : joins.has(g.name) ? 'a Join card, which NoaCG fills'
           : filled.has(id) ? 'a vote or a question fills it'
             : g.reads ? 'it reads a sheet of its own'

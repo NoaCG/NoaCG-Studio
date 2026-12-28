@@ -85,7 +85,8 @@ async function record(air: FrameLocator, { showing = false } = {}): Promise<numb
       });
       requestAnimationFrame(frame);
     };
-    requestAnimationFrame(frame);
+    // The first at once, so a reader never finds the record empty before the next frame.
+    frame();
     return performance.now();
   }, showing);
 }

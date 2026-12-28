@@ -1,4 +1,4 @@
-// Templates that were made elsewhere: for SPX, and OGraf graphics. Their files stay as they came. Creator keeps
+// Templates that were made elsewhere: for SPX, OGraf graphics, and pages for CasparCG or any browser. Their files stay as they came. Creator keeps
 // the ZIP too, so that one that nobody changed goes out again byte for byte.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -12,7 +12,10 @@ import { NOT_OURS, writeWhole } from './history.mjs';
 import { decoded, readZip } from './zip.mjs';
 
 /** What the person reads for each. */
-export const FORMATS = { spx: 'SPX', ograf: 'OGraf' };
+export const FORMATS = { spx: 'SPX', ograf: 'OGraf', html: 'HTML' };
+
+/** The form of a project's notes. One that an older Creator would treat wrongly has a higher one. */
+export const formOf = (elsewhere) => (!elsewhere ? 1 : Object.values(elsewhere).some(({ format }) => format === 'html') ? 3 : 2);
 
 const baseOf = (name) => name.split('/').at(-1);
 const dirOf = (name) => name.split('/').slice(0, -1).join('/');
@@ -26,11 +29,10 @@ const RUNS = /\.(exe|com|bat|cmd|msi|dll|scr|ps1|psm1|vbs|vbe|wsf|wsh|hta|reg|ln
 
 /** Which files of a ZIP come into a project. The others are named.
  *  @param {Iterable<string>} names
- *  @param {boolean} foreign whether the graphic was made elsewhere
  *  @returns {{ out: string[], told: string[] }} `told` is what the person should know of */
-export function leftOut(names, foreign) {
+export function leftOut(names) {
   const all = [...names];
-  const told = all.filter((name) => !LITTER.test(name) && (TELLS.test(name) || (foreign && RUNS.test(name))));
+  const told = all.filter((name) => !LITTER.test(name) && (TELLS.test(name) || RUNS.test(name)));
   return { out: all.filter((name) => LITTER.test(name) || told.includes(name)), told };
 }
 
@@ -50,6 +52,10 @@ const inOurForm = (beside) => beside('css/template.css') && beside('js/template.
 const text = (match) => match?.replace(/\\(["'\\])/g, '$1').replace(/\s+/g, ' ').trim() || null;
 const shorten = (title) => (title.length > 80 ? `${title.slice(0, 79)}…` : title);
 
+/** What a page for playout has: fields after the standard for them, the webcg tools, or both functions that a server calls. */
+const PLAYOUT = [/\bgraphics-data-definition\b|\bwebcg\b/, ...['play', 'update'].map((name) => new RegExp(`\\bfunction\\s+${name}\\s*\\(|\\b(?:const|let|var)\\s+${name}\\s*=|\\bwindow\\s*(?:\\.\\s*${name}|\\[\\s*["']${name}["']\\s*\\])\\s*=(?!=)`))];
+const forPlayout = (all) => { const [sure, play, update] = PLAYOUT.map((one) => all.some((text) => one.test(text))); return sure || (play && update); };
+
 /** What an address in a page of the package leads to in it, or null. */
 function local(page, address) {
   if (/^([a-z][a-z0-9+.-]*:|\/|\\)/i.test(address)) return null;
@@ -59,36 +65,62 @@ function local(page, address) {
   return at.startsWith('..') ? null : at;
 }
 
+/** The letters that a page says it is written in. */
+export const lettersOf = (bytes) => /<meta\b[^<>]*\bcharset\s*=\s*["']?([\w-]{1,40})/i.exec(bytes.toString('latin1'))?.[1];
+/** The text of a page, a script or a style as a browser reads it. An older one without a word about its letters is mostly
+ *  from Windows, unless it has letters of today beside a broken one.
+ *  @param {Buffer} bytes
+ *  @param {string} [letters] those of the page that asks for it */
+export function inLetters(bytes, letters = lettersOf(bytes)) {
+  const marked = { fffe: 'utf-16le', feff: 'utf-16be' }[bytes.toString('hex', 0, 2)];
+  const today = !marked && !letters && new TextDecoder().decode(bytes);
+  const many = (signs) => today.match(signs)?.length ?? 0;
+  // Two old letters can look like one of today by chance.
+  if (today && many(/[^\p{ASCII}\ufffd]/gu) > many(/\ufffd/g)) return today;
+  for (const [one, fatal] of [[marked ?? 'utf-8', !marked], [letters ?? 'windows-1252', false]]) try { return new TextDecoder(one, { fatal }).decode(bytes); } catch { /* not in these */ }
+  return new TextDecoder('windows-1252').decode(bytes);
+}
+
+/** The files beside it that a page names. */
+export const asksFor = (page) => [...new Set([...page.matchAll(/<(?:script|link|img|video|audio|source)\b[^<>]*?\s(?:src|href)\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local('', address)).filter((name) => name && name !== '.'))];
+
 /**
- * The graphics in some files that were made elsewhere, as an SPX server or an OGraf player would find them.
+ * What the pages and manifests in some files are. Those that were made elsewhere are found as an SPX server or an OGraf
+ * player would find them.
  * @param {string[]} names
  * @param {(name: string) => string} read
  * @param {(name: string) => boolean} [has] whether a file is there, when `names` are not all of them
- * @returns {{ format: 'spx'|'ograf', at: string, title: string }[]} `at` is the page or the manifest
+ * @returns {{ templates: { format: 'spx'|'ograf'|'html', at: string, title: string }[], pages: object[], ours: string[] }}
+ *   `at` is the page or the manifest. `pages`: those that say nothing of themselves, with the ones that look like a template
+ *   for playout first. `ours`: the pages in NoaCG's own form
  */
-export function templatesIn(names, read, has) {
+export function sorted(names, read, has) {
   const all = has ? { has } : new Set(names);
   const besideOf = (folder) => (name) => all.has(folder ? `${folder}/${name}` : name);
-  const found = [];
-  const ours = new Set();
+  const templates = [];
+  const others = { true: [], false: [] };
+  const ours = [];
+  const folders = new Set(); // of NoaCG's own OGraf graphics
   for (const at of names.filter((name) => /\.ograf\.json$/i.test(name))) {
     let manifest;
     try { manifest = JSON.parse(read(at).replace(/^\uFEFF/, '')); } catch { continue; }
-    if (manifest?.v_noacg?.format === 'noacg-graphic' && inOurForm(besideOf(dirOf(at)))) { ours.add(dirOf(at)); continue; }
+    if (manifest?.v_noacg?.format === 'noacg-graphic' && inOurForm(besideOf(dirOf(at)))) { folders.add(dirOf(at)); continue; }
     const main = typeof manifest?.main === 'string' && local(at, manifest.main);
-    if (main && all.has(main)) found.push({ format: 'ograf', at, title: shorten(text(String(manifest.name ?? '')) ?? baseOf(at).replace(/\.ograf\.json$/i, '')) });
+    if (main && all.has(main)) templates.push({ format: 'ograf', at, title: shorten(text(String(manifest.name ?? '')) ?? baseOf(at).replace(/\.ograf\.json$/i, '')) });
   }
   for (const at of names.filter((name) => /\.html?$/i.test(name) && !/(^|\/)controlpanel\.html$/i.test(name))) {
     const folder = dirOf(at);
     const page = read(at);
-    if (ours.has(folder) || (inOurForm(besideOf(folder)) && OURS.test(page))) continue;
+    if (folders.has(folder) || (inOurForm(besideOf(folder)) && OURS.test(page))) { ours.push(at); continue; }
     const scripts = () => [...page.matchAll(/<script\b[^<>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local(at, address)).filter((name) => name && all.has(name));
-    const holds = [page, ...(DEFINITION.test(page) ? [] : scripts().map(read))].find((one) => DEFINITION.test(one));
-    if (holds === undefined) continue;
+    const texts = [page, ...(DEFINITION.test(page) ? [] : scripts().map(read))];
+    const holds = texts.find((one) => DEFINITION.test(one));
+    const named = (titleText(/<title>([^<]*)/i.exec(page)?.[1] ?? '') || null) ?? baseOf(at).replace(/\.html?$/i, '');
+    if (holds === undefined) { others[forPlayout(texts)].push({ format: 'html', at, title: shorten(named) }); continue; }
     const said = /["']?description["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')/.exec(holds.slice(holds.search(DEFINITION)));
-    found.push({ format: 'spx', at, title: shorten(text(said?.[1] ?? said?.[2]) ?? (titleText(/<title>([^<]*)/i.exec(page)?.[1] ?? '') || null) ?? baseOf(at).replace(/\.html?$/i, '')) });
+    templates.push({ format: 'spx', at, title: shorten(text(said?.[1] ?? said?.[2]) ?? named) });
   }
-  return found;
+  return { templates, pages: [...others.true, ...others.false], ours };
 }
 
 /** The largest page, script or manifest that is read. Pictures and typefaces can be written into one. */
@@ -115,17 +147,21 @@ function* pagesIn(folder) {
   }
 }
 /** One that is too large to be read counts as somebody's own, so that no tool writes into it. */
-const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? 'SPXGCTemplateDefinition' : readFileSync(at, 'utf8'); } catch { return ''; } };
+const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? 'SPXGCTemplateDefinition' : inLetters(readFileSync(at)); } catch { return ''; } };
 
 /** The same for a folder of a project.
+ *  @param {boolean} [any] whether a page that says nothing of itself counts too, where there is no other and nothing of NoaCG's
  *  @returns {{ format: string, at: string, title: string }|null} the highest of them */
-function templateAt(folder) {
+function templateAt(folder, any = false) {
   const has = (name) => existsSync(path.join(folder, name));
-  for (const pages of pagesIn(folder)) {
-    const [one] = templatesIn(pages, readsIn(folder), has);
-    if (one) return one;
+  let plain = null;
+  for (const names of pagesIn(folder)) {
+    const { templates, pages, ours } = sorted(names, readsIn(folder), has);
+    if (templates.length) return templates[0];
+    if (ours.length) any = false;
+    if (any) plain ??= pages[0];
   }
-  return null;
+  return plain ?? null;
 }
 
 /** Whether there is still a graphic in the folder of a note. What its files say does not count: a template, or an
@@ -149,8 +185,11 @@ function isStill(project, name, { at }) {
 export function knownIn(project, { elsewhere = {}, ours = [] } = {}) {
   const found = Object.fromEntries(Object.entries(elsewhere).filter(([name, note]) => isStill(project, name, note)));
   const names = graphicsIn(project, Object.keys(found));
+  // A page says little of itself. Where one came in an agent can make a copy of it, so there every page counts that is
+  // not in NoaCG's form and was not there before.
+  const any = Object.values(elsewhere).some(({ format }) => format === 'html');
   if (Object.keys(elsewhere).length) for (const name of names) {
-    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name));
+    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name), any);
     if (one) found[name] = one;
   }
   return { names, elsewhere: found, noted: Object.keys(elsewhere) };
@@ -218,13 +257,13 @@ async function filesIn(folder, besides) {
 /**
  * A template as a ZIP in the format that it came in.
  * @param {string} folder of the graphic
- * @param {{ zip?: string, top?: string, out?: string[] }} note what was kept when it came
+ * @param {{ zip?: string, top?: string, out?: string[], single?: boolean }} note what was kept when it came. `single`: it was a page, and no ZIP
  * @param {string} store where the ZIPs are
  * @param {string[]} [besides] what lies in the folder and belongs to the project, when the graphic is the whole of it
  * @param {boolean} [packed] whether the ZIP is made, or only the differences are named
- * @returns {Promise<{ bytes?: Buffer, changed: string[], added: string[], removed: string[], same: boolean }>} `same`: the very file that came
+ * @returns {Promise<{ bytes?: Buffer, changed: string[], added: string[], removed: string[], same: boolean, page?: boolean }>} `same`: the very file that came, `page`: it is a page, and no ZIP
  */
-export async function outAgain(folder, { zip, top = '', out = [] }, store, besides = [], packed = true) {
+export async function outAgain(folder, { zip, top = '', out = [], single = false }, store, besides = [], packed = true) {
   const now = await filesIn(folder, besides);
   const came = zip ? await fs.readFile(path.join(store, zip)).catch(() => { throw new Error('Creator’s copy of the file that came is not there any more, so it cannot be put together again.'); }) : null;
   if (came && nameOf(came) !== zip) throw new Error('Creator’s copy of the file that came is damaged.');
@@ -233,7 +272,10 @@ export async function outAgain(folder, { zip, top = '', out = [] }, store, besid
   const wanted = new Map([...before].filter(([name]) => stays.has(name)));
   for (const [name, data] of now) wanted.set(`${top}${name}`, data);
   const differs = compare(before, wanted);
-  if (came && !Object.values(differs).flat().length) return { bytes: came, ...differs, same: true };
+  const same = Boolean(came) && !Object.values(differs).flat().length;
+  // Another name is still the one page.
+  if (single && wanted.size === 1) return { bytes: [...wanted.values()][0], ...differs, same, page: true };
+  if (same) return { bytes: came, ...differs, same };
   if (!packed) return { ...differs, same: false };
   const pack = came ? await JSZip.loadAsync(came, { decodeFileName: decoded }) : new JSZip();
   // The names as the ZIP itself writes them: some have "\" between the folders.

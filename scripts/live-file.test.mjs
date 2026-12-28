@@ -11,7 +11,9 @@ import { BROKEN, typeAndSave } from './lib/sheetProgram.mjs';
 const { liveBook, liveFileFor, liveView, planLive, tooMuch } = await import('../src/control/liveBook.ts');
 const { kitSheetFor, samePlan } = await import('../src/control/makeSheet.ts');
 const { parseWorkbook, parseXlsx } = await import('../src/control/fileSource.ts');
-const { readBook } = await import('../src/control/cueBook.ts');
+const { bookView, makeBook, readBook } = await import('../src/control/cueBook.ts');
+const { bookFile } = await import('../src/control/bookFile.ts');
+const { initialStatus, nextReadState } = await import('../src/control/sheetSource.ts');
 const { LIVE_DATA_OPEN } = await import('../src/model/liveDataMark.ts');
 const { parsePack } = await import('../src/packs/graphicsPack.ts');
 
@@ -229,4 +231,29 @@ test('as a Google Sheet it has its own words and paths, and lists come last for 
   const plan = planLive(liveView(show), sheet.read, 's1', sheet, 'sheet');
   assert.equal(plan.changes.length, 0);
   assert.ok(plan.entries.length > 0 && plan.entries.every((e) => e.path.startsWith('sheet.s1.values.')));
+});
+
+test('another file saved over the live one is one line, and no value moves (#4829)', async () => {
+  const rows = ['Host', 'Guest', 'Team', 'City'];
+  const show = one(...rows.map((title, i) => field(`f${i}`, 'textfield', title, `${title} now`)));
+  const book = await made(show);
+  const connected = new Set(book.rows.map((r) => `file.s1.values.${r.name}`));
+  const at = (held, read, more = {}) => nextReadState(held, read, { sourceId: 's1', shape: 'values', connected, ...more }, 1_000, 'this');
+  const { next: held } = at({ snapshot: {}, content: null, status: initialStatus('this') }, book.read);
+  assert.deepEqual(held.status.problems, []);
+
+  let id = 0;
+  const cues = makeBook(bookView({ ...show, cues: [{ id: 'c1', sourceId: 'id Card', label: 'Card', values: {} }] }, true), () => `n${(id += 1)}`);
+  const wrong = at(held, await parseXlsx(await bookFile(cues.sheets), 'NoaCG'));
+  assert.deepEqual(wrong.writes, {});
+  assert.deepEqual(wrong.next.snapshot, held.snapshot);
+  assert.equal(wrong.next.status.state, 'ok');
+  assert.deepEqual(wrong.next.status.problems, ['This is the file with the show’s cues, not the live file. Save the live file here again. The graphics keep their values']);
+  assert.deepEqual(at(wrong.next, book.read), { next: { ...held, status: { ...held.status } }, writes: {} });
+
+  // Most of the values gone: another file. One gone, or one in two, is a file being worked on.
+  const without = (n) => at(held, { ...book.read, rows: book.read.rows.slice(0, book.read.rows.length - n) }).next.status.problems;
+  assert.deepEqual(without(3), ['This looks like another file: 3 of the 4 values the graphics follow are not in it, and they stay as they are. Save the right file here again']);
+  assert.equal(without(2).length, 2);
+  assert.match(without(1)[0], /is missing from the tab, so it keeps its value/);
 });

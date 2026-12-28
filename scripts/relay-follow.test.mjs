@@ -29,6 +29,8 @@ const pack = (id) => JSON.parse(readFileSync(root(`public/packs/${id}.noacgpack.
 const HOME_GROUND = pack('home-ground').find((g) => g.js.includes('"secondHalf"'));
 const SAVED_SCOREBUG = JSON.parse(readFileSync(root('e2e/fixtures/scorebug-before-3196.json'), 'utf8'));
 const COUNTDOWN = { ...HOME_GROUND, html: HOME_GROUND.html.replace(/data-count="up"\s+data-start="0:00"/, 'data-count="down" data-start="0:20"') };
+/** Home Ground whose clock counts up and stops at 0:20 (#4737). */
+const STOPS = { ...HOME_GROUND, html: HOME_GROUND.html.replace(/data-count="up"/, 'data-count="up" data-stop-at="0:20"') };
 
 /** The module as the production build emits it: Vite's own rolldown, its target, minified. */
 async function built() {
@@ -167,6 +169,7 @@ const results = await withBundledPage(SPECS, async (page) => {
   return {
     'Home Ground': await walk({ graphic: HOME_GROUND }),
     'Home Ground, counting down': await walk({ graphic: COUNTDOWN }),
+    'Home Ground, stopping at 0:20': await walk({ graphic: STOPS }),
     'a scorebug saved before #3196': await walk({ graphic: SAVED_SCOREBUG }),
     'Home Ice': await walk({ graphic: pack('home-ice').find((g) => g.name === 'Score and clock') }),
     'the house scorebug': await walk({ catalog: 'sb05' }),

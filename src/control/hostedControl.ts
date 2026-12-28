@@ -33,7 +33,7 @@ import { publishJoinLogo } from './joinLogo';
 import { syncJoinPage } from './joinPageSync';
 import type { AudienceBrand } from '../audience/audienceBrand';
 import type { PublishedAdjust } from './hostedAdjust';
-import { lookImportedFace, withLookFaceIn } from './productionLook';
+import { lookFiles, withLookFileIn } from './productionLook';
 // The library->air gate (docs/ARCHITECTURE.md §3, control -> validation): publishing is the
 // boundary where a library draft becomes something a renderer trusts.
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
@@ -46,7 +46,7 @@ import { noteSend, withSender, type ScenePosition } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
-import { readPublishedKeys } from './publishedRead';
+import { readPublishedKeys, readPublishedOutput } from './publishedRead';
 import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
 import { graphicDigest, olderDesigns, readPayloadVersion, stampPayload, type PayloadVersion } from './payloadVersion';
 import { createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
@@ -577,10 +577,9 @@ export async function buildOutputPayload(
 ): Promise<OutputPayload> {
   const templates = show.graphics.map((g) => templateForSavedGraphic(g, library));
   const graphics: OutputGraphicSpec[] = await Promise.all(show.graphics.map((g, i) => graphicSpec(g, templates[i])));
-  // The production look's imported face rides once, with the first graphic, on or off: a look sent
+  // The production look's own files ride once, with the first graphic, on or off: a look sent
   // and then turned off stays on air until the next Take, and a reload restores it (productionLook.ts).
-  const lookFace = lookImportedFace(show);
-  if (lookFace) graphics.splice(0, graphics.length, ...withLookFaceIn(graphics, lookFace.asset));
+  for (const file of lookFiles(show)) graphics.splice(0, graphics.length, ...withLookFileIn(graphics, file));
   // The stage: big enough for every NoaCG graphic; an imported package is fitted onto it.
   const resolution = productionStage(templates);
   const cues = outputCuesOf(show, publishedOf);
@@ -656,14 +655,14 @@ export async function libraryGraphicDigests(show: Show, _library?: GraphicDoc[])
  * The stamp digest (payloadVersion.ts `g`) a publish would write for pool graphic `index` of `show`
  * carrying `template` as its design: the copy's own by default, or a candidate's when adoption asks
  * which design is the one on air (designs/G1.md section 5). Its name, layer and sounds are the
- * copy's, and the first graphic carries the look's imported face as Publish adds it.
+ * copy's, and the first graphic carries the look's own files as Publish adds them.
  */
 export async function copyDigest(show: Show, index: number, template: GraphicDoc['template']): Promise<string> {
   const g = show.graphics[index];
   const placed = { ...g, template: { ...template, name: g.name } };
-  const lookFace = index === 0 ? lookImportedFace(show) : null;
-  if (lookFace) {
-    const [carrier] = withLookFaceIn([await graphicSpec(placed, templateForSavedGraphic(placed))], lookFace.asset);
+  const files = index === 0 ? lookFiles(show) : [];
+  if (files.length > 0) {
+    const [carrier] = files.reduce<OutputGraphicSpec[]>((specs, file) => withLookFileIn(specs, file), [await graphicSpec(placed, templateForSavedGraphic(placed))]);
     return graphicDigest(carrier);
   }
   const memoKey = template === g.template
@@ -876,6 +875,15 @@ export async function publishedScenesNow(id: string): Promise<{ ver: PayloadVers
   const row = await readPublishedWhole(sb, id, null).catch(() => null);
   const ver = readPayloadVersion(row?.ver);
   return ver ? { ver, scenes: readObsScenes(row?.scenes) ?? [] } : null;
+}
+
+/** The files the publication carries, as stored now: what a page reads when another page published
+ *  and the look has a logo (#4824). Null: not published, or the read failed. */
+export async function publishedAssetsNow(id: string): Promise<OutputGraphicSpec['assets'] | null> {
+  const sb = await getSupabase().catch(() => null);
+  if (!sb) return null;
+  const row = await readPublishedOutput(sb, id).catch(() => null);
+  return readOutputPayload(row?.data?.output)?.graphics.flatMap((g) => g.assets) ?? null;
 }
 
 /** What a press's publish does once its write landed, whole or in parts: the prune, the slugs read

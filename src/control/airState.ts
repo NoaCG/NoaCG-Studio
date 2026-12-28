@@ -152,8 +152,10 @@ export function moveLiveCue(air: AirPart, next: LiveCueMap | ((map: LiveCueMap) 
  *  still the one the Take sent: a later send stands. */
 export function placedLook(air: AirPart, graphic: string, sent: AppliedAppearance, resolved: AppliedAppearance): AirPart {
   const looks = air.looks ?? {};
-  if (!appearanceEquals(looks[graphic], sent) || appearanceEquals(sent, resolved)) return air;
-  return { ...air, looks: { ...looks, [graphic]: resolved } };
+  const held = looks[graphic];
+  if (!appearanceEquals(held, sent) || appearanceEquals(sent, resolved)) return air;
+  // The logo it holds may name the one that stands in for it (./cueAdjust.ts `standInLogo`).
+  return { ...air, looks: { ...looks, [graphic]: held?.logo ? { ...resolved, logo: held.logo } : resolved } };
 }
 
 /** What these commands leave on air, MERGED into what was (`airedAfter`): an update may be partial
@@ -163,7 +165,7 @@ export function rememberAired(air: AirPart, items: readonly ControlSendItem[]): 
   const aired = items.reduce<AiredMap>((next, item) => airedAfter(next, item.graphic, item.msg), air.aired);
   // The place and size each graphic holds applied, by the same commands (./cueAdjust.ts rules 1, 3).
   const was = air.looks ?? {};
-  const looks = items.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg), was);
+  const looks = items.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg, air.logos), was);
   const typedWas = air.typedAired ?? {};
   const stepsWas = air.typedSteps ?? {};
   const { typedAired, typedSteps } = items.reduce((next, item) => typedStepAfter(next, item.graphic, item.msg), { typedAired: typedWas, typedSteps: stepsWas });
@@ -330,7 +332,7 @@ export function programItems(
     const first = clockHeldBeforeRow(clock, clocks[item.graphic], !!air.liveCue[item.graphic]);
     if (first !== undefined && first !== clocks[item.graphic]) clocks = { ...clocks, [item.graphic]: first };
     const value = carried?.[clock.field];
-    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterUpdate(clocks[item.graphic], value) : value };
+    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterUpdate(clocks[item.graphic], value, clock.stopsAt) : value };
     // Every match clock keeps its value through an Out, as the renderer does (#1889): an imported
     // one's says it is off air and what its next Take counts, and a native one's what its cue last
     // sent, so the next Take's resend moves nothing (control/matchClockWire.ts).
@@ -388,8 +390,8 @@ export function programItems(
     const matchHeld = match && msg.t === 'event' ? carried?.[match.field] : undefined;
     const before = { ...held(), ...(matchHeld !== undefined ? { [match!.field]: matchHeld } : {}) };
     const folded: Record<string, string> = {};
-    for (const { field } of declared) {
-      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field]) : carried[field];
+    for (const { field, stopsAt } of declared) {
+      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field], stopsAt) : carried[field];
     }
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
@@ -622,7 +624,7 @@ export function seedFromResolve(
       looks = rest;
     }
   }
-  looks = replay.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg), looks);
+  looks = replay.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg, air.logos), looks);
   // The envelopes the reports bank (E1.2b, ./outputRecovery.ts `reportedTyped`), with the steps since
   // each entrance, then what the rows after them leave on air. A graphic no report banks has its
   // rows as its only word. Only a live layer keeps one.

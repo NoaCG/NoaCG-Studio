@@ -10,19 +10,15 @@
 // model/shows.ts `writeCueBook` makes the list again inside its one write.
 
 import type { FieldDescriptor } from '../model/fieldModel';
-import { mappedCueIds } from '../model/resultCues';
-import { joinCards } from '../model/joinCues';
 import { ownReaderHolds } from '../model/ownReaderHolds';
-import { selectedFields, selectionReadOnly } from '../model/productionData';
 import { cueKind } from '../model/controlCue';
 import { folderMode, type Place } from '../model/showFolders';
 import { ownSheetGraphics, type CueBookEdit, type Show } from '../model/shows';
 import type { BookColumn, BookSheet } from './bookFile';
 import { cellValue, sheetFields } from './cueSheet';
-import { isQuizBoard } from './messageStaging';
-import { pressedFields } from './makeSheet';
-import { norm, quizFields } from './quizSheet';
-import { cellName, type NoValueCell } from './sheetSource';
+import { cueOff, cueWhy, graphicTyping, LOOK_AGAIN, quizBoard } from './cueTyping';
+import { norm } from './quizSheet';
+import { cellName, CUES_MARK, type NoValueCell } from './sheetSource';
 
 /** Empty rows under the cues of each tab, for new ones. */
 export const EMPTY_ROWS = 20;
@@ -110,9 +106,8 @@ function same(d: FieldDescriptor, a: string, b: string): boolean {
 
 /** `making` a file: no more cues of a graphic than a tab takes with its empty rows under them. */
 export function bookView(show: Show, making = false): BookView {
-  const results = mappedCueIds(show);
-  const joins = new Set(joinCards(show).map((c) => c.graphicId));
-  const own = new Set([...ownSheetGraphics(show), ...ownReaderHolds(show.id)]);
+  const typing = graphicTyping(show, new Set([...ownSheetGraphics(show), ...ownReaderHolds(show.id)]));
+  const whyNot = cueWhy(show);
   const all = show.cues ?? [];
   const left: BookView['left'] = [];
   const graphics: BookGraphic[] = [];
@@ -120,24 +115,21 @@ export function bookView(show: Show, making = false): BookView {
     const g = show.graphics.find((x) => x.id === id);
     if (!g) continue;
     const skip = (why: string) => void left.push({ name: g.name, why });
-    if (g.template.foreign) { skip('its values are typed in its own form'); continue; }
-    if (quizFields(g.template) || isQuizBoard(g.template.fields ?? [])) { skip('a quiz board: use Import questions'); continue; }
-    if (joins.has(id)) { skip('a Join card, which NoaCG fills'); continue; }
-    if (own.has(g.name)) { skip('it reads its own sheet'); continue; }
-    const pressed = pressedFields(g.template.js ?? '');
-    const typed = sheetFields(g.template).filter((d) => d.kind !== 'image' && !pressed.has(d.key) && !show.bindings?.[g.name]?.[d.key]);
+    const { why, typed } = typing(g);
+    if (!g.template.foreign && quizBoard(g)) { skip('a quiz board: use Import questions'); continue; }
+    if (why) { skip(why); continue; }
     if (!typed.length) { skip('nothing in it is typed in a cue'); continue; }
     const fields = [nameField, ...typed];
     const mine = all.filter((c) => c.sourceId === id && cueKind(c) === 'graphic');
     const cues: BookCue[] = [];
     for (const c of mine) {
-      if (results.has(c.id)) { left.push({ name: c.label, why: 'a vote or a question fills it' }); continue; }
-      if (c.typed !== undefined || selectionReadOnly(c, show.collections)) { left.push({ name: c.label, why: 'it was set up another way' }); continue; }
+      const not = whyNot(c);
+      if (not) { left.push({ name: c.label, why: not }); continue; }
       cues.push({
         id: c.id,
         label: c.label,
         words: Object.fromEntries(fields.map((d) => [d.key, d.key === NAME ? asCell(c.label) : wordOf(d, String(c.values?.[d.key] ?? d.defaultValue ?? ''))])),
-        off: new Set([...(c.stagedFrom?.fields ?? []), ...selectedFields(c, show.collections)]),
+        off: new Set(cueOff(show, c)),
       });
     }
     if (!cues.length) continue;
@@ -210,7 +202,7 @@ export interface MadeBook {
 
 export function makeBook(view: BookView, newId: () => string): MadeBook {
   const file = newId();
-  const meta: string[][] = [['NoaCG cues', String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
+  const meta: string[][] = [[CUES_MARK, String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
   const words: MadeBook['words'] = {};
   const tabs = tabNames(view.graphics, [HIDDEN, READ_ME]);
   const sheets = view.graphics.map((g, i): BookSheet => {
@@ -288,7 +280,7 @@ const LIVE = 'This file feeds the graphics by itself, so it is not read here. Fo
 const NO_TAB = 'NoaCG’s own hidden tab is missing, so this file cannot be read. Make a new file, and copy the words into it.';
 
 export function readBook(sheets: readonly ParsedSheet[]): { ok: true; book: ReadBook } | { ok: false; error: string } {
-  const meta = sheets.find((s) => s.rows[0]?.[0] === 'NoaCG cues');
+  const meta = sheets.find((s) => s.rows[0]?.[0] === CUES_MARK);
   if (!meta && sheets.some((s) => s.name === HIDDEN && s.rows[0]?.[0] === 'Name' && s.rows[0]?.[1] === 'Value')) return { ok: false, error: LIVE };
   if (!meta) return { ok: false, error: sheets.some((s) => s.rows.some((r) => r.includes(NUMBER_HEADING))) ? NO_TAB : NOT_OURS };
   if (!(Number(meta.rows[0][1]) <= VERSION)) return { ok: false, error: 'This file was made by a later version of NoaCG. Reload the page and read it again.' };
@@ -427,6 +419,8 @@ export interface CueLine {
   tick: boolean;
   /** Not ticked by "Tick all" either. */
   held: boolean;
+  /** Its words seem to have come from another number, or to have gone to one. */
+  moved: boolean;
   /** Why it is not ticked, where its fields do not say it. */
   why: string | null;
   /** The cue whose picture a new one takes along. */
@@ -491,7 +485,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
       if (!known) first = true;
       if (shifted.has(id)) moved = true;
       const stop = onAir || running || !air.cues || shifted.has(id) || !!held;
-      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null, pictureOf: kind === 'new' ? g.place.picture : null, takes: kind === 'new' ? takesOf(g) : null };
+      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, moved: shifted.has(id), tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null, pictureOf: kind === 'new' ? g.place.picture : null, takes: kind === 'new' ? takesOf(g) : null };
     };
 
     for (const cue of g.cues) {
@@ -574,7 +568,9 @@ const takesOf = (g: BookGraphic) => {
 
 /** Its own name, or the first filled text. */
 function newName(g: BookGraphic, changes: readonly FieldChange[]): string {
-  const text = changes.find((c) => c.key === NAME) ?? changes.find((c) => /^(text|lines)$/.test(g.fields.find((d) => d.key === c.key)!.kind)) ?? changes[0];
+  const name = changes.find((c) => c.key === NAME);
+  if (name) return name.value;
+  const text = changes.find((c) => /^(text|lines)$/.test(g.fields.find((d) => d.key === c.key)!.kind)) ?? changes[0];
   return text.to.trim().split('\n')[0];
 }
 
@@ -586,6 +582,8 @@ function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[],
   const out = new Set<string>();
   const now = new Map(rows.map((r) => [r.id, r.words]));
   const numbers = [...book.numbers].filter(([, n]) => n.graphic === graphic).map(([id]) => id);
+  /** From one number to one other: how many of its texts went there. Two are a guest who moved, not a title handed over. */
+  const went = new Map<string, number>();
   for (const { key, kind } of fields) {
     const had = new Map<string, Set<string>>();
     for (const id of numbers) for (const word of [made(id, key), last(id, key)]) if (word !== '') had.set(word, (had.get(word) ?? new Set()).add(id));
@@ -599,8 +597,18 @@ function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[],
     });
     const from = came.flatMap(gone);
     const left = came.some((r) => [...had.get(r.words[key])!].some((id) => id !== r.id && now.get(id)?.[key] !== r.words[key]));
-    if ((came.length > 1 && left) || (from.length && (kind === 'text' || kind === 'lines'))) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
+    const many = came.length > 1 && left;
+    const text = kind === 'text' || kind === 'lines';
+    for (const r of came) for (const id of numbers) {
+      if (id === r.id || last(id, key) !== r.words[key] || now.get(id)?.[key] === r.words[key]) continue;
+      // With several rows moved, a new text in the first one's old place is no handover: Nina typed above the others.
+      if (many) from.push(id);
+      const pair = JSON.stringify([id, r.id]);
+      if (text) went.set(pair, (went.get(pair) ?? 0) + 1);
+    }
+    if (many || (from.length && text)) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
   }
+  for (const [pair, texts] of went) if (texts > 1) for (const id of JSON.parse(pair) as string[]) out.add(id);
   return out;
 }
 
@@ -633,7 +641,19 @@ export function sameList(shown: CueList, now: CueList, ticked: ReadonlySet<strin
   return [...now.lines, ...now.differs].every((l) => !ticked.has(l.id) || !(l.onAir || l.running) || risk.get(l.id));
 }
 
-export const LOOK_AGAIN = 'The production has changed. Look again.';
+/** The ticks of a list that was made again: those of the list before, except where a cue is now in doubt.
+ *  A cue that was in doubt then keeps its tick only while everything about its line is the same. */
+export function keptTicks(was: { list: CueList; ticked: ReadonlySet<string> }, next: CueList): Set<string> {
+  const before = new Map([...was.list.lines, ...was.list.differs].map((l) => [l.id, l]));
+  const unknown = next.airUnknown && !was.list.airUnknown;
+  const all = (l: CueLine) => JSON.stringify({ ...l, tick: false });
+  return new Set([...next.lines, ...next.differs].filter((l) => {
+    const old = before.get(l.id);
+    return old ? was.ticked.has(l.id) && (!l.held || (!unknown && all(l) === all(old))) : l.tick;
+  }).map((l) => l.id));
+}
+
+export { LOOK_AGAIN };
 
 /** The one write's own look (model/shows.ts `writeCueBook`): the list made again from the production as it is
  *  stored, and what it writes only while that is the list the person pressed Change on. */

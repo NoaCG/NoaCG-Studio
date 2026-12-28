@@ -9,8 +9,9 @@ import { isDataUrl, isImageAsset } from './assetUtils';
 import type { AssetFile } from '../model/types';
 
 /** A script that swaps a known path for the picture's own bytes the moment it is written into an
- *  <img> (src) or an SVG picture slot (<image>, href). Empty when there is nothing to swap. */
-export function namedPicturesTag(id: string, assets: AssetFile[]): string {
+ *  <img> (src) or an SVG picture slot (<image>, href). Empty when there is nothing to swap.
+ *  `readable` leaves the map on `window.noacgPictures`, for the preview document's own scripts. */
+export function namedPicturesTag(id: string, assets: AssetFile[], readable = false): string {
   const map = Object.fromEntries(assets.filter((a) => isDataUrl(a.data)).map((a) => [a.path, a.data as string]));
   if (!Object.keys(map).length) return '';
   // The tag is put into the page as markup, and by a replacement that gives "$&" a meaning.
@@ -18,7 +19,7 @@ export function namedPicturesTag(id: string, assets: AssetFile[]): string {
   return `<script id="${id}">
 (function () {
   var MAP = ${json};
-  function fix(el) {
+${readable ? '  window.noacgPictures = MAP;\n' : ''}  function fix(el) {
     var attr = el.tagName === 'IMG' ? 'src' : 'href';
     var src = el.getAttribute(attr);
     if (!src) return;

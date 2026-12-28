@@ -1,6 +1,7 @@
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { buildOutputPayload, type OutputPayload } from '../../control/hostedControl';
-import { lookImportedFace } from '../../control/productionLook';
+import { isLogoSrc } from '../../control/cueAdjust';
+import { onAirLookFile } from '../../control/productionLook';
 import PayloadStage, { type PayloadStageHandle } from './PayloadStage';
 import type { GraphicDoc } from '../../model/library';
 import type { Show } from '../../model/shows';
@@ -19,9 +20,9 @@ export type ProgramStageHandle = PayloadStageHandle;
 
 /**
  * The production's own output payload, built from the LOCAL show, and the production look's
- * imported face: what PROGRAM draws, and what the multiview's cards scope (control/multiview.ts).
+ * own files: what PROGRAM draws, and what the multiview's cards scope (control/multiview.ts).
  */
-export function useLocalPayload(show: Show | null, library: GraphicDoc[], enabled = true): { payload: OutputPayload | null; error: string | null; faceAsset: (src: string) => string | null } {
+export function useLocalPayload(show: Show | null, library: GraphicDoc[], enabled = true, logos?: ReadonlyMap<string, string>): { payload: OutputPayload | null; error: string | null; faceAsset: (src: string) => string | null } {
   const [payload, setPayload] = useState<OutputPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,7 +42,8 @@ export function useLocalPayload(show: Show | null, library: GraphicDoc[], enable
     setError(null);
     void buildOutputPayload(show, library)
       .then((p) => {
-        if (alive) setPayload(p);
+        // The look's logo is asked for below, never read off this copy: what the outputs hold decides.
+        if (alive) setPayload({ ...p, graphics: p.graphics.map((g) => (g.assets.some((a) => isLogoSrc(a.path)) ? { ...g, assets: g.assets.filter((a) => !isLogoSrc(a.path)) } : g)) });
       })
       .catch((e: Error) => {
         if (alive) setError(e.message);
@@ -52,14 +54,12 @@ export function useLocalPayload(show: Show | null, library: GraphicDoc[], enable
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poolSignature, library]);
 
-  // The production look's imported face, read when a style names it: the payload above is built
+  // The production look's own files, read when a style names it: the payload above is built
   // once per pool, and a look turned on later must reach PROGRAM without reloading what airs.
   const showRef = useRef(show);
   showRef.current = show;
-  const faceAsset = (src: string) => {
-    const own = showRef.current ? lookImportedFace(showRef.current) : null;
-    return own && own.asset.path === src && typeof own.asset.data === 'string' ? own.asset.data : null;
-  };
+  // Another function once a publish brings a logo: the stage then draws it on what waits for it.
+  const faceAsset = useCallback((src: string) => onAirLookFile(showRef.current, logos, src), [logos]);
 
   return { payload, error, faceAsset };
 }
@@ -69,6 +69,8 @@ const ProgramStage = forwardRef<
   {
     show: Show;
     library: GraphicDoc[];
+    /** The look's logo files the outputs hold, when known (control/playoutSession.ts `logos`). */
+    logos?: ReadonlyMap<string, string>;
     empty: boolean;
     /** What an empty monitor says; "Nothing on air" unless the page knows better. */
     emptyLabel?: string;
@@ -85,8 +87,8 @@ const ProgramStage = forwardRef<
     onReady?: () => void;
   }
 >(
-  function ProgramStage({ show, library, empty, emptyLabel, onState, onWaits, onReady }, ref) {
-    const { payload, error, faceAsset } = useLocalPayload(show, library);
+  function ProgramStage({ show, library, logos, empty, emptyLabel, onState, onWaits, onReady }, ref) {
+    const { payload, error, faceAsset } = useLocalPayload(show, library, true, logos);
 
     return (
       <PayloadStage

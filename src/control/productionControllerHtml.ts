@@ -762,7 +762,7 @@ function withClocks(sent, at) {
     };
     var msg = it.msg;
     if (msg.t === 'update' && msg.data && msg.data[clock.field] !== undefined) {
-      set(clockAfterUpdate(f.held, msg.data[clock.field]));
+      set(clockAfterUpdate(f.held, msg.data[clock.field], clock.stopsAt));
       var data = {};
       for (var dk in msg.data) data[dk] = msg.data[dk];
       data[clock.field] = f.held;
@@ -815,6 +815,7 @@ function buildStage(hostId, stream) {
     var f = document.createElement('iframe');
     f.src = g.file + '?stream=' + stream;
     f.title = g.name;
+    f.tabIndex = -1; // Tab into a frame would take the playout keys along
     f.style.zIndex = String(g.layer);
     host.appendChild(f);
     if (stageFrames[stream]) stageFrames[stream][g.name] = f;

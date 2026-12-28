@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mustBeListed, readBy } from './listed.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -16,13 +17,13 @@ const raw = { name: 'raw', setup(on) {
   on.onResolve({ filter: /\?raw$/ }, ({ path: name, resolveDir }) => ({ path: path.resolve(resolveDir, name.slice(0, -4)), namespace: 'raw' }));
   on.onLoad({ filter: /.*/, namespace: 'raw' }, ({ path: file }) => ({ contents: fs.readFileSync(file, 'utf8'), loader: 'text' }));
 } };
-const read = new Set();
+let read = [];
 const bundle = async (name) => {
   const { outputFiles: [{ text }], metafile } = await build({
     entryPoints: [path.join(here, name)], bundle: true, write: false, format: 'esm', platform: 'node', target: 'node22', charset: 'utf8',
     external: ['jszip'], plugins: [raw], absWorkingDir: root, logLevel: 'error', metafile: true,
   });
-  if (name === 'shared.ts') for (const [one, { bytesInOutput }] of Object.values(metafile.outputs).flatMap(({ inputs }) => Object.entries(inputs))) if (bytesInOutput) read.add(one.replace(/^raw:/, '').replace(`${root}${path.sep}`, '').replaceAll('\\', '/'));
+  if (name === 'shared.ts') read = readBy(metafile, root);
   return text;
 };
 
@@ -42,12 +43,5 @@ for (const name of Object.keys(made)) if (current(name).replaceAll('\r\n', '\n')
   fs.writeFileSync(path.join(target, name), made[name]);
   console.log(`${name} is made anew`);
 }
-// What studio.mjs reads has to start Creator's tests when it changes. The kits read the whole catalog, and a
-// change there is not worth these tests.
-const workflow = (name) => fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8');
-const listed = [...workflow('creator.yml').split(/^concurrency:/m)[0].matchAll(/^ +- '([^!'][^']*)'/gm)].map(([, one]) => one.replace(/\/\*\*$/, ''));
-const selector = workflow('ci.yml').match(/- name: Does this change touch Creator\?[\s\S]*?git diff --quiet([\s\S]*?); then/)?.[1].split(/[\s\\]+/) ?? [];
-for (const [name, list] of [['creator.yml', listed], ['ci.yml', selector]]) {
-  const missing = [...read].filter((one) => !list.some((entry) => entry && (one === entry || one.startsWith(`${entry}/`))));
-  if (missing.length) { console.error(`${name} starts no test when these change: ${missing.join(', ')}`); process.exitCode = 1; }
-}
+// The kits read the whole catalog, and a change there is not worth Creator's tests.
+mustBeListed(read, root);

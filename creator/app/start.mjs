@@ -16,15 +16,15 @@ import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, within } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, shapesOf, within } from './frames.mjs';
 import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
 import { STUCK, Templates } from './outside.mjs';
-import { closed, outOfSight, Thumbnails } from './thumbnails.mjs';
-import { answerOf, apart, living, Watch } from './watch.mjs';
+import { closed, listener, outOfSight, Thumbnails } from './thumbnails.mjs';
+import { answerOf, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
@@ -83,7 +83,6 @@ export async function start(options = {}) {
   // Asked for only when a page loads, and then the workbench is there.
   const origins = () => bench.graphics.map((one) => one.origin);
   closed(own, origins);
-  apart(own);
 
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 620, show: false,
@@ -132,11 +131,11 @@ export async function start(options = {}) {
     }, 80);
   };
   const hidden = outOfSight(origins);
-  const thumbnails = new Thumbnails(tell, hidden);
+  const thumbnails = new Thumbnails(tell, hidden, (page, graphic) => templates.playOnce(page, graphic));
   // What an earlier start left there is of no use.
   const pictures = path.join(data, 'pictures');
   await fs.rm(pictures, { recursive: true, force: true }).catch(() => {});
-  const templates = new Templates({ frame: (name) => frame(name), window: hidden, folder: pictures, onChange: tell });
+  const templates = new Templates({ frame: (name) => frame(name), window: hidden, ear: listener(origins), folder: pictures, onChange: tell });
   const notices = new Notices({
     show: options.notify ?? ((title, body) => {
       const message = new Notification({ title, body, silent: true });
@@ -256,6 +255,7 @@ export async function start(options = {}) {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project));
       return true;
     },
+    draft: (id, text) => bench.keepDraft(String(id), String(text)),
     back: (id) => bench.takeBack(String(id)),
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
@@ -273,9 +273,13 @@ export async function start(options = {}) {
     },
     /** The parts of these graphics that lie in a box. */
     within: async (names, box) => (await Promise.all(names.map(async (name) => (await answerOf(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
+    /** Where the parts of a graphic are, or nothing for one that was made elsewhere. */
+    shapes: (name) => (foreign(name) ? null : answerOf(frame(name), shapesOf())),
     more: (name) => answerOf(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
     press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : answerOf(panelOf(name), pressPanel(button))),
+    /** A field that the person names, or takes away again. */
+    field: (name, field, there) => bench.nameField(String(name), String(field), there === true),
     /** What the person typed for a graphic that was made elsewhere. */
     type: (name, key, value) => { if (foreign(name)) templates.type(foreign(name), String(key), typeof value === 'boolean' ? value : String(value)); },
     /** What can be edited of the selected element, and how it looks now. */

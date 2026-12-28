@@ -158,9 +158,13 @@ export type PreviewCmd =
    * through its own update() when its face came after the cap, and answers `PREVIEW_RESTYLED_TYPE`; a
    * load that completes after a newer `style` does nothing (the latest-request guard).
    */
+  /** `logo`: the production look's logo for the field `logo.field`, with its bytes (a data URL). The
+   *  document gives it to the graphic's own update() wherever the field would hold the design's own
+   *  picture (`SPXGCTemplateDefinition`), and any other value as it is, so a cue's picture always
+   *  wins; absent, the design's own comes back. */
   /** `alone`: the update it rides carries no values (an appearance-only update, phase 3), so a
    *  refit the style needs runs at once with the values the graphic last took. */
-  | { cmd: 'style'; vars: Record<string, string> | null; faces: string; alone?: boolean }
+  | { cmd: 'style'; vars: Record<string, string> | null; faces: string; logo?: { field: string; data: string }; alone?: boolean }
   /**
    * The legacy simulator lifecycle, distinct from the plain
    * 'play'/'stop'/'next' above: these prefer the house builder contract (`buildInTimeline`/

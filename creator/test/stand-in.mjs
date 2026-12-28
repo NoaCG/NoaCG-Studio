@@ -14,11 +14,13 @@ let nextId = 100;
 let nextCall = 0;
 let project = '';
 let mode = 'auto';
-let model = 'large';
+/** What it takes by itself, and what its row "Default" leads to. A test changes them in the middle. */
+const usual = () => ({ own: 'large', behind: 'Large 3', ...(fs.existsSync(`${memory}.usual`) && JSON.parse(fs.readFileSync(`${memory}.usual`, 'utf8'))) });
+let model = usual().own;
 /** It leaves the mode that it was given, again and again. */
 let stubborn = false;
 let stop = () => {};
-const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Default (recommended)', description: 'Large 3' }, { value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }, { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
+const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Default (recommended)', description: usual().behind }, ...(usual().without ? [] : [{ value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }]), { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
 const COLORS = { type: 'object', properties: {
   question_0: { type: 'string', title: 'Color', oneOf: [{ const: 'Red', title: 'Red', description: 'Like the logo' }, { const: 'Blue', title: 'Blue' }] },
   question_0_custom: { type: 'string', title: 'Other' },
@@ -58,6 +60,8 @@ async function act(sessionId, call, permission, work, end = 'completed') {
   return 'done';
 }
 
+/** The page last: from then on the window shows the graphic, and with a half of its scripts it would tell of faults. */
+const bring = (from, to) => { for (const pages of [false, true]) fs.cpSync(from, to, { recursive: true, force: false, filter: (at) => pages || !/\.html$/.test(at) }); };
 const write = (name, text) => () => { fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true }); fs.writeFileSync(path.join(project, name), text); return []; };
 const edit = (sessionId, name, text) => act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, true, write(name, text));
 const noacg = (command) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, path: path.join(project, 'lower-third') } } });
@@ -109,7 +113,7 @@ async function answer(sessionId, prompt) {
       if (!mine.includes(i + 1)) continue;
       const name = `${base}-version-${i + 1}`;
       await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => {
-        if (graphic) fs.cpSync(graphic, path.join(project, name), { recursive: true });
+        if (graphic) bring(graphic, path.join(project, name));
         else write(`${name}/index.html`, `<b>${name}</b>`)();
         fs.mkdirSync(path.join(project, name, 'css'), { recursive: true });
         fs.appendFileSync(path.join(project, name, 'css', 'template.css'), `\n:root { --accent: ${color}; }\n#f0 { color: ${color}; }\n`);
@@ -122,16 +126,16 @@ async function answer(sessionId, prompt) {
     // Time for the window to show the empty canvas with a message under way.
     if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
     await act(sessionId, { kind: 'edit', title: 'Edit results', locations: [{ path: path.join(project, 'results') }] }, false, () => {
-      if (graphic) fs.cpSync(graphic, path.join(project, 'results'), { recursive: true });
+      if (graphic) bring(graphic, path.join(project, 'results'));
       else write('results/index.html', '<b>RESULTS</b>')();
       return [];
     });
     talk('Made another one.');
   } else if (/for upright video too/.test(text) && process.env.STAND_IN_UPRIGHT) {
-    await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { fs.cpSync(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright'), { recursive: true }); return []; });
+    await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { bring(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright')); return []; });
     talk('Made it upright.');
   } else if (/^Make a lower third/.test(text) && graphic) {
-    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, true, () => { fs.cpSync(graphic, path.join(project, 'lower-third'), { recursive: true }); return []; });
+    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, true, () => { bring(graphic, path.join(project, 'lower-third')); return []; });
     await look(sessionId);
     talk('Made it.');
   } else if (/^Make a lower third/.test(text) && wrong === 'needs-a-second-word') {
@@ -199,6 +203,22 @@ async function answer(sessionId, prompt) {
     });
     await moment();
     await act(sessionId, own('screenshot', { path: there }), false, () => []);
+    talk('Made it.');
+  } else if (/^Work step by step/.test(text)) {
+    // The test says when the next step comes.
+    const step = async (n) => { for (let i = 0; i < 1200 && Number(fs.readFileSync(`${memory}.step`, { encoding: 'utf8', flag: 'a+' })) < n; i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); }); };
+    const page = path.join(project, 'lower-third', 'css', 'template.css');
+    await act(sessionId, { kind: 'read', title: 'Read contract.md', locations: [{ path: path.join(project, 'contract.md') }] }, false, () => []);
+    await step(1);
+    await act(sessionId, { kind: 'edit', title: 'Edit notes', locations: [{ path: path.join(project, 'notes.md') }] }, false, write('notes.md', 'blue'));
+    await step(2);
+    if (/ask/.test(text)) await ask(sessionId, 'Which color?', COLORS);
+    if (/fail/.test(text)) return 'refusal';
+    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, false, () => { if (!fs.existsSync(page)) bring(graphic, path.join(project, 'lower-third')); return []; });
+    await look(sessionId);
+    await step(3);
+    await act(sessionId, { kind: 'edit', title: 'Edit template.css', locations: [{ path: page }] }, false, () => { fs.appendFileSync(page, '\n:root { --accent: #1e78c8; }\n'); return []; });
+    await step(4);
     talk('Made it.');
   } else if (/^Think/.test(text)) {
     think('**Which color.** ');
@@ -324,7 +344,8 @@ async function answer(sessionId, prompt) {
     await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
   } else if (/^Write after the stop/.test(text)) {
     return new Promise((resolve) => {
-      stop = () => { setTimeout(write('lower-third/index.html', '<b>LATE</b>'), 300); resolve('cancelled'); };
+      // Well inside the 400 ms in which Creator looks again, also when the computer has much to do.
+      stop = () => { setTimeout(write('lower-third/index.html', '<b>LATE</b>'), 100); resolve('cancelled'); };
     });
   } else if (/^Where is it from/.test(text)) {
     talk('From [the museum](https://example.org/a_(b)) and **https://example.org/c**. See [index.html](/C:/x/index.html).');

@@ -344,7 +344,7 @@ jobs:
 
       # NoaCG Creator is a package of its own (creator/) that no offline spec can observe, so its own
       # test answers for it. It stands on the command line and its preview, and a part of it is made
-      # from Studio's source (creator/scripts/shared*.ts), so a change there has to be taken over.
+      # from Studio's source. What counts is the list of paths in creator.yml.
       # scripts/ci-creator.test.mjs runs this step's shell.
       - name: Does this change touch Creator?
         id: creator
@@ -363,15 +363,15 @@ jobs:
             push) echo 'run=false' >> "$GITHUB_OUTPUT"; exit 0 ;;
             *) BASE="" ;;
           esac
+          # The list of creator.yml. Without one, every change counts.
+          mapfile -t PATHS < <(sed -nE "/^    paths:/,/^concurrency:/s/^ +- '(.*)'$/\1/p" .github/workflows/creator.yml \
+            | sed -E 's/^!/:(exclude,glob)/; t; s/^/:(glob)/')
           RUN=true
           if ! git cat-file -e HEAD:creator/package.json 2>/dev/null; then
             # Nothing to test. A change that takes the folder away is the tree's own business.
             RUN=false
           elif [ -n "$BASE" ] && git cat-file -e "${BASE}^{commit}" 2>/dev/null \
-            && git diff --quiet "$BASE" HEAD -- creator .github/workflows/creator.yml \
-              cli/src ':(exclude)cli/src/playout' cli/package.json cli/package-lock.json \
-              src/control src/model src/templates/packs.ts src/templates/types \
-              src/blocks/behaviourData.ts src/assets/assetUtils.ts src/assets/paletteExtract.ts; then
+            && git diff --quiet "$BASE" HEAD -- "${PATHS[@]}"; then
             RUN=false
           fi
           echo "Creator's own test: $RUN (base '${BASE}')"

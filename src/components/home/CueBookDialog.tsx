@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookFile } from '../../control/bookFile';
-import { agreedEdit, bookOf, bookView, declinedOf, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type BookMemory, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
+import { agreedEdit, bookOf, bookView, declinedOf, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type BookMemory, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
 import { loadBookHandle, loadBookMemory, loadBookNames, saveBookHandle, saveBookMemory, saveBookName } from '../../control/cueBookMemory';
 import { canPickFiles, canSaveFiles, pickFile, saveNewWorkbook } from '../../control/fileHandles';
 import { FILE_MAX_BYTES, parseWorkbook, type FileHandleLike, type FileLike } from '../../control/fileSource';
@@ -16,6 +16,8 @@ import { takenNames } from './MakeSheet';
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Excel opens a file that a browser saved for reading only. */
 const ENABLE = 'If Excel shows a yellow bar, press Enable Editing.';
+/** What a new file is called after: not the production alone, as the live file is. */
+const cuesName = (production: string) => `${production.trim().slice(0, 70)} cues`.trim();
 const shown = (word: string) => (word === '' ? '(empty)' : word.replace(/\n/g, ' / '));
 const quoted = (word: string) => (word === '' ? 'nothing' : `“${shown(word)}”`);
 
@@ -147,17 +149,13 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const view = bookView(now);
     const how = { ...of.how, memory: of.kept };
     const next = listChanges(view, of.book, how, air());
-    // A list made again keeps what the person ticked, except where a cue is now in doubt, and ticks nothing new.
+    // A list made again ticks nothing new.
     const before = new Map([...(was?.list.lines ?? []), ...(was?.list.differs ?? [])].map((l) => [l.id, l]));
     if (was) for (const l of next.lines) l.tick &&= !!before.get(l.id)?.tick;
-    const on = [...next.lines, ...next.differs].filter((l) => {
-      const old = before.get(l.id);
-      return old ? was!.ticked.has(l.id) && (!l.held || old.held) : l.tick;
-    });
     const kept = remember(of.kept, of.book, view, how.chosen, next.agreed);
     setOpened({ ...of, how, kept });
     setList(next);
-    setTicked(new Set(on.map((l) => l.id)));
+    setTicked(was ? keptTicks(was, next) : new Set(next.lines.filter((l) => l.tick).map((l) => l.id)));
     await saveBookMemory(now.id, of.book.file, kept);
   }, [air]);
 
@@ -217,7 +215,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const bytes = await bookFile(made.sheets);
     if (bytes.byteLength > FILE_MAX_BYTES) return setSaid({ text: `The words of this production are more than ${FILE_MAX_BYTES / 1_000_000} MB, too much for one file.` });
     if (canSaveFiles()) {
-      const kept = await saveNewWorkbook(bytes, now.name, takenNames(), await loadBookNames(now.id));
+      const kept = await saveNewWorkbook(bytes, cuesName(now.name), takenNames(), await loadBookNames(now.id));
       if ('error' in kept) return setSaid({ text: kept.error });
       await saveBookName(now.id, kept.handle.name);
       const remembered = await saveBookHandle(now.id, kept.handle);
@@ -225,7 +223,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
       setSaid({ text: `${kept.handle.name} is saved. Type in it, save it, then press Read again. ${ENABLE}${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`, ok: true });
     } else {
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-      const link = Object.assign(document.createElement('a'), { href: url, download: `${now.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Cues'}.xlsx` });
+      const link = Object.assign(document.createElement('a'), { href: url, download: `${cuesName(now.name).replace(/[\\/:*?"<>|]+/g, ' ').trim()}.xlsx` });
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setSaid({ text: `${link.download} is in your downloads. Type in it, save it, then choose it here. ${ENABLE}`, ok: true });
