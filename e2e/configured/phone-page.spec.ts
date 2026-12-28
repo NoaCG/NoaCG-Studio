@@ -33,7 +33,8 @@ async function publishHomeIce(page: Page, bound = false) {
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
-  await page.goto('/app');
+  // By its address: an account that already holds graphics opens on Home.
+  await page.goto('/app#/new');
   await page.reload();
   await page.locator('[data-entry="template"]').click();
   await page.locator('[data-build-mode="kit"]').click();
