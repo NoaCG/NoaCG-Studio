@@ -1,0 +1,45 @@
+/* ── The look: three colours, a second one for the other team, and a typeface. ── */
+:root {
+  --accent: #c4273f;            /* first team */
+  --second: #f2b632;            /* second team */
+  --panel-bg: #12312a;          /* the board */
+  --text-color: #fbf5e4;        /* letters on the board, and the number plates */
+  --text-dim: var(--text-color);  /* smaller letters: the same, unless you choose another */
+  --font-heading: "Archivo", "Arial", sans-serif;  /* the typeface */
+  --font-numeric: var(--font-heading);  /* numbers */
+  --scale: 1;                   /* size of the graphic */
+  --type-scale: 1;              /* size of the text */
+}
+
+@font-face { font-family: "Archivo"; src: url("fonts/archivo.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("fonts/archivo-latin-ext.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+
+/* ── What the set shares: a painted board with square corners, and number plates hung on it ── */
+.P { position: absolute; opacity: 0; font-family: var(--font-heading); font-weight: 700; font-style: normal; color: var(--text-color); line-height: 1.15; }
+.P-ink1, .P-ink2 {                 /* never seen: js/template.js reads the colours here */
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  border: 0 solid var(--panel-bg); outline-color: var(--text-color);
+}
+.P-ink1 { background: var(--accent); }
+.P-ink2 { background: var(--second); }
+.P-one { background: var(--accent); color: var(--on-accent, var(--panel-bg)); }   /* the letters are chosen in js/template.js so that they read */
+.P-two { background: var(--second); color: var(--on-second, var(--panel-bg)); }
+.P-plate { background: var(--panel-bg); color: var(--text-color); }
+.P-dim { color: var(--text-dim); }
+.P-mask { overflow: hidden; }
+.P-mask > span { display: block; overflow-wrap: break-word; overflow-wrap: anywhere; word-break: break-word; }
+.P .is-empty { display: none; }
+.P-logo { display: none; }
+.P-logo.has-image { display: block; }
+.P-logo img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.P-tiles { display: flex; align-items: center; justify-content: center; font-family: var(--font-numeric); font-weight: 800; font-style: normal; line-height: 1; }
+.P-tile { flex: none; display: block; overflow: hidden; background: var(--text-color); color: var(--panel-bg); min-width: 0.78em; padding: 0.11em 0.04em 0.12em; border-radius: 0.06em; text-align: center; font-style: normal; }
+.P-tile + .P-tile { margin-left: 0.05em; }
+.P-tile b, .P-sign b { display: block; font-weight: inherit; }
+.P-sign { flex: none; display: block; font-style: normal; padding: 0 0.1em; min-width: 0.2em; text-align: center; }
+.P-tile.P-wide { min-width: 0; padding: 0.08em 0.16em; }
+.P-plate-words-text { font-size: 0.6em; line-height: 1.1; font-weight: 700; }
+.noacg-data-source { display: none; }   /* read by the template, never drawn */

@@ -1,16 +1,19 @@
 /* OPERATE (#/operate/<id>): the scenes on the left, PREVIEW and the rundown on the right.
-   The window never scrolls: the scenes and the cue list each scroll in their own place, so no Take
-   and no Out is ever moved by the other. */
+   The scenes and the cue list each scroll in their own place, so no Take and no Out is ever moved by
+   the other. The window scrolls only in a low window with a notice at its foot: the cue list keeps its
+   room there, what the notice lies over scrolls clear of it, and All out stays in the head. */
 .operate {
   --operate-side: clamp(320px, 27vw, 460px);
   height: 100dvh;
+  min-height: calc(min(100dvh, 640px) + var(--notice-height));
+  padding-bottom: var(--notice-height);
   display: flex;
   flex-direction: column;
   background: var(--bg);
   color: var(--text);
   font-size: 13px;
 }
-.operate-head { flex: none; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+.operate-head { flex: none; position: sticky; top: 0; z-index: 1; background: var(--bg); display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); }
 .operate-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .operate-state { flex: none; }
 .operate-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -33,7 +36,7 @@
 .operate-body .pd-mv-grid {
   --mv-min: 210px;
   /* The window less this page's header, padding and the scenes' own heading. */
-  max-height: calc(100dvh - 48px - 24px - 26px);
+  max-height: calc(100dvh - var(--notice-height) - 48px - 24px - 26px);
   padding: 5px;
   box-sizing: border-box;
   justify-content: start;
@@ -67,7 +70,8 @@
 .operate .live-dock-cue--selected { box-shadow: inset 0 0 0 1px var(--amber); }
 /* A narrow window: one column, the scenes first. */
 @media (max-width: 900px) {
-  .operate { height: auto; min-height: 100dvh; }
+  .operate { height: auto; min-height: 100dvh; box-sizing: border-box; }
+  .operate-head { position: static; }
   .operate-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .operate-body .pd-pgm, .operate-body .pd-pvw, .operate-text, .operate-cues { grid-column: 1; grid-row: auto; }
   .operate-body .pd-mv-grid { --mv-min: 150px; }

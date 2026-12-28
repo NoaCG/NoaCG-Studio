@@ -11,7 +11,7 @@ import { namedPicturesIn } from '../assets/namedPictures';
 import { titleText } from './htmlText';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
-import { definitionUnreadable, parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
+import { DEFINITION_SCRIPT_ID, definitionUnreadable, parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
 import { sourceHash } from './contentHash';
 import { DECLARED_VERSION, readOgrafDeclared, type OgrafDeclared } from './ografTyped';
 import {
@@ -217,7 +217,17 @@ export function importHtmlTemplate(
   html = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
 
   const name = titleText((raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] ?? '') || baseName(fileName);
-  const parsed = parseDefinition(html);
+  let parsed = parseDefinition(html);
+  // An SPX package writes a picture the way SPX lists it, `./images/logo.png` (export/spxFiles.ts).
+  // Here a picture is known by its path in the package, so it is written that way again. Only when
+  // the definition read above is NoaCG's own block: an author's own, further up, is left as it is.
+  const known = new Set(extra?.assets?.map((a) => `./${a.path}`));
+  const ownBlock = html.indexOf(DEFINITION_SCRIPT_ID);
+  if (parsed && ownBlock >= 0 && !parseDefinition(html.slice(0, ownBlock)) && parsed.fields.some((f) => f.ftype === 'filelist' && known.has(f.value))) {
+    const fields = parsed.fields.map((f) => (f.ftype === 'filelist' && known.has(f.value) ? { ...f, value: f.value.slice(2) } : f));
+    parsed = { ...parsed, fields };
+    html = replaceDefinitionInHtml(html, parsed.settings, fields);
+  }
   const detection = detectAuthoredFormat(raw, [extra?.css, ...styles].filter(Boolean).join('\n\n'), [extra?.js, ...scripts].filter(Boolean).join('\n\n'));
   const fallback = resolutionForSelection(DEFAULT_GRAPHICS_FORMAT);
 
