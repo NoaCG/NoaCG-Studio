@@ -1,3 +1,5 @@
+// guards: src/components/home/strayPress.ts
+//
 // A quick press after Unpin never reaches what moved up into its place (src/components/home/strayPress.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
