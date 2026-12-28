@@ -342,10 +342,19 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
   await expect(phone.getByTestId('verb-out-all')).toBeDisabled();
   await phone.context().setOffline(false);
-  for (let i = 0; i < 14; i += 1) {
+  const cdp = await phone.context().newCDPSession(phone);
+  for (let i = 0; i < 24; i += 1) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: [1, 4, 8][i % 3] });
     await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 30_000 });
+    console.log('rate', [1, 4, 8][i % 3]);
     await hold(phone, 'phone-unlock');
-    if (await phone.getByTestId('phone-lock').count()) await phone.getByTestId('phone-lock').click();
+    if (!(await phone.getByTestId('phone-lock').count())) await hold(phone, 'phone-unlock', 2_500);
+    await phone.route('**/rest/v1/rpc/control_send*', (route) => route.abort());
+    await row(phone, 'Goal').getByTestId('phone-play').click();
+    await hide(phone, true);
+    await hide(phone, false);
+    await locked(phone);
+    await phone.unrouteAll({ behavior: 'ignoreErrors' });
     await phone.context().setOffline(true);
     await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
     await phone.context().setOffline(false);
