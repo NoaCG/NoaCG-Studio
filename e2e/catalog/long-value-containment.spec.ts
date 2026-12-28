@@ -290,7 +290,7 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
   expect(result.breaks.join('\n'), `a kept-words name line broke a word or left its panel in ${result.checked.join(', ')}`).toBe('');
 });
 
-// EVERY DESIGN, EVERY TEXT FIELD, WITH THE LONG VALUES A REAL SHOW HAS (28 December 2026).
+// EVERY DESIGN, EVERY TEXT FIELD, AND THE NAMES IN ITS TIES, FIXTURES AND MAPS, WITH THE LONG VALUES A REAL SHOW HAS (28 December 2026).
 //
 // The two tests above look at one line of the lower thirds and at the designs that promise to keep
 // their words. The bench doubles each design's own sample, and "STARTING SOON STARTING SOON" fits
@@ -312,6 +312,8 @@ const LONG_VALUES = {
   person: ['Alexandra Konstantopoulos-Vandermeulen', 'Maximiliane Schwarzenberger'],
   role: ['Senior Political Correspondent', 'Professor of International Law'],
   side: ['Inverness Caledonian Thistle', 'Borussia Mönchengladbach', 'Wolverhampton Wanderers'],
+  squad: ['Evil Geniuses Academy', 'Ninjas in Pyjamas', 'Natus Vincere Junior', 'Red Bull Instalok'],
+  map: ['Watchpoint: Gibraltar', 'Antarctic Peninsula', 'Shambali Monastery', 'Hollywood', 'Blizzard World'],
   phrase: ['Professor of International Law, University of Copenhagen', 'The Eurovision Song Contest: Second Semi-Final'],
 };
 
@@ -333,11 +335,26 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
     let measured = 0;
 
     const longData = (fields: { field: string; ftype: string; title: string; value?: string }[]) => {
-      const used = { label: 0, sponsor: 0, place: 0, status: 0, person: 0, role: 0, side: 0, phrase: 0 };
+      const used = { label: 0, sponsor: 0, place: 0, status: 0, person: 0, role: 0, side: 0, squad: 0, map: 0, phrase: 0 };
+      const next = (kind: keyof typeof values, sample: string) => {
+        const value = values[kind][used[kind]++ % values[kind].length];
+        return sample === sample.toUpperCase() ? value.toUpperCase() : value;
+      };
       const data: Record<string, string> = {};
       for (const f of fields) {
         const sample = f.value ?? '';
         data[f.field] = sample;
+        // The lists that are names set beside something: a tie's two sides with their scores, a
+        // fixture's two sides, a map in its chip. Longer lists scroll, shrink or trim by design.
+        if (/^(Ties|Fixtures|Maps)\b/.test(f.title)) {
+          data[f.field] = sample.split('\n').map((line) => line.split('|').map((cell, i) => {
+            const name = cell.trim();
+            if (/^Maps/.test(f.title)) return i === 0 ? next('map', name) : name;
+            const score = / (\d+|[-\u2013\u2014])$/.exec(name)?.[0] ?? '';
+            return i === 0 || !/\p{L}{2}/u.test(name) || name.length < 3 ? name : next(/^Ties/.test(f.title) ? 'squad' : 'side', name) + score;
+          }).join(' | ')).join('\n');
+          continue;
+        }
         // Figures, times, codes ("PTS") and texts with a placeholder ("{n} SHORT") are what they are.
         if (f.ftype !== 'textfield' || /\d/.test(sample) || sample.replace(/[^\p{L}]/gu, '').length < 4 || sample.includes('{')) continue;
         const kind = sample.length > 24 ? 'phrase'
@@ -348,9 +365,8 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
           : /presented by|partner|sponsor/i.test(sample) ? 'sponsor'
           : /status|flag/i.test(f.title) ? 'status'
           : 'label';
-        const value = values[kind][used[kind]++ % values[kind].length];
-        if (value.length <= sample.length) continue;
-        data[f.field] = sample === sample.toUpperCase() ? value.toUpperCase() : value;
+        const value = next(kind, sample);
+        if (value.length > sample.length) data[f.field] = value;
       }
       return data;
     };
@@ -405,6 +421,8 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
           if (last !== null && c.top - last > c.height / 2 && /[\p{L}\p{N}]{2}|\d['’]/u.test(text.data.slice(i - 1, i + 1))) {
             faults.push(`${label}: broken at "${text.data.slice(Math.max(0, i - 8), i)}|${text.data.slice(i, i + 8)}"`);
           }
+          // The score of a long name goes to the second row with it, never there alone.
+          if (last !== null && c.top - last > c.height / 2 && /\s/.test(text.data[i - 1]) && /^\d{1,3}$/.test(text.data.slice(i).trim())) faults.push(`${label}: its figure stands alone on a row`);
           last = c.top;
         }
         lines.push({ el, label, rows });
@@ -436,6 +454,16 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         // Only play() shows the graphic's root, and what is not shown is not measured.
         for (const root of w.document.body.children) (root as HTMLElement).style.opacity = '1';
         measure(variant.id, template, w);
+        // The same texts once more change nothing: a second Update must not resize a line on air.
+        const sizes = () => (collectLeaves(w) as HTMLElement[]).map((el) => ({ name: el.id ? `#${el.id}` : `.${el.className}`, px: parseFloat(w.getComputedStyle(el).fontSize) }));
+        const first = sizes();
+        w.update?.(JSON.stringify(longData(template.fields)));
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        const second = sizes();
+        first.forEach((line, i) => {
+          // Under a pixel nobody sees: two lines sharing a row settle to within a fraction of one.
+          if (second[i] && Math.abs(second[i].px - line.px) > 1) faults.push(`${variant.id} ${line.name}: a second identical Update resizes it from ${line.px} to ${second[i].px}`);
+        });
         checked.push(variant.id);
       }
       frame.remove();

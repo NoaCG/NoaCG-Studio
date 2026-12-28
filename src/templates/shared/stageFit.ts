@@ -474,7 +474,7 @@ function stageOutgrown(el) {
 // space, a hyphen or a slash, and scripts written without spaces are left alone.
 function stageBrokenWord(el, limit, turn) {
   var text = el.firstChild;
-  if (!(limit > 0) || !text || text.nodeType !== 3 || !document.createRange) return 1;
+  if (!(limit > 0) || !text || text.nodeType !== 3 || stageRowCount(el) < 2) return 1;
   var range = document.createRange();
   var words = /[^\\s\\-\\u2010-\\u2015\\/\\u00ad\\u200b\\u0e00-\\u0e7f\\u3000-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uffef]{2,}/g;
   var worst = 1;
