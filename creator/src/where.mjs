@@ -61,19 +61,25 @@ export function otherShape(project, upright, { id, name }) {
 export function inLibrary(project, account, graphics) {
   // What an older Creator kept does not say whose it was. A rundown puts its graphics there as well.
   const older = rundownsOf(project).flatMap(({ at, graphics: all }) => Object.entries(all).filter(([, { version }]) => version).map(([graphic, one]) => ({ graphic, ...one, at })));
-  const all = account === null ? [] : [...(project?.library ?? []).filter((one) => one.account === account), ...older.filter((one) => !(project?.library ?? []).some((other) => other.graphic === one.graphic && other.version === one.version))];
+  const library = project?.library ?? [];
+  const all = account === null ? [] : [
+    ...library.filter((one) => one.account === account),
+    ...older.filter((one) => !library.some((other) => (one.id && other.id === one.id) || (other.graphic === one.graphic && other.version === one.version))),
+  ].sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
   return graphics.map((one) => {
     const those = all.filter(({ graphic }) => graphic === one.name);
     const same = those.find(({ version }) => version === one.version);
     if (same) return { ...one, state: 'there', at: same.at };
-    return those.length ? { ...one, state: 'changed', before: those.toSorted((a, b) => (String(a.at) < String(b.at) ? 1 : -1))[0].title } : { ...one, state: 'new' };
+    return those.length ? { ...one, state: 'changed', before: those[0].title } : { ...one, state: 'new' };
   });
 }
 
-/** What to keep when graphics went to the library, by themselves or with a rundown. Every version stays known:
- *  Undo can bring an older one back. */
-export function inLibraryNow(project, account, graphics, at) {
-  const now = Object.entries(graphics).filter(([, { version }]) => version).map(([graphic, { title, version }]) => ({ account, graphic, title, version, at }));
-  const same = (a) => (b) => a.account === b.account && a.graphic === b.graphic && a.version === b.version;
-  return { library: [...(project?.library ?? []).filter((one) => !now.some(same(one))), ...now] };
+/** What to keep when graphics went to the library, by themselves or with a rundown. Every version stays known, because
+ *  Undo can bring an older one back, but not one whose place an update took: a graphic in Studio has one version.
+ *  @param {string[]} updates those of the graphics that took the place of one */
+export function inLibraryNow(project, account, graphics, at, updates = []) {
+  const now = Object.entries(graphics).filter(([, { version }]) => version).map(([graphic, { id, title, version }]) => ({ account, graphic, ...(id && { id }), title, version, at }));
+  // After a lost answer the id of one is not known. Then it can be the one that was updated, and counts no more.
+  const gone = (was) => now.some((one) => was.account === account && was.graphic === one.graphic && (was.id && one.id ? was.id === one.id : was.version === one.version || (!was.id && updates.includes(one.graphic))));
+  return { library: [...(project?.library ?? []).filter((was) => !gone(was)), ...now] };
 }

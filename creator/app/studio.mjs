@@ -133,7 +133,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       // Studio's own names for what is there now, to find it again later. Only the person's own graphics change no rundown.
       ...(went && (ok || done || about) && wentTo(project, upright, went, about?.graphics, at)),
       // What is in a rundown is among the person's graphics too.
-      ...(about?.account !== undefined && (reason !== 'deleted' || about.library) && inLibraryNow(project, about.account, about.graphics, at)),
+      ...(about?.account !== undefined && (reason !== 'deleted' || about.library) && inLibraryNow(project, about.account, about.graphics, at, about.updates)),
       ...(about?.equipment && went?.id && { [REMEMBERED.equipment]: { id: went.id, name: went.name } }),
       ...(about?.sent && went?.id && { [REMEMBERED.sent]: { ...all, [went.id]: sentWith(all?.[went.id], about.sent.rundown, about.sent.titles) } }),
       ...(sending && { [REMEMBERED.pending]: null }),

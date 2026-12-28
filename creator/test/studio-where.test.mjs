@@ -26,6 +26,8 @@ function model() {
     make: (name, more = {}) => { const one = { id: randomUUID(), account: it.account, name, graphics: [], ...more }; it.productions.push(one); return one; },
   };
   const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  // A key belongs to one account.
+  const signIn = () => `${it.account} ${it.key}`;
   const look = (wanted) => {
     const found = it.mine().filter(({ id, name }) => id === wanted || sameName(name, wanted));
     if (found.length > 1) return { ok: false, reason: 'refused', error: `Not saved: ${found.length} of your productions are named "${wanted}" (${found.map(({ id }) => id).join(', ')}). Name the one to add to by its id. Nothing was saved.` };
@@ -37,7 +39,7 @@ function model() {
     graphics: graphics.map(({ title, text }) => {
       const there = target?.graphics.find((one) => one.name === title);
       const same = there?.text === text;
-      return { name: title, poolName: title, action: !there || repeat === 'add' ? 'add' : repeat === 'update' ? (same ? 'keep' : 'update') : 'ask', ...(same && { same }) };
+      return { name: title, poolName: title, action: !there || repeat === 'add' ? 'add' : repeat === 'update' ? (same ? 'keep' : 'update') : 'ask', ...(same && { same }), ...(there && repeat !== 'add' && { graphicId: there.id }) };
     }),
     cues: [],
   });
@@ -47,10 +49,10 @@ function model() {
   ] });
   it.answer = async ([command, ...args], { onLine } = {}) => {
     it.asked.push([command, ...args]);
-    if (command === 'whoami') return it.account ? { ok: true, loggedIn: true, url: 'https://studio', key: { prefix: it.key }, account: { id: it.account } } : { ok: false, loggedIn: false };
+    if (command === 'whoami') return it.account ? { ok: true, loggedIn: true, url: 'https://studio', key: { prefix: signIn() }, account: { id: it.account } } : { ok: false, loggedIn: false };
     if (command === 'productions' && !args.length) return it.may ? { ok: true, productions: it.mine().toReversed().slice(0, it.most).map(({ id, name, team, published }) => ({ id, name, updatedAt: '2026-12-27T10:00:00Z', published: Boolean(published), onAir: ['Secret'], ...(team && { team }) })), ...(it.mine().length > it.most && { more: it.mine().length - it.most }) } : { ok: false, error: 'This key may not read your productions. Run `noacg login` again and allow reading your productions.' };
     if (command === 'productions') return { ok: true, production: { graphics: it.mine().find(({ id }) => id === args[0]).graphics.map(({ name }) => ({ name, fields: [{ id: 'f0', title: 'Name' }] })) } };
-    if (command === 'status') { const known = it.operations.get(args[0]); return known?.key === it.key ? { ok: true, receipt: receipt(known) } : { ok: false, reason: 'not-found' }; }
+    if (command === 'status') { const known = it.operations.get(args[0]); return known?.key === signIn() ? { ok: true, receipt: receipt(known) } : { ok: false, reason: 'not-found' }; }
     const at = args.indexOf('--production');
     const [wanted, repeat] = [at < 0 ? null : args[at + 1], args.includes('--update') ? 'update' : args.includes('--again') ? 'add' : null];
     const graphics = args.filter((one) => one.startsWith(root)).map((input) => { const html = fs.readFileSync(path.join(input, 'index.html'), 'utf8'); return { input, title: titleIn(html), text: html.split('</script>')[1] }; });
@@ -58,7 +60,7 @@ function model() {
     if (no.error) return no;
     const plan = wanted === null ? null : planned(target, wanted, graphics, repeat);
     const asks = plan?.graphics.some(({ action }) => action === 'ask');
-    const print = hash([it.key, wanted, repeat, graphics.map(({ title, text }) => [title, text])]);
+    const print = hash([signIn(), wanted, repeat, graphics.map(({ title, text }) => [title, text])]);
     if (args.includes('--plan') || (asks && !it.journal.has(print))) return { ok: !asks, plan, ...(asks && { reason: 'already-there', error: 'It is there already.' }) };
     const operation = it.journal.get(print) ?? randomUUID();
     onLine?.(`Saving under operation ${operation}…`);
@@ -73,13 +75,13 @@ function model() {
       const into = target ?? other ?? (wanted === null ? null : it.make(wanted));
       const ids = graphics.map(({ title, text, input }) => {
         const action = plan?.graphics.find(({ name }) => name === title).action ?? 'add';
-        if (action !== 'add') { const there = into.graphics.find(({ name }) => name === title); if (action === 'update') there.text = text; return { id: there.id, input, name: title, action }; }
+        if (action !== 'add') { const there = into.graphics.find(({ name }) => name === title); if (action === 'update') for (const one of [there, it.library.find(({ id }) => id === there.id)]) if (one) one.text = text; return { id: there.id, input, name: title, action }; }
         const id = randomUUID();
         it.library.push({ id, account: it.account, name: title, text });
         into?.graphics.push({ id, name: title, text });
         return { id, input, name: title, action };
       });
-      it.operations.set(operation, { key: it.key, production: into?.id, added: Boolean(target ?? other), graphics: ids.map(({ id }) => id), ids });
+      it.operations.set(operation, { key: signIn(), production: into?.id, added: Boolean(target ?? other), graphics: ids.map(({ id }) => id), ids });
     }
     const { production, ids, added } = it.operations.get(operation);
     if (repeat === 'add' && lose !== 'after') it.journal.delete(print);
@@ -262,6 +264,33 @@ test('only the graphics go to the person’s own ones: no rundown, and nothing t
   // Again, because the person wants it.
   await one.add(LIBRARY, { repeat: 'add' });
   assert.equal(studio.library.length, 7);
+});
+
+test('an update takes the place of a version, also after a lost answer, and other copies stay known', async () => {
+  for (const lost of [null, 'found']) {
+    const studio = model();
+    const one = creator(studio);
+    const told = await one.plan(NEW('News'));
+    if (lost) studio.lose = 'after';
+    await one.actions.addtostudio(told.id);
+    // Another key of the same person cannot ask for it, so nobody knows the ids.
+    if (lost) { studio.key = 'k2'; await one.actions.settle(); await one.actions.looked(true); }
+    const news = THERE(studio.productions[0]);
+    const state = async () => (await one.plan(LIBRARY)).library[0].state;
+    await one.actions.rundowns(false);
+    one.write('strap', 'two');
+    await one.add(news, { repeat: 'update' });
+    assert.equal(await state(), 'there');
+    one.write('strap', 'one');
+    assert.equal(await state(), 'changed', 'the update took its place');
+    await one.add(LIBRARY);
+    one.write('strap', 'three');
+    await one.add(news, { repeat: 'update' });
+    one.write('strap', 'one');
+    assert.equal(await state(), 'there', 'that one is another graphic');
+    one.write('strap', 'two');
+    assert.equal(await state(), 'changed');
+  }
 });
 
 test('what went with a rundown is among the person’s graphics, but only of the account that got it', async () => {
@@ -585,7 +614,7 @@ test('hidden characters in a name from Studio are seen in the plan too', async (
 async function walk(seed, seenKinds) {
   const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
   const pick = (all) => all[random(all.length)];
-  const idFree = (told, at = '') => { for (const [key, value] of Object.entries(told ?? {})) { if (typeof value === 'object') idFree(value, `${at}.${key}`); else if (!['id', 'url'].includes(key)) assert.doesNotMatch(String(value), UUID, `${at}.${key}`); } return told; };
+  const idFree = (told, at = '') => { for (const [key, value] of Object.entries(told ?? {})) { if (typeof value === 'object') idFree(value, `${at}.${key}`); else if (!['id', 'url', 'graphicId'].includes(key)) assert.doesNotMatch(String(value), UUID, `${at}.${key}`); } return told; };
   for (let run = 0; run < 20; run += 1) {
     const studio = model();
     // Every third project comes from a Creator that kept only a name.
@@ -635,6 +664,8 @@ async function walk(seed, seenKinds) {
       if (told.several) { assert.notEqual(where.kind, 'there'); continue; }
       if (where.kind === 'old' && told.plan && !told.plan.production.isNew) { where.kind = 'there'; where.id = told.plan.production.id; }
       let repeat = null;
+      // What is said to be there is there, in this very version.
+      for (const { name, title, state } of told.library ?? []) if (state === 'there') assert.ok(studio.library.some((other) => other.account === studio.account && other.name === title && other.text === fs.readFileSync(path.join(one.folder, name, 'index.html'), 'utf8').split('</script>')[1]), 'it is not there');
       if (told.ask || (told.library && !told.id && random(2))) { repeat = told.library ? 'add' : pick(['add', 'update']); told = idFree(await one.plan(where, { repeat }, upright)); }
       // There is no button when all of it is there.
       if (!told.id || told.plan?.graphics.every(({ action }) => action === 'keep')) continue;

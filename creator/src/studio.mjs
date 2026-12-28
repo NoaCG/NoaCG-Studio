@@ -62,7 +62,8 @@ const leftAll = (receipt) => { const all = receipt?.resources?.filter(({ kind })
 /** What was added before and is not all there any more, and what is known of the rest. */
 const deleted = (sending, receipt, production) => ({
   ok: false, error: DELETED, reason: 'deleted',
-  ...((stands(receipt) || leftAll(receipt)) && { about: { ...aboutOf(sending, stands(receipt) ? production : undefined, sending.graphics), library: leftAll(receipt) } }),
+  // The command adds first, so nothing was updated.
+  ...((stands(receipt) || leftAll(receipt)) && { about: { ...aboutOf(sending, stands(receipt) ? production : undefined, Object.fromEntries(Object.entries(sending.graphics).filter(([name]) => !sending.updates?.includes(name)))), library: leftAll(receipt) } }),
 });
 const NOT_NOW = 'NoaCG Studio could not be asked. Look at your connection, or sign in again.';
 const FAULTS = 'The check found something, so nothing was added.';
@@ -326,9 +327,11 @@ export class Studio {
       if (this.#shown === shown) this.#shown = null;
       return result;
     };
-    const about = (asks) => ({
+    const about = (asks, planned = []) => ({
       at: new Date().toISOString(), copy: path.relative(this.scratch, copy), what: asks, version: packageVersion('@noacg/cli'), who, account,
-      graphics: Object.fromEntries(asks.graphics.map((name, i) => [name, { title: asks.titles[i], version: versionOf(had, name) }])),
+      // One that is there already has its id. One that is added gets its own.
+      graphics: Object.fromEntries(asks.graphics.map((name, i) => [name, { title: asks.titles[i], version: versionOf(had, name), ...(planned[i]?.graphicId && planned[i].action !== 'add' && { id: planned[i].graphicId }) }])),
+      updates: asks.graphics.filter((_, i) => planned[i]?.action === 'update'),
     });
     if (what.library) {
       const going = what.graphics.flatMap((name, i) => (some.includes(name) ? [[name, what.titles[i]]] : []));
@@ -340,7 +343,7 @@ export class Studio {
     const part = partOf(file, target, !production.isNew);
     const { sent: _, ...wants } = target;
     return send({
-      ...about(wants), called: production.name, isNew: production.isNew, ...(production.url && { url: production.url }),
+      ...about(wants, graphics), called: production.name, isNew: production.isNew, ...(production.url && { url: production.url }),
       hasRundown: Boolean(part), planned: graphics.map(({ action, poolName }) => ({ action, poolName })),
       // What a graphic that is there already keeps is not a part of it.
       ...(part && { sent: { rundown: production.isNew ? part.rundown : partFor(file, { titles: comes, all: what.all, existing: true }).rundown, titles: comes } }),
@@ -566,7 +569,7 @@ function refusedBy({ ok, failures = [], validation }, copy, graphics) {
 }
 
 /** What to keep of it. Without a production it is about the person's own graphics. */
-const aboutOf = ({ sent, equipment, account = null }, production, graphics) => ({ ...(production && { production: { id: production.id, name: production.name, url: production.url } }), account, graphics, ...(sent?.titles.length && { sent }), ...(equipment && { equipment: true }) });
+const aboutOf = ({ sent, equipment, account = null, updates = [] }, production, graphics) => ({ ...(production && { production: { id: production.id, name: production.name, url: production.url } }), account, graphics, updates, ...(sent?.titles.length && { sent }), ...(equipment && { equipment: true }) });
 
 /**
  * What a running order means for one production, for the person to read.
