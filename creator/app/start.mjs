@@ -23,7 +23,7 @@ import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
 import { STUCK, Templates } from './outside.mjs';
 import { closed, outOfSight, Thumbnails } from './thumbnails.mjs';
-import { apart, living, Watch } from './watch.mjs';
+import { answerOf, apart, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
@@ -198,13 +198,13 @@ export async function start(options = {}) {
   };
   /** One of the graphics that were made elsewhere, or undefined. */
   const foreign = (name) => bench.graphics.find((one) => one.name === name && one.elsewhere);
-  const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
 
   const panelOf = (name) => pages().find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`));
   const material = materialActions({ bench, window, ...options.material });
   const studio = studioActions({
     bench, scratch: path.join(data, 'studio'), onChange: tell, open: (url) => shell.openExternal(url),
-    shown: (name) => run(panelOf(name), nowShown()),
+    // Once more when the panel loaded again in between: it kept what was typed.
+    shown: async (name) => await answerOf(panelOf(name), nowShown()) ?? answerOf(panelOf(name), nowShown()),
     where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name, filters: [{ name: path.extname(name).slice(1).toUpperCase(), extensions: [path.extname(name).slice(1)] }] })).filePath || null,
     sound: async () => (await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'Sound (WAV)', extensions: ['wav'] }] })).filePaths[0] ?? null,
     copy: (text) => clipboard.writeText(text),
@@ -262,17 +262,21 @@ export async function start(options = {}) {
     redo: () => bench.redo(),
     /** Clicks the first of these graphics that shows something at this place. */
     click: async (names, x, y) => {
-      for (const name of names) if (await run(frame(name), clickAt(x, y))) return name;
+      for (const name of names) if (await answerOf(frame(name), clickAt(x, y))) return name;
     },
     /** The parts of these graphics that lie in a box. */
-    within: async (names, box) => (await Promise.all(names.map(async (name) => (await run(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
-    more: (name) => run(frame(name), clickedMore()),
+    within: async (names, box) => (await Promise.all(names.map(async (name) => (await answerOf(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
+    more: (name) => answerOf(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
-    press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : run(panelOf(name), pressPanel(button))),
+    press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : answerOf(panelOf(name), pressPanel(button))),
     /** What the person typed for a graphic that was made elsewhere. */
     type: (name, key, value) => { if (foreign(name)) templates.type(foreign(name), String(key), typeof value === 'boolean' ? value : String(value)); },
     /** What can be edited of the selected element, and how it looks now. */
-    about: async (graphic, selector) => (foreign(graphic) ? null : { ...await run(frame(graphic), measure(selector)), ...await bench.about(graphic, selector) }),
+    about: async (graphic, selector) => {
+      if (foreign(graphic)) return null;
+      const looks = await answerOf(frame(graphic), measure(selector));
+      return looks && { ...looks, ...await bench.about(graphic, selector) };
+    },
     text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
     typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family) }),
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
@@ -297,11 +301,11 @@ export async function start(options = {}) {
     for (const child of pages()) {
       const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
       if (!one) continue;
-      if (one.elsewhere) { void run(child, hearClicks()); void templates.loaded(one).catch(() => { /* it is gone */ }); continue; }
-      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void run(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
+      if (one.elsewhere) { void answerOf(child, hearClicks()); void templates.loaded(one).catch(() => { /* it is gone */ }); continue; }
+      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void answerOf(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
       else {
-        void run(child, hearClicks());
-        if (!one.panel) void run(child, firstPlay());
+        void answerOf(child, hearClicks());
+        if (!one.panel) void answerOf(child, firstPlay());
       }
     }
   };

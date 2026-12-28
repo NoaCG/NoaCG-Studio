@@ -2,7 +2,7 @@
 // calls come from here, never from the page of the window, and nobody waits long for an answer.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { line as oneLine, ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
+import { hears, line as oneLine, ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
 
 const PATIENCE = 3000;
 const LOADING = 15_000;
@@ -85,6 +85,7 @@ export class Templates {
     }
     const one = this.#about(origin);
     Object.assign(one, { controls, format: elsewhere.format });
+    void this.#listen(frame, one, mark).catch(() => { /* it is gone */ });
     if (one.on) await this.#press(frame, one, 'play', valuesFor(elsewhere, controls, one.typed));
     else await this.#hear(frame, one);
   }
@@ -108,11 +109,11 @@ export class Templates {
 
   async #press(frame, one, what, values, key) {
     // Continue after the last step takes it off: a server of SPX stops it, and an OGraf graphic goes to its end.
-    const ends = what === 'next' && one.on && one.controls.steps > 1 && one.step >= one.controls.steps;
-    if (ends && one.format === 'spx') what = 'stop';
+    const last = what === 'next' && one.on && one.controls.steps > 1 && one.step >= one.controls.steps;
+    if (last && one.format === 'spx') what = 'stop';
     if (what === 'next') one.step += 1;
     if (what === 'play') one.step = 1;
-    if (ends) one.on = false;
+    if (last) one.on = false;
     if (what === 'play' || what === 'stop') {
       one.on = what === 'play';
       clearTimeout(one.leaving);
@@ -126,6 +127,16 @@ export class Templates {
     }
     await this.#hear(frame, one);
     void later(LATER).then(() => this.#hear(frame, one)).catch(() => { /* it is gone */ });
+  }
+
+  /** Hears of every later fault too: an animation can break at its end, and a picture can be missed then. */
+  async #listen(frame, one, mark) {
+    for (let seen = 0; ;) {
+      seen = await frame.executeJavaScript(hears(mark, seen));
+      if (!Number.isInteger(seen)) return;
+      await this.#hear(frame, one);
+      await later(500);
+    }
   }
 
   async #hear(frame, one) {
@@ -169,12 +180,17 @@ export class Templates {
     if (!controls) return bad(STUCK);
     if (controls.wrong) return bad(`${controls.wrong}.`);
     if (await ask(page, presses('play', valuesFor(elsewhere, controls, {}))) === undefined) return bad(STUCK);
-    await later(SETTLED);
+    // Some come in later than others, and a busy computer is slower.
+    let empty = true;
+    for (let left = 4; empty && left; left -= 1) {
+      await later(SETTLED);
+      const plain = await within(PATIENCE, page.capturePage());
+      empty = Boolean(plain) && !plain.isEmpty() && !plain.toBitmap().some((byte) => byte > 0);
+    }
+    one.empty = empty;
     const said = await ask(page, says());
     if (said === undefined) return bad(STUCK);
     const { faults } = saidOf(said);
-    const plain = await within(PATIENCE, page.capturePage());
-    one.empty = Boolean(plain) && !plain.isEmpty() && !plain.toBitmap().some((byte) => byte > 0);
     if (await within(PATIENCE, page.insertCSS(GROUND)) === undefined) return bad(STUCK);
     await later(150);
     const picture = await within(PATIENCE, page.capturePage());

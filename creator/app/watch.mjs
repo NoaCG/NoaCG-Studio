@@ -18,6 +18,15 @@ export function apart(session) {
 /** A page whose process died stays in the list, and even its address cannot be asked for. */
 export const living = (frame) => { try { return !frame.isDestroyed() && Boolean(frame.url); } catch { return false; } };
 
+/** What a page answers, and null when it cannot. A page that loads again never answers what it was asked before. */
+export const answerOf = (frame, code) => new Promise((done) => {
+  if (!frame) return void done(null);
+  const { url } = frame;
+  const end = (answer) => { clearInterval(looking); done(answer); };
+  const looking = setInterval(() => { if (!living(frame) || frame.url !== url) end(null); }, 100);
+  frame.executeJavaScript(code).then(end, () => end(null));
+});
+
 export class Watch {
   /** By address: how often it did not answer in a row. */
   #silent = new Map();

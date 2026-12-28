@@ -10,11 +10,23 @@ const VALUE = 10_000;
 function around() {
   const [asked, faults] = [new Set(), []];
   const short = (value) => String(value).slice(0, 200);
-  const fault = (value) => { if (faults.length < 5) try { faults.push(short(value?.message ?? value)); } catch { faults.push('An error without words'); } };
-  addEventListener('error', (event) => { if (event.message) fault(event.message); });
+  const waiting = [];
+  let news = 0; // so many times there was something new to say
+  const tell = () => { news += 1; for (const answer of waiting.splice(0)) answer(news); };
+  const fault = (value) => {
+    let words = 'An error without words';
+    // What was interrupted on purpose is no fault, and neither is a word of the browser about its own layout.
+    try { words = value?.name === 'AbortError' ? null : short(value?.message ?? value); } catch { /* it has none */ }
+    if (!words || words.startsWith('ResizeObserver loop') || faults.length >= 5 || faults.includes(words)) return;
+    faults.push(words);
+    tell();
+  };
+  // A picture or a script that cannot be had has no words, and is named among the missing files.
+  addEventListener('error', (event) => { if (event.message) fault(event.error?.name === 'AbortError' ? event.error : event.message); else tell(); }, true);
   addEventListener('unhandledrejection', ({ reason }) => fault(reason));
-  addEventListener('securitypolicyviolation', ({ blockedURI }) => { if (asked.size < 20) asked.add(short(blockedURI)); });
+  addEventListener('securitypolicyviolation', ({ blockedURI }) => { const known = asked.size; if (known < 20) asked.add(short(blockedURI)); if (asked.size > known) tell(); });
   let own; // how many faults the page had before anything was pressed
+  let turn = 0;
   /** @param {object} does by the names of the buttons */
   const offer = (does, more) => Object.defineProperty(window, 'creatorTemplate', { value: Object.freeze({
     ...more,
@@ -23,8 +35,14 @@ function around() {
     async press(what, ...args) {
       // What an earlier press brought is over. A Stop also comes by itself, and nobody has read it then.
       if (what !== 'stop') faults.length = Math.min(faults.length, own ??= faults.length);
-      try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch (error) { fault(error); return true; }
+      const work = (async () => does[what](...args))();
+      const mine = turn += 1;
+      // Also one that fails after nobody waits for it any more, unless another press came in between and ended it.
+      work.catch((error) => { if (mine === turn) fault(error); });
+      try { return await Promise.race([work, new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch { return true; }
     },
+    /** Answers once there is more to say than after `seen` times. */
+    news: (seen) => (news > seen ? news : new Promise((resolve) => { waiting.push(resolve); })),
     said: () => ({ asked: [...asked], faults: [...faults] }),
   }) });
   return { offer, short };
@@ -120,6 +138,7 @@ function asOgraf({ offer }, { main, width, height }) {
   const good = (answer) => { if (answer?.statusCode >= 400) throw new Error(`${answer.statusCode} ${answer.statusMessage ?? ''}`.trim()); };
   let loaded = null;
   let on = false;
+  let plays = 0; // a Play waits before it begins, and only the last one does
   /** Nothing is asked of a graphic before it has loaded. One that refused what it was given starts anew at the next press. */
   const ready = (data) => {
     loaded ??= made.then(() => element.load({ data, renderType: 'realtime', renderCharacteristics: { resolution: { width, height }, frameRate: 50 } })).then(good).catch((error) => {
@@ -130,18 +149,22 @@ function asOgraf({ offer }, { main, width, height }) {
   };
   offer({
     async play(data) {
+      const mine = plays += 1;
       const first = !loaded;
       await ready(data);
-      // So that it comes in again. Whether it went off by itself since then is its own affair.
-      if (on) await Promise.race([(async () => element.stopAction({ skipAnimation: true }))().catch(() => {}), new Promise((resolve) => { setTimeout(resolve, 500); })]);
-      if (!first) good(await element.updateAction({ data, skipAnimation: true }));
+      // So that it comes in again. Whether it went off by itself since then is its own affair. One that is on its way
+      // out still would take the new one with it.
+      if (on && mine === plays) await Promise.race([(async () => element.stopAction({ skipAnimation: true }))().catch(() => {}), new Promise((resolve) => { setTimeout(resolve, 2000); })]);
+      if (!first && mine === plays) good(await element.updateAction({ data, skipAnimation: true }));
+      // A Stop, or another Play, came in the meantime.
+      if (mine !== plays) return;
       on = true;
       // From its first step, also after a Stop: that leaves a graphic behind its last one.
       good(await element.playAction({ goto: 0 }));
     },
     async update(data) { await ready(data); good(await element.updateAction({ data })); },
     async next(data) { await ready(data); on = true; good(await element.playAction({ delta: 1 })); },
-    async stop() { if (!loaded) return; await loaded; on = false; good(await element.stopAction({})); },
+    async stop() { plays += 1; if (!loaded) return; await loaded; on = false; good(await element.stopAction({})); },
     async action(data, id) { await ready(data); good(await element.customAction({ id, payload: {} })); },
   });
 }
@@ -262,4 +285,6 @@ export const saidOf = (raw) => {
 export const written = (value) => JSON.stringify(value ?? null).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const reads = () => 'globalThis.creatorTemplate?.read()';
 export const says = () => 'globalThis.creatorTemplate?.said()';
+/** Waits until the page has more to say than after so many times, which can be never. Only the page with this mark is asked. */
+export const hears = (mark, seen) => `globalThis.creatorBegun === ${Number(mark)} ? globalThis.creatorTemplate?.news(${Number(seen)}) : null`;
 export const presses = (what, values, key) => `globalThis.creatorTemplate?.press(${written(what)}, ${written(values)}, ${written(key)})`;
