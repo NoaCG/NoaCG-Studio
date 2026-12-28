@@ -669,7 +669,7 @@ test('the /output page answers honestly offline and builds a stage from a payloa
       titles: iframes.map((f) => f.getAttribute('title')),
       zIndexes: iframes.map((f) => f.style.zIndex),
       transform: (root.firstElementChild as HTMLElement).style.transform,
-      transparent: (root.firstElementChild as HTMLElement).style.background,
+      background: [getComputedStyle(root.firstElementChild!).backgroundColor, getComputedStyle(root.firstElementChild!).backgroundImage],
     };
   });
   expect(result.graphics).toEqual(['Lower third', 'Ticker']);
@@ -682,7 +682,8 @@ test('the /output page answers honestly offline and builds a stage from a payloa
   expect(result.titles).toEqual(['Lower third', 'Ticker']);
   expect(result.zIndexes).toEqual(['1', '2']);
   expect(result.transform).toContain('scale(');
-  expect(result.transparent).toBe('transparent');
+  // As painted: engines spell the `background` shorthand differently.
+  expect(result.background, 'the stage is transparent').toEqual(['rgba(0, 0, 0, 0)', 'none']);
   // The pre-load commands flushed into the document once it loaded — the queued update landed.
   await expect(page.frameLocator('iframe[title="Lower third"]').locator('#f0')).toHaveText('Recovered after refresh');
 });
