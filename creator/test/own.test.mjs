@@ -1296,6 +1296,52 @@ async function bracket(folder = 'bracket') {
   return folder;
 }
 
+const ERROR = (cell) => `<c r="${cell}" t="e"><f>X</f><v>#REF!</v></c>`;
+test('a cell with an error never empties a graphic, and is named', async () => {
+  const one = await bracket();
+  const html = path.join(project, one, 'index.html');
+  // A number, a menu and a picture beside the texts.
+  fs.writeFileSync(html, fs.readFileSync(html, 'utf8')
+    .replace('"field":"f1","ftype":"textfield"', '"field":"f1","ftype":"number"')
+    .replace('"field":"f2","ftype":"textfield"', '"field":"f2","ftype":"dropdown","items":[{"text":"Red","value":"red"},{"text":"Blue","value":"blue"}]')
+    .replace('"field":"f3","ftype":"textfield"', '"field":"f3","ftype":"filelist"'));
+  const { file: at } = await bench.own.sheetFor(one);
+  await type(at, 1, { B10: ERROR('B10') });
+  await bench.own.refreshFrom(one);
+  assert.deepEqual([(await values(one)).f0, await notice()], ['Playoffs', 'B10 has an error in it, so Title stays as before.']);
+  // The next word in that cell comes, and the others came all the time.
+  await type(at, 1, { B10: 'Finals' });
+  await bench.own.refreshFrom(one);
+  assert.deepEqual([(await values(one)).f0, await notice()], ['Finals', null]);
+});
+
+test('a table with an error in it is taken whole or not at all, when a graphic needs that cell', async () => {
+  page('one', [['f0', 'textfield', 'Name', 'Aino'], ['f1', 'number', 'Score', '3']]);
+  page('two', [['f0', 'textfield', 'Name', 'Lee'], ['f1', 'number', 'Score', '5']]);
+  await again();
+  const table = [['Name', 'Score', 'Average'], ['Aino', '3', '1'], ['Lee', '5', '2']];
+  const at = file('scores.xlsx', await xlsxFile(table));
+  await bench.own.add([at]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify(Object.fromEntries([['one', 'Aino'], ['two', 'Lee']].map(([name, value]) => [name, { table: 'scores.xlsx.csv', columns: { f0: 'Name', f1: 'Score' }, row: { column: 'Name', value } }]))));
+  const [{ name }] = (await bench.view()).tables;
+  const links = path.join(project, 'material', 'data.json');
+  fs.writeFileSync(links, fs.readFileSync(links, 'utf8').replaceAll('scores.xlsx.csv', name));
+  const shown = async () => [(await values('one')).f1, (await values('two')).f1];
+
+  await type(at, 1, { B2: ERROR('B2'), B3: '6' });
+  await bench.own.refresh(name);
+  assert.deepEqual([await shown(), await notice()], [['3', '5'], 'scores.xlsx: B2 has an error in it, so nothing was taken from it. What it had stays in one and two.']);
+  // A cell that no graphic shows stops nothing.
+  await type(at, 1, { B2: '4', C2: ERROR('C2') });
+  await bench.own.refresh(name);
+  assert.deepEqual(await shown(), ['4', '6']);
+
+  const other = file('more.xlsx', await xlsxFile(table));
+  await type(other, 1, { B2: ERROR('B2') });
+  await bench.own.add([other]);
+  assert.match(await notice(), /more\.xlsx: B2 has an error in it, so it counts as empty\./);
+});
+
 test('a graphic with many values is filled from one spreadsheet', async () => {
   const one = await bracket();
   assert.deepEqual(await bench.own.rows(one), { many: true });

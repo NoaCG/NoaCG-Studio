@@ -2,7 +2,7 @@
 // filled-in file gives each graphic. The rules are in docs/work-specs/creator-whole-show/spreadsheet.md.
 // Nothing here writes into a graphic: src/own.mjs does, as one step that can be undone.
 import { asCell, bookFile, graphicDataSheet, graphicListFormat, parseWorkbook, pressedFields, sameWord, sheetFields, tabNamesOf, valueOf, wordOf } from './shared/studio.mjs';
-import { manyValues, sheetValues } from './tables.mjs';
+import { cellName, manyValues, sheetValues } from './tables.mjs';
 
 const TEXTS = 'Texts';
 const HIDDEN = 'NoaCG';
@@ -192,7 +192,6 @@ export async function makeShowBook({ id, graphics }) {
   return { bytes, fills: [...new Set(hidden.slice(1).map(([, , , name]) => name))], said };
 }
 
-const cellName = (row, col) => `${String.fromCharCode(65 + col)}${row + 1}`;
 
 /**
  * Reads such a file.
