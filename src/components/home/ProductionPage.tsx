@@ -7218,7 +7218,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
-        {pinStrip && (liveCardTrial ? <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div> : <PanelBoundary name="pins">{pinStrip}</PanelBoundary>)}
+        {pinStrip && (liveCardTrial ? <div className={`pd-card-stack${hostedSlug ? '' : ' local'}`}><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div> : <PanelBoundary name="pins">{pinStrip}</PanelBoundary>)}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook

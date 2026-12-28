@@ -1,58 +1,138 @@
 /* THE LIVE CARD (home/LiveCard.tsx, #4685, on trial behind `?livecard`): one compact card for a graphic's
    live controls, and the pinned cues' chips in the same shape above it. Every button is one height.
    Nothing here takes its width from a name or a figure, so a change on air moves no button. */
-.pd-card-stack { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
-.pd-card { container-type: inline-size; background: var(--bg-2, #14161c); border: 1px solid var(--border); border-radius: 9px; padding: 5px 9px; }
-.pd-card.live { --up: #ef4444; border-color: var(--up); }
-.pd-card.live .pd-card-head > .pd-pin-dot { background: var(--up); border-color: var(--up); }
+.pd-card-stack { --up: #d2363b; --quiet: #a3acba; display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
 /* Nothing in a practice is on air, so nothing in it is red (teams.css). */
-.pd-practice ~ .pd-body .pd-card.live { --up: #7cc4ff; }
-.pd-card.live.local { border-style: dashed; }
-.pd-card.selected { box-shadow: inset 3px 0 0 var(--accent); }
+.pd-practice ~ .pd-body .pd-card-stack { --up: #2f7fc4; }
+.pd-card { container-type: inline-size; background: var(--bg-2, #14161c); border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 4px 8px 5px; }
+.pd-card.live:not(.local) { border-color: var(--up); }
+.pd-card.live.local { border-color: var(--quiet); border-style: dashed; border-left-style: solid; }
+
 .pd-card button, .pd-card-stack .pd-pin-chip button { font-size: 12.5px; line-height: 1; height: 28px; padding: 0 9px; }
-.pd-card-stack .pd-pin-chip { padding: 2px 3px 2px 9px; }
-.pd-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-.pd-card-head > .pd-live-name { max-width: 22em; }
-.pd-card-cue { width: 9em; font-size: 12.5px; color: var(--text-dim, #9aa1ad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-card-head > .pd-pin-dot { width: 8px; height: 8px; }
-/* A fixed place for the state, so the buttons after it stand still as it changes. */
-.pd-card-state { flex: 0 1 170px; min-width: 70px; font-size: 12px; color: var(--text-dim, #9aa1ad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-card.live .pd-card-state { color: var(--text); }
+/* Greyed is still read, in a dark room too: over 6:1, where the page's half-faded button is under 4:1. */
+.pd-card button:disabled, .pd-card-stack .pd-pin-chip button:disabled { opacity: 1; color: var(--quiet); background: none; border-color: var(--border); }
+.pd-card button:focus-visible, .pd-card-stack .pd-pin-chip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The state, in words in a filled block, the same on a card and on a pinned cue's chip. */
+.pd-card-state, .pd-card-stack .pd-pin-dot::before { display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; font-weight: 600; color: var(--quiet); white-space: nowrap; }
+.pd-card-state { box-sizing: border-box; height: 28px; padding: 0 6px; font-size: 12px; overflow: hidden; }
+.pd-card.live .pd-card-state { border-color: var(--quiet); color: var(--text); }
+.pd-card.live:not(.local) .pd-card-state, .pd-card-stack:not(.local) .pd-pin-chip.live .pd-pin-dot::before { background: var(--up); border-color: var(--up); color: #fff; text-transform: uppercase; letter-spacing: 0.03em; }
+.pd-card-stack .pd-pin-dot { width: auto; height: auto; border: 0; border-radius: 0; background: none; }
+.pd-card-stack .pd-pin-dot::before { content: 'Off air'; width: 47px; height: 20px; font-size: 11px; }
+.pd-card-stack .pd-pin-chip.live .pd-pin-dot { background: none; }
+.pd-card-stack .pd-pin-chip.live .pd-pin-dot::before { content: 'On air'; }
+.pd-card-stack.local .pd-pin-chip.live .pd-pin-dot::before { content: 'Not live'; border-color: var(--quiet); color: var(--text); }
+.pd-card-stack .pd-pin-chip { padding: 2px 3px 2px 4px; gap: 5px; }
+.pd-card-stack .pd-pin-chip button { padding: 0 8px; }
+.pd-card-stack:not(.local) .pd-pin-chip.live { border-color: var(--up); }
+.pd-card-stack.local .pd-pin-chip.live { border-color: var(--quiet); background: var(--bg-2, #14161c); }
+/* What is up is taken off here: the one lit button of the pair. */
+:is(.pd-card.live:not(.local) .pd-card-out, .pd-card-stack:not(.local) .pd-pin-out):not(:disabled) { border-color: var(--up); background: color-mix(in srgb, var(--up) 22%, transparent); }
+
+.pd-card-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
+.pd-card-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.pd-card-main > .pd-live-name { font-size: 13px; font-weight: 600; max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card.selected .pd-live-name { color: var(--accent); }
+.pd-card-main > .pd-card-state { width: 104px; }
+.pd-card-cue { width: 9em; font-size: 12.5px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; min-width: 0; }
+.pd-card-rest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; min-width: 0; }
+.pd-card-buttons { display: contents; }
 .pd-card-section, .pd-card-figure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.pd-card-head > .pd-card-section, .pd-card-head > .pd-card-figure { margin-right: 8px; }
-.pd-card-caption { font-size: 11.5px; color: var(--text-dim, #9aa1ad); white-space: nowrap; }
-.pd-card-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; }
-.pd-card-tools .quiet { background: none; color: var(--text-dim, #9aa1ad); }
+.pd-card-caption, .pd-card-now { font-size: 11.5px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; padding-left: 11px; border-left: 1px solid var(--border); }
+.pd-card-tools .quiet { background: none; color: var(--quiet); }
 .pd-card-tools .quiet:hover:not(:disabled) { color: var(--text); }
-.pd-card .pd-card-step { width: 28px; padding: 0; font-size: 15px; }
-.pd-card-value { width: 44px; font-size: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-card .pd-action { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.pd-card .pd-card-step { width: 28px; padding: 0; font-size: 15px; background: none; }
+.pd-card-value { width: 34px; font-size: 16px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-card-value.long { width: 84px; }
 .pd-card-value.small { font-size: 12px; }
+.pd-card .pd-action { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* The press a team's row is for (a Goal), brighter than the ± beside it that corrects in silence. */
+.pd-card-raises { display: inline-flex; min-width: 0; }
+.pd-card .pd-card-raises .pd-action { font-weight: 700; }
+.pd-card .pd-card-raises .pd-action:not(:disabled) { background: #33445f; border-color: #6b83a6; color: #fff; }
+.pd-card .pd-card-raises .pd-action:hover:not(:disabled) { background: #3d5273; }
+/* A Reset clock is not filled, as a button for live use is. */
+.pd-card .pd-action.destructive { background: none; }
 /* A press's mark sits in the button's corner, so it widens nothing. */
 .pd-card .pd-action[data-press] { position: relative; }
 .pd-card .pd-action[data-press]::after { position: absolute; top: 2px; right: 3px; margin: 0; font-size: 9px; line-height: 1; }
 .pd-card .pd-action:is([data-press='unheard'], [data-press='unknown']) { border-color: var(--amber); }
 .pd-card .pd-action:is([data-press='refused'], [data-press='failed']) { border-color: var(--danger); }
 /* A button that reads a name from air holds its place; beside its team it says only its own word. */
-.pd-card-head .pd-action.named { width: 9.5em; }
-.pd-card-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr)); gap: 4px 16px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); }
-.pd-card-teams.cells { grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 3px 22px; }
-.pd-card-team { display: flex; align-items: center; gap: 5px; min-width: 0; }
-/* The name gives way before the buttons wrap, by the room there is and never by its own length. */
-.pd-card-team-name { flex: 0 1000 7em; min-width: 2.7em; font-size: 13px; font-weight: 600; display: flex; }
+.pd-card-rest .pd-action.named { width: 9.5em; }
+
+/* TEAMS: a line each, their figures and button groups in columns with the headings once on top. */
+.pd-card-teams { --name: minmax(2.7em, 8em); display: grid; gap: 4px 12px; min-width: 0; font-size: 13px; }
+.pd-card-teams.columns > * { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+/* Each named once, on top; with no room for columns the headings go and each row says its own. */
+.pd-card-teams.columns :is(.pd-card-section, .pd-card-figure) > .pd-card-caption { display: none; }
+.pd-card-headings { min-height: 18px; }
+.pd-card-headings > * { min-width: 0; display: flex; }
+.pd-card-teams:not(.columns) .pd-card-team { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.pd-card-team-name { flex: 0 1 8em; min-width: 2.7em; font-size: 13px; font-weight: 600; display: flex; }
 .pd-card-team-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 /* What tells two names that begin alike apart is the last to go. */
 .pd-card-team-name > .end { flex: none; max-width: 75%; }
-.pd-card-teams.cells .pd-card-team-name { flex: 1 1 7em; }
-.pd-card-team-controls { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .pd-card-team .pd-action { padding: 0 7px; }
-@container (min-width: 1400px) {
-  .pd-card-teams.cells { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+.pd-card-team .pd-card-section { flex-wrap: nowrap; }
+/* Only figures: read down one column and then the next, as the table itself is. */
+.pd-card-teams.cells { display: block; flex: 1 1 100%; columns: 285px; column-gap: 26px; }
+.pd-card-teams.cells .pd-card-team { flex-wrap: nowrap; break-inside: avoid; padding-bottom: 4px; }
+.pd-card-teams.cells .pd-card-team-name { flex: 1 1 7em; }
+
+/* THE BAND: name, state, Play and Out in one block; the teams; what is no team's, two lines high; the tools. */
+.pd-card.band .pd-card-main { width: 128px; }
+.pd-card.band .pd-live-name { flex: 0 0 100%; line-height: 18px; }
+.pd-card.band .pd-card-state { width: 100%; }
+.pd-card.band :is(.pd-card-play, .pd-card-out) { flex: 1 1 0; }
+.pd-card.band .pd-card-body { padding-left: 11px; border-left: 1px solid var(--border); }
+.pd-card-body > .pd-card-now { flex: 0 0 100%; height: 18px; line-height: 18px; }
+.pd-card.band .pd-card-tools { display: grid; grid-template-columns: 1fr auto; padding-top: 22px; align-self: stretch; align-content: start; }
+.pd-card.band .pd-pin-toggle { grid-column: 2; }
+.pd-card.band .pd-card-edit { grid-column: 1 / -1; }
+@container (min-width: 900px) {
+  /* The names give way first, by the room there is and never by their own length. */
+  .pd-card.band .pd-card-body:not(:has(> .cells)) { flex-wrap: nowrap; }
+  .pd-card.band .pd-card-teams:not(.cells) + .pd-card-rest { padding-left: 11px; border-left: 1px solid var(--border); }
+  .pd-card.band .pd-card-teams:not(.cells) { flex: 0 1000 auto; min-width: auto; }
+  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) { display: grid; grid-template-rows: 18px auto; }
+  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) > .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: 28px 28px; grid-auto-flow: column; gap: 4px; }
+}
+@container (max-width: 899.9px) {
+  .pd-card.band .pd-card-rest { flex: 0 0 100%; }
+}
+
+/* THE LINE: a graphic with no teams, its few buttons beside its state. Each has a fixed place. */
+.pd-card-main > .pd-card-now { width: 8.5em; }
+
+/* THE STACK: Plays by name, or no room beside them, and the teams below. */
+.pd-card.stack .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
+.pd-card.stack .pd-card-main { grid-area: main; }
+.pd-card.stack .pd-card-body { grid-area: body; }
+
+@container (max-width: 700px) {
+  .pd-card .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
+  .pd-card-row > .pd-card-main { grid-area: main; }
+  .pd-card-row > .pd-card-body { grid-area: body; }
+  .pd-card.band .pd-card-main { width: auto; }
+  .pd-card.band .pd-live-name { flex: 0 1 auto; }
+  .pd-card.band .pd-card-state { width: 104px; }
+  .pd-card.band :is(.pd-card-play, .pd-card-out) { flex: none; }
+  .pd-card.band .pd-card-body { padding-left: 0; border-left: 0; }
+  .pd-card.band .pd-card-tools { display: flex; padding-top: 0; }
 }
 @container (max-width: 560px) {
-  .pd-card-teams:not(.cells) .pd-card-team { flex-direction: column; align-items: stretch; gap: 3px; }
-  .pd-card-teams:not(.cells) .pd-card-team-name { flex: none; }
+  .pd-card .pd-card-teams.columns { display: block; }
+  .pd-card .pd-card-teams.columns > * { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 6px; }
+  .pd-card-headings > .pd-card-caption { display: none; }
+  .pd-card-teams.columns :is(.pd-card-section, .pd-card-figure) > .pd-card-caption { display: inline; }
+  .pd-card-teams .pd-card-team-name { flex: 1 1 100%; }
+  .pd-card .pd-card-row { grid-template: 'main' 'body' 'tools' / minmax(0, 1fr); }
+  .pd-card .pd-card-tools { grid-area: tools; padding-left: 0; border-left: 0; justify-content: flex-start; }
 }
 @media (max-width: 900px) {
   /* In the phone's column: with nothing pinned, below the monitors with the editor (playout-dashboard.css). */
@@ -61,4 +141,5 @@
   /* A finger's height on a phone. */
   .pd-card button, .pd-card-stack .pd-pin-chip button { min-height: 40px; }
   .pd-card .pd-card-step { width: 40px; }
+  .pd-card .pd-action { min-width: 40px; }
 }

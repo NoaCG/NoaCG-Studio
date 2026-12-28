@@ -44,9 +44,10 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const operated = a.events.length > 0;
   // With the log out of hearing, what the page has is what it last heard: another operator may have moved it.
   const where = !card.published ? 'Up, not live' : said(card.airKnown ? 'On air' : 'Last heard on air');
-  // The main state is often itself called "On air", which the card says already.
-  const now = operated ? (a.stateLabel ?? '').replace(/^on air(?: · |$)/i, '') : '';
-  const state = live ? where + (now && ` · ${now}`) : card.taking ? (card.taking === 'sending' ? said('Sending') : 'Not answered yet') : card.airKnown ? 'Off air' : said('Checking what is on air');
+  const state = live ? where : card.taking ? (card.taking === 'sending' ? said('Sending') : 'Not answered yet') : card.airKnown ? 'Off air' : said('Checking what is on air');
+  // Where its machine stands. The main state is often itself called "On air", which the card says already.
+  const step = live && operated ? (a.stateLabel ?? '').replace(/^on air(?: · |$)/i, '') : '';
+  const now = operated && <span className="pd-card-now" title={step} data-testid="live-card-step">{step}</span>;
 
   const figure = ({ field, words }: CardNumber, of?: string): ReactNode => {
     const why = !steppable.has(field.key)
@@ -58,7 +59,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           : undefined;
     const name = of ? `${of}, ${field.label}` : field.label;
     const value = cardFigure(field.key, card.values);
-    const step = (delta: 1 | -1) => (
+    const press = (delta: 1 | -1) => (
       <button
         type="button"
         className="pd-card-step"
@@ -76,74 +77,105 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
     return (
       <span key={field.key} className="pd-card-figure" data-testid={`live-number-${field.key}`}>
         {words && <span className="pd-card-caption">{words}</span>}
-        {step(-1)}
-        <span className={`pd-card-value${String(field.defaultValue).length > 5 ? ' long' : ''}${value.length > 4 ? ' small' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
-        {step(1)}
+        {press(-1)}
+        <span className={`pd-card-value${String(field.defaultValue).length > 5 ? ' long' : ''}${value.length > 3 ? ' small' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
+        {press(1)}
       </span>
     );
   };
   const section = ({ section: name, caption, controls }: CardSection): ReactNode => (
-    <span key={name} className="pd-card-section" role="group" aria-label={name}>
+    <span key={name} className={`pd-card-section${controls.some((c) => c.control.options) ? ' picks' : ''}`} role="group" aria-label={name}>
       {caption && <span className="pd-card-caption">{caption}</span>}
       {/* The words without the team's name; the whole label is the button's name and its hover's. */}
-      {controls.map(({ control, words }) => a.actionButton(control, name === 'Actions' && a.arranged.sections.length === 1 ? undefined : name, words))}
+      <span className="pd-card-buttons">
+        {controls.map(({ control, words, raises }) => {
+          const button = a.actionButton(control, name === 'Actions' && a.arranged.sections.length === 1 ? undefined : name, words);
+          return raises ? <span key={control.button.event} className="pd-card-raises">{button}</span> : button;
+        })}
+      </span>
     </span>
   );
+  const plays = block.plays?.list ?? [];
   // Only figures: they stand side by side as cells, where rows with buttons need a line each.
   const cells = layout.teams.length > 0 && layout.teams.every((t) => t.sections.length === 0 && t.numbers.length === 1);
+  // Teams make a band, the cue's state, Play and Out one block at its left. Several Plays by name need a line of their own.
+  const shape = layout.teams.length === 0 ? 'line' : plays.some((p) => p.name) ? 'stack' : 'band';
+  const columns = cells ? null : layout.columns;
+  // The state has the heading's place over the names and the figures that need no heading.
+  const bare = columns ? [...columns, ''].findIndex((c) => c !== null) : 0;
+
+  const teams = layout.teams.length > 0 && (
+    <div className={`pd-card-teams${cells ? ' cells' : columns ? ' columns' : ''}`} style={columns ? { gridTemplateColumns: `var(--name) repeat(${columns.length}, max-content)` } : undefined}>
+      {columns && (operated || bare < columns.length) && (
+        <div className="pd-card-headings">
+          <span style={{ gridColumn: `span ${bare + 1}` }}>{now}</span>
+          {columns.slice(bare).map((c, i) => <span key={i} className="pd-card-caption" aria-hidden="true">{c}</span>)}
+        </div>
+      )}
+      {layout.teams.map((t, i) => (
+        <div key={t.key} className="pd-card-team" role="group" aria-label={names[i]} data-testid="live-card-team">
+          <bdi className="pd-card-team-name" title={names[i]}>
+            <span>{parts[i].start}</span>
+            {parts[i].end && <span className="end">{parts[i].end}</span>}
+          </bdi>
+          {t.numbers.map((n) => figure(n, names[i]))}
+          {t.sections.map(section)}
+        </div>
+      ))}
+    </div>
+  );
+  const rest = layout.lifted.length + layout.sections.length + layout.numbers.length + layout.more.length > 0 && (
+    <div className="pd-card-rest">
+      {layout.lifted.length > 0 && <span className="pd-card-section" data-testid="cue-actions-pinned">{layout.lifted.map((c) => a.actionButton(c, undefined, c.label))}</span>}
+      {layout.sections.map(section)}
+      {layout.numbers.map((n) => figure(n))}
+      {layout.more.length > 0 && (
+        <details className="pd-actions-more" data-testid="cue-actions-more">
+          <summary>More ({layout.more.length})</summary>
+          <div className="pd-card-section">{layout.more.map((c) => a.actionButton(c, undefined, c.label))}</div>
+        </details>
+      )}
+    </div>
+  );
 
   return (
     <section
-      className={`pd-card${live ? ' live' : ''}${card.published ? '' : ' local'}${block.selected ? ' selected' : ''}`}
+      className={`pd-card ${shape}${live ? ' live' : ''}${card.published ? '' : ' local'}${block.selected ? ' selected' : ''}`}
       aria-label={graphic}
       data-testid="live-block"
       data-graphic={graphic}
       data-selected={block.selected || undefined}
     >
-      <div className="pd-card-head">
-        <span className="pd-pin-dot" aria-hidden="true" />
-        <span className="pd-live-name" data-testid="live-block-name">
-          {graphic}
-        </span>
-        {card.cue !== null && <span className="pd-card-cue" title={card.cue}>{card.cue}</span>}
-        {block.plays?.list.map((p) => (
-          <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
-            Play{p.name && <span> {p.name}</span>}
-          </button>
-        ))}
-        {out && (
-          <button type="button" disabled={!out.live} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
-            Out
-          </button>
-        )}
-        <span className="pd-card-state" data-testid="machine-state-chip" title={state}>
-          {state}
-        </span>
-        {layout.lifted.length > 0 && <span className="pd-card-section" data-testid="cue-actions-pinned">{layout.lifted.map((c) => a.actionButton(c, undefined, c.label))}</span>}
-        {layout.sections.map(section)}
-        {layout.numbers.map((n) => figure(n))}
-        {layout.more.length > 0 && (
-          <details className="pd-actions-more" data-testid="cue-actions-more">
-            <summary>More ({layout.more.length})</summary>
-            <div className="pd-card-section">{layout.more.map((c) => a.actionButton(c, undefined, c.label))}</div>
-          </details>
-        )}
-        <span className="pd-card-tools">
+      <div className="pd-card-row">
+        <div className="pd-card-main">
+          <span className="pd-live-name" title={graphic} data-testid="live-block-name">
+            {graphic}
+          </span>
+          {card.cue !== null && <span className="pd-card-cue" title={card.cue}>{card.cue}</span>}
+          <span className="pd-card-state" data-testid="machine-state-chip" title={state}>
+            {state}
+          </span>
+          {plays.map((p) => (
+            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
+              Play{p.name && <span> {p.name}</span>}
+            </button>
+          ))}
+          {out && (
+            <button type="button" className="pd-card-out" disabled={!out.live} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
+              Out
+            </button>
+          )}
+          {!teams && now}
+        </div>
+        <div className="pd-card-body">
+          {teams && !columns && now}
+          {teams}
+          {rest}
+        </div>
+        <div className="pd-card-tools">
           {operated && a.resetTo && (
             <button type="button" className="quiet" disabled={!live} onClick={() => void a.snap(a.resetTo)} title={said('Back to the first step, still on air')} data-testid="cue-actions-reset">
               ⟲ Reset
-            </button>
-          )}
-          {operated && (
-            <button
-              type="button"
-              className="quiet"
-              disabled={a.readOnlyProfile}
-              title={a.readOnlyProfile ? 'This production’s control profile was written by a newer build, so it is read-only here.' : 'Rename, hide or move these buttons. Nothing fires while you do.'}
-              onClick={() => a.setArrangingFor(a.selectedGraphic)}
-              data-testid="cue-actions-arrange"
-            >
-              Edit buttons
             </button>
           )}
           <button
@@ -158,24 +190,20 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           >
             <IconPin size={13} />
           </button>
-        </span>
-      </div>
-      {layout.teams.length > 0 && (
-        <div className={`pd-card-teams${cells ? ' cells' : ''}`}>
-          {layout.teams.map((t, i) => (
-            <div key={t.key} className="pd-card-team" role="group" aria-label={names[i]} data-testid="live-card-team">
-              <bdi className="pd-card-team-name" title={names[i]}>
-                <span>{parts[i].start}</span>
-                {parts[i].end && <span className="end">{parts[i].end}</span>}
-              </bdi>
-              <div className="pd-card-team-controls">
-                {t.numbers.map((n) => figure(n, names[i]))}
-                {t.sections.map(section)}
-              </div>
-            </div>
-          ))}
+          {operated && (
+            <button
+              type="button"
+              className="quiet pd-card-edit"
+              disabled={a.readOnlyProfile}
+              title={a.readOnlyProfile ? 'This production’s control profile was written by a newer build, so it is read-only here.' : 'Rename, hide or move these buttons. Nothing fires while you do.'}
+              onClick={() => a.setArrangingFor(a.selectedGraphic)}
+              data-testid="cue-actions-arrange"
+            >
+              Edit buttons
+            </button>
+          )}
         </div>
-      )}
+      </div>
       {a.steps && <OgrafSteps steps={a.steps} />}
     </section>
   );
