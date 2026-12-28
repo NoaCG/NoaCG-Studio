@@ -73,7 +73,10 @@ try {
     await window.click('#transcribe');
     await window.waitForSelector('#hearing', { state: 'hidden', timeout: 90_000 });
     console.log(`The ${time} time, the last words after ${since(ended)}: ${await window.inputValue('#message')}`);
-    if (time === 'first') assert.match(await window.inputValue('#message'), new RegExp(word, 'i'));
+    if (time === 'first') {
+      const said = await window.inputValue('#message');
+      assert.ok(said.toLowerCase().includes(word.toLowerCase()), said);
+    }
   }
 } finally {
   await app?.close().catch(() => {});
