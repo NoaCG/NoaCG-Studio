@@ -425,6 +425,8 @@ export interface CueLine {
   tick: boolean;
   /** Not ticked by "Tick all" either. */
   held: boolean;
+  /** Its words seem to have come from another number, or to have gone to one. */
+  moved: boolean;
   /** Why it is not ticked, where its fields do not say it. */
   why: string | null;
   /** The cue whose picture a new one takes along. */
@@ -489,7 +491,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
       if (!known) first = true;
       if (shifted.has(id)) moved = true;
       const stop = onAir || running || !air.cues || shifted.has(id) || !!held;
-      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null, pictureOf: kind === 'new' ? g.place.picture : null, takes: kind === 'new' ? takesOf(g) : null };
+      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, moved: shifted.has(id), tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null, pictureOf: kind === 'new' ? g.place.picture : null, takes: kind === 'new' ? takesOf(g) : null };
     };
 
     for (const cue of g.cues) {
@@ -572,7 +574,9 @@ const takesOf = (g: BookGraphic) => {
 
 /** Its own name, or the first filled text. */
 function newName(g: BookGraphic, changes: readonly FieldChange[]): string {
-  const text = changes.find((c) => c.key === NAME) ?? changes.find((c) => /^(text|lines)$/.test(g.fields.find((d) => d.key === c.key)!.kind)) ?? changes[0];
+  const name = changes.find((c) => c.key === NAME);
+  if (name) return name.value;
+  const text = changes.find((c) => /^(text|lines)$/.test(g.fields.find((d) => d.key === c.key)!.kind)) ?? changes[0];
   return text.to.trim().split('\n')[0];
 }
 
@@ -597,7 +601,10 @@ function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[],
     });
     const from = came.flatMap(gone);
     const left = came.some((r) => [...had.get(r.words[key])!].some((id) => id !== r.id && now.get(id)?.[key] !== r.words[key]));
-    if ((came.length > 1 && left) || (from.length && (kind === 'text' || kind === 'lines'))) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
+    const many = came.length > 1 && left;
+    // With several rows moved, a new text in the first one's old place is no handover: Nina typed above the others.
+    if (many) from.push(...numbers.filter((id) => came.some((r) => r.id !== id && last(id, key) === r.words[key] && now.get(id)?.[key] !== r.words[key])));
+    if (many || (from.length && (kind === 'text' || kind === 'lines'))) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
   }
   return out;
 }
@@ -629,6 +636,18 @@ export function sameList(shown: CueList, now: CueList, ticked: ReadonlySet<strin
   if (wordsKey(shown) !== wordsKey(now) || (now.airUnknown && !shown.airUnknown)) return false;
   const risk = new Map([...shown.lines, ...shown.differs].map((l) => [l.id, l.onAir || l.running]));
   return [...now.lines, ...now.differs].every((l) => !ticked.has(l.id) || !(l.onAir || l.running) || risk.get(l.id));
+}
+
+/** The ticks of a list that was made again: those of the list before, except where a cue is now in doubt.
+ *  A cue that was in doubt then keeps its tick only while everything about its line is the same. */
+export function keptTicks(was: { list: CueList; ticked: ReadonlySet<string> }, next: CueList): Set<string> {
+  const before = new Map([...was.list.lines, ...was.list.differs].map((l) => [l.id, l]));
+  const unknown = next.airUnknown && !was.list.airUnknown;
+  const all = (l: CueLine) => JSON.stringify({ ...l, tick: false });
+  return new Set([...next.lines, ...next.differs].filter((l) => {
+    const old = before.get(l.id);
+    return old ? was.ticked.has(l.id) && (!l.held || (!unknown && all(l) === all(old))) : l.tick;
+  }).map((l) => l.id));
 }
 
 export const LOOK_AGAIN = 'The production has changed. Look again.';
