@@ -37,6 +37,13 @@ export interface PsdText {
   width?: number;
 }
 
+export interface PsdOutline {
+  d: string;
+  rule: 'nonzero' | 'evenodd';
+  /** Outlines added and cut out in turn, where no single path says the same; `d` is then all of them. */
+  cuts?: Array<{ d: string; rule: 'nonzero' | 'evenodd'; out: boolean }>;
+}
+
 interface Common {
   name: string;
   hidden: boolean;
@@ -47,7 +54,7 @@ interface Common {
 export type PsdNode =
   | (Omit<Common, 'report'> & { kind: 'group'; children: PsdNode[] })
   | (Common & { kind: 'text'; text: PsdText; box: Box })
-  | (Common & { kind: 'shape'; d: string; fill: string; stroke?: { color: string; width: number }; box: Box })
+  | (Common & PsdOutline & { kind: 'shape'; fill: string; stroke?: { color: string; width: number }; box: Box })
   | (Common & { kind: 'picture'; blob: Blob; box: Box });
 
 export interface PsdStructure {

@@ -63,7 +63,8 @@ function differing(a: Uint8ClampedArray, b: Uint8ClampedArray, width: number, he
 
 export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, shots: { black: Shot; white: Shot }): Promise<PsdComparison> {
   const all = leaves(read.nodes);
-  const hidden = all.filter((l) => l.hidden).map((l) => l.node.name);
+  const label = (n: Leaf) => [...read.report[n.report].path, n.name].join(' / ');
+  const hidden = all.filter((l) => l.hidden).map((l) => label(l.node));
   const seen = all.filter((l) => !l.hidden).map((l) => l.node);
   const notes = [read.storedNote, read.colourNote].filter((n): n is string => !!n);
   if (!read.stored) return { result: 'not compared', layers: [], unchecked: hidden, standIn: [], notes };
@@ -117,10 +118,10 @@ export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, s
       const lid = over.getImageData(x, y, w, h).data;
       let open = 0;
       for (let i = 3; i < lid.length; i += 4) if (lid[i] < 250) open += 1;
-      if (open < w * h * 0.02) covered.push(node.name);
+      if (open < w * h * 0.02) covered.push(label(node));
       else {
         const share = count(b) / area(b);
-        if (share > COMPARE_LIMITS.layer) layers.push({ name: node.name, share });
+        if (share > COMPARE_LIMITS.layer) layers.push({ name: label(node), share });
       }
     }
     over.globalAlpha = node.opacity;
@@ -128,9 +129,17 @@ export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, s
       const bitmap = await createImageBitmap(node.blob);
       over.drawImage(bitmap, node.box.left, node.box.top);
       bitmap.close();
-    } else if (node.kind === 'shape' && node.fill !== 'none') over.fill(new Path2D(node.d), 'evenodd');
+    } else if (node.kind === 'shape' && node.cuts) {
+      const own = context(over.canvas.width, over.canvas.height);
+      own.scale(scale / 2, scale / 2);
+      for (const c of node.cuts) {
+        own.globalCompositeOperation = c.out ? 'destination-out' : 'source-over';
+        own.fill(new Path2D(c.d), c.rule);
+      }
+      over.drawImage(own.canvas, 0, 0, over.canvas.width / (scale / 2), over.canvas.height / (scale / 2));
+    } else if (node.kind === 'shape' && node.fill !== 'none') over.fill(new Path2D(node.d), node.rule);
   }
   const share = count({ left: 0, top: 0, right: width, bottom: height }) / (width * height);
   layers.sort((a, b) => b.share - a.share);
-  return { result: share > COMPARE_LIMITS.whole || layers.length ? 'differs' : 'agrees', share, layers, unchecked: [...hidden, ...covered], standIn: standIn.map((n) => n.name), notes };
+  return { result: share > COMPARE_LIMITS.whole || layers.length ? 'differs' : 'agrees', share, layers, unchecked: [...hidden, ...covered], standIn: standIn.map(label), notes };
 }

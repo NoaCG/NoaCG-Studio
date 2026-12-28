@@ -82,11 +82,14 @@ export async function convertPsd(file: string, dir: string, opts: { artboard?: s
     for (let at = 0; at < pictureBytes; at += PART) parts.push(Buffer.from(await page.picturePart(at, at + PART), 'base64'));
 
     // The graphic itself is judged, not only the drawing: the importer has its own say.
-    const { template } = await bridge.scaffold({ svg, fileName: 'artwork.svg' });
-    const html = await bridge.compose(template, 'onair');
+    // In the corner of a frame that holds all of it: centred it could stand on half a pixel, and the
+    // importer makes a wide drawing fit but lets a tall one run over.
+    const resolution = { width: 1920, height: Math.max(1080, Math.ceil(read.height * Math.min(1, 1920 / read.width))) };
+    const { template } = await bridge.scaffold({ svg, fileName: 'artwork.svg', style: { resolution } });
+    const html = await bridge.compose({ ...template, css: `${template.css}\n.imported-design { left: 0; top: 0; right: auto; bottom: auto; transform: none; }\n` }, 'onair');
     const frame = async (background: string): Promise<PsdShot> => {
       let box: PsdShot['box'] | null | undefined;
-      const png = await shoot(bridge.bench, bridge.origin, html, undefined, { ...template.resolution, background, atRest: async (p) => { box = await p.evaluate(drawingBox, { width: read.width, height: read.height }); } });
+      const png = await shoot(bridge.bench, bridge.origin, html, undefined, { ...resolution, background, atRest: async (p) => { box = await p.evaluate(drawingBox, { width: read.width, height: read.height }); } });
       if (!box) throw new Error('The graphic made of this Photoshop file shows no drawing.');
       return { png: Buffer.from(png).toString('base64'), box };
     };
@@ -109,27 +112,29 @@ export async function convertPsd(file: string, dir: string, opts: { artboard?: s
   return { dir: path.resolve(dir), files: files.map(([name]) => name), report };
 }
 
+/** The first ones by name, the others by number. */
+const some = (names: string[], most = 8) => names.slice(0, most).join(', ') + (names.length > most ? ` and ${names.length - most} more` : '');
 const percent = (share: number) => (share < 0.001 ? 'under 0.1%' : `${(share * 100).toFixed(1)}%`);
 
-export function describePsd({ dir, files, report }: PsdResult): string {
+export function describePsd({ dir, files, report }: PsdResult, next = 'noacg scaffold --svg'): string {
   const { counts, comparison: c } = report;
   const missing = report.typefaces.filter((t) => !t.carried);
   const noted = report.layers.filter((l) => l.notes.length);
   return [
-    `${report.file}${report.artboard ? `, artboard "${report.artboard}"` : ''}: ${report.width} x ${report.height}. ${counts.editable} layers can be edited, ${counts.picture} are pictures, ${counts['not kept']} not kept.`,
+    `${report.file}${report.artboard ? `, artboard "${report.artboard}"` : ''}: ${report.width} x ${report.height}. Layers: ${counts.editable} editable, ${counts.picture} as pictures, ${counts['not kept']} not kept.`,
     `In ${dir}: ${files.join(', ')}`,
     '',
     c.result === 'agrees'
-      ? `The graphic looks like Photoshop's picture (${percent(c.share ?? 0)} of the pixels are clearly different).`
+      ? `The graphic looks like Photoshop's picture${c.standIn.length ? ', apart from the texts in another typeface' : ''} (${percent(c.share ?? 0)} of the pixels are clearly different).`
       : c.result === 'differs'
         ? `The graphic DIFFERS from Photoshop's picture: ${percent(c.share ?? 0)} of the pixels${c.layers.length ? `, most in ${c.layers.slice(0, 5).map((l) => `"${l.name}" (${percent(l.share)})`).join(', ')}` : ''}. Compare with picture.png, or use picture.png as one picture instead.`
         : 'The graphic was NOT compared with a finished picture.',
     ...c.notes,
-    ...(c.unchecked.length ? [`Not checked, because hidden or covered: ${c.unchecked.join(', ')}.`] : []),
-    ...(missing.length ? [`Typefaces NoaCG does not carry, drawn in a stand-in: ${missing.map((t) => `${t.name} (${t.layers.join(', ')})`).join('; ')}.`] : []),
+    ...(c.unchecked.length ? [`Not checked, because hidden or covered: ${some(c.unchecked)}.`] : []),
+    ...(missing.length ? [`Typefaces NoaCG does not carry, drawn in a stand-in: ${missing.map((t) => `${t.name} (${some(t.layers)})`).join('; ')}.`] : []),
     ...(noted.length ? ['', 'Layers that are not as in Photoshop:', ...noted.map((l) => `- ${[...l.path, l.name].join(' / ')}: ${l.state === 'not kept' ? 'not kept: ' : ''}${l.notes.join('; ')}`)] : []),
     '',
-    `Next: \`noacg scaffold --svg ${path.join(dir, 'artwork.svg')} --out <new dir>\`. Rename layers in the SVG first if the fields need better names.`,
+    `Next: ${next} ${path.join(dir, 'artwork.svg')} into a new folder. Rename layers in the SVG first if the fields need better names.`,
   ].join('\n');
 }
 

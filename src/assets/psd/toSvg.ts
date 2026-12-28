@@ -110,11 +110,12 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const stored = node.box.right - node.box.left;
     if (face.bundled && stored > 0 && Math.abs(drawn / stored - 1) > 0.04) notes.push(`${Math.round(Math.abs(drawn / stored - 1) * 100)}% ${drawn > stored ? 'wider' : 'narrower'} than in Photoshop`);
     if (!face.bundled) notes.push(`drawn in a stand-in for ${t.font}, which NoaCG does not carry`);
-    const style = `font-family="${esc(face.family)}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}"`;
+    const style = `font-family="${face.bundled ? esc(face.family) : `'${face.family}', Arial, sans-serif`}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}"`;
     if (placed.length === 1) return `<text${attrs} ${style} x="${f(t.x)}" y="${f(baseline)}">${esc(first.line)}</text>`;
     return `<text${attrs} ${style}>${placed.filter((l) => l.line.trim()).map((l) => `<tspan x="${f(t.x)}" y="${f(baseline + l.y)}">${esc(l.line)}</tspan>`).join('')}</text>`;
   };
 
+  let cut = 0;
   const draw = async (node: PsdNode): Promise<string> => {
     const attrs = ` id="${esc(idOf(node.name))}"${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}`;
     if (node.kind === 'group') {
@@ -123,7 +124,14 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
       return `<g${attrs}>\n${inner.join('\n')}\n</g>`;
     }
     if (node.kind === 'text') return text(node, attrs);
-    if (node.kind === 'shape') return `<path${attrs} fill="${node.fill}" fill-rule="evenodd"${node.stroke ? ` stroke="${node.stroke.color}" stroke-width="${f(node.stroke.width)}"` : ''} d="${node.d}"/>`;
+    if (node.kind === 'shape' && node.cuts) {
+      const { left, top, right, bottom } = node.box;
+      const at = `x="${f(left)}" y="${f(top)}" width="${f(right - left)}" height="${f(bottom - top)}"`;
+      const mask = esc(idOf(`cut-${++cut}`));
+      const outlines = node.cuts.map((c) => `<path fill="${c.out ? '#000' : '#fff'}"${c.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''} d="${c.d}"/>`).join('');
+      return `<mask id="${mask}" maskUnits="userSpaceOnUse" ${at}>${outlines}</mask>\n<rect${attrs} fill="${node.fill}" mask="url(#${mask})" ${at}/>`;
+    }
+    if (node.kind === 'shape') return `<path${attrs} fill="${node.fill}"${node.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${node.stroke ? ` stroke="${node.stroke.color}" stroke-width="${f(node.stroke.width)}"` : ''} d="${node.d}"/>`;
     const { left, top, right, bottom } = node.box;
     return `<image${attrs} x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" href="${await dataUrl(node.blob)}"/>`;
   };

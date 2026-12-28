@@ -4,7 +4,7 @@
 
 import { getCompositeImageData, getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData, initializeCanvas, readPsd, type Color, type Layer, type LayerMaskData, type ParagraphStyle, type PixelData, type Psd, type TextStyle } from 'ag-psd';
 import { judgeBitmap, judgeHeader, judgeSide, judgeTotal, openedBytes, PSD_LIMITS, PsdRefusal } from './limits';
-import type { Box, PsdLayerReport, PsdNode, PsdRead, PsdStructure, PsdText } from './types';
+import type { Box, PsdLayerReport, PsdNode, PsdOutline, PsdRead, PsdStructure, PsdText } from './types';
 
 initializeCanvas(
   () => { throw new Error('no canvas is needed'); },
@@ -45,6 +45,8 @@ function css(color: Color | undefined): string {
   if ('k' in color) return rgb(color.k, color.k, color.k);
   return 'rgb(0,0,0)';
 }
+/** A shape says how much ink a grey has, a text how light it is. */
+const shapeCss = (color: Color | undefined) => css(color && 'k' in color && !('c' in color) ? { k: 255 - color.k } : color);
 /** A colour this file can say as it is; the others are said to be close. */
 const exact = (color: Color | undefined) => !!color && ('r' in color || 'fr' in color);
 
@@ -131,6 +133,14 @@ async function encode(pixels: Pixels, type: 'image/webp' | 'image/png', quality?
   return canvas.convertToBlob({ type, quality });
 }
 
+/** Without loss where that costs little, as it does for flat artwork; a photograph with a little. */
+async function encodePicture(pixels: Pixels): Promise<Blob> {
+  const exactly = await encode(pixels, 'image/webp', 1);
+  if (exactly.size <= 200_000) return exactly;
+  const close = await encode(pixels, 'image/webp', QUALITIES[0]);
+  return exactly.size <= close.size * 1.5 ? exactly : close;
+}
+
 /** The pixels of one layer with its painted mask on them. */
 function layerPixels(layer: Layer, area: Area): { pixels: Pixels; box: Box } | null {
   const { width, height } = sizeOf(layer);
@@ -175,8 +185,72 @@ function inkOf({ pixels, box }: { pixels: Pixels; box: Box }): Box | null {
   return right < 0 ? null : { left: box.left + left, top: box.top + top, right: box.left + right + 1, bottom: box.top + bottom + 1 };
 }
 
+interface Outline { at: number[][]; open: boolean }
+interface OutlinePart { operation: 'combine' | 'exclude' | 'subtract' | 'intersect'; rule: 'nonzero' | 'evenodd'; outlines: Outline[] }
+
+const turnOf = (at: number[][]) => at.reduce((sum, p, i) => { const q = at[(i + 1) % at.length]; return sum + p[2] * q[3] - q[2] * p[3]; }, 0);
+const turned = (at: number[][]) => at.map((p) => [p[4], p[5], p[2], p[3], p[0], p[1]]).reverse();
+
+function pathData(outlines: Outline[]): string {
+  const f = (v: number) => +v.toFixed(2);
+  return outlines.map(({ at, open }) => {
+    let d = `M${f(at[0][2])} ${f(at[0][3])}`;
+    for (let i = 0; i < (open ? at.length - 1 : at.length); i++) {
+      const a = at[i], b = at[(i + 1) % at.length];
+      const straight = Math.hypot(a[4] - a[2], a[5] - a[3]) < 0.01 && Math.hypot(b[0] - b[2], b[1] - b[3]) < 0.01;
+      d += straight ? `L${f(b[2])} ${f(b[3])}` : `C${[a[4], a[5], b[0], b[1], b[2], b[3]].map(f).join(' ')}`;
+    }
+    return open ? d : `${d}Z`;
+  }).join('');
+}
+
+/** Photoshop adds, cuts and crosses outlines in turn; an SVG path fills them all by one rule. The two
+ *  ways to write it are drawn beside what Photoshop does, and the one that shows the same is taken.
+ *  Where neither does, they are cut out in turn; null when that cannot be said either. */
+function outlineOf(parts: OutlinePart[], box: Box, lined: boolean): PsdOutline | null {
+  const all = parts.flatMap((p) => p.outlines);
+  if (parts.length === 1 && parts[0].operation === 'combine') return { d: pathData(all), rule: parts[0].rule };
+  const scale = Math.min(1, 1024 / Math.max(box.right - box.left, box.bottom - box.top));
+  const width = Math.ceil((box.right - box.left) * scale) + 2, height = Math.ceil((box.bottom - box.top) * scale) + 2;
+  const alpha = (draw: (pen: OffscreenCanvasRenderingContext2D) => void) => {
+    const pen = new OffscreenCanvas(width, height).getContext('2d')!;
+    pen.setTransform(scale, 0, 0, scale, 1 - box.left * scale, 1 - box.top * scale);
+    draw(pen);
+    return pen.getImageData(0, 0, width, height).data;
+  };
+  const right = alpha((pen) => {
+    // The first one cut out of nothing is cut out of everything.
+    if (parts[0].operation === 'subtract' || parts[0].operation === 'intersect') pen.fillRect(box.left - 2 / scale, box.top - 2 / scale, width / scale + 4 / scale, height / scale + 4 / scale);
+    for (const part of parts) {
+      pen.globalCompositeOperation = ({ combine: 'source-over', subtract: 'destination-out', intersect: 'destination-in', exclude: 'xor' } as const)[part.operation];
+      pen.fill(new Path2D(pathData(part.outlines)), part.rule);
+    }
+  });
+  // Every outline that adds runs one way round, every one that cuts the other way.
+  const inside = (a: Outline, b: Outline) => a !== b && ['min', 'max'].every((side) => [2, 3].every((i) => {
+    const edge = (o: Outline) => Math[side as 'min' | 'max'](...o.at.map((p) => p[i]));
+    return side === 'min' ? edge(a) >= edge(b) : edge(a) <= edge(b);
+  }));
+  const directed = parts.flatMap((part) => part.outlines.map((o) => {
+    const hole = part.outlines.filter((other) => inside(o, other)).length % 2 === 1;
+    const wanted = hole !== (part.operation === 'subtract' || part.operation === 'exclude') ? -1 : 1;
+    return Math.sign(turnOf(o.at)) === -wanted ? { ...o, at: turned(o.at) } : o;
+  }));
+  for (const way of [{ d: pathData(directed), rule: 'nonzero' as const }, { d: pathData(all), rule: 'evenodd' as const }]) {
+    const got = alpha((pen) => pen.fill(new Path2D(way.d), way.rule));
+    let ink = 0, off = 0;
+    for (let i = 3; i < right.length; i += 4) {
+      if (right[i] > 127) ink += 1;
+      if (Math.abs(right[i] - got[i]) > 127) off += 1;
+    }
+    if (off <= Math.max(2, ink * 0.002)) return way;
+  }
+  if (lined || parts[0].operation !== 'combine' || parts.some((p) => p.operation === 'exclude' || p.operation === 'intersect')) return null;
+  return { d: pathData(all), rule: 'nonzero', cuts: parts.map((p) => ({ d: pathData(p.outlines), rule: p.rule, out: p.operation === 'subtract' })) };
+}
+
 /** A drawn shape in one colour as a path, or why it is not one. */
-function shapeOf(layer: Layer, area: Area): { d: string; fill: string; stroke?: { color: string; width: number }; box: Box; notes: string[] } | string {
+function shapeOf(layer: Layer, area: Area): { outline: PsdOutline; fill: string; stroke?: { color: string; width: number }; box: Box; notes: string[] } | string {
   const paths = layer.vectorMask?.paths;
   if (!paths?.length || layer.vectorMask!.invert) return 'its outline is not a plain one';
   const line = layer.vectorStroke;
@@ -184,36 +258,30 @@ function shapeOf(layer: Layer, area: Area): { d: string; fill: string; stroke?: 
   const lined = line?.strokeEnabled === true;
   if (filled && layer.vectorFill?.type !== 'color') return `it is filled with a ${layer.vectorFill?.type === 'pattern' ? 'pattern' : 'gradient'}`;
   if (lined && line?.content?.type !== 'color') return 'its line is not in one colour';
-  const f = (v: number) => +v.toFixed(2);
   const box: Box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-  let d = '';
-  let whole = true;
+  // An outline that says nothing goes on with the one before it: a hole in it, or an island.
+  const parts: OutlinePart[] = [];
   for (const path of paths) {
-    if (path.operation && path.operation !== 'combine' && path.operation !== 'exclude') return 'its outline is cut out of another';
     const at = path.knots.map(({ points }) => points.map((v, i) => v - (i % 2 ? area.top : area.left)));
     if (!at.length) continue;
     if (!at.flat().every(Number.isFinite)) return 'its outline is broken';
-    whole = false;
     for (const p of at) {
       box.left = Math.min(box.left, p[2]); box.right = Math.max(box.right, p[2]);
       box.top = Math.min(box.top, p[3]); box.bottom = Math.max(box.bottom, p[3]);
     }
-    d += `M${f(at[0][2])} ${f(at[0][3])}`;
-    for (let i = 0; i < (path.open ? at.length - 1 : at.length); i++) {
-      const a = at[i], b = at[(i + 1) % at.length];
-      const straight = Math.hypot(a[4] - a[2], a[5] - a[3]) < 0.01 && Math.hypot(b[0] - b[2], b[1] - b[3]) < 0.01;
-      d += straight ? `L${f(b[2])} ${f(b[3])}` : `C${[a[4], a[5], b[0], b[1], b[2], b[3]].map(f).join(' ')}`;
-    }
-    if (!path.open) d += 'Z';
+    if (path.operation || !parts.length) parts.push({ operation: path.operation ?? 'combine', rule: path.fillRule === 'non-zero' ? 'nonzero' : 'evenodd', outlines: [] });
+    parts[parts.length - 1].outlines.push({ at, open: path.open });
   }
-  if (whole) return 'it has no outline';
+  if (!parts.length) return 'it has no outline';
+  const drawn = outlineOf(parts, box, lined);
+  if (!drawn) return 'its outlines cut each other';
   const color = layer.vectorFill?.type === 'color' ? layer.vectorFill.color : undefined;
   const lineColor = lined && line?.content?.type === 'color' ? line.content.color : undefined;
   const notes = [
     ...(lined && line?.lineAlignment !== 'center' ? ['its line is drawn on the edge, not beside it'] : []),
     ...((filled && !exact(color)) || (lined && !exact(lineColor)) ? ['its colour is close, not exact'] : []),
   ];
-  return { d, fill: filled ? css(color) : 'none', ...(lined ? { stroke: { color: css(lineColor), width: line?.lineWidth?.value ?? 1 } } : {}), box, notes };
+  return { outline: drawn, fill: filled ? shapeCss(color) : 'none', ...(lined ? { stroke: { color: shapeCss(lineColor), width: line?.lineWidth?.value ?? 1 } } : {}), box, notes };
 }
 
 /** A text in one style, or why it is not one. */
@@ -221,7 +289,8 @@ function textOf(layer: Layer, area: Area): (PsdText & { notes: string[] }) | str
   const t = layer.text!;
   const [a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0] = t.transform ?? [];
   if (t.warp?.style && t.warp.style !== 'none') return 'the text is bent';
-  if (t.textPath || t.textOnPath) return 'the text runs along a line';
+  // Every text has a `textPath`; only type 2 is one it runs along.
+  if ((t.textPath?.data as { type?: number } | undefined)?.type === 2) return 'the text runs along a line';
   if (t.orientation === 'vertical') return 'the text runs downwards';
   if (Math.abs(b) > 0.001 || Math.abs(c) > 0.001 || a <= 0 || d <= 0) return 'the text is turned';
   // One style for every letter that is drawn. A run ends at a count of characters.
@@ -348,9 +417,9 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
       const shape = painted ? 'it has a painted mask' : shapeOf(layer, area);
       if (typeof shape !== 'string') {
         notes.push(...shape.notes);
-        const { d, fill, stroke, box } = shape;
+        const { outline, fill, stroke, box } = shape;
         Object.assign(line, { state: 'editable', box });
-        return [{ ...common, kind: 'shape', d, fill, ...(stroke ? { stroke } : {}), box }];
+        return [{ ...common, kind: 'shape', ...outline, fill, ...(stroke ? { stroke } : {}), box }];
       }
       notes.push(`a picture, because ${shape}`);
     } else if (layer.vectorMask && !layer.vectorMask.disable && !layer.text) notes.push('without its drawn mask');
@@ -365,7 +434,7 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     // Only the part that is drawn travels on.
     const cut = crop(got.pixels, { left: got.box.left, top: got.box.top }, { left: ink.left, top: ink.top, width: ink.right - ink.left, height: ink.bottom - ink.top })!;
     Object.assign(line, { state: 'picture', box: ink });
-    return [{ ...common, kind: 'picture', blob: await encode(cut.pixels, 'image/webp', QUALITIES[0]), box: ink }];
+    return [{ ...common, kind: 'picture', blob: await encodePicture(cut.pixels), box: ink }];
   };
   const each = async (layers: Layer[], path: string[], hidden: boolean): Promise<PsdNode[]> => {
     const nodes: PsdNode[] = [];
