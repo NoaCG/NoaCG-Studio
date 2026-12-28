@@ -154,6 +154,9 @@ test('ci.yml: the reuse step comes right after checkout, cannot fail the job, an
   const job = workflow.match(/\n {2}build:\n([\s\S]*?)\n {2}[a-z][a-z-]*:\n/)[1];
   assert.match(job, /\n {4}permissions:\n {6}contents: read\n {6}actions: read( #[^\n]*)?\n {4}steps:/);
   const steps = job.split(/\n {6}- /).slice(1);
+  // The checkout's second try, for a first one that failed or stood still.
+  const [again] = steps.splice(1, 1);
+  assert.match(again, /^uses: actions\/checkout@.*\n {8}if: \$\{\{ steps\.code\.outcome != 'success' \}\}\n/);
   assert.match(steps[0], /^uses: actions\/checkout@/);
   assert.match(steps[1], /id: reuse\n/);
   assert.match(steps[1], /continue-on-error: true\n/);
