@@ -47,7 +47,7 @@ import { settleOgrafCues } from './ografItem.ts';
 import { settleFolders } from './showFolders.ts';
 import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
-import { withRenamedGraphics } from './profile.ts';
+import { mergeProfiles, profileIsEmpty, withRenamedGraphics } from './profile.ts';
 import { scrubAudienceCues } from './quizCues.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
@@ -629,6 +629,14 @@ export function mergeTeamShow(
       // Only we changed it (or we both made the same change).
       if (o[key] === undefined) delete doc[key];
       else doc[key] = o[key];
+      continue;
+    }
+    // Pins, and the buttons arranged graphic by graphic: two people pinning at once keep both pins.
+    const profiles = key === 'profile' ? mergeProfiles(b[key], o[key], t[key]) : null;
+    if (profiles) {
+      if (profileIsEmpty(profiles.profile)) delete doc[key];
+      else doc[key] = profiles.profile;
+      if (profiles.lost) lost.push(FIELD_LABEL[key]);
       continue;
     }
     const items = mergeItems(b[key], o[key], t[key], key === 'graphics' ? mergeGraphic : key === 'cues' ? mergeOneCue : undefined);

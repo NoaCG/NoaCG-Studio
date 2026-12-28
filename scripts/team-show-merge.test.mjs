@@ -473,6 +473,45 @@ test('a pin made while a graphic moved aside is kept beside its own', () => {
   }
 });
 
+test('two people pinning and arranging buttons at once keep both, and only one graphic arranged by both is lost', () => {
+  const cue = (id) => ({ kind: 'cue', id });
+  const with_ = (profile) => show([live, logo], profile ? { profile: { v: 1, arrange: {}, ...profile } } : {});
+  const both = (base, a, b, want, lost = []) => {
+    for (const [ours, theirs, expected] of [[a, b, want[0]], [b, a, want[1] ?? want[0]]]) {
+      const merged = mergeTeamShow(with_(base), with_(ours), with_(theirs), AT);
+      assert.deepEqual(merged.doc.profile, expected && { v: 1, arrange: {}, ...expected });
+      assert.deepEqual(merged.lost, lost);
+    }
+  };
+  // The first two pins ever, each a cue with its graphic: the later save's stand last.
+  both(null, { pinnedItems: [cue('a')], pinnedGraphics: ['Logo'] }, { pinnedItems: [cue('b')], pinnedGraphics: ['House Live'] }, [
+    { pinnedItems: [cue('b'), cue('a')], pinnedGraphics: ['House Live', 'Logo'] },
+    { pinnedItems: [cue('a'), cue('b')], pinnedGraphics: ['Logo', 'House Live'] },
+  ]);
+  // One unpins while the other pins, and both unpin the last pins there were.
+  both({ pinnedItems: [cue('a'), cue('b')] }, { pinnedItems: [cue('b')] }, { pinnedItems: [cue('a'), cue('b'), { kind: 'folder', id: 'a' }] }, [{ pinnedItems: [cue('b'), { kind: 'folder', id: 'a' }] }]);
+  both({ pinnedItems: [cue('a'), cue('b')] }, { pinnedItems: [cue('b')] }, { pinnedItems: [cue('a')] }, [undefined]);
+  // Buttons of two graphics, a pin beside them, and one graphic both arranged: the saved one stands.
+  const named = (name) => ({ goal: { name } });
+  both(null, { arrange: { Logo: named('Mine') } }, { arrange: { 'House Live': named('Theirs') }, pinnedGraphics: ['Logo'] }, [
+    { arrange: { 'House Live': named('Theirs'), Logo: named('Mine') }, pinnedGraphics: ['Logo'] },
+  ]);
+  both(null, { arrange: { Logo: named('Mine') } }, { arrange: { Logo: named('Theirs') }, pinnedItems: [cue('b')] }, [
+    { arrange: { Logo: named('Theirs') }, pinnedItems: [cue('b')] },
+    { arrange: { Logo: named('Mine') }, pinnedItems: [cue('b')] },
+  ], ['the control panel layout']);
+});
+
+test('a control panel layout this build cannot read whole is kept as it was saved', () => {
+  const base = show([live], { profile: { v: 1, arrange: {} } });
+  const ours = show([live], { profile: { v: 1, arrange: {}, pinnedGraphics: ['House Live'] } });
+  for (const profile of [{ v: 2, layout: ['x'] }, { v: 1, arrange: {}, pinnedLater: ['x'] }]) {
+    const { doc, lost } = mergeTeamShow(base, ours, show([live], { profile }), AT);
+    assert.deepEqual(doc.profile, profile);
+    assert.deepEqual(lost, ['the control panel layout']);
+  }
+});
+
 test('a pin of a new graphic follows it to the name it gets, and never lands on another graphic', () => {
   const pins = (...names) => ({ profile: { v: 1, arrange: {}, pinnedGraphics: names } });
   const pinned = ({ doc, lost }) => {
