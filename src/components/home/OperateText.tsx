@@ -3,7 +3,7 @@ import type { ShowCue } from '../../model/shows';
 import type { OrderRule } from '../../control/listOrder';
 import type { CueDraft } from '../../control/cueDraft';
 import type { SharedOrder } from '../fields/handOrder';
-import { underHeadings } from '../../control/listShapes';
+import { linkedFields } from '../../control/listShapes';
 import { listColumns } from '../../control/listTable';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
 import { useCueView } from './CueEditor';
@@ -45,7 +45,7 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
 }) {
   const view = useCueView(draft, cue);
   const valueOf = ({ descriptor: d, source }: OperateField) => source ?? String(view?.values[d.key] ?? d.defaultValue ?? '');
-  const descriptors = underHeadings(fields.map((f) => f.descriptor), (key) => fields.filter((f) => f.descriptor.key === key).map(valueOf)[0]);
+  const descriptors = linkedFields(fields.map((f) => f.descriptor), (key) => fields.filter((f) => f.descriptor.key === key).map(valueOf)[0]);
   return (
     <section className="operate-text" data-testid="operate-text" data-live={live ? 'true' : 'false'}>
       <div className="operate-text-head">

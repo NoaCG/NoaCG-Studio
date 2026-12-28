@@ -53,7 +53,7 @@ import {
 import { dataChangeCount } from '../../model/dataChanges';
 import { folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
-import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
+import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, libraryStoredByRecord } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { answerFromAir } from '../../model/teamShowMerge';
 import { TeamProductionEdits } from './useDeferredEdits';
@@ -173,7 +173,9 @@ import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, preparedCue, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
 import { orderRuleOf } from '../../control/listOrder';
+import { emptySaid } from '../../control/emptyFields';
 import { withListShapes } from '../../control/listShapes';
+import { withLitName } from '../../control/litNames';
 import { pageLocal, pageName, pageSession, practised } from '../../model/practicePage';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -782,6 +784,8 @@ interface DrawnDraft {
   chipLabel: string | null;
   /** Place and size waiting to air (playout adjustments): on the edited cue, and the on-air cues. */
   place: { editing: boolean; cues: string[] };
+  /** The pinned cues whose Play would air a graphic without what it needs (#4831), and what is missing. */
+  empty: Record<string, string>;
 }
 /** `also`: another part the drawing reads (what the page measured, `geometry`), so a measurement
  *  after a keystroke renders the page only when what it draws reads differently. */
@@ -2412,6 +2416,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             ? historyRef.current!.recoverDraft(edit, valid) : Promise.resolve(false),
           forget: (id, canRelease) => forgetCueDraftCommit(session.key, id, canRelease),
         },
+        // A team save goes to the server, where a teammate could take half a word; a library stored as
+        // one text is written whole, which would hold up the letters.
+        savesWhileTyping: () => personal.current && libraryStoredByRecord('spx-gfx-shows'),
         setTimeout: (run, ms) => setTimeout(run, ms),
         clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
       }),
@@ -3566,6 +3573,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     ...Object.fromEntries(unreadOf(cue, cueGraphicName(cue) ?? '', values).filter((f) => sourceIdOf(bindings?.[cueGraphicName(cue) ?? '']?.[f.key])).map((f) => [f.key, ''])),
     ...candidateOverlay(cue),
   });
+  /** What a Take of this cue would air a graphic without (#4831), or null. Not while a field waits for its
+   *  source: its Take is refused then, and says why (`unreadOf`). `values`: the cue's own, as typed. */
+  const emptyOf = (cue: ShowCue, values: Record<string, string>): string | null => {
+    const graphic = cue.typed === undefined ? show?.graphics.find((g) => g.id === cue.sourceId) : undefined;
+    if (!graphic) return null;
+    let airs: Record<string, string> | undefined;
+    const said = emptySaid(graphic.template.html, (key) => (airs ??= takeValuesOf(cue, values))[key] ?? graphic.template.fields.find((f) => f.field === key)?.value ?? '');
+    return said && unreadOf(cue, graphic.name, values).length === 0 ? said : null;
+  };
   // The PREVIEW settles with bound fields overlaid too, for the same reason Take does: the
   // monitor has to show what a Take would actually put on air, not the cue's prepared value. The
   // monitor reads the cue's values from the draft itself (D12) and settles them through this.
@@ -4753,7 +4769,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** A cue's place and size differ from what its graphic holds applied (playout adjustments): a
    *  waiting change like an unsent value, counted by the fate line and the rundown row. */
   const placeUnsent = (cue: ShowCue, graphic: string) => placeWaiting(adjustStateOf(cue), appliedLooks[graphic]);
-  const { unsent, typed: typedWaiting, chipLabel, place } = drawnDraft(() => ({
+  const { unsent, typed: typedWaiting, chipLabel, place, empty: pinsEmpty } = drawnDraft(() => ({
     unsent: unsentNow(
       cueDraft,
       editingIsLive && selectedGraphic && editingCue ? { cue: editingCue, graphic: selectedGraphic } : null,
@@ -4790,6 +4806,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return cue && placeUnsent(cue, graphic) ? [cue.id] : [];
       }),
     },
+    empty: Object.fromEntries(
+      pinnedItemsOf(show?.profile).flatMap((p) => {
+        const cue = p.kind === 'cue' ? cues.find((c) => c.id === p.id) : undefined;
+        const said = cue && emptyOf(cue, cueDraft.view(cue).values);
+        return said ? [[cue.id, said]] : [];
+      }),
+    ),
   }));
   const unsentFields = [...unsent.fields, ...typedWaiting.editing, ...(place.editing ? [PLACE_UNSENT] : [])];
   const hasUnsent = unsentFields.length > 0;
@@ -4804,8 +4827,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Type into the edited cue (control/cueDraft.ts `edit`). */
   const editDraft = (patch: CueEdit) => {
     if (!editingCue) return;
-    cueDraft.edit(editingCue, patch);
-    clearedCues.wrote(editingCue.id, Object.keys(patch.values ?? {}));
+    const cueId = editingCue.id;
+    const values = patch.values && withLitName(descriptors, patch.values, {
+      box: (key) => `${cueId}:${key}`,
+      valueOf: (key) => String(cueDraft.view(editingCue).values[key] ?? descriptors.find((d) => d.key === key)?.defaultValue ?? ''),
+      onAir: editingIsLive,
+      fixed: (key) => !!(selectedGraphic && boundFields(selectedGraphic)[key]) || candidateFields(editingCue).includes(key),
+    });
+    cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
+    clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
   editingCueIdRef.current = editingCue?.id ?? null;
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
@@ -5064,10 +5094,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   /** Forget why these cues' last folder Take missed them: they were taken since, or taken off. */
   const { clearMisses } = folderPlayout;
-
-  /** A graphic cue's Take, reporting nothing: its sentence comes back, for one cue or a folder's
-   *  whole Take to say. Null when its graphic is gone. */
-  const takeGraphicCue = verbs.takeGraphic;
 
   /** A cue of a One-by-one folder went on air, by whatever route: the folder's step stands on it, so
    *  the next press continues after it (docs/CLIP_PLAYBACK_PLAN.md §20.1). */
@@ -5603,7 +5629,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
     serverVerb,
-    takeGraphic: takeGraphicCue,
+    takeGraphic: verbs.pressGraphic,
+    stepOuts: verbs.stepOuts,
+    isUp: verbs.isUp,
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,
     controlOut: (cue) => controlTake(cue, `On Out of ${cue.label}`, 'out'),
@@ -5913,7 +5941,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
         else if (isServerCue(cue)) void serverVerb(cue, 'take', label, { direct: true }).then((r) => r && setNote(r.note));
         else {
-          void takeGraphicCue(cue, label, true).then((r) => {
+          void verbs.pressGraphic(cue, label, true).then((r) => {
             if (!r || r.replaced) return;
             // A note naming what is still up beside it stays: that is not over with this cue.
             const graphic = r.unconfirmed || r.note.startsWith('✓') ? cueGraphicName(cue) : null;
@@ -6440,11 +6468,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
    *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
-  const pressDockCue = async (cue: ShowCue, action: DockAction, retake = false) => {
+  const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false) => {
     let outcome: DockOutcome | null = null;
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
-    const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action)));
+    const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action, by)));
     return { judged, outcome: outcome as DockOutcome | null };
   };
   /** A cue row's Take or Out, on the dock and Operate. */
@@ -6452,7 +6480,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const cue = cues.find((c) => c.id === cueId);
     if (!cue) return;
     // A refusal before sending says why in the note line, as a refused send already does.
-    void pressDockCue(cue, action).then(({ judged }) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
+    void pressDockCue(cue, action, 'button').then(({ judged }) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
   };
   const cueLabelOf = (cueId: string) => cues.find((c) => c.id === cueId)?.label ?? null;
   /** What the saved list of what went to air names its rows by: the production as it is now. */
@@ -6515,7 +6543,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (!cue) return;
     if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id });
     // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
-    else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
+    else if (isGraphicCue(cue)) void verbs.press(cue, 'out', 'button').then((r) => !r.ok && r.note && setNote(r.note));
   };
   /** A chip's cues as their rows judge them: a server cue plays through NoaCG Bridge whether or not the
    *  production is published, so publishing and the show's log say nothing of it. */
@@ -6529,7 +6557,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (
-    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} />
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} warnings={pinsEmpty} />
   );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
@@ -6554,12 +6582,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         record: () => loadShows().find((x) => x.id === show.id),
         cueOnAir: (graphic) => cues.find((c) => c.id === session.air.get().liveCue[graphic]) ?? null,
         press: async (cue, action, retake) => {
-          const { judged, outcome } = await pressDockCue(cue, action, retake);
+          const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake);
           if ('refused' in judged) return { ok: false, note: judged.refused };
-          if ('ignored' in judged) return { ok: false, note: 'a press of it is still being sent' };
-          return { ok: !!outcome?.ok, note: outcome?.note ?? null };
+          if ('ignored' in judged) return { ok: false, note: 'an earlier press of it has no answer yet' };
+          return outcome ?? { ok: false, uncertain: true, note: 'the page could not tell what became of it' };
         },
         live: () => pageLiveRef.current,
+        stops: sendStopGeneration,
       },
       scene,
       key,
@@ -7558,6 +7587,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             ownReader={ownReaderOf(poolGraphic)}
             candidate={candidateOf(editingCue)}
             unread={unreadReasonOf(editingCue, poolGraphic.name)}
+            emptyOf={emptyOf}
             picker={candidatePicker(editingCue)}
             typed={typedSwitch(editingCue)}
             typedForm={typedFormOf(editingCue)}
@@ -7887,6 +7917,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         pinnedItems={pinnedItemsOf(show.profile)}
         onPinItem={writePinItem}
         takeValues={takeValuesOf}
+        emptyOf={emptyOf}
         typedSummaryOf={(cue) => typedSummaries.get(cue.id) ?? null}
         accentPreview={accentPreview?.productionId === show.id ? accentPreview : null}
         onAccentPreview={(cueId, color) => setAccentPreview(color ? { productionId: show.id, cueId, color } : null)}

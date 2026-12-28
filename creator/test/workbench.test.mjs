@@ -383,6 +383,12 @@ test('look and motion guide the agent, and "Auto" says nothing', async () => {
   await bench.send('Hello again');
   assert.match(heard(), /Look "Super Hot"/);
   assert.doesNotMatch(heard(), /Motion "|nonsense/);
+  // Meant to be quiet, and the graphic says so: `noacg validate` then gives no hint about its movement.
+  assert.doesNotMatch(heard(), /motion: quiet/);
+  await bench.setStyle({ motion: 'Essential' });
+  await bench.send('And now');
+  assert.match(heard(), /Motion "Essential": short fades, nothing more\. Write "motion: quiet" in a comment of its stylesheet\./);
+  await bench.setStyle({ motion: 'Auto' });
   await bench.close();
   await bench.open(id);
   assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });

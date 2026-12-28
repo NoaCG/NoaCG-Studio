@@ -69,7 +69,7 @@ const decoded = (text: string) =>
 
 /** The attributes of each element of an HTML text, in turn. What stands in a comment, or as text in a
  *  script or a style, is no element. */
-function* elementsOf(html: string): Generator<Record<string, string>> {
+export function* elementsOf(html: string): Generator<Record<string, string>> {
   const tag = /<([a-z][\w-]*)((?:\s+[^\s"'=<>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/iy;
   const lower = html.toLowerCase();
   for (let i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i)) {
