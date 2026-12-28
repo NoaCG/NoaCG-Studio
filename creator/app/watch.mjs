@@ -9,12 +9,6 @@ const TRIES = 4;
 
 const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-/** The addresses of the graphics differ only in their port, which is not enough for a process of its own.
- *  This header asks for one. */
-export function apart(session) {
-  session.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => done({ responseHeaders: { ...responseHeaders, 'Origin-Agent-Cluster': ['?1'] } }));
-}
-
 /** A page whose process died stays in the list, and even its address cannot be asked for. */
 export const living = (frame) => { try { return !frame.isDestroyed() && Boolean(frame.url); } catch { return false; } };
 

@@ -918,11 +918,15 @@ try {
     tables: [{ name: 'people', columns: [{ key: 'a', label: 'Nr' }, { key: 'b', label: 'Name' }], rows: [{ id: 'r', values: { a: '1', b: 'Maya' } }], selected: 'r', links: [{ graphicId: 'one', field: 'f0', column: 'b' }] }],
   }));
   fs.writeFileSync(path.join(root, 'no-agent'), '');
+  fs.writeFileSync(path.join(root, 'slow.txt'), '');
   await open();
 
   // Without an agent the first screen is the one to sign in on, and it sees by itself when one was installed.
   const focused = () => window.evaluate(() => document.activeElement.id || document.activeElement.textContent);
   const comeBack = () => window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  // On a slow computer it comes before the agents have answered. The keyboard goes on to their button when that is there.
+  await until(focused, 'without');
+  fs.rmSync(path.join(root, 'slow.txt'));
   await window.waitForSelector('#needed #agents .row:has-text("Stand-in is not installed. Needs a test")');
   assert.equal(await window.isVisible('#projects'), false);
   await until(focused, 'Install');
