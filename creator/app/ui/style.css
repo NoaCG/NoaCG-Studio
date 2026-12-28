@@ -140,6 +140,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #nobody { background: var(--amber-ground); color: var(--amber); }
 #style span { overflow: hidden; text-overflow: ellipsis; }
 #write #agent { min-width: 62px; }
+/* No room for a word of it beside Stop or the three versions: the icon alone. */
+#write > .row:has(#stop:not([hidden]), #versions[aria-pressed=true]) #style span { display: none; }
 /* In the smallest window the look and motion are the icon alone, so that Send stays in the box. */
 #write { container-type: inline-size; }
 @container (max-width: 300px) {

@@ -20,6 +20,7 @@ export const icon = (path) => {
 export function draft(text) {
   const message = by('message');
   message.value = [message.value, text].filter(Boolean).join('\n');
+  message.dispatchEvent(new Event('input'));
   message.focus();
 }
 

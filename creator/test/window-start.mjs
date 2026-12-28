@@ -20,7 +20,8 @@ void start({
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   // The computer's own dictation is not here, so the press is only counted.
   material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
-  ...(process.env.SPEECH_LIST && { dictation: { list: JSON.parse(process.env.SPEECH_LIST), ...(!process.env.SPEECH_VOICE && { platform: 'here', engine: () => new StandInEar(root) }) } }),
+  // Creator's own dictation has a walk of its own. Without a list there is only that of the computer, as on a Mac.
+  dictation: { list: JSON.parse(process.env.SPEECH_LIST ?? '{"model":{"from":null,"files":[]},"engine":{}}'), ...(process.env.SPEECH_LIST && !process.env.SPEECH_VOICE && { platform: 'here', engine: () => new StandInEar(root) }) },
   // Without the site it is the real thing: nobody is there to add anything to.
   studio: process.env.NOACG_URL ? {} : { studio: studioAnswers(root) },
   bench: {

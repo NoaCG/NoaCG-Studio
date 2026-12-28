@@ -356,6 +356,14 @@ test('a project opens again with its conversation, its agent and its undo', asyn
   assert.deepEqual([entries.find(({ type }) => type === 'person').text, undo, chosen, notice], ['Hello', 'Text: Anna', 'stand-in', null]);
 });
 
+test('a message says in plain words that the folder of the project is gone', async () => {
+  await open();
+  fs.renameSync(project, `${project} moved`);
+  await assert.rejects(bench.send('Hello'), /^Error: The folder of "Evening news" is not there any more/);
+  fs.renameSync(`${project} moved`, project);
+  await bench.send('Hello');
+});
+
 test('look and motion guide the agent, and "Auto" says nothing', async () => {
   const id = await open();
   const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
@@ -593,6 +601,67 @@ test('a model is chosen for a project, and the agent keeps its own elsewhere', a
   await bench.findAgents();
   await bench.open(id);
   assert.equal((await bench.view()).model, 'small');
+});
+
+test('the model of a project never changes by itself, also when the agent begins to take another one', async () => {
+  const usual = (now) => fs.writeFileSync(path.join(root, 'memory.json.usual'), JSON.stringify(now));
+  const said = async () => { await bench.send('Which model'); const view = await bench.view(); return [view.model, view.entries.findLast(({ type }) => type === 'agent').text]; };
+  const id = await open();
+  // Nobody chose one: it is the agent's own, from the first message on.
+  assert.deepEqual(await said(), ['large', 'large']);
+  // The agent takes another one by itself now. A new conversation is told at once.
+  usual({ own: 'small' });
+  await bench.newConversation();
+  assert.deepEqual(await said(), ['large', 'large']);
+  await bench.close();
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  assert.equal((await bench.view()).model, 'large');
+  assert.deepEqual(await said(), ['large', 'large']);
+  // Its row "Default" leads to another model. The project stays with the one that it had, under its own row.
+  usual({ behind: 'Small' });
+  await bench.newConversation();
+  assert.deepEqual(await said(), ['large-3', 'large-3']);
+  assert.equal((await bench.view()).notice, null);
+  // It is not offered at all for a while. The person is told, and has it again as soon as it is back.
+  usual({ behind: 'Small', without: true });
+  await bench.newConversation();
+  await said();
+  assert.match((await bench.view()).notice, /does not offer Large 3 now\. It goes on with Small until you choose/);
+  usual({ behind: 'Small' });
+  await bench.newConversation();
+  assert.deepEqual(await said(), ['large-3', 'large-3']);
+  assert.equal((await bench.view()).notice, null);
+  // Another project begins with what the agent takes by itself, and that is said beside its name.
+  usual({ own: 'small' });
+  await bench.create('Second');
+  await bench.send('Hello');
+  const { model, models } = await bench.view();
+  assert.deepEqual([model, models.find(({ value }) => value === model).usual], ['small', 'default']);
+});
+
+test('what is written and not sent is there after the next start', async () => {
+  const id = await open();
+  bench.keepDraft(id, 'Half a');
+  bench.keepDraft(id, 'Half a message');
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, 'Half a message');
+  // It is being written when Creator is closed, and the disk is slow.
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  let [begun, written] = [false, false];
+  projects.update = async (...args) => { begun = true; await wait(300); const done = await update(...args); written = true; return done; };
+  // Sent right before that, it is no draft any more.
+  bench.keepDraft(id, '');
+  await until(() => begun);
+  await bench.end();
+  assert.ok(written);
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, '');
 });
 
 test('a graphic is renamed, colored and removed by hand, and undo brings all of it back', async () => {

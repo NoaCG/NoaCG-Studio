@@ -14,11 +14,13 @@ let nextId = 100;
 let nextCall = 0;
 let project = '';
 let mode = 'auto';
-let model = 'large';
+/** What it takes by itself, and what its row "Default" leads to. A test changes them in the middle. */
+const usual = () => ({ own: 'large', behind: 'Large 3', ...(fs.existsSync(`${memory}.usual`) && JSON.parse(fs.readFileSync(`${memory}.usual`, 'utf8'))) });
+let model = usual().own;
 /** It leaves the mode that it was given, again and again. */
 let stubborn = false;
 let stop = () => {};
-const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Default (recommended)', description: 'Large 3' }, { value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }, { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
+const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Default (recommended)', description: usual().behind }, ...(usual().without ? [] : [{ value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }]), { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
 const COLORS = { type: 'object', properties: {
   question_0: { type: 'string', title: 'Color', oneOf: [{ const: 'Red', title: 'Red', description: 'Like the logo' }, { const: 'Blue', title: 'Blue' }] },
   question_0_custom: { type: 'string', title: 'Other' },
