@@ -396,6 +396,8 @@ const mouseDown = async (selector) => {
 async function pressInTheMiddle() {
   const strip = async () => (await window.locator('#strip').innerText()).match(/Strap|Reporter/g).join();
   assert.equal(await strip(), 'Strap,Reporter');
+  // The press takes the keyboard from the message, and is not over with that.
+  await window.focus('#message');
   await mouseDown('#strip button:has-text("Reporter")');
   await window.evaluate(() => window.creator.do('cue', 1, -1));
   await window.waitForTimeout(700);

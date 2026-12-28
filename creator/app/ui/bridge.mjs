@@ -26,8 +26,10 @@ window.addEventListener('pointerdown', ({ button, target }) => {
   ending = null;
   pressing = pressing || (button === 0 && Boolean(target.closest(PRESSED)) && !target.matches(HELD));
 }, true);
-for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, ends, true);
-// It went up where this page could not see it.
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, ends, true);
+// It went up where this page could not see it. Only the window's own blur counts: a press also takes the
+// keyboard from the field that had it.
+window.addEventListener('blur', ends);
 window.addEventListener('pointermove', ({ buttons }) => { if (!buttons) ends(); }, true);
 
 const answered = (ask) => async (...args) => {
