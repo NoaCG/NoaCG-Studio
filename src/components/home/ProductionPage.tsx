@@ -2546,8 +2546,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           start: () => personal.current && isDurableStoreActive() ? uuid() : undefined,
           account: libraryInUse,
           unused: stream => cueDraftReceiptUnused(session.key, stream, libraryInUse()),
-          recover: (edit, valid) => draftOwner.current === session.key
-            ? historyRef.current!.recoverDraft(edit, valid) : Promise.resolve(false),
+          recover: (edit, valid, writing) => draftOwner.current === session.key
+            ? historyRef.current!.recoverDraft(edit, valid, writing) : Promise.resolve(false),
           forget: (id, canRelease) => forgetCueDraftCommit(session.key, id, canRelease),
         },
         // A team save goes to the server, where a teammate could take half a word; a library stored as

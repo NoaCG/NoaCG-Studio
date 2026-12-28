@@ -467,14 +467,14 @@ export function useRundownHistory(
     if (laterSaves) overtaken = saveOrder.saved(draft, laterSaves);
     return saved;
   };
-  const recoverDraft = (edit: OwedEdit & { commit: DraftCommitId }, stillOwed: () => boolean): Promise<boolean> => {
+  const recoverDraft = (edit: OwedEdit & { commit: DraftCommitId }, stillOwed: () => boolean, writing?: (from: CueFields, to: CueFields) => void): Promise<boolean> => {
     const id = show?.id, scope = lifetime.current.generation;
     if (!id || show?.teamId) return Promise.resolve(false);
     const owns = () => owner.current === identity && lifetime.current.generation === scope;
     const valid = () => owns() && stillOwed();
     return enqueue(async () => {
       if (!valid()) return false;
-      const result = await recoverPersonalCueDraft(id, edit, valid);
+      const result = await recoverPersonalCueDraft(id, edit, valid, writing);
       if (!owns()) return result.settled;
       callbacks.current.update(loadShows());
       if (!result.settled && valid() && result.error) callbacks.current.note(result.error);
