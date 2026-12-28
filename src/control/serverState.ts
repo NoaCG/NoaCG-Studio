@@ -67,6 +67,9 @@ export interface ServerOwnership {
   /** What this production took on a vMix player and no cue names any more, by slot address: the cue
    *  left the rundown, and this page never had it up. Absent when there is none. */
   vmixUnnamed?: Readonly<Record<string, VmixUnnamed>>;
+  /** Takes on a vMix player that did not come back as accepted and may play all the same, by slot
+   *  address, until an accepted Take or Out there or a reading settles it. Absent when there is none. */
+  vmixUnsure?: Readonly<Record<string, VmixUnsure>>;
   /** What the page knows of each place on an OGraf server it sent to or read (./ografTally.ts), by slot
    *  address. The cues up there are in `onAir`. Absent before the first. */
   ograf?: OgrafPlaces;
@@ -77,6 +80,20 @@ export interface VmixUnnamed {
   slot: VmixPlayerSlot;
   instance: string;
   file: string;
+}
+
+/** The cues whose Take may be playing on a player, each with what its Take said. */
+export interface VmixUnsure {
+  slot: VmixPlayerSlot;
+  cues: Readonly<Record<string, string>>;
+}
+
+/** Keep a Take that may be playing beside any other on its player: a failed one settles nothing. */
+export function applyUnsureTake(parts: ServerParts, slot: VmixPlayerSlot, cueId: string, note: string): ServerParts {
+  const at = slotAddress(slot);
+  const { ownership } = parts;
+  const vmixUnsure = { ...ownership.vmixUnsure, [at]: { slot, cues: { ...ownership.vmixUnsure?.[at]?.cues, [cueId]: note } } };
+  return { ...parts, ownership: settle(ownership, { ...ownership, vmixUnsure }) };
 }
 
 /** Every vMix playback of this production that no cue of the rundown names, so only All out can end it:
@@ -101,6 +118,11 @@ export interface ObsHidden {
 
 function withoutUnnamed(own: ServerOwnership, address: string): ServerOwnership['vmixUnnamed'] {
   const { [address]: _gone, ...rest } = own.vmixUnnamed ?? {};
+  return rest;
+}
+
+function withoutUnsure(own: ServerOwnership, address: string): ServerOwnership['vmixUnsure'] {
+  const { [address]: _gone, ...rest } = own.vmixUnsure ?? {};
   return rest;
 }
 
@@ -174,9 +196,11 @@ export function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwne
   if (hidden) merged.obsHidden = same(prev.obsHidden, hidden) ? prev.obsHidden : hidden;
   const unnamed = next.vmixUnnamed && Object.keys(next.vmixUnnamed).length ? next.vmixUnnamed : undefined;
   if (unnamed) merged.vmixUnnamed = same(prev.vmixUnnamed, unnamed) ? prev.vmixUnnamed : unnamed;
+  const unsure = next.vmixUnsure && Object.keys(next.vmixUnsure).length ? next.vmixUnsure : undefined;
+  if (unsure) merged.vmixUnsure = same(prev.vmixUnsure, unsure) ? prev.vmixUnsure : unsure;
   const ograf = next.ograf && Object.keys(next.ograf).length ? next.ograf : undefined;
   if (ograf) merged.ograf = same(prev.ograf, ograf) ? prev.ograf : ograf;
-  return ([...Object.keys(merged), 'obsHidden', 'vmixUnnamed', 'ograf'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
+  return ([...Object.keys(merged), 'obsHidden', 'vmixUnnamed', 'vmixUnsure', 'ograf'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
 }
 
 /**
@@ -404,10 +428,22 @@ export function vmixCueItem(cue: ShowCue | undefined, items: readonly PlayoutIte
 }
 
 /** One admitted player observation. The fold never sends, and keeps the live object when only its
- * clock moves so a queued cut still recognizes the instance captured at the press. */
+ * clock moves so a queued cut still recognizes the instance captured at the press. A player seen empty,
+ * or on a cue the page knows, settles a Take that may have been playing there. */
 export function applyVmixReading(
   parts: ServerParts, reading: SlotState, session: string,
   ctx: Pick<ReadingContext, 'cues' | 'items' | 'slotOf' | 'now'> & { showId: string },
+): ServerParts {
+  const next = foldVmixReading(parts, reading, session, ctx);
+  if (!reading.player || !next.ownership.vmixUnsure) return next;
+  const at = slotAddress({ adapter: 'vmix', player: reading.player });
+  if (holdsSomething(reading) && !Object.values(next.ownership.onAir).some((live) => slotAddress(live.slot) === at)) return next;
+  return { ...next, ownership: settle(parts.ownership, { ...next.ownership, vmixUnsure: withoutUnsure(next.ownership, at) }) };
+}
+
+function foldVmixReading(
+  parts: ServerParts, reading: SlotState, session: string,
+  ctx: Parameters<typeof applyVmixReading>[3],
 ): ServerParts {
   if (!reading.player) return parts;
   const slot: VmixPlayerSlot = { adapter: 'vmix', player: reading.player };
@@ -572,7 +608,7 @@ export function applyAccepted(
   return {
     ownership: settle(ownership, {
       ...ownership, onAir, generations, replaced, unidentified, sequences,
-      ...(a.verb === 'take' || a.verb === 'out' ? { obsHidden: withoutHidden(ownership, at), vmixUnnamed: withoutUnnamed(ownership, at) } : {}),
+      ...(a.verb === 'take' || a.verb === 'out' ? { obsHidden: withoutHidden(ownership, at), vmixUnnamed: withoutUnnamed(ownership, at), vmixUnsure: withoutUnsure(ownership, at) } : {}),
     }),
     timing: nextTiming,
   };
@@ -627,6 +663,8 @@ export function applyClearedSlot(parts: ServerParts, action: { slot: Slot; gener
       replaced: Object.fromEntries(Object.entries(ownership.replaced).filter(([, live]) => slotAddress(live.slot) !== at)),
       unidentified: ownership.unidentified.filter(u => slotAddress(u.slot) !== at),
       obsHidden: withoutHidden(ownership, at), vmixUnnamed: withoutUnnamed(ownership, at),
+      // Only an accepted action settles a Take that may be playing: the page also lets go of a player it lost track of.
+      ...(action.generation === undefined ? {} : { vmixUnsure: withoutUnsure(ownership, at) }),
       queued: exceptSlot(ownership.queued), sequences: exceptSlot(ownership.sequences),
       generations: action.generation === undefined ? ownership.generations : { ...ownership.generations, [at]: { generation: action.generation, ...(action.session ? { session: action.session } : {}) } },
     }),
