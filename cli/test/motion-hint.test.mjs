@@ -59,6 +59,13 @@ test('even speed is right for a countdown bar, a drift and a curve drawn with ke
   const inTurn = { '#name': move('opacity', 0, 1, 0, 0.4), '#title': move('opacity', 0, 1, 0.2, 0.6) };
   assert.equal(motionHint(graphic({ ...inTurn, '#bar': move('scaleX', 1, 0, 0, 10, 'none') })), null);
   assert.equal(motionHint(graphic({ ...inTurn, '#ground': move('scale', 1, 1.08, 0, 8, 'none') })), null);
+  assert.equal(motionHint(graphic({ '#bar': move('scaleX', 1, 0, 0, 10, 'none') })), null);
+  // They hide nothing about the entrance beside them.
+  const bar = { '#bar': move('scaleX', 1, 0, 0, 10, 'none') };
+  assert.match(motionHint(graphic({ '#panel': move('x', -400, 0, 0, 0.5, 'none'), '#name': move('x', -400, 0, 0, 0.5, 'none'), ...bar })), /one even speed/);
+  assert.match(motionHint(graphic({ ...fades, ...bar })), /only fades in/);
+  // A long move that slows down is the entrance.
+  assert.equal(motionHint(graphic({ ...fades, '#panel': move('x', -400, 0, 0, 2) })), null);
   const curve = { x: [[0, -400], [0.1, -150], [0.2, -50], [0.35, -10], [0.5, 0]].map(([time, value]) => ({ time, value, ease: 'none' })) };
   assert.equal(motionHint(graphic({ ...inTurn, '#panel': curve })), null);
 });
