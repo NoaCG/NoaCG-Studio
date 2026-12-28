@@ -624,6 +624,14 @@ test('the model of a project never changes by itself, also when the agent begins
   await bench.newConversation();
   assert.deepEqual(await said(), ['large-3', 'large-3']);
   assert.equal((await bench.view()).notice, null);
+  // It is not offered at all for a while. The person is told, and has it again as soon as it is back.
+  usual({ behind: 'Small', without: true });
+  await bench.newConversation();
+  await said();
+  assert.match((await bench.view()).notice, /does not offer Large 3 now\. It goes on with Small until you choose/);
+  usual({ behind: 'Small' });
+  await bench.newConversation();
+  assert.deepEqual(await said(), ['large-3', 'large-3']);
   // Another project begins with what the agent takes by itself, and that is said beside its name.
   usual({ own: 'small' });
   await bench.create('Second');

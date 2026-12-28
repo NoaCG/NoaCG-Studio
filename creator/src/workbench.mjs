@@ -407,15 +407,21 @@ export class Workbench {
    *  change at any time, by its settings or for another project. */
   async #stayWith(open, agent) {
     const { project } = open;
+    const model = this.#modelToSend(open, agent);
+    // One that is not offered now can come back, as after a change between an account and a key. Only the person changes it.
+    if (!model || project.modelNames?.[agent.id]) return;
+    await this.rememberFor(project.id, { models: { ...project.models, [agent.id]: model }, modelNames: { ...project.modelNames, [agent.id]: this.#nameOf(agent.id, model) } }).catch(() => { /* the same again with the next message */ });
+  }
+
+  /** The model for a message, and a word to the person when it is not the one that the project had. */
+  #modelToSend(open, agent) {
     const model = this.#model(open, agent.id);
-    if (!model) return;
-    const name = this.#nameOf(agent.id, model);
-    const [chosen, was] = [project.models?.[agent.id], project.modelNames?.[agent.id]];
-    if (chosen === model && was === name) return;
-    if (was && was !== name) open.notice = `${agent.name} does not offer ${was} now. It goes on with ${name}.`;
-    // It can come back, as after a change between an account and a key, and the choice still counts then.
-    if (chosen && !this.#nameOf(agent.id, chosen)) return;
-    await this.rememberFor(project.id, { models: { ...project.models, [agent.id]: model }, modelNames: { ...project.modelNames, [agent.id]: name } }).catch(() => { /* the same again with the next message */ });
+    const [was, name] = [open.project.modelNames?.[agent.id], this.#nameOf(agent.id, model)];
+    if (was && name && was !== name) {
+      open.notice = `${agent.name} does not offer ${was} now. It goes on with ${name} until you choose another model.`;
+      this.onChange();
+    }
+    return model;
   }
 
   async #hearModels(agent, { value, choices }, fresh) {
@@ -844,7 +850,7 @@ export class Workbench {
       const brand = await this.own.brand(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
+      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
       // The first time the agent only now said which models it has.
       await this.#stayWith(open, agent);
       const said = talk.entries.slice(Math.max(0, talk.entries.findLastIndex(({ type }) => type === 'person')));
