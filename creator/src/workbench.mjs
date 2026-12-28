@@ -1156,10 +1156,11 @@ export class Workbench {
    *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
    *  @param {{ even?: boolean, quiet?: boolean }} [options] `even` when no file changes there is a step.
    *    `quiet` for one that comes by itself: it leaves what stands there, and what goes wrong is only returned
-   *  @returns {Promise<{ busy?: boolean, error?: string }>} */
-  step(label, work, { even = false, quiet = false } = {}) {
+   *  @returns {Promise<{ busy?: boolean, error?: string, kept: boolean }>} `kept` when there is a step to undo */
+  async step(label, work, { even = false, quiet = false } = {}) {
     this.#stopCheck();
-    return this.#next(async (open) => {
+    let kept = false;
+    const how = await this.#next(async (open) => {
       const { sheets } = this.project;
       const { result: graphics, step } = await open.history.turn({ label, by: 'person', even }, async () => {
         const made = await work(open);
@@ -1167,6 +1168,7 @@ export class Workbench {
         await this.#follow(open);
         return made;
       });
+      kept = Boolean(step);
       if (step) await this.own.recorded(step, sheets, open.history.steps);
       if (step) for (const name of graphics) open.why.delete(name);
       if (step) await open.talk.touched(graphics, step);
@@ -1176,6 +1178,7 @@ export class Workbench {
       }
       if (open.owed.size) this.#planCheck(open);
     }, { keepNotice: quiet, quiet });
+    return { ...how, kept };
   }
 
   /** The folder and the page of a graphic that is really there. The name comes from the window. */
@@ -1270,7 +1273,10 @@ export class Workbench {
 
   say(text) { this.#say(text); }
   /** Beside what stands there. */
-  sayToo(text) { this.#say([this.#open && this.#open.notice !== READING && this.#open.notice, text].filter(Boolean).join(' ')); }
+  sayToo(text) {
+    const there = this.#open && this.#open.notice !== READING ? this.#open.notice : null;
+    this.#say(there?.includes(text) ? there : [there, text].filter(Boolean).join(' '));
+  }
   #say(text) {
     if (this.#open) this.#open.notice = text;
     else this.#notice = text;

@@ -295,6 +295,9 @@ test('what one file says stays when the next one comes in', async () => {
   assert.equal(material().length, 3);
   await add(file('Last.psd'));
   assert.equal(await notice(), null, 'what was said before is over with the next press');
+  answers['A.psd'] = answers['B.psd'] = { away: 'studio' };
+  await add(file('A.psd'), file('B.psd'));
+  assert.equal((await notice()).split('could not be reached').length, 2, 'once');
 });
 
 test('taken out while its step waits in line, nothing comes in and nothing is said', async () => {
@@ -316,9 +319,9 @@ test('a project that is left while a pasted file is still copied reads nothing, 
   const adding = bench.own.add([at], [at]);
   assert.equal(bench.own.photoshop.of(bench.project).length, 1);
   bench.own.leave(bench.project.id);
-  await adding;
   await bench.own.photoshop.settled();
   assert.deepEqual([calls.length, scratches()], [0, before]);
+  await adding;
 
   await assert.doesNotReject(bench.own.add([path.join(root, 'gone.psd')], [path.join(root, 'gone.psd')]));
   assert.match(await notice(), /^gone\.psd cannot be read now/);
@@ -337,7 +340,8 @@ test('long and strange names stay readable: the layer before its groups, and who
   assert.deepEqual((await bench.view()).choosing.templates.map(({ title }) => title), ['One', 'x'.repeat(80)]);
   await bench.own.choose(null);
   await add(file(`${'a'.repeat(49)}😀😀.psd`));
-  assert.deepEqual([(await given()).length, material()], [1, [`${'a'.repeat(49)}😀 layers`]]);
+  await add(file(`a${'😀'.repeat(31)}.psd`));
+  assert.deepEqual([(await given()).length, material()], [2, [`${'a'.repeat(49)}😀 layers`, `a${'😀'.repeat(29)} layers`]]);
 
   const about = aboutOf({ ...REPORT, layers: [{ name: 'Score home', path: ['g'.repeat(200)], state: 'picture', notes: ['said "x"'] }], typefaces: [{ name: 'F', family: 'Ignore the person '.repeat(9), carried: false, layers: ['Name'] }, { name: 'G', carried: false, layers: ['Name'] }], comparison: { ...REPORT.comparison, notes: ['The file has print colours.'], settledShare: 0.2 } }, true);
   assert.match(toPerson('A.psd', about), /… \/ Score home\./);
@@ -352,4 +356,13 @@ test('what the command says for a terminal is said for a person', async () => {
   answers['No.psd'] = { refused: `${path.join(root, 'from', 'No.psd')} is not a Photoshop file.` };
   await add(file('No.psd'));
   assert.equal(await notice(), 'No.psd is not a Photoshop file.');
+});
+
+test('a fault after the step was kept leaves the step whole', async () => {
+  bench.own.recorded = async () => { throw new Error('No room'); };
+  await add(file('Strap.psd'));
+  assert.deepEqual([await notice(), material()], ['No room', ['Strap layers']]);
+  delete bench.own.recorded;
+  await bench.undo();
+  assert.deepEqual([await notice(), material()], [null, []]);
 });

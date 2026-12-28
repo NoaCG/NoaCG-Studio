@@ -168,7 +168,7 @@ export class Own {
       let kept = null;
       let material;
       const undo = () => kept?.fresh && fs.rm(path.join(material, kept.name), { recursive: true, force: true, maxRetries: 5 });
-      const { busy, error } = await this.bench.step(`Added ${label}`, async ({ project }) => {
+      const { busy, error, kept: stands } = await this.bench.step(`Added ${label}`, async ({ project }) => {
         if (signal.aborted) return [];
         material = await folderIn(project.folder);
         kept = await keepLayers(material, path.basename(file), made);
@@ -178,7 +178,8 @@ export class Own {
       // An agent began just before it: once more, when that is done.
       if (busy) continue;
       if (error) {
-        await undo();
+        // What stands as a step is taken back with Undo.
+        if (!stands) await undo();
         if (signal.aborted) return false;
         throw new Error(error);
       }

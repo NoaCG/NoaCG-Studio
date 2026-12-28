@@ -100,7 +100,7 @@ async function alike(one, other) {
 /** Puts finished layers into a project, or finds them there.
  *  @returns {Promise<{ name: string, fresh: boolean }>} the name of their folder, and whether it was made now */
 export async function keepLayers(material, name, made) {
-  const stem = [...folderName(path.parse(name).name)].slice(0, 50).join('').trim();
+  const stem = [...folderName(path.parse(name).name)].slice(0, 50).join('').replace(/\p{Cs}/gu, '').trim();
   for (let n = 1; ; n += 1) {
     const wanted = `${stem} layers${n === 1 ? '' : ` ${n}`}`;
     const at = path.join(material, wanted);
@@ -139,7 +139,15 @@ export class Photoshop {
   }
 
   /** @param {boolean} passing whether the file is only there for now */
-  async add(project, file, passing) {
+  add(project, file, passing) { return this.#during(this.#add(project, file, passing)); }
+
+  /** Known until it is done. */
+  async #during(work) {
+    this.#going.add(work);
+    try { return await work; } finally { this.#going.delete(work); }
+  }
+
+  async #add(project, file, passing) {
     const one = { id: `reading ${randomUUID()}`, label: path.basename(file), project: project.id, file, stop: new AbortController(), tries: 0 };
     // At once, so that taking it out or leaving the project ends it from here on.
     this.#all.push(one);
@@ -182,7 +190,7 @@ export class Photoshop {
   /** All that was begun is done, and nothing of it is left on the disk. */
   async settled() {
     await this.#line;
-    await Promise.all(this.#going);
+    await Promise.allSettled(this.#going);
   }
 
   async #end(one) {
@@ -190,10 +198,7 @@ export class Photoshop {
     one.stop.abort();
     this.changed();
     if (!one.scratch) return;
-    const going = fs.rm(one.scratch, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-    this.#going.add(going);
-    await going;
-    this.#going.delete(going);
+    await this.#during(fs.rm(one.scratch, { recursive: true, force: true, maxRetries: 5 }).catch(() => {}));
   }
 
   #next(one, board) {
