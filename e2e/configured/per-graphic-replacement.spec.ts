@@ -508,7 +508,9 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   let asked = 0;
-  await page.route(/\/rpc\/control_publish/, async (route) => {
+  // A publish writes the row, or its parts in several calls.
+  await page.route(/\/rest\/v1\/(control_shows|rpc\/control_publish_parts)/, async (route) => {
+    if (!['POST', 'PATCH'].includes(route.request().method())) return route.continue();
     asked += 1;
     await held;
     await route.continue();
