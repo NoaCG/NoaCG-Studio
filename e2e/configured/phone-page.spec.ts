@@ -18,8 +18,9 @@ test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 
 const SCORE = 'Score and clock';
 const PHONE = devices['iPhone 13'];
-/** Whatever can change air or the show: a press, a figure, a publish, the panel, a source. */
-const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source|control_panel|control_ping)|\/rest\/v1\/control_shows/;
+/** Whatever can change air or the show: a press, a figure, a publish, a save, the panel, a source.
+ *  The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
+const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source|control_panel|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
 
 /** Home Ice published from the computer. Its score card and four cues are pinned as it comes. `bound`
  *  connects the first team's score to the production's data before it is published. */
@@ -32,7 +33,7 @@ async function publishHomeIce(page: Page, bound = false) {
   await page.locator('[data-entry="template"]').click();
   await page.locator('[data-build-mode="kit"]').click();
   await page.locator('.wz-browse-search').fill('ice hockey');
-  await page.getByRole('button', { name: /^Home Ice/ }).click();
+  await page.locator('.wz-kit-card', { hasText: 'Home Ice' }).click();
   await page.getByTestId('create-home-ice-go').click();
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(13, { timeout: 20_000 });
   if (bound) {
@@ -94,6 +95,8 @@ const hide = (phone: Page, hidden: boolean) =>
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
 
+/** What the computer says is on air. */
+const onAir = (page: Page) => page.getByTestId('live-cue-chip');
 const card = (phone: Page) => phone.getByTestId('live-block');
 const row = (phone: Page, name: string) => phone.getByTestId('phone-row').filter({ has: phone.getByText(name, { exact: true }) });
 const locked = (phone: Page) => expect(phone.getByTestId('phone-unlock')).toBeVisible();
@@ -114,9 +117,11 @@ const plays = (air: Page) => air.evaluate(() => document.body.getAttribute('data
 const misplaced = (phone: Page) =>
   phone.evaluate(() => {
     const bad = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} px wide`] : [];
-    const boxes = [...document.querySelectorAll<HTMLElement>('.phone button')].map((b) => ({ name: b.textContent, r: b.getBoundingClientRect() }));
+    const boxes = [...document.querySelectorAll<HTMLElement>('.phone button')].map((b) => ({ name: b.textContent, part: b.closest('.phone > *'), r: b.getBoundingClientRect() }));
     for (const { name, r } of boxes) if (r.width < 43.5 || r.height < 43.5 || r.left < 0 || r.right > innerWidth) bad.push(`${name}: ${r.width.toFixed()} x ${r.height.toFixed()} at ${r.left.toFixed()}`);
+    // The rows scroll under the foot, so only buttons of one part can stand too close.
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+      if (a.part !== b.part) return;
       const across = Math.max(a.r.left, b.r.left) - Math.min(a.r.right, b.r.right);
       const down = Math.max(a.r.top, b.r.top) - Math.min(a.r.bottom, b.r.bottom);
       if (Math.max(across, down) < 5.5) bad.push(`${a.name} and ${b.name} stand ${Math.max(across, down).toFixed(1)} px apart`);
@@ -142,6 +147,8 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
     expect(await misplaced(phone), `${width} px`).toEqual([]);
   }
   await phone.setViewportSize({ width: 390, height: 664 });
+  const teams = (await card(phone).getByTestId('live-card-team').last().boundingBox())!;
+  expect(teams.y + teams.height, 'both teams are in view').toBeLessThan((await phone.locator('.phone-foot').boundingBox())!.y);
 
   // AC-2 and AC-7: opening it wrote nothing, and locked nothing does.
   for (const button of await phone.locator('.phone button').all()) {
@@ -157,12 +164,13 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await row(phone, 'Goal').getByTestId('phone-play').dblclick();
   await expect(row(phone, 'Goal').getByTestId('phone-row-state')).toHaveText('On air');
   await expect.poll(() => plays(air)).toBe('1');
-  await expect(page.locator('.pd-cue.live')).toHaveCount(1);
-  expect(sent.length, sent.join()).toBe(1);
+  await expect(onAir(page)).toContainText('Goal');
+  const commands = () => sent.filter((url) => url.startsWith('rpc/control_send')).length;
+  expect(commands()).toBe(1);
   await row(phone, 'Goal').getByTestId('phone-out').dblclick();
   await expect(row(phone, 'Goal').getByTestId('phone-row-state')).toHaveText('Off air');
-  await expect(page.locator('.pd-cue.live')).toHaveCount(0);
-  expect(sent.length, sent.join()).toBe(2);
+  await expect(onAir(page)).toContainText('nothing on air');
+  expect(commands()).toBe(2);
 
   // AC-6: a goal from each side at once counts twice, and everybody shows it.
   await card(phone).getByTestId('live-block-play').click();
@@ -178,15 +186,15 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${SCORE}"]`).locator('#much1')).toHaveText('2');
 
   // AC-4: a tap on what takes a hold sends nothing; a full hold sends one command.
-  let before = sent.length;
+  let before = commands();
   await phone.getByTestId('verb-out-all').click();
   await hold(phone, 'verb-out-all', 600);
   await phone.waitForTimeout(700);
-  expect(sent.length).toBe(before);
+  expect(commands()).toBe(before);
   await hold(phone, 'verb-out-all');
   await expect(card(phone).getByTestId('machine-state-chip')).toHaveText('Off air');
-  await expect(page.locator('.pd-cue.live')).toHaveCount(0);
-  expect(sent.length, sent.slice(before).join()).toBe(before + 1);
+  await expect(onAir(page)).toContainText('nothing on air');
+  expect(commands()).toBe(before + 1);
 
   // AC-3: Out while Play has no answer. The Play is held on its way and answered after the Out.
   await phone.route('**/rpc/control_send_seq', async (route) => {
@@ -199,7 +207,7 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await row(phone, 'Penalty').getByTestId('phone-out').click();
   await phone.waitForTimeout(5_000);
   await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('Off air');
-  await expect(page.locator('.pd-cue.live')).toHaveCount(0);
+  await expect(onAir(page)).toContainText('nothing on air');
   await phone.unrouteAll({ behavior: 'ignoreErrors' });
 
   // D5: each way out of the page locks it.
@@ -209,13 +217,13 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await hide(phone, true);
   await hide(phone, false);
   await locked(phone);
-  before = sent.length;
+  before = commands();
   await row(phone, 'Goal').getByTestId('phone-play').click({ force: true });
   await unlock(phone);
   await phone.reload();
   await locked(phone);
   await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 30_000 });
-  expect(sent.length).toBe(before);
+  expect(commands()).toBe(before);
   await phone.context().close();
   await air.context().close();
 });
@@ -236,13 +244,20 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   // AC-5: nothing the phone sends arrives, and the browser has not noticed.
   await phone.route('**/rest/v1/rpc/**', (route) => route.abort());
   const goal = card(phone).getByRole('button', { name: /^Goal/ }).first();
-  await row(phone, 'Goal').getByTestId('phone-play').click();
+  await row(phone, 'Goal! Team 1').getByTestId('phone-play').click();
+  await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Sending');
+  await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Not confirmed', { timeout: 15_000 });
+  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output.');
   await goal.click();
   await row(phone, 'Penalty').getByTestId('phone-out').click();
-  await expect(row(phone, 'Goal').getByTestId('phone-row-state')).toHaveText('Not confirmed', { timeout: 15_000 });
-  await expect(phone.getByTestId('phone-line')).toHaveText(/^Not confirmed: .+\. Look at the output\.$/);
+  // Out has moved nothing yet, and the page does not say that it has.
+  await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('Sending');
+  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal NPI. Look at the output.', { timeout: 15_000 });
+  await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('Sending');
+  await expect(onAir(page)).toContainText('Penalty');
   await phone.unrouteAll({ behavior: 'ignoreErrors' });
-  await expect(page.locator('.pd-cue.live')).toHaveCount(1, { timeout: 15_000 });
+  await expect(onAir(page)).not.toContainText('Penalty', { timeout: 15_000 });
+  await expect(onAir(page)).toContainText(SCORE);
   await hide(phone, true);
   await hide(phone, false);
 
@@ -254,7 +269,7 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await phone.context().setOffline(false);
   await unlock(phone);
   await phone.waitForTimeout(30_000);
-  expect(await plays(air), 'the Goal picture never entered').toBe('2');
+  expect(await plays(air), 'the celebration never entered').toBe('2');
   expect(await scoreOn(air), 'the goal never counted').toBe('0');
   // The connected score still counts from here.
   await goal.click();

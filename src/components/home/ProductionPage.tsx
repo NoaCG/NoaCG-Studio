@@ -373,7 +373,7 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, onePinned, pinChips, playedCues, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
-import { createPhonePresses, phonePressLine, type PhonePress } from '../../control/phonePresses';
+import { createPhonePresses, phonePressLine, phoneStopOf, type PhonePress } from '../../control/phonePresses';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
 import type { PressDone } from '../../control/panelActions';
 import { createTakesOut } from '../../control/takesOut';
@@ -2656,11 +2656,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // What counts as this page's own save landing is control/cueShare.ts `createSaveWatch`.
   const teamShow = show ? !!show.teamId : null;
   useEffect(() => {
-    if (teamShow === null) return;
+    // The phone page edits nothing, so it has no save to announce.
+    if (teamShow === null || phone) return;
     const watch = createSaveWatch(cueShare.saved);
     if (!teamShow) return onSyncState((s) => watch.syncPhase(s.phase));
     return subscribeTeamState(() => watch.teamSaving(getTeamState().saving[id]));
-  }, [cueShare, id, teamShow]);
+  }, [cueShare, id, teamShow, phone]);
   /** The newest tree and records a selection resolves against; a published tree still unread is
    *  not one to take or judge from (control/selectionAir.ts `readable`). */
   const selectionFacts = useCallback(
@@ -6177,9 +6178,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       return took && { sure: took.ok || !took.uncertain, ...(took.ok || took.replaced ? {} : { note: took.note }) };
     });
   };
+  /** The cues that are up, or that a Play from here is putting up, for an Out to name. */
+  const phoneUp = (graphic?: string): Record<string, string> => {
+    const up: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => (m.kind === 'play' && m.graphic && m.cueId ? { [m.graphic]: m.cueId } : m.up)));
+    for (const [g, cue] of Object.entries(session.air.get().liveCue)) if (cue) up[g] = cue;
+    return graphic === undefined ? up : up[graphic] ? { [graphic]: up[graphic] } : {};
+  };
   const phoneOut = (graphic: string) => {
     if (!!phoneAway || !navigator.onLine) return;
-    if (phonePresses.stop({ kind: 'out', graphic, label: graphic }, async () => {
+    if (phonePresses.stop({ kind: 'out', graphic, up: phoneUp(graphic), label: graphic }, async () => {
       const went = await verbs.outGraphic(graphic);
       if (!went.ok && went.note) setNote(went.note);
       return went.uncertain ? 'unknown' : 'settled';
@@ -6188,12 +6195,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const phoneAllOut = () => {
     if (!!phoneAway || !navigator.onLine) return;
     // What came of it is on the note line, as on the production page.
-    phonePresses.stop({ kind: 'all', graphic: null, label: '' }, async () => { await outAll(); return 'settled'; });
+    phonePresses.stop({ kind: 'all', graphic: null, up: phoneUp(), label: '' }, async () => { await outAll(); return 'settled'; });
   };
   /** A Play of the graphic from this phone with no answer yet. One an Out replaced holds nothing. */
   const phoneTaking = (graphic: string) => {
     const mark = phoneState.marks.find((m) => m.kind === 'play' && m.graphic === graphic);
     return mark?.state === 'sending' ? 'sending' : mark ? takesNow.get(graphic) : undefined;
+  };
+  /** An Out of the graphic from this phone, in the card's words. Until it is answered the graphic may still be up. */
+  const phoneOuting = (graphic: string): 'sending' | 'unanswered' | undefined => {
+    const mark = phoneStopOf(phoneState.marks, graphic);
+    return mark && (mark.state === 'sending' ? 'sending' : 'unanswered');
   };
   /** The compact card's facts (home/LiveCard.tsx, on trial). Off air its names and figures are what a
    *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
@@ -6215,7 +6227,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Typed data airs beside the fields and leaves them as they were (graphicVerbs.ts `sendData`): unknown.
       values: !airKnown.current ? null : liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed ? takeValuesOf(meant, meant.values) : null,
       airKnown: airKnown.current,
-      taking: phone ? phoneTaking(b.graphic) : takesNow.get(b.graphic),
+      taking: phone ? (phoneOuting(b.graphic) ?? phoneTaking(b.graphic)) : takesNow.get(b.graphic),
       published: !!hostedSlug,
       ...(phone ? { phone: phoneCard } : {}),
     };
@@ -6257,7 +6269,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       ? undefined
       : phone
         // From the moment Play is pressed: an Out then replaces it.
-        ? { live: !!cueId || !!taking, press: () => phoneOut(b.graphic) }
+        ? { live: !!cueId || !!taking || phoneOuting(b.graphic) === 'unanswered', press: () => phoneOut(b.graphic) }
         : { live: !!cueId || taking === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) };
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
     const plays = cardDrawn && b.pinned && poolMachines.has(b.graphic)
@@ -6670,8 +6682,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   if (phone) {
     const airing = airKnown.current;
     const row = (id: string, name: string, graphic: string, live: boolean, play: PhoneRow['play']): PhoneRow => {
-      const mark = phoneState.marks.find((m) => m.graphic === graphic && (m.kind === 'out' ? live : m.kind === 'play' && m.cueId === id));
-      return { id, name, live, play, outOff: phoneCard.outOff || !(live || mark?.kind === 'play'), says: mark ? (mark.state === 'sending' ? 'Sending' : 'Not confirmed') : null };
+      const stop = phoneStopOf(phoneState.marks, graphic);
+      const mark = stop && (id === graphic || stop.up![graphic] === id) ? stop : phoneState.marks.find((m) => m.kind === 'play' && m.cueId === id);
+      return { id, name, live, play, outOff: phoneCard.outOff || !(live || mark?.kind === 'play' || mark?.state === 'unconfirmed'), says: mark ? (mark.state === 'sending' ? 'Sending' : 'Not confirmed') : null };
     };
     const own = chips.flatMap((c) => {
       const cue = c.kind === 'cue' && !c.gone ? cues.find((x) => x.id === c.id) : undefined;
@@ -6680,8 +6693,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const [play] = cardPlays([cue], { several: false, up: liveCue[graphic] || null, out: phoneTaking(graphic), refusal: cuePlayRefusal });
       return [{ graphic, row: row(cue.id, cue.label, graphic, c.live, { off: phoneCard.startOff || !!play.refused, ...(cue.typed !== undefined ? { elsewhere: ON_COMPUTER } : {}) }) }];
     });
-    const shown = new Set([...blockViews.map((b) => b.graphic), ...own.filter((r) => r.row.live).map((r) => r.graphic)]);
-    const others = liveLayers.filter((l) => !shown.has(l.graphic));
+    /** What an Out from here is taking off, still drawn until that is answered. */
+    const stopping: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => m.up));
+    const shown = new Set([...blockViews.map((b) => b.graphic), ...own.filter((r) => r.row.live || stopping[r.graphic] === r.row.id).map((r) => r.graphic)]);
+    const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping)])].filter((g) => !shown.has(g));
     const unsure = phonePressLine(phoneState.marks);
     const text = phoneAway ?? unsure ?? (airing ? note : 'Checking what is on air.');
     return (
@@ -6695,7 +6710,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         cards={blockViews}
         rows={own.map((r) => r.row)}
         more={chips.some((c) => !c.gone && (c.kind === 'folder' || !own.some((r) => r.row.id === c.id)))}
-        also={others.map((l) => row(l.graphic, l.graphic, l.graphic, true, null))}
+        also={others.map((g) => row(g, g, g, !!liveCue[g], null))}
         airWords={airing ? { on: 'On air', off: 'Off air' } : liveRecovered ? { on: 'Last heard on air', off: 'Last heard off air' } : { on: 'Checking', off: 'Checking' }}
         onPlay={phonePlay}
         onOut={(rowId) => {

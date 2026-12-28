@@ -27,6 +27,9 @@ export interface PhonePress {
   graphic: string | null;
   /** The cue a Play puts up. */
   cueId?: string;
+  /** The cue that an Out or All out takes off, by graphic. The page drops it from what is up as the
+   *  press leaves, before anybody has answered. */
+  up?: Readonly<Record<string, string>>;
   /** What the line names it by. */
   label: string;
 }
@@ -196,6 +199,9 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
     },
   };
 }
+
+/** The Out or All out that is taking a graphic off, while it has no answer or was not confirmed. */
+export const phoneStopOf = (marks: readonly PhoneMark[], graphic: string): PhoneMark | undefined => marks.find((m) => m.up?.[graphic] !== undefined);
 
 /** What the page's one line says about its presses, or null. The newest one not confirmed is named. */
 export function phonePressLine(marks: readonly PhoneMark[]): string | null {
