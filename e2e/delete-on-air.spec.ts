@@ -1,0 +1,213 @@
+// covers: src/control/removalAir.ts, src/components/home/{RemovalQuestion,CueRundown,ProductionPage}.tsx
+// covers: src/components/home/useRundownAuthoring.ts, src/styles/playout-dashboard.css
+//
+// A DELETE THAT TAKES SOMETHING OFF AIR ASKS FIRST (issue #4924), over a faked NoaCG Bridge: a server clip
+// on air by key, menu and selection, what ends the question, an Out that does not go through, a Take
+// still on its way, and the deletes that ask nothing. A graphic of a published production, which airs
+// through the cloud, is e2e/configured/delete-on-air.spec.ts; the rules are scripts/removal-air.test.mjs.
+
+import { test, expect, type Page } from '@playwright/test';
+import { bootstrapGraphic } from './_create';
+import { settleDurableWrites } from './_durable';
+import { evaluateInPage } from './_evaluate';
+import { fakeBridge, seedSettings, type Fake } from './_fakeBridge';
+import { holdKeyRepeats, parkFocusOffControls } from './_keys';
+
+const LONG = 'Closing interview with Professor Maximiliana Featherstonehaugh-Cholmondeley, full length';
+
+/** Hairline's cue, then one cue for each clip, each on a layer of its own. */
+async function production(page: Page, clips: string[]): Promise<Fake> {
+  const fake = await fakeBridge(page);
+  await seedSettings(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await evaluateInPage(page, async (names) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useTemplateStore, flushPendingProject } = await __noacgImport('/src/store/templateStore.ts');
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    const { id } = m.createShowNamedChecked('Evening News').show;
+    m.addGraphicToShow(id, useTemplateStore.getState().template);
+    names.forEach((name, i) => m.addPlayoutItem(id, { adapter: 'casparcg', kind: 'media', channel: 2, layer: 10 + i, name, mediaKind: 'movie' } as never));
+    flushPendingProject();
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    useRouter.getState().navigate({ view: 'production', id });
+    await new Promise((resolve) => setTimeout(resolve));
+  }, clips);
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect(rows(page)).toHaveCount(clips.length + 1);
+  return fake;
+}
+
+const rows = (page: Page) => page.getByTestId('cue-list').locator('.pd-cue');
+const row = (page: Page, name: string) => rows(page).filter({ hasText: name });
+const ask = (page: Page) => page.getByTestId('removal-ask');
+const verbs = (fake: Fake) => fake.actions.map((a) => a.verb);
+
+async function select(page: Page, name: string): Promise<void> {
+  await row(page, name).getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+}
+async function take(page: Page, name: string): Promise<void> {
+  await select(page, name);
+  await page.keyboard.press('Space');
+  await expect(row(page, name)).toContainText('ON AIR');
+}
+async function menu(page: Page, name: string, item: string): Promise<void> {
+  await row(page, name).hover();
+  await row(page, name).getByTestId('cue-menu').click();
+  await page.getByTestId(item).click();
+}
+
+test('Delete on a clip that is on air asks, and Keep, Escape or an Out leave the rest as it was', async ({ page }) => {
+  const fake = await production(page, ['ALPHA', 'BETA']);
+  await take(page, 'ALPHA');
+
+  // Asked, with nothing sent and nothing removed. Focus stays where it was.
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toContainText('“ALPHA” is on air. Take it off air and remove it?');
+  expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="removal-ask"]') === null)).toBe(true);
+  // A held or second Delete answers nothing.
+  await holdKeyRepeats(page, 4, 'Delete', 'Delete');
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toBeVisible();
+  expect(verbs(fake)).toEqual(['take']);
+  await expect(rows(page)).toHaveCount(3);
+
+  await page.getByTestId('removal-no').click();
+  await expect(ask(page)).toHaveCount(0);
+  await expect(row(page, 'ALPHA')).toContainText('ON AIR');
+
+  // Escape ends the question, and nothing else.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ask(page)).toHaveCount(0);
+  await expect(row(page, 'ALPHA')).toContainText('ON AIR');
+
+  // SPACE is still the Take button's other half while the question stands: Out, here. The yes then
+  // removes a cue that is off air, with no second Out.
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(row(page, 'ALPHA')).not.toContainText('ON AIR');
+  await page.getByTestId('removal-yes').click();
+  await expect(row(page, 'ALPHA')).toHaveCount(0);
+  await expect(ask(page)).toHaveCount(0);
+  expect(verbs(fake).slice(1)).toEqual(['out']);
+
+  // Off air, nothing is asked.
+  await select(page, 'BETA');
+  await page.keyboard.press('Delete');
+  await expect(row(page, 'BETA')).toHaveCount(0);
+  await expect(ask(page)).toHaveCount(0);
+});
+
+test('the yes takes the clip off air first, from the menu and for a selection', async ({ page }) => {
+  const fake = await production(page, ['ALPHA', 'BETA', 'GAMMA']);
+  await take(page, 'ALPHA');
+  await menu(page, 'ALPHA', 'delete-cue');
+  await expect(ask(page)).toContainText('“ALPHA” is on air.');
+  await page.getByTestId('removal-yes').click();
+  await expect(row(page, 'ALPHA')).toHaveCount(0);
+  expect(verbs(fake)).toEqual(['take', 'out']);
+
+  // A selection names only what is up, once: the menu's own Confirm step does not come before it.
+  await take(page, 'BETA');
+  await row(page, 'GAMMA').getByTestId('select-cue').click({ modifiers: ['Shift'] });
+  await menu(page, 'GAMMA', 'delete-cue');
+  await expect(ask(page)).toContainText('“BETA” is on air. Take it off air and remove 2 cues?');
+  await page.getByTestId('removal-yes').click();
+  await expect(rows(page)).toHaveCount(1);
+  expect(verbs(fake)).toEqual(['take', 'out', 'take', 'out']);
+});
+
+test('an Out that does not go through keeps the cue, and says it may still be on air', async ({ page }) => {
+  const fake = await production(page, ['ALPHA']);
+  await take(page, 'ALPHA');
+  fake.refuse = (a) => (a.verb === 'out' ? 'CasparCG refused the command: 501 STOP FAILED.' : null);
+  await page.keyboard.press('Delete');
+  await page.getByTestId('removal-yes').click();
+  await expect(ask(page)).toContainText('Out did not go through. “ALPHA” may still be on air. Remove it anyway?');
+  await expect(row(page, 'ALPHA')).toContainText('ON AIR');
+  await page.getByTestId('removal-yes').click();
+  await expect(row(page, 'ALPHA')).toHaveCount(0);
+  // Tried once more on the way.
+  await expect.poll(() => verbs(fake)).toEqual(['take', 'out', 'out']);
+});
+
+test('a clip whose Take is still on its way is asked about, and does not stay up without a row', async ({ page }) => {
+  const fake = await production(page, ['ALPHA']);
+  const answer = Promise.withResolvers<void>();
+  fake.gate = (a) => (a.verb === 'take' ? answer.promise : undefined);
+  await select(page, 'ALPHA');
+  await page.keyboard.press('Space');
+  await expect.poll(() => verbs(fake)).toEqual(['take']);
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toContainText('“ALPHA” may be on air. Take it off air and remove it?');
+  await page.getByTestId('removal-yes').click();
+  await expect(ask(page)).toHaveCount(0);
+  await expect(row(page, 'ALPHA')).toHaveCount(1);
+  answer.resolve();
+  // The Out went after the Take on its slot, so the clip is off and the row goes, with nothing asked twice.
+  await expect(row(page, 'ALPHA')).toHaveCount(0);
+  expect(verbs(fake)).toEqual(['take', 'out']);
+  expect(fake.runs['2-10']).toBeUndefined();
+  await expect(ask(page)).toHaveCount(0);
+});
+
+test('a clip taken again while its Out is on the way is asked about again', async ({ page }) => {
+  const fake = await production(page, ['ALPHA']);
+  await take(page, 'ALPHA');
+  const answer = Promise.withResolvers<void>();
+  fake.gate = (a) => (a.verb === 'out' ? answer.promise : undefined);
+  await page.keyboard.press('Delete');
+  await page.getByTestId('removal-yes').click();
+  await expect.poll(() => verbs(fake)).toEqual(['take', 'out']);
+  // Re-take: the page still draws the clip on air.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('r');
+  await expect.poll(() => verbs(fake)).toEqual(['take', 'out', 'take']);
+  answer.resolve();
+  await expect(ask(page)).toContainText('“ALPHA” is on air. Take it off air and remove it?');
+  await expect(row(page, 'ALPHA')).toContainText('ON AIR');
+  await page.getByTestId('removal-yes').click();
+  await expect(row(page, 'ALPHA')).toHaveCount(0);
+  expect(fake.runs['2-10']).toBeUndefined();
+});
+
+test('a graphic up on a production that is not published goes without a question', async ({ page }) => {
+  await production(page, ['ALPHA']);
+  await select(page, 'Hairline');
+  await page.keyboard.press('Space');
+  // Up in this browser only.
+  await expect(row(page, 'Hairline')).toHaveClass(/up-here/);
+  await page.keyboard.press('Delete');
+  await expect(row(page, 'Hairline')).toHaveCount(0);
+  await expect(ask(page)).toHaveCount(0);
+});
+
+test('the question and both answers are in view with a long name and a note, on a phone too', async ({ page }, info) => {
+  await production(page, [LONG]);
+  await take(page, 'Closing');
+  await page.keyboard.press('Delete');
+  for (const [width, height] of [[1440, 900], [1024, 768], [360, 740]] as const) {
+    await page.setViewportSize({ width, height });
+    if (width === 360) { await page.getByTestId('removal-no').click(); await menu(page, 'Closing', 'delete-cue'); }
+    await expect(ask(page)).toBeVisible();
+    const over = await ask(page).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll('button')].filter((b) => {
+        const r = b.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return r.top < box.top || r.bottom > box.bottom || r.right > innerWidth || r.left < 0 || top !== b;
+      }).length;
+    });
+    expect(over, `answers cut or covered at ${width}`).toBe(0);
+    const text = await ask(page).locator('span').evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(text, `the question is cut at ${width}`).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath(`ask-${width}.png`) });
+  }
+  await settleDurableWrites(page);
+});

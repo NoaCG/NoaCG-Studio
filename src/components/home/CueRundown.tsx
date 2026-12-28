@@ -240,6 +240,7 @@ export default function CueRundown({
   removeCue,
   removeCues,
   removeGraphic,
+  removalAsks,
   newFolder,
   newEmptyFolder,
   duplicateCues,
@@ -387,6 +388,8 @@ export default function CueRundown({
   /** Remove the selected cues, in one write, each taken off air first as one removal would be. */
   removeCues: (cueIds: readonly string[]) => Promise<void>;
   removeGraphic: (poolId: string) => Promise<void>;
+  /** A delete that takes something off air asks by itself (home/RemovalQuestion.tsx), so the menu does not. */
+  removalAsks: (what: { cueIds: readonly string[]; sourceId?: string }) => boolean;
   newFolder: (cueIds: readonly string[]) => Promise<void>;
   /** A folder with no cue yet, after every cue (#3382). */
   newEmptyFolder: () => Promise<boolean>;
@@ -1758,7 +1761,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'range') {
+                        if (armedRemove !== 'range' && !removalAsks({ cueIds: [...range] })) {
                           setArmedRemove('range');
                           return;
                         }
@@ -1776,7 +1779,7 @@ export default function CueRundown({
                   <button
                     role="menuitem"
                     onClick={() => {
-                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue') {
+                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue' && !removalAsks({ cueIds: [cue.id] })) {
                         setArmedRemove('cue');
                         return;
                       }
@@ -1804,7 +1807,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'graphic') {
+                        if (armedRemove !== 'graphic' && !removalAsks({ cueIds: [], sourceId: cue.sourceId })) {
                           setArmedRemove('graphic');
                           return;
                         }
