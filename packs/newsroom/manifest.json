@@ -1,5 +1,5 @@
 {
-  "name": "Newsroom",
+  "name": "News Desk",
   "description": "A whole news programme: opening, top stories, headline, names, breaking news, place and time, quote, a map of any place in the world, ticker with a clock, and the mark of the channel.",
   "assemble": "parts/assemble.mjs",
   "graphics": [

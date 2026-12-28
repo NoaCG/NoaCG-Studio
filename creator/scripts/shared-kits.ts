@@ -22,9 +22,9 @@ const BEST = ['sticker-quiz', 'showtime-quiz', 'arcade-quiz', 'election'];
 const rank = ({ id }: { id: string }) => (BEST.includes(id) ? BEST.indexOf(id) : BEST.length);
 
 const notConnected = (publisher: string) => `Drawn by NoaCG. Not connected to or endorsed by ${publisher}.`;
-/** Each with the place of its Excel file, as in src/control/kitSheets.ts. */
+/** Each with the place of its Excel file, as in src/control/kitSheets.ts. An `id` where a kit has the set's already. */
 const SETS = [
-  { set: 'newsroom', pack: newsroom },
+  { id: 'news-desk', set: 'newsroom', pack: newsroom },
   { set: 'duel-cup', pack: duelCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
   { set: 'toon-cup', pack: toonCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
   { set: 'evening-talk', pack: eveningTalk },
@@ -35,8 +35,8 @@ const SETS = [
   { set: 'home-ice', pack: homeIce, sheet: 'home-ice/home-ice-sheet' },
   { set: 'boundary', pack: boundary, sheet: 'boundary/boundary-sheet' },
 ];
-const sets = SETS.map(({ set, pack, sheet, note }) => ({
-  id: set, name: pack.name, description: pack.description, set, sheet, ...(note && { note }),
+const sets = SETS.map(({ set, id = set, pack, sheet, note }) => ({
+  id, name: pack.name, description: pack.description, set, sheet, ...(note && { note }),
   graphics: pack.graphics.map(({ name, type }) => ({ type, design: `${set}/${name}`, name, starter: true })),
 }));
 

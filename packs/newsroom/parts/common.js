@@ -1,4 +1,4 @@
-// The Newsroom set. SPX calls update(), play(), stop(), next().
+// The News Desk set. SPX calls update(), play(), stop(), next().
 
 // The only addresses a picture field may set: a path in the package, http(s), a data:image payload,
 // a blob or a local file.

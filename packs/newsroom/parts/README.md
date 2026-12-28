@@ -1,4 +1,4 @@
-The sources of Newsroom. The pack build runs `assemble.mjs`, which writes the ten graphics from `graphics.mjs`, `common.*`, `clock.js`, `start.js`, `end.js` and each graphic's own part. The animation code comes from `src/templates/shared/animRuntime.ts` at that moment. The written folders are not in git.
+The sources of News Desk. The pack build runs `assemble.mjs`, which writes the ten graphics from `graphics.mjs`, `common.*`, `clock.js`, `start.js`, `end.js` and each graphic's own part. The animation code comes from `src/templates/shared/animRuntime.ts` at that moment. The written folders are not in git.
 
 Everything grows out of the edge of the picture, and every graphic has its own place, so all but the opening can be on air together: place and channel at the top, headline or name on the left, stories, map or quote on the right, breaking news and the ticker below. They keep out of each other's way when the size of all of them is changed together. One exception: eight very long stories make their column wider, and then it can reach a headline.
 

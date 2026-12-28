@@ -1,4 +1,4 @@
-// The ten graphics of the Newsroom set: words, fields and movement. The page, the styles and the
+// The ten graphics of the News Desk set: words, fields and movement. The page, the styles and the
 // code of each are in the files with its name.
 
 /** The set's look. A new look is these values, the same in every graphic. */

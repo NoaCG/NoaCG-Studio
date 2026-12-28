@@ -1,4 +1,4 @@
-// Writes the graphics of the Newsroom set: each one's template.html, style.css and logic.js from its
+// Writes the graphics of the News Desk set: each one's template.html, style.css and logic.js from its
 // own part plus what the set shares. Run: node packs/newsroom/parts/assemble.mjs
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -60,7 +60,7 @@ export async function assemble(target, look = LOOK) {
     writeFileSync(join(dir, 'template.html'), `<script>\n  window.SPXGCTemplateDefinition = ${JSON.stringify(definition, null, 2).replace(/</g, '\\u003c').replace(/\n/g, '\n  ')};\n</script>\n\n${body}\n`);
     // S(n) is a length that follows the size of the graphic, Z(n) a size of type.
     const css = (common + read(`${g.slug}.css`)).replace(/S\((-?\d+)\)/g, 'calc($1px * var(--scale))').replace(/Z\((\d+)\)/g, 'calc($1px * var(--scale) * var(--type-scale))');
-    writeFileSync(join(dir, 'style.css'), `/* ${g.name}, from NoaCG's Newsroom set. Edit freely: this file is yours. */\n\n${lookCss(look)}${css}`);
+    writeFileSync(join(dir, 'style.css'), `/* ${g.name}, from NoaCG's News Desk set. Edit freely: this file is yours. */\n\n${lookCss(look)}${css}`);
     const ease = { enter: 'power3.out', leave: 'power2.in' };
     const step = (name, at) => ({ name, ease: ease[at], ...g[at] });
     const region = emitAnimRegion({ version: 2, root: `.${g.slug}`, speed: 1, steps: [step('In', 'enter'), step('Out', 'leave')] });
