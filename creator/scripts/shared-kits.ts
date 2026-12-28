@@ -1,6 +1,7 @@
 // NoaCG's kits as data: which graphics each one starts with. The graphics themselves are made by
 // `noacg scaffold`'s own route, by type and design. The sets of NoaCG's own events are packs on
 // noacg.studio, and one Excel file fills all graphics of a set. scripts/build-shared.mjs runs this.
+import boundary from '../../public/packs/boundary.noacgpack.json';
 import duelCup from '../../public/packs/duel-cup.noacgpack.json';
 import electionNight from '../../public/packs/election-night.noacgpack.json';
 import homeGround from '../../public/packs/home-ground.noacgpack.json';
@@ -32,6 +33,7 @@ const SETS = [
   { set: 'home-ground', pack: homeGround, sheet: 'home-ground/home-ground-sheet' },
   { set: 'full-court', pack: fullCourt, sheet: 'full-court/full-court-sheet' },
   { set: 'home-ice', pack: homeIce, sheet: 'home-ice/home-ice-sheet' },
+  { set: 'boundary', pack: boundary, sheet: 'boundary/boundary-sheet' },
 ];
 const sets = SETS.map(({ set, pack, sheet, note }) => ({
   id: set, name: pack.name, description: pack.description, set, sheet, ...(note && { note }),

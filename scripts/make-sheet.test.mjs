@@ -36,6 +36,7 @@ const why = (plan, graphic) => plan.left.find((l) => l.graphic === graphic)?.why
 // Each pack, its workbook, and its graphics that are filled in only while the show runs, so that no row has them.
 const PACKS = [
   ['home-ice', 'Home Ice'],
+  ['boundary', 'Boundary', ['Four or six']],
   ['home-ground', 'Home Ground'],
   ['full-court', 'Full Court', ['Big play']],
   ['squad-cup', 'Squad Cup'],
