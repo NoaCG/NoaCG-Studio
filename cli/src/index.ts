@@ -70,7 +70,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
   picture <file> <dir>           Copy a picture you made into the graphic's images/ folder and print the
-                                 path to use. PNG, JPEG, WebP or GIF; never replaces a file.
+                                 path to use. PNG, JPEG, WebP or GIF; never replaces a file. A PNG or
+                                 JPEG over 500 kB is written as WebP, a tenth of the size.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
                                  [--zip <file.zip>], the checked package as one file: an OGraf Graphic
                                  for any OGraf renderer, and a NoaCG package.

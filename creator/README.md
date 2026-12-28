@@ -114,6 +114,8 @@ where the cursor is, and sends nothing. Windows does this with Microsoft's own o
 - On Linux a file that replaced another one can escape the preview's watcher, so `src/stage.mjs` looks too.
 - npm installs the ready part of `koffi` only on its own system. `package-window.mjs` unpacks it by hand.
 - Claude Code reports its sign-in a moment after the start.
+- What the program says during a press of the mouse is drawn after it (`app/ui/bridge.mjs`). Otherwise the
+  button can move away between down and up, and the press is lost.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
   validated copies.
 

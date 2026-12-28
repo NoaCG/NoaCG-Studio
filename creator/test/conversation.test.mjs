@@ -644,6 +644,8 @@ test('the first message says that everything may be used and that nothing has to
   const conversation = await talk();
   await conversation.send(agent, 'Hello');
   assert.match(memory()[0], /its image model and the web/);
+  assert.match(memory()[0], /"picture" command[^\n]*never holds words[^\n]*"filelist"[^\n]*"rundown\.json"/);
+  assert.match(memory()[0], /cannot make the picture[^\n]*say plainly[^\n]*plus button/);
   assert.match(memory()[0], /Do not run setup/);
 });
 

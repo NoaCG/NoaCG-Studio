@@ -284,7 +284,10 @@ const TYPES: Record<string, string> = { '.mjs': 'text/javascript', '.js': 'text/
  *  a stage the test builds. Answers whether the swap took. */
 async function outputWithBoot(page: Page, prefix: string, harness: string): Promise<() => boolean> {
   let html: string | null = null;
-  await page.route(`**/${prefix}/boot.js*`, (route) => route.fulfill({ contentType: 'text/javascript', body: harness }));
+  // As main.ts does: the page's code runs. Unsaid, output.html opens the page again three seconds
+  // after it loaded, in the middle of whatever the test is at.
+  const body = `window.__outputStarted?.();\n${harness}`;
+  await page.route(`**/${prefix}/boot.js*`, (route) => route.fulfill({ contentType: 'text/javascript', body }));
   await page.route(`**/${prefix}/output*`, async (route) => {
     if (html === null) {
       const real = await route.fetch({ url: new URL('/output?production=probe', route.request().url()).toString() });

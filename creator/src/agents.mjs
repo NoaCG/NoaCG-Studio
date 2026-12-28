@@ -55,6 +55,7 @@ export const AGENTS = {
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
       : 'A command that you allow can do everything your account can.',
+    advice: '- Your program has no image model, so you cannot make a photo or anything like one.',
     more: `It runs simple commands that only read, such as a list of files, without asking. A command can do anything your account can, such as download files.${process.platform === 'win32' ? ' Claude Code has no shell protection on Windows.' : ''}`,
   },
   codex: {

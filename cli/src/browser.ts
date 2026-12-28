@@ -23,12 +23,17 @@ import { browserExecutable } from './config.js';
 import type { KeptPage } from './keptPage.js';
 
 let browser: Browser | null = null;
+let launching: Promise<Browser> | null = null;
 let launchedWith = '';
 
 /** Launch (once) the Chromium the CLI drives: NOACG_BROWSER, else the system Chrome/Edge, else
- *  a Playwright-installed Chromium. */
+ *  a Playwright-installed Chromium. Calls that come while it starts wait for the same one: a second
+ *  would be out of reach of `closeBrowser`. */
 export async function launchBrowser(): Promise<Browser> {
-  if (browser) return browser;
+  return browser ?? (launching ??= launch().finally(() => { launching = null; }));
+}
+
+async function launch(): Promise<Browser> {
   // The one place Playwright is genuinely needed, so the one place it is loaded.
   const { chromium } = await import('playwright-core');
   const exe = browserExecutable();
@@ -68,7 +73,7 @@ let left = false;
 /** Ends the browser. A program that it started (an updater, say) can outlive it and keep its output open,
  *  and Playwright waits for that to close, without an end when the program left the browser's group. */
 export async function closeBrowser(): Promise<void> {
-  const b = browser;
+  const b = browser ?? (await launching?.catch(() => null));
   browser = null;
   if (b && !(await soon(b.close()))) left = true;
 }
