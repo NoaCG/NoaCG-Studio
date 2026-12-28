@@ -1775,11 +1775,15 @@ test('the very first start opens a finished show in its order, and only that one
 
 const SETS = KITS.filter((kit) => kit.set);
 for (const kit of SETS) {
-  test(`${kit.name} opens whole, and one Excel file fills it`, async () => {
+  test(`${kit.name} opens whole, ${kit.sheet ? 'and one Excel file fills it' : 'without an Excel file'}`, async () => {
     await bench.own.start(kit.id, kit.graphics.map((one) => one.design));
     await bench.settled();
     const names = bench.graphics.map((one) => one.name);
     assert.equal(names.length, kit.graphics.length);
+    if (!kit.sheet) {
+      for (const name of names) assert.equal((await bench.own.rows(name))?.sheet, undefined, `${name} is linked to no file`);
+      return;
+    }
     const files = await Promise.all(names.map((name) => bench.own.sheetFor(name)));
     const at = files[0].file;
     assert.equal(path.basename(at), `News ${kit.name}.xlsx`);
