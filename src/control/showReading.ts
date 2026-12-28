@@ -15,7 +15,7 @@ import { typedReadOnly } from '../model/ografTyped.ts';
 import { selectionReadOnly } from '../model/productionData.ts';
 import { canonical } from '../model/publishedRecord.ts';
 import { folderIdOf, folderMode, settleFolders } from '../model/showFolders.ts';
-import { cueOff, cueWhy, graphicTyping, type GraphicTyping } from './cueTyping.ts';
+import { cueOff, cueWhy, graphicTyping, reasonOf, type GraphicTyping } from './cueTyping.ts';
 
 /** The longest text that is read and changed. */
 export const TEXT_LIMIT = 20_000;
@@ -107,7 +107,7 @@ export function showTyping(show: Show, own: ReadonlySet<string>) {
     const typed = of.typed.filter((d) => {
       if (off.has(d.key)) kept[d.key] = 'a message or live data fills it';
       else if (valueIn(c, d).length > TEXT_LIMIT) kept[d.key] = 'its text is too long';
-      return kept[d.key] === undefined;
+      return reasonOf(kept, d.key) === undefined;
     });
     return { typed, kept, why: null };
   };

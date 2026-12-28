@@ -13,13 +13,13 @@ import type { PlayoutItem, Show, ShowCue, ShowFolder } from '../model/shows';
 import { cueKind } from '../model/controlCue.ts';
 import { nextGraphicCue, readAuto, takesNext } from '../model/cueEnd.ts';
 import { alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard } from '../model/obsScenes.ts';
-import { graphicLayer, seedValues } from '../model/poolGraphic.ts';
+import { graphicLayer, sceneCopyLayer, seedValues } from '../model/poolGraphic.ts';
 import { canonical } from '../model/publishedRecord.ts';
 import { scrubAudienceCues } from '../model/quizCues.ts';
 import { liveRundownRefusal, rundownRefusal, rundownView, sameValue } from '../model/rundownHistory.ts';
 import { folderMode, pruneFolders, settleFolders, throughRefusal } from '../model/showFolders.ts';
 import { effectiveEnd } from './cuePlayback.ts';
-import { LOOK_AGAIN } from './cueTyping.ts';
+import { LOOK_AGAIN, reasonOf } from './cueTyping.ts';
 import { sheetFields } from './cueSheet.ts';
 import { folderRun, playNextTarget, togetherPlan } from './serverPlayout.ts';
 import { cuePrint, laterCue, PLAYS, showTyping, valueIn } from './showReading.ts';
@@ -101,7 +101,8 @@ export interface ChangeList {
 }
 
 type SceneDeps = { freeLayer: (graphics: Show['graphics']) => number; guard?: SceneCopyGuard };
-const COPY_NOWHERE: SceneDeps = { freeLayer: () => 0 };
+/** The clean-up of a list: nothing on air holds it back, so it refuses nothing. */
+const listing = (show: Show): SceneDeps => ({ freeLayer: sceneCopyLayer(show) });
 
 // ── The show that some ticks make ─────────────────────────────────────────────
 
@@ -120,13 +121,28 @@ interface Meeting {
   changes: Map<string, ShowSuggestion['changes'][number]>;
   removes: Map<string, ShowSuggestion['removes'][number]>;
   adds: Map<string, ShowSuggestion['adds'][number]>;
+  /** The rows and folders that are to move and do not stand that way already. */
   moves: Set<string>;
+  /** The names of what it is about and the show no longer has. */
+  gone: string[];
 }
 
 function meet(show: Show, s: ShowSuggestion): Meeting {
-  const here = new Set((show.cues ?? []).map((c) => c.id));
+  const now = spotsOf(show), here = new Map(now);
   const pick = <T extends { id: string }>(all: readonly T[], there: boolean) => new Map(all.filter((x) => here.has(x.id) === there).map((x) => [rowKey(x.id), x] as const));
-  return { show, s, now: spotsOf(show), changes: pick(s.changes, true), removes: pick(s.removes, true), adds: pick(s.adds, false), moves: movesOf(s) };
+  const removes = pick(s.removes, true);
+  const suggested = movesOf(s);
+  const there = (key: string) => (key.startsWith('row:') ? here.has(key.slice(4)) : now.some(([, f]) => folderKey(f ?? '') === key));
+  // Whether a row stands as suggested already is asked of the rows that stay: nothing is placed by one that goes.
+  const staying = (spots: readonly Spot[]) => spots.filter(([id]) => !removes.has(rowKey(id)));
+  const possible = new Set([...suggested].filter(there));
+  const { unsure } = shifts(staying(now), staying(place(now, s.order, { moves: possible, adds: new Set(), ghosts: new Set([...removes.values()].map((r) => r.id)) })));
+  const nameOf = (id: string) => (Object.prototype.hasOwnProperty.call(s.names, id) ? s.names[id] : id);
+  return {
+    show, s, now, removes, changes: pick(s.changes, true), adds: pick(s.adds, false),
+    moves: new Set([...possible].filter((key) => unsure.has(key))),
+    gone: [...new Set([...s.changes.map((c) => rowKey(c.id)), ...suggested])].filter((key) => !there(key)).map((key) => nameOf(key.slice(key.indexOf(':') + 1))),
+  };
 }
 
 /** A copy whose cues and lists can be written without touching the show. */
@@ -186,7 +202,7 @@ function patched(cue: ShowCue, change: ShowSuggestion['changes'][number]): ShowC
 }
 
 /** The show with the ticked lines in it, or why a write would refuse it. */
-function prepared({ show, s, now, changes, removes, adds, moves }: Meeting, ticked: ReadonlySet<string>, deps: SceneDeps = COPY_NOWHERE): Show | string {
+function prepared({ show, s, now, changes, removes, adds, moves }: Meeting, ticked: ReadonlySet<string>, deps: SceneDeps = listing(show)): Show | string {
   const next = copied(show);
   const moving = new Set([...moves].filter((key) => ticked.has(key)));
   const adding = new Map([...adds].filter(([key]) => ticked.has(key)).map(([, a]) => [a.id, a]));
@@ -339,7 +355,7 @@ const RUNNING = 'Its folder is running.';
  */
 export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ticked?: ReadonlySet<string>): ChangeList {
   const { air, addressOf } = how;
-  const met = meet(show, s), { now, changes, removes, adds, moves } = met;
+  const met = meet(show, s), { now, changes, removes, adds, moves: moving, gone } = met;
   const typing = showTyping(show, how.own);
   const at = new Map(now), wanted = new Map(s.order);
   const cues = new Map((show.cues ?? []).map((c) => [c.id, c]));
@@ -347,12 +363,7 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
   const graphicName = (id: string) => show.graphics.find((g) => g.id === id)?.name ?? null;
   const nameOf = (id: string) => (Object.prototype.hasOwnProperty.call(s.names, id) ? s.names[id] : id);
 
-  // Moved since the read, and moved already the way it is suggested.
   const since = shifts(s.read, now).unsure;
-  const asWanted = shifts(now, place(now, s.order, { moves, adds: new Set(), ghosts: new Set() })).unsure;
-  const there = (key: string) => (key.startsWith('row:') ? at.has(key.slice(4)) : now.some(([, f]) => folderKey(f ?? '') === key));
-  const moving = new Set([...moves].filter((key) => there(key) && asWanted.has(key)));
-  const gone = [...new Set([...s.changes.map((c) => rowKey(c.id)), ...moves])].filter((key) => !there(key)).map((key) => nameOf(key.slice(key.indexOf(':') + 1)));
 
   const standing = (order: readonly Spot[], id: string, named: (id: string) => string): Standing => {
     const i = order.findIndex(([x]) => x === id);
@@ -382,8 +393,8 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
       joins(line, folder);
       if (!g) lock(line, 'Its graphic is no longer in the show.');
       else {
-        if (g.why) lock(line, `No new row of ${g.g.name} can be made here (${g.why}).`);
-        const cueNow = newCue(show, add, folder)!;
+        const cueNow = newCue(show, add, folder)!, { why } = typing.cue(cueNow);
+        if (why) lock(line, `No new row of ${g.g.name} can be made here (${why}).`);
         line.parts = g.typed.map((d) => partOf(d, '', '', valueIn(cueNow, d)));
         if (add.note) line.parts.unshift({ part: 'note', label: 'Note', was: '', now: '', to: add.note });
         for (const [field, to] of Object.entries(add.values)) {
@@ -427,7 +438,7 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
         if (is === to) continue;
         line.parts.push(d ? partOf(d, was, is, to) : { part, label: part === 'name' ? 'Name' : part === 'note' ? 'Note' : field!, was, now: is, to });
         if (later) lock(line, 'A later version of NoaCG made it, so it can only be moved.');
-        if (field !== null && !d) lock(line, `“${field}” cannot be changed here: ${why ?? kept[field] ?? 'it is not typed in this graphic now'}.`);
+        if (field !== null && !d) lock(line, `“${field}” cannot be changed here: ${why ?? reasonOf(kept, field) ?? 'it is not typed in this graphic now'}.`);
         const held = d ? heldValue(d, to) : null;
         const refused = field === null ? partRefusal(part as 'name' | 'note', to) : held && 'refused' in held ? held.refused : held && held.value !== to ? `${d!.label} cannot be “${to}”.` : null;
         if (refused) lock(line, refused);
@@ -459,13 +470,12 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
 
   // ── Together: what a line does beside the others that are ticked.
   const made = new Map<string, Show>();
-  /** With no guard and no layer to find, the clean-up refuses nothing. */
   const make = (keys: ReadonlySet<string>): Show => {
     const word = [...keys].sort().join(' ');
     if (!made.has(word)) made.set(word, prepared(met, keys) as Show);
     return made.get(word)!;
   };
-  const tidy = tidied(copied(show), show, COPY_NOWHERE) as Show;
+  const tidy = tidied(copied(show), show, listing(show)) as Show;
   const tidies = new Set(differences(show, tidy));
   const found = new Map<Show, string[]>();
   const diffs = (keys: ReadonlySet<string>): string[] => {
@@ -604,16 +614,23 @@ export function agreedChange(stored: Show, s: ShowSuggestion, how: ChangeHow, sh
   const ticked = new Set(shown.ticked);
   if (!ticked.size) return 'Nothing is ticked.';
   const list = listSuggestion(stored, s, how, ticked);
-  if (canonical(list) !== canonical(shown) || list.lines.some((l) => ticked.has(l.key) && l.locked)) return LOOK_AGAIN;
+  if (canonical(list) !== canonical(shown)) return LOOK_AGAIN;
+  const locked = list.lines.find((l) => ticked.has(l.key) && l.locked);
+  if (locked) return `${locked.name}: ${locked.locked}`;
+  const cues = new Set((stored.cues ?? []).map((c) => c.id));
   const met = meet(stored, s), next = prepared(met, ticked, deps);
   if (typeof next === 'string') return next;
   const planned = prepared(met, ticked) as Show;
-  const tidies = new Set(differences(stored, tidied(copied(stored), stored, COPY_NOWHERE) as Show));
+  const tidies = new Set(differences(stored, tidied(copied(stored), stored, listing(stored)) as Show));
   const named = new Set([...differences(stored, planned).filter((d) => tidies.has(d) || sentence(JSON.parse(d) as string[], stored, planned) !== null), ...list.lines.filter((l) => ticked.has(l.key)).flatMap(ownPaths)]);
+  if (cues.size !== (stored.cues ?? []).length) return 'Two rows of this show have the same id, so it cannot be changed this way.';
   const other = differences(stored, next).find((d) => !named.has(d));
   if (other) return unnamed(JSON.parse(other) as string[], stored, next);
   const reordered = list.lines.some((l) => ticked.has(l.key) && (l.kind === 'new' || l.move));
-  if (reordered && canonical(next.cues!.map((c) => c.id)) !== canonical(list.order.filter((r) => r.there).map((r) => r.id))) return LOOK_AGAIN;
+  // With nothing new or moved the order is the stored one, a folder that stands apart in it too.
+  const left = new Set(list.order.filter((r) => r.there).map((r) => r.id));
+  const order = reordered ? [...left] : [...cues].filter((id) => left.has(id));
+  if (canonical((next.cues ?? []).map((c) => c.id)) !== canonical(order)) return LOOK_AGAIN;
   const before = rundownView(stored), after = rundownView(next);
   // What a folder that plays through cannot hold is each line's own question (`stopped`).
   const faultOf = (slice: typeof after) => rundownRefusal({ ...slice, folders: slice.folders.map((f) => ({ ...f, mode: 'manual' as const })) });

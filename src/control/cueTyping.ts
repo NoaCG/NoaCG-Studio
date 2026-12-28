@@ -18,6 +18,9 @@ import { quizFields } from './quizSheet';
 /** What a press hears when the production is no longer the one that was looked at. */
 export const LOOK_AGAIN = 'The production has changed. Look again.';
 
+/** A field's reason among these, or undefined: a field may be called `constructor`. */
+export const reasonOf = (kept: Record<string, string> | undefined, field: string): string | undefined => (kept && Object.prototype.hasOwnProperty.call(kept, field) ? kept[field] : undefined);
+
 /** The fields a graphic's own buttons change: the score, a clock, a penalty. */
 export function pressedFields(js: string): Set<string> {
   return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));

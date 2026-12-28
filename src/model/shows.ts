@@ -87,8 +87,8 @@ import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { practised } from './practicePage.ts';
-import { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, seedValues } from './poolGraphic.ts';
-export { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, seedValues };
+import { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, sceneCopyLayer, seedValues } from './poolGraphic.ts';
+export { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, seedValues };
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -1536,7 +1536,7 @@ export function setSceneAirCues(showId: string, read: (() => ReadonlySet<string>
 function separationDeps(show: Show): { freeLayer: (graphics: Show['graphics']) => number; guard: SceneCopyGuard } {
   let air: ReadonlySet<string> | null = null;
   return {
-    freeLayer: (graphics) => nextFreeLayer([...graphics, ...(show.playoutItems ?? []).filter((i) => i.kind === 'template' && casparRouted(i))]),
+    freeLayer: sceneCopyLayer(show),
     guard: (cue) => {
       air ??= sceneAirCues.get(show.id)?.() ?? new Set();
       return sceneCopyRefusal(cue, air.has(cue.id));
@@ -4267,15 +4267,6 @@ export function setShowAudienceSlugs(
 // construction (owner decision, 2026-08-05) — two graphics on one layer replace each other on
 // air, and nothing is gained by starting from a state the operator has to repair. The number
 // stays fully editable; nobody has to think about it.
-
-/** The lowest layer no graphic of the pool is using, from the default upward — what the
- *  duplicate-layer warning offers as its one-click fix. */
-export function nextFreeLayer(graphics: Pick<SavedGraphic, 'layer'>[]): number {
-  const used = new Set(graphics.map(graphicLayer));
-  for (let n = DEFAULT_PLAYOUT_LAYER; n <= MAX_PLAYOUT_LAYER; n++) if (!used.has(n)) return n;
-  for (let n = MIN_PLAYOUT_LAYER; n < DEFAULT_PLAYOUT_LAYER; n++) if (!used.has(n)) return n;
-  return DEFAULT_PLAYOUT_LAYER;
-}
 
 /**
  * Which pool graphics SHARE a layer, keyed by that layer. The surface says so rather than letting

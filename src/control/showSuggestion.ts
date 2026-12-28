@@ -8,12 +8,16 @@ import type { FieldDescriptor } from '../model/fieldModel';
 import { sameValue } from '../model/rundownHistory.ts';
 import { foldersContiguous } from '../model/showFolders.ts';
 import { cellValue } from './cueSheet.ts';
+import { reasonOf } from './cueTyping.ts';
 import { TEXT_LIMIT, type ReadField, type ReadRow, type ShowReading } from './showReading.ts';
 import { rowKey, shifts, type Spot } from './showOrder.ts';
 
 const VERSION = 1;
 const MAX_ROWS = 200;
 const MAX_BYTES = 500_000;
+/** A show with more rows is not changed this way: comparing two orders takes time by the square of them. */
+const MAX_SHOW_ROWS = 2_000;
+const MAX_NAME = 200;
 const READ_DAYS = 30;
 export const READ_AGAIN = 'Read the show again.';
 export const RELOAD = 'A later version of NoaCG made this suggestion. Reload the page.';
@@ -31,7 +35,8 @@ export interface ShowSuggestion {
   adds: { id: string; graphic: string; name: string; note: string; values: Record<string, string> }[];
   /** `print`: the cue as it was read. */
   removes: { id: string; print: string }[];
-  /** The names, as they were read, of the rows and folders it is about, for one that is gone by then. */
+  /** The names, as they were read, of the rows and folders it is about, for one that is gone by then. The one
+   *  text here that Studio may not have: a page shows it as a quoted name, never as its own words. */
   names: Record<string, string>;
 }
 
@@ -111,6 +116,7 @@ export function suggestChange(read: ShowRead, edited: unknown, { newId, now }: {
   const file = showFile(reading);
   if (!isObject(edited) || edited.noacg !== 'show') return no('This is not a show file from NoaCG.');
   if (edited.v !== VERSION) return no(READ_AGAIN);
+  if (reading.rows.length > MAX_SHOW_ROWS) return no(`This show has more than ${MAX_SHOW_ROWS} rows, too many to change this way.`);
   if (!isObject(edited.show) || edited.show.id !== reading.show.id) return no(`This file is of another show, not “${reading.show.name}”.`);
   if (!Array.isArray(edited.rows) || (!edited.rows.length && reading.rows.length)) return no('The file has no rows. To remove a row, write `"remove": true` in it.');
 
@@ -182,7 +188,7 @@ export function suggestChange(read: ShowRead, edited: unknown, { newId, now }: {
           const f = fields.find((x) => x.id === key);
           if (f) change(`values.${key}`, `“${f.label}”`, before, own(values, key) ? values[key] : undefined, (t) => heldValue(descriptor(f), t));
         }
-        for (const key of Object.keys(values)) if (!own(row.values, key)) refuse(notChanged(name, key, row.fixed ?? row.kept?.[key] ?? graphics.get(row.graphic ?? '')?.kept?.[key]));
+        for (const key of Object.keys(values)) if (!own(row.values, key)) refuse(notChanged(name, key, row.fixed ?? reasonOf(row.kept, key) ?? reasonOf(graphics.get(row.graphic ?? '')?.kept, key)));
       }
       for (const key of Object.keys(raw)) {
         if (['id', 'name', 'note', 'folder', 'values', 'remove'].includes(key)) continue;
@@ -205,7 +211,7 @@ export function suggestChange(read: ShowRead, edited: unknown, { newId, now }: {
     if (raw.values !== undefined && !isObject(raw.values)) refuse(`${name}: “values” holds a text for each field.`);
     else for (const [key, value] of Object.entries(raw.values ?? {})) {
       const f = g.fields.find((x) => x.id === key), to = text(value);
-      if (!f) refuse(notChanged(name, key, g.kept?.[key]));
+      if (!f) refuse(notChanged(name, key, reasonOf(g.kept, key)));
       else if (to === null) refuse(`${name}: “${f.label}” is a text in quotes.`);
       else {
         const kept = heldValue(descriptor(f), to);
@@ -237,8 +243,8 @@ export function suggestChange(read: ShowRead, edited: unknown, { newId, now }: {
   const changed = about.size + suggestion.adds.length;
   const folders = new Set(order.map(([, folder]) => folder));
   suggestion.names = Object.fromEntries([
-    ...reading.rows.filter((r) => about.has(rowKey(r.id))).map((r) => [r.id, r.name]),
-    ...reading.folders.filter((f) => folders.has(f.id)).map((f) => [f.id, f.name]),
+    ...reading.rows.filter((r) => about.has(rowKey(r.id))).map((r) => [r.id, nameText(r.name)]),
+    ...reading.folders.filter((f) => folders.has(f.id)).map((f) => [f.id, nameText(f.name)]),
   ]);
   if (changed > MAX_ROWS) return no(`A suggestion changes at most ${MAX_ROWS} rows. This one changes ${changed}. Send it in parts.`);
   if (bytes(suggestion) > MAX_BYTES) return no('This suggestion is too large. Send it in parts.');
@@ -246,6 +252,8 @@ export function suggestChange(read: ShowRead, edited: unknown, { newId, now }: {
 }
 
 const notChanged = (row: string, field: string, why: string | undefined) => (why ? `${row}: “${field}” cannot be changed here: ${why}.` : `${row}: there is no field “${field}”.`);
+
+const nameText = (name: string) => name.slice(0, MAX_NAME).replace(new RegExp(BROKEN, 'g'), '');
 
 const firstText = (fields: readonly ReadField[], values: Record<string, string>) =>
   fields.filter((f) => f.kind === 'text' || f.kind === 'lines').map((f) => (values[f.id] ?? '').trim().split('\n')[0]).find((t) => t !== '');
@@ -274,9 +282,9 @@ export function readSuggestion(raw: unknown): { ok: true; suggestion: ShowSugges
   if (typeof raw.v === 'number' && raw.v > VERSION) return { ok: false, error: RELOAD };
   if (raw.v !== VERSION || !only(raw, ['v', 'show', 'read', 'order', 'changes', 'adds', 'removes', 'names'])) return bad;
   const { show, read, order, changes, adds, removes, names } = raw;
-  if (!isObject(show) || !only(show, ['id', 'name']) || !isId(show.id) || typeof show.name !== 'string' || !spots(read) || !spots(order) || !isObject(names)) return bad;
-  if (!Object.values(names).every((n) => typeof n === 'string')) return bad;
-  if (!list<ShowSuggestion['changes'][number]>(changes, (c) => only(c, ['id', 'parts']) && isId(c.id) && list<PartChange>(c.parts, (p) => only(p, ['part', 'was', 'to']) && isId(p.part) && /^(name|note|values\..+)$/s.test(p.part) && typeof p.was === 'string' && isText(p.to)))) return bad;
+  if (!isObject(show) || !only(show, ['id', 'name']) || !isId(show.id) || typeof show.name !== 'string' || !spots(read) || !spots(order) || read.length > MAX_SHOW_ROWS || !isObject(names)) return bad;
+  if (!Object.values(names).every((n) => isText(n) && n.length <= MAX_NAME)) return bad;
+  if (!list<ShowSuggestion['changes'][number]>(changes, (c) => only(c, ['id', 'parts']) && isId(c.id) && list<PartChange>(c.parts, (p) => only(p, ['part', 'was', 'to']) && isId(p.part) && /^(name|note|values\..+)$/s.test(p.part) && typeof p.was === 'string' && p.was.length <= TEXT_LIMIT && isText(p.to)))) return bad;
   if (!list<ShowSuggestion['adds'][number]>(adds, (a) => only(a, ['id', 'graphic', 'name', 'note', 'values']) && isId(a.id) && UUID.test(a.id) && isId(a.graphic) && isText(a.name) && isText(a.note) && texts(a.values))) return bad;
   if (!list<ShowSuggestion['removes'][number]>(removes, (r) => only(r, ['id', 'print']) && isId(r.id) && isId(r.print))) return bad;
   const was = new Set(read.map(([id]) => id)), is = new Set(order.map(([id]) => id));

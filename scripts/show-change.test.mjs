@@ -150,6 +150,8 @@ function press(suggestion, { ticks, air = {} } = {}) {
   else assert.deepEqual(show(), before, 'a refused press changed the show');
   return { list, error: done.error };
 }
+/** A line that cannot be ticked, ticked all the same: refused with its own reason. */
+const held = (suggestion, ticks) => { const { list, error } = press(suggestion, { ticks }); const l = list.lines.find((x) => list.ticked.includes(x.key) && x.locked); assert.ok(l); assert.equal(error, `${l.name}: ${l.locked}`); };
 const pressed = (suggestion, options) => { const { list, error } = press(suggestion, options); assert.equal(error, null); return list; };
 const only = (...ids) => (_ticked, list) => new Set(list.lines.filter((l) => ids.includes(l.id) || ids.includes(l.name)).map((l) => l.key));
 const but = (...ids) => (ticked, list) => new Set([...ticked].filter((key) => !list.lines.some((l) => l.key === key && (ids.includes(l.id) || ids.includes(l.name)))));
@@ -282,7 +284,7 @@ test('case 3: a graphic renamed since is still the same graphic; one that is gon
   removeShowCue('show', 'ben');
   const list = listSuggestion(show(), s, how());
   assert.equal(list.lines[0].locked, 'Its graphic is no longer in the show.');
-  assert.equal(press(s, { ticks: only('Maria') }).error, LOOK_AGAIN);
+  held(s, only('Maria'));
 });
 
 // ── Case 4 ────────────────────────────────────────────────────────────────────
@@ -362,6 +364,26 @@ test('case 4: an empty folder gets its first row, where the file has it', () => 
   assert.deepEqual(show().folders, [{ id: 'E', name: 'Break', mode: 'together' }]);
 });
 
+test('a move beside a removal is said, and made', () => {
+  const four = showOf([person('a', 'A', { auto: { after: 5, then: 'next' } }), person('b', 'B'), person('c', 'C'), person('d', 'D')]);
+  const swap = (more = () => {}) => (file, at) => { at('c').remove = true; more(at('b'), file); file.rows = [at('b'), at('c'), at('a'), ...file.rows.slice(3)]; };
+  let list = pressed(asked(start(four), swap((b) => { b.values.f1 = 'Coach'; })), { ticks: (_t, l) => new Set(l.lines.map((x) => x.key)) });
+  assert.deepEqual(line(list, 'b').move, { from: { after: 'A', folder: null }, to: { after: null, folder: null, plays: null } });
+  assert.deepEqual(labels(), ['B', 'A', 'D']);
+  list = pressed(asked(start(four), swap()), { ticks: (_t, l) => new Set(l.lines.map((x) => x.key)) });
+  assert.deepEqual([said(list), labels()], [['+ change B', '+ remove C'], ['B', 'A', 'D']]);
+  pressed(asked(start(four), swap((_b, file) => { file.rows.push({ graphic: 'g1', name: 'E' }); })), { ticks: (_t, l) => new Set(l.lines.map((x) => x.key)) });
+  assert.deepEqual(labels(), ['B', 'A', 'D', 'E']);
+});
+
+test('an old show with two rows of one id is left as it is', () => {
+  const s = asked(start(HOCKEY()), (_f, at) => { at('ben').name = 'Benjamin'; });
+  const key = [...store].find(([, v]) => v.includes('"Hockey"'))[0], stored = JSON.parse(store.get(key));
+  stored[0].cues.push({ ...stored[0].cues[1], label: 'Second Anna' });
+  store.set(key, JSON.stringify(stored));
+  assert.match(press(s).error, /^Two rows of this show have the same id/);
+});
+
 // ── Case 5 ────────────────────────────────────────────────────────────────────
 
 const device = (id, name, more = {}) => cue(id, '', name, {}, { source: 'control', control: { v: 1, kind: 'http', method: 'GET', url: 'http://10.0.0.9/secret-word', headers: [], body: '' }, ...more });
@@ -403,7 +425,7 @@ test('case 5: a change of a marked part is refused, and again when a changed pro
     const bad = forged({ id, parts: [{ part, was: '', to: 'y' }] });
     const list = listSuggestion(show(), bad, how());
     assert.ok(line(list, id).locked, `${id} ${part}`);
-    assert.equal(press(bad, { ticks: only(id) }).error, LOOK_AGAIN);
+    held(bad, only(id));
   }
   assert.ok(line(listSuggestion(show(), forged({ id: 'fed', parts: [{ part: 'values.f3', was: 'l', to: 'up' }] }), how()), 'fed').locked);
 });
@@ -442,7 +464,8 @@ test('a suggestion from outside is read strictly', () => {
     { ...s, adds: [{ ...add, id: 'x' }, s.adds[1]] }, { ...s, adds: [{ ...add, folderId: 'F' }, s.adds[1]] }, { ...s, adds: [{ ...add, values: { f0: 1 } }, s.adds[1]] },
     { ...s, changes: [{ id: 'nobody', parts: [{ part: 'name', was: '', to: 'x' }] }] }, { ...s, changes: [{ id: 'anna', parts: [{ part: 'control', was: '', to: 'x' }] }] },
     { ...s, changes: [{ id: 'anna', parts: [] }] }, { ...s, changes: [{ id: 'anna', parts: [{ part: 'note', was: '', to: 'x'.repeat(20_001) }] }] },
-    { ...s, removes: [{ id: 'anna', print: 'x' }, { id: 'anna', print: 'x' }] }, { ...s, names: { anna: 1 } },
+    { ...s, removes: [{ id: 'anna', print: 'x' }, { id: 'anna', print: 'x' }] }, { ...s, names: { anna: 1 } }, { ...s, names: { anna: 'a\u0007' } }, { ...s, names: { anna: 'x'.repeat(201) } },
+    { ...s, read: Array.from({ length: 2001 }, (_, i) => [`r${i}`, null]), order: [...Array.from({ length: 2001 }, (_, i) => [`r${i}`, null]), ...s.adds.map((a) => [a.id, null])] },
   ]) assert.equal(readSuggestion(bad).ok, false, JSON.stringify(bad)?.slice(0, 80));
 });
 
@@ -454,7 +477,7 @@ test('case 6: on air, next of a timer, in a running folder, and when air is not 
   let list = listSuggestion(show(), s, how({ cues: new Set(['cleo']), folders: new Set(['F']) }));
   assert.deepEqual(said(list), ['x change Anna', 'x remove Ben', '- change Cleo']);
   assert.deepEqual(line(list, 'cleo').why, ['On air now.']);
-  assert.equal(press(s, { air: { folders: new Set(['F']) }, ticks: only('anna') }).error, LOOK_AGAIN);
+  assert.equal(press(s, { air: { folders: new Set(['F']) }, ticks: only('anna') }).error, 'Anna: Its folder is running.');
 
   list = listSuggestion(show(), s, how({ next: new Set(['anna', 'ben']) }));
   assert.deepEqual(said(list), ['- change Anna', 'x remove Ben', '+ change Cleo']);
@@ -582,7 +605,7 @@ test('OBS scenes: a graphic in a second scene is done by hand, and a further sce
   const record = SCENES([person('anna', 'Anna', { folderId: 'S1', alsoIn: ['S2'] }), card('open', 'Opening', { folderId: 'S2' }), person('ben', 'Ben')]);
   let s = asked(start(record), (file) => addAfter(file, 'open', { graphic: 'g1', name: 'Maria', folder: 'S2' }));
   assert.match(listSuggestion(show(), s, how()).lines[0].locked, /^This row alone would put “Name” in two OBS scenes/);
-  assert.equal(press(s, { ticks: only('Maria') }).error, LOOK_AGAIN);
+  held(s, only('Maria'));
   s = asked(start(record), (file) => { moveRow(file, 'anna', 'ben').folder = null; });
   assert.deepEqual(pressed(s).lines[0].goes, ['“Anna” leaves “Close” too.', 'The folder “Wide” goes with it.']);
   // The scene's last row moves out while another scene's row is also in it: the scene stays.
@@ -609,7 +632,7 @@ test('an audience question that hides its answer keeps it off, and the line says
   const s = asked(start(record), (_f, at) => { at('q').values.f0 = 'Who won?'; });
   const list = listSuggestion(show(), s, how());
   assert.match(list.lines[0].locked, /^NoaCG empties “Correct answer” of “Q1”/);
-  assert.equal(press(s, { ticks: only('q') }).error, LOOK_AGAIN);
+  held(s, only('q'));
   // Also where the answer is the very thing that is suggested, in a changed row and in a new one.
   record.cues[0].values = { f0: 'Who won?', f1: '' };
   const answers = asked(start(record), (file, at) => { at('q').values.f1 = 'B'; addAfter(file, 'q', { graphic: 'g1', name: 'Q2', values: { f0: 'Who won?', f1: 'B' } }); });
@@ -660,41 +683,72 @@ test('orders: every move together is the suggested order, and the rest keeps its
   }
 });
 
-test('shows: random suggestions, changes in Studio meanwhile and random ticks change only what the list says', () => {
+/** A show with folders of every kind, clips, device cues, timers and, sometimes, OBS scenes. */
+function anyShow(rand) {
+  const some = (list) => list[Math.floor(rand() * list.length)];
+  const scenes = rand() < 0.4, items = [], cues = [];
+  const folders = ['F', 'G', 'H'].map((id) => ({ id, name: `Folder ${id}`, mode: some(['manual', 'together', 'through']), ...(rand() < 0.3 ? { end: 'loop' } : {}), ...(scenes && rand() < 0.7 ? { obsScene: true } : {}) }));
+  let next = 0, folder = null;
+  for (let i = 0; i < 5 + rand() * 6; i += 1) {
+    if (rand() < 0.45) folder = rand() < 0.6 && next < 3 ? folders[next++] : null;
+    const id = `c${i}`, r = rand(), more = { ...(folder ? { folderId: folder.id } : {}), ...(rand() < 0.15 ? { hotkey: `${i}` } : {}) };
+    if ((folder?.mode === 'through' && rand() < 0.95) || r < 0.25) {
+      items.push(item(id, { layer: 10 + Math.floor(rand() * 2) }));
+      cues.push(clip(id, `Row ${i}.`, { ...more, ...(rand() < 0.4 ? { playback: { end: 'next' } } : {}) }));
+    } else if (r < 0.35) cues.push(device(id, `Row ${i}.`, more));
+    else cues.push(some([person, card])(id, `Row ${i}.`, { ...more, ...(rand() < 0.3 ? { auto: { after: 5, then: some(['next', 'out-next', 'out']) } } : {}), ...(folder?.obsScene && rand() < 0.4 ? { alsoIn: ['F', 'G', 'H'].filter((f) => f !== folder.id) } : {}) }));
+  }
+  const used = folders.filter((f) => cues.some((c) => c.folderId === f.id) || (rand() < 0.3 && (f.empty = true)));
+  return showOf(cues, { folders: used, playoutItems: items, ...(scenes ? { obsScenes: true } : {}) });
+}
+
+test('shows: random suggestions, changes in Studio meanwhile, air and random ticks change only what the list says', () => {
   const rand = chance(11);
+  const some = (list) => list[Math.floor(rand() * list.length)];
   let wrote = 0;
-  for (let round = 0; round < 250; round += 1) {
-    const kinds = [person, card, person, card];
-    const cues = Array.from({ length: 4 + Math.floor(rand() * 5) }, (_, i) => kinds[i % 4](`c${i}`, `Row ${i}`, {
-      ...(i >= 1 && i < 3 ? { folderId: 'F' } : i >= 4 && i < 6 ? { folderId: 'G' } : {}), ...(rand() < 0.2 ? { auto: { after: 5, then: 'next' } } : {}), ...(rand() < 0.2 ? { hotkey: `${i}` } : {}),
-    }));
-    const folders = [{ id: 'F', name: 'Folder F', mode: rand() < 0.5 ? 'together' : 'manual' }, { id: 'G', name: 'Folder G', mode: 'manual' }].filter((f) => cues.some((c) => c.folderId === f.id));
-    const read = start(showOf(cues, { folders }));
+  for (let round = 0; round < 400; round += 1) {
+    start(anyShow(rand));
+    // One write first, so that what NoaCG tidies in a new record is done.
+    updateShowCue('show', 'c0', { note: 'n' });
+    const read = readNow();
     const s = asked(read, (file, at) => {
-      const order = shuffled(rand, file.rows.map((r) => [r.id, r.folder]));
-      file.rows = order.map(([id, folder]) => ({ ...at(id), folder }));
-      for (const row of file.rows) { const r = rand(); if (r < 0.15) row.remove = true; else if (r < 0.35) row.values.f0 = `New ${row.id}`; else if (r < 0.4) row.note = 'Note'; }
-      if (rand() < 0.7) addAfter(file, file.rows[file.rows.length - 1].id, { graphic: read.show.graphics[0].id, name: 'Added' });
-      if (rand() < 0.4) addAfter(file, null, { graphic: read.show.graphics[0].id, name: 'First' });
+      file.rows = shuffled(rand, file.rows.map((r) => [r.id, r.folder])).map(([id, folder]) => ({ ...at(id), folder }));
+      for (const row of file.rows) { const r = rand(); if (r < 0.15) row.remove = true; else if (r < 0.3 && row.values.f0 !== undefined) row.values.f0 = `New ${row.id}`; else if (r < 0.4) row.name = `Renamed ${row.id}.`; }
+      for (let i = 0; i < rand() * 3 && read.show.graphics.length; i += 1) {
+        const to = Math.floor(rand() * (file.rows.length + 1)), before = file.rows[to - 1]?.folder ?? null, after = file.rows[to]?.folder ?? null;
+        file.rows.splice(to, 0, { graphic: some(read.show.graphics).id, name: `Added ${i}.`, folder: before === after || rand() < 0.5 ? before : null });
+      }
     });
-    for (let i = 0; i < rand() * 3; i += 1) {
-      const now = show().cues, one = now[Math.floor(rand() * now.length)], two = now[Math.floor(rand() * now.length)], r = rand();
+    for (let i = 0; i < rand() * 3 - 0.5; i += 1) {
+      const now = show().cues, one = some(now), two = some(now), r = rand();
       if (r < 0.4) moveInRundown('show', { cueId: one.id }, { after: two.id });
       else if (r < 0.6 && now.length > 2) removeShowCue('show', one.id);
-      else if (r < 0.8) updateShowCue('show', one.id, { values: { f0: 'Studio' } });
+      else if (r < 0.8) updateShowCue('show', one.id, { label: `Studio ${one.id}.` });
       else if (one.folderId) moveInRundown('show', { folderId: one.folderId }, { end: true });
     }
-    const list = listSuggestion(show(), s, how());
-    for (const l of list.lines) if (l.why.length || l.locked) assert.ok(!list.ticked.includes(l.key));
-    const at = structuredClone(show()), key = [...store];
-    if (press(s).error === null) wrote += 1;
-    store.clear(); for (const [k, v] of key) store.set(k, v);
-    assert.deepEqual(show(), at);
-    const { error } = press(s, { ticks: (_t, l) => new Set(l.lines.filter((x) => !x.locked && rand() < 0.6).map((x) => x.key)) });
-    if (error === null) wrote += 1;
-    else assert.ok(error === 'Nothing is ticked.' || error === LOOK_AGAIN, error);
+    const before = structuredClone(show()), kept = [...store];
+    const few = (p) => new Set(before.cues.filter(() => rand() < p).map((c) => c.id));
+    const air = rand() < 0.5 ? {} : { cues: few(0.15), next: few(0.1), folders: new Set((before.folders ?? []).filter(() => rand() < 0.3).map((f) => f.id)) };
+    if (air.cues) air.sources = new Set(before.cues.filter((c) => air.cues.has(c.id) && c.sourceId).map((c) => c.sourceId));
+    const members = (of, folder) => JSON.stringify(of.cues.filter((c) => c.folderId === folder));
+    for (const ticks of [undefined, (_t, l) => new Set(l.lines.filter((x) => !x.locked && rand() < 0.6).map((x) => x.key))]) {
+      store.clear(); for (const [k, v] of kept) store.set(k, v);
+      const { list, error } = press(s, { ticks, air });
+      const stuck = list.lines.some((l) => list.ticked.includes(l.key) && l.locked);
+      assert.ok(error === null || error === 'Nothing is ticked.' || (ticks && stuck), `round ${round}: ${error}`);
+      if (error !== null) continue;
+      wrote += 1;
+      const after = show();
+      for (const id of [...(air.cues ?? []), ...(air.next ?? [])]) {
+        const now = after.cues.find((c) => c.id === id);
+        assert.ok(now, 'a cue on air, or next, went');
+        if (!ticks) assert.deepEqual(now, before.cues.find((c) => c.id === id), 'a cue on air, or next, changed by itself');
+      }
+      if (!list.also.length) for (const f of air.folders ?? []) assert.equal(members(after, f), members(before, f), 'a running folder changed');
+      if (!ticks) assert.deepEqual(list.byItself, [], 'something goes on air by itself after the first ticks');
+    }
   }
-  assert.ok(wrote > 250, `${wrote} presses wrote`);
+  assert.ok(wrote > 500, `${wrote} presses wrote`);
 });
 
 test('a large suggestion is listed quickly', () => {
