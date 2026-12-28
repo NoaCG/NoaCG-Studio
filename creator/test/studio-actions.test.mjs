@@ -219,6 +219,10 @@ test('a row that is still typed goes along to Studio, but is not in the picture 
   assert.ok(run.at(-1).includes('f0=Bo'));
 });
 
+test('a panel that is still loading says nothing, and makes no fault in its page', () => {
+  assert.equal(new Function('localStorage', 'window', `return ${nowShown()}`)({ getItem: () => null }, {}), null);
+});
+
 test('for SPX go the graphics of one shape and their cues, in their order', async () => {
   // Not in `root`: another test's Studio still empties that.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-spx-'));
