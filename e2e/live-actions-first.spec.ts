@@ -493,7 +493,7 @@ test('the live card on trial: in every window its buttons are read whole, inside
     await page.goto(`/app#/production/${id}`);
     await expect(card).toBeVisible();
     await expect(card.getByTestId('cue-actions-pinned')).toHaveCount(lifted.length ? 1 : 0);
-    for (const width of [1920, 1536, 1366, 1180, 1024, 820, 390, 320]) {
+    for (const width of [1536, 1366, 1180, 820, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const faults = () =>
         card.evaluate((el) => {

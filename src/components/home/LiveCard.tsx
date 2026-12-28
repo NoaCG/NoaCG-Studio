@@ -102,7 +102,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const band = layout.teams.length > 0;
   const shape = out && (plays.some((p) => p.name) || (band && card.cue !== null)) ? 'stack' : band ? 'band' : 'line';
   // More buttons than stand beside the state in a laptop's window: there they get the line below it, whole.
-  const many = layout.lifted.length + layout.numbers.length * 2 + layout.sections.reduce((n, s) => n + s.controls.reduce((m, c) => m + (c.control.options?.length ?? 1), 0), 0) > 6;
+  const many = layout.lifted.length + layout.numbers.length * 2 + layout.sections.reduce((n, s) => n + s.controls.reduce((m, c) => m + (c.control.options?.options.length ?? 1), 0), 0) > 6;
   const columns = cells ? null : layout.columns;
   // The state has the heading's place over the names and the figures that need no heading.
   const bare = columns ? [...columns, ''].findIndex((c) => c !== null) : 0;
