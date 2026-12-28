@@ -157,9 +157,11 @@ export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, s
   }
   // What is not kept is missed where it was.
   for (const { report, box } of read.lost) {
-    const { sum, of } = count(place(box));
-    const { path, name } = read.report[report];
-    if (of && sum / of > COMPARE_LIMITS.layer) layers.push({ name: [...path, name].join(' / '), share: sum / of });
+    const b = place(box);
+    const { sum, of } = count(b);
+    const name = [...read.report[report].path, read.report[report].name].join(' / ');
+    if (of < area(b) * 0.02) covered.push(name);
+    else if (of && sum / of > COMPARE_LIMITS.layer) layers.push({ name, share: sum / of });
   }
   const share = count({ left: 0, top: 0, right: width, bottom: height }).sum / (width * height);
   layers.sort((a, b) => b.share - a.share);

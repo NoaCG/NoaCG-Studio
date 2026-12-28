@@ -123,7 +123,10 @@ export async function convertPsd(file: string, dir: string, opts: { artboard?: s
     }
   } catch (error) {
     // A disk that is full: the folder was empty, and is again.
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') for (const target of written) await fs.rm(target, { force: true });
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') for (const target of written) {
+      // The folder may have become a link to somewhere else since.
+      if (await mustBeInside(target).then(() => true, () => false)) await fs.rm(target, { force: true });
+    }
     throw error;
   }
   return { dir: path.resolve(dir), files: files.map(([name]) => name), report };
