@@ -381,6 +381,10 @@ type SwitchStep = { step: 'list' } | { step: 'refused'; why: string } | { step: 
  * Switch production (AC-9): refused with the reason in the cases of R2; otherwise the list, then one
  * question naming both productions. A switch sends nothing; the page ends this production's session
  * and lets its panel lease go before the next one starts.
+ *
+ * A refusal is read again at every draw, so its words never outlast their reason. Only a press opens
+ * or closes the line, and it keeps the height it opened with whatever it says since: the cue rows are
+ * under it, and none may move under a pointer or between two taps (K5).
  */
 function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId: string }) {
   const [at, setAt] = useState<SwitchStep | null>(null);
@@ -396,16 +400,21 @@ function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId:
     setAt({ step: 'list' });
   };
   const others = switcher.choices?.filter((c) => c.id !== currentId) ?? null;
+  const why = at?.step === 'refused' ? switcher.refusal() : null;
+  /** The refusal on show is over: the button starts a switch again, which reads the conditions anew. */
+  const over = at?.step === 'refused' && !why;
   return (
     <section className="live-dock-switch" data-testid="dock-switch" data-step={at?.step ?? 'closed'}>
       <div className="live-dock-row">
-        <button type="button" onClick={at ? () => setAt(null) : begin} aria-expanded={!!at} data-testid="dock-switch-open">
-          {at ? 'Cancel' : 'Switch production'}
+        <button type="button" onClick={at && !over ? () => setAt(null) : begin} aria-expanded={!!at} data-testid="dock-switch-open">
+          {at && !over ? 'Cancel' : 'Switch production'}
         </button>
       </div>
       {at?.step === 'refused' && (
-        <p className="live-dock-note status-warn" data-testid="dock-switch-refused">
-          Cannot switch now. {at.why}
+        <p className={`live-dock-note live-dock-switch-why ${over ? 'status-ok' : 'status-warn'}`}>
+          <span data-testid="dock-switch-refused">{over ? 'You can switch now.' : why === at.why ? `Cannot switch now. ${why}` : 'Cannot switch now.'}</span>
+          {/* Unseen: the words it opened with, which hold its height. */}
+          <span className="live-dock-switch-held" aria-hidden="true">Cannot switch now. {at.why}</span>
         </p>
       )}
       {at?.step === 'list' &&
@@ -591,7 +600,7 @@ function DeadlineSection({ paths, value, write, now }: { paths: readonly Deadlin
   if (!path) {
     return (
       <section className="live-dock-section hint" data-testid="dock-deadline-none">
-        Break deadline: no countdown start time is bound to data.
+        To set the break time here, bind the countdown&apos;s start time to a value you type, under Data, Advanced, on the production page.
       </section>
     );
   }
