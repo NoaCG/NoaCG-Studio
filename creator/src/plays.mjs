@@ -155,6 +155,13 @@ export function spxControls(said) {
 }
 
 const record = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+/** What a schema permits of a number: whole ones only, and from where to where. */
+const limitsOf = ({ type, minimum, maximum }) => {
+  const whole = type === 'integer';
+  return { ...(whole && { whole }), ...(Number.isFinite(minimum) && { min: whole ? Math.ceil(minimum) : minimum }), ...(Number.isFinite(maximum) && { max: whole ? Math.floor(maximum) : maximum }) };
+};
+/** The nearest number that is permitted. */
+const within = (value, { whole, min = -Infinity, max = Infinity }) => Math.max(min, Math.min(max, whole ? Math.round(value) : value));
 /** What a schema starts with, also for the parts that Creator has no field for. */
 const startOf = (schema) => {
   const { type, default: start, properties, enum: allowed } = record(schema);
@@ -162,7 +169,8 @@ const startOf = (schema) => {
   // Nothing else than one of these is right, and the list on the screen begins with the same one.
   if (Array.isArray(allowed) && allowed.length) return allowed.find((one) => ['string', 'number'].includes(typeof one)) ?? allowed[0];
   if (properties) return Object.fromEntries(Object.entries(record(properties)).map(([key, one]) => [key, startOf(one)]).filter(([, value]) => value !== undefined));
-  return { string: '', number: 0, integer: 0, boolean: false, array: [] }[type];
+  if (type === 'number' || type === 'integer') return within(0, limitsOf(record(schema)));
+  return { string: '', boolean: false, array: [] }[type];
 };
 
 /** The controls of an OGraf graphic, from its manifest. */
@@ -177,7 +185,7 @@ export function ografControls(manifest) {
     const type = choices.length ? 'choice' : one.type === 'boolean' ? 'check' : ['number', 'integer'].includes(one.type) ? 'number' : one.type !== 'string' ? null : /^color-rrggbb$/.test(gdd) ? 'color' : /^multi-line/.test(gdd) || String(start).includes('\n') ? 'lines' : 'text';
     if (!type || fields.length === FIELDS) continue;
     const labels = record(record(one.gddOptions).labels);
-    fields.push({ key, type, title: line(one.title) || line(key), value: type === 'check' ? start === true : text(String(start ?? ''), VALUE), ...(choices.length && { items: choices.slice(0, CHOICES).map((value) => ({ title: line(labels[value]) || line(String(value)), value: String(value).slice(0, 200) })) }) });
+    fields.push({ key, type, title: line(one.title) || line(key), value: type === 'check' ? start === true : text(String(start ?? ''), VALUE), ...(type === 'number' && limitsOf(one)), ...(choices.length && { items: choices.slice(0, CHOICES).map((value) => ({ title: line(labels[value]) || line(String(value)), value: String(value).slice(0, 200) })) }) });
   }
   const named = (Array.isArray(manifest.customActions) ? manifest.customActions : []).filter((one) => typeof record(one).id === 'string').slice(0, 50);
   const needs = (one) => Object.keys(record(record(one.schema).properties)).length > 0;
@@ -199,7 +207,7 @@ export function valuesFor({ format, manifest }, { fields }, wanted) {
     const value = text(String(wanted[key]), VALUE);
     if (type === 'choice') return properties[key].enum.find((one) => String(one) === value) ?? startOf(properties[key]);
     if (type !== 'number') return value;
-    return value.trim() && Number.isFinite(Number(value)) ? Number(value) : startOf(properties[key]);
+    return value.trim() && Number.isFinite(Number(value)) ? within(Number(value), limitsOf(record(properties[key]))) : startOf(properties[key]);
   };
   return { ...record(startOf({ ...record(manifest.schema), type: 'object', properties })), ...Object.fromEntries(own.map((one) => [one.key, right(one)])) };
 }

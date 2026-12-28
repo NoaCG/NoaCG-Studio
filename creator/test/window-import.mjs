@@ -98,7 +98,7 @@ function flash() { strap.classList.add('flash'); }`,
 };
 const OGRAF = {
   'tide/tide.ograf.json': JSON.stringify({ $schema: 'https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json', id: 'coast.tide', version: '1', name: 'Tide board', main: 'graphic.mjs', stepCount: 1, supportsRealTime: true, supportsNonRealTime: false,
-    schema: { type: 'object', properties: { place: { type: 'string', title: 'Place', default: 'Kotka' }, level: { type: 'number', title: 'Level in cm', default: 42 }, shade: { type: 'string', title: 'Shade', default: '#0e6e8c', gddType: 'color-rrggbb' } } },
+    schema: { type: 'object', properties: { place: { type: 'string', title: 'Place', default: 'Kotka' }, level: { type: 'number', title: 'Level in cm', default: 42 }, wind: { type: 'integer', title: 'Wind', default: 4, maximum: 40 }, shade: { type: 'string', title: 'Shade', default: '#0e6e8c', gddType: 'color-rrggbb' } } },
     customActions: [{ id: 'Play', name: 'Alarm' }, { id: 'say', name: 'Say something', schema: { type: 'object', properties: { words: { type: 'string' } } } }] }),
   'tide/graphic.mjs': `export default class extends HTMLElement {
   async load({ data }) { this.attachShadow({ mode: 'open' }).innerHTML = '<div style="position:absolute;right:140px;top:120px;padding:40px 60px;color:#fff;font:600 60px sans-serif;border-radius:24px;opacity:0"><b></b><br><span></span></div>'; this.draw(data); return { statusCode: 200 }; }
@@ -167,7 +167,10 @@ async function tides() {
   await until(() => onPicture('span').innerText(), '43 cm');
   await until(async () => (await window.locator('#outsidebuttons button:visible').allInnerTexts()).join(), '▶ Play,■ Stop,✎ Update,Alarm');
   await window.waitForSelector('#outsidenotes:has-text("Not available here: Say something")');
-  await window.fill('#outsidefields [type=number]', '-7.5');
+  const typed = async (label, value, stands = value) => { const at = `#outsidefields label:has-text("${label}") input`; await window.fill(at, value); await window.locator(at).blur(); assert.equal(await window.inputValue(at), stands); };
+  await typed('Level in cm', '-7.5');
+  await typed('Wind', '5.6', '6');
+  await typed('Wind', '50.5', '40');
   await window.fill('#outsidefields [type=color]', '#8c0e3a');
   await press('Update');
   await until(() => onPicture('span').innerText(), '-6.5 cm');

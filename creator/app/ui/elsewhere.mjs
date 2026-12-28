@@ -9,16 +9,20 @@ let shown = null;
 const list = (names) => new Intl.ListFormat('en').format(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
 const press = (...button) => () => act('press', shown, ...button);
 
-function field({ key, type, title, value, items }, typed) {
+function field({ key, type, title, value, items, whole, min, max }, typed) {
   if (type === 'note') return make('p', { class: 'note' }, title);
   const now = Object.hasOwn(typed, key) ? typed[key] : value;
-  const keep = ({ target }) => act('type', shown, key, type === 'check' ? target.checked : target.value);
+  const keep = ({ type: when, target }) => {
+    // The field shows the number that goes, also when the template takes no such one as was typed.
+    if (type === 'number' && when === 'change' && target.value && !target.validity.valid) target.value = Math.max(min ?? -Infinity, Math.min(max ?? Infinity, whole ? Math.round(target.value) : Number(target.value)));
+    void act('type', shown, key, type === 'check' ? target.checked : target.value);
+  };
   // Each letter counts: Update can be pressed while the field still has the keyboard.
   const props = { oninput: keep, onchange: keep };
   const input = type === 'check' ? make('input', { type: 'checkbox', checked: now === true, ...props })
     : type === 'choice' ? make('select', props, items.map((one) => make('option', { value: one.value, selected: one.value === now }, one.title)))
       : type === 'lines' ? make('textarea', { rows: 2, value: now, ...props })
-        : make('input', { type: type === 'color' && /^#[0-9a-f]{6}$/i.test(now) ? 'color' : type === 'number' ? 'number' : 'text', ...(type === 'number' && { step: 'any' }), value: now, ...props });
+        : make('input', { type: type === 'color' && /^#[0-9a-f]{6}$/i.test(now) ? 'color' : type === 'number' ? 'number' : 'text', ...(type === 'number' && { step: whole ? 1 : 'any', min: min ?? '', max: max ?? '' }), value: now, ...props });
   return make('label', { class: type }, make('span', {}, title), input);
 }
 

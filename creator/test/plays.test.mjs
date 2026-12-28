@@ -171,6 +171,17 @@ test('the fields of an OGraf graphic come from its manifest', () => {
   assert.deepEqual(ografControls({ schema: 5, customActions: 'x', stepCount: -1 }), { fields: [], more: 0, steps: -1, actions: [], others: [] });
 });
 
+test('a number of an OGraf graphic stays inside of what its schema permits', () => {
+  const manifest = { schema: { type: 'object', properties: { count: { type: 'integer', default: 4 }, goals: { type: 'integer', minimum: 0.5, maximum: 9.5 }, share: { type: 'number', minimum: 0, maximum: 1 } } } };
+  const about = ografControls(manifest);
+  assert.deepEqual(about.fields.map(({ whole, min, max }) => [whole, min, max]), [[true, undefined, undefined], [true, 1, 9], [undefined, 0, 1]]);
+  const typed = (wanted) => { const { count, goals, share } = valuesFor({ format: 'ograf', manifest }, about, wanted); return [count, goals, share]; };
+  assert.deepEqual(typed({ count: '4.5', goals: '12', share: '0.25' }), [5, 9, 0.25]);
+  assert.deepEqual(typed({ count: '-3', goals: '-1', share: '7' }), [-3, 1, 1]);
+  // Without a number of its own it starts with one that is permitted, and so does an empty field.
+  assert.deepEqual([about.fields[1].value, typed({}), typed({ goals: '' })], ['1', [4, 1, 0], [4, 1, 0]]);
+});
+
 let root;
 before(() => { root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-serve-'))); });
 after(() => { fs.rmSync(root, { recursive: true, force: true }); });
