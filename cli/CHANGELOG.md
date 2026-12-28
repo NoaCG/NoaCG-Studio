@@ -15,17 +15,16 @@ internal names.
 - **A command ends when its work is done.** The browser that checks a graphic can start a helper of its own, such as
   an updater, that lives on after it. `validate` then printed its whole report and did not return until that helper
   ended. It now gives the browser five seconds to close and ends.
+- **The browser that checks a graphic has the network limits of NoaCG Creator's window.** While `validate`,
+  `screenshot`, `inspect` and `stinger` look at a graphic, their browser connects to NoaCG's own page alone. Where
+  NoaCG is reached only through a proxy, or does not answer directly within three seconds, the browser keeps the
+  connection of the system, and the limits are weaker.
 - **A large picture goes into a graphic smaller.** An image model often answers with a PNG of several megabytes, and
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
 - **Your agent thinks of a table that orders itself for a small ranking too,** and for our ready standings designs. A
   team that is lit stays lit when the rows move.
-
-- **The browser that checks a graphic has the network limits of NoaCG Creator's window.** While `validate`,
-  `screenshot`, `inspect` and `stinger` look at a graphic, their browser connects to NoaCG's own page alone. Where
-  NoaCG is reached only through a proxy, or does not answer directly within three seconds, the browser keeps the
-  connection of the system, and the limits are weaker.
 
 ## 0.24.0 - 2026-12-27
 
