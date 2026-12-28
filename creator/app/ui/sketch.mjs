@@ -104,6 +104,16 @@ export class Sketch {
     if (this.look === 'dots') { const b = bounds(parts); this.revealing.x = b.x + b.w / 2; this.revealing.y = b.y + b.h / 2; this.revealing.far = Math.max(...[[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => Math.hypot(x - this.revealing.x, y - this.revealing.y))); }
   }
 
+  /** The person wants less motion, or wants it again. One that turns into the graphic now shows it at once. */
+  calm(on) {
+    this.still = on; this.dirty = true;
+    const rev = this.revealing;
+    if (!on || !rev) return;
+    this.revealing = null;
+    if (!rev.shown) rev.show('fade');
+    this.fade();
+  }
+
   // ── Ideas ──
   slot(from, to, delay, dur = .7) { return { from: { ...from, a: from.a ?? 0 }, to: { a: 0, ...to }, t: this.t + delay, dur, seed: Math.floor(this.r() * 90) }; }
   now(s) {

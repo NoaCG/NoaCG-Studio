@@ -165,4 +165,4 @@ function tick(at) {
   else setTimeout(() => requestAnimationFrame(tick), sketch.still && !drew && !sketch.busy ? 400 : 20);
 }
 const sizes = new ResizeObserver(() => { if (!now?.sketch?.alive) return; now.sketch.size(); now.sketch.dirty = true; run(); });
-calm.addEventListener('change', () => { if (now?.sketch) now.sketch.still = calm.matches; });
+calm.addEventListener('change', () => { now?.sketch?.calm(calm.matches); run(); });
