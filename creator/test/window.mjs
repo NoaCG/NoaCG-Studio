@@ -331,10 +331,9 @@ async function upright() {
   await window.click('#redo');
   await window.waitForSelector('#strip button:has-text("Reporter upright")');
 }
-/** Opens "Add to Studio" with its other ways. The rundown above them comes a moment later and moves them down, so a press waits for it. */
+/** Opens "Add to Studio" with its other ways. The rundown above them comes a moment later and moves them down. A press in that moment counts. */
 async function otherWays() {
   await window.click('#tostudio');
-  await window.waitForSelector('#studiowhere:not([hidden]) ~ #studioplan button');
   if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
 }
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
@@ -388,6 +387,36 @@ const hand = (kind, name, type, content) => window.evaluate(([kind, name, type, 
   document.querySelector(where).dispatchEvent(new Event(kind, { bubbles: true, cancelable: true, [key]: data }));
 }, [kind, name, type, content]);
 
+/** Puts a graphic into an open project in one move. Copied there file by file, it is shown while half of it is missing. */
+const bring = (from, to) => {
+  const beside = path.join(root, 'on its way');
+  fs.cpSync(from, beside, { recursive: true });
+  fs.renameSync(beside, to);
+};
+const mouseDown = async (selector) => {
+  const { x, y, width, height } = await window.locator(selector).boundingBox();
+  await window.mouse.move(x + width / 2, y + height / 2);
+  await window.mouse.down();
+};
+/** A press counts where the mouse went down, also when the program has something new in the middle of it. */
+async function pressInTheMiddle() {
+  const strip = async () => (await window.locator('#strip').innerText()).match(/Strap|Reporter/g).join();
+  assert.equal(await strip(), 'Strap,Reporter');
+  // The press takes the keyboard from the message, and is not over with that.
+  await window.focus('#message');
+  await mouseDown('#strip button:has-text("Reporter")');
+  await window.evaluate(() => window.creator.do('cue', 1, -1));
+  await window.waitForTimeout(700);
+  assert.equal(await strip(), 'Strap,Reporter');
+  await window.mouse.up();
+  await until(strip, 'Reporter,Strap');
+  await until(() => window.locator('#picture iframe').getAttribute('title'), 'Reporter');
+  await window.click('#undo');
+  await until(strip, 'Strap,Reporter');
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.locator('#picture iframe').getAttribute('title'), 'Strap');
+}
+
 /** "Add to Studio" shows what will happen before it does it. Studio's answers are made up. */
 async function studio() {
   const added = path.join(root, 'studio.json');
@@ -405,6 +434,7 @@ async function studio() {
   // Studio hears nothing of the graphics before the press.
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   await window.keyboard.press('Escape');
+  await pressInTheMiddle();
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#panels iframe').count(), 2);
   // What somebody types right after the press is not lost: the name comes when it can be changed.
@@ -416,11 +446,11 @@ async function studio() {
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.equal(JSON.parse(fs.readFileSync(added, 'utf8')).production, 'Quiz night');
-  // The way there comes a moment later, and moves the list below it down. A click in that moment is lost.
-  await window.waitForSelector('#openstudio:has-text("Quiz night")');
   fs.rmSync(added);
   // Only the graphics, in no rundown. What went before is not sent again by itself.
+  // The way to the one before comes a moment later, and moves the list down. A click in that moment counts.
   await window.click('#studiowhere label:has-text("Only my graphics")');
+  await window.waitForSelector('#openstudio:has-text("Quiz night")');
   await window.waitForSelector('#studioplan li:has-text("Reporter") button:has-text("Add again")');
   assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
   assert.equal(await window.isVisible('#studioname'), false);
@@ -448,6 +478,13 @@ async function studio() {
   await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
   assert.equal(await window.isVisible('#rundowns'), false);
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
+  // An answer that comes during a press is shown after it.
+  await mouseDown('#studiowhere label:has-text("Only my graphics")');
+  await window.evaluate(() => document.querySelector('#studiowhere input[value=library]').click());
+  await window.waitForTimeout(700);
+  assert.equal(await window.locator('#studioplan > *').count(), 0);
+  await window.mouse.up();
+  await window.waitForSelector('#studioplan li:has-text("Reporter")');
   await window.click('#studiowhere label:has-text("New rundown")');
   // What came into the project after the list was drawn is shown first, and not added with the press.
   await window.fill('#production', 'Quiz two');
@@ -1035,12 +1072,12 @@ try {
   await see('2e asked in words');
 
   // Another program puts a second graphic beside it. Nothing below may touch it.
-  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  bring(reporter, path.join(project, 'reporter'));
   await say('Hello');
   await window.waitForSelector('text=Changed outside Creator: Reporter');
   // Removed and made again, as an agent does it with a command: the picture follows the new folder.
   fs.rmSync(path.join(project, 'reporter'), { recursive: true });
-  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  bring(reporter, path.join(project, 'reporter'));
   await until(async () => (await view()).state, 'idle');
   await say('Hello again');
   await window.waitForSelector('text=Hello again');

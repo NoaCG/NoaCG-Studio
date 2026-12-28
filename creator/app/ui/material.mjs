@@ -1,8 +1,8 @@
 // What a person brings: files beside the message, templates, tables for the fields, and
 // projects from earlier test versions.
+import { creator } from './bridge.mjs';
 import { above, by, fresh, icon, make } from './dom.mjs';
 
-const { creator } = window;
 const REFRESH = 'M13 5.5A5.5 5.5 0 1 0 13.5 9M13.5 2.5v3.3h-3.3';
 
 let act; // how ui.mjs asks the program for something
