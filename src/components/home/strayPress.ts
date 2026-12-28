@@ -8,40 +8,61 @@ const STRAY_MS = 600;
 /** However fast the presses keep coming, the place works again after this. */
 const SERIES_MS = 2000;
 
+interface Hold {
+  /** Is something pressed at this moment held back? If so, the moment starts again. */
+  held: (at: number, inPlace: boolean) => boolean;
+  stop: () => void;
+}
+const holds = new Set<Hold>();
+
 /** Call as `button` is pressed. A press elsewhere, or on the same button where it still stands, goes. */
 export function holdPlaceOf(button: HTMLElement, pressedAt: number): void {
   const place = button.getBoundingClientRect();
   let last = pressedAt;
-  const stop = () => {
-    clearTimeout(timer);
-    window.removeEventListener('click', judge, true);
-    window.removeEventListener('keydown', judge, true);
-  };
   /** The button still stands where it was pressed: nothing moved under the pointer. */
   const stands = () => {
     const now = button.getBoundingClientRect();
     return button.isConnected && Math.abs(now.left - place.left) < 1 && Math.abs(now.top - place.top) < 1;
   };
-  const judge = (e: MouseEvent | KeyboardEvent) => {
-    // By when it was pressed: a busy page hands a press over late.
-    if (e.timeStamp - last > STRAY_MS || e.timeStamp - pressedAt > SERIES_MS || stands()) return stop();
-    const stray =
-      'key' in e
-        ? (e.key === ' ' || e.key === 'Enter') && (!document.activeElement || document.activeElement === document.body)
-        : e.detail > 0 && !button.contains(e.target as Node) && e.clientX >= place.left && e.clientX <= place.right && e.clientY >= place.top && e.clientY <= place.bottom;
-    if (!stray) return;
+  const hold: Hold = {
+    held: (at, inPlace) => {
+      // By when it was pressed: a busy page hands a press over late.
+      if (at - last > STRAY_MS || at - pressedAt > SERIES_MS || stands()) hold.stop();
+      else if (inPlace) {
+        last = at;
+        renew();
+        return true;
+      }
+      return false;
+    },
+    stop: () => {
+      clearTimeout(timer);
+      window.removeEventListener('click', judge, true);
+      holds.delete(hold);
+    },
+  };
+  const judge = (e: MouseEvent) => {
+    const inPlace = e.detail > 0 && !button.contains(e.target as Node) && e.clientX >= place.left && e.clientX <= place.right && e.clientY >= place.top && e.clientY <= place.bottom;
+    if (!hold.held(e.timeStamp, inPlace)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    last = e.timeStamp;
-    timer = renew();
   };
-  // The listeners outlive the moment by a second, for a press the page was too busy to hand over in time.
+  // The hold outlives the moment by a second, for a press the page was too busy to hand over in time.
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const renew = () => {
     clearTimeout(timer);
-    return setTimeout(stop, STRAY_MS + 1000);
+    timer = setTimeout(hold.stop, STRAY_MS + 1000);
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  timer = renew();
+  renew();
+  holds.add(hold);
   window.addEventListener('click', judge, true);
-  window.addEventListener('keydown', judge, true);
+}
+
+/** Space pressed with the focus on the bare page, where the button's focus fell. Asked through
+ *  `strayKey` (../spaceKey.ts) by the surface that acts on the key; asking twice answers the same. */
+export const bareKeyHeld = (at: number): boolean => [...holds].filter((hold) => hold.held(at, true)).length > 0;
+
+/** The surface the buttons stood on is gone, and its moments with it. */
+export function releasePlaces(): void {
+  for (const hold of [...holds]) hold.stop();
 }
