@@ -897,7 +897,7 @@ test('a table that several graphics show is typed once, and one with another sco
   const { file: at } = await bench.own.showSheet();
   const said = await notice();
   assert.match(said, /One table is typed once for bracket, winner, and names\./);
-  assert.match(said, /strict has another value than bracket \(Game 4: score\), so it has another sheet\./);
+  assert.match(said, /strict has another value than bracket \(Game 4: score\), so it is typed apart\./);
   assert.deepEqual((await cellsOf(at)).map(([what, , where]) => [what, where]).slice(1, 6), [['Event', 'bracket, winner'], ['Wins needed', 'bracket, winner'], ['Note', 'bracket'], ['Caption', 'names'], ['Place', 'names']]);
   const [{ rows }] = await readTables(at, [{ tab: 'bracket and 2 more' }]);
   assert.deepEqual([rows[1], rows.at(-1)[1]], [['Game 1', 'Vantar', '3'], 'bracket, winner, names']);
@@ -908,7 +908,7 @@ test('a table that several graphics show is typed once, and one with another sco
   await bench.own.refreshShow();
   const first = async (name) => { const { n0, s0 } = await values(name); return [n0, s0]; };
   assert.deepEqual([await first('bracket'), await first('winner'), (await values('names')).k0, await first('strict')], [['Luma', ''], ['Luma', ''], 'Luma', ['Vantar', '3']]);
-  assert.match(await notice(), /strict has a sheet of its own for this table, and nothing changed there\./);
+  assert.match(await notice(), /strict shows this table too, but is typed apart, and nothing changed there\./);
   await bench.undo();
   assert.deepEqual(await first('winner'), ['Vantar', '3']);
 });
@@ -925,6 +925,79 @@ test('a graphic that contradicts one of those in a sheet does not join it, and a
   const { file: at } = await bench.own.showSheet();
   assert.match(await notice(), /typed once for a and b\..*c has 4 other values than a.*d has another value than a \(Game 1: score\)/);
   for (const tab of ['a and 1 more', 'c', 'd']) assert.ok((await readTables(at, [{ tab }]))[0].rows, tab);
+});
+
+test('graphics that show only some names of a table never stop the spreadsheet, and one with another name is named', async () => {
+  const names = ['Vantar', 'Mirelle', 'Okto', 'Skarnox'];
+  const strap = (all) => page('strap', all.map((name, i) => [`k${i}`, 'textfield', `Game ${i + 1}: name`, name]));
+  page('a', games(names, ['3', '1', '2', '3']));
+  page('c', games(names, ['0', '0', '0', '0']));
+  strap([...names.slice(0, 3), 'Haneul']);
+  await again();
+  fs.rmSync((await bench.own.showSheet()).file);
+  page('c', games(names, ['3', '1', '2', '3']));
+  await again();
+  assert.equal(await bench.own.showSheet(), null);
+  const { file: at } = await bench.own.showSheet('new');
+  assert.match(await notice(), /typed once for a and c\. strap has another value than a \(Game 4: name\), so it is typed apart\./);
+  const row = (await readTables(at, [{ tab: 'a and 1 more' }]))[0].rows.findIndex(([, name]) => name === 'Vantar') + 1;
+  await type(at, 2, { [`B${row}`]: 'Luma' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('c')).n0, (await values('strap')).k0], ['Luma', 'Vantar']);
+  assert.match(await notice(), /strap shows this table too.*“Vantar” is still in strap\./);
+});
+
+test('a graphic of the show that is left behind with the old name is named, and a winner that moves on is not', async () => {
+  const at = await match();
+  await type(at, 1, { B4: 'Owls' });
+  await bench.own.refreshShow();
+  assert.equal(await notice(), 'Changed bug. “Lynx” is still in goal.');
+  page('final', games(['Vantar', 'Mirelle', 'TBD', 'TBD'], ['3', '1', '', '']));
+  await again();
+  const { file: next } = await bench.own.showSheet();
+  await type(next, 2, { B4: 'Vantar' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('final')).n2, await notice()], ['Vantar', 'Changed final.']);
+});
+
+test('Undo of a chosen version never leaves its words to the original, also after a new spreadsheet', async () => {
+  page('goal', [['f0', 'textfield', 'Head', 'Old look']]);
+  page('goal-version-2', [['f0', 'textfield', 'Head', 'New look']]);
+  page('bug', [['f0', 'textfield', 'Home', 'Lynx']]);
+  await again();
+  await bench.own.showSheet();
+  await bench.keepVersion('goal-version-2');
+  await bench.undo();
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('goal')).f0, (await values('goal-version-2')).f0], ['Old look', 'New look']);
+  await bench.redo();
+  await bench.own.refreshShow();
+  assert.equal((await values('goal')).f0, 'New look');
+  await bench.own.showSheet();
+  await bench.undo();
+  await bench.own.refreshShow();
+  assert.equal((await values('goal')).f0, 'Old look');
+  assert.match(await notice(), /Not in the spreadsheet: goal/);
+});
+
+test('what is typed after an Undo stays, and a copy without new words is a step of its own', async () => {
+  const at = await match();
+  await type(at, 1, { B2: 'Bears' });
+  await bench.own.refreshShow();
+  await bench.undo();
+  await bench.setText({ graphic: 'bug', selector: '#f1', text: 'ICE' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('bug')).f1, (await values('break')).f0], ['ICE', 'Bears']);
+  await bench.own.add([copyOf(at)]);
+  assert.equal((await bench.view()).book.label, 'mine.xlsx');
+  await bench.undo();
+  assert.deepEqual([(await bench.view()).book.label, (await values('break')).f0], ['News show.xlsx', 'Bears']);
+  // A sheet emptied to nothing.
+  const zip = await JSZip.loadAsync(fs.readFileSync(at));
+  zip.file('xl/worksheets/sheet2.xml', '<worksheet><sheetData></sheetData></worksheet>');
+  fs.writeFileSync(at, await zip.generateAsync({ type: 'nodebuffer' }));
+  await bench.own.refreshShow();
+  assert.match(await notice(), /The sheet “lines” is empty, so lines stays as it was\./);
 });
 
 test('another match beside the league table names no graphic, and neither do colors and choices', async () => {

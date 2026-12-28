@@ -1093,7 +1093,7 @@ export class Workbench {
           kept = base;
         });
         chosen = step;
-        await this.own.recorded(step, was, history.steps);
+        await this.own.recorded(step, was, history.steps, graphic === base ? undefined : base);
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);
@@ -1134,12 +1134,13 @@ export class Workbench {
   }
 
   /** One change by the person as one step of undo.
-   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it */
-  step(label, work) {
+   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
+   *  @param {{ even?: boolean }} [options] `even` when no file changes there is a step */
+  step(label, work, { even = false } = {}) {
     this.#stopCheck();
     return this.#next(async (open) => {
       const { sheets } = this.project;
-      const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, async () => {
+      const { result: graphics, step } = await open.history.turn({ label, by: 'person', even }, async () => {
         const made = await work(open);
         // Before the step is there to be undone, the picture knows of it.
         await this.#follow(open);

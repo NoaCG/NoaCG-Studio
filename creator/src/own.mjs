@@ -327,7 +327,7 @@ export class Own {
     const sheet = this.bench.project?.sheets?.[graphic];
     // With what its cell said last: once the spreadsheet says something else, that is the newer word. And with
     // all that was written since, because Undo goes back to an earlier one of them.
-    if (sheet) await this.#keepSheet(graphic, { ...sheet, hand: { ...sheet.hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, { wrote: [...new Set([sheet.hand?.[field]?.wrote ?? [], String(value)].flat())].slice(-50), over: sheet.hand?.[field]?.over ?? sheet.cells?.[field] ?? String(before[field] ?? '') }])) } });
+    if (sheet) await this.#keepSheet(graphic, { ...sheet, hand: { ...sheet.hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, { wrote: [...new Set([sheet.hand?.[field]?.wrote ?? [], String(value)].flat())].slice(-50), over: sheet.cells?.[field] ?? sheet.hand?.[field]?.over ?? String(before[field] ?? '') }])) } });
     const links = await this.#links(project);
     if (!links[graphic]) return;
     links[graphic].hand = { ...links[graphic].hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, String(value)])) };
@@ -603,9 +603,9 @@ export class Own {
     const label = path.basename(file);
     const others = Object.entries(this.bench.project.sheets ?? {}).filter(([name, { show }]) => !show && !fills.includes(name));
     // What was written by hand stands in the cells now.
-    await this.bench.remember({ sheets: Object.fromEntries(others) });
-    const { sheets: mine } = await this.#planShow(this.bench.project, file, fills);
-    await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...mine } });
+    const { sheets: mine } = await this.#planShow({ ...this.bench.project, sheets: {} }, file, fills);
+    this.#here(project);
+    await this.bench.remember({ sheets: { ...Object.fromEntries(others), ...mine } });
     this.bench.say(['Fill in the spreadsheet and save it. Then press Refresh here.', ...about, ...said].join(' '));
     return { file };
   }
@@ -649,17 +649,17 @@ export class Own {
         // An older copy brings old words back, so they are told.
         if (copy && now && copy !== now.file && news.length) { const each = [...new Set(news)]; said.push(`${each.slice(0, 5).join(', ')}${each.length > 5 ? `, and ${each.length - 5} more` : ''}.`); }
         said.push(...plan.said);
-        for (const { name, like } of plan.beside) if (!changed.includes(name) && like.some((one) => changed.includes(one))) said.push(`${this.#titleOf(name)} has a sheet of its own for this table, and nothing changed there.`);
+        for (const { name, like } of plan.beside) if (!changed.includes(name) && like.some((one) => changed.includes(one))) said.push(`${this.#titleOf(name)} shows this table too, but is typed apart, and nothing changed there.`);
         const missing = (await this.#known(this.bench.graphics.map(({ name }) => name).filter((name) => !links[name] && !this.bench.project.sheets?.[name]))).filter(({ about }) => typedIn(about).length).map(({ title }) => title);
         if (missing.length) said.push(`Not in the spreadsheet: ${list(missing)}.`);
         for (const { label: cue, text } of cues.slice(0, 3)) said.push(`The cue “${cue}” still says “${text}”.`);
         if (cues.length > 3) said.push(`${cues.length - 3} more cues still say old texts.`);
-        said.push(...await this.#still(was, [...plan.held.values()].map((held) => Object.values(held).map(String))));
+        said.push(...await this.#still(was, [...plan.held.values()].map((held) => Object.values(held).map(String)), Object.keys(plan.sheets)));
         const sent = new Set(Object.values(project[REMEMBERED.sent] ?? {}).flatMap(({ cues = [] }) => cues.map(({ graphic }) => graphic)));
         if (changed.some((name) => sent.has(this.#titleOf(name)))) said.push('Studio still has the old words. Add the show again to bring them there.');
         this.bench.say(said.length ? said.join(' ') : `Nothing new in ${label}.`);
         return changed;
-      });
+      }, { even: Boolean(copy) });
     });
   }
 
@@ -907,9 +907,10 @@ export class Own {
   }
 
   /** Names the graphics that still show a text which a spreadsheet has just replaced in another one.
-   *  @param {string[][]} [read] a spreadsheet that is not one of the tables */
-  async #still(was, read = []) {
-    const all = stillThere(was.texts, await this.#texts(), was.read, [...read, ...await this.#used()], Object.keys({ ...await this.#links(this.bench.project), ...this.bench.project.sheets }));
+   *  @param {string[][]} [read] a spreadsheet that is not one of the tables
+   *  @param {string[]} [cells] the graphics that the spreadsheet for the show fills */
+  async #still(was, read = [], cells = []) {
+    const all = stillThere(was.texts, await this.#texts(), was.read, [...read, ...await this.#used()], Object.keys({ ...await this.#links(this.bench.project), ...this.bench.project.sheets }), cells);
     const more = all.length > 3 ? [`${all.length - 3} more old texts are still in other graphics.`] : [];
     return [...all.slice(0, 3).map(({ text, graphics }) => `“${text}” is still in ${list(graphics.map((one) => this.#titleOf(one)))}.`), ...more];
   }
@@ -1083,11 +1084,12 @@ export class Own {
   /** What a step did to the spreadsheets of the graphics is kept with that step, for Undo and Redo.
    *  @param {object|null} step
    *  @param {object} was the spreadsheets before it
-   *  @param {object[]} steps all that can still be undone or done again */
-  async recorded(step, was = {}, steps) {
+   *  @param {object[]} steps all that can still be undone or done again
+   *  @param {string} [swap] the folder that another graphic took over */
+  async recorded(step, was = {}, steps, swap) {
     const now = this.bench.project.sheets ?? {};
-    const names = Object.keys({ ...was, ...now }).filter((name) => JSON.stringify(was[name]) !== JSON.stringify(now[name]));
-    if (step && names.length) await this.#beside(step, { before: only(was, names), after: only(now, names) }, steps);
+    const names = Object.keys({ ...was, ...now, ...(swap && { [swap]: null }) }).filter((name) => name === swap || JSON.stringify(was[name]) !== JSON.stringify(now[name]));
+    if (step && names.length) await this.#beside(step, { before: only(was, names), after: only(now, names), ...(swap && { swap }) }, steps);
   }
 
   #beside(step, change, steps, more) {
@@ -1104,12 +1106,16 @@ export class Own {
     const kept = aside?.[step.at];
     // A new spreadsheet that was made since is no part of the step.
     const mine = (all) => Object.fromEntries(Object.entries(all ?? {}).filter(([name]) => samePlace(kept[from]?.[name], sheets[name])));
+    // It read the words of the other graphic that had this folder until now.
+    const swapped = kept?.swap && sheets[kept.swap]?.show && !samePlace(kept[from]?.[kept.swap], sheets[kept.swap]);
     const change = kept && { [from]: mine(kept[from]), [to]: mine(kept[to]) };
     const gone = before.filter((name) => sheets[name] && !graphics.some((one) => one.name === name));
-    const names = [...new Set([...Object.keys(change?.[to] ?? {}), ...gone])];
+    const names = [...new Set([...Object.keys(change?.[to] ?? {}), ...gone, ...(swapped ? [kept.swap] : [])])];
     if (!names.length) return;
-    const then = { ...only({}, names), ...change?.[to] };
-    await this.#beside(step, { [from]: only(sheets, names), [to]: then }, steps, { sheets: Object.fromEntries(Object.entries({ ...sheets, ...then }).filter(([, sheet]) => sheet)) });
+    // What the cells said last is about the file, which no Undo changes.
+    const last = ([name, sheet]) => [name, sheet && sheets[name]?.cells && sheet.as === sheets[name].as && name !== kept?.swap ? { ...sheet, cells: sheets[name].cells } : sheet];
+    const then = Object.fromEntries(Object.entries({ ...only({}, names), ...change?.[to] }).map(last));
+    await this.#beside(step, { [from]: only(sheets, names), [to]: then, ...(kept?.swap && { swap: kept.swap }) }, steps, { sheets: Object.fromEntries(Object.entries({ ...sheets, ...then }).filter(([, sheet]) => sheet)) });
   }
 
   /** A graphic got another folder, and its table goes with it. Called inside that step.

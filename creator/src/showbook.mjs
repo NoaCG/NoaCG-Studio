@@ -74,15 +74,18 @@ async function tablesOfSeveral(all) {
     const fits = groups.find(({ of }) => of.every((other) => { const { same, differs } = alike(other.cells, cells); return same && !differs.length; }));
     if (fits) fits.of.push({ ...one, cells }); else groups.push({ of: [{ ...one, cells }] });
   }
+  const apart = [];
+  /** What nearly was one table. The person has to know that it is typed in two places. */
+  const near = (of, others) => {
+    const found = others.flatMap((group) => group.of).map((one) => ({ one, ...alike(one.cells, of[0].cells) })).find(({ same, differs }) => same && differs.length);
+    if (found) apart.push({ of, near: found.one, differs: found.differs });
+  };
   // One with only the names of a table has no table of its own.
   for (const one of all.filter((each) => !graphicListFormat(each.about) && !groups.some(({ of }) => of.some(({ name }) => name === each.name)))) {
     const once = byTitle(one.about, one.typed.filter(({ key, label }) => !one.typed.some((other) => other.key !== key && norm(other.label) === norm(label))));
-    for (const { of } of groups) {
-      const cells = new Map([...once].filter(([title]) => of.some((other) => other.cells.has(title))));
-      if (!of.every((other) => { const { same, differs } = alike(other.cells, cells); return same && !differs.length; })) continue;
-      of.push({ ...one, cells });
-      break;
-    }
+    const fits = groups.find(({ of }) => of.every((other) => { const { same, differs } = alike(other.cells, once); return same && !differs.length; }));
+    if (fits) fits.of.push({ ...one, cells: new Map([...once].filter(([title]) => fits.of.some((other) => other.cells.has(title)))) });
+    else near([{ ...one, cells: once }], groups);
   }
   const tables = [];
   for (const { of } of groups.filter(({ of }) => of.length > 1)) {
@@ -101,11 +104,7 @@ async function tablesOfSeveral(all) {
       tables.push({ of, rows: rows.map((row) => row.map(asCell)), carried: new Map(of.map(({ name, cells }) => [name, [...cells.values()].map(({ field }) => field.key)])) });
     }
   }
-  // What nearly was one table. The person has to know that it is typed in two places.
-  const apart = groups.flatMap(({ of }, i) => {
-    const near = groups.slice(0, i).flatMap((group) => group.of).map((one) => ({ one, ...alike(one.cells, of[0].cells) })).find(({ same, differs }) => same && differs.length);
-    return near ? [{ of, near: near.one, differs: near.differs }] : [];
-  });
+  groups.forEach(({ of }, i) => near(of, groups.slice(0, i)));
   return { tables, apart };
 }
 
@@ -167,8 +166,10 @@ export async function makeShowBook({ id, graphics }) {
   ];
   const said = lists.filter(({ of }) => of.length > 1).map(({ of }, i) => `${i ? 'One more table is' : 'One table is'} typed once for ${names(of.map(({ title }) => title))}.`);
   for (const { of, near, differs } of apart) {
+    // Without a sheet all of it stands in "Texts", each word with its graphics beside it.
+    if (!tabWith(near.name)) continue;
     for (const { name, title } of of) hidden.push(['apart', tabWith(near.name), '', name, '', '', '', title]);
-    said.push(`${names(of.map(({ title }) => title))} ${of.length === 1 ? 'has' : 'have'} ${differs.length === 1 ? 'another value' : `${differs.length} other values`} than ${near.title} (${some(differs)}), so ${of.length === 1 ? 'it has' : 'they have'} another sheet.`);
+    said.push(`${names(of.map(({ title }) => title))} ${of.length === 1 ? 'has' : 'have'} ${differs.length === 1 ? 'another value' : `${differs.length} other values`} than ${near.title} (${some(differs)}), so ${of.length === 1 ? 'it is' : 'they are'} typed apart.`);
   }
   // A button of one graphic changes what is a cell for the others.
   for (const { of } of lists.filter((one) => one.of.length > 1)) {
@@ -297,6 +298,7 @@ export async function planShowBook(book, graphics) {
     for (const [graphic, mine] of Map.groupBy(those, (use) => use.graphic)) {
       const { about, title } = all.get(graphic);
       if (mine.some(({ field }) => !field)) continue;
+      if (!list.rows.length) { said.push(`The sheet “${tab}” is empty, so ${title} stays as it was.`); continue; }
       let read;
       try { read = await sheetValues(about, { name: `The sheet “${tab}”`, rows: list.rows }); } catch (error) { said.push(`${title} stays as it was. ${error.message}`); continue; }
       const fields = new Map(mine.map(({ key, field }) => [key, field]));

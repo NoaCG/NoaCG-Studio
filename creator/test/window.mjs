@@ -769,11 +769,12 @@ async function own() {
 
   // One Excel file for all graphics: it opens, a cell is typed, and Refresh brings it.
   await window.click('#strip button:has-text("Reporter")');
-  await app.evaluate(({ shell }) => { shell.openPath = async (file) => { globalThis.opened = file; return ''; }; });
+  const opened = path.join(root, 'opened.txt');
+  fs.rmSync(opened, { force: true });
   await window.click('#data button:has-text("Spreadsheet for the show")');
   await window.waitForSelector('#data span:has-text("show.xlsx")');
-  await until(() => app.evaluate(() => typeof globalThis.opened), 'string');
-  const show = await app.evaluate(() => globalThis.opened);
+  await until(async () => fs.existsSync(opened), true);
+  const show = fs.readFileSync(opened, 'utf8');
   const zip = await JSZip.loadAsync(fs.readFileSync(show));
   const words = await zip.file('xl/sharedStrings.xml').async('string');
   const said = await field('f0').inputValue();

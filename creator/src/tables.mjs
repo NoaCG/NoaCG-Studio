@@ -349,12 +349,16 @@ const holds = (all, one) => {
  * @param {string[][]} old rows of all tables in use before. A text that was in none is a sample or typed by hand
  * @param {string[][]} [rows] of all tables in use, as they are now
  * @param {string[]} [follow] the graphics that have a table
+ * @param {string[]} [cells] those of them that one file fills cell by cell. One where the text was not replaced is left behind,
+ *   also when its own cell still holds it
  * @returns {{ text: string, graphics: string[] }[]}
  */
-export function stillThere(before, after, old, rows = [], follow = []) {
+export function stillThere(before, after, old, rows = [], follow = [], cells = []) {
   const low = (text) => text.toLowerCase();
   const other = (graphic, field) => Boolean(before[graphic]) && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '');
   const held = new Set(rows.flat().flatMap(textsIn).map(low));
+  const lost = (graphic, text) => Object.keys(after[graphic]).some((field) => other(graphic, field) && textsIn(before[graphic][field]).some((one) => low(one) === text));
+  const excused = (graphic, text) => held.has(text) && follow.includes(graphic) && (!cells.includes(graphic) || lost(graphic, text));
   const now = new Set();
   const had = new Set(old.flat().flatMap(textsIn).map(low));
   const gone = new Set();
@@ -365,7 +369,7 @@ export function stillThere(before, after, old, rows = [], follow = []) {
       if (other(graphic, field)) {
         for (const text of textsIn(before[graphic][field])) if (had.has(low(text))) gone.add(text);
         for (const text of textsIn(value)) now.add(low(text));
-      } else for (const text of textsIn(value).map(low)) if (!held.has(text) || !follow.includes(graphic)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
+      } else for (const text of textsIn(value).map(low)) if (!excused(graphic, text)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
     }
   }
   // A name that a table holds is that name, also when an old one is a part of it.
@@ -375,7 +379,7 @@ export function stillThere(before, after, old, rows = [], follow = []) {
   // Numbers, times and scores say nothing: they are in other graphics by chance.
   return [...gone].filter((text) => text.length > 2 && /\p{L}/u.test(text) && !now.has(low(text)) && holds(together, low(text))).map((text) => {
     const graphics = new Set(left.filter(([one]) => one === low(text) || (!held.has(one) && holds(one, low(text)))).flatMap(([, all]) => [...all]));
-    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic) && !(held.has(low(text)) && follow.includes(graphic))) };
+    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic) && !excused(graphic, low(text))) };
   }).filter(({ graphics }) => graphics.length);
 }
 
