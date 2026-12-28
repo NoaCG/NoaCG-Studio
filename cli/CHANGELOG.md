@@ -20,6 +20,11 @@ internal names.
   the next cue showed the time the last run stopped at. The guide now tells agents to write `data-new-run` on such a
   clock: another cue then starts at its own time, and the same cue keeps its result until another is taken. A match
   clock is as before. A graphic you already have needs it added, and its production published again.
+- **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
+  block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in
+  `--json`, and in the MCP server's answer). It is a hint for the agent that makes the graphic: no error, no warning,
+  and the exit code stays the same. For a graphic that is meant to be quiet, write "motion: quiet" in a comment of its
+  stylesheet and the line does not come back.
 - **A clock that counts up can say where it stops.** A period that ends at 20:00 stood still in the picture while the
   controls counted on, and the next press could put 20:14 on air. The guide now tells agents to write
   `data-stop-at="20:00"` on such a clock: the picture and the controls then stop together. A clock without it runs on
