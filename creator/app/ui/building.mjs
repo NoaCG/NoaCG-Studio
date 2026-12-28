@@ -18,6 +18,10 @@ let now = null;
 let frameOf = () => null;
 export const startBuilding = (find) => { frameOf = find; };
 
+/** Nothing hides a graphic any more. */
+function bare() {
+  for (const one of document.querySelectorAll('#picture iframe')) { one.classList.remove('unseen'); one.style.clipPath = ''; }
+}
 /** Nothing of it stays, and no graphic stays hidden. */
 function drop() {
   if (!now) return;
@@ -25,7 +29,7 @@ function drop() {
   now.canvas.remove();
   now = null;
   by('sketch').hidden = true;
-  for (const one of document.querySelectorAll('#picture .unseen')) one.classList.remove('unseen');
+  bare();
 }
 
 export { drop as leave };
@@ -72,6 +76,7 @@ function begin() {
   now.turn += 1;
   sketch.onGone = () => {
     if (now?.sketch !== sketch) return;
+    bare();
     Object.assign(now, { sketch: null, arrives: false });
     const graphic = now.view.graphics.find((one) => one.name === now.name);
     if (now.works && graphic) void around(graphic); else drop();
@@ -111,10 +116,12 @@ async function arrive({ name, stamp, width }) {
   if (!calm.matches && from.width) by('picture').animate([{ transformOrigin: '0 0', transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 450, easing: 'ease-in-out' });
   const parts = await partsOf(name);
   if (now !== mine) return;
-  const show = (how, { x, y, far } = {}) => {
+  const size = (one) => `${one * width / 1920}px`;
+  const show = (how, at) => {
     element.classList.remove('unseen');
-    // The lights open in a ring. Its size is in the units of the drawing, and the page has its own.
-    if (how === 'ring') element.animate(Array.from({ length: 21 }, (_, i) => { const p = i / 20; return { clipPath: `circle(${(p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2) * (far + 200) * width / 1920}px at ${x * width / 1920}px ${y * width / 1920}px)` }; }), { duration: 1100, delay: 50, fill: 'backwards' });
+    // The lights open in a ring. It is in the units of the drawing, and the page has its own. Set for each picture:
+    // a page inside this one is not painted before the end of an animation of its clip-path.
+    if (how === 'ring') element.style.clipPath = `circle(${size(at.r)} at ${size(at.x)} ${size(at.y)})`;
     else if (how !== 'under') element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 });
   };
   // One that cannot be measured is only shown.

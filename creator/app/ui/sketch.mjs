@@ -360,7 +360,8 @@ export class Sketch {
   dots() {
     const { c, cols, rows, gap, t } = this, rev = this.revealing, since = rev ? t - rev.t : 0;
     const ring = rev ? inOut(clamp((since - .55) / 1.1)) * (rev.far + 200) : 0;
-    if (rev && since > .5 && !rev.shown) { rev.shown = true; rev.show('ring', rev); }
+    // The graphic is seen inside of the ring, so it hears how far that is.
+    if (rev && since > .5) { rev.shown = true; rev.show('ring', { x: rev.x, y: rev.y, r: Math.max(1, ring) }); }
     if (rev && since > 1.75) return this.end();
     const scan = this.scanAt(), sx = scan === null ? -9999 : -100 + scan * (W + 300), calm = this.phase === 'plan' ? 1 : .4;
     const keep = this.over ? grow(bounds(this.over), 40) : null;
