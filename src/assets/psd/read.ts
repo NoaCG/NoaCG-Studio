@@ -135,6 +135,8 @@ async function encode(pixels: Pixels, type: 'image/webp' | 'image/png', quality?
 
 /** Without loss where that costs little, as it does for flat artwork; a photograph with a little. */
 async function encodePicture(pixels: Pixels): Promise<Blob> {
+  // Over full HD that takes a second a layer.
+  if (pixels.width * pixels.height > 2_500_000) return encode(pixels, 'image/webp', QUALITIES[0]);
   const exactly = await encode(pixels, 'image/webp', 1);
   if (exactly.size <= 200_000) return exactly;
   const close = await encode(pixels, 'image/webp', QUALITIES[0]);

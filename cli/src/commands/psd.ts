@@ -8,7 +8,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient, type PsdComparison, type PsdConverted, type PsdShot, type PsdStructure } from '../bridgeClient.js';
-import { withTimeout } from '../browser.js';
 import { mustBeInside } from '../folderGuard.js';
 import { EXIT_OK, flagBool, flagString, refuseBareFlags, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { shoot } from '../screenshot.js';
@@ -51,10 +50,15 @@ async function withFile<T>(file: string, patienceMs: number, work: (bridge: Brid
   const until = Date.now() + patienceMs;
   const left = () => Math.max(1_000, until - Date.now());
   const bridge = await BridgeClient.connect({ timeoutMs: Math.min(30_000, patienceMs) });
+  let timer: NodeJS.Timeout | undefined;
   try {
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`This Photoshop file was not read within ${Math.round(patienceMs / 1000)} s. Merge layers or make it smaller in Photoshop${patienceMs < PSD_PATIENCE_MS.terminal ? `, or run \`noacg psd\` in a terminal, which waits ${PSD_PATIENCE_MS.terminal / 1000} s` : ''}.`)), left());
+    });
     const died = new Promise<never>((_, reject) => bridge.page.once('crash', () => reject(new Error('This Photoshop file is too much for this computer: the page that read it ran out of memory. Merge layers or make it smaller in Photoshop.'))));
-    return await withTimeout(Promise.race([died, bridge.psd(file).then((page) => work(bridge, page, left))]), left(), 'Reading the Photoshop file');
+    return await Promise.race([died, late, bridge.psd(file).then((page) => work(bridge, page, left))]);
   } finally {
+    clearTimeout(timer);
     await bridge.close().catch(() => undefined);
   }
 }

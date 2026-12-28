@@ -63,7 +63,7 @@ test('a page that never answers ends at the deadline and leaves no folder', { sk
   await site(t, SILENT);
   const out = path.join(root, 'slow');
   const begun = Date.now();
-  await assert.rejects(convertPsd(file, out, { patienceMs: 4000 }), /Reading the Photoshop file/);
+  await assert.rejects(convertPsd(file, out, { patienceMs: 4000 }), /was not read within 4 s\. .* in a terminal, which waits 120 s/);
   assert.ok(Date.now() - begun < 10_000, 'it waited past the deadline');
   assert.equal(fs.existsSync(out), false);
 });
