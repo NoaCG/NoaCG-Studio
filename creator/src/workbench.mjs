@@ -781,7 +781,7 @@ export class Workbench {
     this.#drafting = null;
     const all = [...this.#drafts];
     this.#drafts.clear();
-    this.#drafted = Promise.allSettled([this.#drafted, ...all.map(([id, draft]) => this.projects.update(id, { draft }))]);
+    this.#drafted = Promise.allSettled([this.#drafted, ...all.map(([id, draft]) => this.projects.update(id, { draft }))]).then(() => {});
     return this.#drafted;
   }
 

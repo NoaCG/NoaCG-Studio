@@ -147,7 +147,7 @@ async function another() {
   await draw({ ...both, state: 'working', asked: said.id, entries: [...one.entries, said] });
   await until(() => window.locator('#strip img').count(), 2);
   assert.equal(await window.locator('#strip [aria-current]:has-text("New graphic")').count(), 1);
-  await draw(await view());
+  await drawReal();
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
 }
@@ -354,8 +354,26 @@ async function otherWays() {
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
-/** Gives the page a view of this test's own, as one that the program sent. */
-const draw = (own) => app.evaluate(({ BrowserWindow }, one) => BrowserWindow.getAllWindows().find(({ webContents }) => webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', one), own);
+/**
+ * Gives the page a view of this test's own, as one that the program sent. From then on the program's own views are held
+ * back, because one that comes late would take its place. `drawReal` ends that.
+ */
+const draw = (own) => app.evaluate(({ BrowserWindow }, one) => {
+  const { webContents } = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith('noacg-creator:'));
+  globalThis.sends ??= webContents.send;
+  webContents.send = (name, ...rest) => { if (name !== 'view') globalThis.sends.call(webContents, name, ...rest); };
+  globalThis.sends.call(webContents, 'view', one);
+}, own);
+const drawReal = async () => {
+  await app.evaluate(({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith('noacg-creator:'));
+    webContents.send = globalThis.sends;
+  });
+  const now = await view();
+  await app.evaluate(({ BrowserWindow }, one) => {
+    BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', one);
+  }, now);
+};
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
 const until = async (what, wanted, seconds = 25) => {
@@ -801,7 +819,7 @@ async function own() {
   await draw({ ...whole, opening: true, graphics: [] });
   await draw(whole);
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
-  await draw(await view());
+  await drawReal();
   await window.click('#goback');
   await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
