@@ -619,7 +619,8 @@ number, file or empty-choice field in an item's data as empty; the item's `epoch
 from a partial update (`src/export/spxText.ts`). A colour, a checkbox and a fixed choice, which SPX
 cannot empty, keep their default, and an imported template keeps SPX's behaviour. Played with
 Election Night and Boundary, and by `scripts/ograf-spx-walk.mjs` for the OGraf package. The string
-SPX sends a CasparCG server was sent to CasparCG 2.5.1 by hand, without SPX in between.
+SPX sends a CasparCG server was sent to CasparCG 2.5.1 by hand, without SPX in between, and both
+graphics aired without the example text.
 
 - The way around it in a package exported earlier: type one space in a text field. SPX sends and
   keeps it. A number field takes no space.
