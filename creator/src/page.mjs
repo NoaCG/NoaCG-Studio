@@ -117,6 +117,13 @@ export async function readyPages(shipped) {
   for (const entry of await fs.readdir(folder, { withFileTypes: true })) if (entry.isDirectory() && !stays.includes(entry.name)) await remove(path.join(folder, entry.name)).catch(() => {});
 }
 
+/** One of NoaCG's typefaces as the newest copy holds it, or null.
+ *  @param {string} file its name on noacg.studio, without the ending */
+export async function typefaceIn(file) {
+  const page = folder && /^[\w-]+$/.test(file) && (await pagesIn(folder)).find((one) => one.from === noacgUrl());
+  return page ? fs.readFile(path.join(page.dir, 'fonts', `${file}.woff2`)).catch(() => null) : null;
+}
+
 let fetching = null;
 /** Has the page that the site has now, as far as the `noacg` command noted it: after every command, for the
  *  time without the site. `ask` looks at the site itself. It never fails: without it the copies stay as they
