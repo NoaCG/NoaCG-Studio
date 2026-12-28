@@ -370,7 +370,9 @@ try {
   await until(here, false);
   assert.equal(fs.existsSync(path.join(root, 'data', 'speech')), false);
   await window.click('#options button:has-text("Close")');
-  // No sound and no words were kept by the program.
+  // No sound and no words were kept by the program. It is closed first: Windows does not let anybody read what it has open.
+  await app.close();
+  app = window = null;
   const kept = fs.readdirSync(path.join(root, 'data'), { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).filter((file) => fs.readFileSync(file).includes('For the first project only'));
   assert.deepEqual(kept, []);
   console.log('Dictation: every step passed');
