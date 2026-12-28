@@ -578,6 +578,13 @@ GRAPHICS.forEach(function (g) {
   // Lists whose box holds rows that a button's press left staged: until they are sent, a button works from air.
   var unsent = {};
   function sendsAsTyped() { return live() && !held; }
+  // What stands in the boxes and was not sent. Only read, and only by a page around this one: NoaCG Creator
+  // takes it along when the graphic goes to a production.
+  g.typedNow = function () {
+    var typed = {};
+    for (var k in state) if (state[k] !== lastSent[k]) typed[k] = state[k];
+    return typed;
+  };
   // A ROW OF A RANKING GOES OUT WHEN IT IS LEFT, not letter by letter: a 12 typed as 1 and 2 would throw a
   // team to the bottom and back on air. waiting names the lists with such a row. The log keeps them apart
   // from the data it replays to a graphic, so a reload brings them back staged (below).
@@ -606,6 +613,7 @@ GRAPHICS.forEach(function (g) {
       if (!empties || !noClockValue(input.value)) { onChange(key, input.value, true); return; }
       state[key] = beforeEdit[key] === null ? lastSent[key] : beforeEdit[key];
       if (beforeEdit[key] === null) { delete waiting[key]; delete typedAt[key]; }
+      keepWaiting();
       paintStaged();
     };
     input.onchange = input.onblur = function () {
@@ -625,6 +633,8 @@ GRAPHICS.forEach(function (g) {
   g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
   // As after Clear all, nothing goes out as it is typed until the operator has seen it and pressed Update.
   for (var tk in log.typed || {}) if (lists[tk] && log.typed[tk] !== state[tk]) { state[tk] = log.typed[tk]; waiting[tk] = true; held = true; }
+  // A clock's half typed time does not come back, so it does not stay in the log either: NoaCG Creator reads it there.
+  keepWaiting();
   function clearTable(empty) {
     if (holds(function () { clearTable(empty); })) return;
     var any = false;
@@ -928,6 +938,7 @@ GRAPHICS.forEach(function (g) {
       if (timeBox && !emptiedByHand(timeBox) && !(msg.t === 'update' && timeBox === document.activeElement)) timeBox.value = clockPlain(state[field]);
       paintStaged();
     }
+    keepWaiting();
   }
 
   function buildControl(c) {
@@ -962,6 +973,7 @@ GRAPHICS.forEach(function (g) {
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
         input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
         delete waiting[c.key];
+        keepWaiting();
         onChange(c.key, input.value);
       }
       minus.onclick = function () { bump(-1); };

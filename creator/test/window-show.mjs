@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+// Three whole shows through the real window: how they grow, what is said when something is missing, and how they
+// get to NoaCG Studio. The graphics are real and so are their checks. The agent is a stand-in that delivers
+// finished work (stand-in-show.mjs), and so are the answers of NoaCG Studio: nothing is sent anywhere.
+// Needs a screen (on Linux: xvfb-run), a browser for `noacg validate`, and noacg.studio for its own maker.
+//   node test/window-show.mjs [folder for pictures]
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import electron from 'electron';
+import { _electron } from 'playwright-core';
+import { makeShows } from './shows/make.mjs';
+import { SHOWS } from './shows/shows.mjs';
+
+const pictures = process.argv[2];
+const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator show ')));
+const built = path.join(top, 'shows');
+let app; let window; let root; let step = 'start';
+
+const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `show ${name}.png`) }); };
+const view = () => window.evaluate(() => window.creator.do('view'));
+const until = async (what, wanted, seconds = 25) => {
+  let now;
+  for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+    now = await what().catch((error) => error.message);
+    if (now === wanted) return;
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+  }
+  assert.equal(now, wanted, step);
+};
+const idle = () => until(async () => (await view()).state, 'idle', 120);
+const say = async (text) => { await idle(); await window.fill('#message', text); await window.press('#message', 'Enter'); await until(async () => (await view()).state !== 'idle', true); };
+/** The names below the picture, from left to right. An empty place is in brackets. */
+const tiles = () => window.locator('#strip > .planned, #strip > button:not(.all)').evaluateAll((all) => all.map((one) => (one.matches('.planned') ? `(${one.title === 'Not made yet' && one.innerText.trim()})` : one.querySelector('span').innerText.trim())).join(' | '));
+const talk = () => window.locator('#talk .done').last().innerText();
+/** The last answer has these words. The window is drawn a moment after the program says that it is idle. */
+const answers = (...words) => until(async () => { const all = await talk(); return words.every((one) => (one instanceof RegExp ? one.test(all) : all.includes(one))) || all; }, true);
+const inOrder = ({ cues }) => [...new Set(cues.map(({ graphic }) => graphic).filter(Boolean))];
+
+async function open(name, way) {
+  root = path.join(top, name);
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'signed.txt'), 'yes');
+  app = await _electron.launch({
+    executablePath: electron,
+    args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_SHOW: path.join(built, name), STAND_IN_WAY: way, STAND_IN_PAUSE: '1200' },
+  });
+  window = await app.firstWindow();
+  window.setDefaultTimeout(20_000);
+  // A graphic can load while its files are still being written, and it loads again after that. One has a fault on purpose.
+  window.on('pageerror', (error) => { if (!['Unexpected end of input', 'broken on purpose'].includes(error.message)) throw error; });
+}
+async function begin(name, way = '') {
+  await open(name, way);
+  await window.click('#newproject');
+  await window.fill('#name', name);
+  await window.press('#name', 'Enter');
+  await window.waitForSelector('#message:visible');
+}
+/** Opens "Add to Studio" for a new production, and waits for what it says. */
+async function studio(production) {
+  await window.click('#tostudio');
+  await window.click('#studioplan button:has-text("Sign in")');
+  await window.waitForSelector('#production:visible');
+  await window.fill('#production', production);
+  await window.press('#production', 'Enter');
+}
+
+async function hockey() {
+  const { request, rundown, second } = SHOWS.hockey;
+  const titles = inOrder(rundown);
+  await begin('hockey', 'stops');
+  await say(request);
+  // The places are there before the first graphic, and the picture stays where the person put it.
+  await until(tiles, titles.map((one) => `(${one})`).join(' | '));
+  await until(() => window.textContent('#state'), `0 of ${titles.length} graphics made. Stand-in is still working`);
+  await see('1 places');
+  await until(async () => (await view()).show.count.made, 2, 60);
+  await window.click('#strip button:has-text("Back soon")');
+  await see('2 growing');
+  await until(async () => (await view()).show.count.made, 3, 60);
+  await until(() => window.textContent('#which'), 'Back soon ⋯');
+  await idle();
+  const left = titles.filter((one) => !SHOWS.hockey.graphics.slice(0, 3).some(({ name }) => name === one));
+  const half = titles.map((one) => (left.includes(one) ? `(${one})` : one)).join(' | ');
+  await until(tiles, half);
+  await answers('Not finished', 'Added to the running order: ', `Not made yet: ${left[0]} and ${left[1]}.`);
+  await until(() => window.textContent('#state'), `3 of ${titles.length} graphics made`);
+  await see('3 not finished');
+
+  // After a restart it is the same, and the agent makes the rest.
+  await app.close();
+  await open('hockey', '');
+  await window.click('#projects button:has-text("hockey")');
+  await until(tiles, half);
+  await window.click('#talk button:has-text("Make the rest")');
+  await until(async () => (await view()).state !== 'idle', true);
+  await idle();
+  await until(tiles, titles.join(' | '));
+  await until(() => window.locator('#talk button:has-text("Make the rest")').count(), 0);
+  await answers(/^Done/);
+  await see('4 all made');
+
+  // What the second request changed is told, and one step of undo takes all of it back.
+  const file = path.join(root, 'documents', 'hockey', 'rundown.json');
+  const before = fs.readFileSync(file, 'utf8');
+  await say(second.request);
+  await idle();
+  await answers(/Order changed\.\n+“Goal light” sends something else now\./);
+  await see('5 second request');
+  await window.click('#undo');
+  await until(async () => fs.readFileSync(file, 'utf8') === before, true);
+  await until(tiles, titles.join(' | '));
+  await app.close();
+}
+
+async function talkShow() {
+  await begin('talk-show', 'fault');
+  await say(SHOWS['talk-show'].request);
+  await idle();
+  await answers(/^Needs attention/);
+  // One graphic with a fault holds back only itself, and only after the person said so.
+  await studio('Tonight');
+  await window.waitForSelector('#studioplan button:has-text("Add without it")');
+  await see('6 held back');
+  await window.click('#studioplan button:has-text("Add without it")');
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
+  const { production, graphics } = JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8'));
+  assert.deepEqual([production, graphics.length], ['Tonight', SHOWS['talk-show'].graphics.length - 1]);
+  await see('7 added');
+  await app.close();
+}
+
+async function election() {
+  const { request, graphics } = SHOWS.election;
+  const { name } = graphics.at(-1);
+  await begin('election', 'bare');
+  await say(request);
+  await idle();
+  await answers(/^Not finished/);
+  await window.click(`#strip button:has-text("${name}")`);
+  await until(() => window.textContent('#state'), 'Not finished');
+  await see('8 only begun');
+  await window.click('#talk button:has-text("Make the rest")');
+  await until(async () => (await view()).state !== 'idle', true);
+  await idle();
+  await until(() => window.textContent('#state'), 'Done');
+  await studio('Vaalit');
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await until(async () => fs.existsSync(path.join(root, 'studio.json')), true);
+  await see('9 election');
+  await app.close();
+}
+
+try {
+  if (pictures) fs.mkdirSync(pictures, { recursive: true });
+  await makeShows(built);
+  for (const journey of [hockey, talkShow, election]) await journey();
+  console.log('Three shows went through the window.');
+} catch (error) {
+  console.error(`After "${step}":`, error);
+  await see('fault').catch(() => {});
+  process.exitCode = 1;
+} finally {
+  await app?.close().catch(() => {});
+  fs.rmSync(top, { recursive: true, force: true, maxRetries: 5 });
+}

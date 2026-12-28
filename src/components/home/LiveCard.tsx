@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { cardFigure, cardTeamNames, liveCardLayout, type CardNumber, type CardSection } from '../../control/liveCard';
 import type { FieldDescriptor } from '../../model/fieldModel';
+import type { TakeOut } from '../../control/takesOut';
 import { said } from '../../control/practiceWords';
 import { IconPin } from '../icons';
 import CueActions, { type BlockPin } from './CueActions';
@@ -12,13 +13,15 @@ export interface LiveCardFacts {
   fields: readonly FieldDescriptor[];
   /** Every ± figure the graphic has, one its live candidate supplies too. */
   figures: readonly FieldDescriptor[];
-  /** The cue the values are of. `slot`: the graphic has several, so its name holds a place of its own
-   *  and swapping them moves no button. Null where its name says nothing the graphic's does not. */
-  cue: { label: string; slot: boolean } | null;
+  /** The cue the values are of, where some cue of the graphic has a name of its own: it holds a place
+   *  then, empty while no cue is named, so no button beside it moves. Null where no name says more. */
+  cue: string | null;
   /** On air what it was last sent (null for typed data, whose fields are its own); off air what a Take of the one meant cue would send; or null. */
   values: Readonly<Record<string, string>> | null;
   /** The page knows what is on air. While it does not, the card never says "Off air". */
   airKnown: boolean;
+  /** A Take of the graphic from this page has no answer yet (control/takesOut.ts). */
+  taking: TakeOut | undefined;
   /** Unpublished, a graphic is up on this page and on no output, as its rundown row says. */
   published: boolean;
 }
@@ -42,7 +45,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const where = !card.published ? 'Up, not live' : said(card.airKnown ? 'On air' : 'Last heard on air');
   // The main state is often itself called "On air", which the card says already.
   const now = operated ? (a.stateLabel ?? '').replace(/^on air(?: · |$)/i, '') : '';
-  const state = live ? where + (now && ` · ${now}`) : card.airKnown ? 'Off air' : said('Checking what is on air');
+  const state = live ? where + (now && ` · ${now}`) : card.taking ? (card.taking === 'sending' ? said('Sending') : 'Not answered yet') : card.airKnown ? 'Off air' : said('Checking what is on air');
 
   const figure = ({ field, words }: CardNumber, of?: string): ReactNode => {
     const why = !steppable.has(field.key)
@@ -101,7 +104,12 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
         <span className="pd-live-name" data-testid="live-block-name">
           {graphic}
         </span>
-        {card.cue && <span className={`pd-card-cue${card.cue.slot ? ' slot' : ''}`} title={card.cue.label}>{card.cue.label}</span>}
+        {card.cue !== null && <span className="pd-card-cue" title={card.cue}>{card.cue}</span>}
+        {block.plays?.list.map((p) => (
+          <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
+            Play{p.name && <span> {p.name}</span>}
+          </button>
+        ))}
         {out && (
           <button type="button" disabled={!out.live} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
             Out
@@ -142,8 +150,8 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
             className={`pd-pin-toggle${pin.pinned ? ' on' : ''}`}
             aria-pressed={pin.pinned}
             disabled={pin.disabled}
-            title={pin.pinned ? 'Unpin live controls' : 'Pin live controls'}
-            aria-label={pin.pinned ? 'Unpin live controls' : 'Pin live controls'}
+            title={pin.pinned ? 'Unpin' : 'Pin'}
+            aria-label={pin.pinned ? 'Unpin' : 'Pin'}
             onClick={pin.toggle}
             data-testid="live-pin"
           >

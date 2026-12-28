@@ -87,6 +87,9 @@ export class History {
   noticed = null;
   /** Work that Creator was closed in the middle of: `{ by, step }`, where `step` is null when it changed nothing. */
   interrupted = null;
+  /** The form of the notes on the disk. A project with a graphic from elsewhere has 2, so that an older Creator,
+   *  which would check and change such a graphic, does not open it. */
+  form = 1;
   #steps = [];
   #at = -1;
   /** What was going on, so that a stop in the middle can be made good at the next start. */
@@ -104,10 +107,10 @@ export class History {
    * @param {string} store Creator's own folder for this project, outside of it
    * @param {{ keep?: number, most?: number }} options how many steps to keep, and in how many bytes
    */
-  static async open(project, store, { keep = 200, most = MOST } = {}) {
+  static async open(project, store, { keep = 200, most = MOST, form = 1 } = {}) {
     const history = new History(await fs.realpath(project), store, keep, most);
     await fs.mkdir(path.join(store, 'objects'), { recursive: true });
-    await history.#load();
+    await history.#load(form);
     return history;
   }
 
@@ -145,19 +148,19 @@ export class History {
    * Runs something that changes the project and keeps it as one step, whatever happens inside: an
    * agent's turn together with the `noacg validate` after it, or one edit by hand. What someone else
    * changed before it gets a step of its own first.
-   * @param {{ label: string, by: string, amend?: boolean }} about `amend` adds to the newest step instead,
-   *   for what follows from it later: the check after an edit by hand
+   * @param {{ label: string, by: string, amend?: boolean, even?: boolean }} about `amend` adds to the newest step instead,
+   *   for what follows from it later: the check after an edit by hand. `even` when no file changes there is a step
    * @param {() => Promise<T>} work
-   * @returns {Promise<{ result: T, step: object|null, noticed: object|null }>} `step` is null when nothing changed
+   * @returns {Promise<{ result: T, step: object|null, noticed: object|null }>} `step` is null when nothing changed, unless `even`
    * @template T
    */
-  turn({ label, by, amend = false }, work) {
+  turn({ label, by, amend = false, even = false }, work) {
     return this.#alone(async () => {
       const noticed = await this.#notice();
       await this.#save({ kind: 'turn', label, by });
       try {
         const result = await work();
-        return { result, step: await this.#keep({ label, by }, { amend }), noticed };
+        return { result, step: await this.#keep({ label, by }, { amend, even }), noticed };
       } catch (error) {
         await this.#keep({ label, by }, { amend });
         throw error;
@@ -180,12 +183,14 @@ export class History {
     try { return await work(); } finally { this.#busy = false; }
   }
 
-  async #load() {
+  async #load(form) {
+    this.form = form;
     const text = await fs.readFile(path.join(this.store, 'history.json'), 'utf8').catch(gone);
     if (text !== null) {
       let kept;
       try { kept = JSON.parse(text); } catch { throw new Error('The undo history of this project cannot be read'); }
-      if (kept.version !== 1) throw new Error('The undo history of this project was made by a newer version');
+      if (![1, 2].includes(kept.version)) throw new Error('The undo history of this project was made by a newer version');
+      this.form = Math.max(form, kept.version);
       this.#steps = kept.steps;
       this.#at = kept.at;
       this.#pending = kept.pending;
@@ -220,10 +225,10 @@ export class History {
   }
 
   /** Keeps the project as it is now, when it differs from the step before. */
-  async #keep({ label, by }, { first = false, amend = false } = {}) {
+  async #keep({ label, by }, { first = false, amend = false, even = false } = {}) {
     const now = await this.#scan();
     const changes = first ? { added: [], removed: [], changed: [] } : difference((await this.#tree(this.#at)).files, now.files);
-    if (!first && !anyOf(changes)) {
+    if (!first && !even && !anyOf(changes)) {
       if (this.#pending) await this.#save();
       return null;
     }
@@ -405,7 +410,7 @@ export class History {
 
   async #save(pending = null) {
     await writeWhole(path.join(this.store, 'seen.json'), JSON.stringify([...this.#seen]));
-    await writeWhole(path.join(this.store, 'history.json'), JSON.stringify({ version: 1, at: this.#at, pending, steps: this.#steps }));
+    await writeWhole(path.join(this.store, 'history.json'), JSON.stringify({ version: this.form, at: this.#at, pending, steps: this.#steps }));
     this.#pending = pending;
   }
 

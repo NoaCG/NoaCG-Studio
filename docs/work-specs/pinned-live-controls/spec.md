@@ -82,6 +82,10 @@ a production that pins nothing, except where a graphic's own declaration gains t
 10. **The word is "Pin live controls"** / "Unpin live controls" in the row menu, a pin glyph on
     the block head: ARRANGE already says "pinned" for a control lifted to the top of its block, so
     one word covers both.
+    Revised 2026-12-27 (#4685, approved by Mirko the same day): on the compact card one **Pin** /
+    **Unpin** covers the cue and its graphic's live controls, in one write. A cue's Unpin keeps the
+    graphic's pin while another of its cues is pinned; the card's own pin takes its cues' pins too.
+    On trial behind `/app?livecard`; without it the two words stay.
 11. **Pinning is authored on the production page only**, as ARRANGE is; the hosted page and the
     export read the published profile.
 

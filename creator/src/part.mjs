@@ -27,7 +27,7 @@ export const partArgs = () => (installed() || !hasPart() ? [] : ['--import', new
 export const partEnv = () => (installed() || !hasPart() ? {} : { NOACG_CREATOR_PART: path.join(base(), 'from.mjs') });
 
 /** Windows, macOS and Linux all bring a `tar`. Git for Windows brings another one, which reads C: as a computer. */
-const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+export const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 function unpack(packed, folder) {
   return new Promise((resolve, reject) => {
     const child = spawn(TAR, ['-xz', '--strip-components=1', '-f', '-'], { cwd: folder, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });

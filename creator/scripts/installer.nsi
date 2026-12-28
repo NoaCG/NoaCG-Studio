@@ -89,6 +89,11 @@ Section Uninstall
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Your projects stay in Documents. Delete Creator's chats and undo steps too?" /SD IDNO IDNO keep
     RMDir /r "$APPDATA\NoaCG Creator"
   keep:
+  ; Large, and nothing of the person's: a silent removal takes it along.
+  IfFileExists "$APPDATA\NoaCG Creator\speech\*.*" 0 noSpeech
+    MessageBox MB_YESNO|MB_ICONQUESTION "Delete the downloaded dictation too? It takes 0.7 GB." /SD IDYES IDNO noSpeech
+      RMDir /r "$APPDATA\NoaCG Creator\speech"
+  noSpeech:
   ; Without the program nobody needs its sign-in to NoaCG Studio.
   RMDir /r "$APPDATA\NoaCG Creator\sign-in"
   Delete "$SMPROGRAMS\${NAME}.lnk"

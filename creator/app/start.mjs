@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,12 +17,14 @@ import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, within } from './frames.mjs';
+import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
-import { closed, Thumbnails } from './thumbnails.mjs';
-import { apart, living, Watch } from './watch.mjs';
+import { STUCK, Templates } from './outside.mjs';
+import { closed, outOfSight, Thumbnails } from './thumbnails.mjs';
+import { answerOf, apart, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
@@ -68,6 +70,8 @@ export async function start(options = {}) {
   protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
   // Electron fetches a dictionary from Google for each session as soon as it is there.
   app.on('session-created', (one) => one.setSpellCheckerLanguages([]));
+  // A graphic could tell a stranger's server something by the names that it has looked up, which no policy holds back.
+  app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false');
   await app.whenReady();
   inStartMenu();
   // A developer starts it in a terminal, which has them already.
@@ -76,7 +80,9 @@ export async function start(options = {}) {
   // In memory: what a graphic's own pages store is gone when Creator closes.
   const own = session.fromPartition('creator');
   own.protocol.handle('noacg-creator', page);
-  closed(own);
+  // Asked for only when a page loads, and then the workbench is there.
+  const origins = () => bench.graphics.map((one) => one.origin);
+  closed(own, origins);
   apart(own);
 
   const window = new BrowserWindow({
@@ -112,10 +118,12 @@ export async function start(options = {}) {
   const tell = () => {
     // An answer arrives word by word, so the page hears of it a few times a second. One look after another:
     // an older one that took longer would come last, and stay on the screen.
+    dictation.follow();
     planned ??= setTimeout(() => {
       last = last.then(async () => {
         planned = null;
         thumbnails.follow(bench.graphics);
+        templates.follow(bench.graphics);
         const now = await view().catch(() => null);
         if (!now || webContents.isDestroyed()) return;
         webContents.send('view', now);
@@ -123,7 +131,12 @@ export async function start(options = {}) {
       }).catch(() => {});
     }, 80);
   };
-  const thumbnails = new Thumbnails(tell);
+  const hidden = outOfSight(origins);
+  const thumbnails = new Thumbnails(tell, hidden);
+  // What an earlier start left there is of no use.
+  const pictures = path.join(data, 'pictures');
+  await fs.rm(pictures, { recursive: true, force: true }).catch(() => {});
+  const templates = new Templates({ frame: (name) => frame(name), window: hidden, folder: pictures, onChange: tell });
   const notices = new Notices({
     show: options.notify ?? ((title, body) => {
       const message = new Notification({ title, body, silent: true });
@@ -148,6 +161,8 @@ export async function start(options = {}) {
     signIn,
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
+    tryOut: async (graphic) => { const { ok, output } = await templates.tryOut(graphic); return { ok, output }; },
+    picture: (graphic) => templates.picture(graphic),
     addTypeface: async (family, folder) => {
       const result = await noacg(['fonts', 'add', family, folder]);
       if (!result.ok) throw new Error(`The typeface could not be added. ${wentWrong(result)}`);
@@ -166,9 +181,9 @@ export async function start(options = {}) {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
     return {
-      ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
-      graphics: shown.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })),
-      cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: 'It stopped answering, for example because its code never comes to an end.' }))],
+      ...now, version, release, ...material.also(now), ...dictation.also(), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
+      graphics: shown.map(({ missing, ...one }) => ({ ...one, thumbnail: thumbnails.of(one), ...(one.elsewhere && { elsewhere: templates.of({ ...one, missing }) }) })),
+      cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: STUCK }))],
     };
   };
   const watch = new Watch({
@@ -181,20 +196,29 @@ export async function start(options = {}) {
   const pages = () => webContents.mainFrame.frames.filter(living);
   const frame = (name) => {
     const one = bench.graphics.find((graphic) => graphic.name === name);
-    return one && pages().find((child) => child.url.split('?')[0] === `${one.origin}/${encodeURIComponent(one.entry)}`);
+    return one && pages().find((child) => child.url.split('?')[0] === one.address);
   };
-  const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
+  /** One of the graphics that were made elsewhere, or undefined. */
+  const foreign = (name) => bench.graphics.find((one) => one.name === name && one.elsewhere);
 
   const panelOf = (name) => pages().find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`));
   const material = materialActions({ bench, window, ...options.material });
   const studio = studioActions({
     bench, scratch: path.join(data, 'studio'), onChange: tell, open: (url) => shell.openExternal(url),
-    shown: (name) => run(panelOf(name), nowShown()),
-    where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name })).filePath || null,
+    // Once more when the panel loaded again in between: it kept what was typed.
+    shown: async (name) => await answerOf(panelOf(name), nowShown()) ?? answerOf(panelOf(name), nowShown()),
+    where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name, filters: [{ name: path.extname(name).slice(1).toUpperCase(), extensions: [path.extname(name).slice(1)] }] })).filePath || null,
+    sound: async () => (await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'Sound (WAV)', extensions: ['wav'] }] })).filePaths[0] ?? null,
+    copy: (text) => clipboard.writeText(text),
     ...options.studio,
+  });
+  const dictation = dictationActions({
+    window, session: own, origin: ORIGIN, folder: path.join(data, 'speech'), fetch, project: () => bench.project?.id, system: material.also({}).dictation,
+    choice: { get: () => bench.dictates, set: (how) => bench.setDictates(how) }, onChange: tell, ...options.dictation,
   });
   const actions = {
     ...material.actions,
+    ...dictation.actions,
     ...studio.actions,
     view,
     create: (name) => bench.create(String(name)),
@@ -228,8 +252,8 @@ export async function start(options = {}) {
     /** A link in an answer or in the page, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: async (text, points = [], versions = false) => {
-      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true);
+    send: async (text, points = [], versions = false, { fresh = false, on = null } = {}, project) => {
+      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project));
       return true;
     },
     back: (id) => bench.takeBack(String(id)),
@@ -245,15 +269,21 @@ export async function start(options = {}) {
     redo: () => bench.redo(),
     /** Clicks the first of these graphics that shows something at this place. */
     click: async (names, x, y) => {
-      for (const name of names) if (await run(frame(name), clickAt(x, y))) return name;
+      for (const name of names) if (await answerOf(frame(name), clickAt(x, y))) return name;
     },
     /** The parts of these graphics that lie in a box. */
-    within: async (names, box) => (await Promise.all(names.map(async (name) => (await run(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
-    more: (name) => run(frame(name), clickedMore()),
+    within: async (names, box) => (await Promise.all(names.map(async (name) => (await answerOf(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
+    more: (name) => answerOf(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
-    press: (name, button) => run(panelOf(name), pressPanel(button)),
+    press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : answerOf(panelOf(name), pressPanel(button))),
+    /** What the person typed for a graphic that was made elsewhere. */
+    type: (name, key, value) => { if (foreign(name)) templates.type(foreign(name), String(key), typeof value === 'boolean' ? value : String(value)); },
     /** What can be edited of the selected element, and how it looks now. */
-    about: async (graphic, selector) => ({ ...await run(frame(graphic), measure(selector)), ...await bench.about(graphic, selector) }),
+    about: async (graphic, selector) => {
+      if (foreign(graphic)) return null;
+      const looks = await answerOf(frame(graphic), measure(selector));
+      return looks && { ...looks, ...await bench.about(graphic, selector) };
+    },
     text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
     typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family) }),
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
@@ -278,10 +308,11 @@ export async function start(options = {}) {
     for (const child of pages()) {
       const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
       if (!one) continue;
-      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void run(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
+      if (one.elsewhere) { void answerOf(child, hearClicks()); void templates.loaded(one).catch(() => { /* it is gone */ }); continue; }
+      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void answerOf(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
       else {
-        void run(child, hearClicks());
-        if (!one.panel) void run(child, firstPlay());
+        void answerOf(child, hearClicks());
+        if (!one.panel) void answerOf(child, firstPlay());
       }
     }
   };
@@ -298,10 +329,12 @@ export async function start(options = {}) {
     if (closing) return;
     event.preventDefault();
     closing = true;
+    dictation.close();
     window.hide();
     notices.close();
     thumbnails.close();
     watch.close();
+    studio.end();
     // What an agent changed is still kept, but it cannot hold this up for ever.
     const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
     void Promise.race([bench.end().catch(() => {}), patience]).finally(() => window.destroy());

@@ -74,3 +74,18 @@ test('a Take that never settles lets go after the bound; a newer Take of the sam
   t.run(PRESS_DRAW_MS);
   assert.equal(taking.has('v1'), false);
 });
+
+test('All out lets a cue go at once, and its old Take settling later takes no newer mark', async () => {
+  const t = timers();
+  const taking = serverTaking(t.after);
+  const old = deferred();
+  taking.mark('v1', old.promise);
+  taking.release('v1');
+  assert.equal(taking.has('v1'), false);
+  taking.mark('v1', new Promise(() => {}));
+  old.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  t.run(PRESS_DRAW_MS);
+  assert.equal(taking.has('v1'), true);
+});

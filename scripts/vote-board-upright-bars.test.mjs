@@ -200,7 +200,16 @@ const EMPTIED = async ({ markup, axis }) => {
   const bar = w.document.querySelector('[data-name="Bar 1"], #Bar_x20_1');
   if (!bar) return { error: 'no Bar 1' };
   const length = () => Math.round(bar.getBoundingClientRect()[axis]);
-  const start = () => Math.round(bar.getBoundingClientRect()[axis === 'height' ? 'bottom' : 'left']);
+  const start = () => {
+    const r = bar.getBoundingClientRect();
+    // From Chromium 161 an emptied rect has no box at all, only zeros: read its corner instead.
+    if (!r.width && !r.height && bar.tagName === 'rect') {
+      const at = (side) => bar[side].baseVal.value;
+      const corner = new w.DOMPoint(at('x'), at('y') + at('height')).matrixTransform(bar.getScreenCTM());
+      return Math.round(axis === 'height' ? corner.y : corner.x);
+    }
+    return Math.round(r[axis === 'height' ? 'bottom' : 'left']);
+  };
   const starts = [start()];
   const round = (shares) => JSON.stringify({ [options.field]: shares.map((s, i) => `Option ${i + 1} | ${s}`).join('\n') });
   const drawn = length();

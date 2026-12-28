@@ -1,19 +1,26 @@
-// The window for the journey in window.mjs. Everything is the real program, except the agent.
+// The window for the journeys in window.mjs, window-show.mjs and window-import.mjs. Everything is the real program, except the agent.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { app } from 'electron';
 import { start } from '../app/start.mjs';
 import { AS_NODE, ownSignIn } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { StandInEar } from './stand-in-ear.mjs';
 import { studioAnswers } from './studio-answers.mjs';
 
 const root = process.env.CREATOR_TEST;
+// A microphone that beeps. Creator still says who may open it: the switch that says yes to everybody is not here.
+app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+// Or one that plays a recording.
+if (process.env.SPEECH_VOICE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.SPEECH_VOICE);
 void start({
   data: path.join(root, 'data'),
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   // The computer's own dictation is not here, so the press is only counted.
   material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
+  ...(process.env.SPEECH_LIST && { dictation: { list: JSON.parse(process.env.SPEECH_LIST), ...(!process.env.SPEECH_VOICE && { platform: 'here', engine: () => new StandInEar(root) }) } }),
   // Without the site it is the real thing: nobody is there to add anything to.
   studio: process.env.NOACG_URL ? {} : { studio: studioAnswers(root) },
   bench: {
@@ -34,7 +41,7 @@ void start({
     signIn: async () => { fs.writeFileSync(path.join(root, 'signing.txt'), ''); while (fs.existsSync(path.join(root, 'signing.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); }); },
     connect: (options) => AgentSession.start({
       ...options, mcpServers: [],
-      start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+      start: { file: process.execPath, args: [fileURLToPath(new URL(process.env.STAND_IN_SHOW ? 'stand-in-show.mjs' : 'stand-in.mjs', import.meta.url))], options: {} },
       env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
     }),
   },

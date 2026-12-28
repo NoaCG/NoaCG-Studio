@@ -551,6 +551,29 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   assert.equal(gone.sends.length, 0);
 });
 
+test('the page is told of a Take as it is pressed, the pressed one and a folder\'s, and of no Out; an unanswered one can be outed though nothing marks it (#4685)', async () => {
+  const r = rig();
+  const told = [];
+  r.page.takeOut = (graphic, cueId, sent) => { told.push([graphic, cueId]); void sent.then((a) => told.push([cueId, a.ok, a.uncertain ?? false])); };
+  const pressing = r.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  assert.deepEqual(told, [['Strap', 'c1']]);
+  await settle();
+  r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
+  await pressing;
+  await settle();
+  assert.deepEqual(told, [['Strap', 'c1'], ['c1', false, true]]);
+  assert.equal(r.liveCue().Strap, undefined);
+  // The card's Out after it, though the page marks nothing on air.
+  const out = r.verbs.outGraphic('Strap');
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:stop+Strap:cue']);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await out).ok, true);
+  assert.equal(told.length, 2);
+  void r.verbs.takeGraphic(graphicCue('c2', 'Strap'));
+  assert.deepEqual(told.at(-1), ['Strap', 'c2']);
+});
+
 // #2223: a reloaded page's marker is seeded only once the rows after the reports are read. A Take on
 // a shared layer meanwhile takes off what the server's resolve said is up there.
 test('a Take on a shared layer while a reloaded page boots takes off what the resolve said is up there, and waits only for that answer (#2223)', async () => {
@@ -1323,6 +1346,31 @@ test('guarded All out keeps a failed player cut through a second success and a g
   r.sends[0].answer.reject(new Error('down'));
   await clearing;
   assert.deepEqual(r.notes, ['All out: Audio did not answer before its deadline. bridge: All out failed: down']);
+});
+
+test('All out leaves alone what its Takes\' cuts cover, waits for none of them, and says what they could not do (#4694)', async () => {
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  r.page.livePlayoutLayers = ['covered', 'waits', 'plain'].map((id) => ({ cue: serverCue(id) }));
+  r.page.outUnnamed = async (cut) => { r.log.push(['outUnnamed', ...cut]); };
+  r.page.clearThroughBridge = async (note) => note;
+  const waits = Promise.withResolvers();
+  const failed = Promise.withResolvers();
+  const seen = [];
+  const clearing = r.verbs.allOut({
+    cut: async (cue) => { seen.push(cue.id); return cue.id === 'waits' ? waits.promise : { ok: true, note: 'off', accepted: [] }; },
+    report: r.sender.note,
+  }, { slots: new Set(['2-10']), of: (cue) => ({ covered: 'cut', waits: 'beside' })[cue.id], failed: failed.promise });
+  await settle();
+  assert.deepEqual(seen, ['waits', 'plain'], 'one cut in all for what is covered');
+  assert.deepEqual(r.log.find(([k]) => k === 'outUnnamed'), ['outUnnamed', '2-10']);
+  assert.equal(r.sends.length, 1, 'the graphics clear waited for neither');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await clearing;
+  failed.resolve(['All out: the cut on 2-10 failed.']);
+  await settle();
+  waits.resolve({ ok: false, note: 'Clips did not stop.', accepted: [] });
+  await settle();
+  assert.equal(r.notes.at(-1), 'Clips did not stop. All out: the cut on 2-10 failed.');
 });
 
 test('All out with nothing to clear sends nothing; unpublished it asks no heads and waits for none', async () => {

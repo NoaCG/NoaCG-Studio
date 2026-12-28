@@ -2,6 +2,8 @@
 // for the graphic, so what a person presses here is what an operator gets. Creator only gives it the
 // look of the window and keeps the values it remembers in step with the files.
 
+import { written } from '../src/plays.mjs';
+
 const LOOK = `
   :root { color-scheme:dark; scrollbar-width:thin; scrollbar-color:#33394a transparent; --bg:#0d0f13; --panel:#0d0f13; --line:#33394a; --text:#e8edf2; --dim:#8b98a8; --accent:#f6a623; }
   body { font:14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
@@ -51,7 +53,19 @@ function panel(look, files) {
     };
     // What a person presses counts from then on.
     document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
+    // This page goes when another graphic is chosen, so the window hears of each value that was typed or pressed.
+    let told = null;
+    const tell = () => {
+      const { data, typed: kept } = JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null') ?? {};
+      const typed = graphics[0].typedNow ? graphics[0].typedNow() : kept;
+      const { files: from, was } = window.creatorFrom ?? {};
+      const values = JSON.stringify({ data: { ...data, ...typed }, was, files: from });
+      if (was && values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
+    };
+    // At once, after the panel's own handlers: the next click can be the one that takes this page away.
+    for (const kind of ['input', 'change', 'focusout', 'click', 'keydown']) window.addEventListener(kind, tell);
     setInterval(() => {
+      tell();
       const on = document.querySelector('.card.on-air') !== null;
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
@@ -88,8 +102,10 @@ function panel(look, files) {
     const known = JSON.parse(localStorage.getItem(own) ?? 'null');
     localStorage.setItem(own, JSON.stringify(now));
     if (!known) sessionStorage.setItem('creator-press', 'Play');
-    // The panel can be older than the graphic: the check that renews it comes a moment after an edit.
-    const before = known ?? Object.fromEntries(controls.map(({ key, defaultValue }) => [key, defaultValue]));
+    // The panel can be older than the graphic: the check that renews it comes a moment after an edit. While it
+    // has not sent anything, it would send its own.
+    const sent = JSON.parse(localStorage.getItem(`noacg-log-${channel}`) ?? 'null')?.data;
+    const before = (sent ? known : null) ?? Object.fromEntries(controls.map(({ key, defaultValue }) => [key, defaultValue]));
     // A value that changed in the files wins over the one that this panel remembers.
     const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
     if (!changed.length) continue;
@@ -102,12 +118,14 @@ function panel(look, files) {
     });
     again = true;
   }
+  // What the values below the picture started from: only others than these were typed. Not while this page goes,
+  // because it still has the values of before.
+  const [first] = graphics;
+  window.creatorFrom = again || !first ? null : { files, was: JSON.parse(localStorage.getItem(`creator-${first.channel}`)) };
   if (!again) return window.creatorRun?.();
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
   location.reload();
 }
-/** A value inside code that a frame runs. Nothing in it can end the text that it stands in. */
-const written = (value) => JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const panelLook = (files) => `(${panel})(${written(LOOK)}, ${written(files)})`;
 
 /** A graphic without a panel yet, because it was never checked: it still shows itself. */
@@ -156,7 +174,7 @@ export const within = (box) => `(${inBox})(${box.map(Number).join(', ')})`;
 /** The size, typeface and color of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);
-  if (!element) return null;
+  if (!element) return {};
   const style = getComputedStyle(element);
   const root = getComputedStyle(document.documentElement);
   const factor = ['--scale', '--type-scale'].map((name) => Number.parseFloat(root.getPropertyValue(name)) || 1).reduce((a, b) => a * b);
@@ -206,9 +224,31 @@ export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySe
 /** What the graphic on the picture got from its panel: its values, and what was pressed since it came in.
  *  A press that brought values is in the values already, so it is not pressed again. */
 function shownNow() {
+  // A panel that is still loading has nothing to say yet.
+  if (typeof GRAPHICS === 'undefined') return null;
   const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
   const sent = (log?.sent ?? []).map(({ msg }) => msg);
   const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
-  return { data: log?.data ?? {}, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+  // What is typed and not sent waits beside the rest, and is not on the picture yet. A panel from before it could
+  // tell that itself keeps a row of a list that is still being typed in its log.
+  const typed = GRAPHICS[0].typedNow ? GRAPHICS[0].typedNow() : log?.typed ?? {};
+  return { data: log?.data ?? {}, typed, ...window.creatorFrom, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;
+
+const originOf = (url) => URL.parse(url)?.origin.replace(/^ws:/, 'http:');
+
+/** Whether a page may ask for this: Creator's own for what its policy lets through, and a graphic only for what
+ *  its own address has. Other programs on this computer listen at addresses of the same kind. */
+export function mayAsk({ url, resourceType, frame }, origins) {
+  if (!/^(http|ws)s?:/.test(url) || resourceType === 'mainFrame') return true;
+  const to = originOf(url);
+  let from;
+  try {
+    let one = resourceType === 'subFrame' ? frame.parent : frame;
+    // An empty frame in a graphic has no address of its own, and it asks for that graphic.
+    while (one.parent && !/^https?:/.test(one.url)) one = one.parent;
+    from = one.url;
+  } catch { /* A frame on its way out has no address any more. It is told apart below. */ }
+  return from && /^https?:/.test(from) ? to === originOf(from) : origins().includes(to);
+}

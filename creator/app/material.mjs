@@ -5,19 +5,21 @@ import path from 'node:path';
 import { dialog, Menu, net, shell } from 'electron';
 import { dictation } from '../src/dictate.mjs';
 import { USES } from '../src/material.mjs';
-import { KITS } from '../src/starts.mjs';
+import { KITS, PACKS } from '../src/starts.mjs';
 
-const DESIGNS = new Set(KITS.flatMap((kit) => kit.graphics.map((one) => one.design)));
+const SETS = new Set(KITS.map((kit) => kit.set).filter(Boolean));
+const DESIGNS = new Set(KITS.filter((kit) => !kit.set).flatMap((kit) => kit.graphics.map((one) => one.design)));
 const ONCE = 200;
 
-/** A small picture of a design from noacg.studio, for the page, which loads nothing itself. */
+/** A small picture of a design, or of a whole set, from noacg.studio, for the page, which loads nothing itself. */
 const kept = new Map();
 async function pictureOf(design) {
-  if (!DESIGNS.has(design)) return null;
+  const at = SETS.has(design) ? `${PACKS}/${design}.webp` : DESIGNS.has(design) && `https://noacg.studio/template-previews/${design}.jpg`;
+  if (!at) return null;
   if (!kept.has(design)) {
-    const answer = await net.fetch(`https://noacg.studio/template-previews/${design}.jpg`, { credentials: 'omit' }).catch(() => null);
+    const answer = await net.fetch(at, { credentials: 'omit' }).catch(() => null);
     if (!answer?.ok) return null;
-    kept.set(design, `data:image/jpeg;base64,${Buffer.from(await answer.arrayBuffer()).toString('base64')}`);
+    kept.set(design, `data:image/${at.endsWith('webp') ? 'webp' : 'jpeg'};base64,${Buffer.from(await answer.arrayBuffer()).toString('base64')}`);
   }
   return kept.get(design);
 }
@@ -51,8 +53,8 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
     },
 
     actions: {
-      files: async () => {
-        const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'] });
+      files: async (packed) => {
+        const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], ...(packed === true && { filters: [{ name: 'ZIP', extensions: ['zip'] }] }) });
         if (!canceled) await own.add(filePaths);
       },
       sheet: (text) => own.sheet(String(text)),
@@ -71,6 +73,7 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
       kits: () => own.kits(),
       pictures: async (designs) => Object.fromEntries(await Promise.all(designs.slice(0, ONCE).map(async (design) => [design, await pictureOf(design)]))),
       start: (kit, designs) => own.start(String(kit), designs.map(String)),
+      choose: (at) => own.choose(at === null ? null : String(at)),
       earlier: (id) => own.openEarlier(String(id)),
       dictate: () => start?.(),
     },

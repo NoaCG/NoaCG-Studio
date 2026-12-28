@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <title>NoaCG Creator</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="show.css">
 <body>
 <header>
   <button id="home" class="quiet" title="All projects"><img src="icon.png" alt="" width="24" height="24">Projects</button>
@@ -13,6 +14,7 @@
   <span class="space"></span>
   <button id="undo" class="quiet"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
   <button id="redo" class="quiet"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>Redo</button>
+  <div id="drawing" hidden><span role="status"></span><button type="button">Stop</button></div>
   <button id="tostudio" popovertarget="studio" hidden>Add to Studio</button>
   <button id="settings" class="quiet" title="Settings"><svg viewBox="0 0 16 16"><path d="M6.33 1.30 9.67 1.30 9.78 3.11 10.20 3.29 11.55 2.09 13.91 4.45 12.71 5.80 12.89 6.22 14.70 6.33 14.70 9.67 12.89 9.78 12.71 10.20 13.91 11.55 11.55 13.91 10.20 12.71 9.78 12.89 9.67 14.70 6.33 14.70 6.22 12.89 5.80 12.71 4.45 13.91 2.09 11.55 3.29 10.20 3.11 9.78 1.30 9.67 1.30 6.33 3.11 6.22 3.29 5.80 2.09 4.45 4.45 2.09 5.80 3.29 6.22 3.11ZM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z"/></svg><span>Settings</span></button>
 </header>
@@ -39,6 +41,7 @@
     <form id="write">
       <div id="given" hidden></div>
       <div id="points" hidden></div>
+      <div id="three" class="row" role="group" aria-label="Who makes each version" hidden></div>
       <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
       <div class="row">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
@@ -58,7 +61,7 @@
   <div id="who" popover></div>
   <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
-    <div id="state" hidden></div>
+    <div class="row"><div id="state" hidden></div><span class="space"></span><button type="button" id="another" class="quiet" aria-label="New graphic" title="New graphic" hidden><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></div>
     <div id="strip"></div>
     <div id="room">
       <div id="picture"><div id="glass" hidden></div><div id="marks"></div><div id="box" hidden></div></div>
@@ -70,7 +73,7 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
     <div id="empty" hidden><p>Your graphics appear here.</p><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
@@ -82,17 +85,29 @@
 <div id="studio" popover aria-label="Add to Studio">
   <p id="signed" role="status"></p>
   <button type="button" id="openstudio" hidden></button>
-  <form id="studioname" hidden><label>Production <input id="production" maxlength="120"></label></form>
+  <fieldset id="studiowhere" hidden>
+    <legend>Where</legend>
+    <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
+    <label><input type="radio" name="where" value="new"><span>New rundown</span></label>
+    <form id="studioname" hidden><input id="production" aria-label="Name of the new rundown" maxlength="120"></form>
+    <label><input type="radio" name="where" value="another"><span id="picked">Another rundown…</span></label>
+    <div id="rundowns" aria-live="polite" hidden></div>
+    <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
+  </fieldset>
   <div id="studioplan" aria-live="polite"></div>
   <details class="files"><summary>Other ways</summary>
+    <button type="button" id="asitcame" hidden><span>Export<small></small></span></button>
     <button type="button" id="still"><span>Picture (PNG)<small>The graphic as it stands now, with a transparent background. To show it to somebody, or as a still in OBS</small></span></button>
     <button type="button" id="spx" hidden><span>Export for SPX<small>All graphics with their rundown, as a ready SPX project. The README in it says where it goes</small></span></button>
+    <button type="button" id="stinger" aria-expanded="false" aria-controls="sting" hidden><span>Stinger for OBS or CasparCG<small>A transparent movie that hides the cut from one picture to the next</small></span></button>
+    <form id="sting" hidden><div id="stingset"></div><div id="stingtold" role="status"></div></form>
     <button type="button" id="ograf"><span>Export OGraf<small>The graphic on the picture, for other playout programs that play OGraf</small></span></button>
     <button type="button" id="pack"><span>NoaCG package<small>All graphics in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
   </details>
   <div id="saved" role="status"></div>
 </div>
 <dialog id="kits" aria-label="Templates"></dialog>
+<dialog id="several" aria-label="Choose a graphic"></dialog>
 <dialog id="options" aria-label="Settings">
   <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
   <section id="agents" aria-label="Agents"></section>

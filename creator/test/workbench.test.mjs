@@ -11,7 +11,7 @@ import { Workbench } from '../src/workbench.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
 const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
-const PAGE = '<html><head><script>window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
+const PAGE = '<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
 /** What the page of a graphic is called, or its folder. */
 const titleOf = (name) => { try { return /<title>([^<]*)/.exec(read(name, 'index.html'))[1]; } catch { return name; } };
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
@@ -102,6 +102,19 @@ test('an edit by hand and the check after it are one step, and nothing else chan
   assert.deepEqual([read('reporter', 'index.html'), fs.readdirSync(path.join(project, 'reporter')).sort()], [before, ['css', 'index.html']]);
 });
 
+test('a text that is changed on the picture is changed in its cue too, as one step', async () => {
+  await open();
+  const { title } = bench.graphics.find(({ name }) => name === 'strap');
+  const { f0 } = await bench.valuesOf('strap');
+  const cues = (value) => JSON.stringify({ cues: [{ graphic: title, label: 'One', values: { f0: value } }] });
+  fs.writeFileSync(path.join(project, 'rundown.json'), cues(f0));
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  const said = () => JSON.parse(read('.', 'rundown.json')).cues[0].values.f0;
+  assert.equal(said(), 'Anna');
+  await bench.undo();
+  assert.equal(said(), f0);
+});
+
 test('an edit that was undone before its check is checked when it comes back', async () => {
   await open({ checkAfter: 200 });
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
@@ -161,6 +174,19 @@ test('without the internet nothing is said against a graphic, and it is checked 
   for (let left = 60; left && !checked.length; left -= 1) await wait(50);
   await bench.settled();
   assert.deepEqual([checked, (await bench.view()).notice, (await bench.projects.list())[0].unchecked], [['strap'], null, []]);
+});
+
+test('what a check elsewhere found is kept for the files that it looked at', async () => {
+  await open({ checkAfter: 60_000 });
+  const how = async () => (await bench.view()).checks;
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  const looked = await bench.marks();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Bo' });
+  await bench.keepChecks([{ graphic: 'strap', ok: false }, { graphic: 'reporter', ok: true }, { graphic: 'gone', ok: false }], looked);
+  assert.deepEqual(await how(), { strap: 'owed', reporter: 'passed' });
+  await bench.keepChecks([{ graphic: 'strap', ok: false }], await bench.marks());
+  assert.deepEqual(await how(), { strap: 'fault', reporter: 'passed' });
+  assert.deepEqual((await bench.projects.list())[0].unchecked, []);
 });
 
 test('a result of a check belongs to the files, not to the message', async () => {
@@ -231,6 +257,7 @@ test('a check that took too long is no fault, and runs again only after the next
 
 test('a folder from elsewhere starts with an agent that asks, and its choice is its own', async () => {
   await open();
+  for (const name of ['strap', 'reporter']) { fs.mkdirSync(path.join(project, name, 'js')); fs.writeFileSync(path.join(project, name, 'js', 'template.js'), ''); }
   const other = path.join(root, 'From a friend');
   fs.cpSync(project, other, { recursive: true });
   assert.equal((await bench.view()).auto, true);
@@ -342,6 +369,21 @@ test('look and motion guide the agent, and "Auto" says nothing', async () => {
   await bench.close();
   await bench.open(id);
   assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
+});
+
+test('a project that is being left does not say that its graphics are gone', async () => {
+  const views = [];
+  const stage = () => ({
+    graphics: [],
+    async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: name })); },
+    // The window can ask at any time, so also right before and after they are gone.
+    async close() { views.push(bench.view()); this.graphics = []; views.push(bench.view()); await views.at(-1); },
+  });
+  await open({ stage });
+  views.length = 0;
+  await bench.close();
+  assert.deepEqual((await Promise.all(views)).map(({ project: { name }, opening }) => [name, opening]), [['Evening news', true], ['Evening news', true]]);
+  assert.equal((await bench.view()).project, null);
 });
 
 test('a check that did not run before the project was left runs when it is opened', async () => {
@@ -665,6 +707,71 @@ test('one of three versions is kept under the name they share, as one step of un
   assert.match(heard(), /files were changed/);
 });
 
+test('three versions by several agents: one step of undo, and one that cannot does not keep the others from it', async () => {
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const third = { ...agent, id: 'third', name: 'Third' };
+  let begin = () => { throw new Error('It does not start'); };
+  const { connect } = make();
+  await open({ agents: [agent, other, third], connect: async (start) => { if (start.resume) resumed.push(start.agent.id); if (start.agent.id === 'third') await begin(); return connect(start); } });
+  const resumed = [];
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).filter((text) => /wants three versions/.test(text));
+  const names = () => bench.graphics.map(({ name }) => name);
+  await assert.rejects(bench.send('A clock', [], [{ agent: 'stand-in' }, { agent: 'gone' }, { agent: 'stand-in' }]), /cannot be used/);
+  await answerAll(bench.send('A clock', [], [{ agent: 'stand-in', model: 'small' }, { agent: 'other' }, { agent: 'stand-in', model: 'small' }]));
+  assert.equal(heard().length, 2, 'one agent makes all of its own in one go');
+  assert.match(heard()[0], /Make only versions 1 and 3\./);
+  assert.match(heard()[1], /Make only version 2\..*<name> is "clock"/);
+  assert.deepEqual(names(), ['clock-version-1', 'clock-version-2', 'clock-version-3', 'reporter', 'strap']);
+  const ends = async () => (await bench.view()).entries.filter(({ type }) => type === 'done').map(({ agent: by, maker, changed, untouched, end }) => [by, maker, changed.join(), untouched.join(), end]);
+  assert.deepEqual(await ends(), [['stand-in', 'Small', 'clock-version-1,clock-version-3', '', 'end_turn'], ['other', 'Large 3', 'clock-version-2', '', 'end_turn']]);
+  assert.equal((await bench.view()).agent, 'stand-in', 'the next message goes to the agent below it');
+  await bench.undo();
+  assert.deepEqual(names(), ['reporter', 'strap']);
+  await bench.redo();
+  assert.equal(names().length, 5);
+  await bench.keepVersion('clock-version-2');
+  assert.equal(read('clock', 'index.html'), '<b>clock-version-2</b>');
+
+  // Each goes on with what it knows, also one that was not the last.
+  await answerAll(bench.send('Make yours larger'));
+  assert.equal(resumed.at(-1), 'stand-in');
+
+  // The one that does not start is told, and the last one still makes its own.
+  await bench.removeGraphic('clock');
+  await answerAll(bench.send('A clock', [], [{ agent: 'other' }, { agent: 'third' }, { agent: 'stand-in' }]));
+  assert.deepEqual(names(), ['clock-version-1', 'clock-version-3', 'reporter', 'strap']);
+  const { entries } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'trouble').map(({ agent: by }) => by), ['third']);
+  // Stop ends the whole message, here while the second one begins.
+  begin = () => bench.stop();
+  await bench.undo();
+  await answerAll(bench.send('A clock', [], [{ agent: 'other' }, { agent: 'third' }, { agent: 'stand-in' }]));
+  assert.deepEqual((await ends()).slice(-2).map(([by, , , , end]) => [by, end]), [['other', 'end_turn'], ['third', 'stopped']]);
+  assert.deepEqual(names(), ['clock-version-1', 'reporter', 'strap']);
+});
+
+test('the agent hears of an empty canvas, and which graphic is on the picture, also after a wait', async () => {
+  await open();
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
+  const count = (words) => heard().split(words).length - 1;
+  const first = bench.send('Think longer', [], false, { on: 'strap' });
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('The results', [], false, { fresh: true });
+  await bench.send('Hello', [], false, { on: 'gone' });
+  assert.deepEqual((await bench.view()).later.map(({ fresh }) => fresh), [true, undefined]);
+  await answerAll(first);
+  await until(async () => (await bench.view()).entries.filter(({ type }) => type === 'done').length === 3);
+  assert.equal(count('looks at the graphic in the folder "strap"'), 1);
+  assert.equal(count('looks at the graphic'), 1, 'one that is not there any more is not named');
+  assert.equal(count('opened an empty canvas'), 1);
+  const { entries, graphics } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ fresh }) => fresh), [undefined, true, undefined]);
+  assert.deepEqual(graphics.map(({ name }) => name), ['reporter', 'results', 'strap']);
+  // Parts that somebody points at say it better.
+  await answerAll(bench.send('Hello', [{ graphic: 'strap', selector: '#f0', text: 'Maya' }], false, { on: 'strap' }));
+  assert.equal(count('looks at the graphic'), 1);
+});
+
 test('versions of a graphic that is there: the original can be kept too', async () => {
   await open();
   for (const number of [1, 2]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${number}`), { recursive: true });
@@ -948,6 +1055,91 @@ test('an agent that is slow to be found does not undo the choice', async () => {
   slow.resolve();
   await found;
   assert.equal((await bench.view()).agent, 'other');
+});
+
+test('an agent that is slow to start does not keep the person from the others', async () => {
+  const slow = Promise.withResolvers();
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });
+  const found = bench.findAgents();
+  const agents = async () => (await bench.view()).agents.map(({ id, problem }) => [id, problem]);
+  await until(async () => (await agents()).length === 2);
+  assert.match((await agents())[0][1], /^Starting/);
+  assert.deepEqual([(await agents())[1], (await bench.view()).agent], [['stand-in', null], 'stand-in']);
+  slow.resolve();
+  await found;
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', null], ['stand-in', null]], 'stand-in']);
+});
+
+test('each agent shows as soon as it is found, also when several are slow to start', async () => {
+  const slow = { 'stand-in': Promise.withResolvers(), other: Promise.withResolvers() };
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: async ({ id }) => { await slow[id].promise; return { version: '1', problem: null, help: '' }; } });
+  const found = bench.findAgents();
+  const agents = async () => (await bench.view()).agents.map(({ id, starting }) => [id, starting]);
+  await until(async () => (await agents()).length === 2);
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', true], ['stand-in', true]], null]);
+  slow['stand-in'].resolve();
+  await until(async () => (await bench.view()).agent === 'stand-in');
+  assert.deepEqual(await agents(), [['other', true], ['stand-in', false]]);
+  slow.other.resolve();
+  await found;
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', false], ['stand-in', false]], 'stand-in']);
+});
+
+test('of two looks for agents at the same time, the newest answer for each one counts', async () => {
+  const looks = [];
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: ({ id }) => { const one = Promise.withResolvers(); looks.push([id, one]); return one.promise; } });
+  const answer = (which, id, problem = null) => looks.filter(([one]) => one === id)[which][1].resolve({ version: '1', problem, help: '' });
+  const now = async () => { const { agents, agent: chosen } = await bench.view(); return [...agents.map(({ problem }) => problem?.split(' ')[0] ?? null), chosen]; };
+  const first = bench.findAgents();
+  await until(async () => (await now()).length === 3);
+  const second = bench.findAgents();
+  await until(async () => looks.length === 4);
+  // Found by the first look. The second one still waits, and does not take it away.
+  answer(0, 'stand-in');
+  await until(async () => (await now())[2] === 'stand-in');
+  await wait(60);
+  assert.deepEqual(await now(), ['Starting.', null, 'stand-in']);
+  // Found by the second look, and the first one answers only then with what was before.
+  answer(1, 'other');
+  await until(async () => (await now())[0] === null);
+  answer(0, 'other', 'Not installed');
+  await first;
+  assert.deepEqual(await now(), [null, null, 'stand-in']);
+  answer(1, 'stand-in');
+  await second;
+  assert.deepEqual(await now(), [null, null, 'stand-in']);
+});
+
+test('while the agent of a project still starts, no other one takes its place unasked', async () => {
+  let slow = { promise: null };
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });
+  await bench.pickAgent('other');
+  slow = Promise.withResolvers();
+  const found = bench.findAgents();
+  // It was known already, so this start does not doubt it.
+  await wait(60);
+  assert.equal((await bench.view()).agent, 'other');
+  slow.resolve();
+  await found;
+  // After a restart it is not known yet.
+  const { id } = bench.project;
+  slow = Promise.withResolvers();
+  others.push(bench);
+  bench = make({ agents: bench.agents, startsWithin: 20, look: bench.look });
+  await others.pop().end();
+  const again = bench.findAgents();
+  await until(async () => (await bench.view()).agents.length === 2);
+  await bench.open(id);
+  assert.equal((await bench.view()).agent, 'other');
+  await assert.rejects(bench.send('Hello'), /Other is still starting/);
+  slow.resolve();
+  await again;
+  assert.equal((await bench.view()).agent, 'other');
+  // One that gave no answer in time keeps its project too.
+  bench.look = async ({ id: which }) => (which === 'other' ? { version: null, problem: 'It did not start in time', help: '', starting: true } : { version: '1', problem: null, help: '' });
+  await bench.findAgents();
+  assert.equal((await bench.view()).agent, 'other');
+  await assert.rejects(bench.send('Hello'), /Other did not start in time/);
 });
 
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {

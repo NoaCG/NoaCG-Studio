@@ -1,16 +1,27 @@
 // "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
 // NoaCG Studio hears of the graphics only after the press.
-import { by, make } from './dom.mjs';
+import { by, draft, make } from './dom.mjs';
+import { drawWayOut } from './elsewhere.mjs';
 
 const UP = 'Move up';
+const DOWN = 'Move down';
 let act; // how ui.mjs asks the program for something
 let view = null;
 let graphic = null;
 let asked = 0; // only the answer to the last question is shown
 let project = null;
-let upright = false; // the shape of the graphic on the picture: each shape has a production of its own
+let without = null; // what the person chose to go on without
+let here = false; // whether the equipment cues go along though another production has them
+let upright = false; // the shape of the graphic on the picture: each shape has a rundown of its own
+/** Where the person wants the graphics: { kind: 'last' | 'new' | 'another' | 'library', id?, name? }. The list and the
+ *  plan below it speak about this one, and are thrown away with it. */
+let where = null;
+let last = null; // where the graphics of this shape went last
+let listing = 0; // only the last list of rundowns is shown
 
 const shaped = (one) => one.height > one.width;
+/** Those that Studio can take. One that was made elsewhere stays here. */
+const ours = () => view.graphics.filter((one) => !one.elsewhere);
 
 const say = (...lines) => {
   const place = by('studioplan');
@@ -24,116 +35,287 @@ const mb = (bytes) => Math.round(bytes / (1024 * 1024));
 const action = (text, onclick, first = true) => make('button', { type: 'button', class: first ? 'first' : '', onclick }, text);
 const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data', cues: 'device cues' };
 const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
+const WHY = { missing: 'Not made yet', broken: 'Cannot be shown', fault: 'Needs attention' };
+const named = (names) => list(names.map((name) => `“${name}”`));
+const row = (...buttons) => make('div', { class: 'row' }, ...buttons);
 
-const cueList = (cues, moves, again, layer = () => '') => cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', { title: layer(name) },
-  make('span', {}, label),
-  moves && make('button', { type: 'button', class: 'quiet', ariaLabel: `${UP}: ${label}`, title: UP, disabled: i === 0, onclick: async () => { await act('cue', i, i - 1, upright); await again(); } }, '↑'))));
-const bothShapes = () => new Set(view.graphics.map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a production of their own.' : 'Only the wide graphics. The upright ones have a production of their own.', { class: 'dim' });
-const cannotBeShown = () => view.cannot.length > 0 && line(`${list(view.cannot.map(({ name }) => `“${name}”`))} cannot be shown and ${view.cannot.length > 1 ? 'are' : 'is'} not added`, { class: 'bad' });
-const nearlyFull = (storage) => Boolean(storage) && storage.used + storage.adds > 0.8 * storage.limit;
+/** Goes on in the chat with a message that the person can still change. */
+const write = (text) => {
+  by('studio').hidePopover();
+  draft(text);
+};
+const send = (text) => { by('studio').hidePopover(); void act('send', text); };
 
-/** What this computer knows by itself. The order can be changed for a production that is not there yet. */
-async function drawBefore() {
-  const mine = asked += 1;
-  const production = by('production').value.trim();
-  if (!production) return say();
-  const cues = await act('cues', upright);
-  if (mine !== asked) return;
-  if (!cues) return say();
-  const known = production === (upright ? view.uprightInStudio : view.inStudio)?.production;
+/** A long message is folded to its beginning, and opens. It is never cut. */
+const whole = (what, value) => {
+  const said = `${what}${value}`;
+  if (said.length <= 90) return make('small', {}, said);
+  return make('details', {}, make('summary', {}, `${[...said].slice(0, 60).join('')}…`), make('small', {}, said));
+};
+
+/** What a cue that is no graphic's will send, or what is still to choose for it. */
+const equipment = ({ needs, note, to, take, out, file }) => [
+  note && make('small', {}, note),
+  needs === 'file' ? make('small', { class: 'locked' }, `Choose the file in Studio: ${file}`) : make('small', { class: 'locked' }, 'Locked until you test it in Studio'),
+  to && whole('To: ', to), take && whole(out ? 'On Take: ' : 'Sends: ', take), out && whole('On Out: ', out),
+];
+
+/** What was held back, before anything else: nothing is added until the person chose. */
+function drawHeld({ list: those, key, goes, repair, make: rest, torn = [], later }, changed) {
   say(
-    bothShapes(),
-    cueList(cues, !known && cues.length > 1, drawBefore),
-    cannotBeShown(),
-    !known && line('A name that is not there yet makes a new production.', { class: 'dim' }),
-    line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
-    make('div', { class: 'row' }, action('Add to Studio', () => look(null, known ? null : cues))),
+    changed && line(changed, { class: 'bad' }),
+    line(those.length > 1 ? 'These are not ready:' : 'One is not ready:'),
+    make('ul', {}, those.map(({ title, why }) => make('li', {}, make('span', { title }, title), make('small', {}, WHY[why])))),
+    goes && torn.map(({ name, without: gone }) => line(`The folder “${name}” would be without ${named(gone)}`, { class: 'bad' })),
+    goes && later && line(`Added later, ${those.length > 1 ? 'they come' : 'it comes'} last in the rundown, without folder, pins and shared values.`, { class: 'dim' }),
+    row(
+      view.agent && (repair ? action('Repair', () => write(repair)) : action('Make the rest', () => send(rest))),
+      goes && action(`Add without ${those.length > 1 ? 'them' : 'it'}`, () => { without = key; void drawBefore(); }, false),
+    ),
   );
 }
 
-/** Whether a plan only says what the person saw already: a new production, these cues, and nothing to think about. */
-const isPlain = ({ id, plan, ask, error, leftOut, lost = [], typed = [] }, seen) => Boolean(id && plan?.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
-  && plan.cues.length === seen.length && plan.cues.every(({ label, graphic: name }, i) => label === seen[i].label && name === seen[i].graphic)
-  && ![leftOut, lost, typed].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
+/** The answer to an adding was lost. Until it is known, this project adds nothing else. */
+function drawUnconfirmed({ production, library, asks, error }) {
+  by('studiowhere').hidden = true;
+  const settled = async (...what) => {
+    const mine = asked += 1;
+    say(line('One moment…', { class: 'now' }));
+    const result = await act(...what);
+    if (mine !== asked) return;
+    if (!result) return say();
+    if (result.none) return opened();
+    forget();
+    drawResult(result, false);
+  };
+  say(
+    line(`Studio has not confirmed the last adding, to ${library ? 'your graphics' : `“${production}”`}.`, { class: 'bad' }),
+    error && line(error, { class: 'dim' }),
+    asks && line('Creator cannot find out. Look in Studio whether the graphics are there.'),
+    asks ? row(action('Open Studio', () => act('lookinstudio')), action('It is there', () => settled('looked', true), false), action('It is not there', () => settled('looked', false), false))
+      : row(action('Check again', () => settled('settle')), error && action('Sign in again', signIn, false)),
+  );
+}
+
+const PART = { pins: 'the pinned cues', data: 'the shared values', order: 'the order' };
+/** What a production that is there has of the running order, and what it does not get from here. */
+function drawAgainst(against, ask) {
+  const word = ({ what, label }) => (what === 'cue' ? `“${label}”` : what === 'folder' ? `the folder “${label}”` : PART[what]);
+  const words = (state) => against.filter((one) => one.state === state && !(ask && one.what === 'cue' && !one.kind)).map(word);
+  const [before, changed, fresh] = ['before', 'changed', 'new'].map(words);
+  const gone = against.filter(({ state }) => state === 'gone');
+  const more = gone.length > 1 || ['pins', 'data'].includes(gone[0]?.what);
+  return [
+    before.length > 0 && line(`Added before: ${list(before)}`, { class: 'dim' }),
+    changed.length > 0 && line(`Changed since, change it in Studio: ${list(changed)}`),
+    gone.length > 0 && line(`Added before, but not in the running order any more: ${list(gone.map((one) => (one.what === 'pins' ? 'the pins' : word(one))))}. Remove ${more ? 'them' : 'it'} in Studio if ${more ? 'they are' : 'it is'} still there`),
+    fresh.length > 0 && line(`New, not added: ${list(fresh)}`),
+    fresh.length > 0 && row(action('Make a new rundown with the whole show', () => {
+      by('production').value = '';
+      choose('new');
+      here = true;
+      say(line('The cues that are in Studio already come along again.', { class: 'dim' }));
+      by('production').focus();
+    }, false)),
+  ];
+}
+
+const bothShapes = () => new Set(ours().map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a rundown of their own.' : 'Only the wide graphics. The upright ones have a rundown of their own.', { class: 'dim' });
+const madeElsewhere = () => {
+  const those = view.graphics.filter((one) => one.elsewhere).map(({ title }) => title);
+  return those.length > 0 && line(`Not added, because ${those.length > 1 ? 'they were' : 'it was'} made elsewhere: ${named(those)}`, { class: 'dim' });
+};
+const nearlyFull = (storage) => Boolean(storage) && storage.used + storage.adds > 0.8 * storage.limit;
+
+/** The cues, and what the person has to know about them.
+ *  @param {object} show @param {boolean} [moves] whether they can be moved
+ *  @param {() => unknown} [again] draws the list anew after something in it was pressed
+ *  @param {(graphic: string) => string} [layer] */
+function drawShow({ rows, torn = [], idle = [], waits = [], equipment: gear }, moves, again, layer = () => '') {
+  const move = (label, words, sign, at, by_, last) => make('button', { type: 'button', class: 'quiet', ariaLabel: `${words}: ${label}`, title: words, disabled: at === last, onclick: async () => { await act('cue', at, by_); await again(); } }, sign);
+  return [
+    rows.length > 0 && make('ol', {}, rows.map((one, i) => make('li', { class: one.needs ? 'gear' : '', title: one.graphic ? layer(one.graphic) : '' },
+      make('span', {}, one.label, one.folder && make('small', {}, ` in “${one.folder}”`), one.needs && equipment(one)),
+      moves && rows.length > 1 && [move(one.label, UP, '↑', i, -1, 0), move(one.label, DOWN, '↓', i, 1, rows.length - 1)]))),
+    torn.map(({ name, without: parts }) => line(`The folder “${name}” is without ${named(parts)}`, { class: 'bad' })),
+    waits.map((one) => line(`${named(one.graphics)} can go on air after you settled ${named(one.for)}, since “${one.folder}” is taken all together`)),
+    gear && !gear.goes && line(gear.where ? `The equipment cues are in “${gear.where}”` : 'The equipment cues are not in Studio yet', { class: 'dim' }),
+    gear?.offer && row(action('Add them here too', () => { here = true; void again(); }, false)),
+    idle.length > 0 && line(`${named(idle)} ${idle.length > 1 ? 'are' : 'is'} not added, because no graphic follows ${idle.length > 1 ? 'them' : 'it'}`, { class: 'dim' }),
+  ];
+}
+
+/** What this computer knows by itself, before anything goes to NoaCG Studio. */
+async function drawBefore() {
+  const mine = asked += 1;
+  const asks = question();
+  if (!asks) return say();
+  // The person's own graphics take both shapes.
+  if (asks.where.kind === 'library' && ours().some((one) => one.version)) return say(line('Choose one of the versions first.'));
+  const told = await act('before', asks);
+  if (mine !== asked) return;
+  if (!told) return say();
+  if (!told.show) return drawPlan(told);
+  const known = asks.where.kind !== 'new';
+  const { show, key, without: gone = [] } = told;
+  say(
+    gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
+    bothShapes(),
+    madeElsewhere(),
+    // To one that is there go only graphics and their cues. How it differs is known after the press.
+    known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
+    line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
+    row(action('Add to Studio', () => look(undefined, undefined, known ? undefined : key))),
+  );
+}
+
+const day = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+/** What goes to the person's own graphics. Nobody has to be asked before the press: this is all of it. */
+function drawLibrary({ id, library, typed = [], without: gone = [] }, changed) {
+  const more = library.filter(({ goes }) => goes).length > 1;
+  say(
+    changed && line(changed, { class: 'bad' }),
+    gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
+    madeElsewhere(),
+    make('ul', {}, library.map(({ name, title, state, at, goes }) => make('li', { class: goes ? '' : 'dim' }, make('span', { title }, title), state === 'there' && make('small', {}, `Added on ${day(at)}`),
+      !goes && action('Add again', () => look('add', undefined, undefined, [name]), false)))),
+    library.filter(({ state }) => state === 'changed').map(({ title, before }) => line(`“${title}” comes as a new one. The older ${before === title ? 'version' : `“${before}”`} stays there too`)),
+    typed.length > 0 && drawTyped(typed),
+    id && line(`This sends ${more ? 'these graphics' : 'this graphic'} to NoaCG Studio. The rundown, with its texts, values and notes, stays on this computer.`, { class: 'dim' }),
+    !id && line('Nothing new to add.'),
+    row(id && action('Add to Studio', () => add(id, false))),
+  );
+}
+const drawTyped = (typed) => line(`What you typed under the picture of ${named(typed)} does not go along. Its files keep their own words, and you can type yours in Studio`);
+
+/** The name of a new rundown is taken. */
+function drawThere({ id, name, team, published }) {
+  say(
+    line(`A rundown called “${name}” is there already${team ? ', in a team' : ''}${published ? ', and it is published' : ''}.`),
+    row(action('Use that one', () => { choose('another', { id, name }, false); void look(); })),
+  );
+}
+function drawSeveral({ name, rundowns }) {
+  if (!rundowns.length) return say(line(`Several rundowns are called “${name}”. Rename one of them in NoaCG Studio.`));
+  choose('another');
+  by('rundowns').hidden = false;
+  listing += 1;
+  drawRundowns({ rundowns, more: false });
+  say(line(`Several rundowns are called “${name}”. Choose one.`));
+}
+
+/** Whether an answer has nothing in it that the person did not read before the press. */
+const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], follow = [], renamed = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
+  && ![leftOut, lost, typed, follow, renamed].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
 
 /** What Studio says to it, before anything there changes. */
-function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [], typed = [] }, changed) {
-  if (!plan) return say(line(error ?? 'NoaCG Studio did not answer.', { class: 'bad' }));
-  const { production, graphics, cues, storage } = plan;
+function drawPlan(told, changed = told.changed) {
+  const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [] } = told;
+  if (unconfirmed) return drawUnconfirmed(unconfirmed);
+  if (taken) return drawThere(taken);
+  if (several) return drawSeveral(several);
+  if (library) return drawLibrary(told, changed);
+  if (held) return drawHeld(held, changed);
+  const mend = repair && view.agent && row(action('Ask for the repair', () => write(repair)));
+  if (!plan) return say(changed && line(changed, { class: 'bad' }), line(error || 'NoaCG Studio did not answer.', { class: 'bad' }), mend);
+  const { production, graphics, storage } = plan;
+  const { against, known } = show ?? {};
   const place = plan.position?.beside ? `${plan.position.place === 'first' ? 'Before' : 'After'} “${plan.position.beside}”` : null;
   // The order can be changed while everything is new. What is in a production is moved there.
-  const moves = production.isNew && cues.length > 1;
+  const moves = production.isNew && !error;
   const there = graphics.filter((one) => one.action !== 'add');
   const also = [...new Set(graphics.flatMap((one) => one.alsoIn ?? []))];
-  const left = leftOut.map((name) => LEFT[name] ?? name);
+  const left = against ? [] : leftOut.map((name) => LEFT[name] ?? name);
   const stop = !ask && error;
   // What is there can be updated only while nothing plays it. Then the same can still be added as new.
   const only = ask && production.published && graphics.some((one) => one.action === 'ask' && !one.same);
   const again = action('Add again', () => look('add'), false);
   say(
     changed && line(changed, { class: 'bad' }),
+    gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     bothShapes(),
-    line(production.isNew ? 'A new production' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
-    cueList(cues, moves, look, (name) => `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
+    madeElsewhere(),
+    line(production.isNew ? 'A new rundown' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
+    renamed.map(({ title, before }) => line(`“${title}” was added before as “${before}”. It would come as a new one`)),
+    drawShow(show ?? { rows: plan.cues }, moves, look, (name) => `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
     there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
     place && line(`${place} in the rundown`, { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
     lost.map((one) => line(`“${one.graphic}” loses ${list(one.fields)}, and what the cues say in ${one.fields.length > 1 ? 'them' : 'it'} no longer shows`, { class: 'bad' })),
-    plan.cuesLeftOut > 0 && line(`${plan.cuesLeftOut === 1 ? 'One cue is' : `${plan.cuesLeftOut} cues are`} not added, because ${plan.cuesLeftOut === 1 ? 'its graphic is' : 'their graphics are'} there already`),
+    plan.cuesLeftOut > 0 && !known && line(`${plan.cuesLeftOut === 1 ? 'One cue is' : `${plan.cuesLeftOut} cues are`} not added, because ${plan.cuesLeftOut === 1 ? 'its graphic is' : 'their graphics are'} there already`),
     graphics.filter((one) => one.askedLayer !== undefined).map((one) => line(`“${one.poolName}” stays on layer ${one.layer}`, { class: 'dim' })),
-    left.length > 0 && line(`Not added, since the production exists already: ${left.join(', ').toLowerCase()}`),
+    left.length > 0 && line(`Not added, since the rundown is there already: ${left.join(', ').toLowerCase()}`),
+    against && drawAgainst(against, ask),
     nearlyFull(storage) && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
-    typed.length > 0 && line(`What you typed under the picture of ${list(typed.map((name) => `“${name}”`))} does not go along. Its files keep their own words, and you can type yours in Studio`),
-    cannotBeShown(),
-    only && line('This production is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
+    typed.length > 0 && drawTyped(typed),
+    follow.length > 0 && line(`What you typed under the picture of ${named(follow)} does not show where it follows shared data. Change that data in Studio`),
+    only && line('This rundown is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
     stop && line(error, { class: 'bad' }),
-    stop && ['published', 'unknown'].includes(reason) && make('div', { class: 'row' }, again, reason === 'unknown' && action('Sign in again', signIn, false)),
-    !stop && make('div', { class: 'row' }, ask
+    stop && mend,
+    stop && ['published', 'unknown'].includes(reason) && row(again, reason === 'unknown' && action('Sign in again', signIn, false)),
+    !stop && row(ask
       ? [!only && action('Update', () => look('update')), again]
       : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Studio', () => add(id, production.isNew))),
   );
 }
 
-/** Asks what would happen, for the name that is there now.
- *  @param {'update'|'add'|null} [repeat] for what is there already
- *  @param {{ label: string, graphic: string }[]|null} [seen] the cues above the button that was pressed: when the
- *    answer says nothing else, they are added at once */
-async function look(repeat, seen = null) {
+/** What the program is asked, or null while the person has not said where. */
+const question = (repeat, only) => {
+  const { kind, id, name } = where ?? {};
+  const target = kind === 'new' ? { kind, name: by('production').value.trim() } : kind === 'library' ? { kind } : id ? { kind: 'there', id } : { kind: 'old', name };
+  if (!kind || (kind === 'new' && !target.name) || (kind === 'another' && !id)) return null;
+  return { graphics: only ?? ours().filter((one) => kind === 'library' || shaped(one) === upright).map(({ name }) => name), where: target, ...(repeat && { repeat }), ...(without && { without }), ...(here && { here }) };
+};
+
+/** Asks what would happen there.
+ *  @param {'update' | 'add'} [repeat] for what is there already
+ *  @param {string} [changed] why the person looks again
+ *  @param {string} [seen] the `key` of what stood above the button. When the answer says nothing else, it is added at once
+ *  @param {string[]} [only] these graphics and no others */
+async function look(repeat, changed, seen, only) {
   const mine = asked += 1;
-  const production = by('production').value.trim();
-  if (!production) return say();
-  say(line('Looking at the production…', { class: 'now' }));
-  const plan = await act('plan', { graphics: view.graphics.filter((one) => shaped(one) === upright).map(({ name }) => name), production, ...(repeat && { repeat }) });
+  const asks = question(repeat, only);
+  if (!asks) return say();
+  say(line(asks.where.kind === 'library' ? 'One moment…' : 'Looking at the rundown…', { class: 'now' }));
+  const plan = await act('plan', { ...asks, ...(seen && { seen }) });
   if (mine !== asked) return;
   if (!plan) return drawBefore();
-  if (seen && isPlain(plan, seen)) return add(plan.id, true);
-  drawPlan(plan);
+  if (isPlain(plan)) return add(plan.id, true);
+  drawPlan(plan, changed ?? (plan.asSeen === false ? 'Something changed since you looked. Look again:' : undefined));
 }
 
 /** @param {string} id of the plan that is shown */
 async function add(id, isNew) {
   const mine = asked += 1;
-  by('production').disabled = true;
+  by('studiowhere').disabled = true;
   say(line('Adding…', { class: 'now' }));
   const result = await act('addtostudio', id);
-  by('production').disabled = false;
+  by('studiowhere').disabled = false;
   if (mine !== asked) return;
-  if (result?.next) return drawPlan(result.next, result.error);
+  if (result?.again) return look(undefined, result.error);
+  drawResult(result, isNew);
+}
+
+function drawResult(result, isNew) {
+  if (typeof result?.unconfirmed === 'object') return drawUnconfirmed(result.unconfirmed);
   if (result?.done) return say(line(`Updated: ${list(result.done)}`), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
-  if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => look(), false));
+  if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => (where ? look() : opened()), false));
   say(line(result.message), ...(result.notes ?? []).map((note) => line(note)),
+    result.leftToDo?.length > 0 && line('Left to do in Studio:'),
+    result.leftToDo?.length > 0 && make('ul', { class: 'todo' }, result.leftToDo.map((one) => make('li', {}, one))),
     isNew && line('For OBS: open it in Studio, press “Publish”, then click the playout status and copy its “Browser source” link.', { class: 'dim' }));
 }
 
 /** Does the rest of an update that stopped half way. The person saw its plan already, so another look is
  *  only for what that did not say. */
 async function finish(left) {
+  if (!where) return opened();
   const mine = asked += 1;
   say(line('Adding…', { class: 'now' }));
-  const plan = await act('plan', { graphics: view.graphics.filter((one) => shaped(one) === upright).map(({ name }) => name), production: by('production').value.trim(), repeat: 'update' });
+  const plan = await act('plan', question('update'));
   if (mine !== asked) return;
   if (!plan) return say();
-  if (plan.id && !plan.error && !plan.lost?.length && plan.plan.graphics.every((one) => one.action === 'keep' || left.includes(one.poolName))) return add(plan.id, false);
+  if (plan.id && !plan.error && !plan.lost?.length && !plan.renamed && plan.plan.graphics.every((one) => one.action === 'keep' || left.includes(one.poolName))) return add(plan.id, false);
   drawPlan(plan);
 }
 
@@ -149,16 +331,71 @@ async function signIn() {
 
 async function opened() {
   const mine = asked += 1;
-  by('studioname').hidden = true;
+  forget();
+  if (!ours().length) return say(madeElsewhere());
   if (view.graphics.some((one) => one.version && shaped(one) === upright)) return say(line('Choose one of the versions first.'));
   say(line('One moment…', { class: 'now' }));
-  const [account, last] = await Promise.all([act('account'), act('production', upright)]);
+  const [account, went] = [act('account'), await act('wentlast', upright)];
+  if (mine !== asked) return;
+  // What waits is known on this computer, and it comes before everything else.
+  if (went?.unconfirmed) return drawUnconfirmed(went.unconfirmed);
+  await drawWhere(await account, went?.last ?? null, mine);
+}
+
+/** What a person chose, the list and the plan do not outlive the project, the shape or the account. */
+function forget() {
+  [where, last, without, here] = [null, null, null, false];
+  listing += 1;
+  by('studiowhere').hidden = by('studioname').hidden = by('rundowns').hidden = true;
+  by('rundowns').replaceChildren();
+}
+
+async function drawWhere(account, went, mine) {
   if (mine !== asked) return;
   if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
-  if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them to a production.'), make('div', { class: 'row' }, action('Sign in', signIn)));
-  by('studioname').hidden = false;
-  if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && view.graphics.some((one) => !shaped(one)) ? ' upright' : ''}`;
-  await drawBefore();
+  if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them.'), make('div', { class: 'row' }, action('Sign in', signIn)));
+  last = went;
+  by('studiowhere').hidden = false;
+  by('wentlast').hidden = !last;
+  by('wentlast').querySelector('span').textContent = last?.seen ?? '';
+  by('wentlast').title = last?.seen ?? '';
+  if (!by('production').value) by('production').value = `${view.project.name}${upright && ours().some((one) => !shaped(one)) ? ' upright' : ''}`;
+  choose(last ? 'last' : 'new');
+}
+
+/** @param {'last' | 'new' | 'another' | 'library'} kind @param {{ id: string, name: string }} [one] the one from the list
+ *  @param {boolean} [draws] whether what is known about it here is shown */
+function choose(kind, one, draws = true) {
+  where = kind === 'last' ? { kind, id: last.id, name: last.name } : { kind, ...one };
+  [without, here] = [null, false];
+  for (const input of by('studiowhere').querySelectorAll('input[type=radio]')) input.checked = input.value === kind;
+  by('studioname').hidden = kind !== 'new';
+  by('picked').textContent = one?.name ?? 'Another rundown…';
+  by('picked').title = one?.name ?? '';
+  by('rundowns').hidden = true;
+  asked += 1;
+  say();
+  if (kind === 'new' && by('studiowhere').contains(document.activeElement)) by('production').select();
+  if (draws) void drawBefore();
+}
+
+/** Asks for the person's rundowns. This is about the account: nothing of the project goes with it. */
+async function fetchRundowns() {
+  const mine = listing += 1;
+  by('rundowns').hidden = false;
+  by('rundowns').replaceChildren(line('One moment…'));
+  const told = await act('rundowns', upright);
+  if (mine !== listing) return;
+  drawRundowns(told ?? { problem: 'NoaCG Studio did not answer.' });
+}
+function drawRundowns({ rundowns, more, problem }) {
+  if (problem) return by('rundowns').replaceChildren(line(problem), row(action('Try again', fetchRundowns, false), action('Sign in again', signIn, false)));
+  by('rundowns').replaceChildren(
+    ...rundowns.map(({ id, name, team, updatedAt, published, taken }) => make('button', { type: 'button', class: 'quiet', disabled: Boolean(taken), title: name, onclick: () => choose('another', { id, name }) },
+      make('span', {}, name), make('small', {}, [taken && `Has the ${upright ? 'wide' : 'upright'} graphics`, team, updatedAt && day(updatedAt), published && 'published'].filter(Boolean).join(', ')))),
+    ...(rundowns.length ? [] : [line('No rundowns yet.')]),
+    ...(more ? [line('These are the newest ones. For another one, type its name under “New rundown”.')] : []),
+  );
 }
 
 /** A file is written where the person says. */
@@ -170,26 +407,136 @@ const exported = async (button, ...what) => {
   if (file) by('saved').textContent = `Saved as ${file}`;
 };
 
+// ── A stinger ──
+
+let sting = null; // what one graphic's stinger can be made for, and which graphic that is
+let told = null; // what came of the last one, and of which graphic
+let drew = null; // what was being drawn when the page was drawn last
+const chosen = () => graphic ?? ours()[0];
+const which = () => `${view.project?.id} ${chosen()?.name}`;
+const isDrawn = () => view.drawing?.graphic === chosen()?.name;
+
+/** Draws one part of the form again, with the keyboard where it was: on the button with this id. */
+function redraw(place, children) {
+  const { activeElement } = document;
+  const held = place.contains(activeElement) ? activeElement.id : null;
+  place.replaceChildren(...children.flat().filter(Boolean));
+  if (held !== null) (by(held) ?? by('sting').querySelector('button'))?.focus();
+}
+const button = (id, ...rest) => Object.assign(action(...rest), { id });
+
+function drawSting() {
+  const form = by('sting');
+  const mine = sting?.of === which();
+  by('stinger').hidden = !mine;
+  if (!mine) form.hidden = true;
+  by('stinger').ariaExpanded = String(!form.hidden);
+  if (form.hidden) return;
+  const pick = (id, label, options, value, onchange) => make('label', {}, label, make('select', { id, ariaLabel: label, disabled: Boolean(view.drawing), onchange: ({ target }) => { onchange(target.value); told = null; drawSting(); } }, options.map(([one, name]) => make('option', { value: one, selected: one === value }, name))));
+  const { rates } = sting.programs.find(({ id }) => id === sting.program);
+  redraw(by('stingset'), [
+    pick('stingprogram', 'Program', sting.programs.map(({ id, name }) => [id, name]), sting.program, (id) => {
+      sting.program = id;
+      const { rates: now } = sting.programs.find((one) => one.id === id);
+      if (!now.includes(sting.rate)) sting.rate = sting.rate.replace('i', '');
+    }),
+    pick('stingrate', 'Frame rate of the show', rates.map((rate) => [rate, rate]), sting.rate, (rate) => { sting.rate = rate; }),
+    // One id for both, and one for the two below: the keyboard stays there.
+    !view.drawing && make('div', { class: 'row' }, sting.sound ? [make('span', { class: 'sound' }, sting.sound), button('stingsound', 'Remove', () => sound(false), false)] : button('stingsound', 'Add a sound (WAV)', () => sound(true), false)),
+    make('div', { class: 'row' }, view.drawing ? button('stingsave', 'Stop', () => act('stopstinger'), false) : make('button', { id: 'stingsave', class: 'first' }, 'Save the movie')),
+  ]);
+  const now = told?.of === which() ? told : {};
+  redraw(by('stingtold'), view.drawing ? [line(drawingNow(), { class: 'now' })] : [
+    ...(now.errors ?? []).map((error) => line(error, { class: 'bad' })),
+    now.repair && view.agent && make('div', { class: 'row' }, button('stingrepair', 'Let the agent repair it', repair, false)),
+    now.saved && line(`Saved as ${now.saved}`),
+    ...(now.setup ?? []).map((text) => line(text)),
+    ...(now.notes ?? []).map((text) => line(text, { class: 'dim' })),
+    now.setup?.length > 0 && make('div', { class: 'row' }, button('stingcopy', 'Copy the steps', async ({ target }) => { await act('copy', now.setup.join('\n')); target.textContent = 'Copied'; }, false)),
+  ]);
+}
+
+const drawingNow = () => `Drawing${isDrawn() ? '' : ` “${view.drawing.title}”`}…${view.drawing.frames ? ` ${view.drawing.frames} frames` : ''}`;
+
+/** Beside the button of the list, so that it can be seen and stopped wherever the person is. */
+function drawProgress() {
+  const place = by('drawing');
+  const [text, stop] = place.children;
+  const open = by('studio').matches(':popover-open');
+  place.hidden = !view.drawing && (open || !told?.short);
+  stop.hidden = !view.drawing;
+  const words = view.drawing ? drawingNow() : told?.short ?? '';
+  if (text.textContent !== words) text.textContent = words;
+}
+
+async function sound(wanted) {
+  const of = sting;
+  of.sound = await act('stingersound', chosen().name, wanted);
+  told = null;
+  drawSting();
+}
+
+function repair() {
+  const { title } = chosen();
+  by('studio').hidePopover();
+  void act('send', `“${title}” does not work as a stinger yet:\n${told.errors.map((error) => `- ${error}`).join('\n')}\nRepair it.`);
+}
+
+async function saveSting() {
+  if (view.drawing) return;
+  const [of, { name, title, changes }] = [which(), chosen()];
+  told = null;
+  drawSting();
+  const result = await act('stinger', name, sting.program, sting.rate);
+  // It waits here for its graphic, also when the list was closed or another graphic was chosen since.
+  told = result && { ...result, of, changes, short: result.saved ? `${result.saved} is saved` : `No stinger of “${title}” yet` };
+  drawSting();
+  drawProgress();
+}
+
+/** Asked again each time the list opens: the agent can have made it a transition since. */
+async function stings() {
+  const of = which();
+  if (told) delete told.short;
+  drawProgress();
+  drawSting();
+  const can = chosen() ? await act('stings', chosen().name) : null;
+  if (of !== which()) return;
+  sting = can && { ...can, of };
+  // What was wrong is said only until the graphic is another one.
+  if (told?.of === of && told.errors && told.changes !== chosen().changes) told = null;
+  drawSting();
+}
+
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
 export function startStudio(ask) {
   act = ask;
   const list = by('studio');
-  // The name is not there to type in from the first moment, only once it is known who is signed in.
-  list.addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') by('studioname').hidden = true; });
+  // The choice is not there from the first moment, only once it is known who is signed in.
+  list.addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') forget(); });
   list.addEventListener('toggle', ({ newState }) => {
     by('saved').textContent = by('signed').textContent = '';
     if (newState !== 'open') { asked += 1; return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
     void opened();
+    void drawWayOut(graphic);
+    void stings();
+  });
+  for (const input of by('studiowhere').querySelectorAll('input[type=radio]')) input.addEventListener('click', () => {
+    if (input.value === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== input.value) choose(input.value);
   });
   by('production').addEventListener('input', () => { asked += 1; say(); });
   const typed = () => { if (!by('studioplan').childElementCount) void drawBefore(); };
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
-  for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? view.graphics[0]).name));
+  for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? ours()[0]).name));
+  by('asitcame').addEventListener('click', () => exported(by('asitcame'), 'asitcame', graphic.name));
   by('spx').addEventListener('click', () => exported(by('spx'), 'spx', upright));
+  by('stinger').addEventListener('click', () => { by('sting').hidden = !by('sting').hidden; drawSting(); });
+  by('sting').addEventListener('submit', (event) => { event.preventDefault(); void saveSting(); });
+  by('drawing').querySelector('button').addEventListener('click', () => act('stopstinger'));
   by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
 }
 
@@ -198,12 +545,19 @@ export function startStudio(ask) {
 export function drawStudio(next, current) {
   view = next;
   graphic = current;
-  const shape = Boolean(graphic && shaped(graphic));
-  if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; }
+  // With an empty canvas no graphic is chosen. The shape stays while the project has graphics of it.
+  const has = (tall) => ours().some((one) => shaped(one) === tall);
+  const shape = graphic && !graphic.elsewhere ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false);
+  if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; forget(); }
+  for (const what of ['still', 'ograf']) by(what).hidden = Boolean(graphic?.elsewhere) || !ours().length;
+  by('pack').hidden = !ours().length;
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
   by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
-  by('spx').hidden = !view.spx;
+  by('spx').hidden = !view.spx || !ours().length;
+  const draws = JSON.stringify([view.drawing, which()]);
+  if (draws !== drew) { drawSting(); drawProgress(); }
+  drew = draws;
   const ready = Boolean(view.studio && view.project && view.graphics.length);
   by('tostudio').hidden = !ready;
   by('tostudio').disabled = view.state !== 'idle';

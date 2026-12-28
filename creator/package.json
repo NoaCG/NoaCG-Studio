@@ -16,6 +16,10 @@
     "test:programs": "node test/programs.mjs",
     "test:stranger": "node test/stranger.mjs",
     "test:window": "node test/window.mjs",
+    "test:show": "node test/window-show.mjs",
+    "test:import": "node test/window-import.mjs",
+    "test:speak": "node test/window-speak.mjs",
+    "test:delivery": "node test/delivery.mjs",
     "window": "electron ."
   },
   "dependencies": {

@@ -179,11 +179,13 @@ export function startable(file, args, windows = process.platform === 'win32') {
   return { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${quoted}"`], options: { windowsVerbatimArguments: true } };
 }
 
-export function readVersion(file, env, timeout = 30_000) {
+/** The first start of a program that was just installed is slow on Windows, more than half a minute was seen.
+ *  @returns {Promise<string|null|false>} null when it does not start, false when it gave no answer in time */
+export function readVersion(file, env, timeout = 90_000) {
   const start = startable(file, ['--version']);
   return new Promise((resolve) => {
-    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (_error, stdout) => {
-      resolve(parseVersion(String(stdout))?.join('.') ?? null);
+    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (error, stdout) => {
+      resolve(parseVersion(String(stdout))?.join('.') ?? (error?.killed ? false : null));
     });
   });
 }
@@ -219,15 +221,15 @@ function folders(env, home, windows) {
 
 /** The person's own copy. A copy that fits wins over any other found earlier, because an old install
  *  is often left behind in front of the one in use. Then a newer one wins over an older one. */
-export async function findAgent(agent, { env = agentEnv().env, home = os.homedir(), windows = process.platform === 'win32' } = {}) {
+export async function findAgent(agent, { env = agentEnv().env, home = os.homedir(), windows = process.platform === 'win32', timeout } = {}) {
   let other = null;
   let broken = null;
   for (const dir of folders(env, home, windows)) {
     for (const ending of windows ? ['.exe', '.cmd'] : ['']) {
       const file = path.join(dir, agent.command + ending);
       if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
-      const version = await readVersion(file, env);
-      if (!version) { broken ??= { file: null, version: null, fit: 'broken' }; continue; }
+      const version = await readVersion(file, env, timeout);
+      if (!version) { broken ??= { file: null, version: null, fit: version === false ? 'slow' : 'broken' }; continue; }
       const found = { file, version, fit: fits(agent, version) };
       if (found.fit === 'ok') return found;
       if (!other || (other.fit === 'older' && found.fit === 'newer')) other = found;

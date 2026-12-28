@@ -1,0 +1,69 @@
+// guards: src/control/takesOut.ts
+//
+// THE TAKES A LIVE CARD'S PLAY IS HELD BY (#4685): held from the press until the answer, for a Take
+// never answered until its cue is up or its command can no longer land, and never by another graphic's.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const { createTakesOut } = await import('../src/control/takesOut.ts');
+const { UNCONFIRMED_MS } = await import('../src/control/dockPress.ts');
+
+function bench() {
+  const timers = new Map();
+  let n = 0;
+  const takes = createTakesOut({ setTimeout: (run, ms) => (timers.set(++n, { run, ms }), n), clearTimeout: (id) => timers.delete(id) });
+  const take = (graphic, cue) => {
+    let answer, fail;
+    takes.follow(graphic, cue, new Promise((ok, no) => { answer = ok; fail = no; }));
+    const settle = async (press) => { press(); await new Promise((r) => setImmediate(r)); };
+    return { answer: (a) => settle(() => answer(a)), fail: () => settle(() => fail(new Error('x'))) };
+  };
+  return { takes, take, timers, now: () => Object.fromEntries(takes.get()) };
+}
+
+test('a Take holds its own graphic until it is answered, landed or not', async () => {
+  const { take, now } = bench();
+  const a = take('Score', 'c1');
+  const b = take('Strap', 'c2');
+  assert.deepEqual(now(), { Score: 'sending', Strap: 'sending' });
+  await a.answer({ ok: true });
+  assert.deepEqual(now(), { Strap: 'sending' });
+  await b.answer({ ok: false });
+  assert.deepEqual(now(), {});
+  await take('Score', 'c1').answer(null);
+  await take('Score', 'c1').fail();
+  assert.deepEqual(now(), {});
+});
+
+test('one never answered holds until its cue is up, or its command can no longer land', async () => {
+  const { takes, take, now, timers } = bench();
+  await take('Score', 'c1').answer({ ok: false, uncertain: true });
+  assert.deepEqual(now(), { Score: 'unanswered' });
+  takes.reconcile({ Score: 'c9' });
+  assert.deepEqual(now(), { Score: 'unanswered' });
+  takes.reconcile({ Score: 'c1' });
+  assert.deepEqual(now(), {});
+  assert.equal(timers.size, 0);
+  await take('Score', 'c1').answer({ ok: false, uncertain: true });
+  const [timer] = timers.values();
+  assert.equal(timer.ms, UNCONFIRMED_MS);
+  timer.run();
+  assert.deepEqual(now(), {});
+});
+
+test('a newer Take still being sent is what is said, and a listener hears only changes', async () => {
+  const { takes, take, now } = bench();
+  let heard = 0;
+  takes.subscribe(() => { heard += 1; });
+  await take('Score', 'c1').answer({ ok: false, uncertain: true });
+  const second = take('Score', 'c2');
+  assert.deepEqual(now(), { Score: 'sending' });
+  const was = heard;
+  takes.reconcile({});
+  assert.equal(heard, was);
+  await second.answer({ ok: true });
+  assert.deepEqual(now(), { Score: 'unanswered' });
+  takes.dispose();
+  assert.deepEqual(now(), {});
+});

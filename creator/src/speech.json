@@ -1,0 +1,69 @@
+{
+  "version": "parakeet-3-2.0.4",
+  "model": {
+    "from": null,
+    "files": [
+      {
+        "name": "encoder.int8.weights",
+        "bytes": 610897920,
+        "packed": 418861510,
+        "sum": "2a1b9bd4a881b5ef50beb863829de7bab6a36a21542a202d339a5fa25baeb232"
+      },
+      {
+        "name": "encoder.int8.onnx",
+        "bytes": 42455691,
+        "packed": 37373200,
+        "sum": "20e03047c6ea11b0c7328163f0e992c3287e2ac111536324b27146e7fc0af193"
+      },
+      {
+        "name": "decoder.int8.onnx",
+        "bytes": 11845274,
+        "packed": 8890653,
+        "sum": "acf17b179ec4702fee48e880298360bd54f91b9739145a447c4e0d8398d73761"
+      },
+      {
+        "name": "joiner.int8.onnx",
+        "bytes": 6355277,
+        "packed": 3747664,
+        "sum": "2c813b3f75fd2cdb343d29c4b0460d0a6306a60e3e0a5e0852707704e416e4ce"
+      },
+      {
+        "name": "tokens.txt",
+        "bytes": 93939,
+        "packed": 45614,
+        "sum": "af677bc42446bdc8fd937bdfaae3257655d7c99bf442fdb336f942c39b28bf79"
+      },
+      {
+        "name": "silero_vad.onnx",
+        "bytes": 643854,
+        "packed": 508011,
+        "sum": "b2eb10314fd999292c6abc4dd9cf562eb56607b85d7ef64a5fa053b4f4c56acb"
+      }
+    ]
+  },
+  "engine": {
+    "win32-x64": {
+      "url": "https://registry.npmjs.org/sherpa-onnx-win-x64/-/sherpa-onnx-win-x64-2.0.4.tgz",
+      "packed": 9321134,
+      "sum": "c06fd841b2b3c62b2c4f31b47a5262c4924d30872c2f4b6ba415f8cc40e44cee",
+      "bytes": 24529408,
+      "files": {
+        "onnxruntime.dll": "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25",
+        "onnxruntime_providers_shared.dll": "551d0e1fe4c227d8542314ba718d52f4379e0c7bfe729a37c59833a884e27b4d",
+        "sherpa-onnx-c-api.dll": "a04ecaa783110bb823e712e0b15f9c38382d793e40410ba9350929b6716c07ec",
+        "sherpa-onnx.node": "8501a425761496a0938d9cb53ee4f012dc69b1dfc4ea26c8fabac1dbf5d785fd"
+      }
+    },
+    "linux-x64": {
+      "url": "https://registry.npmjs.org/sherpa-onnx-linux-x64/-/sherpa-onnx-linux-x64-2.0.4.tgz",
+      "packed": 11957555,
+      "sum": "12ea991d3532b9f0780071e52d706ff744b3badacd54600652ea667e9a98c7ab",
+      "bytes": 36194577,
+      "files": {
+        "libonnxruntime.so": "4b3607aebd1784b26b6f9b20e4bd974c7ab8287043e4d095cb7d2cb40b5e566e",
+        "libsherpa-onnx-c-api.so": "a90f21e18a473b0d026f8ad4ec8b01f1c4b4e78bb7f6e72aecc34b23f80de448",
+        "sherpa-onnx.node": "bd5612398515636779d83c6c3a79ea3f81bb0b461b11afdb1884a9b36bdd468b"
+      }
+    }
+  }
+}

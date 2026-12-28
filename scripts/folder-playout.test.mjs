@@ -578,6 +578,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       return Promise.resolve();
     },
     note: (text) => notes.push(text),
+    noteOver: (shown, text) => { if (notes.at(-1) === shown) notes.push(text); },
   };
   const fp = createFolderPlayout(session, { now: () => clock, ...io }, () => page);
   return {
@@ -591,7 +592,9 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       entry.done = true;
       entry.resolve(result);
     },
-    up: (cueId, itemId) => (ownership = { ...ownership, onAir: { ...ownership.onAir, [itemId]: { cueId, slot: slot(2, 10) } } }),
+    up: (cueId, itemId, at = slot(2, 10)) => (ownership = { ...ownership, onAir: { ...ownership.onAir, [itemId]: { cueId, slot: at } } }),
+    unsure: (vmixUnsure) => (ownership = { ...ownership, vmixUnsure }),
+    down: (itemId) => (ownership = { ...ownership, onAir: Object.fromEntries(Object.entries(ownership.onAir).filter(([id]) => id !== itemId)) }),
     live: (map) => (liveCue = { ...liveCue, ...map }),
     liveCue: () => liveCue,
     folders: () => session.folders.get(),
@@ -754,6 +757,139 @@ test('Play through: one server Take of its first cue says its note; Out while it
   await d2;
   assert.equal(refused.log.at(-1), 'answer server take vt "Take of Clips"');
   assert.deepEqual(refused.notes, []);
+});
+
+test('a Play-through folder taken again, then Out or All out: one press takes it off, and the late Out adds nothing (#4692)', async () => {
+  const again = async (stop, first) => {
+    const r = folderRig({ folders: [THROUGH], cues: throughCues });
+    r.up('vt', 'vt');
+    r.hold();
+    const late = [];
+    const { serverVerb } = r.page;
+    r.page.serverVerb = (c, verb, label, options) => { if (options?.late) late.push(verb); return serverVerb(c, verb, label, options); };
+    const taking = r.fp.take(THROUGH);
+    await settle();
+    // Out sends its own at once; All out's cut is the page's (graphicVerbs.ts), so only the late one is here.
+    const out = stop === 'out' ? r.fp.out(THROUGH) : r.fp.stopAll('all-out');
+    await settle();
+    r.answer('take vt');
+    await settle();
+    if (stop === 'out') r.answer('out vt', first);
+    await settle();
+    r.answer('out vt', { ok: false, note: 'Out was not sent: This cue is no longer on its vMix player.', accepted: [], unheld: true });
+    await Promise.all([taking, out]);
+    assert.deepEqual(late, ['out']);
+    return r.notes;
+  };
+  assert.deepEqual(await again('out'), ['✓ Out: Clips']);
+  assert.deepEqual(await again('all-out'), []);
+  // The first Out's answer was lost: that is what the operator still reads.
+  const lost = await again('out', { ok: false, note: 'Out was sent but not confirmed. Check the output.', accepted: [] });
+  assert.equal(lost.length, 1);
+  assert.match(lost[0], /not confirmed/);
+});
+
+const onVmix = rundown().items.map((i) => ({ ...i, adapter: 'vmix' }));
+
+test('Out waits for the late Out only on the slot that refused as no longer held (#4697)', async () => {
+  const gone = { ok: false, note: 'Out of BED was not sent: This cue is no longer on its vMix player.', accepted: [], unheld: true };
+  const run = async (first, late, at, throws) => {
+    const r = folderRig({ folders: [THROUGH], cues: throughCues, items: onVmix });
+    if (first) r.up('bed', 'bed', at);
+    r.hold();
+    const taking = r.fp.take(THROUGH).catch(() => undefined);
+    await settle();
+    const out = r.fp.out(THROUGH);
+    await settle();
+    r.answer('take vt', throws ? Promise.reject(new Error('gone')) : undefined);
+    r.down('bed');
+    r.answer('out bed', first);
+    await settle();
+    const before = [...r.notes];
+    if (!throws) r.answer('out vt', late);
+    await Promise.all([taking, out]);
+    return { before, last: r.notes.at(-1) };
+  };
+  assert.deepEqual(await run(gone), { before: ['Out: Clips. Waiting for its Take to end.'], last: '✓ Out: Clips' });
+  // The late Out took off another slot, or found nothing: the refusal stands.
+  assert.match((await run(gone, undefined, slot(3, 10))).last, /no longer on its vMix player/);
+  assert.match((await run(gone, gone)).last, /no longer on its vMix player/);
+  // The page declined the late Out (its pairing changed), or the Take threw: nothing took the clip off.
+  assert.match((await run(gone, null)).last, /It may still be on 2-10\.$/);
+  assert.match((await run(gone, undefined, undefined, true)).last, /no longer on its vMix player/);
+  // Any other failure is said at once, as before, and a late Out that works does not take it back.
+  const lost = await run({ ok: false, note: 'Out was sent but not confirmed.', accepted: [] });
+  assert.deepEqual([lost.before, lost.last], [[lost.last + ' Waiting for its Take to end.'], 'Out: Clips did not take all of it off. Out was sent but not confirmed.']);
+});
+
+test('an All-together folder with vMix clips: Out sends as before, then says what each player came to (#4715)', async () => {
+  const cues = [cue('vt', 'vt', 'A'), cue('bed', 'bed', 'A'), graphic('strap', 'A')];
+  const took = (player) => ({ ok: true, note: 'up', accepted: [{ verb: 'take', slot: { adapter: 'vmix', player } }] });
+  const run = async ({ vt: ofVt, after = () => {}, late, unsure = {} }) => {
+    const r = folderRig({ folders: [TOGETHER], cues, items: onVmix });
+    r.live({ Hairline: 'strap' });
+    r.hold();
+    const taking = r.fp.take(TOGETHER).catch(() => undefined);
+    await settle();
+    const out = r.fp.out(TOGETHER);
+    await settle();
+    assert.equal(r.log.at(-1), 'send Out Hairline', 'the graphic goes before vMix has answered');
+    r.answer('send Out');
+    await settle();
+    assert.deepEqual(r.notes, ['Out: Opening. Waiting for its Take to end.']);
+    r.unsure(unsure);
+    r.answer('take vt', ofVt === 'breaks' ? Promise.reject(new Error('gone')) : ofVt);
+    after(r);
+    await settle();
+    if (late !== undefined) r.answer('out vt', late);
+    await Promise.all([taking, out]);
+    assert.ok(!r.log.some((l) => l.includes('take bed')), 'nothing more is taken');
+    return r.notes.at(-1);
+  };
+  const failed = { ok: false, note: 'Take of VT failed: vMix said no.', accepted: [] };
+  const may = (player, cues) => ({ [player]: { slot: {}, cues } });
+  assert.equal(await run({ vt: failed }), '✓ Out: Opening', 'never reached vMix');
+  assert.equal(await run({ vt: failed, unsure: { ...may('NoaCG Clips', { vt: 'VT why.', other: 'no.' }), ...may('NoaCG Audio', { bed: 'BED why.' }) } }),
+    'Out: Opening did not take all of it off. It may still be on NoaCG Clips. VT why. It may still be on NoaCG Audio. BED why.');
+  // Accepted, and its late Out was not sent or found it gone: nothing took it off.
+  assert.match(await run({ vt: took('clips'), late: { ok: false, note: 'gone', accepted: [], unheld: true } }), /It may still be on NoaCG Clips\.$/);
+  assert.match(await run({ vt: took('clips'), late: null }), /It may still be on NoaCG Clips\.$/);
+  // It broke off with no answer.
+  assert.match(await run({ vt: 'breaks' }), /Its Take broke off\.$/);
+  // A reading put a clip of the folder on air while Out waited.
+  assert.match(await run({ vt: failed, after: (r) => r.up('bed', 'bed') }), /BED is on 2-10\.$/);
+  // All out, pressed since, speaks for what it cut, but not for a Take that may play.
+  const allOut = { vt: took('clips'), late: null, after: (r) => void r.fp.stopAll('all-out') };
+  assert.equal(await run(allOut), 'Out: Opening. All out was pressed after it.');
+  assert.match(await run({ ...allOut, vt: failed, late: undefined, unsure: may('NoaCG Clips', { vt: 'VT why.' }) }), /may still be on NoaCG Clips/);
+});
+
+test('Out on a folder with a vMix clip ends with what else of it did not go off, never a tick over it (#4715)', async () => {
+  const M = { id: 'M', name: 'Opening', mode: 'manual' };
+  for (const folder of [TOGETHER, M]) {
+    const first = (cues) => (folder === M ? cues : [cue('vt', 'vt', folder.id), ...cues]);
+    const vtLast = folder === M ? [cue('vt', 'vt', 'M')] : [];
+    const run = async (member, take, out, answer, before = () => {}) => {
+      const r = folderRig({ folders: [folder], cues: first([member, ...vtLast]), items: onVmix });
+      before(r);
+      r.hold();
+      const taking = folder === M ? r.fp.step(M) : r.fp.take(TOGETHER);
+      await settle();
+      if (folder !== M) r.answer('take vt', { ok: false, note: 'VT refused', accepted: [] });
+      await settle();
+      const pressed = r.fp.out(folder);
+      await settle();
+      assert.equal(r.notes.at(-1), 'Out: Opening. Waiting for its Take to end.');
+      r.answer(take);
+      await settle();
+      r.answer(out, answer);
+      await Promise.all([taking, pressed]);
+      return r.notes.at(-1);
+    };
+    const said = (why) => `Out: Opening did not take all of it off. ${why}`;
+    assert.equal(await run(graphic('strap', folder.id), 'graphic strap', 'send Out', { ok: false, note: 'STRAP stayed.' }), said('STRAP stayed.'), folder.mode);
+    assert.equal(await run(osc('lights', folder.id), 'take lights', 'out lights', undefined, (r) => r.oscFails.add('out lights')), said('LIGHTS, On Out was not sent: refused'), folder.mode);
+  }
 });
 
 test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {

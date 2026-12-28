@@ -12,6 +12,9 @@ const PAGE = `<!DOCTYPE html><html><head><script id="spx-template-definition" ty
 window.SPXGCTemplateDefinition = { "description": "Strap", "playlayer": "7", "DataFields": [{ "field": "f0", "ftype": "textfield", "title": "Name", "value": "Maya" }] };
 </script></head><body><span id="f0">Maya</span></body></html>`;
 
+/** What NoaCG puts beside every page. */
+const beside = (folder) => ({ [`${folder}css/template.css`]: '', [`${folder}js/template.js`]: '' });
+
 async function folder(t) {
   const made = await fs.mkdtemp(path.join(os.tmpdir(), 'creator-starts-'));
   t.after(() => fs.rm(made, { recursive: true, force: true }));
@@ -47,28 +50,28 @@ test('a package with a page is taken as it is, without its outer folder', async 
 
 test('several graphics in one ZIP stay several', async (t) => {
   const at = await folder(t);
-  const read = await readPackage(await zipped(at, 'Show.zip', { 'show/Lower third/a.html': PAGE, 'show/Lower third/css/template.css': '', 'show/Bug/b.html': PAGE, 'show/Bug/parts/inner.html': '<p>' }));
-  assert.deepEqual(read.graphics.map(({ name, files }) => [name, [...files.keys()]]), [['Lower third', ['a.html', 'css/template.css']], ['Bug', ['b.html', 'parts/inner.html']]]);
+  const read = await readPackage(await zipped(at, 'Show.zip', { 'show/Lower third/a.html': PAGE, ...beside('show/Lower third/'), 'show/Bug/b.html': PAGE, ...beside('show/Bug/'), 'show/Bug/parts/inner.html': '<p>' }));
+  assert.deepEqual(read.graphics.map(({ name, files }) => [name, [...files.keys()]]), [['Lower third', ['a.html', 'css/template.css', 'js/template.js']], ['Bug', ['b.html', 'css/template.css', 'js/template.js', 'parts/inner.html']]]);
 });
 
 test('the pages that control a whole show, and what a Mac adds, are no graphics', async (t) => {
   const at = await folder(t);
-  const show = await readPackage(await zipped(at, 'Show.zip', { 'show/show_controlpanel.html': '<p>', 'show/controller.html': '<p>', 'show/strap/strap.html': PAGE, 'show/strap/controlpanel.html': '<p>', 'show/bug/bug.html': PAGE }));
+  const show = await readPackage(await zipped(at, 'Show.zip', { 'show/show_controlpanel.html': '<p>', 'show/controller.html': '<p>', 'show/strap/strap.html': PAGE, ...beside('show/strap/'), 'show/strap/controlpanel.html': '<p>', 'show/bug/bug.html': PAGE, ...beside('show/bug/') }));
   assert.deepEqual(show.graphics.map(({ name }) => name), ['strap', 'bug']);
-  const mac = await readPackage(await zipped(at, 'Mac.zip', { 'strap/strap.html': PAGE, 'strap/.DS_Store': 'x', '__MACOSX/strap/._strap.html': 'x', 'strap/._strap.html': 'x' }));
-  assert.deepEqual(mac.graphics.map(({ name, files }) => [name, [...files.keys()]]), [['Mac', ['strap.html']]]);
+  const mac = await readPackage(await zipped(at, 'Mac.zip', { 'strap/strap.html': PAGE, ...beside('strap/'), 'strap/.DS_Store': 'x', '__MACOSX/strap/._strap.html': 'x', 'strap/._strap.html': 'x' }));
+  assert.deepEqual(mac.graphics.map(({ name, files }) => [name, [...files.keys()]]), [['Mac', ['strap.html', 'css/template.css', 'js/template.js']]]);
 });
 
 test('a page that ends in .htm gets the name that a graphic has', async (t) => {
   const at = await folder(t);
-  const { graphics: [one] } = await readPackage(await zipped(at, 'Old.zip', { 'strap.htm': PAGE, 'css/template.css': '' }));
-  assert.deepEqual([...one.files.keys()], ['strap.html', 'css/template.css']);
+  const { graphics: [one] } = await readPackage(await zipped(at, 'Old.zip', { 'strap.htm': PAGE, ...beside('') }));
+  assert.deepEqual([...one.files.keys()], ['strap.html', 'css/template.css', 'js/template.js']);
 });
 
 test('two pages need something that says which one is the graphic', async (t) => {
   const at = await folder(t);
-  await assert.rejects(readPackage(await zipped(at, 'Two.zip', { 'a.html': PAGE, 'b.html': PAGE })), /"Two" has several pages \(a\.html, b\.html\)/);
-  const { graphics } = await readPackage(await zipped(at, 'Named.zip', { 'a.html': PAGE, 'b.html': PAGE, 'b.ograf.json': '{}' }));
+  await assert.rejects(readPackage(await zipped(at, 'Two.zip', { 'a.html': PAGE, 'b.html': PAGE, ...beside('') })), /"Two" has several pages \(a\.html, b\.html\)/);
+  const { graphics } = await readPackage(await zipped(at, 'Named.zip', { 'a.html': PAGE, 'b.html': PAGE, ...beside(''), 'b.ograf.json': '{}' }));
   assert.equal(graphics.length, 1);
 });
 
@@ -76,7 +79,7 @@ test('what cannot be used says why', async (t) => {
   const at = await folder(t);
   await fs.writeFile(path.join(at, 'bad.zip'), 'nothing');
   await assert.rejects(readPackage(path.join(at, 'bad.zip')), /cannot be opened/);
-  await assert.rejects(readPackage(await zipped(at, 'o.zip', { 'x.ograf.json': '{}', 'x.mjs': '' })), /cannot change it/);
+  await assert.rejects(readPackage(await zipped(at, 'o.zip', { 'x.ograf.json': '{}', 'x.mjs': '' })), /is not complete/);
   await assert.rejects(readPackage(await zipped(at, 'p.zip', { 'x.png': '' })), /no graphic in this ZIP/);
   await fs.writeFile(path.join(at, 'table.json'), '[{"a":1}]');
   assert.equal(await readPackage(path.join(at, 'table.json')), null);

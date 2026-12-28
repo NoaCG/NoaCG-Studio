@@ -1704,6 +1704,8 @@ test('blank creation opens usable authoring directly', async ({ page }, info) =>
   expect(second.id).not.toBe(blank.id); expect(second.fields).toEqual([]); expect(second.history).toEqual([]); expect(second.graphic).toBeNull();
   await page.getByRole('button', { name: /^Project/ }).first().click(); await page.getByLabel('Open project', { exact: true }).selectOption(saved.project);
   await page.locator(`[data-document="${blank.id}"]`).click();
+  // The click only starts the opening, and the opening reads storage before it swaps the document.
+  await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().documentId)).toBe(blank.id);
   expect(await page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template)).toEqual(saved.template);
   await blankRenderedExports(page, info);
 });

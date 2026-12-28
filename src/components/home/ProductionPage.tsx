@@ -50,6 +50,7 @@ import {
   type ShowCue,
   type ShowFolder,
 } from '../../model/shows';
+import { dataChangeCount } from '../../model/dataChanges';
 import { folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
@@ -62,6 +63,7 @@ import { readDefaultOutput } from '../../backend/auth';
 import { CueAccentControl } from './RundownColors';
 import {
   act,
+  actAtOnce,
   finishCasparAllOut,
   folderSlot,
   itemSlot,
@@ -98,7 +100,7 @@ import {
   type PlayoutResult,
   type PlayoutSettings,
 } from '../../control/playoutLink';
-import type { Slot } from '../../control/playoutProtocol';
+import type { PlayoutAction, Slot } from '../../control/playoutProtocol';
 import {
   playNextTarget,
   serverCueLive,
@@ -130,6 +132,7 @@ import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
+import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
@@ -145,7 +148,7 @@ import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
 import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
-import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
@@ -203,7 +206,7 @@ import { UnorderedSends } from '../UnorderedSends';
 import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
 import { cueDataRows, hasSideFields, rowsForSide } from '../../control/cueData';
 import { groupCueFields } from '../../control/cueFieldGroups';
-import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
+import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, withPins, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
 import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { useGraphicsOnAir } from './useGraphicsOnAir';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
@@ -367,7 +370,8 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
-import { folderPlayRefusal, pinChips, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
+import { cardPlays, folderPlayRefusal, onePinned, pinChips, playedCues, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
+import { createTakesOut } from '../../control/takesOut';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -898,6 +902,11 @@ type ReaderPlan = [
 export default function ProductionPage({ id, sub, dock = false, operate = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; dockSwitch?: DockSwitchHost }) {
   const navigate = useRouter((s) => s.navigate);
   const goBack = useRouter((s) => s.goBack);
+  /** The changes announced before the first read, taken with it. */
+  const [readAt] = useState(dataChangeCount);
+  /** The first read missed a change (below), and the page draws the one that replaced it. */
+  const readLate = useRef(false);
+  const [readAgain, setReadAgain] = useState(false);
   // The mutators return the fresh list — holding it in state (the ControlPanel pattern) keeps
   // an edit from re-parsing every store on every render.
   const [shows, setShows] = useState<Show[]>(() => loadShows());
@@ -935,8 +944,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       followLibrary();
     };
     followLibrary(); // a change between the render and this effect
+    // The production page, Operate or dock left as this one opened saves what was still typed there
+    // after this page's first read: without this a Take here sends the value before it (#4609).
+    if (dataChangeCount() !== readAt) {
+      setShows(loadShows());
+      readLate.current = true;
+      setReadAgain(true);
+    }
     window.addEventListener('spx-data-changed', onDataChanged);
     return () => window.removeEventListener('spx-data-changed', onDataChanged);
+    // The first read is one per page, and a production has its own page (App.tsx).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only on this page's own-reader migration
   const library = useMemo(() => loadGraphics(), [libraryRev]);
@@ -1114,6 +1132,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
+  /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/serverTakesOut.ts). */
+  const drawnOwnership = useRef(serverPlayout.ownership.get());
+  const [outTakes] = useState(() => serverTakesOut(() => drawnOwnership.current === serverPlayout.ownership.get()));
+  const anyTakeOut = useStorePart(outTakes.part);
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
@@ -1231,6 +1253,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [folderPlayout, rundownLoaded]);
   const serverOwnership = useStorePart(serverPlayout.ownership);
   const serverOnAir = serverOwnership.onAir;
+  useEffect(() => {
+    drawnOwnership.current = serverOwnership;
+    outTakes.drawn();
+  }, [outTakes, serverOwnership]);
   /** How many times this page has rendered - published on its root as `data-renders`, which is how
    *  e2e/playout-clock.spec.ts proves the server's readings do not re-render it. */
   const renders = useRef(0);
@@ -1599,6 +1625,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const cardOutPresses = useMemo(() => createDockPresses(DOCK_PRESS_IO), [id]);
   useEffect(() => () => cardOutPresses.dispose(), [cardOutPresses]);
+  /** The Takes a live card's Play is held by (control/takesOut.ts, #4685), followed on trial only. */
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
+  const takesOut = useMemo(() => createTakesOut(DOCK_PRESS_IO), [id]);
+  useEffect(() => () => takesOut.dispose(), [takesOut]);
+  const takesNow = useSyncExternalStore(takesOut.subscribe, takesOut.get);
+  useEffect(() => takesOut.reconcile(liveCue), [takesOut, liveCue]);
   useEffect(() => setSceneWatch(EMPTY_WATCH), [show?.id]);
   const sceneWatchJoined = livePresence.status === 'joined' && livePresence.showId === (show?.id ?? null);
   // Only while the switch is on (M1): a production without OBS scenes reads nothing new.
@@ -2378,13 +2410,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // production as first loaded: the effect runs after the render that has them.
   const showHere = !!show;
   useEffect(() => {
-    if (!showHere) return;
+    // Judged on the production as read again, when its first read missed a change (#4609).
+    if (!showHere || (readLate.current && !readAgain)) return;
     cueDraft.recover();
     // An account's page can open before its session lets it write: the record waits for that.
     const again = () => cueDraft.recover();
     window.addEventListener('noacg-account-authoring', again);
     return () => window.removeEventListener('noacg-account-authoring', again);
-  }, [cueDraft, showHere]);
+  }, [cueDraft, showHere, readAgain]);
   useEffect(() => { void flushDraft(); void historyRef.current?.closeGroup(); }, [sub, flushDraft]);
 
   // ── PRODUCTION DATA: the tree, and what it resolves to (docs/PRODUCTION_DATA_PLAN.md) ────
@@ -4577,7 +4610,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
       : null,
     clearing,
-    anyUp: ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
+    anyUp: anyTakeOut || ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
@@ -4720,7 +4753,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     cue: ShowCue,
     verb: ServerVerb,
     label: string,
-    options: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot; vmixCut?: VmixAllOutCut } = {},
+    options: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot; late?: boolean; vmixCut?: VmixAllOutCut } = {},
     acceptedAllOut = false,
   ): Promise<ServerVerbOutcome | null> => {
     const item = playoutItemFor(cue);
@@ -4732,6 +4765,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (verb === 'take' && !blocked) serverTakes.mark(cue.id, sent);
       return await sent;
     }
+    // All out has cut this Take where it went (`stopTakes`), and a second Out could reach a later one.
+    if (options.late && options.cut) return null;
     // An OBS cue (control/obsCues.ts): sent to the OBS target, on its own source, beside either
     // server, and refused for its own reasons only.
     const obs = item.adapter === 'obs';
@@ -4757,21 +4792,21 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const canSendVmix = () => currentVmix() && (!vmixCut || vmixCut.owns());
     if (obs ? !canSendObs() : vmix ? !canSendVmix() : !(acceptedAllOut ? casparAllowed() : canSendCaspar())) return null;
     const live = acceptedAllOut ? serverPlayout.ownership.get().onAir[item.id] : undefined;
+    const blocked = verb === 'take' ? (options.direct ? directBlocker(cue) : takeBlockerFor(cue)) : null;
+    const taking = verb === 'take' && !blocked ? outTakes.begin(cue, item) : null;
     const io: ServerVerbIo = {
       act: async (settings, action, current = () => true) => {
-        if (obs) {
-          return await actObsCue(settings, action, () => current() && canSendObs())
-            ?? { state: 'config', detail: 'The OBS action was cancelled.' };
-        }
-        if (vmix) {
-          return await actVmixMedia(settings, action, () => current() && canSendVmix(), true)
-            ?? { state: 'config', detail: 'The vMix action was cancelled.' };
-        }
-        const result = acceptedAllOut
-          ? await finishCasparAllOut(settings, action, casparAllowed, pageCanDispatch, current =>
+        const starts = action.verb === 'take' || action.verb === 'sequence';
+        // Asked last, right before the send: once All out was pressed this Take sends nothing more, its
+        // Out of an old place included.
+        const mayLeave = () => !taking || (starts ? outTakes.mayLeave(taking, action.slot, settings) : !taking.stopped);
+        const result = obs ? await actObsCue(settings, action, () => current() && canSendObs() && mayLeave())
+          : vmix ? await actVmixMedia(settings, action, () => current() && canSendVmix() && mayLeave(), true)
+          : acceptedAllOut ? await finishCasparAllOut(settings, action, casparAllowed, pageCanDispatch, current =>
               current.cueId === cue.id && (!live?.instance || live.instance === current.instance))
-          : await act(settings, action, canSendCaspar);
-        return result ?? { state: 'config', detail: 'The CasparCG action was cancelled.' };
+          : await act(settings, action, () => canSendCaspar() && mayLeave());
+        if (taking && starts) outTakes.answered(taking, result);
+        return result ?? { state: 'config', detail: `The ${obs ? 'OBS' : vmix ? 'vMix' : 'CasparCG'} action was cancelled.` };
       },
       loadSettings: vmixSettings ? () => vmixSettings : acceptedAllOut ? () => relevanceSettings : loadPlayoutSettings,
       now: () => performance.now(),
@@ -4781,16 +4816,31 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     };
     const intent = {
       cue, item, verb, label, options,
-      blocked: verb === 'take' ? (options.direct ? directBlocker(cue) : takeBlockerFor(cue)) : null,
+      blocked,
       // Reading an OBS source back says it is up (control/obsTally.ts), never a clip's time.
       readable: !obs && stateReadable(bridgeStatus),
       rundown: takeContext,
     };
-    const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent);
+    let passed = false;
+    const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent, (accepted) => {
+      // Taken again since, perhaps on another slot: the late answer must not move the row back.
+      passed = !!taking?.again && accepted.length > 0;
+      return passed ? 'All out was pressed after it.' : undefined;
+    });
     // Marked before anything is awaited, so a second press of this cue finds its Take still out.
     // A Take refused at the press sends nothing, so it holds nothing.
-    if (verb === 'take' && !intent.blocked) serverTakes.mark(cue.id, run);
-    const outcome = await run;
+    if (taking) serverTakes.mark(cue.id, run);
+    let outcome: ServerVerbOutcome;
+    try {
+      outcome = await run;
+    } catch (failure) {
+      if (taking) outTakes.end(taking, null);
+      throw failure;
+    }
+    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot);
+    if (taking) outTakes.end(taking, outcome);
+    const stopped = taking && stoppedOutcome(taking, outcome, label, passed);
+    if (stopped) return stopped;
     // A Take the server refused may have found its file gone since the last check: list the files
     // again, so the row says MEDIA OFFLINE if that is why.
     if (verb === 'take' && !outcome.ok && !intent.blocked && pageCanDispatch()) bridgeWatch.current?.recheckFiles();
@@ -4798,7 +4848,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   /** The same press, with its refusal in a practice's list when nothing of it reached the pretend server. */
   const serverVerb: typeof sendServerVerb = (cue, ...press) =>
-    practised === null ? sendServerVerb(cue, ...press) : practiceList.pressed(cue, playoutItemFor(cue)?.name ?? '', () => sendServerVerb(cue, ...press));
+    practised === null ? sendServerVerb(cue, ...press) : practiceList.pressed(cue, playoutItemFor(cue)?.name ?? '', () => sendServerVerb(cue, ...press),
+      // A folder's late Out that found its clip already let go is nobody's press (control/folderPlayout.ts).
+      (done) => !!press[2]?.late && !!done.unheld);
   /** A clip's ending changed while it plays (issue #763, control/serverVerbs.ts `changeEnding`): sent
    *  to a Bridge that can change it: CasparCG through the page's one `act`, vMix on its own player. */
   const changeLiveEnding = async (cue: ShowCue, end: ClipEnd, fade: Pick<CuePlayback, 'fadeOut'> = {}) => {
@@ -5035,35 +5087,56 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   /** Play a named graphic off air, if it is up (a removal goes through this first). */
   const takeOffAir = verbs.takeOff;
+  /** ALL OUT'S FIRST ACT (issue #4694): the server Takes still out are stopped, and those that left the
+   *  page are cut where they went. A Take of the same cue pressed after this is a new one. */
+  const stopTakes = (): { taken: ServerTakeOut[]; cut: TakesCut } => {
+    const taken = outTakes.stop();
+    for (const take of taken) serverTakes.release(take.cue.id);
+    const cut = cutTakes(serverPlayout, taken, {
+      // A layer is cleared whatever is on it, clip or template; OBS gets the source's Out.
+      cut: async (slot, settings) => slot.adapter === 'obs'
+        ? await actObsCue(settings, { verb: 'out', slot }, () => true) ?? { state: 'config', detail: 'The OBS action was cancelled.' }
+        : await actAtOnce(settings, { verb: 'clear', slot }),
+      cleared: outTakes.replaced,
+      wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+    });
+    return { taken, cut };
+  };
   /** Clear the screen — the one an operator reaches for under pressure, which is why it sits apart
    *  from the others, in the header, and a named verb a hardware panel can press (`all-out`). A layer
    *  this rundown does not use is never touched (control/graphicVerbs.ts `allOut`). */
-  const outAll = () => vmixOn && pageCanDispatch()
-    ? finishVmixAllOut(serverPlayout, loadPlayoutSettings(), watchPlayoutPairing,
+  const outAll = () => {
+    if (!pageCanDispatch()) return verbs.allOut();
+    const { taken, cut: takesCut } = stopTakes();
+    const vmixIo = (settings: PlayoutSettings, pairing: ReturnType<ServerPlayoutStore['vmixBinding']>) => ({
+      act: async (s: PlayoutSettings, action: PlayoutAction, live = () => true) => await actVmixMedia(s, action, () => live() && !!currentVmixShow(settings, pairing, true), true)
+        ?? { state: 'config' as const, detail: 'The vMix action was cancelled.' },
+      loadSettings: () => settings,
+      wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+    });
+    return vmixOn ? finishVmixAllOut(serverPlayout, loadPlayoutSettings(), watchPlayoutPairing,
       // An OBS cue is cut on its own source: the vMix cut speaks for vMix players only.
       (cut, report) => verbs.allOut({
         cut: cue => playoutItemFor(cue)?.adapter === 'obs' ? serverVerb(cue, 'out', 'All out', { cut: true }, true) : cut(cue),
         report,
-      }),
+      }, takesCut),
       (cue, vmixCut) => serverVerb(cue, 'out', 'All out', { cut: true, vmixCut }, true),
-      { held: vmixWithoutCue(serverPlayout.ownership.get(), cues, playoutItems), cut: (held, { settings, pairing, current }) => outVmixUnnamed(serverPlayout, {
-        act: async (s, action, live = () => true) => await actVmixMedia(s, action, () => live() && !!currentVmixShow(settings, pairing, true), true)
-          ?? { state: 'config', detail: 'The vMix action was cancelled.' },
-        loadSettings: () => settings,
-        wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
-      }, held, current) },
-      note => { if (pageCanDispatch()) setNote(note); })
-    : verbs.allOut();
+      { held: vmixWithoutCue(serverPlayout.ownership.get(), cues, playoutItems), cut: (held, { settings, pairing, current, before }) => 'cue' in held
+        ? outVmixTake(serverPlayout, vmixIo(settings, pairing), held, current, before)
+        : outVmixUnnamed(serverPlayout, vmixIo(settings, pairing), held, current) },
+      note => { if (pageCanDispatch()) setNote(note); }, taken)
+      : verbs.allOut(undefined, takesCut);
+  };
   /**
    * All out's second half (docs/CLIP_PLAYBACK_PLAN.md §20.1): what plays on a slot this rundown uses
    * with no cue of this page to take it off - an unidentified item, or what replaced a cue's clip.
    * After a NoaCG Bridge restart this page's own clip reads as unidentified, and the panic control
    * must stop it. Each is cut, as All out cuts, and the server is read again at once.
    */
-  const outUnnamed = async () => {
+  const outUnnamed = async (cut?: ReadonlySet<string>) => {
     if (!casparAllowed()) return;
     const ownership = serverPlayout.ownership.get();
-    const slots = unnamedSlots(ownership);
+    const slots = new Map([...unnamedSlots(ownership)].filter(([address]) => !cut?.has(address)));
     if (!slots.size) return;
     const occupants = [...ownership.unidentified, ...Object.values(ownership.replaced)];
     const failed: string[] = [];
@@ -5083,6 +5156,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const cueInRecord = (taken: ShowCue, record: Show | null) =>
     record?.cues?.find((c) => c.id === taken.id) ?? cuesRef.current.find((c) => c.id === taken.id) ?? taken;
   verbPage.current = {
+    ...(liveCardTrial ? { takeOut: takesOut.follow } : {}),
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
@@ -5235,7 +5309,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (!canSendCaspar()) return;
     const result = await act(loadPlayoutSettings(), { verb: 'clear', slot }, canSendCaspar);
     if (!result) return;
-    if (result.state === 'ok') serverPlayout.apply(parts => applyClearedSlot(parts, { slot, generation: result.generation, session: result.session }));
+    if (result.state === 'ok') {
+      serverPlayout.apply(parts => applyClearedSlot(parts, { slot, generation: result.generation, session: result.session }));
+      outTakes.replaced(slot);
+    }
     setNote(result.state === 'ok' ? `✓ Stop/Clear ${slotAddress(slot)} accepted. Check program to confirm it is clear.` : `Stop/Clear ${slotAddress(slot)} failed: ${playoutTrouble(result, slot)}`);
     bridgeWatch.current?.wake();
   };
@@ -5427,6 +5504,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       await flushDraft(); await history.closeGroup();
     },
     note: noteTake,
+    noteOver: (shown, text) => setNote((now) => (now === shown ? text : now)),
   };
   const { take: takeFolder, out: outFolder, step: stepFolder, off: stepOff } = folderPlayout;
   /** Whether a cue is on air now, from the store as it stands and liveCue as last set. */
@@ -5545,7 +5623,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  "no profile" stays one state: a production that never had one and one whose every
    *  arrangement was cleared are byte-identical, and every surface downstream recognises a single
    *  "none". Both writes drop a pin whose graphic left the pool (pinned live controls D7). */
-  const writeProfile = (profile: ShowProfile) => profileWritten(profileIsEmpty(profile) ? deleteShowProfile(id) : setShowProfile(id, profile));
+  const storeProfile = (profile: ShowProfile) => (profileIsEmpty(profile) ? deleteShowProfile(id) : setShowProfile(id, profile));
+  const writeProfile = (profile: ShowProfile) => profileWritten(storeProfile(profile));
   const writeArrange = (graphic: string, entries: Record<string, ArrangeEntry>) => writeProfile(withGraphicArrange(show.profile, graphic, entries, poolNames));
   /** Pin or unpin one graphic's live controls, from its block head or its rundown row. */
   const writePin = (graphic: string, pinned: boolean) => {
@@ -5562,6 +5641,40 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       return;
     }
     writeProfile(withPinnedItem(show.profile, item, pinned));
+  };
+  /** The one Pin (#4685, on trial): a cue and its graphic's live controls together. Unpinning a cue keeps
+   *  its graphic's pin while another cue of it is pinned; unpinning a card takes its cues' pins too. */
+  const cuesOf = (graphic: string | null) => (graphic ? cues.filter((c) => isGraphicCue(c) && cueGraphicName(c) === graphic) : []);
+  const writePins = async (pins: { cues: string[]; graphic: string | null }, pinned: boolean, names: string[]) => {
+    if (readOnlyProfile) {
+      setNote('This production’s control profile was written by a newer build, so it cannot be changed here.');
+      return;
+    }
+    const { kept, ...written } = keptWrite(() => storeProfile(withPins(show.profile, pins, pinned, poolNames)));
+    profileWritten(written);
+    if (written.refused) return;
+    const failure = await kept;
+    if (failure) setNote(`The pin was not saved: ${failure}`);
+    else if (!pinned) setNote(`✓ Unpinned ${names.join(', ')}`);
+  };
+  const isCuePinned = (cueId: string) => pinnedItemsOf(show.profile).some((p) => p.kind === 'cue' && p.id === cueId);
+  const onePin = {
+    pinned: (cue: ShowCue) => {
+      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
+      return onePinned(cue.id, cuesOf(graphic).map((c) => c.id), pinnedItemsOf(show.profile), !!graphic && pinnedGraphicsOf(show.profile).includes(graphic));
+    },
+    press: (cue: ShowCue, pinned: boolean) => {
+      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
+      if (pinned) return void writePins({ cues: [cue.id], graphic: graphic && liveGraphics.has(graphic) ? graphic : null }, true, []);
+      const others = cuesOf(graphic).some((c) => c.id !== cue.id && isCuePinned(c.id));
+      const card = !others && graphic && pinnedGraphicsOf(show.profile).includes(graphic) ? graphic : null;
+      void writePins({ cues: [cue.id], graphic: card }, false, [...new Set([...(isCuePinned(cue.id) ? [cue.label] : []), ...(card ? [card] : [])])]);
+    },
+  };
+  const pinCard = (graphic: string, pinned: boolean) => {
+    if (pinned) return writePin(graphic, true);
+    const own = cuesOf(graphic).filter((c) => isCuePinned(c.id));
+    void writePins({ cues: own.map((c) => c.id), graphic }, false, [...new Set([graphic, ...own.map((c) => c.label)])]);
   };
   /** Every graphic's arrangement at once, including one for a graphic no longer in the pool,
    *  which no block can reach any more. Pins are not arrangements and stay; with none, the profile
@@ -5982,27 +6095,34 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       steps: stepsOf(graphic, sel),
     };
   };
+  /** Why a chip's Play would not go now, judged as the press itself judges it (D3: greyed with why):
+   *  a cue's by the shortcut's own rule (control/verbDispatch.ts `judgeTrigger`), a folder's by its
+   *  Take's (control/pinChips.ts `folderPlayRefusal`). */
+  const cuePlayRefusal = (c: ShowCue): string | null => {
+    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, answersItself: (x) => bridgeAnswers && answersForItself(x, playoutItemFor), taking: serverTakes.has });
+    return judged.held ? TAKE_STILL_OUT : judged.blocked;
+  };
   /** The compact card's facts (home/LiveCard.tsx, on trial). Off air its names and figures are what a
    *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
    *  pinned cue, else its only cue. With several cues none is meant, and nothing is shown. */
   const cardFacts = (b: { graphic: string; pinned: boolean }): LiveBlockView['card'] => {
     const m = poolMachines.get(b.graphic);
     if (!liveCardTrial || !m) return undefined;
-    const own = cues.filter((c) => cueGraphicName(c) === b.graphic);
-    const pinnedOwn = own.filter((c) => pinnedItemsOf(show.profile).some((p) => p.kind === 'cue' && p.id === c.id));
-    const meant = !b.pinned ? selectedCue : pinnedOwn.length === 1 ? pinnedOwn[0] : own.length === 1 ? own[0] : null;
+    const own = cuesOf(b.graphic);
+    const played = playedCues(own, pinnedItemsOf(show.profile));
+    const meant = !b.pinned ? selectedCue : played.length === 1 ? played[0] : null;
     const liveId = liveCue[b.graphic];
     const shown = liveId ? cues.find((c) => c.id === liveId) : meant;
-    const slot = own.some((c) => c.label !== own[0].label);
     return {
       fields: m.descriptors,
-      cue: slot || (shown && shown.label !== b.graphic) ? { label: shown?.label ?? '', slot } : null,
+      cue: own.some((c) => c.label !== b.graphic) ? (shown?.label ?? '') : null,
       figures: liveNumbersOf(m.descriptors, m.buttons),
       // While the page cannot tell what is on air it shows none: a prepared figure would read as the one
       // there, and a Take's answer moves the cue before the log says what it carried.
       // Typed data airs beside the fields and leaves them as they were (graphicVerbs.ts `sendData`): unknown.
       values: !airKnown.current ? null : liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed ? takeValuesOf(meant, meant.values) : null,
       airKnown: airKnown.current,
+      taking: takesNow.get(b.graphic),
       published: !!hostedSlug,
     };
   };
@@ -6034,10 +6154,22 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0 && !card?.figures.length && !actions.steps)) return [];
     const cueId = liveCue[b.graphic];
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
-    const out = b.pinned ? { live: !!cueId, press: () => void verbs.takeOff(b.graphic) } : undefined;
-    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card }];
+    // After a Take that was never answered it may be up though nothing marks it, so its Out is offered too (#4685).
+    const unanswered = () => takesOut.get().get(b.graphic) === 'unanswered';
+    const out = b.pinned ? { live: !!cueId || takesNow.get(b.graphic) === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) } : undefined;
+    // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
+    const plays = liveCardTrial && b.pinned && poolMachines.has(b.graphic)
+      ? {
+          list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: takesNow.get(b.graphic), refusal: cuePlayRefusal }),
+          press: (playId: string) => {
+            if (takesOut.get().has(b.graphic) || session.air.get().liveCue[b.graphic] === playId) return;
+            onVerb('trigger-cue', { repeat: false, cue: playId });
+          },
+        }
+      : undefined;
+    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card }];
   });
-  const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={writePin} readOnly={readOnlyProfile} />;
+  const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={liveCardTrial ? pinCard : writePin} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
   /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
   const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || m.steps !== null || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
@@ -6201,13 +6333,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  folder as a chip whose presses are the rundown's own paths, never the selection: a cue's Play is
    *  its shortcut's `trigger-cue`, a graphic cue's Out the Live dock's bound Out, a folder's Play and
    *  Out its own take and out. A gone target's chip sends nothing (D3). */
-  /** Why a chip's Play would not go now, judged as the press itself judges it (D3: greyed with why):
-   *  a cue's by the shortcut's own rule (control/verbDispatch.ts `judgeTrigger`), a folder's by its
-   *  Take's (control/pinChips.ts `folderPlayRefusal`). */
-  const cuePlayRefusal = (c: ShowCue): string | null => {
-    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, answersItself: (x) => bridgeAnswers && answersForItself(x, playoutItemFor), taking: serverTakes.has });
-    return judged.held ? TAKE_STILL_OUT : judged.blocked;
-  };
   const folderRefusal = (folder: ShowFolder): string | null => {
     const members = (rundown.members.get(folder.id) ?? []).filter((c) => !serverCueAdapterMismatch(c, takeContext));
     return folderPlayRefusal({
@@ -6218,7 +6343,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       serverDown: bridgeDown && !(bridgeAnswers && allAnswerForThemselves(members, playoutItemFor)),
     });
   };
-  const chips = pinChips(pinnedItemsOf(show.profile), {
+  /** A pinned cue played from its graphic's card is not a chip as well (#4685). While a card's buttons
+   *  are being edited it is today's block, which has no Play. */
+  const onCard = new Set(blockViews.flatMap((b) => (b.actions.arranging ? [] : (b.plays?.list.map((p) => p.cueId) ?? []))));
+  const chips = pinChips(pinnedItemsOf(show.profile).filter((p) => p.kind !== 'cue' || !onCard.has(p.id)), {
     cues,
     folders,
     isGraphic: (c) => isGraphicCue(c),
@@ -7545,6 +7673,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         offlineItems={offlineItems}
         pinnedGraphics={pinned}
         onPin={writePin}
+        onePin={liveCardTrial ? onePin : undefined}
         liveGraphics={liveGraphics}
         pinnedItems={pinnedItemsOf(show.profile)}
         onPinItem={writePinItem}

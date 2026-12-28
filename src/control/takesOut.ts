@@ -1,0 +1,63 @@
+// THE TAKES STILL OUT, by graphic (#4685): what a live card's Play is held by. A press of Play while a
+// Take of its graphic from this page is still being sent, or was never answered, would send a second one,
+// so the card offers none. It never holds an Out, and no send waits on it: it only listens to what
+// ./graphicVerbs.ts sends. The session's `air` part stays the one owner of what is on air.
+
+import { storePart } from './storePart.ts';
+import { UNCONFIRMED_MS } from './dockPress.ts';
+
+export type TakeOut = 'sending' | 'unanswered';
+
+/** What a Take came to, as far as this asks (./graphicVerbs.ts `GraphicTake`). */
+interface TakeAnswer {
+  ok: boolean;
+  uncertain?: true;
+}
+
+export interface TakesOut {
+  /** By graphic: a new map after every change. */
+  get: () => ReadonlyMap<string, TakeOut>;
+  subscribe: (listener: () => void) => () => void;
+  /** Follow one Take until its answer; with none, for as long as its command may still be heard. */
+  follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
+  /** What is on air as the page has it: a Take never answered is over once its cue is up. */
+  reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
+  dispose: () => void;
+}
+
+export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (timer: unknown) => void }): TakesOut {
+  const part = storePart<ReadonlyMap<string, TakeOut>>(new Map());
+  let takes: { graphic: string; cueId: string; state: TakeOut; timer?: unknown }[] = [];
+  const say = () => {
+    const now = new Map<string, TakeOut>();
+    // One still being sent says more than an older one that was not answered.
+    for (const t of takes) if (now.get(t.graphic) !== 'sending') now.set(t.graphic, t.state);
+    const was = part.get();
+    if (was.size !== now.size || [...now].some(([g, s]) => was.get(g) !== s)) part.set(now);
+  };
+  const over = (which: (t: (typeof takes)[number]) => boolean) => {
+    for (const t of takes) if (which(t) && t.timer !== undefined) io.clearTimeout(t.timer);
+    takes = takes.filter((t) => !which(t));
+    say();
+  };
+  return {
+    get: part.get,
+    subscribe: part.subscribe,
+    follow(graphic, cueId, sent) {
+      const take: (typeof takes)[number] = { graphic, cueId, state: 'sending' };
+      takes.push(take);
+      say();
+      const done = () => over((t) => t === take);
+      void sent.then((answer) => {
+        if (!answer?.uncertain || !takes.includes(take)) return done();
+        take.state = 'unanswered';
+        take.timer = io.setTimeout(done, UNCONFIRMED_MS);
+        say();
+      }, done);
+    },
+    reconcile(live) {
+      if (takes.some((t) => t.state === 'unanswered')) over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId);
+    },
+    dispose: () => over(() => true),
+  };
+}

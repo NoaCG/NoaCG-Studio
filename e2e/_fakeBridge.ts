@@ -369,6 +369,8 @@ export interface Fake {
 /** On one page, or on a whole browser context so its tabs share one Bridge and one server. */
 export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, init: Partial<Omit<Fake, 'restart' | 'showPage'>> = {}): Promise<Fake> {
   let count = 0;
+  /** The last command of each slot. */
+  const turns: Record<string, Promise<void>> = {};
   const now = () => Date.now() + fake.skew;
   const fake: Fake = {
     missing: false,
@@ -556,9 +558,17 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       const a = body.action!;
       fake.actions.push(a);
       const addr = `${a.slot.channel}-${a.slot.layer}`;
+      // One slot's commands run in the order they came, as in the real Bridge (cli/src/playout/slots.ts
+      // `serial`): one held at the gate holds what came after it for that slot.
+      const before = turns[addr];
+      const turn = Promise.withResolvers<void>();
+      turns[addr] = turn.promise;
+      await before;
       // The real Bridge moves the generation before it sends, whether or not the server takes it.
       if (a.verb !== 'update' && a.verb !== 'next') fake.generation[addr] = (fake.generation[addr] ?? 0) + 1;
       await fake.gate(a);
+      // Nothing below waits, so the next command starts once this one is done.
+      turn.resolve();
       const refused = fake.refuse(a);
       // The real Bridge hands on CasparCG's status line with its sentence, as `raw`.
       const raw = /\b\d{3} [A-Z]+(?: [A-Z]+)*/.exec(refused ?? '')?.[0];
