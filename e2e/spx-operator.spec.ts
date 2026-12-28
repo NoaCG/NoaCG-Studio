@@ -402,6 +402,10 @@ test('a Picture and a CasparCG single file played from SPX show what was picked 
     await update(air, JSON.stringify({ f0: 'images/O&#039;Brien.png' }));
     expect(await air.locator('#f0').getAttribute('src')).toBe("images/O'Brien.png");
     await expect.poll(pictureShown).toBe(true);
+    // The file list back on "-" (issue #4904): no picture, not a picture named none.
+    await update(air, JSON.stringify({ f0: 'none' }));
+    expect(await air.locator('#f0').getAttribute('src')).toBeNull();
+    await expect(air.locator('#f0')).toBeHidden();
   }
 
   await air.goto('http://spx-routes.local/hairline/hairline.html', { waitUntil: 'load' });
