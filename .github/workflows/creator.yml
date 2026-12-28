@@ -39,13 +39,21 @@ on:
       - 'src/templates/packs.ts'
       - 'src/templates/types/**'
       - 'src/ai/lite/contract.ts'
+      - 'src/assets/animationLiteral.ts'
       - 'src/assets/assetUtils.ts'
       - 'src/assets/paletteExtract.ts'
+      - 'src/blocks/animData.ts'
+      - 'src/blocks/animLoopTiming.ts'
+      - 'src/blocks/animMachine.ts'
       - 'src/blocks/behaviourData.ts'
+      - 'src/blocks/controlLabels.ts'
       - 'src/control/actionButtons.ts'
       - 'src/control/adjustedValue.ts'
+      - 'src/control/bookFile.ts'
+      - 'src/control/cellWords.ts'
       - 'src/control/contentFormats.ts'
       - 'src/control/controlModel.ts'
+      - 'src/control/controlUpgrades.ts'
       - 'src/control/controlWords.ts'
       - 'src/control/cueAuto.ts'
       - 'src/control/cuePlayback.ts'
@@ -136,7 +144,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Windows takes 11 to 14 of the 15 minutes for all of it, and a slow machine did not finish. So it has two.
+        include:
+          - { os: ubuntu-latest, part: all }
+          - { os: macos-latest, part: all }
+          - { os: windows-latest, part: rules }
+          - { os: windows-latest, part: programs }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -145,6 +158,11 @@ jobs:
         working-directory: creator
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -156,21 +174,27 @@ jobs:
       - name: The parts from Studio, made from this very source
         run: node scripts/build-shared.mjs
       - run: npm test
+        if: ${{ matrix.part != 'programs' }}
       - name: The check without noacg.studio finds the same
         if: ${{ runner.os == 'Linux' }}
         run: node test/page.mjs
       - name: Many jobs in a row, with stops, undo and power cuts
+        if: ${{ matrix.part != 'programs' }}
         run: node test/many-jobs.mjs 150
       - name: Install the agent programs the way a person does
+        if: ${{ matrix.part != 'rules' }}
         run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
       - name: The real programs with a pretend model
+        if: ${{ matrix.part != 'rules' }}
         run: npm run test:programs
       - name: An agent ends when Creator is ended by force
+        if: ${{ matrix.part != 'rules' }}
         run: node test/cut.mjs
       - name: A folder from somebody else starts nothing of its own
+        if: ${{ matrix.part != 'rules' }}
         run: npm run test:stranger
       - name: The folder for Windows starts, and says that nobody is signed in
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && matrix.part == 'programs' }}
         run: |
           node scripts/package-windows.mjs "$RUNNER_TEMP/NoaCG agent test"
           (cd "$RUNNER_TEMP/NoaCG agent test" && cmd //c "1 Check setup.cmd" < /dev/null) | tee "$RUNNER_TEMP/check.txt"
@@ -180,7 +204,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
-          name: result-${{ matrix.os }}
+          name: result-${{ matrix.os }}-${{ matrix.part }}
           path: |
             ~/noacg agent test */*.html
             ~/noacg agent test */*.json
@@ -215,6 +239,11 @@ jobs:
         working-directory: creator
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -274,6 +303,13 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           sparse-checkout: scripts
       - env:

@@ -621,6 +621,12 @@ test('a permanent dock whose production has not reached its browser yet says so,
   const showId = await openProductionWithCurrent(page, title);
   await publishProduction(page);
 
+  // The account has the record before the dock asks, or there is nothing to hold back (#4840).
+  await page.evaluate(async () => {
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+  });
+
   // The dock in OBS, in a browser of its own. The production is published, and its record is held
   // back from this browser, as when it is still on its way from the one that published it.
   const obsBrowser = await browser.newContext({ viewport: { width: 300, height: 800 } });

@@ -18,6 +18,8 @@ export interface BookColumn {
 export type BookSheet =
   /** An Excel table: its heading row, then `rows`. `off` holds the cells that are not read, as "row:column". */
   | { kind: 'table'; name: string; columns: readonly BookColumn[]; rows: readonly (readonly string[])[]; off: ReadonlySet<string> }
+  /** Cells as they are, the first row as names. It can have a name twice, or none, which an Excel table cannot. */
+  | { kind: 'grid'; name: string; rows: readonly (readonly string[])[] }
   /** Text down one column, the first line as its title. */
   | { kind: 'text'; name: string; lines: readonly string[] }
   /** What only NoaCG reads. */
@@ -76,6 +78,12 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
     const open = `${HEAD}<worksheet xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships">`;
     if (sheet.kind === 'text') {
       zip.file(`xl/worksheets/${part}`, `${open}<cols>${col(0, 90, STYLE.line)}</cols><sheetData>${sheet.lines.map((text, r) => line(r, cell(r, 0, text, r === 0 ? STYLE.title : STYLE.line))).join('')}</sheetData></worksheet>`);
+      return;
+    }
+    if (sheet.kind === 'grid') {
+      const { rows } = sheet;
+      const widths = Array.from({ length: Math.max(1, ...rows.map((r) => r.length)) }, (_, at) => Math.min(60, Math.max(12, ...rows.map((r) => (r[at] ?? '').length + 2))));
+      zip.file(`xl/worksheets/${part}`, `${open}<cols>${widths.map((width, at) => col(at, width, STYLE.text)).join('')}</cols><sheetData>${rows.map((cells, r) => line(r, cells.map((c, at) => cell(r, at, c, r === 0 ? STYLE.head : STYLE.text)).join(''))).join('')}</sheetData></worksheet>`);
       return;
     }
     if (sheet.kind === 'hidden') {

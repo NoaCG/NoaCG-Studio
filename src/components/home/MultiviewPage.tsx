@@ -24,7 +24,6 @@ import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../cont
 import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
 import { outputsPresent, type SelfClearSpecs } from '../../control/selfClear';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
-import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { loadShows, type Show } from '../../model/shows';
 import { dataChangeCount } from '../../model/dataChanges';
 import { teamShowsStatus } from '../../model/teamShows';
@@ -35,6 +34,7 @@ import BrandLogo from '../BrandLogo';
 import { useLivePresence } from '../control/OutputHealth';
 import Multiview, { type MultiviewHandle } from './Multiview';
 import { useClientReport } from './useClientReport';
+import { useProductionLookup } from './useProductionLookup';
 import { usePublishedMoved } from './usePublishedMoved';
 import { useStorePart } from './useStorePart';
 
@@ -95,21 +95,8 @@ export default function MultiviewPage({ id }: { id: string }) {
   }, [readAt]);
   const show = shows.find((s) => s.id === id) ?? null;
   usePageTitle(`${show?.name || 'Production'} multiview`);
-  const [lookup, setLookup] = useState<'looking' | 'unknown' | 'needs-sign-in'>(() => (backendConfigured ? 'looking' : 'unknown'));
-  const hasShow = !!show;
-  useEffect(() => {
-    if (hasShow || !backendConfigured) return;
-    setLookup('looking');
-    let live = true;
-    void productionWhenSynced(id).then((found) => {
-      if (!live) return;
-      if (found.status === 'found') setShows(loadShows());
-      else setLookup(found.status);
-    });
-    return () => {
-      live = false;
-    };
-  }, [id, hasShow, backendConfigured, authStatus]);
+  const readShows = useCallback(() => setShows(loadShows()), []);
+  const lookup = useProductionLookup({ id, hasShow: !!show, backendConfigured, authStatus, onFound: readShows });
 
   const slug = show?.hostedSlug ?? null;
   const session = useMemo(() => createPlayoutSession(id), [id]);
@@ -293,12 +280,12 @@ export default function MultiviewPage({ id }: { id: string }) {
     );
   }
   if (!show) {
-    const opening = lookup === 'looking' || teamShowsStatus() === 'loading' || (lookup === 'needs-sign-in' && authStatus === 'loading');
+    const opening = lookup.looking || teamShowsStatus() === 'loading' || (lookup.status === 'needs-sign-in' && authStatus === 'loading');
     return (
       <Shell title="Multiview">
         {opening ? (
           <p className="hint" data-testid="multiview-loading">Looking for this production in your account…</p>
-        ) : lookup === 'needs-sign-in' ? (
+        ) : lookup.status === 'needs-sign-in' ? (
           <SignInPrompt feature="Sign in to watch this production" reason="The multiview shows a published production you can open. Sign in and it opens here." />
         ) : (
           <p className="hint" data-testid="multiview-refused">You cannot open this production.</p>
