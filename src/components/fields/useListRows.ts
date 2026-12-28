@@ -8,10 +8,11 @@
 // Each box carries `data-cell`, its row and its column: the focus goes with a row by it.
 
 import { type FocusEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { listLines, type ListShape } from '../../control/listShapes';
 import { listEdits } from '../../control/listTable';
 import { useHandOrder, type SharedOrder } from './handOrder';
 import { hush } from './typingFocus';
-import { countedRows, ordered, orderOf, rowIn, type OrderRule } from '../../control/listOrder';
+import { orderingOf, type OrderRule } from '../../control/listOrder';
 
 /** While a row is filled in: the list as typed, and what it held before. */
 interface Held {
@@ -29,15 +30,29 @@ interface Held {
 /** Rows emptied at the end are gone, as `listEdits` leaves them. */
 const trimmed = (value: string) => value.replace(/\n[|\s]*$/, '');
 
-export function useListRows({ columns, value, onChange, order, orderKey = '', shared }: {
+export function useListRows({ columns, shape, value: stored, onChange: store, order, orderKey = '', shared }: {
   columns: string[];
+  /** How a list of our own designs parts its lines (control/listShapes.ts). */
+  shape?: ListShape;
   value: string;
   onChange: (value: string) => void;
   order?: OrderRule | null;
   orderKey?: string;
   shared?: SharedOrder;
 }) {
-  const edits = useMemo(() => listEdits(columns.length), [columns.length]);
+  const edits = useMemo(() => listEdits(columns.length, !!shape), [columns.length, shape]);
+  const { countedRows, ordered, orderOf, rowIn } = orderingOf(shape);
+  // Below here a list of ours is the plain lines of its table. What was typed stays as it was typed, though
+  // the graphic's text leaves out an empty cell at the end.
+  const lines = useMemo(() => shape && listLines(columns.length, shape.reading), [columns.length, shape]);
+  const typedAs = useRef<{ stored: string; value: string } | null>(null);
+  const value = !lines ? stored : typedAs.current?.stored === stored ? typedAs.current.value : lines.into(stored);
+  const inStore = (next: string) => (lines ? lines.out(next, stored) : next);
+  const onChange = (next: string) => {
+    const text = inStore(next);
+    typedAs.current = { stored: text, value: next };
+    store(text);
+  };
   const box = useRef<HTMLDivElement>(null);
   const [kept, setHeld] = useState<Held | null>(null);
   const held = kept?.sent === value ? kept : null;
@@ -123,7 +138,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '', sh
       }
     }
     before.current = drawnValue;
-  }, [value, drawnValue, edits, columns, order]);
+  }, [value, drawnValue, edits, columns, order, rowIn]);
   const leave = (inside: boolean) => {
     // Another window in front is not leaving: the same box has the focus again on the way back.
     if (inside || !document.hasFocus()) return;
@@ -143,13 +158,16 @@ export function useListRows({ columns, value, onChange, order, orderKey = '', sh
     edits,
     /** The list as it is drawn now, and its rows, with `drawn` holding the empty one after them. */
     drawnValue,
+    /** The same as the graphic's text. */
+    drawnText: inStore(drawnValue),
     rows,
     drawn,
     enter,
     /** One box typed in. */
     set: (row: number, col: number, text: string) => type(row, [`${row}-${col}`], (typed) => edits.set(typed, row, col, text)),
     /** Cells pasted from this box on; false for a plain word, which the box takes itself. */
-    paste: (row: number, col: number, text: string): boolean => {
+    paste: (row: number, col: number, copied: string): boolean => {
+      const text = lines ? lines.pasted(copied, col) : copied;
       if (edits.paste(drawnValue, row, col, text) === null) return false;
       const into = text.trimEnd().split(/\r\n?|\n/).flatMap((line, i) => line.split(/[\t|]/).map((_, j) => `${row + i}-${col + j}`));
       type(row, into, (typed) => edits.paste(typed, row, col, text) ?? typed);

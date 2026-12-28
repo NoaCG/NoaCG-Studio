@@ -58,6 +58,7 @@ import {
   type MotionPresetId,
 } from '../../blocks/motionPresets';
 import { EASINGS, type EasingId } from '../../model/easings';
+import { underHeadings, withListShapes } from '../../control/listShapes';
 import { listColumns } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
 import { clockSettingFields } from '../../control/airState';
@@ -179,7 +180,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   }, [doc?.id]);
 
   const descriptors = useMemo(
-    () => (doc ? withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)) : []),
+    () => (doc ? withListShapes(withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)), doc.template) : []),
     [doc],
   );
   const setsClock = useMemo(() => (doc ? clockSettingFields(doc.template.html, doc.template.js) : []), [doc]);
@@ -1066,7 +1067,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
               {overflowMessage && (
                 <p className="ctl-over-note" data-testid="entry-overflow">{overflowMessage}</p>
               )}
-              {descriptors.map((d) => {
+              {underHeadings(descriptors, (key) => active.values[key] ?? descriptors.find((d) => d.key === key)?.defaultValue).map((d) => {
                 const columns = listColumns(d);
                 return (
                 <FieldRow
