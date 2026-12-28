@@ -837,6 +837,8 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   let finish: () => void = () => undefined;
   const closed = new Promise<void>((resolve) => (finish = resolve));
   let closing: Promise<void> | null = null;
+  let leaving: Promise<void> | null = null;
+  let ended: Promise<unknown> = Promise.resolve();
 
   const page = http.createServer((req, res) => {
     void (async () => {
@@ -849,8 +851,10 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       if (req.method === 'POST' && pathname === '/stop') {
         const presented = req.headers['x-noacg-preview-token'];
         if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
-        // Closing drops every connection, this one included: let the answer leave first.
-        res.once('finish', () => void close());
+        // Whoever reads "stopped" finds nothing here any more. Closing drops every connection, this one
+        // included: let the answer leave first.
+        res.once('close', () => void close());
+        await leave();
         return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
       }
       if (req.method === 'POST' && pathname === '/order') {
@@ -972,21 +976,25 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   await fs.mkdir(stateDir, { recursive: true });
   await saveRecord();
 
+  const servers = [page, ...graphics.map((g) => g.server)];
+  /** No new request is answered from here on, and no command finds this preview. Once only: the record
+   *  that stands there later is another preview's. */
+  function leave(): Promise<void> {
+    leaving ??= (async () => {
+      ended = Promise.all(servers.map((server) => new Promise<void>((resolve) => void server.close(() => resolve()))));
+      await fs.rm(file, { force: true }).catch(() => undefined);
+    })();
+    return leaving;
+  }
+
   function close(): Promise<void> {
     closing ??= (async () => {
       clearInterval(heartbeat);
       for (const g of graphics) g.stop();
       for (const stream of streams.keys()) stream.end();
-      await fs.rm(file, { force: true });
-      await Promise.all(
-        [page, ...graphics.map((g) => g.server)].map(
-          (server) =>
-            new Promise<void>((resolve) => {
-              server.close(() => resolve());
-              server.closeAllConnections();
-            }),
-        ),
-      );
+      await leave();
+      for (const server of servers) server.closeAllConnections();
+      await ended;
       finish();
     })();
     return closing;
