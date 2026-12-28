@@ -821,17 +821,16 @@ export function missedStatus(before: SheetStatus, read: { error: string; fix: st
 /** The first cell of the hidden tab in the file with a show's cues (./cueBook.ts). */
 export const CUES_MARK = 'NoaCG cues';
 
-/** The one thing to say of a file that took the place of the followed one (#4829), or null: the file with the
- *  show's cues, whose hidden tab has the live file's name, or one without most of the values followed. It is
- *  only said: what the read writes stays the same. */
-function otherFile(content: SheetContent, missing: readonly string[], rows: readonly string[][], source: { sourceId: string; shape: SheetShape; connected: ReadonlySet<string> }): string | null {
-  if (source.shape !== 'values' || content.empty) return null;
-  const of = [...source.connected].filter((p) => p.startsWith(`${sourcePrefix(source.sourceId, 'file')}.`)).length;
-  if (of === 0) return null;
-  if (rows[0]?.[0] === CUES_MARK) return 'This is the file with the show’s cues, not the live file. Save the live file here again. The graphics keep their values';
-  const gone = missing.filter((leaf) => !content.held?.includes(leaf)).length;
-  if (gone < 3 || gone * 2 <= of) return null;
-  return `This looks like another file: ${gone} of the ${of} values the graphics follow are not in it, and they stay as they are. Save the right file here again`;
+/**
+ * The values a read did not bring, in words, `missing` by name: a line each, or one for a linked file without
+ * most of them (#4829), which is another file or one whose names were changed. Only the words differ.
+ */
+function missingWords(missing: readonly string[], source: { sourceId: string; shape: SheetShape; connected: ReadonlySet<string> }): string[] {
+  const of = source.shape === 'values' ? [...source.connected].filter((p) => p.startsWith(`${sourcePrefix(source.sourceId, 'file')}.`)).length : 0;
+  if (of > 0 && missing.length >= 3 && missing.length * 2 > of) {
+    return [`${missing.length} of the ${of} values the graphics follow are not in this file, such as “${missing[0]}”, so they keep what they have. If it is another file, save the right one here again. If names were changed in it, change them back`];
+  }
+  return missing.map((name) => `${name} is missing from the tab, so it keeps its value`);
 }
 
 /** A good read: checked now, changed now only when the tab's content moved, and what it could
@@ -842,12 +841,13 @@ export function readStatus(
   writes: Pick<ReturnType<typeof sheetWrites>, 'missing' | 'unfit'>,
   now: number,
   reader: SheetStatus['reader'],
+  source: Parameters<typeof missingWords>[1],
 ): { status: SheetStatus; fingerprint: string } {
   const fingerprint = JSON.stringify(content.leaves);
   const problems = [
     ...content.problems,
-    ...writes.missing.filter((leaf) => !content.held?.includes(leaf)).map((leaf) => `${leaf.replace(/^values\./, '')} is missing from the tab, so it keeps its value`),
     ...writes.unfit.map((leaf) => `${leaf.replace(/^values\./, '')} holds “${content.leaves[leaf]}”, which not every field connected to it can show, so it keeps its value`),
+    ...missingWords(writes.missing.filter((leaf) => !content.held?.includes(leaf)).map((leaf) => leaf.replace(/^values\./, '')), source),
   ];
   const status: SheetStatus = {
     ...initialStatus(reader),
@@ -884,9 +884,11 @@ export function nextReadState(
   }
   const content = sheetContent(source.shape, result.rows, result.noValue, result.blanks);
   const written = sheetWrites(source.sourceId, content, source.connected, held.snapshot, source.accept);
-  const { status, fingerprint } = readStatus(held, content, written, now, reader);
-  const other = otherFile(content, written.missing, result.rows, source);
-  if (other) status.problems = [other];
+  const { status, fingerprint } = readStatus(held, content, written, now, reader, source);
+  // The cues file has a hidden tab of the live file's name, so it is read here: what it holds is no value.
+  if (source.shape === 'values' && result.rows[0]?.[0] === CUES_MARK && [...source.connected].some((p) => p.startsWith(`${sourcePrefix(source.sourceId, 'file')}.`))) {
+    status.problems = ['This is the file with the show’s cues, not the live file. Save the live file here again. The graphics keep their values'];
+  }
   const writes: Record<string, string> = {};
   for (const [path, text] of Object.entries(written.snapshot)) if (held.snapshot[path] !== text) writes[path] = text;
   return { next: { snapshot: written.snapshot, content: fingerprint, status }, writes };
