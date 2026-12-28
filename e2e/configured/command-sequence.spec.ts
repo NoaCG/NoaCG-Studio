@@ -438,7 +438,7 @@ test("a press meant for the Take button as it stood before another screen turned
   pressed = pressAsItTurns('space');
   await a.getByTestId('verb-take').click();
   await pressed;
-  await expect(b.getByTestId('production-note')).toContainText('had just gone off air');
+  await expect(b.getByTestId('production-note')).toContainText('had just changed back to Take');
   await b.waitForTimeout(1_500);
   expect(await on(), 'the cue stays off air').toBe(false);
 

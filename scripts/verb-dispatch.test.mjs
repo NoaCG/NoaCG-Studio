@@ -330,7 +330,7 @@ test('a press on a Take button that something else turned does nothing and says 
   // The other way round: it went off by itself or elsewhere, and a Take off must not air it again.
   s = setup('on');
   s.t.drew('c1', 'off');
-  assert.match(decide({}, s.t, s.pass(60)).text, /gone off air/);
+  assert.match(decide({}, s.t, s.pass(60)).text, /changed back to Take/);
   // "Preview first": nothing is staged by a held press either.
   assert.equal(decide({ spaceMode: 'preview-then-take', previewCueId: null }, s.t, s.at()).do, 'note');
 

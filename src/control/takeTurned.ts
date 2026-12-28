@@ -80,6 +80,7 @@ export function takeTurned(now: () => number): TakeTurned {
 /** Why the press did nothing, and what to press instead. */
 export function turnedNote(name: string, now: 'on' | 'off' | 'step'): string {
   if (now === 'on') return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
-  if (now === 'off') return `${name} had just gone off air, so that press did nothing. Press again to bring it back.`;
+  // Says what the button did, not that it left air: a Take that was dropped turns it back too, and never aired.
+  if (now === 'off') return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;
   return `${name} had just moved on, so that press did nothing. Press again for its next step.`;
 }

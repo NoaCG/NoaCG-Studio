@@ -177,6 +177,8 @@ test('a Take that commits after its page gave up takes the "on this monitor only
   const pageChip = page.getByTestId('live-cue-chip');
   await expect(pageChip).toContainText('nothing on air');
   const commitLateHere = await holdThenDrop(page);
+  // The other page's Out turned this Take button: a press within TURN_HOLD_MS of that is ignored (#4835).
+  await page.waitForTimeout(1000);
   await page.getByTestId('verb-take').click();
   // Stop sending (R6): the Take ends as the old give-up did, owed, with its plain notice.
   await page.getByTestId('stop-sending').click({ timeout: 15_000 });
