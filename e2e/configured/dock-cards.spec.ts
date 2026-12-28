@@ -87,6 +87,23 @@ test('the dock runs the pinned score buttons: one press one goal, both screens c
   await hold(dock, name);
   await expect.poll(() => sent.length).toBe(1);
 
+  // Unpinned while the pointer rests in the dock: the card keeps its room and answers nothing. It goes, and
+  // comes back pinned again, once the pointer has left.
+  const height = await takeTop(dock);
+  await scoreRow(dock).getByTestId('dock-out').hover();
+  await page.getByTestId('live-stack').getByTestId('live-pin').first().click();
+  await expect(dock.locator('.live-dock-card')).toHaveAttribute('inert', '', { timeout: 60_000 });
+  expect(await takeTop(dock)).toBe(height);
+  // The dock fills its page, so the pointer leaves it only with the page.
+  await dock.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.querySelector('[data-testid="live-dock"]')!.dispatchEvent(new PointerEvent('pointerleave'));
+  });
+  await expect(dock.getByTestId('dock-cards')).toHaveCount(0);
+  await page.getByTestId('cue-list').getByText(SCORE, { exact: true }).click();
+  await page.getByTestId('live-stack').getByTestId('live-pin').first().click();
+  await expect(dock.getByTestId('live-block')).toHaveCount(1, { timeout: 60_000 });
+
   // Folded, and still folded after a reload.
   await dock.getByTestId('dock-cards-fold').click();
   await expect(dock.getByTestId('live-block')).toHaveCount(0);
@@ -181,10 +198,18 @@ test('Update in the dock sends the text saved on the production page to the cue 
   expect(await takeTop(dock)).toBe(y);
 
   // A figure saved otherwise than air has it could be a goal whose save is on its way.
-  await save({ f1: '7', f0: 'ILVES' });
+  await save({ f1: '7' });
   await expect(says).toContainText('differs. Use the production page.', { timeout: 60_000 });
   await expect(press).toBeDisabled();
-  await save({ f1: before.f1 });
+  // A text beside it goes alone, and right after a goal it takes nothing back.
+  await save({ f0: 'KALPA' });
+  await expect(says).toContainText('KALPA', { timeout: 60_000 });
+  await expect(press).toBeEnabled();
+  await goalOf(dock).click();
+  await press.click();
+  await expect.poll(names).toContain('KALPA');
+  await expect.poll(() => scoreOn(air)).toBe('1');
+  await save({ f1: '1', f0: 'ILVES' });
   await expect(says).toContainText('ILVES', { timeout: 60_000 });
 
   await dock.context().setOffline(true);

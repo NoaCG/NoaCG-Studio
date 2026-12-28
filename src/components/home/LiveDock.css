@@ -150,6 +150,7 @@
 .live-dock .pd-card .pd-action { overflow: visible; }
 .live-dock .pd-card .pd-action.named { height: 38px; overflow: hidden; }
 .live-dock .pd-card .pd-action.destructive { margin-left: 0; }
+.live-dock .live-dock-card[inert] { opacity: 0.4; }
 /* Update's place (AC-12): one height whatever it says, so no Take under it moves. */
 .live-dock .live-dock-update { display: grid; grid-template: 32px 48px / minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
 .live-dock .live-dock-update > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin: 0; font-size: 12px; line-height: 16px; overflow: hidden; overflow-wrap: anywhere; }

@@ -389,7 +389,8 @@ system.
 ### AC-11: The pinned live controls in the dock
 
 - One card per graphic whose controls are pinned on the production page, in pin order, under the lines
-  about links and data and above the cues. Nothing pinned: no cards. The heading folds them, and the
+  about links and data and above the cues. Nothing pinned: no cards. One unpinned under the operator is
+  greyed and cannot be pressed. The heading folds them, and the
   fold is remembered in that browser profile. A pin that arrives or goes waits until the pointer and
   the keyboard focus have left the dock.
 - The card is the production page's own (`LiveCard`) in the phone page's compact form: no Reset of the
@@ -412,14 +413,16 @@ press, a hold and lost connections, for an own and a connected figure.
   counted there. It keeps its room while empty, so no row moves.
 - It offers a text once it has not changed for three seconds, since a pause while typing saves. A
   button that has come to mean another cue answers after one second.
-- A figure that a live button moves differs as well: no Update, since it could take back a goal whose save has
-  not arrived. The same for a changed place or size. The place then points to the production page.
-- The press is the page's own Update, judged again as it leaves, and only for the cue it named while that
-  one is on air. Text from connected data goes by itself and is never offered. Typed OGraf data stays
+- The press sends the texts the place showed and nothing else of the cue. A figure that a live button moves
+  is never sent, since that could take back a goal whose save has not arrived. Where only a figure differs, or
+  another place, size or style is asked for, the place points to the production page. A graphic placed by its
+  own box is fitted again to the new text.
+- It waits its turn behind the graphic's earlier presses. As it leaves, the cue must still be on air and the
+  saved texts must still be the ones shown; otherwise nothing is sent and the line says so. Text from connected data goes by itself and is never offered. Typed OGraf data stays
   on the production page.
 - The limit and the words of AC-11. An Update with no answer never stops an Out.
 
-Check: `scripts/dock-update.test.mjs`; `e2e/configured/dock-cards.spec.ts` (saved elsewhere, a changed
+Check: `scripts/dock-update.test.mjs`; `scripts/graphic-verbs.test.mjs` for the press; `e2e/configured/dock-cards.spec.ts` (saved elsewhere, a changed
 figure, a lost connection); `e2e/live-dock-layout.spec.ts` for the place at every width.
 
 ## Compatibility

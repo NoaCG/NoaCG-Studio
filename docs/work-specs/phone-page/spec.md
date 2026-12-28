@@ -66,7 +66,8 @@ Derived choices, all reversible.
   within 400 ms is ignored; later taps count, so two quick goals stay possible.
 - D8. All out, and every button the graphic itself declares destructive, need a one second hold and say
   so: "Hold: All out", "Hold: Reset clock". A hold ends if the finger moves away; a tap sends nothing. The
-  built-in sports bug does not mark its Reset clock yet: a separate small change. One Out needs no hold.
+  built-in sports bug marks its Reset clock since the Live dock got the cards; one made before that keeps the
+  tap. One Out needs no hold.
 - D9. A wrong goal is taken back with −1, a silent correction, as on the computer.
 - D10. Every Play, card button and + / - runs under its own 10 second limit (`verbs.under`), which also
   covers figures connected to production data, whose own queue retries for up to one hour today. At the
@@ -152,8 +153,8 @@ Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a 
   refuses one, and that screen says so. On a connected figure both count.
 - All out clears graphics. It does not stop clips or OBS items that the computer started, because the phone
   holds no Bridge connection.
-- The built-in Reset clock is not marked destructive, so it still goes on a tap: AC-4 holds for All out, and for
-  a button that declares it, until that separate change.
+- A scoreboard made before the built-in Reset clock was marked destructive still resets on a tap: AC-4 holds for
+  All out, and for a button that declares it.
 - D2's "no graphic iframes" has one exception. A cue that this phone can play and whose place or size depends on
   where its graphic paints is loaded hidden and measured, one at a time. Without that box a Play that takes another
   graphic off its layer lands in the wrong place, because the outputs do not work the place out for such a Take. Most

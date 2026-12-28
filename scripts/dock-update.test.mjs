@@ -31,16 +31,16 @@ test('saved text is offered once it has stood still, and again only after a new 
   after(DOCK_UPDATE_SETTLED_MS);
   assert.equal(read([cue('a', { f1: 'Anna B' })]).can, false, 'the button has only just come');
   after(DOCK_UPDATE_NEW_MS);
-  assert.deepEqual(read([cue('a', { f1: 'Anna B' })]), { graphic: 'Ga', cueId: 'a', label: 'Cue a', says: 'Name: Anna B', can: true, more: 0 });
+  assert.deepEqual(read([cue('a', { f1: 'Anna B' })]), { graphic: 'Ga', cueId: 'a', label: 'Cue a', says: 'Name: Anna B', texts: { f1: 'Anna B' }, can: true, more: 0 });
   assert.equal(read([cue('a', { f1: 'Anna Berg' })]), null);
   assert.equal(read([]), null);
 });
 
 test('a figure that a press moves, or a place, is never the dock\'s to send', () => {
   const { read, after } = dock();
-  const goal = [cue('a', { f1: 'Anna', score: '0' })];
-  const place = [cue('a', { f1: 'Anna' }, { place: true })];
-  for (const [waiting, says] of [[goal, 'Score differs. Use the production page.'], [place, 'Place or size differs. Use the production page.']]) {
+  const goal = [cue('a', { score: '0' })];
+  const place = [cue('a', {}, { place: true })];
+  for (const [waiting, says] of [[goal, 'Score differs. Use the production page.'], [place, 'Place, size or style differs. Use the production page.']]) {
     read(waiting);
     after(DOCK_UPDATE_SETTLED_MS);
     read(waiting);
@@ -49,6 +49,17 @@ test('a figure that a press moves, or a place, is never the dock\'s to send', ()
     assert.equal(offer.says, says);
     assert.equal(offer.can, false);
   }
+});
+
+test('a text beside a goal that differs is offered alone', () => {
+  const { read, after } = dock();
+  const waiting = [cue('a', { f1: 'Anna', score: '0' })];
+  read(waiting);
+  after(DOCK_UPDATE_SETTLED_MS);
+  read(waiting);
+  after(DOCK_UPDATE_NEW_MS);
+  const { says, texts, can } = read(waiting);
+  assert.deepEqual({ says, texts, can }, { says: 'Name: Anna', texts: { f1: 'Anna' }, can: true });
 });
 
 test('the place keeps its cue while others come, and the next one waits before it can be pressed', () => {
@@ -77,5 +88,5 @@ test('its words: an emptied text, a list and a long text', () => {
   };
   assert.equal(says(''), 'Name: empty');
   assert.equal(says('One\nTwo'), 'Name changed');
-  assert.equal(says('x'.repeat(61)), 'Name changed');
+  assert.equal(says('x'.repeat(41)), 'Name changed');
 });

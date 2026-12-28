@@ -204,11 +204,13 @@ pictures](#take-and-out-inside-obs).
 - Unpublished, a press completes on this computer at once.
 - **Live controls**, above the cues, are the controls pinned on the production page: the score with its
   minus and plus, and the graphic's buttons. They work while the graphic is on air. Click the heading
-  to fold them; this dock remembers it. A second press on the same button within half a second is
-  ignored. A button that throws something away, such as Reset clock, needs a hold of one second.
+  to fold them; this dock remembers it. A double click counts
+  once. A button marked **Hold** throws something away and needs a hold of one second. Scoreboards added
+  before this have a Reset clock without the mark: it reacts to one click.
 - **Update** sends the text saved on the production page to the cue on air. The line beside it names the
-  cue and the text, once nobody has changed it for three seconds. When a figure, or the graphic's place
-  or size, differs as well, it says so and sends nothing: do that on the production page.
+  cue and the text, once nobody has changed it for three seconds. It sends that text and nothing else.
+  When only a figure differs, or the graphic has got another place, size or style, it says so: send that
+  on the production page.
 - With no answer in ten seconds, a live control or Update says **Not confirmed**. Look at the output
   before you press again. The dock does not send it later. With no connection, nothing can be pressed there.
 - A scene whose graphics are not in their ready look says **Not ready** and has a **Ready** button

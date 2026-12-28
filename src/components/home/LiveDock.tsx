@@ -385,7 +385,12 @@ function Cards({ cards, here }: { cards: readonly LiveBlockView[]; here: boolean
       </button>
       {!folded && (
         <div className="pd-card-stack">
-          {shown.map((b) => b.card && <LiveCard key={b.graphic} block={b} card={b.card} pin={noPin} />)}
+          {shown.map((b) => b.card && (
+            // One unpinned while the operator is at the dock keeps its room, and nothing of it can be pressed.
+            <div key={b.graphic} className="live-dock-card" inert={!cards.some((c) => c.graphic === b.graphic)}>
+              <LiveCard block={b} card={b.card} pin={noPin} />
+            </div>
+          ))}
         </div>
       )}
     </section>

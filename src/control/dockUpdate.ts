@@ -11,7 +11,7 @@
 export const DOCK_UPDATE_SETTLED_MS = 3_000;
 /** A button that has come to mean another cue answers no press for this long. */
 export const DOCK_UPDATE_NEW_MS = 1_000;
-const LONGEST = 60;
+const LONGEST = 40;
 
 /** An on-air cue whose saved text differs from what its graphic was last sent. */
 export interface WaitingCue {
@@ -22,7 +22,7 @@ export interface WaitingCue {
   fields: readonly { key: string; label: string; value: string }[];
   /** The fields that a press on air moves (a goal, a plus). */
   figures: ReadonlySet<string>;
-  /** Its place or size differs as well, and an Update would send that too. */
+  /** Another place, size or style is asked for, and the text can be meant for it. */
   place: boolean;
 }
 
@@ -31,21 +31,24 @@ export interface DockUpdateOffer {
   cueId: string;
   label: string;
   says: string;
+  /** The texts it stands for, and all that its press sends. */
+  texts: Readonly<Record<string, string>>;
   can: boolean;
   /** Others that wait behind it. */
   more: number;
 }
 
-/** What an Update of it would change, in words; or why it is not the dock's to send. A figure that
- *  differs can be a goal of another screen whose save has not arrived, and an Update would take it back. */
-function wordsOf(cue: WaitingCue): { says: string; can: boolean } {
-  const figure = cue.fields.find((f) => cue.figures.has(f.key));
-  if (figure) return { says: `${figure.label} differs. Use the production page.`, can: false };
-  if (cue.place) return { says: 'Place or size differs. Use the production page.', can: false };
-  if (cue.fields.length > 1) return { says: `${cue.fields.length} texts changed`, can: true };
-  const [{ label, value }] = cue.fields;
+/** What an Update of it would send, in words; or why it is not the dock's to send. A figure that
+ *  differs can be a goal of another screen whose save has not arrived, so it is never sent. */
+function wordsOf(cue: WaitingCue): { says: string; texts: Record<string, string>; can: boolean } {
+  const fields = cue.fields.filter((f) => !cue.figures.has(f.key));
+  if (cue.place) return { says: 'Place, size or style differs. Use the production page.', texts: {}, can: false };
+  if (fields.length === 0) return { says: `${cue.fields[0].label} differs. Use the production page.`, texts: {}, can: false };
+  const texts = Object.fromEntries(fields.map((f) => [f.key, f.value]));
+  if (fields.length > 1) return { says: `${fields.length} texts changed`, texts, can: true };
+  const [{ label, value }] = fields;
   const text = value.replace(/\s+/g, ' ').trim();
-  return { says: !text ? `${label}: empty` : value.trim().includes('\n') || text.length > LONGEST ? `${label} changed` : `${label}: ${text}`, can: true };
+  return { says: !text ? `${label}: empty` : value.trim().includes('\n') || text.length > LONGEST ? `${label} changed` : `${label}: ${text}`, texts, can: true };
 }
 
 /** What stands in the place now, read at every draw. */
@@ -70,7 +73,7 @@ export function createDockUpdates(now: () => number): (waiting: readonly Waiting
       return null;
     }
     if (shown?.cueId !== cue.cueId) shown = { cueId: cue.cueId, at: t };
-    const { says, can } = wordsOf(cue);
-    return { graphic: cue.graphic, cueId: cue.cueId, label: cue.label, says, can: can && t - shown.at >= DOCK_UPDATE_NEW_MS, more: ready.length - 1 };
+    const { says, texts, can } = wordsOf(cue);
+    return { graphic: cue.graphic, cueId: cue.cueId, label: cue.label, says, texts, can: can && t - shown.at >= DOCK_UPDATE_NEW_MS, more: ready.length - 1 };
   };
 }

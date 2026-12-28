@@ -219,7 +219,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, appearanceEquals, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, MEASURE_PATIENTLY, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, appearanceEquals, asksOtherwise, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, MEASURE_PATIENTLY, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
@@ -6721,8 +6721,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (!cue || !m || !aired || typedAired[graphic]) return [];
       const keys = new Set(fieldsUnsent(cue.values, aired, neverUnsent(graphic, cue)));
       const fields = m.descriptors.filter((d) => keys.has(d.key)).map((d) => ({ key: d.key, label: d.label, value: cue.values[d.key] }));
-      const figures = new Set([...liveNumbersOf(m.descriptors, m.buttons).map((d) => d.key), ...m.buttons.flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {})))]);
-      return fields.length === 0 ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place: placeUnsent(cue, graphic) }];
+      const figures = new Set([...liveNumbersOf(m.descriptors, m.buttons).map((d) => d.key), ...eventMoves(m.buttons, m)]);
+      const look = adjustStateOf(cue)?.send;
+      const place = !!look && asksOtherwise(look, appliedLooks[graphic]);
+      return fields.length === 0 && !place ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place }];
     });
     const offered = dockUpdates(waiting);
     return withTeamEdits(
@@ -6749,9 +6751,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           phoneVerbs.bump(
             offer.graphic,
             async () => {
-              // Judged again as it leaves: only the cue the button named, while that one is on air.
+              // Only the cue and the texts the button named; the verb judges both again as they leave.
               const sel = liveSelection(offer.graphic, cuesRef.current, session.air.get().liveCue);
-              return sel.airCue?.id === offer.cueId ? verbs.update(sel) : { outcome: 'refused', note: `${offer.label} is no longer on air.` };
+              return sel.airCue?.id === offer.cueId ? verbs.updateText(sel, offer.texts) : { outcome: 'refused', note: `${offer.label} is no longer on air.` };
             },
             `Update, ${offer.label}`,
             'update',
