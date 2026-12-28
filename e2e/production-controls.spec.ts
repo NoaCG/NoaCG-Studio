@@ -79,7 +79,7 @@ test('a Take pressed a moment after the page opens still airs - and stays aired'
   await productionFor(page, 'Quiz Night');
 
   // Past the first state poll - the window the old bug needed.
-  await expect(page.getByTestId('machine-state-chip')).toHaveText('not on air');
+  await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
   await page.waitForTimeout(2_000);
   await page.getByTestId('verb-take').click();
 
@@ -124,7 +124,7 @@ test('a double-click on Take airs the cue once and leaves it up; a click a momen
   // on TAKE OFF ~60 ms after the Take and the graphic flashed up for 0.13 s (control/takeBounce.ts).
   await bootstrapGraphic(page, { name: 'Arena Quiz' });
   await productionFor(page, 'Quiz Night');
-  await expect(page.getByTestId('machine-state-chip')).toHaveText('not on air');
+  await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
 
   await page.getByTestId('verb-take').dblclick();
   await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
@@ -134,7 +134,7 @@ test('a double-click on Take airs the cue once and leaves it up; a click a momen
 
   // A deliberate stop, outside the double-click window, still goes.
   await page.getByTestId('verb-take').click();
-  await expect(page.getByTestId('machine-state-chip')).toHaveText('not on air');
+  await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
 });
 
 // ── WHAT IS KNOWN OF A COMMAND (data-sources C6, AC-16) ───────────────────────────────────────
@@ -505,11 +505,10 @@ test('unpublished and published again on an open page: PROGRAM shows what a team
   await expect(plays).toHaveAttribute('data-plays', '1');
 });
 
-// The live card on trial (#4685): while the page cannot tell what is on air it never reads "Off air", and
+// The live card (#4685): while the page cannot tell what is on air it never reads "Off air", and
 // a prepared figure never stands as the one there.
 test('the live card, published: figures are shown once the page hears what is on air, never before', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.addInitScript(() => sessionStorage.setItem('noacg-live-card-trial', '1'));
   let gate = Promise.resolve<object>({});
   await publishedPage(
     page,
@@ -517,7 +516,7 @@ test('the live card, published: figures are shown once the page hears what is on
     'sb26',
   );
   const card = page.getByTestId('live-block');
-  const state = card.getByTestId('machine-state-chip');
+  const state = card.getByTestId('live-card-state');
   const score = card.getByTestId('live-value-f1');
   // The log is not heard, so the page cannot tell.
   await expect(state).toHaveText('Checking what is on air');
@@ -554,7 +553,6 @@ test('the live card, published: figures are shown once the page hears what is on
 
 test('the live card, published: a Play still being sent goes once, and its Out goes when it is up', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.addInitScript(() => sessionStorage.setItem('noacg-live-card-trial', '1'));
   let gate = Promise.resolve();
   let sends = 0;
   await publishedPage(
@@ -573,16 +571,16 @@ test('the live card, published: a Play still being sent goes once, and its Out g
   let release!: () => void;
   gate = new Promise((resolve) => { release = resolve; });
   await play.dblclick();
-  await expect(card.getByTestId('machine-state-chip')).toHaveText('Sending');
+  await expect(card.getByTestId('live-card-state')).toHaveText('Sending');
   await expect(play).toBeDisabled();
   await expect(play).toHaveAttribute('title', /still being sent/);
   release();
-  await expect(card.getByTestId('machine-state-chip')).toHaveText(/^Last heard on air/);
+  await expect(card.getByTestId('live-card-state')).toHaveText(/^Last heard on air/);
   expect(sends).toBe(1);
   await expect(play).toHaveAttribute('title', /Out takes it off/);
   await expect(page.getByTestId('production-note')).toHaveText(/^✓ Play now /);
   await card.getByTestId('live-block-out').dblclick();
-  await expect(card.getByTestId('machine-state-chip')).toHaveText('Checking what is on air');
+  await expect(card.getByTestId('live-card-state')).toHaveText('Checking what is on air');
   await expect(page.getByTestId('production-note')).toHaveCount(0);
   await expect(play).toBeEnabled();
 });
@@ -1077,7 +1075,7 @@ test('quiz actions on the production page: greying, select/lock, live update kee
   // anything would be a lie the runtime happens to swallow.
   await expect(actions).toBeVisible();
   await expect(actions).not.toContainText('act on air');
-  await expect(chip).toHaveText('not on air');
+  await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
   await expect(select).toBeDisabled();
   await expect(select).toHaveAttribute('title', /not on air. Take the cue first/);
   await expect(lock).toBeDisabled();
@@ -1160,7 +1158,7 @@ test('the League Table steps: Next and Back move one step on air, Reset keeps it
   const lit = program.locator('.results-board-row-on');
 
   // Two quick actions, named by what they show; "Whole table" is gone, since Back and Reset show it.
-  await expect(page.getByTestId('cue-actions').locator('.pd-actions-groups button')).toHaveText(['⚡ Highlight row', '⚡ Final table']);
+  await expect(page.getByTestId('cue-actions').locator('button.pd-action')).toHaveText(['Highlight row', 'Final table']);
 
   await page.getByTestId('verb-take').click();
   await expect(chip).toHaveText('Enter');
@@ -1214,8 +1212,8 @@ test('scorebug actions group by section and drive the clock; a plain lower third
   await expect(actions).toBeVisible();
   // The machine's controls carry their own sections ("Clock", "Match") — the panel renders
   // them as labelled groups, not one undifferentiated row.
-  await expect(actions.locator('h4', { hasText: 'Clock' })).toBeVisible();
-  await expect(actions.locator('h4', { hasText: 'Match' })).toBeVisible();
+  await expect(actions.getByRole('group', { name: 'Clock', exact: true })).toBeVisible();
+  await expect(actions.getByRole('group', { name: 'Match', exact: true })).toBeVisible();
 
   await page.getByTestId('verb-take').click();
   const start = page.getByTestId('cue-action-clockStart');
@@ -1407,7 +1405,7 @@ test('± LIVE NUMBERS bumps a figure on air without publishing other staged edit
   await productionFor(page, 'Game Night');
 
   // Off air: the block renders (the template has number fields), every button waits for Take.
-  const block = page.getByTestId('live-numbers');
+  const block = page.getByTestId('live-block');
   await expect(block).toBeVisible();
   const up = page.getByTestId('live-number-f2-up');
   await expect(up).toBeDisabled();
@@ -2706,10 +2704,10 @@ test('the ⚡ block arranges in place, and clearing the arrangement puts the gen
   // The generated panel first, so what the profile changes is measured against it: eight controls
   // in the author's three sections, no pinned row and no drawer.
   const actions = page.getByTestId('cue-actions');
-  await expect(actions.locator('h4', { hasText: 'Clock' })).toBeVisible();
+  await expect(actions.getByRole('group', { name: 'Clock', exact: true })).toBeVisible();
   await expect(page.getByTestId('cue-actions-pinned')).toHaveCount(0);
   await expect(page.getByTestId('cue-actions-more')).toHaveCount(0);
-  await expect(page.getByTestId('cue-action-clockStop')).toHaveText('⚡ Stop clock');
+  await expect(page.getByTestId('cue-action-clockStop')).toHaveText('Stop clock');
   // There is no separate Controls panel any more: pin and hide live on the buttons.
   await expect(page.getByTestId('controls-panel')).toHaveCount(0);
 
@@ -2718,7 +2716,7 @@ test('the ⚡ block arranges in place, and clearing the arrangement puts the gen
   // operator actually touches. While arranging, the buttons are chips and nothing fires.
   await page.getByTestId('cue-actions-arrange').click();
   await expect(page.getByTestId('cue-actions-arranging')).toBeVisible();
-  await expect(page.getByTestId('cue-action-clockStart')).toHaveCount(0);
+  await expect(page.getByTestId('cue-action-clockStart')).toBeHidden();
   await page.getByTestId('arrange-pin-clockStart').click();
   // Rename AND hide the same control, because the two questions are one: does the word the
   // production chose follow the control into the drawer, and is it still the same control.
@@ -2735,9 +2733,9 @@ test('the ⚡ block arranges in place, and clearing the arrangement puts the gen
   await expect(pinned.getByTestId('cue-action-clockStart')).toBeVisible();
   // HIDDEN: behind one collapsed drawer, wearing the production's own word.
   const more = page.getByTestId('cue-actions-more');
-  await expect(more.getByTestId('cue-action-clockStop')).toHaveText('⚡ Stop the clock');
+  await expect(more.getByTestId('cue-action-clockStop')).toHaveText('Stop the clock');
   // …and out of the Clock section, rather than drawn twice.
-  await expect(actions.locator('.pd-actions-section', { hasText: 'Clock' }).getByTestId('cue-action-clockStop')).toHaveCount(0);
+  await expect(actions.getByRole('group', { name: 'Clock', exact: true }).getByTestId('cue-action-clockStop')).toHaveCount(0);
 
   // STILL GUARDED BY THE SAME TABLE. Stop clock has no arrow out of "armed", so the hidden,
   // renamed button is disabled exactly as the visible one was, and starting the clock enables
@@ -2755,9 +2753,7 @@ test('the ⚡ block arranges in place, and clearing the arrangement puts the gen
   await page.getByTestId('cue-actions-arrange').click();
   await expect(page.getByTestId('cue-actions-pinned')).toHaveCount(0);
   await expect(page.getByTestId('cue-actions-more')).toHaveCount(0);
-  await expect(actions.locator('.pd-actions-section', { hasText: 'Clock' }).getByTestId('cue-action-clockStop')).toHaveText(
-    '⚡ Stop clock',
-  );
+  await expect(actions.getByRole('group', { name: 'Clock', exact: true }).getByTestId('cue-action-clockStop')).toHaveText('Stop clock');
   // The record goes back to having no profile at all, rather than to an empty one: a production
   // that never had a profile and one whose last arrangement was cleared must be byte-identical,
   // or every surface downstream grows a second "no profile" to recognise.
@@ -2916,12 +2912,13 @@ test('a production stored with Combined controls still opens, arranged, and carr
 
   // THE ARRANGEMENT RENDERS: pinned above the fold, hidden behind "More" under its own name.
   await expect(page.getByTestId('cue-actions-pinned').getByTestId('cue-action-clockStart')).toBeVisible();
-  await expect(page.getByTestId('cue-actions-more').getByTestId('cue-action-clockStop')).toHaveText('⚡ Stop the clock');
+  await expect(page.getByTestId('cue-actions-more').getByTestId('cue-action-clockStop')).toHaveText('Stop the clock');
   // …and nothing of the removed list: no section, no button, nothing while arranging either.
   await expect(page.getByTestId('cue-actions')).not.toContainText('Combined');
   await expect(page.getByText('Kick off sequence')).toHaveCount(0);
   await page.getByTestId('cue-actions-arrange').click();
-  await expect(page.getByTestId('cue-actions')).not.toContainText(/combined/i);
+  await expect(page.getByTestId('cue-actions-arranging')).toBeVisible();
+  await expect(page.getByTestId('live-block')).not.toContainText(/combined/i);
 
   /** The stored profile, and the text of both packages this production exports right now. */
   const read = () =>
@@ -3573,7 +3570,7 @@ test('pinned live controls: the pinned score stays on screen, presses its own on
 
   // Pin the score from its block head. Off air it stays, greyed, and says so.
   await rows.nth(1).locator('.pd-cue-label').click();
-  await expect(page.getByTestId('live-stack')).toHaveCount(0);
+  await expect(page.getByTestId('live-pin')).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('live-pin').click();
   await expect(podium.getByTestId('live-pin')).toHaveAttribute('aria-pressed', 'true');
   await rows.nth(0).locator('.pd-cue-label').click();
@@ -3582,7 +3579,7 @@ test('pinned live controls: the pinned score stays on screen, presses its own on
   await expect(blocks.nth(0)).toHaveAttribute('data-graphic', 'House Podiums');
   await expect(blocks.nth(1)).toHaveAttribute('data-graphic', 'Arena Quiz');
   await expect(quiz).toHaveAttribute('data-selected', 'true');
-  await expect(podium.getByTestId('machine-state-chip')).toHaveText('not on air');
+  await expect(podium.getByTestId('live-card-state')).toHaveText('Off air');
   await expect(podium.getByTestId('live-number-f2-up')).toBeDisabled();
 
   // Both on air, the quiz selected.
@@ -3613,13 +3610,14 @@ test('pinned live controls: the pinned score stays on screen, presses its own on
   // The row's menu is the second gesture: it unpins, and pins again.
   const menuOf = async (i: number) => {
     await rows.nth(i).getByTestId('cue-menu').click();
-    return page.getByTestId('cue-pin-live');
+    return page.getByTestId('cue-pin');
   };
-  await expect(await menuOf(1)).toHaveText('Unpin live controls');
-  await page.getByTestId('cue-pin-live').click();
-  await expect(page.getByTestId('live-stack')).toHaveCount(0);
-  await expect(await menuOf(1)).toHaveText('Pin live controls');
-  await page.getByTestId('cue-pin-live').click();
+  await expect(await menuOf(1)).toHaveText('Unpin');
+  await page.getByTestId('cue-pin').click();
+  await expect(podium).toHaveCount(0);
+  await expect(quiz.getByTestId('live-pin')).toHaveAttribute('aria-pressed', 'false');
+  await expect(await menuOf(1)).toHaveText('Pin');
+  await page.getByTestId('cue-pin').click();
   await expect(blocks).toHaveCount(2);
 
   // The pin is the production's: a reload keeps it.
@@ -3643,7 +3641,7 @@ test('pinned live controls: the pinned score stays on screen, presses its own on
   await page.getByTestId('delete-cue').click();
   await expect(rows).toHaveCount(1);
   await expect(podium).toHaveCount(0);
-  await expect(page.getByTestId('live-stack')).toHaveCount(0);
+  await expect(page.getByTestId('live-pin')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('cue-actions')).toBeVisible();
 });
 

@@ -4,6 +4,8 @@ import { loadPrefs, savePrefs } from '../model/prefs';
 import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
 import { holdFocus, isHolding, releaseFocus } from './fields/typingFocus';
+import { releasePlaces } from './home/strayPress';
+import { strayKey } from './spaceKey';
 
 /**
  * THE VERB KEYS of the playout dashboard (docs/PLAYOUT_DASHBOARD.md §2), as one implementation.
@@ -290,11 +292,14 @@ function holdKeysOfClosedBox(): () => void {
  */
 export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) => void, enabled = true, shortcuts: Record<string, string> = {}): void {
   useEffect(() => (enabled ? holdKeysOfClosedBox() : undefined), [enabled]);
+  // A moment held after an Unpin ends with the surface: it never reaches the next one.
+  useEffect(() => (enabled ? releasePlaces : undefined), [enabled]);
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph') || document.querySelector('[aria-modal="true"]')) return;
       if (typingInto(e.target)) return;
+      if (strayKey(e)) return e.preventDefault();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MOD_MAP[e.key.toLowerCase()]) {
         if (textSelected()) return;
         e.preventDefault();

@@ -49,7 +49,7 @@ Derived choices, all reversible.
   a row per pinned graphic cue (name, "On air" or "Off air", Play, Out), and "Also on air": every other
   graphic that is up, with Out only. While the air is unknown a row says "Last heard on air" or "Last heard
   off air", never more. If folders or equipment cues are pinned, one line says "More on the
-  computer." The route turns the card on itself, never through `?livecard`, and follows saved changes as the
+  computer." The page follows saved changes as the
   dock and Operate do, so a new pin arrives without a reload.
 - D4. With nothing pinned the page says "Pin buttons on the computer to see them here." and still
   shows "Also on air" and All out.
@@ -64,9 +64,9 @@ Derived choices, all reversible.
   unconfirmed: it takes the graphic off (`outGraphic`) and replaces the pending Play, as the card's Out does
   after an unanswered Play (offering it while Play is still sending is new). `judgeDockPress` alone would block it for up to 30 s. A second tap on the same card button
   within 400 ms is ignored; later taps count, so two quick goals stay possible.
-- D8. All out, and every button the graphic itself declares destructive, need a one second hold and say
-  so: "Hold: All out", "Hold: Reset clock". A hold ends if the finger moves away; a tap sends nothing. The
-  built-in sports bug does not mark its Reset clock yet: a separate small change. One Out needs no hold.
+- D8. All out, every button the graphic itself declares destructive, and the built-in match clock's Reset
+  clock, which declares nothing, need a one second hold and say so: "Hold: All out", "Hold: Reset clock". A
+  hold ends if the finger moves away; a tap sends nothing. One Out needs no hold.
 - D9. A wrong goal is taken back with −1, a silent correction, as on the computer.
 - D10. Every Play, card button and + / - runs under its own 10 second limit (`verbs.under`), which also
   covers figures connected to production data, whose own queue retries for up to one hour today. At the
@@ -95,8 +95,7 @@ exports, saved productions, the database. A show already on air is not touched b
   phone must prove it; tests here only imitate them.
 - A press may feel slow on mobile data. Slow presses are a separate job; measure, promise nothing.
 - The production page's code is large for a phone. Measure the first load and memory on a real phone.
-- The compact card is still behind a trial link and Mirko has not approved its look for everybody. If it
-  changes, it changes here too.
+- The live card is the production page's own (#4685). If it changes, it changes here too.
 
 ## Acceptance
 
@@ -153,8 +152,6 @@ Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a 
   refuses one, and that screen says so. On a connected figure both count.
 - All out clears graphics. It does not stop clips or OBS items that the computer started, because the phone
   holds no Bridge connection.
-- The built-in Reset clock is not marked destructive, so it still goes on a tap: AC-4 holds for All out, and for
-  a button that declares it, until that separate change.
 - D2's "no graphic iframes" has one exception. A cue that this phone can play and whose place or size depends on
   where its graphic paints is loaded hidden and measured, one at a time. Without that box a Play that takes another
   graphic off its layer lands in the wrong place, because the outputs do not work the place out for such a Take. Most

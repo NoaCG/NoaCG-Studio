@@ -846,7 +846,7 @@ async function controlState(page: Page, graphic: string) {
 async function expectArranged(page: Page, pin: string, rename: string, word: string, hide: string) {
   await expect(page.getByTestId('cue-actions-pinned').getByTestId(`cue-action-${pin}`)).toBeVisible();
   await expect(page.getByTestId('cue-actions-pinned').locator('.pd-action')).toHaveCount(1);
-  await expect(page.getByTestId(`cue-action-${rename}`)).toHaveText(`⚡ ${word}`);
+  await expect(page.getByTestId(`cue-action-${rename}`)).toHaveText(word);
   const more = page.getByTestId('cue-actions-more');
   await expect(more.locator('.pd-action')).toHaveCount(1);
   await expect(more.getByTestId(`cue-action-${hide}`)).toHaveCount(1);
