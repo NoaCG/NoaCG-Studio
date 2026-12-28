@@ -252,6 +252,18 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   expect(body.y + body.height, 'the buttons end above the foot').toBeLessThanOrEqual(foot.y + 0.5);
   expect(body.height, 'the buttons keep some room').toBeGreaterThan(200);
   await reserve('0px');
+  // A failed save stands above the foot, moves nothing, and every row can be scrolled clear of it (#4923).
+  const stood = await phone.locator('.phone-foot').boundingBox();
+  await phone.evaluate(() => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: 'Browser storage is full.' } })));
+  const failed = phone.getByTestId('storage-alert');
+  const above = (await failed.boundingBox())!;
+  expect(await phone.locator('.phone-foot').boundingBox()).toEqual(stood);
+  expect(above.y + above.height, 'the notice ends above the foot').toBeLessThanOrEqual(stood!.y);
+  const lastOut = phone.getByTestId('phone-out').last();
+  await phone.locator('.phone-body').evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  const out = (await lastOut.boundingBox())!;
+  expect(out.y + out.height, 'the last Out is clear of the notice').toBeLessThanOrEqual(above.y);
+  await failed.getByTestId('storage-alert-close').click();
   await phone.setViewportSize({ width: 390, height: 664 });
   await goal.click();
   await row(phone, 'Penalty').getByTestId('phone-out').click();

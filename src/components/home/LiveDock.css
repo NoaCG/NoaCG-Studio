@@ -4,7 +4,7 @@
 .live-dock {
   box-sizing: border-box;
   min-height: 100vh;
-  padding: 8px 8px calc(8px + var(--notice-height));
+  padding: 8px 8px calc(8px + var(--notice-height) + var(--alert-room, 0px));
   display: flex;
   flex-direction: column;
   gap: 8px;
