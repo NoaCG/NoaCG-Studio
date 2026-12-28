@@ -466,10 +466,14 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         w.update?.(JSON.stringify(longData(template.fields)));
         await new Promise((resolve) => setTimeout(resolve, 60));
         show('1');
-        // A wrapped name stays on its side of the panel. Only a label in its own coloured tile is centred.
+        // A wrapped name stays on its side of the panel. Only a label alone in its coloured tile is centred.
         for (const [el, side] of sides) {
           const cs = w.getComputedStyle(el);
-          if (el.isConnected && cs.textAlign !== side && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.backgroundImage === 'none' && !parseFloat(cs.borderTopWidth) && !parseFloat(cs.borderLeftWidth)) faults.push(`${variant.id} ${el.id ? `#${el.id}` : `.${el.className}`}: jumps from ${side} to ${cs.textAlign} when it wraps`);
+          if (!el.isConnected || cs.textAlign === side) continue;
+          const ownTile = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
+          const ground = paintedAncestor(el, w) as Element | null;
+          if (ownTile || ground?.textContent?.trim() === el.textContent?.trim()) continue;
+          faults.push(`${variant.id} ${el.id ? `#${el.id}` : `.${el.className}`}: jumps from ${side} to ${cs.textAlign} when it wraps`);
         }
         measure(variant.id, template, w);
         // The same texts once more change nothing: a second Update must not resize a line on air.

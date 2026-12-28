@@ -835,10 +835,12 @@ function fitOneStagedLine(el) {
 
   // ONCE IT HAS WRAPPED, CENTRE IT. A label that took two rows inside a tile was drawn as one,
   // and a ragged left edge in a coloured square reads as a mistake rather than a choice; centred,
-  // two short rows read as the label they are. Only a line that draws its own box, and only once it
-  // actually occupies more rows than the design gave it - a single row, and a name on the open
-  // panel however it wraps, keep the alignment their designer chose.
-  if (box && stagePaints(cs)) {
+  // two short rows read as the label they are. Only for a line that draws its own box or stands
+  // alone in one (sb18's event word on its orange), and only once it actually occupies more rows
+  // than the design gave it - a single row, and a name among others however it wraps, keep the
+  // alignment their designer chose.
+  var tile = box && !stagePaints(cs) ? drawnBoxOf(el) : box;
+  if (tile && (tile === el || tile.textContent.trim() === el.textContent.trim())) {
     var lh = stageLineHeight(el, window.getComputedStyle(el), design);
     if (lh > 0 && el.scrollHeight > lh * 1.5) el.style.textAlign = 'center';
   }
