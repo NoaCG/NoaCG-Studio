@@ -928,6 +928,63 @@ async function own() {
   assert.equal(await window.isVisible('#earlier'), false);
 }
 
+/** A new computer: Creator opens with a small finished show, also while the site cannot be reached.
+ *  Its color changes in all graphics at once, and Basics stands on the canvas of an empty project. */
+async function firstShow(kept, site) {
+  const fresh = path.join(root, 'new computer');
+  fs.cpSync(kept, path.join(fresh, 'data', 'page'), { recursive: true });
+  await open({ CREATOR_TEST: fresh, CREATOR_FIRST: 'show', NOACG_URL: site });
+  await window.click('#without');
+  await window.waitForSelector('#strip button:has-text("Thank you")', { timeout: 60_000 });
+  const { project: { name }, graphics } = await view();
+  assert.deepEqual([name, graphics.map(({ title }) => title)], ['My first show', ['Starting soon', 'Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']]);
+  const show = path.join(fresh, 'documents', name);
+  const colors = (at) => [...new Set(fs.readdirSync(at, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => /--accent: ([^;]+)/.exec(fs.readFileSync(path.join(at, one.name, 'css', 'template.css'), 'utf8'))[1]))];
+  await see('9a the first show');
+  await window.click('#strip button:has-text("Topic")');
+  await window.click('#totune');
+  await window.waitForSelector('#everywhere:has-text("In all 8 graphics") input:checked');
+  await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
+  await until(async () => colors(show).join(), '#7b2cbf');
+  await until(() => window.getAttribute('#undo', 'title'), 'Your color: #7b2cbf in 8 graphics');
+  await window.click('#undo');
+  await until(async () => colors(show).join(), '#0c5a49');
+  await window.uncheck('#everywhere input');
+  await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
+  await until(async () => colors(show).sort().join(), '#0c5a49,#7b2cbf');
+  // No other graphic has this color any more, and the letters on the plate follow it without a new start.
+  await until(() => window.evaluate(() => document.getElementById('everywhere').previousElementSibling.innerText.trim().split('\n')[0]), 'The second plate');
+  await window.fill('#rows input[type=color] >> nth=0', '#ffee88');
+  await until(() => graphicFrame().locator('.topic-top').evaluate((plate) => getComputedStyle(plate).color), 'rgb(19, 32, 28)');
+  await see('9b one color for all');
+
+  // The next project is empty, and Basics is one press away.
+  await window.click('#home');
+  await window.waitForSelector('#list button:has-text("My first show")');
+  await window.click('#newproject');
+  await window.fill('#name', 'Harbour');
+  await window.click('#new button');
+  await window.waitForSelector('#basics .drawn');
+  await see('9c Basics on an empty canvas');
+  await window.click('#basics');
+  await window.waitForSelector('#kits .first:has-text("Add 8")');
+  await window.check('#kits [aria-label="Red"]');
+  await until(() => window.inputValue('#kits .look select'), 'Outfit');
+  await until(() => window.evaluate(() => [...document.fonts].some(({ family, status }) => family === 'Outfit' && status === 'loaded')), true);
+  await window.selectOption('#kits .look select', 'Sora');
+  await window.check('#kits [aria-label="Yellow on dark"]');
+  assert.equal(await window.inputValue('#kits .look select'), 'Sora');
+  await window.waitForTimeout(300);
+  await see('9d Basics');
+  for (const box of await window.locator('#kits [type=checkbox]:not([value="basics/name"], [value="basics/title"])').all()) await box.uncheck();
+  await window.click('#kits .first:has-text("Add 2")');
+  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Name,Title', 60);
+  assert.equal(await window.isVisible('#basics'), false);
+  assert.deepEqual(colors(path.join(fresh, 'documents', 'Harbour')), ['#ffd21f']);
+  await app.close();
+  return fs.readdirSync(show, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => path.join(show, one.name));
+}
+
 try {
   if (pictures) fs.mkdirSync(pictures, { recursive: true });
   const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920'), graphic('wipe', 'Wipe', '--type', 'transition'), rankedTable()]);
@@ -1569,7 +1626,9 @@ try {
   await window.click('#list li button:has-text("Without the site")');
   await window.waitForSelector(`#state.good small:text-is("${line}")`);
   await app.close();
+  const all = await firstShow(kept, nowhere);
   app = null;
+  await Promise.all([0, 1, 2].map(async () => { for (let one = all.pop(); one; one = all.pop()) { const { ok, output } = await noacg(['validate', one]); assert.ok(ok, `${one}: ${output}`); } }));
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   console.log('The whole walk went through.');
 } catch (error) {

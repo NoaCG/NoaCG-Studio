@@ -647,4 +647,8 @@ Three versions and upright video worked. The repairs after it:
 - **Add to Studio** names the graphics whose picture shows words that were only typed below it, because the files go
   along and those words do not. Creator has a sign-in to NoaCG Studio of its own. It keeps what Studio calls each graphic,
   to find it again later.
+- **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
+  only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
+  first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole
+  set before it is added, and Tune changes a color in every graphic that has the same one, as one step of Undo.
 - **What must land first:** #4528 (on main), #4034 and #4043.

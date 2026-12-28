@@ -222,6 +222,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
             <button
               type="button"
               className="quiet pd-card-edit"
+              data-widest="Edit buttons"
               aria-pressed={a.arranging}
               disabled={a.readOnlyProfile && !a.arranging}
               title={a.arranging ? undefined : a.readOnlyProfile ? 'This production’s control profile was written by a newer build, so it is read-only here.' : 'Rename, hide or move these buttons. They send nothing until you press Done.'}

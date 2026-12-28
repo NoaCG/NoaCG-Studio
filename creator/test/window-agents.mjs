@@ -290,6 +290,9 @@ try {
   if (await window.locator('#options[open]').count()) await window.keyboard.press('Escape');
   await act('agent', id);
   if (await window.isVisible('#without')) await window.click('#without');
+  // On a new computer a finished show opens first.
+  const { begins, project: there } = await view();
+  if (begins || there) { await window.waitForSelector('#strip button:has-text("Thank you")'); await window.click('#home'); }
   await window.click('#newproject');
   await window.fill('#name', name);
   await window.click('#new button');

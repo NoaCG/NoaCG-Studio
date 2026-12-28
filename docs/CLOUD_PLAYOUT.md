@@ -645,6 +645,11 @@ The production page presents:
     (`control/allOut.ts`; playout-workflow-simplification D11), and every graphic of the
     production when neither knows of any. It reads Clearing… until the heads say each is off,
     and names one that is not.
+  - **A folder that still has members to send** (All together, with delays) is ended on every page by
+    its Out and by All out (#4862). Their rows carry `ends`, which a page still holding members stops
+    on, and the graphics still to come get the same `stop`, so a page that did not hear it is refused.
+    Each Take's `cue` row names the ending presses its page knew of (`seen`). Renderers read neither
+    (`control/folderEnds.ts`, `control/folderPlayout.ts`).
   - **Preview** — no verb on the wire; the local iframe above.
 - **Status** — the playout status (§4a), whose panel lists the outputs
   (`components/control/OutputHealth.tsx`, words from `control/readiness.ts`, read through
