@@ -17,6 +17,11 @@ usernames, no internal names, nothing about how the program is built.
 
 ## Unreleased
 
+Out no longer stops another person's clip on CasparCG. Before, Out pressed just after someone else had
+taken a clip on the same layer stopped that new clip. Now it stays on, and the page says that another
+clip is there. All out and Clear slot still clear whatever is on. Update NoaCG Bridge on every computer
+that presses Out, and reload the NoaCG page there.
+
 Starting NoaCG Bridge a second time now says that one is most likely already running, instead of a
 technical error.
 

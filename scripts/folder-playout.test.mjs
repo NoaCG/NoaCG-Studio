@@ -947,6 +947,20 @@ test('Out while a server Take the server did not answer in time is on its way: i
   assert.ok(!r.log.some((l) => l.startsWith('server out')), r.log.join('\n'));
 });
 
+test('a step off a clip somebody else has replaced goes on to the next cue; one that failed does not (#4863)', async () => {
+  const step = async (answer) => {
+    const r = folderRig({ folders: [MANUAL], cues: manualCues });
+    r.up('vt', 'vt');
+    r.hold();
+    const off = r.fp.off([manualCues[2]]);
+    await settle();
+    r.answer('out vt', answer);
+    return { went: await off, notes: r.notes };
+  };
+  assert.deepEqual(await step({ ok: false, unheld: true, gone: true, note: 'another clip is there', accepted: [] }), { went: true, notes: [] });
+  assert.deepEqual(await step({ ok: false, note: 'refused', accepted: [] }), { went: false, notes: ['refused'] });
+});
+
 test('Out takes every server cue of the folder off, one after another, then its graphics in one send, and moves liveCue only after the answer', async () => {
   const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
   r.up('vt', 'vt');
@@ -1735,6 +1749,25 @@ test('#4862: a graphic that is up under somebody else\'s cue is left on, and the
   assert.ok(!w.a.r.log.includes('take bug'));
 });
 
+test('#4862: without the cloud the folder\'s Out still says what it took off, and a failure to tell the other pages comes after', async () => {
+  const w = twoPages();
+  const run = w.a.r.fp.take(TOGETHER);
+  await w.due();
+  await run;
+  await w.b.send(clearCueItems('Bug'));
+  const { send } = w.b;
+  let answer;
+  w.b.r.page.send = (batches) => (batches.flat().some((i) => i.msg.ends?.idle) ? new Promise((resolve) => { answer = resolve; }) : send(batches.flat()));
+  await w.b.r.fp.out(TOGETHER);
+  assert.equal(w.b.r.notes.at(-1), '✓ Out: Opening');
+  // Its waiting graphic's, then the message through one to spare.
+  for (let i = 0; i < 2; i += 1) {
+    answer({ ok: false, note: 'It was given up.' });
+    await quiet();
+  }
+  assert.equal(w.b.r.notes.at(-1), 'Out: Opening did not take all of it off. It was given up.');
+});
+
 test('#4862: reading the show anew ends a waiting All-together run, with the reason', async () => {
   const w = twoPages();
   const run = w.a.r.fp.take(TOGETHER);
@@ -1755,8 +1788,10 @@ test('#4862: what All out adds: nothing without a folder that can wait, nothing 
   assert.deepEqual([first.graphics, first.ends.of], [['Bug'], 'all']);
   assert.deepEqual(r.fp.endAll(['Hairline']).graphics, []);
   assert.deepEqual(r.fp.endAll([]).graphics, ['Hairline'], 'one graphic carries it');
+  r.fp.endAll(['Hairline']).missed();
+  assert.deepEqual(r.fp.endAll(['Hairline']).graphics, ['Bug'], 'the last one did not arrive');
   r.setClock(5000 + 5001);
-  assert.deepEqual(r.fp.endAll([], new Set(['Hairline'])).graphics, ['Bug']);
+  assert.deepEqual(r.fp.endAll(['Hairline']).graphics, ['Bug']);
   assert.equal(canWait({ id: 'x', name: 'x', mode: 'together' }, [cue('vt', 'vt'), graphic('g1')]), true, 'a clip goes first');
   assert.equal(canWait({ id: 'x', name: 'x', mode: 'manual' }, LATE), false);
 });

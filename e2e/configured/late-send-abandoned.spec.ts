@@ -77,6 +77,13 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   const airPlays = () => air.evaluate(() => document.body.getAttribute('data-plays'));
   expect(await airPlays()).toBe('0');
 
+  // The saved production reaches the account a moment after Publish. A second device that asks before
+  // that is told it does not exist (#4840), which is not what this walk is about.
+  await page.evaluate(async () => {
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+  });
+
   // A second operator's production page on the same production.
   // Each held press waits for the page to be level with the log, or its monitor would not move.
   let followerLevel: () => Promise<void> = async () => {};
