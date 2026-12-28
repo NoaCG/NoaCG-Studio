@@ -826,8 +826,11 @@ test('a graphic with many values is filled from one spreadsheet', async () => {
   // The person sorts, writes and adds a column of their own.
   const mine = [[...rows[0], 'My notes'], [...rows[2], 'x'], ['Semi-final 1, Upper', 'Serral', '3', ''], ...rows.slice(3)];
   fs.writeFileSync(at, await xlsxFile(mine));
+  const order = path.join(project, 'rundown.json');
+  fs.writeFileSync(order, JSON.stringify({ cues: [{ graphic: bench.graphics.find(({ name }) => name === one).title, label: 'Playoffs', values: { f1: '' } }] }));
   await bench.own.refreshFrom(one);
   assert.deepEqual([(await values(one)).f1, (await values(one)).f2, (await values(one)).f0], ['Serral', '3', 'Playoffs']);
+  assert.equal(JSON.parse(fs.readFileSync(order, 'utf8')).cues[0].values.f1, 'Serral');
   await bench.undo();
   assert.equal((await values(one)).f1, '');
   await bench.redo();
