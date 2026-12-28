@@ -674,6 +674,20 @@ test('a permanent dock whose production has not reached its browser yet says so,
   }, showId);
   await expect(gone).toHaveAttribute('data-why', 'deleted', { timeout: 60_000 });
   await expect(choice).toHaveCount(0);
+  // Loaded again, this library's own mark says so, although the page never held the record.
+  await dock.reload();
+  await expect(gone).toHaveAttribute('data-why', 'deleted', { timeout: 60_000 });
+  await expect(choice).toHaveCount(0);
+
+  // The same mark on a production the server lists with a team is what a move to the team leaves.
+  await obsBrowser.route('**/rest/v1/control_shows?select=id%2Ctitle%2Cteam_id*', async (route) => {
+    const response = await route.fetch();
+    const rows = (await response.json()) as { id: string }[];
+    return route.fulfill({ response, json: rows.map((row) => (row.id === showId ? { ...row, team_id: '00000000-0000-4000-8000-000000000001' } : row)) });
+  });
+  await dock.reload();
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+  await expect(choice).toBeVisible();
 
   await obsBrowser.close();
   await page.keyboard.press('Escape');
