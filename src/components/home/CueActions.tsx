@@ -55,6 +55,12 @@ function MarkedButton({ marks, event, title, ...rest }: ComponentProps<'button'>
   return <button {...rest} title={markTitle(title, mark)} {...markAttrs(mark)} />;
 }
 
+/** The same on the phone page, for a button that takes a hold. */
+function MarkedHold({ marks, event, title, ...rest }: ComponentProps<typeof HoldButton> & { marks: ActionContext['marks']; event: string; title: string }) {
+  const mark = useMark(marks, event);
+  return <HoldButton {...rest} title={markTitle(title, mark)} mark={markAttrs(mark)} />;
+}
+
 /** A one-press pick's label wearing its last press's mark. */
 function MarkedLabel({ marks, event, label }: { marks: ActionContext['marks']; event: string; label: string }) {
   const mark = useMark(marks, event);
@@ -95,7 +101,7 @@ export function actionButtonFor(ctx: ActionContext) {
     // Title, greying, the mark and each pick option are worked out once, for this page and the
     // exported controller alike (control/actionButtons.ts).
     const m = actionButtons.buttonFor(control, section, ctx);
-    const holds = !!ctx.phone && (m.destructive || m.event === CLOCK_RESET);
+    const holds = m.destructive || m.event === CLOCK_RESET;
     if (m.options) {
       return (
         <span key={m.event} className="pd-pick" role="group" aria-label={m.label} data-testid={`cue-action-${m.event}`}>
@@ -120,7 +126,7 @@ export function actionButtonFor(ctx: ActionContext) {
       );
     }
     if (ctx.phone && holds) {
-      return <HoldButton key={m.event} className="pd-action destructive" disabled={m.disabled || ctx.phone.off} onHold={() => { if (!m.showing) ctx.fire(control.button); }} testId={`cue-action-${m.event}`} label={delta ?? m.label} />;
+      return <MarkedHold key={m.event} marks={ctx.marks} event={m.event} title={m.title} className="pd-action destructive" disabled={m.disabled || ctx.phone.off} onHold={() => { if (!m.showing) ctx.fire(control.button); }} testId={`cue-action-${m.event}`} label={delta ?? m.label} />;
     }
     return (
       <MarkedButton

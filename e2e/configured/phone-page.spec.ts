@@ -229,6 +229,9 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await hold(phone, 'cue-action-clockReset');
   await expect(card(phone).getByTestId('cue-action-clockReset')).toBeDisabled();
   expect(commands()).toBe(++before);
+  await expect(card(phone).getByTestId('cue-action-clockReset')).toHaveText('Hold: Reset clock');
+  await expect(card(phone).getByTestId('cue-action-clockReset')).toHaveAttribute('data-press', 'sent');
+  expect(await misplaced(phone)).toEqual([]);
   await phone.getByTestId('verb-out-all').click();
   await hold(phone, 'verb-out-all', 600);
   await phone.waitForTimeout(700);
