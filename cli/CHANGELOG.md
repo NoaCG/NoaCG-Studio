@@ -10,6 +10,14 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **The room for text is the same at every check.** For a graphic that leaves the air by itself, such as an event
+  card, a transition or a notification, `validate` said something else each time: a line held 12 characters, then 40,
+  or was "not shown as text". Those lines are now measured while the graphic stands on air, and so are the ones that
+  take turns, such as a notice in two languages. A warning that such text "is not shown" is gone when it was only
+  the card that had left.
+
 ## 0.24.0 - 2026-12-27
 
 This version turns a transition graphic into the file a mixer plays, and makes tables that put themselves in order.
