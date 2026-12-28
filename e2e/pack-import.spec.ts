@@ -15,7 +15,7 @@
 // covers: src/backend/agentPackages.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 // The graphics pack (src/packs/graphicsPack.ts): a .noacgpack.json file installs from the
@@ -69,32 +69,54 @@ test('a pack file installs as a ready production', async ({ page }) => {
   await expect(preview.locator('#f1')).toHaveText('SUORA');
 });
 
-test('a pack whose rundown storage refuses says so and leaves no half-built production behind', async ({ page }) => {
+/** The library's graphics and the graphics each production uses, by id. */
+const kept = (page: Page) => page.evaluate(async () => {
+  const { loadGraphics } = await __noacgImport('/src/model/library.ts');
+  const { loadShows } = await __noacgImport('/src/model/shows.ts');
+  return { graphics: loadGraphics().map((g) => g.id).sort(), pooled: loadShows().map((s) => s.graphics.map((g) => g.graphicId).sort()) };
+});
+
+test('a pack whose rundown storage refuses says so and leaves nothing of itself behind', async ({ page }) => {
   await page.goto('/app#/home/productions');
   const card = page.getByTestId('import-pack-card');
   await expect(card).toBeVisible();
-  // Refuse, once, the first save that carries the pack's own cues: its production and graphics
-  // are already stored by then.
-  await page.evaluate(() => {
+  // Refuse the saves that carry the pack's own cues once more than `had` productions do: its graphics
+  // are stored by then. `staysFull`: and every save after that, the removal among them.
+  const refuse = (had: number, staysFull: boolean) => page.evaluate(({ had, staysFull }) => {
     const put = IDBObjectStore.prototype.put;
+    let full = false;
     IDBObjectStore.prototype.put = function refuseCues(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
-      if (!String(key).startsWith('spx-gfx-shows') || !String(value).includes('Anna Virtanen — toimittaja')) {
-        return put.call(this, value, key);
-      }
-      IDBObjectStore.prototype.put = put;
+      const cues = String(key).startsWith('spx-gfx-shows') ? String(value).split('Anna Virtanen — toimittaja').length - 1 : 0;
+      if (!full && cues <= had) return put.call(this, value, key);
+      full = staysFull;
       throw new DOMException('The browser storage quota is exhausted.', 'QuotaExceededError');
     };
-  });
+  }, { had, staysFull });
+  await refuse(0, false);
   await card.getByTestId('import-pack-file').setInputFiles(UUTISHUONE);
   await expect(card).toContainText(/storage is full/i);
   await expect(page.locator('[data-testid^="production-row-"]')).toHaveCount(0);
+  expect(await kept(page)).toEqual({ graphics: [], pooled: [] });
   await page.reload();
   await expect(card).toBeVisible();
   await expect(page.locator('[data-testid^="production-row-"]')).toHaveCount(0);
+  expect(await kept(page)).toEqual({ graphics: [], pooled: [] });
 
   // The same file goes in once there is room.
   await card.getByTestId('import-pack-file').setInputFiles(UUTISHUONE);
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(10);
+
+  // Storage that refuses the removal as well: the message says so, and what stays is whole.
+  await page.goto('/app#/home/productions');
+  await expect(card).toBeVisible();
+  const before = await kept(page);
+  await refuse(1, true);
+  await card.getByTestId('import-pack-file').setInputFiles(UUTISHUONE);
+  await expect(card).toContainText('is still on Home');
+  const after = await kept(page);
+  expect(after.pooled).toHaveLength(2);
+  expect(after.graphics).toHaveLength(2 * before.graphics.length);
+  expect(after.graphics).toEqual(after.pooled.flat().sort());
 });
 
 test('a JSON file that is not a pack is refused with a reason', async ({ page }) => {

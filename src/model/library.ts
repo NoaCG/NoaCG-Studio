@@ -338,15 +338,17 @@ export function deleteGraphic(id: string): void {
 export function deleteGraphics(ids: string[]): string | null {
   const wanted = new Set(ids);
   const all = rawGraphics();
-  for (const doc of all) {
-    if (!wanted.has(doc.id)) continue;
-    doc.deleted = true;
-    doc.template = { ...doc.template, html: '', css: '', js: '', assets: [], fields: [], layers: [] };
-    doc.baseline = undefined;
-    doc.entries = [];
-    doc.updatedAt = nowIso();
-  }
+  for (const doc of all) if (wanted.has(doc.id)) buryGraphic(doc);
   return saveAll(all);
+}
+
+/** Make a stored graphic the tombstone `deleteGraphics` leaves. */
+export function buryGraphic(doc: GraphicDoc): void {
+  doc.deleted = true;
+  doc.template = { ...doc.template, html: '', css: '', js: '', assets: [], fields: [], layers: [] };
+  doc.baseline = undefined;
+  doc.entries = [];
+  doc.updatedAt = nowIso();
 }
 
 /** Bulk move into (or out of: undefined) a flat folder — one storage write, LWW per record. */
