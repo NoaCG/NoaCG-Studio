@@ -20,7 +20,7 @@ const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
-const { applyVmixReading, NO_OWNERSHIP, vmixWithoutCue } = await import('../src/control/serverState.ts');
+const { applyReading, applyVmixReading, NO_OWNERSHIP, vmixWithoutCue } = await import('../src/control/serverState.ts');
 
 const slot = (channel, layer) => ({ adapter: 'casparcg', channel, layer });
 const SETTINGS = { channel: 1, layer: 20, clipChannel: 2 };
@@ -283,28 +283,43 @@ test('what an Out makes way for goes on when its clip was already gone (#4863)',
 });
 
 test('an Out whose clip a fresh reading shows gone is not sent; whatever is not known sends it (#4863)', async () => {
-  const r = plain();
-  const b = { b: { cueId: 'b', slot: slot(2, 10), instance: 's1.0' } };
-  const run = async ({ onAir = b, readAt = 1000, unidentified = [], own = {}, ...extra } = {}) => {
-    const h = harness({ onAir });
-    h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, unidentified, ...own } }));
+  const r = rundownOf([cue('a', 'a'), cue('b', 'b')], [vt('a'), vt('b')]);
+  const on = (file, more = {}) => [{ layer: 10, producer: file ? 'video' : 'html', ...(file ? { file } : {}), paused: false, loop: false, generation: 0, ...more }];
+  const own = (id) => on(id.toUpperCase(), { instance: `s1.${id}`, cueId: id });
+  /** Out of A after the page read these, one after another, each `[session, slots]` or the slots at `s1`. */
+  const run = async (readings, { readAt = 1000, ...extra } = {}) => {
+    const h = harness();
+    for (const reading of readings) {
+      const [session, slots] = typeof reading[0] === 'string' ? reading : ['s1', reading];
+      h.store.apply((parts) => applyReading(parts, { ok: true, channel: 2, session, observedAt: 0, slots }, { channel: 2, now: 1000, cues: r.cues, items: r.items, slotOf: (item) => slot(2, item.layer) }));
+    }
     if (readAt !== null) h.store.noteRead(2, readAt);
     const outcome = await runAndRecord({ ...h.recorded, readAt: h.store.readAt }, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out', ...extra }));
     return { sent: h.sent.length, outcome };
   };
-  const gone = await run();
-  assert.deepEqual(gone, { sent: 0, outcome: { ok: false, note: 'Out was not sent: A is no longer on 2-10.', accepted: [], unheld: true, gone: true } });
-  assert.equal((await run({ onAir: upA() })).sent, 1, 'the page has it on air');
-  assert.equal((await run({ readAt: null })).sent, 1, 'no reading');
-  assert.equal((await run({ readAt: -7000 })).sent, 1, 'an old reading');
-  assert.equal((await run({ readable: false })).sent, 1, 'a server that cannot be read');
-  assert.equal((await run({ mayBeOn: () => true })).sent, 1, 'a Take that may still land');
-  assert.equal((await run({ options: { at: slot(2, 10) } })).sent, 1, 'the Out was given a place');
-  assert.equal((await run({ options: { cut: true } })).sent, 1, 'All out');
-  const theirs = (file) => ({ replaced: { a: { cueId: 'a', slot: slot(2, 10), file } } });
-  assert.equal((await run({ own: theirs('A') })).sent, 1, 'another computer plays its file there');
-  assert.equal((await run({ own: theirs('OTHER') })).sent, 0);
-  assert.equal((await run({ unidentified: [{ slot: slot(2, 10), file: 'A' }] })).sent, 1, 'its file plays, and the Bridge restarted');
+  const other = on('OTHER');
+  assert.deepEqual(await run([own('a'), own('b')]), { sent: 0, outcome: { ok: false, note: 'Out was not sent: A is no longer on 2-10.', accepted: [], unheld: true, gone: true } });
+  const sent = async (...args) => (await run(...args)).sent;
+  assert.equal(await sent([own('a'), other]), 0, 'another file took its place');
+  assert.equal(await sent([own('b'), other]), 0);
+  assert.equal(await sent([own('a'), []]), 0, 'the layer is empty');
+  // Its file is on, or one the server does not name, whatever the page had there before.
+  assert.equal(await sent([own('a')]), 1, 'the page has it on air');
+  for (const now of [on('A'), on()]) {
+    assert.equal(await sent([now]), 1);
+    assert.equal(await sent([own('a'), now]), 1, 'its own mark was replaced');
+    assert.equal(await sent([own('b'), now]), 1, 'another cue was up here');
+    assert.equal(await sent([own('a'), other, now]), 1, 'it came back');
+    assert.equal(await sent([own('a'), ['s2', now]]), 1, 'the Bridge restarted');
+    assert.equal(await sent([own('b'), other, ['s2', now]]), 1);
+  }
+  // Not known well enough.
+  assert.equal(await sent([other], { readAt: null }), 1, 'no reading');
+  assert.equal(await sent([other], { readAt: -7000 }), 1, 'an old reading');
+  assert.equal(await sent([other], { readable: false }), 1, 'a server that cannot be read');
+  assert.equal(await sent([other], { mayBeOn: () => true }), 1, 'a Take that may still land');
+  assert.equal(await sent([other], { options: { at: slot(2, 10) } }), 1, 'the Out was given a place');
+  assert.equal(await sent([other], { options: { cut: true } }), 1, 'All out');
 });
 
 test('no move-off for a clip already on the folder\'s slot, one up by another cue, or a direct trigger', async () => {
