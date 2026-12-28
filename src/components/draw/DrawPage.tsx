@@ -291,6 +291,7 @@ export default function DrawPage() {
         )}
         {!answered && <button disabled={opening === 'waiting'} onClick={openWindow}>Open the picture window</button>}
         <div role="status">{windowWords(view, was, opening).map((words) => <p key={words}>{words}</p>)}</div>
+        <MixerHelp />
       </aside>
 
       <footer className="draw-bar">
@@ -313,6 +314,23 @@ export default function DrawPage() {
         {drawing && picked && <button onClick={removePicked}>Delete</button>}
       </footer>
     </div>
+  );
+}
+
+/** How a mixer gets the picture window: only what was seen to go wrong (spec AC-7). */
+function MixerHelp() {
+  const mac = /mac/i.test(navigator.platform);
+  return (
+    <details className="draw-help">
+      <summary>Show it in your mixer</summary>
+      <ul>
+        {mac && <li>In System Settings, Privacy & Security, Screen & System Audio Recording, allow OBS and this browser. Then quit and open both again.</li>}
+        <li>Open the picture window first, then add it in the mixer.{mac ? ' In OBS that is macOS Screen Capture, Window. Press Allow if the Mac asks.' : ' In OBS that is Window Capture, method Automatic.'}</li>
+        <li>Always leave a part of it in sight. Full screen on a second screen is safest.</li>
+        <li>Turn off the mouse pointer in the source.</li>
+        {mac && <li>If a white strip shows at the top in full screen, crop it in the mixer.</li>}
+      </ul>
+    </details>
   );
 }
 

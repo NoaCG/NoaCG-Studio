@@ -24,6 +24,9 @@
 .draw-out h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-mid); }
 .draw-out p { margin: 0 0 6px; font-size: 13px; color: var(--text-mid); }
 .draw-out time { font-size: 13px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.draw-help { font-size: 13px; color: var(--text-mid); }
+.draw-help summary { cursor: pointer; }
+.draw-help ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .draw-held { aspect-ratio: 16 / 9; display: grid; place-items: center; background: #000; color: var(--text-dim); font-size: 13px; overflow: hidden; }
 .draw-held svg { width: 100%; height: 100%; min-height: 0; }
 .draw-page .draw-take { min-height: 56px; font-size: 17px; }
@@ -39,4 +42,5 @@
   .draw-out h2 { width: 100%; }
   .draw-held { width: 112px; }
   .draw-page .draw-take { flex: 1; }
+  .draw-help { width: 100%; }
 }

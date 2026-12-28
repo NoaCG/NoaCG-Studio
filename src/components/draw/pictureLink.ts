@@ -9,8 +9,9 @@ import type { Mark } from './marks';
 /** What a picture window holds. `n` numbers the press that put it up, `at` is the time of its Take. */
 export interface Picture { n: number; at: number; still: Blob; marks: Mark[]; shown: boolean }
 
-/** What a picture window says about itself. `wants`: the picture it held before a reload. */
-export interface WindowState { win: string; n: number | null; wants: number | null; visible: boolean; full: boolean }
+/** What a picture window says about itself. `wants`: the picture it held before a reload. `visible`: the
+ *  browser is painting it. `framed`: the picture it has painted a frame of, which a covered window never does. */
+export interface WindowState { win: string; n: number | null; framed: number | null; wants: number | null; visible: boolean; full: boolean }
 
 type ToWindow =
   | { t: 'ping' }
@@ -40,15 +41,18 @@ export function createPictureEnd(o: {
   win: string;
   paint: (picture: Picture) => Promise<void>;
   look: () => { visible: boolean; full: boolean };
+  /** Run once the browser has painted what is there now; never, in a window it does not paint. */
+  framed: (run: () => void) => void;
   /** The number of the picture held, kept across this window's own reload. */
   memory: { read: () => number | null; write: (n: number) => void };
 }): PictureEnd {
   let held: Picture | null = null;
+  let framed: number | null = null;
   let wants = o.memory.read();
   let closed = false;
   let line = Promise.resolve();
   const tell = () => {
-    if (!closed) o.channel.postMessage({ t: 'here', win: o.win, n: held?.n ?? null, wants: held ? null : wants, ...o.look() });
+    if (!closed) o.channel.postMessage({ t: 'here', win: o.win, n: held?.n ?? null, framed, wants: held ? null : wants, ...o.look() });
   };
   const put = async (next: Picture) => {
     await o.paint(next);
@@ -63,8 +67,14 @@ export function createPictureEnd(o: {
     else if (message.t === 'give' && message.win === o.win && !held && message.picture.n === wants) await put(message.picture);
     else if (message.t === 'copy' && message.win === o.win && held) return void o.channel.postMessage({ t: 'held', win: o.win, picture: held });
     else return;
-    // Said at once, never on an animation frame: a browser may stop those in a covered window.
+    // Said at once, and again when a frame of it was painted: a covered window gets no frames.
     tell();
+    const n = held?.n ?? null;
+    o.framed(() => {
+      if (held?.n !== n || framed === n) return;
+      framed = n;
+      tell();
+    });
   };
   o.channel.onmessage = ({ data }) => {
     if (data.t === 'ping') return tell();
@@ -115,7 +125,7 @@ export function createDrawEnd(o: {
   /** What a window has said it holds, sent from here or copied from it. */
   let held: Picture | null = null;
   /** The last press: its picture, whether its time to answer is over, and what each window came to. */
-  let press: { picture: Picture; late: boolean; lost: boolean; came: Map<string, 'waiting' | 'covered' | 'up'> } | null = null;
+  let press: { picture: Picture; late: boolean; lost: boolean; came: Map<string, 'waiting' | 'unpainted' | 'up'> } | null = null;
   let closed = false;
 
   // Above every number a window has said, so a page opened later never repeats one.
@@ -128,7 +138,8 @@ export function createDrawEnd(o: {
     if (press.lost && held !== press.picture) return 'silent';
     if (!came.length) return 'none';
     if (came.includes('waiting')) return press.late ? 'silent' : 'waiting';
-    return came.includes('covered') ? 'covered' : 'up';
+    if (!came.includes('unpainted')) return 'up';
+    return press.late || [...windows.values()].some((w) => !w.visible) ? 'covered' : 'waiting';
   };
 
   const send = (picture: Picture, message: LinkMessage) => {
@@ -146,9 +157,8 @@ export function createDrawEnd(o: {
     windows.set(w.win, { ...w, missed: 0 });
     if (press && w.n === press.picture.n) {
       held = press.picture;
-      // Seen once is up: covering the window afterwards takes nothing back.
-      const came = press.came.get(w.win);
-      if (came && came !== 'up') press.came.set(w.win, w.visible ? 'up' : 'covered');
+      // Painted once is up: covering the window afterwards takes nothing back.
+      if (press.came.has(w.win) && press.came.get(w.win) !== 'up') press.came.set(w.win, w.framed === w.n ? 'up' : 'unpainted');
     }
     if (w.n !== null && !holding()) o.channel.postMessage({ t: 'copy', win: w.win });
     if (w.n === null && w.wants !== null && w.wants === held?.n && o.sends()) o.channel.postMessage({ t: 'give', win: w.win, picture: held });
@@ -161,7 +171,7 @@ export function createDrawEnd(o: {
 
   o.channel.onmessage = ({ data }) => {
     if (closed) return;
-    if (data.t === 'here') heard({ win: data.win, n: data.n, wants: data.wants, visible: data.visible, full: data.full });
+    if (data.t === 'here') heard({ win: data.win, n: data.n, framed: data.framed, wants: data.wants, visible: data.visible, full: data.full });
     else if (data.t === 'held' && !holding()) held = data.picture;
     else if (data.t === 'bye') gone(data.win);
     else return;

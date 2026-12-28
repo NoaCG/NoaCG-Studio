@@ -85,9 +85,10 @@ Derived choices, all reversible.
   a mixer may also capture the title and address bar, so the drawing page says while that is so: "Not in
   full screen. Double-click the picture window, or crop it in your mixer."
 - R13. Take and Marks off are shut while no picture window answers, and while one that answers says it
-  is not visible (`visibilityState`): "The picture window is covered. Leave a part of it showing." Chrome
+  is not painted (`visibilityState`, or no animation frame for 0.7 seconds): "The picture window is covered. Leave a part of it showing." Chrome
   stops painting a window that is completely covered or minimised, so the mixer would keep the old
-  picture and get the new one at a later moment that nobody pressed. A picture that is put up while the
+  picture and get the new one at a later moment that nobody pressed. On a Mac the page was once still
+  called visible then, so the frames decide, and a Take counts as up only when a frame of it was painted. A picture that is put up while the
   window is being covered is said to be uncertain, not done.
 - R14. The drawing page shows a small copy of what the window says it holds, with the time of the Take,
   headed "In the picture window". It never says "On air": the page cannot see the mixer.
@@ -149,8 +150,10 @@ The same try with this page itself, window capture on Automatic: every Take arri
 screen and with 10 pixels showing, and Take was shut while the window was completely covered.
 On Windows and on a Mac, with OBS: Take arrives with the picture window in front, covered, on another
 desktop and in full screen on a second display. What does not work is said on the page or in the guide.
-OBS on a Mac needs the system's Screen & System Audio Recording permission before it shows any window; the
-guide says so. A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with
+On a Mac with OBS 33.0.3 and Chrome 159 the trial page behaved the same: followed in front, 97 % covered and in
+full screen (0.2 to 0.3 seconds), not followed when completely covered, minimised or on another desktop.
+Full screen gave a white strip of 32 lines at the top. The page's own help names the Mac's permission,
+the order of opening, the strip and the pointer. A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with
 two circles and an arrow, 15 seconds or less in 9 of 10 tries after five minutes of practice.
 
 ### AC-8: Existing pages are unchanged

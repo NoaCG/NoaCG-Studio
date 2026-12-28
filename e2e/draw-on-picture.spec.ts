@@ -237,6 +237,12 @@ test('one drawing page sends, and a second one takes over only by its button', a
   await button(second, 'Take').click();
   await expect.poll(async () => near((await pixels(other, [[10, 10]]))[0], GREEN)).toBe(true);
 
+  // A window that gets no frames is covered too, though its page is still called visible.
+  await other.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  await expect(button(second, 'Take')).toBeDisabled();
+  await other.close();
+  await expect(button(second, 'Take')).toBeEnabled();
+
   // The studio is another page load than this one, both ways (src/components/draw/OtherPageLoad.tsx).
   await second.evaluate(() => { (window as unknown as { same: boolean }).same = true; window.location.hash = '#/home'; });
   await expect.poll(() => second.evaluate(() => (window as unknown as { same?: boolean }).same ?? false).catch(() => true)).toBe(false);

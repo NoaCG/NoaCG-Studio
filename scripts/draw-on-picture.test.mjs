@@ -87,11 +87,12 @@ function rig() {
     return p;
   };
   const picture = (win, kept = { n: null }) => {
-    const w = { painted: [], kept, visible: true, full: true, hold: null, channel: channel() };
+    const w = { painted: [], kept, visible: true, full: true, hold: null, painting: true, frames: [], channel: channel() };
     w.end = createPictureEnd({
       channel: w.channel, win,
       paint: async (p) => { if (w.hold) await w.hold; if (w.broken) throw new Error('decode'); w.painted.push(p); },
       look: () => ({ visible: w.visible, full: w.full }),
+      framed: (run) => { w.frames.push(run); if (w.painting) w.frames.splice(0).forEach((f) => queueMicrotask(f)); },
       memory: { read: () => kept.n, write: (n) => { kept.n = n; } },
     });
     return w;
@@ -243,12 +244,13 @@ test('a covered window is said to be covered, and a picture put up in it is not 
   const win = r.picture('a');
   await settle();
   win.visible = false;
+  win.painting = false;
   page.end.take(still('one'), []);
   await settle();
   assert.equal(page.end.view().press, 'covered');
   assert.match(windowWords(page.end.view(), true, 'no').join(' '), /may still show the old picture/);
   win.visible = true;
-  win.end.tell();
+  win.frames.splice(0).forEach((f) => f());
   await settle();
   assert.equal(page.end.view().press, 'up');
   assert.deepEqual(windowWords(page.end.view(), true, 'no'), []);
@@ -275,6 +277,22 @@ test('a Take lost in the reload of its window is not passed over in silence', as
   assert.equal(page.end.view().press, 'up');
 });
 
+test('a window that is called visible but gets no frame is not called up', async () => {
+  const r = rig();
+  const page = r.page();
+  const win = r.picture('a');
+  await settle();
+  win.painting = false;
+  page.end.take(still('one'), []);
+  await settle();
+  assert.equal(page.end.view().press, 'waiting');
+  r.late();
+  assert.equal(page.end.view().press, 'covered');
+  win.frames.splice(0).forEach((f) => f());
+  await settle();
+  assert.equal(page.end.view().press, 'up');
+});
+
 test('a page that may not send sends nothing', async () => {
   const r = rig();
   const page = r.page(false);
@@ -297,11 +315,13 @@ test('two windows show the same Take, and a crashed one is gone after its missed
   assert.match(windowWords(page.end.view(), true, 'no').join(' '), /2 picture windows/);
   // One of the two that is covered, or does not answer, is never hidden by the other.
   b.visible = false;
+  b.painting = false;
   page.end.take(still('two'), MARKS);
   await settle();
   assert.equal(page.end.view().press, 'covered');
   assert.match(windowWords(page.end.view(), true, 'no').join(' '), /A picture window is covered/);
   b.visible = true;
+  b.painting = true;
   b.broken = true;
   page.end.take(still('three'), MARKS);
   await settle();

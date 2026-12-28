@@ -11,7 +11,7 @@ function whyNot(kind: SourceKind, error: unknown): string {
     if (name !== 'NotAllowedError') return 'This browser cannot share a window.';
     // The computer's own refusal, not the person's: on a Mac it is a setting.
     return /system/i.test((error as DOMException).message)
-      ? 'This computer does not let the browser record the screen. On a Mac, allow it in System Settings, Privacy & Security.'
+      ? 'This computer does not let the browser record the screen. On a Mac, allow it in System Settings, Privacy & Security, then open the browser again.'
       : 'No window was shared.';
   }
   if (name === 'NotAllowedError') return 'The camera is not allowed. Allow it for this address.';
@@ -49,7 +49,11 @@ export function useSource(say: (line: string) => void) {
       const size = { width: { ideal: 3840 }, height: { ideal: 2160 } };
       const stream = kind === 'camera'
         ? await navigator.mediaDevices.getUserMedia({ video: { ...size, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } })
-        : await navigator.mediaDevices.getDisplayMedia({ video: { ...size, cursor: 'never' } as MediaTrackConstraints });
+        : await navigator.mediaDevices.getDisplayMedia({
+          // The browser's list opens on windows, not on its own tabs, and leaves this page out.
+          video: { ...size, cursor: 'never', displaySurface: 'window' } as MediaTrackConstraints,
+          selfBrowserSurface: 'exclude',
+        } as DisplayMediaStreamOptions);
       const next: Source = { kind, stream, deviceId: stream.getVideoTracks()[0]?.getSettings().deviceId };
       if (!alive.current) return stop(next);
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
