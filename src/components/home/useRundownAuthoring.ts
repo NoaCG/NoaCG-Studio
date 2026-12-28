@@ -2,7 +2,7 @@
 // selection's range, the clipboard, the pictures upload and the cloud refresh (parent spec
 // docs/work-specs/production-page-refactor/spec.md, phase 8). Nothing here airs: a removal takes
 // what it removes off air first through the page's `offAir(graphic)` and `serverOut(cue)`, asking when
-// viewers would see it go (control/removalAir.ts decides), and every write waits for the cue being typed
+// viewers would see it go (control/removalRun.ts), and every write waits for the cue being typed
 // through `flush`.
 //
 // Two parts, as home/useProductionPublish.ts has, because the page returns early while its
@@ -40,8 +40,8 @@ import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
-import { answerStands, askedOf, mayWrite, removalCues, removalLeaves, stillUp, type Leaves, type Removal, type RemovalAir, type RemovalAsk } from '../../control/removalAir';
-import { PRESS_DRAW_MS } from '../../control/panelFeedback';
+import { askedOf, removalLeaves, type Removal, type RemovalAir, type RemovalAsk } from '../../control/removalAir';
+import { removalRun } from '../../control/removalRun';
 import { workerTimeout } from '../../control/workerTicker';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { importImageFile } from '../../assets/imageImport';
@@ -129,9 +129,6 @@ export interface RundownActionsIo {
   /** Open or close a folder in this browser only (home/useFolderCollapse.ts). */
   toggleCollapse: (folderId: string) => void;
 }
-
-/** How long "Remove anyway" waits for the Outs it sends once more. */
-const LAST_OUT_MS = 3000;
 
 /** The rundown's authoring handlers, over one render of the page. */
 export function rundownActions(state: RundownAuthoringState, io: RundownActionsIo) {
@@ -285,84 +282,35 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   /** The write a removal ends in. A graphic whose LAST cue goes leaves with it (shows.ts
    *  removeShowCuesChecked): the rundown is the only list of what a production holds, so nothing may
    *  survive out of sight of it. */
-  const writeRemoval = async (removal: Removal, done: { leaves: readonly Leaves[]; missed?: boolean }): Promise<void> => {
-    const { cueIds, sourceId } = removal;
-    let held = false;
-    // Judged as it is written, since it may have waited for a save before it.
-    const write = (go: () => { shows: Show[]; error: string | null }) => () => {
-      held = !mayWrite(removal, airNow(), done);
-      return held ? { shows: loadShows(), error: null } : go();
-    };
+  const writeRemoval = async ({ cueIds, sourceId }: Removal, may: () => boolean): Promise<void> => {
+    const write = (go: () => { shows: Show[]; error: string | null }) => () => (may() ? go() : { shows: loadShows(), error: null });
     setDraft(null);
     if (sourceId === undefined) {
       if (cueIds.length > 1) setRangeIds([]);
       await writeRundown(write(() => removeShowCuesChecked(show.id, cueIds)), cueIds.length > 1 ? 'Delete cues' : 'Delete cue');
     } else if (graphicByPoolId.has(sourceId)) await writeRundown(write(() => removeShowGraphicChecked(show.id, sourceId)), 'Delete source');
     else await writeRundown(write(() => removePlayoutItemChecked(show.id, sourceId)), 'Delete source');
-    if (held) await remove(removal, true);
   };
   /** The page's live state over the rundown as saved, which a write before this one may have moved. */
   const airNow = (): RemovalAir => {
     const air = removalAir();
     return { ...air, cues: loadShows().find((s) => s.id === show.id)?.cues ?? air.cues };
   };
-  const outOf = (l: Leaves): Promise<boolean> => (l.graphic !== undefined ? takeOffAir(l.graphic) : l.cue ? serverOut(l.cue) : Promise.resolve(true));
-  /** A question put after a wait. A newer delete may be waiting for its answer by then: it keeps the
-   *  question, and these cues stay. */
-  const askAgain = (next: RemovalAsk) => setRemovalAsk((now) => now ?? next);
-  /** Off air first, then the write. An Out the question was about that did not go through keeps the
-   *  cues: with its row gone, nothing would show what is still up. */
-  const removeNow = async (removal: Removal, leaves: readonly Leaves[]) => {
-    const missed: Leaves[] = [];
-    for (const l of leaves) {
-      if (l.how === 'unseen') continue;
-      const off = await outOf(l);
-      if (!off && l.how !== 'quiet') missed.push(l);
-    }
-    // With what could not be seen either, which the answer has to cover too.
-    if (missed.length) return askAgain({ ...removal, showId: show.id, leaves: [...missed, ...leaves.filter((l) => l.how === 'unseen')], missed: true });
-    // Read once more: Take is free while the Outs are on their way. A Take that an Out came after on the
-    // server is let go one draw gap after its answer (control/serverTaking.ts), so what looks up is read
-    // again past it.
-    let up = stillUp(removal, airNow());
-    if (up.length) {
-      await new Promise<void>((resolve) => { workerTimeout(2 * PRESS_DRAW_MS, resolve); });
-      up = stillUp(removal, airNow());
-    }
-    if (up.length) return askAgain({ ...removal, showId: show.id, leaves: up });
-    await writeRemoval(removal, { leaves });
-  };
-  /** Every delete of the rundown comes through here. `waited`: it was pressed a while ago, so a question
-   *  standing now is another delete's. */
-  const remove = async (what: Removal, waited = false): Promise<void> => {
-    const air = airNow();
-    const ask = waited ? askAgain : setRemovalAsk;
-    if (!removalCues(what, air.cues).length) return waited ? undefined : setRemovalAsk(null);
-    const removal = { ...what, cueIds: removalCues(what, air.cues).map((c) => c.id) };
-    const leaves = removalLeaves(removal, air);
-    if (askedOf(leaves).length) return ask({ ...removal, showId: show.id, leaves: askedOf(leaves) });
-    if (!waited) setRemovalAsk(null);
-    await removeNow(removal, leaves);
-  };
-  /** The question's yes, judged again as things stand now. */
+  /** Every delete of the rundown, and what it asks first (control/removalRun.ts). */
+  const { remove, confirm } = removalRun({
+    showId: show.id,
+    air: airNow,
+    out: (l) => (l.graphic !== undefined ? takeOffAir(l.graphic) : l.cue ? serverOut(l.cue) : Promise.resolve(true)),
+    wait: (ms) => new Promise((resolve) => { workerTimeout(ms, resolve); }),
+    ask: setRemovalAsk,
+    askLater: (next) => setRemovalAsk((now) => now ?? next),
+    write: writeRemoval,
+  });
+  /** The question's yes. */
   const confirmRemoval = async () => {
     if (!removalAsk) return;
     if (!canAuthorAccount()) { setNote('Account editing is paused. Sign in again; playout remains available.'); return; }
-    const { showId: _show, leaves: named, missed, ...removal } = removalAsk;
-    const air = airNow();
-    const leaves = removalLeaves(removal, air);
-    if (!answerStands(removalAsk, leaves, air.cues)) return void (await remove(removal));
-    setRemovalAsk(null);
-    if (!missed) return void (await removeNow(removal, leaves));
-    // Removed whatever comes of it: the Outs go once more, before the write, since a vMix clip is only
-    // cut while its cue is saved, and with a bound, since the server may never answer.
-    await Promise.race([
-      Promise.all(named.filter((l) => l.how !== 'unseen').map((l) => outOf(l).catch(() => false))),
-      new Promise<void>((resolve) => { workerTimeout(LAST_OUT_MS, resolve); }),
-    ]);
-    const now = airNow();
-    if (!answerStands(removalAsk, removalLeaves(removal, now), now.cues)) return void (await remove(removal, true));
-    await writeRemoval(removal, { leaves: named, missed: true });
+    await confirm(removalAsk);
   };
   const removeCue = (cue: ShowCue) => remove({ cueIds: [cue.id] });
   const removeCues = (ids: readonly string[]) => remove({ cueIds: ids });

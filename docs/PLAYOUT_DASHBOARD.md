@@ -812,7 +812,8 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
     entry deleted from under it would keep rendering with nothing left able to stop it.
   A removal that destroys typed content asks twice — the pictures graphic carries the uploads
   themselves, so its wording names the count ("Also deletes 3 pictures. Confirm?").
-- **A delete that takes something off air asks first** (#4924, `control/removalAir.ts`), in the status
+- **A delete that takes something off air asks first** (#4924, `control/removalAir.ts`,
+  `control/removalRun.ts`), in the status
   slot, naming what goes: a published graphic that loses its last cue while it is up, and a CasparCG,
   OBS, vMix or OGraf server cue that is up. So does a Take not answered yet ("may be on air"). The question
   takes no focus, so SPACE stays Take. The Out goes before the row does, and one that does not go
