@@ -103,9 +103,9 @@ function documentsOf(page: Page): string[] {
   return documents;
 }
 
-// CHROMIUM KEEPS A FAILED MODULE FETCH FOR THE LIFE OF THE DOCUMENT (measured 2026-09-30: however
-// often the boot asks, the chunk is requested once per document). So the only thing that heals
-// this page is a fresh document, and the boot reloads itself; what these tests pin is that it
+// CHROMIUM KEPT A FAILED MODULE FETCH FOR THE LIFE OF THE DOCUMENT (measured 2026-09-30: however
+// often the boot asks, the chunk is requested once per document), and playout programs still run
+// such versions. Newer ones ask again (#4497). So what heals this page everywhere is a fresh document, and the boot reloads itself; what these tests pin is that it
 // does, that nobody has to, and that it never does so onto an error page.
 
 test('the renderer comes up by itself after its supabase-js chunk fails once at boot', async ({ page }) => {
@@ -135,7 +135,10 @@ test('while the network is down the boot never reloads onto an error page', asyn
   await standInBackend(page, PRODUCTION);
   const documents = documentsOf(page);
   const down = { on: true, probes: 0 };
-  await page.route(CHUNK, (route) => (down.on ? route.abort('internetdisconnected') : route.fallback()));
+  // The first document never gets the chunk, also once the network is back: an engine that keeps a
+  // failed fetch for the document's life needs the reload, and a newer one, which asks again in
+  // place (#4497), must not hide it.
+  await page.route(CHUNK, (route) => (down.on || documents.length < 2 ? route.abort('internetdisconnected') : route.fallback()));
   // The page's own URL, which the boot asks before it reloads: unreachable too. The first
   // navigation goes through; it is what an already-open browser source already has.
   await page.route('**/output?production=*', (route) => {
