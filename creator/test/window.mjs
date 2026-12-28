@@ -520,6 +520,14 @@ async function studio() {
   await panel.locator('.field[data-key="f0"] input').fill('Only on air');
   await panel.locator('.actions button:has-text("Update")').click();
   await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Only on air');
+  // Once it is out, only Play stands out, as in Studio: Update brings nothing in.
+  const strength = (word) => panel.locator(`.actions button:has-text("${word}")`).evaluate((button) => getComputedStyle(button).opacity);
+  await panel.locator('.actions button:has-text("Stop")').click();
+  await until(() => strength('Update'), '0.45');
+  assert.equal(await strength('Play'), '1');
+  await see('5f0 out');
+  await panel.locator('.actions button:has-text("Play")').click();
+  await until(() => strength('Update'), '1');
   // Such words cannot go to a graphic that is there already, and the summary says so.
   await window.click('#tostudio');
   await window.click('#studioplan button:has-text("Add to Studio")');
