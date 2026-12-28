@@ -169,6 +169,13 @@
   /* Editing the buttons is authoring, like Export: it stands down on the phone, where they are pressed. */
   .pd-card-edit:not([aria-pressed='true']) { display: none; }
 }
+@media (pointer: coarse) {
+  @container (min-width: 900px) and (max-width: 1059.9px) {
+    /* A finger's plus and minus are wider: with them the clock has the line below the teams, whole. */
+    .pd-card.band .pd-card-body:has(> .beside) { flex-wrap: wrap; }
+    .pd-card.band .beside { padding-left: 0; border-left: 0; }
+  }
+}
 @media (max-width: 900px), (pointer: coarse) {
   /* A finger's height, on a phone and on a tablet. */
   .pd-card button, .pd-card-stack .pd-pin-chip button { min-height: 40px; }

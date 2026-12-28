@@ -602,8 +602,8 @@ test('editing the buttons moves neither Out nor a figure, on a board whose teams
 });
 
 // The widest cards there are: the two sports sets' scoreboards, the hockey one also with two buttons lifted out.
-test('the live card: in every window its buttons are read whole, inside the card and off each other', async ({ page }) => {
-  test.setTimeout(90_000);
+/** Every button and figure of the two scoreboards, looked at in each window width. */
+async function readWhole(page: Page, widths: number[]): Promise<void> {
   await page.goto('/app');
   await page.keyboard.press('Escape');
   const card = page.getByTestId('live-block');
@@ -624,7 +624,7 @@ test('the live card: in every window its buttons are read whole, inside the card
     await page.goto(`/app#/production/${id}`);
     await expect(card).toBeVisible();
     await expect(card.getByTestId('cue-actions-pinned')).toHaveCount(lifted.length ? 1 : 0);
-    for (const width of [1536, 1366, 1180, 820, 390, 320]) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       const faults = () =>
         card.evaluate((el) => {
@@ -643,6 +643,20 @@ test('the live card: in every window its buttons are read whole, inside the card
       if (width > 900) await editingMovesNothing(card, `${pack} at ${width}`);
     }
   }
+}
+
+test('the live card: in every window its buttons are read whole, inside the card and off each other', async ({ page }) => {
+  test.setTimeout(90_000);
+  await readWhole(page, [1536, 1366, 1180, 820, 390, 320]);
+});
+
+test.describe('on a tablet', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  // Its plus and minus are a finger wide, in windows as wide as a laptop's.
+  test('the live card: its buttons are read whole there too', async ({ page }) => {
+    test.setTimeout(90_000);
+    await readWhole(page, [1366, 1180, 1024]);
+  });
 });
 
 // U and N are keys of their own (components/playoutKeys.ts), and until phase 12 of the
