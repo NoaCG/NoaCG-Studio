@@ -11,7 +11,7 @@
 // folder as it is for a person to watch, with the control panel the deployment generated for it. `--json` on any command prints one JSON object on stdout for an
 // agent to parse.
 
-import { closeBrowser } from './browser.js';
+import { browserLeft, closeBrowser } from './browser.js';
 import { cliVersion } from './config.js';
 import { EXIT_OK, EXIT_USAGE, Out, parseArgs, type ParsedArgs } from './output.js';
 import { runDoctor } from './commands/doctor.js';
@@ -336,6 +336,8 @@ async function main(): Promise<number> {
 main().then(
   (code) => {
     process.exitCode = code;
+    // What was said goes out first: a pipe can still hold a part of it.
+    if (browserLeft()) process.stdout.write('', () => process.stderr.write('', () => process.exit()));
   },
   (e) => {
     process.stderr.write(`noacg: ${e instanceof Error ? e.message : String(e)}\n`);

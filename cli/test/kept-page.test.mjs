@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { BridgeClient } from '../dist/bridgeClient.js';
@@ -476,4 +477,23 @@ test('a session asks the site first with every call that follows a kept or a bro
   const older = await call({ command: 'scaffold', out: path.join(root, 'new'), type: 'x' });
   assert.ok(older.isError);
   assert.equal(fs.existsSync(path.join(root, 'new')), false);
+});
+
+// ── The end of a command ─────────────────────────────────────────────────────────────────────────
+
+const chrome = [process.env.NOACG_BROWSER, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/opt/google/chrome/chrome', chromium.executablePath()].find((one) => one && fs.existsSync(one));
+
+test('a command ends though a program that the browser started lives on', { skip: needsBrowser.skip || (process.platform === 'win32' && 'a shell script stands in for the browser') || (!chrome && 'no browser by its path') }, async (t) => {
+  // As an updater would: it leaves the browser's group and keeps its output open. Playwright waits for that.
+  const note = path.join(root, 'helper.pid');
+  const helper = `const one = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'inherit' }); require('fs').writeFileSync(${JSON.stringify(note)}, String(one.pid)); one.unref();`;
+  const stand = path.join(root, 'browser.sh');
+  fs.writeFileSync(stand, `#!/bin/sh\n'${process.execPath}' -e '${helper.replaceAll("'", `'\\''`)}'\nexec '${chrome}' "$@"\n`, { mode: 0o755 });
+  const s = await site(t);
+  const r = await run(['doctor', '--json'], { NOACG_URL: s.url, NOACG_BROWSER: stand });
+  const pid = Number(fs.readFileSync(note, 'utf8'));
+  t.after(() => process.kill(pid));
+  assert.ok(process.kill(pid, 0), 'the helper still runs');
+  assert.ok(JSON.parse(r.stdout), 'the whole report came out');
+  assert.ok(r.took < 40_000, `it took ${r.took} ms`);
 });
