@@ -109,8 +109,20 @@ jobs:
     timeout-minutes: 5
     outputs:
       covered: ${{ steps.ask.outputs.covered }}
+      untouched: ${{ steps.own.outputs.untouched }}
     steps:
+      # A push that brings only main's changes to these files tests nothing: they were tested when they landed.
+      - uses: actions/checkout@v5
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - id: own
+        continue-on-error: true
+        run: node scripts/creator-own-change.mjs .github/workflows/creator.yml
       - id: ask
+        if: ${{ steps.own.outputs.untouched != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
@@ -132,7 +144,7 @@ jobs:
 
   test:
     needs: pull-request
-    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.pull-request.outputs.covered != 'true' }}
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.pull-request.outputs.untouched != 'true' && needs.pull-request.outputs.covered != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -190,7 +202,7 @@ jobs:
 
   window:
     needs: pull-request
-    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' }}
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.pull-request.outputs.untouched != 'true' }}
     strategy:
       fail-fast: false
       matrix:

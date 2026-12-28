@@ -45,9 +45,32 @@ permissions:
   contents: read
 
 jobs:
+  # A new branch, or one that merged main in, starts this for what others landed too. Only its own change counts.
+  # The button always runs everything.
+  own-change:
+    name: Does this branch change the program?
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      untouched: ${{ steps.own.outputs.untouched }}
+    steps:
+      - uses: actions/checkout@v5
+        if: ${{ github.event_name == 'push' }}
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - id: own
+        if: ${{ github.event_name == 'push' }}
+        continue-on-error: true
+        run: node scripts/creator-own-change.mjs .github/workflows/release-creator.yml
+
   build:
     name: Build the installer
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: own-change
+    if: ${{ needs.own-change.outputs.untouched != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -163,7 +186,8 @@ jobs:
   # Codex work there with a pretend model behind them. Nobody has used it there with an account.
   elsewhere:
     name: Pack and open it on ${{ matrix.for }}
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: own-change
+    if: ${{ needs.own-change.outputs.untouched != 'true' }}
     strategy:
       fail-fast: false
       matrix:
