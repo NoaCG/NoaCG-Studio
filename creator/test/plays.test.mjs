@@ -77,6 +77,38 @@ test('a template with a time of its own goes off after it, and only once', async
   }
 });
 
+test('the time of a template begins when it plays, not while it loads again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rest = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+  const kept = new Map();
+  const calls = [];
+  const more = { calls, document: { readyState: 'complete' }, sessionStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) }, location: { reload: () => { more.again = true; } } };
+  const load = () => page('function play() { calls.push("in"); } function stop() { calls.push("out"); } window.SPXGCTemplateDefinition = { out: "300", DataFields: [] };', more);
+  let one = load();
+  const graphic = { name: 'a', origin: 'http://a', changes: 0, elsewhere: { format: 'spx', came: 'a.zip', out: [] }, missing: () => [] };
+  const templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => structuredClone(await one.run(script)) }), window() {}, folder: '', onChange() {} });
+  await templates.loaded(graphic);
+  await templates.press(graphic, 'Play');
+  assert.equal(more.again, true);
+  t.mock.timers.tick(600);
+  await rest();
+  assert.equal(templates.of(graphic).on, true);
+  one = load();
+  await templates.loaded(graphic);
+  t.mock.timers.tick(300);
+  await rest();
+  assert.deepEqual([...calls], ['in', 'in', 'out']);
+  // A page that keeps nothing plays where it is.
+  more.again = false;
+  more.sessionStorage.setItem = () => {};
+  kept.clear();
+  one = load();
+  await templates.loaded(graphic);
+  await templates.press(graphic, 'Play');
+  await templates.press(graphic, 'Play');
+  assert.equal(more.again, false);
+});
+
 test('each Play loads an SPX template again, and Continue after its last step takes it off', async () => {
   const kept = new Map();
   const calls = [];

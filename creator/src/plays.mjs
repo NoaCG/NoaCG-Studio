@@ -19,7 +19,7 @@ function around() {
     ...more,
     /** Presses a button. An animation can take longer than anybody waits here. */
     async press(what, ...args) {
-      try { await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]); } catch (error) { fault(error); }
+      try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) === true; } catch (error) { fault(error); return false; }
     },
     said: () => ({ asked: [...asked], faults: [...faults] }),
   }) });
@@ -40,14 +40,21 @@ function asSpx({ offer, short }, most, choices) {
   try { typed = JSON.parse(sessionStorage.getItem(KEPT)) ?? {}; } catch { /* nothing was typed */ }
   const began = JSON.stringify(typed);
   let played = false;
+  // No page keeps a server from loading it again.
+  addEventListener('beforeunload', (event) => event.stopImmediatePropagation(), true);
   /** SPX loads the page for each Play: a template can count its steps, or read its texts only then. The first Play
    *  is for the page as it is. One that cannot be told of new texts is loaded again with them.
-   *  Who asked for the Play hears that the page has loaded, and asks again. */
+   *  Who asked for the Play hears that the page has loaded, and asks again. Until it played, it does not say so. */
   const anew = (values, again) => {
     typed = values;
     const now = JSON.stringify(values);
     if (!again && (now === began || typeof window.update === 'function' || heard.update?.length)) return false;
-    try { sessionStorage.setItem(KEPT, now); location.reload(); return true; } catch { return false; }
+    try {
+      sessionStorage.setItem(KEPT, now);
+      if (sessionStorage.getItem(KEPT) !== now) return false;
+      location.reload();
+      return true;
+    } catch { return false; }
   };
   const written = () => ({
     ...Object.fromEntries(fields().flatMap((one) => { try { return one.field === undefined ? [] : [[String(one.field), lines(String(one.value ?? ''))]]; } catch { return []; } })),
@@ -68,7 +75,7 @@ function asSpx({ offer, short }, most, choices) {
   const call = (name, ...args) => { if (typeof window[name] === 'function' && !/\{\s*\[native code\]\s*\}\s*$/.test(Function.prototype.toString.call(window[name]))) return window[name](...args); return undefined; };
   const tell = (name) => { for (const work of heard[name] ?? []) work(data()); };
   offer({
-    play(values) { if (anew(values, played)) return; played = true; call('update', inForm()); call('play'); tell('play'); },
+    play(values) { if (anew(values, played)) return false; played = true; call('update', inForm()); call('play'); tell('play'); return true; },
     update(values) { if (anew(values)) return; call('update', inForm()); tell('update'); },
     next() { call('next'); tell('continue'); },
     stop() { call('stop'); tell('stop'); },

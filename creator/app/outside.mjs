@@ -102,10 +102,14 @@ export class Templates {
     if (what === 'play' || what === 'stop') {
       one.on = what === 'play';
       clearTimeout(one.leaving);
-      // A server takes it off by itself after the time that its definition says, and so does this one.
-      if (one.on && one.controls.leaves) one.leaving = setTimeout(() => { void this.#press(frame, one, 'stop', {}).catch(() => { /* it is gone */ }); }, one.controls.leaves);
     }
-    await ask(frame, presses(what, values, key));
+    const told = await ask(frame, presses(what, values, key));
+    // A server takes it off by itself after the time that its definition says, and so does this one. A page that loads
+    // again before it plays has not begun that time.
+    if (what === 'play' && told === true && one.on && one.controls.leaves) {
+      clearTimeout(one.leaving);
+      one.leaving = setTimeout(() => { void this.#press(frame, one, 'stop', {}).catch(() => { /* it is gone */ }); }, one.controls.leaves);
+    }
     await this.#hear(frame, one);
     void later(LATER).then(() => this.#hear(frame, one)).catch(() => { /* it is gone */ });
   }
