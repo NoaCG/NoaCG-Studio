@@ -600,7 +600,7 @@ test('each target ships the look\'s logo as the design\'s own picture', async ({
   await page.goto('/app');
   await page.keyboard.press('Escape');
   await awaitDurableReady(page);
-  const TARGETS = ['html-overlay', 'casparcg', 'spx', 'ograf', 'h2r'];
+  const TARGETS = ['html-overlay', 'casparcg', 'spx', 'ograf', 'h2r', 'liveos'];
   const LOGO = 'R0lGODlhAQABAIAAAAD/AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   const built = await page.evaluate(async ({ targets, data }) => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');

@@ -774,15 +774,22 @@ window.addEventListener('unhandledrejection', function (ev) {
   }
   /* The values the graphic holds, to give it again. */
   function replayed() { return dress(lastData != null ? lastData : '{}', true); }
-  /* The logo came, changed or went: the field alone is written again, with what it holds. */
+  /* The logo came, changed or went: the field alone is written again, with what it holds. A look
+     restored after the design was replaced can name a field that is now a text, or gone: it draws
+     nothing. */
   function setLogo(next) {
+    var slot = next && document.getElementById(next.field);
+    if (!slot || slot.tagName !== 'IMG') next = null;
     if ((logo ? logo.field + logo.data : '') === (next ? next.field + next.data : '')) return;
-    logo = next;
-    if (next) logoField = next.field;
     var held = {};
     try { held = JSON.parse(lastData) || {}; } catch (e) {}
     var one = {};
-    one[logoField] = pictureNow(held[logoField]);
+    if (logo) one[logoField] = held[logoField] === undefined ? ownPicture(logoField) : held[logoField];
+    logo = next;
+    if (next) {
+      logoField = next.field;
+      one[logoField] = pictureNow(held[logoField]);
+    }
     try { window.update && window.update(JSON.stringify(one)); } catch (e) {}
   }
   /* THE GRAPHIC AT REST: every element's inline style attribute (and an SVG element's transform
@@ -867,9 +874,9 @@ window.addEventListener('unhandledrejection', function (ev) {
     setLogo(msg.logo || null);
     var loads = [];
     /* A Take waits for the logo as it waits for a face, so its first frame has it. */
-    if (msg.logo) {
+    if (logo) {
       var picture = new Image();
-      picture.src = msg.logo.data;
+      picture.src = logo.data;
       loads.push(picture.decode().then(null, function () {}));
     }
     if (document.fonts && document.fonts.forEach) {

@@ -333,6 +333,16 @@ describe('the look carries the brand\'s logo (#4758)', () => {
     }
   });
 
+  test('a stored brand whose logo no output could draw is a look without one', () => {
+    for (const logo of [{ data: MARK.data }, { path: 7, data: MARK.data }, { path: 'images/a.png' }, { path: 'images/a.png', data: new Uint8Array(1) }, { path: 'images/a.html', data: 'data:text/html,x' }, { path: 'images/a.html', data: MARK.data }, { path: 'images/a', data: MARK.data }]) {
+      const show = withLogo({ look: { ...LOOK, logo } });
+      assert.deepEqual(L.lookFiles(show), []);
+      assert.equal(styleOn(show, slotted()), null);
+      assert.equal(L.lookReach([{ name: 'Bug', template: slotted() }], show.look, [], true).logo, null);
+      assert.equal(L.replacedLogoOnAir(show, {}, ['Bug']), false);
+    }
+  });
+
   test('a surface that lacks the file is told no logo, so the design\'s own stays', () => {
     const style = styleOn(withLogo(), slotted());
     assert.deepEqual(St.documentStyle(style, () => null), { vars: null, faces: '' });
@@ -524,23 +534,28 @@ test('an export bakes the logo where a cue still has the design\'s picture, and 
   const show = {
     ...withLogo(), id: 's', name: 'S',
     graphics: [{ id: 'g', graphicId: 'lib', name: 'Bug', template }, { id: 'k', name: 'Kept', template, adjust: keep }, { id: 'n', name: 'None', template: { ...template, html: '<div></div>' } }],
-    cues: [cue('same', 'images/own.png'), cue('own', 'images/guest.png'), cue('empty', ''), cue('unset'), cue('kept', 'images/own.png', keep), cue('keptUnset', undefined, keep), { ...cue('other', 'images/own.png'), sourceId: 'k' }],
+    cues: [cue('same', 'images/own.png'), cue('own', 'images/guest.png'), cue('empty', ''), cue('unset'), cue('dotted', './images/own.png'), cue('kept', 'images/own.png', keep), cue('keptUnset', undefined, keep), { ...cue('other', 'images/own.png'), sourceId: 'k' }],
   };
   const library = [{ id: 'lib', name: 'Bug', template, entries: [{ id: 'e', label: 'E', values: { f1: 'images/own.png' } }, { id: 'o', label: 'O', values: { f1: 'images/guest.png' } }] }];
   const before = structuredClone({ show, library });
   const out = withLookLogoBaked(show, library);
   assert.deepEqual({ show, library }, before, 'copies only');
-  const LOGO_PATH = L.lookLogoFile(show).path;
+  const LOGO_PATH = L.lookLogoFile(show).path.replace(/^images\/look\/(\w+)\//, 'images/$1-');
+  assert.match(LOGO_PATH, /^images\/[^/]+$/, 'where a playout system offers its files');
   const [g, k, n] = out.show.graphics;
   assert.equal(g.template.fields[1].value, LOGO_PATH);
   assert.ok(g.template.html.includes(`src="${LOGO_PATH}"`));
   assert.deepEqual(g.template.assets.map((a) => a.path), ['images/own.png', LOGO_PATH], 'its own file stays for a cue that keeps it');
   assert.equal(k, show.graphics[1], 'a graphic that keeps its style');
   assert.equal(n, show.graphics[2], 'a graphic with no place for one');
-  assert.deepEqual(out.show.cues.map((c) => c.values.f1), [LOGO_PATH, 'images/guest.png', '', undefined, 'images/own.png', 'images/own.png', 'images/own.png']);
+  assert.deepEqual(out.show.cues.map((c) => c.values.f1), [LOGO_PATH, 'images/guest.png', '', undefined, LOGO_PATH, 'images/own.png', 'images/own.png', 'images/own.png']);
   const doc = out.library.find((d) => d.id === g.graphicId);
   assert.deepEqual(doc.entries.map((e) => e.values.f1), [LOGO_PATH, 'images/guest.png']);
   assert.equal(out.show.lookLogo, undefined);
+  // Connected data that names the design's picture, as on air; a cue that keeps its style keeps it.
+  assert.deepEqual(out.baked('g', undefined, { f1: 'images/own.png' }), { f1: LOGO_PATH });
+  assert.deepEqual(out.baked('g', { adjust: keep }, { f1: 'images/own.png' }), { f1: 'images/own.png' });
+  assert.deepEqual(out.baked('g', undefined, { f1: 'images/guest.png' }), { f1: 'images/guest.png' });
   assert.equal(withLookLogoBaked(out.show, out.library).show, out.show, 'baked once');
   for (const over of [{ lookLogo: false }, { lookLogo: undefined }, { lookApplied: undefined }]) {
     const off = { ...show, ...over };

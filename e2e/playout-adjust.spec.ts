@@ -703,19 +703,29 @@ test('the brand logo stands in for the design\'s own picture only, and arrives w
   // A second Take restates the values as they were given, the logo over them.
   await send({ t: 'update', data: { [field]: 'images/own.gif' }, appearance: logo }, { t: 'play' });
   await shows('brand', 'taken again');
-  // A report for a slot the design does not have harms nothing, and Off gives the design back.
-  await send({ t: 'update', data: {}, appearance: { v: 1, logo: { field: 'f99', src: logo.logo.src } } });
+  // A report from before the design was replaced can name a field that is gone, or a text now: neither
+  // is written, and the design's own picture is back.
+  const caption = doc.locator('#f0');
+  await send({ t: 'update', data: { f0: '' } });
+  for (const gone of ['f99', 'f0']) {
+    await send({ t: 'update', data: {}, appearance: { v: 1, logo: { field: gone, src: logo.logo.src } } });
+    await shows('own', gone);
+    await expect(caption).toHaveText('');
+    await send({ t: 'update', data: {}, appearance: logo });
+    await shows('brand', 'and the right one again');
+  }
   await send({ t: 'update', data: {}, appearance: { v: 1 } });
   await shows('own', 'off');
 });
 
-test('a reloaded /output shows the logo that was on air, though another graphic carries its file and it was turned off since', async ({ page }) => {
+for (const link of ['', '&scene=scA']) test(`a reloaded /output shows the logo that was on air, though another graphic carries its file and it was turned off since${link ? ' (an OBS scene link)' : ''}`, async ({ page }) => {
   // Published after Off and before Send: the file still travels, the report still names it.
   const src = 'images/look/a/mark.gif';
   const row = production({ Strap: { data: { f1: '' }, state: { groups: { main: 'in' }, appearance: { v: 1, logo: { field: 'f1', src } } }, event: 0 } });
   const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); };';
   row.output.graphics = row.output.graphics.map((g) => ({ ...g, html: '<img id="f1" class="x-logo">', js, assets: g.key === 'Bug' ? [{ path: src, data: PIXEL.brand }] : [] })) as never;
   await standInBackend(page, row);
-  await page.goto('/output?production=adjust-probe');
+  (row.output as { scenes?: unknown }).scenes = [{ id: 'scA', name: 'A', graphics: ['Strap'] }];
+  await page.goto(`/output?production=adjust-probe${link}`);
   await expect(page.frameLocator('iframe[title="Strap"]').locator('#f1')).toHaveAttribute('src', PIXEL.brand, { timeout: 20_000 });
 });

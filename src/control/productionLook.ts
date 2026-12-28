@@ -26,7 +26,7 @@ import type { AssetFile, SpxTemplate } from '../model/types.ts';
 import { isForeignGraphic } from '../model/foreignPackage.ts';
 import { canonicalJson } from '../backend/unitPatch.ts';
 import { contentHash } from '../model/contentHash.ts';
-import { LOOK_FONT_DIR, LOOK_LOGO_DIR, type AppliedLooks, type LookLayer } from './cueAdjust.ts';
+import { LOOK_FONT_DIR, LOOK_LOGO_DIR, isLogoSrc, type AppliedLooks, type LookLayer } from './cueAdjust.ts';
 import { brandSlotField } from '../model/brandSlot.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
 
@@ -83,12 +83,20 @@ export function brandIsNewer(show: { look?: ProjectBrand; brandId?: string }, sa
 /** What the look reads of a production. */
 type LookShow = { look?: ProjectBrand; lookApplied?: true; lookLogo?: boolean };
 
+/** A look's logo at the path a style names it by, or null for none, and for one no output would
+ *  draw: a stored or imported brand can hold any file (packs/graphicsPack.ts). */
+export function logoFileOf(look: ProjectBrand | null | undefined): AssetFile | null {
+  const logo = look?.logo;
+  if (!logo || typeof logo.path !== 'string' || typeof logo.data !== 'string' || !logo.data.startsWith('data:image/')) return null;
+  const path = lookAssetPath(logo, LOOK_LOGO_DIR);
+  return isLogoSrc(path) ? { ...logo, path } : null;
+}
+
 /** THE LOOK'S LOGO FILE, at the path a style names it by, once somebody has chosen it for this
  *  production. On or off, for the reason `lookImportedFace` gives. Null while nobody has: such a
  *  production's publish is what it always was. */
 export function lookLogoFile(show: LookShow | null | undefined): AssetFile | null {
-  const logo = show?.lookLogo === undefined ? undefined : show.look?.logo;
-  return logo && typeof logo.data === 'string' ? { ...logo, path: lookAssetPath(logo, LOOK_LOGO_DIR) } : null;
+  return show?.lookLogo === undefined ? null : logoFileOf(show.look);
 }
 
 /** The look's own files, which travel with a production: its imported face and its logo. */
@@ -280,16 +288,17 @@ export function lookReach(pool: readonly LookPoolGraphic[], look: ProjectBrand, 
   let type = 0;
   let accent = 0;
   let logo = 0;
+  const has = !!logoFileOf(look);
   const untouched: string[] = [];
   for (const g of pool) {
     const on = isForeignGraphic(g.template) ? undefined : lookLayerFor(layer, g.template);
     if (on?.font && faceResolves) type += 1;
     if (on?.vars?.accent) accent += 1;
-    const slot = look.logo && !isForeignGraphic(g.template) && logoSlotOf(g.template);
+    const slot = has && !isForeignGraphic(g.template) && logoSlotOf(g.template);
     if (slot) logo += 1;
     if (!on && !(slot && logoOn)) untouched.push(g.name);
   }
-  return { pool: pool.length, type, accent, logo: look.logo ? logo : null, untouched };
+  return { pool: pool.length, type, accent, logo: has ? logo : null, untouched };
 }
 
 /** A scope that keeps its own style out of the look (`keepStyle`). */

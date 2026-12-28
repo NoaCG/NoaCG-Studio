@@ -343,6 +343,8 @@ function readFontsOf(raw: unknown): FontDeclaration[] | undefined | null {
 export const LOOK_FONT_DIR = 'fonts/look/';
 export const LOOK_LOGO_DIR = 'images/look/';
 export const isLookFile = (path: string): boolean => path.startsWith(LOOK_FONT_DIR) || path.startsWith(LOOK_LOGO_DIR);
+/** A path an appearance may name a logo by (`readLogoOf`). */
+export const isLogoSrc = (src: unknown): src is string => typeof src === 'string' && src.length <= 300 && LOGO_SRC.test(src) && !src.includes('..');
 const LOGO_SRC = /^images\/look\/[\w./-]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
 
 /** An appearance's logo, checked: one this build cannot read is dropped and the rest applies, so the
@@ -351,7 +353,7 @@ function readLogoOf(raw: unknown): LogoSlot | undefined {
   const l = raw as { field?: unknown; src?: unknown } | null | undefined;
   if (!l || typeof l !== 'object') return undefined;
   if (typeof l.field !== 'string' || !/^\w{1,40}$/.test(l.field) || l.field === '__proto__') return undefined;
-  if (typeof l.src !== 'string' || l.src.length > 300 || !LOGO_SRC.test(l.src) || l.src.includes('..')) return undefined;
+  if (!isLogoSrc(l.src)) return undefined;
   return { field: l.field, src: l.src };
 }
 

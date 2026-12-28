@@ -187,7 +187,7 @@ export function activeEntryValues(graphic: SavedGraphic, library: GraphicDoc[]):
  *  (the one its link joins with, OS1a R11) and its connected values, since nothing else fills it when
  *  the network is gone. The dialog measures place and size with these, so the bake fits the words. */
 export function settledLoads(from: Show, records: GraphicDoc[], bound?: ResolvedValues): Map<string, { values: Record<string, string>; cue?: NonNullable<Show['cues']>[number] }> {
-  const { show, library } = withLookLogoBaked(from, records);
+  const { show, library, baked } = withLookLogoBaked(from, records);
   const names = sceneGraphicNames(show);
   const cues = [...sceneCueMap(show).values()].flat();
   return new Map(
@@ -195,7 +195,7 @@ export function settledLoads(from: Show, records: GraphicDoc[], bound?: Resolved
       const cue = cues.find((c) => c.sourceId === g.id);
       // A live candidate's or a typed cue's own values are not what it airs (`preparedCue`).
       const own = cue && preparedCue(cue) ? cue.values : {};
-      return [g.id, { cue, values: { ...activeEntryValues(g, library), ...own, ...bound?.[g.name] } }];
+      return [g.id, { cue, values: { ...activeEntryValues(g, library), ...own, ...baked(g.id, cue, bound?.[g.name]) } }];
     }),
   );
 }
@@ -407,7 +407,7 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
   // target other than the overlay or with the switch off (obsScenesOf answers none then).
   const scenes = targetId === CONTROLLER_TARGET && opts?.settledScenes ? obsScenesOf(show) : [];
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
-  const settled = scenes.length > 0 ? settledLoads(show, library, opts?.bound) : undefined;
+  const settled = scenes.length > 0 ? settledLoads(from, loadGraphics(), opts?.bound) : undefined;
   for (const graphic of show.graphics) {
     // A Google font's licence is added here (#3104) rather than in target.build, so the families
     // it could not fetch are named once for the whole production.

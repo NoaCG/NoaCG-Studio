@@ -1,6 +1,6 @@
 import type { ProjectBrand } from '../../model/brand';
 import { styleTerm } from '../../model/styleVocabulary';
-import type { LookException, LookReach } from '../../control/productionLook';
+import { logoFileOf, type LookException, type LookReach } from '../../control/productionLook';
 import { Swatch } from './CueAdjust';
 
 /**
@@ -89,6 +89,7 @@ export default function ProductionLook({
   const colour = (k: keyof typeof PALETTE_KEY, v: string) => look && edit({ ...look, palette: { ...look.palette, id: 'custom', [PALETTE_KEY[k]]: v } });
   const paletteOf = (k: keyof typeof PALETTE_KEY) => look?.palette[PALETTE_KEY[k]] ?? '#000000';
   const lock = readOnly || !look;
+  const logo = logoFileOf(look);
   return (
     <section className="pd-look" aria-label="Look" data-testid="production-look">
       <div className="pd-look-head">
@@ -163,12 +164,12 @@ export default function ProductionLook({
               <Swatch key={k} label={styleTerm(k).label} value={paletteOf(k)} disabled={lock} onPick={(v) => colour(k, v)} testId={`look-colour-${k}`} />
             ))}
           </div>
-          {look.logo && (
+          {logo && (
             <div className="pd-adjust-row">
               <span className="pd-adjust-label">Logo</span>
               <label className="pd-look-logo">
                 <input type="checkbox" checked={logoOn} disabled={lock} onChange={(e) => setLogoOn(e.target.checked)} data-testid="look-logo" />
-                <img src={typeof look.logo.data === 'string' ? look.logo.data : undefined} alt="Logo" />
+                <img src={logo.data as string} alt="Logo" />
               </label>
             </div>
           )}
