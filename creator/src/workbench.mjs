@@ -18,7 +18,7 @@ import { Projects } from './projects.mjs';
 import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
-import { nameOf, tune, tuned } from './tune.mjs';
+import { nameOf, sharing, tune, tuned } from './tune.mjs';
 import { versionsOf } from './versions.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
@@ -957,15 +957,27 @@ export class Workbench {
   }
 
   /** What a person can change of a graphic with a slider, a color or a list, as its files have it now. */
-  tuned(graphic) { return tuned(this.#ownFolder(graphic), this.#shape(graphic)); }
+  tuned(graphic) {
+    const about = tuned(this.#ownFolder(graphic), this.#shape(graphic));
+    return Promise.all([about, this.#sharing(graphic)]).then(([all, shared]) => ({ ...all, shared }));
+  }
+  /** By color: the other graphics that have the same one. */
+  #sharing(graphic) {
+    const others = this.graphics.filter(({ name, elsewhere }) => name !== graphic && !elsewhere);
+    return sharing(this.#ownFolder(graphic), this.#shape(graphic), others.map(({ name }) => ({ name, folder: this.#folder(name), size: this.#shape(name) })));
+  }
 
-  /** One such change, as the rows of the preview tell it. */
-  async tune(graphic, change) {
-    const label = await nameOf(this.#folder(graphic), this.#shape(graphic), change);
-    return this.#edit(graphic, label, (folder, { stage }) => {
-      const work = () => tune(folder, this.#shape(graphic), change);
+  /** One such change, as the rows of the preview tell it.
+   *  @param {boolean} [everywhere] a color changes in every graphic that has the same one, as one step */
+  async tune(graphic, change, everywhere = false) {
+    const own = await nameOf(this.#ownFolder(graphic), this.#shape(graphic), change);
+    const others = everywhere && typeof change.name === 'string' ? (await this.#sharing(graphic))[change.name] ?? [] : [];
+    return this.step(others.length ? `${own} in ${others.length + 1} graphics` : own, async ({ stage }) => {
+      const work = () => tune(this.#ownFolder(graphic), this.#shape(graphic), change);
       // The picture shows it already. Only another animation needs a new start.
-      return 'phase' in change ? work() : stage.shownAlready(graphic, work);
+      await ('phase' in change ? work() : stage.shownAlready(graphic, work));
+      for (const name of others) await tune(this.#ownFolder(name), this.#shape(name), change);
+      return [graphic, ...others];
     });
   }
 

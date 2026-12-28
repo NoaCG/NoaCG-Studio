@@ -32,7 +32,7 @@ void start({
       return how ? { ok: how === 'passed', output: 'The text is too small', ...(!['passed', 'fault'].includes(how) && { away: how }), ...(kept && { kept }) } : noacg(['validate', folder], { signal });
     },
     againAfter: 1000,
-    own: { old: path.join(root, 'old') },
+    own: { old: path.join(root, 'old'), first: process.env.CREATOR_FIRST === 'show' },
     documents: path.join(root, 'documents'),
     home: root,
     agents: [{ id: 'stand-in', name: 'Stand-in', needs: 'Needs a test', ways: [{ name: 'Sign in', is: true }], mode: 'default', auto: 'review', adapter: 'stand-in', asks: 'makes graphics without asking. It asks before every command.', unprotected: 'Nothing holds back a command that you allow.' }],

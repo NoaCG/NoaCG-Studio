@@ -8,13 +8,14 @@ import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
+import { BASICS } from './basics.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { follow, readRundown, REMEMBERED, rewritten, stillSaying } from './show.mjs';
+import { follow, readRundown, REMEMBERED, rewritten, stillSaying, writeRundown } from './show.mjs';
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
-import { freeName, KITS, maker, oldProjects, put, readPackage, readSet, write } from './starts.mjs';
+import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { bytesOf, changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { bytesOf, changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -55,6 +56,8 @@ function stays(about, had, values, held) {
 }
 /** Whether a graphic is still filled from the same place. */
 const samePlace = (one, other) => Boolean(one) === Boolean(other) && one?.file === other?.file && one?.sheet?.sheetId === other?.sheet?.sheetId;
+/** Which cells of a spreadsheet cannot be read. */
+const errorIn = ({ broken: { cells } }) => `${list(cells.length > 4 ? [...cells.slice(0, 3).map(({ at }) => at), `${cells.length - 3} more cells`] : cells.map(({ at }) => at))} ${cells.length === 1 ? 'has an error in it' : 'have errors in them'}`;
 const list = (names) => new Intl.ListFormat('en').format(names);
 
 export class Own {
@@ -75,15 +78,16 @@ export class Own {
    * @param {import('./workbench.mjs').Workbench} bench
    * @param {object} [options]
    * @param {string} [options.old] where earlier test versions kept their projects
+   * @param {boolean} [options.first] whether the very first start opens a show
    * @param {typeof fetch} [options.request] for Google Sheets
    * @param {typeof maker} [options.make] opens NoaCG's own maker
    */
-  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker } = {}) {
-    Object.assign(this, { bench, old, request, make });
+  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker, first = true } = {}) {
+    Object.assign(this, { bench, old, request, make, first });
   }
 
   async view(project) {
-    if (!project) return { busy: this.#busy, old: await this.#earlier() };
+    if (!project) return { busy: this.#busy, old: await this.#earlier(), begins: await this.#begins() };
     const [tables, given, dropped, brand] = await Promise.all([this.#tables(project), this.#there(project), this.#there(project, this.#dropped ? [this.#dropped] : []), this.brand(project)]);
     return {
       busy: this.#busy,
@@ -464,7 +468,7 @@ export class Own {
   async #fill(graphic, read, { file, sheet, label, ...at }, said, set) {
     const { folder, entry } = this.bench.graphic(graphic);
     const about = await graphicAbout(folder, entry);
-    const { values, missing: gone, problems } = await sheetValues(about, read);
+    const { values, unknown, missing: gone, problems } = await sheetValues(about, read);
     const now = await valuesOf(folder, entry);
     const { hand = {}, ...before } = this.bench.project.sheets?.[graphic] ?? {};
     const cells = { ...values };
@@ -474,6 +478,7 @@ export class Own {
     for (const [field] of kept) delete values[field];
     if (named.length) said.push(`Changed by hand, so it stays: ${list(named.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
     if (missing.length) said.push(`Not in the spreadsheet: ${list(missing.length > 4 ? [...missing.slice(0, 3), `${missing.length - 3} more`] : missing)}. They stay as they were. "New spreadsheet" makes one with every value.`);
+    if (unknown.length) said.push(`${errorIn(read)}, so ${list(unknown.map((field) => about.fields.find((one) => one.field === field)?.title ?? field))} ${unknown.length === 1 ? 'stays' : 'stay'} as before.`);
     said.push(...problems.map((one) => `${one}.`));
     // One that was pasted has no place to read it from again. Then the one from before stays.
     const from = file ? { file, ...sheetIn(at), label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
@@ -806,6 +811,7 @@ export class Own {
         const name = await keepTable(project.folder, tab === undefined || only ? file : `${path.parse(file).name} ${tab}`, toCsv(one.read.rows));
         await this.#from(name, one.source, one.label);
         one.name = name;
+        if (one.read.broken) said.push(`${one.label}: ${errorIn(one.read)}, so ${one.read.broken.cells.length === 1 ? 'it counts' : 'they count'} as empty.`);
       }
       return [...new Set(changed)];
     });
@@ -873,6 +879,11 @@ export class Own {
         said.push(`${read.problem}${followers.length ? ` What it had stays in ${list(followers.map(([graphic]) => this.#titleOf(graphic)))}.` : ''}`);
         continue;
       }
+      // All or nothing: with a part of the table, new and old numbers would be on air beside each other.
+      if ((await Promise.all(followers.map(([graphic, link]) => this.#unknown(graphic, link, read)))).some(Boolean)) {
+        said.push(`${read.name}: ${errorIn(read)}, so nothing was taken from it. What it had stays in ${list(followers.map(([graphic]) => this.#titleOf(graphic)))}.`);
+        continue;
+      }
       await this.#from(name, source, project.sources[name].label);
       const before = await this.#rows(project, name).catch(() => [[]]);
       const text = toCsv(read.rows);
@@ -883,6 +894,12 @@ export class Own {
     }
     if (JSON.stringify(links) !== had) await this.#keepLinks(project, links);
     return { changed, fresh };
+  }
+
+  async #unknown(graphic, link, read) {
+    if (!read.broken) return false;
+    const { folder, entry } = this.bench.graphic(graphic);
+    return isUnknown(read, await graphicAbout(folder, entry), link);
   }
 
   /** The texts of all graphics now, without numbers and colors. Of a menu all that it offers: a team can be a choice there. */
@@ -1145,17 +1162,28 @@ export class Own {
   kits() { return KITS; }
 
   /** @param {string} id of a kit
-   *  @param {string[]} designs which of its graphics */
-  async start(id, designs) {
+   *  @param {string[]} designs which of its graphics
+   *  @param {object} [look] the colors and the typeface, for a kit that takes them */
+  async start(id, designs, look) {
     const kit = KITS.find((one) => one.id === id);
     const wanted = kit?.graphics.filter(({ design }) => designs.includes(design)) ?? [];
     if (!wanted.length) throw new Error('Choose a graphic first.');
     const label = wanted.length === 1 ? `Added ${wanted[0].name}` : `Added ${wanted.length} graphics from ${kit.name}`;
+    if (kit.looks) return this.#build(label, readBasics(designs, look));
     if (!kit.set) return this.#build(label, wanted.map((one) => ({ ...one, palette: kit.palette })));
     const { project } = this.bench;
     const { graphics, workbook } = await this.during(`Loading ${kit.name}`, () => readSet(kit, wanted.map(({ name }) => name), this.request));
     this.#here(project);
-    await this.#build(label, graphics, { workbook: { name: kit.name, bytes: workbook } });
+    await this.#build(label, graphics, workbook && { workbook: { name: kit.name, bytes: workbook } });
+  }
+
+  /** Whether nobody has had a project in this Creator yet, also none that is off the list now. */
+  async #begins() { return this.first && !(await this.#earlier()).length && !(await this.bench.projects.list({ removed: true })).length; }
+
+  /** The very first start: a small finished show, as an ordinary project. */
+  async begin() {
+    if (this.bench.project || !await this.#begins()) return;
+    await this.during('Making your first show', () => this.#newProject('My first show', { graphics: readBasics(BASICS.graphics.map(({ design }) => design)), cues: BASICS.show.map((graphic) => ({ graphic, label: graphic })) }));
   }
 
   /** A graphic that was made elsewhere. Of several in one ZIP the person chooses one. */
@@ -1262,14 +1290,18 @@ export class Own {
   }
 
   async #fromEarlier({ id, file }) {
-    const { title, graphics, tables } = await readPackage(file);
-    // Made beside the projects first, so that a failure leaves no half project.
+    const { title, ...all } = await readPackage(file);
+    await this.#newProject(title, all, { from: id });
+  }
+
+  /** A project that begins with these graphics. They are made beside the projects first, so that a failure leaves no half project. */
+  async #newProject(title, { graphics, tables = [], cues }, about = {}) {
     const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-creator-'));
     try {
       const { sources } = await this.#write(scratch, graphics, tables);
-      const project = await this.bench.projects.create(title);
-      await fs.cp(scratch, project.folder, { recursive: true });
-      await this.bench.projects.update(project.id, { from: id, sources });
+      if (cues) await writeRundown(scratch, { cues });
+      const project = await this.bench.projects.create(title, scratch);
+      await this.bench.projects.update(project.id, { ...about, sources });
       await this.bench.open(project.id);
     } finally {
       await fs.rm(scratch, { recursive: true, force: true, maxRetries: 5 });

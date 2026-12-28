@@ -6,7 +6,12 @@ The newest version stands first. Its section is the text of its release page.
 
 The first version for everybody to try. It is an alpha: expect faults, and check every graphic before a show.
 
+- The first start opens a small finished show that you can change right away. The same set, Basics, stands first under
+  Templates: names, a topic, a list, a corner mark, a title, a starting soon screen and a last one. Choose one color and
+  one typeface for all of it.
+- Change a color once, and it changes in every graphic that has the same one.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.

@@ -11,6 +11,7 @@ const read = (name) => readFileSync(join(here, name), 'utf8');
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const items = (list) => ['', ...list].map((c) => ({ text: c || '-', value: c }));
 const lists = { colour: items(COLOURS), kit: items(KITS) };
+const declared = (more) => (!more ? '' : more.warnEmpty ? ` data-warn-empty="${more.warnEmpty}"` : ` data-order='${JSON.stringify(more)}'`);
 const shared = `${read('../../duel-cup/parts/read.js')}\n${read('common.js')}`;
 
 for (const g of [...graphics, ...bugs]) {
@@ -24,7 +25,7 @@ for (const g of [...graphics, ...bugs]) {
     description: g.description, playserver: 'OVERLAY', playchannel: '1', playlayer: String(g.layer), webplayout: String(g.layer),
     out: 'manual', steps: String(g.steps ?? 1), dataformat: 'json', uicolor: '3', DataFields: fields,
   };
-  const holders = fields.map((f, i) => `  <div id="${f.field}" ${g.clocks?.[f.field] ?? 'class="holder"'}${g.fields[i][3] ? ` data-order='${JSON.stringify(g.fields[i][3])}'` : ''}>${escape(f.value)}</div>`).join('\n');
+  const holders = fields.map((f, i) => `  <div id="${f.field}" ${g.clocks?.[f.field] ?? 'class="holder"'}${declared(g.fields[i][3])}>${escape(f.value)}</div>`).join('\n');
   writeFileSync(join(out, 'template.html'), `<script>\n  window.SPXGCTemplateDefinition = ${JSON.stringify(definition, null, 2).replace(/\n/g, '\n  ')};\n</script>\n\n<div id="root"${g.root ? ` ${g.root}` : ''}>\n${holders}\n${read(`${part}.html`).trimEnd()}\n</div>\n`);
   writeFileSync(join(out, 'style.css'), `${read('common.css')}\n${read(`${part}.css`)}`);
   // The bug's buttons are found on the page by name, so its code is not wrapped in a function.

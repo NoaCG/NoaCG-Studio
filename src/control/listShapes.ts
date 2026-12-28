@@ -10,6 +10,7 @@
 import type { FieldDescriptor } from '../model/fieldModel';
 import { listFormatFor, type TableCells } from './contentFormats';
 import { listEdits } from './listTable';
+import { litNamesOf } from './litNames';
 
 /** The rows and columns of a list whose title names none, and how the graphic parts a line: at each
  *  "|", the last cell taking what is left (`first`), or at the last "|" alone, so that a name may hold
@@ -59,12 +60,15 @@ export function listShapeOf(template: { js?: string; html?: string }, fieldId: s
   return format.cells ? CELLS[format.cells] : { columns: ['Time', 'Programme'], reading: 'first' };
 }
 
-/** A graphic's fields, its lists with their shape. */
-export const withListShapes = (descriptors: FieldDescriptor[], template: { js?: string; html?: string }): FieldDescriptor[] =>
-  descriptors.map((d) => {
+/** A graphic's fields, its lists with their shape and the box that names a row of one with its list. */
+export const withListShapes = (descriptors: FieldDescriptor[], template: { js?: string; html?: string }): FieldDescriptor[] => {
+  const lit = litNamesOf(template.js ?? '');
+  return descriptors.map((d) => {
+    if (d.key === lit?.key && d.kind === 'text') return { ...d, names: lit.names };
     const shape = d.kind === 'lines' ? listShapeOf(template, d.key) : null;
     return shape ? { ...d, list: shape } : d;
   });
+};
 
 /** The columns of a standings list under its headings, "W | L | PTS", without the empty ones, which the
  *  graphic draws no column for either; none for a list with no headings, or with more than a table takes.
@@ -74,10 +78,14 @@ export function headedColumns(headings: string): string[] {
   return names.length === 0 || names.length > 9 ? [] : ['Name'].concat(names);
 }
 
-/** A graphic's fields, each list whose columns another field names with those it names now. */
-export function underHeadings(descriptors: FieldDescriptor[], valueOf: (key: string) => unknown): FieldDescriptor[] {
-  if (!descriptors.some((d) => d.list?.headings)) return descriptors;
-  return descriptors.map((d) => (d.list?.headings ? { ...d, list: { ...d.list, columns: headedColumns(String(valueOf(d.list.headings) ?? '')) } } : d));
+/** A graphic's fields, each that reads another field with what that one holds now: a list with the columns
+ *  its headings name, and a box of names with the list it names a row of. */
+export function linkedFields(descriptors: FieldDescriptor[], valueOf: (key: string) => unknown): FieldDescriptor[] {
+  if (!descriptors.some((d) => d.list?.headings || d.names)) return descriptors;
+  return descriptors.map((d) => {
+    if (d.names) return { ...d, names: { ...d.names, text: String(valueOf(d.names.list) ?? '') } };
+    return d.list?.headings ? { ...d, list: { ...d.list, columns: headedColumns(String(valueOf(d.list.headings) ?? '')) } } : d;
+  });
 }
 
 /** A list's text as the tables read it (`into`), and an edited table as the graphic's text (`out`). It

@@ -20,7 +20,7 @@ import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../c
 import { clockSettingFields } from '../../control/airState';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listShape } from '../../control/listTable';
-import { listClearing, underHeadings } from '../../control/listShapes';
+import { listClearing, linkedFields } from '../../control/listShapes';
 import { orderRuleOf } from '../../control/listOrder';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
@@ -1665,6 +1665,7 @@ export default function CueEditor({
   ownReader,
   candidate,
   unread,
+  emptyOf,
   picker,
   typed = null,
   typedForm = null,
@@ -1758,6 +1759,8 @@ export default function CueEditor({
   candidate: CueCandidate | null;
   /** Why this cue's Take would air the graphic's sample in a connected field (#4119), or null. */
   unread: string | null;
+  /** What a Take of the cue would air its graphic without (#4831), by its values as typed. */
+  emptyOf: (cue: ShowCue, own: Record<string, string>) => string | null;
   /** Which person the cue shows (E7.2a), null when no collection serves its graphic. */
   picker: CandidatePicker | null;
   /** The typed data switch (E1.2a), null when the cue's graphic declares no OGraf schema. */
@@ -1794,7 +1797,7 @@ export default function CueEditor({
         '',
     ]),
   );
-  const descriptors = underHeadings(graphicFields, (key) => headingValues[key]);
+  const descriptors = linkedFields(graphicFields, (key) => headingValues[key]);
   const descriptorByKey = new Map(descriptors.map((d) => [d.key, d]));
   /** Rows and columns, where the graphic's titles say them (control/fieldTable.ts): the bands are then
    *  what stands before the table, the table, and what stands after it. */
@@ -1810,6 +1813,7 @@ export default function CueEditor({
    *  by itself. Undo brings back every cell nobody has written in since. */
   const buttons = eventButtons(poolGraphic.template.js);
   const clockSetting = clockSettingFields(poolGraphic.template.html, poolGraphic.template.js);
+  const emptyNote = emptyOf(editingCue, editingView.values);
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {
@@ -2079,6 +2083,7 @@ export default function CueEditor({
           </span>
         )}
         {unread && <span className="pd-unsent-note" data-testid="cue-unread">{unread}</span>}
+        {emptyNote && <span className="pd-unsent-note" data-testid="cue-empty">{emptyNote}</span>}
         {typed && (
           <label className="pd-typed-switch" data-testid="cue-typed">
             <input type="checkbox" checked={typed.on} onChange={(e) => typed.toggle(e.target.checked)} data-testid="cue-typed-toggle" />

@@ -132,11 +132,11 @@ export const rs01: TemplateVariant = defineResultsVariant(
 /* ── The spotlight (applied by the machine's state, never by a data update). ── */
 
 /* Everything that is not the spotlit player falls back. */
-.${P}-spotlit .${P}-row {
+.${P}-lit .${P}-row {
   opacity: 0.45;
 }
 
-.${P}-spotlit .${P}-row-on {
+.${P}-lit .${P}-row-on {
   opacity: 1;
   background: rgba(0, 0, 0, 0.6);
 }
@@ -152,7 +152,7 @@ export const rs01: TemplateVariant = defineResultsVariant(
   background: var(--accent);
 }
 
-.${P}-spotlit .${P}-row-on .${P}-row-note {
+.${P}-lit .${P}-row-on .${P}-row-note {
   color: var(--accent);
 }`,
   }),

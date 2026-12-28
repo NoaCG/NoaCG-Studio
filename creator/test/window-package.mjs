@@ -47,6 +47,9 @@ try {
   if (await window.isVisible('#options')) await window.click('#options button:has-text("Close")');
   // Nobody is signed in on a new computer, so the page to sign in on comes first.
   if (await window.isVisible('#without')) await window.click('#without');
+  // On a new computer a finished show opens first.
+  const { begins, project: there } = await window.evaluate(() => window.creator.do('view'));
+  if (begins || there) { await window.waitForSelector('#strip button:has-text("Thank you")'); await window.click('#home'); }
   await window.click('#newproject');
   await window.fill('#name', `Trial ${Date.now()}`);
   await window.click('#new button');
