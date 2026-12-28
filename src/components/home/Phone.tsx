@@ -1,3 +1,4 @@
+import { pageFoot } from '../save/StorageAlertNotice';
 import type { ReactNode } from 'react';
 import BrandLogo from '../BrandLogo';
 import HoldButton from './HoldButton';
@@ -85,7 +86,7 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
         )}
       </main>
       {!instead && (
-        <footer className="phone-foot">
+        <footer className="phone-foot" ref={pageFoot}>
           <p className={line?.bad ? 'status-bad' : 'status-ok'} role="status" data-testid="phone-line">{line?.text}</p>
           {locked && <HoldButton className="primary phone-unlock" prefix="Hold to " label="unlock" disabled={unlockOff} onHold={onUnlock} testId="phone-unlock" />}
         </footer>

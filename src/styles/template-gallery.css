@@ -119,6 +119,32 @@ body:has(.gallery-backdrop.wz-full) .analytics-consent p { display: inline; marg
   }
 }
 
+/* A failed save on a page that runs a show (components/save/StorageAlertNotice.tsx). Its text scrolls
+   inside, so it never grows over the page and Close is always seen. It stands above the page's foot,
+   or over the storage warning, whose room the page has given up already. */
+.storage-alert-notice { bottom: calc(8px + var(--account-notice-height, 0px)); padding: 10px 12px; gap: 12px; align-items: start; border-color: var(--danger); background: var(--bg-panel-2); }
+.storage-alert-notice > div { max-height: 96px; overflow-y: auto; scrollbar-width: thin; }
+.storage-alert-notice strong, .storage-alert-notice p { margin-bottom: 4px; line-height: 1.4; }
+.storage-alert-notice .status-bad { color: var(--danger); }
+.phone ~ .storage-alert-notice { bottom: calc(8px + var(--account-notice-height, 0px) + var(--foot-height, 0px)); }
+@media (max-width: 900px) {
+  .playout-dashboard ~ .storage-alert-notice { bottom: calc(8px + var(--account-notice-height, 0px) + var(--foot-height, 0px)); }
+}
+.storage-health-notice ~ .storage-alert-notice { bottom: calc(8px + var(--account-notice-height, 0px)); }
+@media (max-width: 600px) {
+  .storage-alert-notice { grid-template-columns: minmax(0, 1fr) auto; }
+}
+/* A dock in OBS starts at about 80 px. The storage warning scrolls inside there, so the dock keeps
+   most of the window; a failed save's Close goes under its text, within the same height. */
+@media (max-width: 239px) {
+  .storage-health-notice { left: 4px; right: 4px; width: auto; grid-template-columns: minmax(0, 1fr); padding: 8px 6px; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; scrollbar-width: thin; }
+  .storage-health-notice button { padding-inline: 4px; }
+  .storage-health-notice-actions { flex-wrap: wrap; }
+  .storage-health-notice-actions button { white-space: normal; }
+  .storage-alert-notice { grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: none; }
+  .storage-alert-notice > div { max-height: 56px; }
+}
+
 .gallery-modal {
   background: var(--bg-2);
   border: 1px solid var(--border);

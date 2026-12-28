@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { takeBar } from '../save/StorageAlertNotice';
 import { clearedStore } from '../../control/fieldTable';
 import { endPractice, routeHash, startPractice, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
@@ -7359,7 +7360,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         <div className="pd-verbcol">
         {/* The verbs, with the keys that fire them. All out lives in the header — it is the
             panic control and must not sit beside the ones used every minute. */}
-        <div className="pd-verbs" data-testid="production-verbs">
+        <div className="pd-verbs-room" />
+        <div className="pd-verbs" ref={takeBar} data-testid="production-verbs">
           {/* There is no → Preview button (2026-08-22). PREVIEW here is a local stage that
               already follows the selection, so the verb re-selected the cue that was on it and
               nothing else — while sitting second-loudest on a bar where every other control
