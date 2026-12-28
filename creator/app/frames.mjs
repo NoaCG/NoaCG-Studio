@@ -174,6 +174,39 @@ function inBox(left, top, right, bottom) {
 }
 export const within = (box) => `(${inBox})(${box.map(Number).join(', ')})`;
 
+/** Where the texts and the filled shapes of a graphic are, in the units of a picture 1920 wide, for the drawing
+ *  that turns into it. `c` is 1 for a shape in a strong color. */
+function shapes() {
+  const parts = [];
+  const [full, tall] = [innerWidth, innerHeight];
+  const add = (k, c, { x, y, width, height }) => {
+    if (width < 4 || height < 4 || x >= full || y >= tall || x + width <= 0 || y + height <= 0 || (width >= full * 0.98 && height >= tall * 0.98)) return;
+    parts.push({ k, c, ...Object.fromEntries(Object.entries({ x, y, w: width, h: height }).map(([name, value]) => [name, Math.round(value * 1920 / full)])) });
+  };
+  for (const element of document.body?.querySelectorAll('*') ?? []) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const box = element.getBoundingClientRect();
+    // The ground of a box is often drawn by its own ::before or ::after, as large as the box.
+    const own = getComputedStyle(element);
+    const grounds = [own, ...['::before', '::after'].map((part) => getComputedStyle(element, part)).filter(({ content, position, width, height }) => content !== 'none' && position === 'absolute' && Number.parseFloat(width) >= element.offsetWidth * 0.9 && Number.parseFloat(height) >= element.offsetHeight * 0.9)];
+    const color = grounds.map(({ backgroundColor }) => (backgroundColor.match(/[\d.]+/g) ?? []).map(Number)).find(([, , , a = 1]) => a > 0.05);
+    if (color || grounds.some(({ backgroundImage }) => backgroundImage !== 'none') || element.matches('img, video, canvas, svg')) {
+      const corner = Number.parseFloat(own.borderTopLeftRadius);
+      const round = Math.abs(box.width - box.height) < 4 && (own.borderTopLeftRadius.endsWith('%') ? corner >= 50 : corner >= box.width * 0.45);
+      const [r, g, b] = color ?? [0, 0, 0];
+      add(round ? 'dot' : 'box', Math.max(r, g, b) - Math.min(r, g, b) > 70 ? 1 : 0, box);
+    }
+    for (const node of element.childNodes) {
+      if (node.nodeType !== 3 || !node.data.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      add('text', 0, range.getBoundingClientRect());
+    }
+  }
+  return parts.slice(0, 60);
+}
+export const shapesOf = () => `(${shapes})()`;
+
 /** The size, typeface and color of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);
