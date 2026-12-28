@@ -588,6 +588,8 @@ function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[],
   const out = new Set<string>();
   const now = new Map(rows.map((r) => [r.id, r.words]));
   const numbers = [...book.numbers].filter(([, n]) => n.graphic === graphic).map(([id]) => id);
+  /** From one number to one other: how many of its texts went there. Two are a guest who moved, not a title handed over. */
+  const went = new Map<string, number>();
   for (const { key, kind } of fields) {
     const had = new Map<string, Set<string>>();
     for (const id of numbers) for (const word of [made(id, key), last(id, key)]) if (word !== '') had.set(word, (had.get(word) ?? new Set()).add(id));
@@ -602,10 +604,17 @@ function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[],
     const from = came.flatMap(gone);
     const left = came.some((r) => [...had.get(r.words[key])!].some((id) => id !== r.id && now.get(id)?.[key] !== r.words[key]));
     const many = came.length > 1 && left;
-    // With several rows moved, a new text in the first one's old place is no handover: Nina typed above the others.
-    if (many) from.push(...numbers.filter((id) => came.some((r) => r.id !== id && last(id, key) === r.words[key] && now.get(id)?.[key] !== r.words[key])));
-    if (many || (from.length && (kind === 'text' || kind === 'lines'))) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
+    const text = kind === 'text' || kind === 'lines';
+    for (const r of came) for (const id of numbers) {
+      if (id === r.id || last(id, key) !== r.words[key] || now.get(id)?.[key] === r.words[key]) continue;
+      // With several rows moved, a new text in the first one's old place is no handover: Nina typed above the others.
+      if (many) from.push(id);
+      const pair = JSON.stringify([id, r.id]);
+      if (text) went.set(pair, (went.get(pair) ?? 0) + 1);
+    }
+    if (many || (from.length && text)) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
   }
+  for (const [pair, texts] of went) if (texts > 1) for (const id of JSON.parse(pair) as string[]) out.add(id);
   return out;
 }
 

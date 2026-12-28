@@ -120,7 +120,7 @@ Landed in #4069. Issue #4059. A repair of what is live, separate from the approv
   later and used when its size and time are the same. One that keeps changing is used between two writes,
   so a file written all the time keeps updating the graphic; one that only grows gets about 2.5 seconds
   first. So does one that gets smaller for the first time in a read, or was away: a new file is being
-  written. Smaller a second time, it is written all the time. A file found empty must still be so at the next read before it clears anything.
+  written. Smaller a second time, or after it grew, it is written all the time. A file found empty must still be so at the next read before it clears anything.
 - **A file that is away for a moment (#4595):** Excel saves by deleting the old file and giving a new one its
   name. A file that is not there, or that another program holds, is looked for every half second for 2.5
   seconds before the line says so. After that it is not waited for again until it has been found once. It

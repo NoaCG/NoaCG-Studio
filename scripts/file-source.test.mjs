@@ -552,29 +552,51 @@ test('a file that is held for a moment, or gets smaller, is not taken half way t
     }
   }
   // One that goes up and down all the time goes on updating, over a folder that takes its time too.
-  for (const every of [100, 450]) {
+  for (const [every, slow, sizes] of [[100, 30, [2, 1]], [450, 30, [2, 1]], [310, 100, [4, 1, 3, 1, 2]], [310, 100, [1, 2, 3, 4]]]) {
     const busy = fakeHandle('ticker.csv', 'A line\n');
     const r = reader(busy);
     const real = busy.getFile;
     busy.getFile = async () => {
-      await new Promise((resolve) => r.clock.setTimer(resolve, 30));
+      await new Promise((resolve) => r.clock.setTimer(resolve, slow));
       const file = await real();
       const at = busy.lastModified;
       return { ...file, arrayBuffer: async () => {
-        await new Promise((resolve) => r.clock.setTimer(resolve, 30));
+        await new Promise((resolve) => r.clock.setTimer(resolve, slow));
         if (busy.lastModified !== at) throw Object.assign(new Error('changed'), { name: 'NotReadableError' });
         return file.arrayBuffer();
       } };
     };
     let n = 0;
     const write = () => {
-      busy.save(n++ % 2 ? 'A longer line\n' : 'Short\n');
+      busy.save(`${n} ${'x'.repeat(10 * sizes[n % sizes.length])}\n`);
+      n += 1;
       r.clock.setTimer(write, every);
     };
     r.clock.setTimer(write, every);
     await r.clock.advance(60_000);
-    assert.ok(!r.statuses.some((s) => s.stale), `written every ${every} ms`);
+    assert.ok(!r.statuses.some((s) => s.stale) && r.writes.length > 10, `written every ${every} ms: ${r.writes.length} updates`);
     r.reader.stop();
+  }
+});
+
+test('which text of a moving file is taken: a new one when it is written, one that goes up and down between two writes', async () => {
+  // What stands in the file after each wait, null while it is away, and what is taken.
+  for (const [texts, taken] of [
+    [['aaaaaa', 'b', 'bb', 'bbb', 'bbb'], 'bbb'], // smaller: a new file
+    [['aaaaaa', 'bbb', 'b', 'bb', 'bb'], 'b'], // smaller twice
+    [['a', 'bbb', 'b', 'bb', 'bb'], 'b'], // smaller after it grew
+    [['aa', 'bb', null, 'cc', 'ccc', 'ccc'], 'ccc'], // away, though it had stopped growing
+    [['aaaa', 'bb', null, 'ccc', 'c', 'cc', 'cc'], 'cc'], // away, and what was seen before counts no more
+    [['a', 'bb', null, 'ccc', 'c', 'cc', 'cc'], 'cc'],
+  ]) {
+    const handle = fakeHandle('ticker.csv', texts[0]);
+    let waits = 0;
+    const file = fileRead({ handle: async () => handle, format: 'csv', wait: async () => {
+      const next = texts[Math.min((waits += 1), texts.length - 1)];
+      handle.missing = next === null;
+      if (next !== null && next !== handle.body) handle.save(next);
+    } });
+    assert.deepEqual((await file.read(signal())).rows, [[taken]], texts.join(' '));
   }
 });
 
@@ -1358,6 +1380,14 @@ test('through the Bridge a file is followed, held while the Bridge is stopped, a
     }
     assert.deepEqual((await back.read(signal())).rows, [['Turku']], code);
   }
+  // In the browser too, where nothing was chosen for a while.
+  const files = [fakeHandle('ticker.csv', 'Kotka\n'), null, fakeHandle('ticker.csv', 'Vaasa\n')];
+  const chosen = fileRead({ handle: async () => files[0], format: 'csv', wait: async () => {} });
+  assert.deepEqual((await chosen.read(signal())).rows, [['Kotka']]);
+  files.shift();
+  assert.equal((await chosen.read(signal())).ok, false);
+  files.shift();
+  assert.deepEqual((await chosen.read(signal())).rows, [['Vaasa']]);
   // A slow folder says nothing of the file: no bytes are sent again.
   const slowly = fakeBridge('Kotka\n');
   const handle = bridgeFileHandle(ref, 'ticker.csv', slowly.ask);

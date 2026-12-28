@@ -310,6 +310,7 @@ test('words that moved by one row are not ticked', async () => {
   assert.deepEqual(moved(down([0, 1, 2])), [true, all], 'a guest typed at the top');
   assert.deepEqual(moved(down([1])), [true, all], 'the same in one column');
   assert.deepEqual(moved((f) => { move(f, 'b', 'c'); move(f, 'a', 'b'); type(f, 'a', 'Name', 'Nina'); }), [true, all.slice(0, 3)], 'over the last one');
+  assert.deepEqual(moved((f) => { move(f, 'c', empty); type(f, 'c', 'Cue', 'Nina'); type(f, 'c', 'Name', 'Nina'); type(f, 'c', 'Title', 'Poet'); }), [true, all.slice(2)], 'one guest moved, and a new one in the old place');
   // A fourth Guest who stays one: only the corrected name.
   updateShowCue('show', 'a', { values: { f1: 'Guest' } });
   updateShowCue('show', 'b', { values: { f1: 'Host' } });
@@ -329,7 +330,7 @@ test('words that moved by one row are not ticked', async () => {
   const file = await made();
   move(file, 'a', 'c', [2]);
   const { list } = look(file);
-  assert.deepEqual([list.moved, ticks({ list })], [true, { a: false, c: false }]);
+  assert.deepEqual([list.moved, ticks({ list }), list.lines.map((l) => l.moved)], [true, { a: false, c: false }, [true, true]]);
 });
 
 test('a teammate’s change that came during the save is seen, and names compare without their spaces', async () => {
@@ -467,6 +468,9 @@ test('a list made again: a cue on air keeps the tick a person gave it only while
   assert.deepEqual([...keptTicks(was, look(file, { air: { cues: new Set(['a', 'b']), folders: new Set() } }).list)], ['a'], 'gone on air since');
   updateShowCue('show', 'a', { values: { f1: 'Mine' } });
   assert.deepEqual([...keptTicks(was, look(file, { air }).list)], ['b'], 'changed in NoaCG since');
+  // On air before, and now its words have moved too, or it seems so.
+  assert.deepEqual([...keptTicks({ list, ticked: new Set(['a']) }, { ...list, lines: list.lines.map((l) => ({ ...l, moved: true })) })], []);
+  type(file, 'b', 'Title', 'B');
   // In doubt before for another reason.
   const both = look(file).list;
   const kept = (now) => [...keptTicks({ list: both, ticked: new Set(['a']) }, look(file, { air: now }).list)];
