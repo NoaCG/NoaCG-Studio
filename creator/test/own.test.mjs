@@ -577,6 +577,35 @@ test('after a refresh the graphics that still show the old name are named', asyn
   assert.match((await bench.view()).notice, /Nothing new/);
 });
 
+test('another match beside the league table names no graphic, and neither do colors and choices', async () => {
+  const [one, two] = await graphics();
+  await bench.own.add([file('match.csv', 'Nr,Name,Role\n1,Foxes,Bears\n')]);
+  await bench.own.add([file('league.csv', 'Place,Name,Role\n1,Foxes,Bears\n2,Wolves,Lynx\n')]);
+  await bench.own.follow(one, 'match.csv');
+  await bench.own.follow(two, 'league.csv');
+  file('match.csv', 'Nr,Name,Role\n1,Wolves,Lynx\n');
+  await bench.own.refresh('match.csv');
+  assert.deepEqual([await values(one), await values(two), (await bench.view()).notice], [{ f0: 'Wolves', f1: 'Lynx' }, { f0: 'Foxes', f1: 'Bears' }, null]);
+  // What is no text of the show is not looked at.
+  await bench.own.follow(two, null);
+  const page = path.join(project, two, 'index.html');
+  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('"field":"f0","ftype":"textfield"', '"field":"f0","ftype":"dropdown"').replace('"value":"Foxes"', '"value":"Wolves"'));
+  file('match.csv', 'Nr,Name,Role\n1,Owls,Lynx\n');
+  await bench.own.refresh('match.csv');
+  assert.deepEqual([(await values(one)).f0, (await values(two)).f0, (await bench.view()).notice], ['Owls', 'Wolves', null]);
+});
+
+test('a leftover row beside names does not stop the question about a newer file', async () => {
+  const [one] = await graphics();
+  await bench.own.add([file('a.xlsx', await workbook({ Status: [['Rehearsal 20:15'], ['Counted', '38']] }))]);
+  const [table] = (await bench.view()).tables.map(({ name }) => name);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ [one]: { table, cells: { f0: 'Counted' }, row: { column: 'Rehearsal 20:15', value: 'Counted' } } }));
+  await bench.own.add([file('b.xlsx', await workbook({ Status: [['Rehearsal 22:40'], ['Counted', '97']] }))]);
+  const { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  assert.equal((await values(one)).f0, '97');
+});
+
 test('two files that come one after the other are each asked about', async () => {
   const [one, two] = await graphics();
   const votes = (count) => `Title,Votes\n1,${count}\n`;

@@ -334,24 +334,41 @@ export function changedValues(before, after, about, link, values) {
 }
 
 const textsIn = (value) => String(value ?? '').split(/[\n|]/).map((one) => one.trim()).filter(Boolean);
-const holds = (value, text) => {
-  const [all, one] = [String(value ?? '').toLowerCase(), text.toLowerCase()];
+const holds = (all, one) => {
   const letter = (at) => /[\p{L}\p{N}]/u.test(all[at] ?? '');
   for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + 1)) if (!letter(at - 1) && !letter(at + one.length)) return true;
   return false;
 };
 /**
  * Texts that a spreadsheet replaced and that another graphic still shows: a team that has another name now.
- * @param {Record<string, Record<string, string>>} before the values of all graphics
+ * Another choice is no other name: a text that a table in use still holds is left out.
+ * @param {Record<string, Record<string, string>>} before the texts of all graphics
  * @param {Record<string, Record<string, string>>} after
+ * @param {string[][]} [rows] of all tables in use, as they are now
  * @returns {{ text: string, graphics: string[] }[]}
  */
-export function stillThere(before, after) {
-  const other = Object.keys(after).flatMap((graphic) => Object.keys(after[graphic]).filter((field) => before[graphic] && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '')).map((field) => [graphic, field]));
-  const now = new Set(other.flatMap(([graphic, field]) => textsIn(after[graphic][field])));
-  // A small whole number says nothing: it is in every other graphic by chance.
-  const gone = [...new Set(other.flatMap(([graphic, field]) => textsIn(before[graphic][field])))].filter((text) => !now.has(text) && text.length > 2 && !/^\d+$/.test(text));
-  return gone.map((text) => ({ text, graphics: Object.keys(after).filter((graphic) => Object.values(after[graphic]).some((value) => holds(value, text))) })).filter(({ graphics }) => graphics.length);
+export function stillThere(before, after, rows = []) {
+  const low = (text) => text.toLowerCase();
+  const other = (graphic, field) => Boolean(before[graphic]) && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '');
+  const now = new Set(rows.flat().flatMap(textsIn).map(low));
+  const gone = new Set();
+  // A long list is often in many graphics, so each text is looked at once.
+  const shown = new Map();
+  for (const graphic of Object.keys(after)) {
+    for (const [field, value] of Object.entries(after[graphic])) {
+      if (other(graphic, field)) {
+        for (const text of textsIn(before[graphic][field])) gone.add(text);
+        for (const text of textsIn(value)) now.add(low(text));
+      } else for (const text of textsIn(value).map(low)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
+    }
+  }
+  const left = [...shown].filter(([text]) => !now.has(text));
+  const all = left.map(([text]) => text).join('\n');
+  // Numbers, times and scores say nothing: they are in other graphics by chance.
+  return [...gone].filter((text) => text.length > 2 && /\p{L}/u.test(text) && !now.has(low(text)) && holds(all, low(text))).map((text) => {
+    const graphics = new Set(left.filter(([one]) => holds(one, low(text))).flatMap(([, names]) => [...names]));
+    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic)) };
+  }).filter(({ graphics }) => graphics.length);
 }
 
 /** The project's own note of which graphic takes its values from which table. An agent may write it. */

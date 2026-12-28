@@ -416,7 +416,7 @@ export class Own {
    *  @param {Record<string, string[]>} [set] for the spreadsheet of a set: what each graphic does not find in it, such as a clock */
   async #fillFrom(graphics, read, source, said = [], set) {
     await this.bench.step(`Refreshed ${source.label}`, async () => {
-      const was = await this.#values();
+      const was = await this.#filled();
       const changed = [];
       const heard = new Set();
       for (const graphic of graphics) {
@@ -430,7 +430,7 @@ export class Own {
         }
       }
       if (!changed.length && !said.length) said.push(`Nothing new in ${source.label}.`);
-      said.push(...await this.#still(was));
+      said.push(...await this.#still(was, read.rows));
       return changed;
     });
     if (said.length) this.bench.say(said.join(' '));
@@ -517,7 +517,7 @@ export class Own {
       const said = [];
       const title = reads[0].file ?? reads[0].name;
       await this.bench.step(`Refreshed ${title}`, async ({ project }) => {
-        const was = await this.#values();
+        const was = await this.#filled();
         const { changed, fresh } = await this.#again(project, reads.map((read, i) => ({ name: names[i], read, source: { file: source.file, sheet: source.sheet, ...sheetIn(read) } })), said);
         if (!fresh && !said.length) said.push(`Nothing new in ${title}.`);
         said.push(...await this.#still(was));
@@ -577,7 +577,7 @@ export class Own {
     const again = known.length === goes.length;
     const title = reads[0].file ?? reads[0].name;
     await this.bench.step(`${again ? 'Refreshed' : 'Added'} ${title}`, async ({ project }) => {
-      const was = await this.#values();
+      const was = await this.#filled();
       const { changed, fresh } = await this.#again(project, known, said);
       for (const one of fills) {
         const [graphic, read, from] = filling(one);
@@ -669,16 +669,27 @@ export class Own {
     return { changed, fresh };
   }
 
-  /** What all graphics hold now. */
-  async #values() {
+  /** The texts of all graphics now, without numbers, colors and choices. */
+  async #texts() {
     return Object.fromEntries(await Promise.all(this.bench.graphics.filter(({ elsewhere }) => !elsewhere).map(async ({ name }) => {
-      try { const { folder, entry } = this.bench.graphic(name); return [name, await valuesOf(folder, entry)]; } catch { return [name, {}]; }
+      try { const { folder, entry } = this.bench.graphic(name); const { fields } = await graphicAbout(folder, entry); return [name, Object.fromEntries(fields.filter(({ ftype }) => ['textfield', 'textarea'].includes(ftype)).map(({ field, value }) => [field, value]))]; } catch { return [name, {}]; }
     })));
   }
 
-  /** Names the graphics that still show a text which a spreadsheet has just replaced in another one. */
-  async #still(was) {
-    const all = stillThere(was, await this.#values());
+  /** The texts of the graphics that have a spreadsheet. What the others hold did not come from one: sample texts. */
+  async #filled() {
+    const { project } = this.bench;
+    const known = { ...await this.#links(project), ...project.sheets };
+    return Object.fromEntries(Object.entries(await this.#texts()).filter(([name]) => Object.hasOwn(known, name)));
+  }
+
+  /** Names the graphics that still show a text which a spreadsheet has just replaced in another one.
+   *  @param {string[][]} [read] a spreadsheet that is not one of the tables */
+  async #still(was, read = []) {
+    const { project } = this.bench;
+    const used = new Set(Object.values(await this.#links(project)).map(({ table }) => table));
+    const rows = await Promise.all([...used].map((name) => this.#rows(project, name).catch(() => [])));
+    const all = stillThere(was, await this.#texts(), [...read, ...rows.flat()]);
     const more = all.length > 3 ? [`${all.length - 3} more old texts are still in other graphics.`] : [];
     return [...all.slice(0, 3).map(({ text, graphics }) => `“${text}” is still in ${list(graphics.map((one) => this.#titleOf(one)))}.`), ...more];
   }
@@ -747,7 +758,7 @@ export class Own {
       const instead = olds.flatMap(([, used]) => {
         // The first row of a sheet with names beside its values can be a heading that changes with the time.
         const taken = (old) => links.filter(([, { table }]) => table === old.name).map(([, link]) => link);
-        const fit = (old, one) => taken(old).every((link) => (link.cells && !link.columns && !link.lists && !link.row ? hasNames(one.names, link) : sameColumns(old.head, one.head)));
+        const fit = (old, one) => taken(old).every((link) => sameColumns(old.head, one.head) || (link.cells && !link.columns && !link.lists && hasNames(one.names, link)));
         const pairs = used.map((old) => ({ from: old, to: sheets.find((one) => sheetLike(old, one) && fit(old, one)) }));
         // Two files with one sheet each and other columns have nothing to do with each other.
         if (!pairs.some(({ from, to }) => to || sheets.some((one) => sameName(from, one) && !(alone(from) && alone(one))))) return [];
@@ -783,7 +794,7 @@ export class Own {
       const old = found?.instead.find((one) => one.id === from && !one.differs.length);
       if (!old) throw new Error('These files changed in the meantime. Add the newer one again.');
       const changed = [];
-      const was = await this.#values();
+      const was = await this.#filled();
       const links = await this.#links(project);
       // All are read before the first graphic changes.
       const pairs = await Promise.all(old.pairs.map(async ({ from: { name }, to }) => ({ name, to, before: await this.#rows(project, name), after: await this.#rows(project, to.name) })));

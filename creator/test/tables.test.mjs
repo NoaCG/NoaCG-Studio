@@ -204,6 +204,13 @@ test('a text that was replaced in one graphic is found in the others, and nothin
   assert.deepEqual(stillThere(before, before), []);
   // Rows that changed places replaced nothing.
   assert.deepEqual(stillThere(before, { ...before, lines: { f0: '9 | Lee | Foxes\n7 | Aino | Icebreakers' } }), []);
+  // The new name can hold the old one, and numbers are elsewhere by chance.
+  assert.deepEqual(stillThere({ a: { f0: 'Foxes', f1: '0.4' }, b: { f0: '-0.4' } }, { a: { f0: 'Foxes HC', f1: '-0.4' }, b: { f0: '-0.4' } }), []);
+  assert.deepEqual(stillThere({ a: { f0: '24:18' }, b: { f0: '24:18' } }, { a: { f0: '25:18' }, b: { f0: '24:18' } }), []);
+  // Another match is no other name, while the league table still has both teams.
+  const match = [{ next: { f0: 'Foxes', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }, { next: { f0: 'Wolves', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }];
+  assert.deepEqual(stillThere(...match, [['Place', 'Team'], ['1', 'FOXES'], ['2', 'Bears'], ['3', 'Wolves']]), []);
+  assert.deepEqual(stillThere(...match), [{ text: 'Foxes', graphics: ['league'] }]);
 });
 
 test('a text file is no table', () => {
