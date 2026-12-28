@@ -5504,6 +5504,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       await flushDraft(); await history.closeGroup();
     },
     note: noteTake,
+    noteOver: (shown, text) => setNote((now) => (now === shown ? text : now)),
   };
   const { take: takeFolder, out: outFolder, step: stepFolder, off: stepOff } = folderPlayout;
   /** Whether a cue is on air now, from the store as it stands and liveCue as last set. */

@@ -97,13 +97,17 @@ async function answer(sessionId, prompt) {
   const { text } = prompt.at(-1);
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
   const think = (words) => update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: words } });
-  fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text)]));
+  fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text ?? `[${part.type}]`)]));
   const graphic = process.env.STAND_IN_GRAPHIC;
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
   if (prompt.some((part) => /the person wants three versions/.test(part.text))) {
     // Slowly enough to see them come one after the other.
+    const note = prompt.find((part) => /the person wants three versions/.test(part.text)).text;
+    const mine = /Make only versions? ([\d and]+)\./.exec(note)?.[1].split(' and ').map(Number) ?? [1, 2, 3];
+    const base = /<name> is "([^"]+)"/.exec(note)?.[1] ?? 'clock';
     for (const [i, color] of ['#c81e4a', '#1e78c8', '#1ea05a'].entries()) {
-      const name = `clock-version-${i + 1}`;
+      if (!mine.includes(i + 1)) continue;
+      const name = `${base}-version-${i + 1}`;
       await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => {
         if (graphic) fs.cpSync(graphic, path.join(project, name), { recursive: true });
         else write(`${name}/index.html`, `<b>${name}</b>`)();
@@ -113,7 +117,16 @@ async function answer(sessionId, prompt) {
       });
       if (graphic) await new Promise((resolve) => { setTimeout(resolve, 700); });
     }
-    talk('Three versions.');
+    talk(mine.length === 3 ? 'Three versions.' : `Version ${mine.join(' and ')}, by ${model}.`);
+  } else if (prompt.some((part) => /the person opened an empty canvas/.test(part.text))) {
+    // Time for the window to show the empty canvas with a message under way.
+    if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
+    await act(sessionId, { kind: 'edit', title: 'Edit results', locations: [{ path: path.join(project, 'results') }] }, false, () => {
+      if (graphic) fs.cpSync(graphic, path.join(project, 'results'), { recursive: true });
+      else write('results/index.html', '<b>RESULTS</b>')();
+      return [];
+    });
+    talk('Made another one.');
   } else if (/for upright video too/.test(text) && process.env.STAND_IN_UPRIGHT) {
     await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { fs.cpSync(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright'), { recursive: true }); return []; });
     talk('Made it upright.');
@@ -294,6 +307,14 @@ async function answer(sessionId, prompt) {
     write('lower-third/css/template.css', 'b { color: gold }')();
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', kind: 'other', name: 'done', rawInput: { result: 'ok' } });
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: text.includes('gone') ? `${picture}.gone.jpg` : picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Write \S+: /.test(text)) {
+    const [, name, words] = /^Write (\S+): ([\s\S]*)$/.exec(text);
+    await edit(sessionId, name, words);
+    talk('Changed it.');
+  } else if (/^(Quietly run|Run) noacg /.test(text)) {
+    const [, command, at] = /noacg (\S+) ?(\S*)$/.exec(text);
+    await act(sessionId, { kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, ...(at && { path: path.join(project, at) }) } } }, true, () => { fs.writeFileSync(path.join(project, at, 'ran.txt'), command); return []; });
+    if (text.startsWith('Run')) talk('Ran it.');
   } else if (/^Say nothing at a no/.test(text)) {
     await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
   } else if (/^Write after the stop/.test(text)) {
@@ -342,7 +363,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (!method) return void open.get(id)?.(result);
   if (method === 'initialize') {
     notices = Boolean(params.clientCapabilities?.session?.notices);
-    send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
+    send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, ...(wrong !== 'sees-nothing' && { promptCapabilities: { image: true } }) }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
   } else if (method === 'session/new' || method === 'session/load') {
     project = params.cwd;
     const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default', ...(wrong === 'no-review' ? [] : ['review'])]).map((one) => ({ id: one, name: one })) };

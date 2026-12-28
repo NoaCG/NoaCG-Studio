@@ -7,6 +7,8 @@ The newest version stands first. Its section is the text of its release page.
 The first version for everybody to try. It is an alpha: expect faults, and check every graphic before a show.
 
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
+- Bring in an SPX template or an OGraf graphic that was made elsewhere, play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to a production in NoaCG Studio, or save it as OGraf, as a NoaCG package or as a picture.

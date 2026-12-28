@@ -1,6 +1,7 @@
 // "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
 // NoaCG Studio hears of the graphics only after the press.
-import { by, make } from './dom.mjs';
+import { by, draft, make } from './dom.mjs';
+import { drawWayOut } from './elsewhere.mjs';
 
 const UP = 'Move up';
 const DOWN = 'Move down';
@@ -14,6 +15,8 @@ let here = false; // whether the equipment cues go along though another producti
 let upright = false; // the shape of the graphic on the picture: each shape has a production of its own
 
 const shaped = (one) => one.height > one.width;
+/** Those that Studio can take. One that was made elsewhere stays here. */
+const ours = () => view.graphics.filter((one) => !one.elsewhere);
 
 const say = (...lines) => {
   const place = by('studioplan');
@@ -34,9 +37,7 @@ const row = (...buttons) => make('div', { class: 'row' }, ...buttons);
 /** Goes on in the chat with a message that the person can still change. */
 const write = (text) => {
   by('studio').hidePopover();
-  const message = by('message');
-  message.value = [message.value, text].filter(Boolean).join('\n');
-  message.focus();
+  draft(text);
 };
 const send = (text) => { by('studio').hidePopover(); void act('send', text); };
 
@@ -112,7 +113,11 @@ function drawAgainst(against, ask) {
   ];
 }
 
-const bothShapes = () => new Set(view.graphics.map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a production of their own.' : 'Only the wide graphics. The upright ones have a production of their own.', { class: 'dim' });
+const bothShapes = () => new Set(ours().map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a production of their own.' : 'Only the wide graphics. The upright ones have a production of their own.', { class: 'dim' });
+const madeElsewhere = () => {
+  const those = view.graphics.filter((one) => one.elsewhere).map(({ title }) => title);
+  return those.length > 0 && line(`Not added, because ${those.length > 1 ? 'they were' : 'it was'} made elsewhere: ${named(those)}`, { class: 'dim' });
+};
 const nearlyFull = (storage) => Boolean(storage) && storage.used + storage.adds > 0.8 * storage.limit;
 
 /** The cues, and what the person has to know about them.
@@ -146,6 +151,7 @@ async function drawBefore() {
   say(
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     bothShapes(),
+    madeElsewhere(),
     // To one that is there go only graphics and their cues. How it differs is known after the press.
     known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
     !known && line('A name that is not there yet makes a new production.', { class: 'dim' }),
@@ -180,6 +186,7 @@ function drawPlan({ id, plan, ask, error, reason, repair, leftOut, held, unconfi
     changed && line(changed, { class: 'bad' }),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     bothShapes(),
+    madeElsewhere(),
     line(production.isNew ? 'A new production' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
     renamed.map(({ title, before }) => line(`“${title}” was added before as “${before}”. It would come as a new one`)),
     drawShow(show ?? { rows: plan.cues }, moves, look, (name) => `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
@@ -204,7 +211,7 @@ function drawPlan({ id, plan, ask, error, reason, repair, leftOut, held, unconfi
   );
 }
 
-const question = (repeat) => ({ graphics: view.graphics.filter((one) => shaped(one) === upright).map(({ name }) => name), production: by('production').value.trim(), ...(repeat && { repeat }), ...(without && { without }), ...(here && { here }) });
+const question = (repeat) => ({ graphics: ours().filter((one) => shaped(one) === upright).map(({ name }) => name), production: by('production').value.trim(), ...(repeat && { repeat }), ...(without && { without }), ...(here && { here }) });
 
 /** Asks what would happen, for the name that is there now.
  *  @param {'update' | 'add'} [repeat] for what is there already
@@ -270,6 +277,7 @@ async function opened() {
   by('studioname').hidden = true;
   without = null;
   here = false;
+  if (!ours().length) return say(madeElsewhere());
   if (view.graphics.some((one) => one.version && shaped(one) === upright)) return say(line('Choose one of the versions first.'));
   say(line('One moment…', { class: 'now' }));
   const [account, last] = await Promise.all([act('account'), act('production', upright)]);
@@ -277,7 +285,7 @@ async function opened() {
   if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
   if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them to a production.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   by('studioname').hidden = false;
-  if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && view.graphics.some((one) => !shaped(one)) ? ' upright' : ''}`;
+  if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && ours().some((one) => !shaped(one)) ? ' upright' : ''}`;
   await drawBefore();
 }
 
@@ -295,7 +303,7 @@ const exported = async (button, ...what) => {
 let sting = null; // what one graphic's stinger can be made for, and which graphic that is
 let told = null; // what came of the last one, and of which graphic
 let drew = null; // what was being drawn when the page was drawn last
-const chosen = () => graphic ?? view.graphics[0];
+const chosen = () => graphic ?? ours()[0];
 const which = () => `${view.project?.id} ${chosen()?.name}`;
 const isDrawn = () => view.drawing?.graphic === chosen()?.name;
 
@@ -383,7 +391,7 @@ async function stings() {
   if (told) delete told.short;
   drawProgress();
   drawSting();
-  const can = await act('stings', chosen().name);
+  const can = chosen() ? await act('stings', chosen().name) : null;
   if (of !== which()) return;
   sting = can && { ...can, of };
   // What was wrong is said only until the graphic is another one.
@@ -403,6 +411,7 @@ export function startStudio(ask) {
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
     void opened();
+    void drawWayOut(graphic);
     void stings();
   });
   by('production').addEventListener('input', () => { asked += 1; say(); });
@@ -410,7 +419,8 @@ export function startStudio(ask) {
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
-  for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? view.graphics[0]).name));
+  for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? ours()[0]).name));
+  by('asitcame').addEventListener('click', () => exported(by('asitcame'), 'asitcame', graphic.name));
   by('spx').addEventListener('click', () => exported(by('spx'), 'spx', upright));
   by('stinger').addEventListener('click', () => { by('sting').hidden = !by('sting').hidden; drawSting(); });
   by('sting').addEventListener('submit', (event) => { event.preventDefault(); void saveSting(); });
@@ -423,12 +433,16 @@ export function startStudio(ask) {
 export function drawStudio(next, current) {
   view = next;
   graphic = current;
-  const shape = Boolean(graphic && shaped(graphic));
+  // With an empty canvas no graphic is chosen. The shape stays while the project has graphics of it.
+  const has = (tall) => ours().some((one) => shaped(one) === tall);
+  const shape = graphic && !graphic.elsewhere ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false);
   if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; }
+  for (const what of ['still', 'ograf']) by(what).hidden = Boolean(graphic?.elsewhere) || !ours().length;
+  by('pack').hidden = !ours().length;
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
   by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
-  by('spx').hidden = !view.spx;
+  by('spx').hidden = !view.spx || !ours().length;
   const draws = JSON.stringify([view.drawing, which()]);
   if (draws !== drew) { drawSting(); drawProgress(); }
   drew = draws;

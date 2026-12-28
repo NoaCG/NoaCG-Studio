@@ -2,6 +2,7 @@
 // on paths inside the project. Everything else is a question for the person.
 import fs from 'node:fs';
 import path from 'node:path';
+import { touchesForeign } from './elsewhere.mjs';
 
 /** `fonts` can fetch a typeface: only from Google Fonts, with its licence, and only into the graphic. */
 const NOACG_VERBS = new Set(['types', 'scaffold', 'picture', 'fonts', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
@@ -87,14 +88,33 @@ export function pathsOf(call) {
   return [...new Set(paths.filter((file) => typeof file === 'string' && file))];
 }
 
+/** Whether a NoaCG command is meant for a graphic that was made elsewhere. It would write its own files into it.
+ *  A command that names no place works on the whole project. */
+function onForeign(args, project, look) {
+  if (['types', 'docs'].includes(args.command)) return false;
+  const known = look();
+  if (!Object.keys(known.elsewhere).length) return false;
+  const named = [args.path, args.out, ...list(args.paths)].filter((file) => typeof file === 'string' && file);
+  const root = realPlace(project);
+  return (named.length ? named : ['.']).some((file) => {
+    const at = realPlace(path.resolve(root, file));
+    const place = path.relative(root, at).split(path.sep).join('/');
+    // One that holds the project holds all of it.
+    return touchesForeign(place === '..' || place.startsWith('../') ? (within(at, root) ? '' : place) : place, known, !fs.existsSync(at));
+  });
+}
+
 /** @param {string|null} [pictures] the only folder outside the project that `noacg picture` may read without a
  *   question, for an agent that keeps the pictures of all its conversations beside each other
- *  @returns {{ allow: boolean, what: 'noacg'|'picture'|'web'|'edit'|'read'|'command'|'other', why: string }} */
-export function decide(call, project, pictures = null) {
+ *  @param {() => { names: string[], elsewhere: Record<string, object> }} [known] the graphics, and those of them that were made elsewhere
+ *  @param {string|null} [shown] a picture that Creator made for the agent, outside the project
+ *  @returns {{ allow: boolean, never?: boolean, what: 'noacg'|'picture'|'web'|'edit'|'read'|'command'|'other', why: string }} `never`: the person is not asked about it either */
+export function decide(call, project, pictures = null, known = () => ({ names: [], elsewhere: {} }), shown = null) {
   const args = noacgCall(call);
   if (args) {
     const what = 'noacg';
     if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
+    if (onForeign(args, project, known)) return { allow: false, never: true, what, why: 'this graphic was made elsewhere, and NoaCG commands would change its files' };
     if (ASK_VERBS.has(args.command)) return { allow: false, what, why: `noacg ${args.command} can send work out of the project` };
     // The tool server itself reads pictures only from the project and from the folder where the agent's
     // own image model puts them (src/connect.mjs). `file` is looked at when that folder is wider.
@@ -119,7 +139,7 @@ export function decide(call, project, pictures = null) {
   const paths = pathsOf(call);
   if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: 'it searches outside the project' };
   if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
-  return paths.every((file) => insideProject(project, file))
+  return paths.every((file) => insideProject(project, file) || (what === 'read' && shown && path.resolve(project, file) === shown))
     ? { allow: true, what, why: 'inside the project' }
     : { allow: false, what, why: 'outside the project' };
 }

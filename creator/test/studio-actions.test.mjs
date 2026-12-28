@@ -358,6 +358,9 @@ test('two graphics with one name, or a row that cannot be used, stop it before a
   assert.match((await one.actions.plan({ graphics: ['a'], production: 'News' })).error, /Two graphics are called “Goal”/);
   const versions = set({ cues: [row('Goal')] }, { graphics: [{ name: 'goal', title: 'Goal' }, { name: 'goal-version-1', title: 'Goal', width: 1080, height: 1920 }] });
   assert.equal((await versions.actions.plan({ graphics: ['goal'], production: 'News' })).id, 'a1', 'versions share theirs on purpose');
+  // One from elsewhere never goes along, so it is not mixed up with any other.
+  const strange = set({ cues: [row('Goal')] }, { graphics: [{ name: 'goal', title: 'Goal' }, { name: 'goal-2', title: 'Goal', elsewhere: { format: 'spx' } }], view: { cannot: [{ name: 'gone', why: 'x', elsewhere: true }] } });
+  assert.equal((await strange.actions.plan({ graphics: ['goal'], production: 'News' })).id, 'a1');
   const wrong = set({ ...SHOW, cues: [...SHOW.cues, { label: 'Off', osc: { device: 'Desk', address: 'off' } }] });
   const told = await wrong.plan();
   assert.match(told.repair, /Row 6 of rundown\.json \(“Off”\)/);
@@ -493,7 +496,7 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   let next;
   const parts = (output) => ({
     ...rest,
-    bench: { ...bench, project: show, graphics: [{ name: 'wipe', title: 'Wipe', ...size }, { name: 'strap', title: 'Strap', ...size }], graphic: (name) => ({ folder: path.join(folder, name) }), valuesOf: async () => ({ f0: 'x' }), rememberFor: async (_id, change) => { Object.assign(show, change); } },
+    bench: { ...bench, project: show, graphics: [{ name: 'wipe', title: 'Wipe', ...size }, { name: 'strap', title: 'Strap', ...size }, { name: 'theirs', title: 'Theirs', elsewhere: { format: 'ograf' }, ...size }], graphic: (name) => ({ folder: path.join(folder, name === 'theirs' ? 'wipe' : name) }), valuesOf: async () => ({ f0: 'x' }), rememberFor: async (_id, change) => { Object.assign(show, change); } },
     studio: { onCopy: async (_project, [name], work) => work([path.join('copy', name)], 'beside') },
     where: async (name) => path.join(root, name), sound: async () => '/sounds/whoosh.wav', shown: async () => ({ data: { f0: 'GOAL', gone: 'x' }, presses: [] }),
     command: async () => ({ ok: true, output }),
@@ -505,6 +508,7 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   await settled();
   assert.equal(await old.actions.stings('wipe'), null, 'not with a command that cannot make one');
   assert.equal(await actions.stings('strap'), null, 'not for a graphic that hides no cut');
+  assert.equal(await actions.stings('theirs'), null, 'not for one that was made elsewhere');
   const { programs, ...first } = await actions.stings('wipe');
   assert.deepEqual([programs.map(({ name }) => name), first], [['OBS', 'CasparCG'], { program: 'obs', rate: '25', sound: null }]);
 

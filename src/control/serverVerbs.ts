@@ -17,7 +17,7 @@ import type { TakeContext } from './takeBlockers';
 import type { ServerTakeOut } from './serverTakesOut';
 import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
 import { obsRefused } from './obsTally.ts';
-import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
+import { applyAccepted, applyClearedSlot, applyEnding, applyUnsureTake, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
 
@@ -273,6 +273,8 @@ export function runVmixAndRecord(
   const own: OwnVmixTake | null = verb === 'take' ? { player: slot.player, cueId: cue.id, itemId: item.id } : null;
   if (own) ownVmixTakes.set(store, (ownVmixTakes.get(store) ?? new Set()).add(own));
   let wake = false;
+  /** The Take's request left the page, and vMix may have acted on it whatever came back. */
+  let reached = false;
   const send = async (...[accept, sessionUnchanged]: Parameters<Parameters<ServerPlayoutStore['runVmix']>[1]>): Promise<ServerVerbOutcome> => {
     if (!current()) return refused('The vMix connection changed. Check the selected cue.');
     if (verb === 'take' && !cueId) return refused('This cue has no recoverable vMix identity.');
@@ -298,6 +300,7 @@ export function runVmixAndRecord(
           : action.verb === 'out' || action.verb === 'pause' || action.verb === 'resume'
             ? { ...action, expectedPlayerInstance: target()?.instance } : action;
         const result = await io.act(sendSettings, request, () => current() && owns());
+        if (verb === 'take' && (result.playerUncertain || result.state === 'ok')) reached = true;
         if (result.playerUncertain) retirePlayer();
         if (result.state === 'ok' && request.verb === 'out' && !request.fadeOut && request.expectedPlayerInstance) cutAlready(store).add(request.expectedPlayerInstance);
         return result;
@@ -312,6 +315,7 @@ export function runVmixAndRecord(
         return 'vMix player state changed before the action reply.';
       }
     });
+    if (reached && !outcome.ok) store.apply(parts => applyUnsureTake(parts, slot, cue.id, outcome.note));
     // Inside the turn, so a press waiting for the next one finds the playback this Take started.
     if (own && outcome.ok && outcome.accepted.length) own.instance = store.ownership.get().onAir[item.id]?.instance;
     return outcome;

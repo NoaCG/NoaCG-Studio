@@ -930,7 +930,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       for (const live of Object.values(ownership.onAir)) {
         if (live.slot.adapter === 'vmix' && 'player' in live.slot) players.add(live.slot.player);
       }
-      for (const held of Object.values(ownership.vmixUnnamed ?? {})) players.add(held.slot.player);
+      for (const held of [...Object.values(ownership.vmixUnnamed ?? {}), ...Object.values(ownership.vmixUnsure ?? {})]) players.add(held.slot.player);
       return players;
     };
     return followState(pollServerState({
@@ -939,8 +939,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         return rundown && playersUsed(rundown).size ? ['vmix'] : [];
       },
       busy: () => {
-        const { onAir, vmixUnnamed } = store.ownership.get();
-        return !!vmixUnnamed || Object.values(onAir).some(live => live.slot.adapter === 'vmix');
+        const { onAir, vmixUnnamed, vmixUnsure } = store.ownership.get();
+        return !!vmixUnnamed || !!vmixUnsure || Object.values(onAir).some(live => live.slot.adapter === 'vmix');
       },
       read: async () => {
         const admit = store.observeVmix();

@@ -11,7 +11,7 @@ import { Workbench } from '../src/workbench.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
 const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
-const PAGE = '<html><head><script>window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
+const PAGE = '<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
 /** What the page of a graphic is called, or its folder. */
 const titleOf = (name) => { try { return /<title>([^<]*)/.exec(read(name, 'index.html'))[1]; } catch { return name; } };
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
@@ -257,6 +257,7 @@ test('a check that took too long is no fault, and runs again only after the next
 
 test('a folder from elsewhere starts with an agent that asks, and its choice is its own', async () => {
   await open();
+  for (const name of ['strap', 'reporter']) { fs.mkdirSync(path.join(project, name, 'js')); fs.writeFileSync(path.join(project, name, 'js', 'template.js'), ''); }
   const other = path.join(root, 'From a friend');
   fs.cpSync(project, other, { recursive: true });
   assert.equal((await bench.view()).auto, true);
@@ -368,6 +369,21 @@ test('look and motion guide the agent, and "Auto" says nothing', async () => {
   await bench.close();
   await bench.open(id);
   assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
+});
+
+test('a project that is being left does not say that its graphics are gone', async () => {
+  const views = [];
+  const stage = () => ({
+    graphics: [],
+    async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: name })); },
+    // The window can ask at any time, so also right before and after they are gone.
+    async close() { views.push(bench.view()); this.graphics = []; views.push(bench.view()); await views.at(-1); },
+  });
+  await open({ stage });
+  views.length = 0;
+  await bench.close();
+  assert.deepEqual((await Promise.all(views)).map(({ project: { name }, opening }) => [name, opening]), [['Evening news', true], ['Evening news', true]]);
+  assert.equal((await bench.view()).project, null);
 });
 
 test('a check that did not run before the project was left runs when it is opened', async () => {
@@ -689,6 +705,71 @@ test('one of three versions is kept under the name they share, as one step of un
   await answerAll(bench.send('What is this job called?'));
   assert.equal(heard().match(/wants three versions/g).length, 1);
   assert.match(heard(), /files were changed/);
+});
+
+test('three versions by several agents: one step of undo, and one that cannot does not keep the others from it', async () => {
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const third = { ...agent, id: 'third', name: 'Third' };
+  let begin = () => { throw new Error('It does not start'); };
+  const { connect } = make();
+  await open({ agents: [agent, other, third], connect: async (start) => { if (start.resume) resumed.push(start.agent.id); if (start.agent.id === 'third') await begin(); return connect(start); } });
+  const resumed = [];
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).filter((text) => /wants three versions/.test(text));
+  const names = () => bench.graphics.map(({ name }) => name);
+  await assert.rejects(bench.send('A clock', [], [{ agent: 'stand-in' }, { agent: 'gone' }, { agent: 'stand-in' }]), /cannot be used/);
+  await answerAll(bench.send('A clock', [], [{ agent: 'stand-in', model: 'small' }, { agent: 'other' }, { agent: 'stand-in', model: 'small' }]));
+  assert.equal(heard().length, 2, 'one agent makes all of its own in one go');
+  assert.match(heard()[0], /Make only versions 1 and 3\./);
+  assert.match(heard()[1], /Make only version 2\..*<name> is "clock"/);
+  assert.deepEqual(names(), ['clock-version-1', 'clock-version-2', 'clock-version-3', 'reporter', 'strap']);
+  const ends = async () => (await bench.view()).entries.filter(({ type }) => type === 'done').map(({ agent: by, maker, changed, untouched, end }) => [by, maker, changed.join(), untouched.join(), end]);
+  assert.deepEqual(await ends(), [['stand-in', 'Small', 'clock-version-1,clock-version-3', '', 'end_turn'], ['other', 'Large 3', 'clock-version-2', '', 'end_turn']]);
+  assert.equal((await bench.view()).agent, 'stand-in', 'the next message goes to the agent below it');
+  await bench.undo();
+  assert.deepEqual(names(), ['reporter', 'strap']);
+  await bench.redo();
+  assert.equal(names().length, 5);
+  await bench.keepVersion('clock-version-2');
+  assert.equal(read('clock', 'index.html'), '<b>clock-version-2</b>');
+
+  // Each goes on with what it knows, also one that was not the last.
+  await answerAll(bench.send('Make yours larger'));
+  assert.equal(resumed.at(-1), 'stand-in');
+
+  // The one that does not start is told, and the last one still makes its own.
+  await bench.removeGraphic('clock');
+  await answerAll(bench.send('A clock', [], [{ agent: 'other' }, { agent: 'third' }, { agent: 'stand-in' }]));
+  assert.deepEqual(names(), ['clock-version-1', 'clock-version-3', 'reporter', 'strap']);
+  const { entries } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'trouble').map(({ agent: by }) => by), ['third']);
+  // Stop ends the whole message, here while the second one begins.
+  begin = () => bench.stop();
+  await bench.undo();
+  await answerAll(bench.send('A clock', [], [{ agent: 'other' }, { agent: 'third' }, { agent: 'stand-in' }]));
+  assert.deepEqual((await ends()).slice(-2).map(([by, , , , end]) => [by, end]), [['other', 'end_turn'], ['third', 'stopped']]);
+  assert.deepEqual(names(), ['clock-version-1', 'reporter', 'strap']);
+});
+
+test('the agent hears of an empty canvas, and which graphic is on the picture, also after a wait', async () => {
+  await open();
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
+  const count = (words) => heard().split(words).length - 1;
+  const first = bench.send('Think longer', [], false, { on: 'strap' });
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('The results', [], false, { fresh: true });
+  await bench.send('Hello', [], false, { on: 'gone' });
+  assert.deepEqual((await bench.view()).later.map(({ fresh }) => fresh), [true, undefined]);
+  await answerAll(first);
+  await until(async () => (await bench.view()).entries.filter(({ type }) => type === 'done').length === 3);
+  assert.equal(count('looks at the graphic in the folder "strap"'), 1);
+  assert.equal(count('looks at the graphic'), 1, 'one that is not there any more is not named');
+  assert.equal(count('opened an empty canvas'), 1);
+  const { entries, graphics } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ fresh }) => fresh), [undefined, true, undefined]);
+  assert.deepEqual(graphics.map(({ name }) => name), ['reporter', 'results', 'strap']);
+  // Parts that somebody points at say it better.
+  await answerAll(bench.send('Hello', [{ graphic: 'strap', selector: '#f0', text: 'Maya' }], false, { on: 'strap' }));
+  assert.equal(count('looks at the graphic'), 1);
 });
 
 test('versions of a graphic that is there: the original can be kept too', async () => {
