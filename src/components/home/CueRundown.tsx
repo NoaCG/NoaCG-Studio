@@ -141,6 +141,9 @@ interface Aim {
   plan: DropPlan | null;
 }
 
+/** Beside a CasparCG address, a graphic's layer number reads like one of the server's. */
+const TWO_LAYER_SYSTEMS = 'NoaCG layers and CasparCG layers are separate: a graphic and a clip on another CasparCG layer never replace each other.';
+
 /**
  * THE CUE RUNDOWN of the playout dashboard (docs/PLAYOUT_DASHBOARD.md §2 and §4): the rows, the
  * drag reorder, each row's ⋯ menu, and the rail foot, which is how graphics, pictures and server
@@ -1249,8 +1252,9 @@ export default function CueRundown({
           // THE BADGE NAMES THE LAYER (D10): the output word went; with CasparCG on, the slot the
           // graphics ride on there comes first, since that is where they air.
           const carrier = `${playoutSettings.channel}-${playoutSettings.layer}`;
-          const graphicBadge = casparOn ? `${carrier} · G${layer}` : `G${layer}`;
-          const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `; CasparCG ${carrier}` : ''}`;
+          // The G stands only beside a CasparCG address, which counts its own layers.
+          const graphicBadge = casparOn ? `${carrier} · G${layer}` : String(layer);
+          const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `, on CasparCG ${carrier}. ${TWO_LAYER_SYSTEMS}` : ''}`;
           const routeTone = playoutItem && !vmixItem && !ografItem ? routeColor(show.rundownColors, channelOfCue(cue)) : graphicsTone;
           const summary = summaryOf(cue);
           // What the cue plays of its file: a trimmed clip reads its own length.
@@ -1537,8 +1541,8 @@ export default function CueRundown({
                     tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(layerPeers(poolEntry.name), clashWith, sceneClashWith)}`} Click to change its layer.`}
-                    aria-label={`${graphicBadge}, ${meets ? meets.text : 'shared layer'}`}
+                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(layerPeers(poolEntry.name), clashWith, sceneClashWith)}`} Click to change its layer.${casparOn ? ` ${TWO_LAYER_SYSTEMS}` : ''}`}
+                    aria-label={`${casparOn ? graphicBadge : `Layer ${layer}`}, ${meets ? meets.text : 'shared layer'}`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >
