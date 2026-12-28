@@ -214,6 +214,27 @@ test('an output says who it is and how commands reach it, and both operator page
     await output.close();
     // The production page had heard that output since before its reload.
     await expect(page.getByTestId('production-status')).toHaveAttribute('data-ready-label', /not answering/, { timeout: 30_000 });
+
+    // ── WHAT A PRESS SAYS WITHOUT A LIVE CHANNEL (#4740). Nothing is open now, so a press says that
+    //    no output is reporting. An output that never gets onto the channel then opens: it plays the
+    //    press and checks in, so the press says sent. The lost one stays red. ──
+    const status = page.getByTestId('production-status');
+    const goal = page.getByTestId('cue-action-goalA');
+    await refused.close();
+    await expect(status).toHaveAttribute('data-tone', 'bad', { timeout: 30_000 });
+    await goal.click();
+    await expect(goal).toHaveAttribute('data-press', 'unheard', { timeout: 15_000 });
+    const late = await anon.newPage();
+    await refuseLiveTopic(late);
+    await late.goto(outputUrl);
+    await expect(late.locator('pre')).toContainText('presence: NOT JOINED', { timeout: 60_000 });
+    // The page reads the check-in every 30 s, and a mark tells of its own press only.
+    await expect(async () => {
+      await goal.click();
+      await expect(goal).toHaveAttribute('data-press', 'sent', { timeout: 3_000 });
+    }).toPass({ timeout: 60_000, intervals: [5_000] });
+    await expect(status).toHaveAttribute('data-ready-label', /not answering/);
+    await expect(status).toHaveAttribute('data-tone', 'bad');
   }
 
   // Out, unpublish, and leave the throwaway account clean.
