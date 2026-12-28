@@ -38,9 +38,11 @@ permissions:
 
 # GitHub's code download sometimes stops without a word, and the job then waits until its own limit: the
 # change leaves the merge queue, and everything behind it starts again (three times on 2026-12-28). With
-# these two, git gives up after 30 seconds without data, and actions/checkout tries again by itself.
+# these two, git gives up after 30 seconds below 500 kB a second, and actions/checkout tries again by itself.
+# A lower limit is not enough: one download took 12 minutes at 110 kB a second (78 MB). The slowest
+# good one of 613 that day took 35 seconds, 2 MB a second.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_LIMIT: 500000
   GIT_HTTP_LOW_SPEED_TIME: 30
 
 jobs:
