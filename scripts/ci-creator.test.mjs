@@ -129,3 +129,21 @@ test('the run of a push leaves out only what CI runs for an open pull request', 
   // The walk that CI leaves out runs either way.
   assert.match(creator, /pull-request\.outputs\.covered == 'true' && '\["macos-latest"\]'/);
 });
+
+test('the two Windows parts together run every step of the test', () => {
+  const job = creator.slice(creator.indexOf('\n  test:\n'), creator.indexOf('\n  window:\n'));
+  const parts = [...job.matchAll(/- \{ os: windows-latest, part: (\w+) \}/g)].map((match) => match[1]);
+  assert.deepEqual(parts, ['rules', 'programs']);
+  const steps = job.slice(job.indexOf('\n    steps:\n')).split(/\n {6}- /).slice(1);
+  const runs = (step, part) => {
+    const condition = step.match(/^ {8}if: \$\{\{ (.*) \}\}$/m)?.[1] ?? 'true';
+    // The few forms the job uses; another one stops here instead of passing unread.
+    const plain = condition.replaceAll('matrix.part', `'${part}'`).replaceAll('runner.os', "'Windows'").replaceAll('!cancelled()', 'true');
+    assert.match(plain, /^(true|'\w+' [!=]= '\w+')( && '\w+' [!=]= '\w+')*$/, condition);
+    return plain.split(' && ').every((term) => term === 'true' || (term.split(' ')[0] === term.split(' ')[2]) === term.includes(' == '));
+  };
+  const nowhere = steps.filter((step) => !parts.some((part) => runs(step, part)));
+  assert.deepEqual(nowhere.map((step) => step.split('\n')[0]), ['name: The check without noacg.studio finds the same'], 'Linux alone has it, as before');
+  for (const step of ['run: npm test', 'many-jobs.mjs']) assert.deepEqual(parts.map((part) => runs(steps.find((text) => text.includes(step)), part)), [true, false], step);
+  for (const step of ['test:programs', 'cut.mjs', 'test:stranger', 'package-windows.mjs']) assert.deepEqual(parts.map((part) => runs(steps.find((text) => text.includes(step)), part)), [false, true], step);
+});
