@@ -53,6 +53,7 @@ import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes
 import { graphicDigest, olderDesigns, readPayloadVersion, stampPayload, type PayloadVersion } from './payloadVersion';
 import { createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
 import { uuid } from '../model/id';
+import type { FolderEnds } from './folderEnds';
 import {
   createGraphicFifo,
   createPressBook,
@@ -373,6 +374,10 @@ export interface CueStatusMsg {
   arm?: ArmOp;
   /** On an arm row: the end action, so the log can word a fire or a Manual. */
   then?: CueEnd;
+  /** ADDITIVE (#4862, ./folderEnds.ts): on a cleared marker, the folders its press ended; on a Take's,
+   *  the ending presses its page knew of. */
+  ends?: FolderEnds;
+  seen?: readonly string[];
 }
 
 /** A log row as delivered by Realtime / the tail RPC. */
@@ -2411,9 +2416,11 @@ async function sendControlVerbsOnce(
     /** When the press was made, if its verb waited before sending (graphicVerbs.ts, a Take while a
      *  reloaded page boots, #2223): the first batch's window runs from it. Absent, now. */
     pressedAt?: number;
+    /** Called as each batch lands, with how many have and what those came to so far. */
+    onLanded?: (batches: number, sofar: VerbSent) => void;
   },
 ): Promise<VerbSent> {
-  const { batches, pressedAt: pressed, ...one } = opts;
+  const { batches, pressedAt: pressed, onLanded, ...one } = opts;
   // ALL OUT ENDS EVERY EARLIER PRESS of this page (#2655 R7a): its verb calls `stopSending` the
   // moment it is pressed (graphicVerbs.ts), so a press made while it cuts the server's layers is a
   // press made after it. A caller that sends an All out with no press of its own ends them here.
@@ -2463,6 +2470,7 @@ async function sendControlVerbsOnce(
       sent.skipped.push(...each.skipped);
       sent.superseded.push(...each.superseded);
       landed += 1;
+      onLanded?.(landed, { skipped: [...sent.skipped], superseded: [...sent.superseded], pressedAgain: presses.since(one.slug, ...senders.slice(0, landed).filter((s): s is SenderBody => !!s)) });
     }
   } catch (e) {
     // What the batches before it came to rides along: a graphic one of them skipped did not get it.

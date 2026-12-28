@@ -149,3 +149,9 @@ test('a busy feed does not cost an Update its count', () => {
   assert.equal(log.length, 200);
   assert.equal(appendLogEntries(log, [update(500, { n: 'b', s: '399' })])[0].text, 'Updated 1 field');
 });
+
+test('the Out sent to a graphic that was off, so that a folder sends it no more, is not a line (#4862)', () => {
+  const ends = { of: 'all', id: 'p' };
+  assert.equal(row(1, 'Board', { t: 'stop', ends: { ...ends, idle: true } }), null);
+  assert.ok(row(2, 'Board', { t: 'stop', ends }));
+});
