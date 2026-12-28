@@ -116,9 +116,9 @@ interface Box { left: number; right: number; top: number; bottom: number }
  * `clip-path` is deliberately NOT consulted: it cuts painted output with no overflow property
  * anywhere, and the instrument that owns that question is `runtimeBench`'s own clip check.
  */
-function clippedBy(el: Element, win: Window): Box {
+function clippedBy(el: Element, win: Window, from: Element | null = el.parentElement): Box {
   const box: Box = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
-  for (let a = el.parentElement; a; a = a.parentElement) {
+  for (let a = from; a; a = a.parentElement) {
     const cs = win.getComputedStyle(a);
     const clipsX = cs.overflowX !== 'visible';
     const clipsY = cs.overflowY !== 'visible';
@@ -144,9 +144,9 @@ function clippedBy(el: Element, win: Window): Box {
 }
 
 /** The line boxes this element's OWN text actually PAINTS - its layout rects, cut down by every
- *  ancestor that clips. */
-function lineBoxes(el: Element, win: Window): Box[] {
-  const clip = clippedBy(el, win);
+ *  ancestor that clips, from `from` up. */
+function lineBoxes(el: Element, win: Window, from?: Element): Box[] {
+  const clip = clippedBy(el, win, from);
   const out: Box[] = [];
   for (const node of el.childNodes) {
     if (node.nodeType !== 3 || !(node.textContent ?? '').trim()) continue;
@@ -176,6 +176,29 @@ export function hitEverything(doc: Document): () => void {
   hitAll.textContent = '*{pointer-events:auto !important}';
   doc.head.appendChild(hitAll);
   return () => hitAll.remove();
+}
+
+/** Whether all the letters of `text` lie on `shown`, the part of `picture` that shows, and are painted
+ *  in front of it, however see-through it is. Read line by line: an element's box can be narrower than
+ *  its longest line, and between two lines there may be nothing of the text to hit. */
+export function lettersStandOn(win: Window, text: Element, picture: Element, shown: DOMRect): boolean {
+  const release = hitEverything(win.document);
+  try {
+    const lines = [text, ...text.querySelectorAll('*')].flatMap((el) => lineBoxes(el, win, el));
+    // A line's box has room above and below its letters.
+    const onIt = (line: Box) => line.left >= shown.left - 1 && line.right <= shown.right + 1
+      && line.top + (line.bottom - line.top) / 5 >= shown.top - 1 && line.bottom - (line.bottom - line.top) / 5 <= shown.bottom + 1;
+    const inFront = ({ left, right, top, bottom }: Box) => {
+      for (let x = left + SAMPLE_STEP_PX / 2; x < right; x += SAMPLE_STEP_PX) {
+        const first = win.document.elementsFromPoint(x, (top + bottom) / 2).find((hit) => hit === picture || text.contains(hit));
+        if (first && first !== picture) return true;
+      }
+      return false;
+    };
+    return lines.length > 0 && lines.every(onIt) && lines.some(inFront);
+  } finally {
+    release();
+  }
 }
 
 /**

@@ -10,7 +10,8 @@ import { prepareOutRuntime, preparePlacedTextOutput } from '../blocks/animMigrat
 
 import gsapSource from '../assets/gsap.min.js?raw';
 import lottieSource from '../assets/lottie.min.js?raw';
-import { inlineAssetRefs, isFontAsset } from '../assets/assetUtils';
+import { inlineAssetRefs, isFontAsset, isImageAsset } from '../assets/assetUtils';
+import { namedPicturesTag } from '../assets/namedPictures';
 import { templateUsesLottie } from '../assets/lottieSupport';
 import { inlineBundledFonts } from './bundledFonts';
 import { fontLicenseComment, upgradeFontCss } from '../model/fonts';
@@ -62,6 +63,8 @@ export async function composeSelfContainedHtml(
     licence +
     // A CasparCG 2.3 server loads this very file into a Chromium 71 that has no flex gap.
     `${flexGapShimTag()}\n` +
+    // An operator page, a cue or a CasparCG command names a picture by its path in images/.
+    (template.fields.some((f) => f.ftype === 'filelist') ? namedPicturesTag('noacg-named-pictures', template.assets.filter((a) => isImageAsset(a.path))) : '') +
     `<script>/* GSAP (bundled) — no internet needed at playout. */\n${gsapSource}</script>\n` +
     // The Lottie player inlines only when the graphic uses it; its animation JSON is
     // already a data: URL here (inlineAssetRefs above), so file:// playout works.
