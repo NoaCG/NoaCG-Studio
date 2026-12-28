@@ -835,10 +835,10 @@ function fitOneStagedLine(el) {
 
   // ONCE IT HAS WRAPPED, CENTRE IT. A label that took two rows inside a tile was drawn as one,
   // and a ragged left edge in a coloured square reads as a mistake rather than a choice; centred,
-  // two short rows read as the label they are. Only inside a drawn box, and only once the line
-  // actually occupies more rows than the design gave it - a single row keeps the alignment its
-  // designer chose.
-  if (box) {
+  // two short rows read as the label they are. Only a line that draws its own box, and only once it
+  // actually occupies more rows than the design gave it - a single row, and a name on the open
+  // panel however it wraps, keep the alignment their designer chose.
+  if (box && stagePaints(cs)) {
     var lh = stageLineHeight(el, window.getComputedStyle(el), design);
     if (lh > 0 && el.scrollHeight > lh * 1.5) el.style.textAlign = 'center';
   }

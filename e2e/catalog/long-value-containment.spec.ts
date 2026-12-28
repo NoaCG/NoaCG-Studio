@@ -457,10 +457,20 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         await Promise.all([...w.document.fonts].map((face) => face.load().catch(() => null)));
         await w.document.fonts.ready;
         await new Promise((resolve) => setTimeout(resolve, 60));
+        // Only play() shows the graphic's root, and what is not shown is not measured. It is hidden
+        // again for the update: a shown list glides to its new rows, and is measured half-way there.
+        const show = (opacity: string) => { for (const root of w.document.body.children) (root as HTMLElement).style.opacity = opacity; };
+        show('1');
+        const sides = new Map((collectLeaves(w) as HTMLElement[]).map((el) => [el, w.getComputedStyle(el).textAlign]));
+        show('');
         w.update?.(JSON.stringify(longData(template.fields)));
         await new Promise((resolve) => setTimeout(resolve, 60));
-        // Only play() shows the graphic's root, and what is not shown is not measured.
-        for (const root of w.document.body.children) (root as HTMLElement).style.opacity = '1';
+        show('1');
+        // A wrapped name stays on its side of the panel. Only a label in its own coloured tile is centred.
+        for (const [el, side] of sides) {
+          const cs = w.getComputedStyle(el);
+          if (el.isConnected && cs.textAlign !== side && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.backgroundImage === 'none' && !parseFloat(cs.borderTopWidth) && !parseFloat(cs.borderLeftWidth)) faults.push(`${variant.id} ${el.id ? `#${el.id}` : `.${el.className}`}: jumps from ${side} to ${cs.textAlign} when it wraps`);
+        }
         measure(variant.id, template, w);
         // The same texts once more change nothing: a second Update must not resize a line on air.
         const sizes = () => (collectLeaves(w) as HTMLElement[]).map((el) => ({ name: el.id ? `#${el.id}` : `.${el.className}`, size: [parseFloat(w.getComputedStyle(el).fontSize), el.offsetWidth, el.offsetHeight] }));
