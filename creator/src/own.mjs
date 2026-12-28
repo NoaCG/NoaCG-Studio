@@ -1113,17 +1113,23 @@ export class Own {
     const names = [...new Set([...Object.keys(change?.[to] ?? {}), ...gone, ...(swapped ? [kept.swap] : [])])];
     if (!names.length) return;
     // What the cells said last is about the file, which no Undo changes.
-    const last = ([name, sheet]) => [name, sheet && sheets[name]?.cells && sheet.as === sheets[name].as && name !== kept?.swap ? { ...sheet, cells: sheets[name].cells } : sheet];
+    const last = ([name, sheet]) => [name, sheet && sheets[name]?.cells && sheet.as === sheets[name].as && samePlace(sheet, sheets[name]) && name !== kept?.swap ? { ...sheet, cells: sheets[name].cells } : sheet];
     const then = Object.fromEntries(Object.entries({ ...only({}, names), ...change?.[to] }).map(last));
+    // One file fills the show. A connection to the one before it does not come back beside the present one.
+    const file = Object.entries(sheets).find(([name, { show }]) => show && !names.includes(name))?.[1].file;
+    if (file) for (const name of names) if (then[name]?.show && then[name].file !== file) then[name] = null;
     await this.#beside(step, { [from]: only(sheets, names), [to]: then, ...(kept?.swap && { swap: kept.swap }) }, steps, { sheets: Object.fromEntries(Object.entries({ ...sheets, ...then }).filter(([, sheet]) => sheet)) });
   }
 
   /** A graphic got another folder, and its table goes with it. Called inside that step.
-   *  @param {object} [sheet] the spreadsheet of the one that was there, for a graphic that has none */
-  async moved(folder, from, to, sheet) {
+   *  @param {object} [sheet] the spreadsheet of the one that was there, for a graphic that has none
+   *  @param {string} [entry] the page of the graphic */
+  async moved(folder, from, to, sheet, entry) {
     const { project } = this.bench;
     const own = project?.sheets?.[from];
-    const goes = own?.show ? { ...own, as: own.as ?? from } : own ?? sheet;
+    // The file for the show does not know a version that came later. It fills one only when that says what its cells say.
+    const says = async () => { const is = await valuesOf(path.join(folder, from), entry); return Object.entries(sheet.cells ?? {}).every(([field, word]) => is[field] === word); };
+    const goes = own?.show ? { ...own, as: own.as ?? from } : own ?? (sheet?.show && !await says() ? undefined : sheet);
     if (project?.folder === folder && goes) await this.#keepSheet(to, goes);
     await this.#letGo(folder, from);
     const links = await this.#links({ folder });

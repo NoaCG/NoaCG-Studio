@@ -34,7 +34,8 @@ that is offered by itself, a grid for texts with "|", Studio's "Make my sheet", 
 - **S6. A hidden sheet says what each number and each sheet stands for:** the graphic's folder, the field, its title and kind, and the graphic's name. It holds the
   project's id. If the field has another title or kind now, or the graphic is gone, it is left out and named. A graphic's name may change. A chosen version keeps the folder by which the
   file knows it, so that it takes its own words and not those of the original. If a new file
-  was made after the choice, Undo of the choice leaves the original out of that file.
+  was made after the choice, Undo of the choice leaves the original out of that file. A version that
+  came after the file is filled by it only when it says the same as the original's cells; otherwise it is named as not in the file.
 - **S7. Which graphics the file fills is kept with each graphic**, where "Fill in a spreadsheet" keeps it, so that removing a graphic, Undo and choosing a version work as today.
 
 ## Refresh

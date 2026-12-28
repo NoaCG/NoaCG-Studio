@@ -1073,6 +1073,7 @@ export class Workbench {
       const { title } = this.graphics.find((one) => one.name === graphic);
       const original = this.graphics.find((one) => one.name === base)?.title;
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
+      const page = this.#entry(graphic);
       let chosen = null;
       // Their previews hold the folders open.
       await this.#letGo(open, all);
@@ -1088,7 +1089,7 @@ export class Workbench {
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
-          await this.own.moved(project.folder, graphic, base, was?.[base]);
+          await this.own.moved(project.folder, graphic, base, was?.[base], page);
           await remove(graphic);
           kept = base;
         });

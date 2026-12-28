@@ -1000,6 +1000,62 @@ test('what is typed after an Undo stays, and a copy without new words is a step 
   assert.match(await notice(), /The sheet “lines” is empty, so lines stays as it was\./);
 });
 
+test('a version made after the spreadsheet of a show takes no words of the original, unless both say the same', async () => {
+  page('goal', [['f0', 'textfield', 'Head', 'Old look']]);
+  page('bug', [['f0', 'textfield', 'Home', 'Lynx']]);
+  await again();
+  const { file: at } = await bench.own.showSheet();
+  page('goal-version-2', [['f0', 'textfield', 'Head', 'New look']]);
+  page('bug-version-2', [['f0', 'textfield', 'Home', 'Lynx']]);
+  await again();
+  await bench.keepVersion('goal-version-2');
+  await bench.keepVersion('bug-version-2');
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('goal')).f0, await notice()], ['New look', 'Not in the spreadsheet: goal.']);
+  await type(at, 1, { B2: 'Owls', B3: 'Owls' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('goal')).f0, (await values('bug')).f0], ['New look', 'Owls']);
+});
+
+test('what is typed after Undo of another file stays, also with a spreadsheet of one graphic', async () => {
+  const at = await match();
+  const copy = copyOf(at);
+  await type(copy, 1, { B2: 'Owls' });
+  await bench.own.add([copy]);
+  await bench.undo();
+  await bench.setText({ graphic: 'bug', selector: '#f1', text: 'ICE' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('bug')).f1, (await bench.view()).book.label], ['ICE', 'News show.xlsx']);
+
+  const one = await bracket();
+  const { file: own } = await bench.own.sheetFor(one);
+  const { rows } = await readTable({ file: own });
+  const other = file('b.xlsx', await xlsxFile(rows.map((row) => row.map((cell) => cell.replace('Playoffs', 'Finals')))));
+  await bench.own.add([other]);
+  assert.equal((await values(one)).f0, 'Finals');
+  await bench.undo();
+  await bench.setText({ graphic: one, selector: '#f0', text: 'Cup' });
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one)).f0, 'Cup');
+});
+
+test('a graphic that several Undos bring back does not take words of a newer spreadsheet', async () => {
+  page('goal', [['f0', 'textfield', 'Head', 'Old look']]);
+  page('goal-version-2', [['f0', 'textfield', 'Head', 'New look']]);
+  page('goal-version-3', [['f0', 'textfield', 'Head', 'Third look']]);
+  page('bug', [['f0', 'textfield', 'Home', 'Lynx']]);
+  await again();
+  await bench.own.showSheet();
+  await bench.removeGraphic('goal');
+  await bench.keepVersion('goal-version-2');
+  await bench.own.showSheet();
+  await bench.undo();
+  await bench.undo();
+  await bench.own.refreshShow();
+  assert.equal((await values('goal')).f0, 'Old look');
+  assert.deepEqual((await bench.view()).book, { label: 'News show 2.xlsx', fills: ['bug'], asks: null });
+});
+
 test('another match beside the league table names no graphic, and neither do colors and choices', async () => {
   const [one, two] = await graphics();
   await bench.own.add([file('match.csv', 'Nr,Name,Role\n1,Foxes,Bears\n')]);
