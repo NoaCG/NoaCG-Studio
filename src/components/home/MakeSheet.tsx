@@ -210,11 +210,13 @@ export function MakeSheet({ show, setShows, store, onAir }: {
       const made = await makeGoogleSheet((url, init) => fetch(url, init), access.key, name, TAB, book.bytes, sheet, (now) => {
         sheet = now;
         uploading.current = false;
+        // The tab may be left before the end.
+        leftOver.set(show.id, { text: leftInDrive(name, now), ok: false, sheet: now });
         if (going()) setBook((was) => was && { ...was, sheet: now });
         else say(leftInDrive(name, now), false, now);
       }, going);
       uploading.current = false;
-      if (!going()) return sheet ? say(leftInDrive(name, sheet), false, sheet) : made && 'error' in made ? say(made.error) : undefined;
+      if (!going()) return !sheet && made && 'error' in made ? say(made.error) : undefined;
       if (!made) return;
       if ('error' in made) {
         if (made.expired) key.current = null;
@@ -223,7 +225,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
       setBusy('Reading it back…');
       const link = linkOf(made.sheet)!;
       const back = await readWhenReady(() => readSheet((url, init) => fetch(url, { ...init, credentials: 'omit', cache: 'no-store' }), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => sameValues(rows, book.read, book, plan), going);
-      if (!back) return say(leftInDrive(name, made.sheet), false, made.sheet);
+      if (!back) return;
       if (!back.ok) return failed(`The Sheet could not be read: ${back.error}.`);
       if (!('rows' in back)) return;
       const read = { ...book, sheet: made.sheet, read: back };
