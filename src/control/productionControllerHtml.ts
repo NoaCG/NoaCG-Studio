@@ -175,7 +175,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
   .mode.down { color:#fff; background:var(--air); border-color:var(--air); }
   .clock { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
   header .spacer { flex:1; }
-  header a { color:var(--dim); font-size:12px; text-decoration:none; border-bottom:1px solid var(--line); }
+  header a { flex:none; white-space:nowrap; color:var(--dim); font-size:12px; text-decoration:none; border-bottom:1px solid var(--line); }
   header a:hover { color:var(--text); }
   /* All out sits apart from the verbs: it is the panic control, and a hand reaching for TAKE
      must never land on it. */
@@ -240,11 +240,11 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
     grid-template-columns: repeat(2, minmax(0, calc(clamp(170px, calc(26vh + (100vh - 768px) * 0.28), 38vh) * ${Math.min(payload.width / payload.height, 16 / 9).toFixed(4)}))); }
   .monitor { display:flex; flex-direction:column; min-width:0; }
   .monitor h2 { margin:0 0 5px; font-size:10.5px; letter-spacing:.16em; font-weight:700;
-    display:flex; align-items:center; gap:7px; min-width:0; }
+    display:flex; align-items:center; gap:7px; min-width:0; white-space:nowrap; }
   .monitor .dot { width:7px; height:7px; border-radius:50%; flex:none; }
   .monitor .what { font-weight:400; letter-spacing:0; font-size:12px; color:var(--dim);
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-  .monitor .lay { margin-left:auto; font-size:10px; color:var(--dim); font-family:var(--mono); flex:none; }
+  .monitor .lay { margin-left:auto; font-size:10px; color:var(--dim); font-family:var(--mono); line-height:1; flex:none; }
   .mon-pvw h2 { color:var(--amber); } .mon-pvw .dot { background:var(--amber); }
   .mon-pgm h2 { color:var(--air); } .mon-pgm .dot { background:var(--air); }
   .screen { position:relative; width:100%; aspect-ratio:${payload.width} / ${payload.height};
@@ -268,7 +268,9 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
   .verbs kbd { font-family:var(--mono); font-size:10px; letter-spacing:.06em; padding:2px 5px;
     border-radius:4px; background:rgba(255,255,255,.07); border:1px solid var(--line); color:var(--dim); }
   .verbs .pvw { border-color:rgba(246,166,35,.55); color:#f8c675; }
-  .verbs .take { background:var(--air); border-color:var(--air); color:#fff; font-weight:700; padding:0 24px; }
+  .verbs .take { background:var(--air); border-color:var(--air); color:#fff; font-weight:700; padding:0 24px;
+    /* The width of its widest face, so TAKE turning into TAKE OFF never moves Out or Next. */
+    min-width:14.5em; justify-content:center; }
   .verbs .take:hover:not(:disabled) { background:#f05a5a; }
   .verbs .take kbd { background:rgba(0,0,0,.22); border-color:rgba(255,255,255,.25); color:#fff; }
   /* The toggle's OFF half: not the take red, because red means "this puts something on air". */
@@ -432,10 +434,16 @@ ${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*
     .monitor h2 { font-size:9px; letter-spacing:.1em; }
     .monitor .what { display:none; }
     .verbs { position:sticky; bottom:0; z-index:5; background:var(--bg); border-top:1px solid var(--line);
-      padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px)); }
-    .verbs button { flex:1 1 0; justify-content:center; min-height:52px; padding:0 10px; }
+      padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px));
+      /* Fixed shares: what TAKE says never moves the buttons beside it. */
+      display:grid; grid-template-columns:1.7fr 1.35fr 1fr 1fr auto; }
+    .verbs button, .verbs .take { justify-content:center; min-width:0; min-height:52px; padding:0 4px; }
     .verbs kbd, .verbs .pvw, .verbs #v-update, .onair-line { display:none; }
     .pin-chip button { min-height:40px; }
+  }
+  @media (max-width: 480px) {
+    .verbs { grid-template-columns:1.7fr 1.35fr 1fr 1fr; }
+    .space-mode { grid-column:1 / -1; }
   }
 </style>
 </head>

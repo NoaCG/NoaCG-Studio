@@ -309,13 +309,14 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
   const a = card(ctl, SCORE);
   // The sheet both pages share is what sizes its buttons, not this page's own.
   for (const button of [a.play(), a.goal]) await expect(button).toHaveCSS('font-size', '12.5px');
-  for (const width of [1920, 1366, 375]) {
+  for (const width of [1920, 1366, 1000, 375, 360, 320]) {
     await ctl.setViewportSize({ width, height: 900 });
-    const size = async () => { const box = (await a.root.boundingBox())!; return [box.x, box.width, box.height]; };
-    const off = await size();
-    await a.play().click();
+    const places = () => Promise.all([a.root, ...['#v-take', '#v-retake', '#v-next', '#v-out'].map((id) => ctl.locator(id))].map((it) => it.boundingBox()));
+    const off = await places();
+    await ctl.locator('#v-take').click();
     await expect(a.state).toHaveText('On air');
-    expect(await size(), `${width}: the card keeps its size`).toEqual(off);
+    await expect(ctl.locator('#v-take')).toContainText('TAKE OFF');
+    expect(await places(), `${width}: nothing moves, the card or the buttons beside TAKE`).toEqual(off);
     const outside = await ctl.evaluate(() =>
       Array.from(document.querySelectorAll('.pd-card')).flatMap((c) => {
         const box = c.getBoundingClientRect();
@@ -326,9 +327,10 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
       }),
     );
     expect(outside, `${width}: nothing cut off`).toEqual([]);
+    expect(await ctl.locator('.verbs button:visible').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)), `${width}: every word of the TAKE row`).toEqual([]);
     expect(await ctl.evaluate(() => document.querySelector('main')!.scrollWidth - innerWidth), `${width}: no sideways scroll`).toBeLessThanOrEqual(0);
     await expect(ctl.locator('#v-allout'), `${width}: a long show name leaves All out in the window`).toBeInViewport({ ratio: 1 });
-    if (width === 375) expect((await a.plus.boundingBox())!.height, 'a finger’s height').toBeGreaterThanOrEqual(40);
+    if (width <= 375) expect((await a.plus.boundingBox())!.height, 'a finger’s height').toBeGreaterThanOrEqual(40);
     await a.out.click();
     await expect(a.state).toHaveText('Off air');
   }

@@ -14,8 +14,8 @@ export const CONTROLLER_CARDS_CSS = `
   .pd-card button { font:inherit; color:var(--text); background:var(--panel-2); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
   .pd-card button:disabled { cursor:default; }
   /* Greyed by the machine alone: it only looks it, and still presses. */
-  .pd-card button[aria-disabled="true"] { color:var(--quiet); background:none; border-color:var(--border); }
-  .pd-card .pd-card-raises .pd-action[aria-disabled="true"]:not(:disabled) { color:var(--quiet); background:none; border-color:var(--border); }
+  .pd-card.pd-card button[aria-disabled="true"] { color:var(--quiet); background:none; border-color:var(--border); }
+  .pd-card.pd-card .pd-card-raises .pd-action[aria-disabled="true"]:not(:disabled) { color:var(--quiet); background:none; border-color:var(--border); }
   .pd-pick { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; min-width:0; }
   .pd-pick-label { font-size:12px; color:var(--quiet); margin-right:2px; white-space:nowrap; }
   .pd-card .pd-pick-option { min-width:2.6em; }
