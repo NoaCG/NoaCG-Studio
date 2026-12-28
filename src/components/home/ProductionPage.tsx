@@ -53,7 +53,7 @@ import {
 import { dataChangeCount } from '../../model/dataChanges';
 import { folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
-import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
+import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, libraryStoredByRecord } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { answerFromAir } from '../../model/teamShowMerge';
 import { TeamProductionEdits } from './useDeferredEdits';
@@ -2415,6 +2415,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             ? historyRef.current!.recoverDraft(edit, valid) : Promise.resolve(false),
           forget: (id, canRelease) => forgetCueDraftCommit(session.key, id, canRelease),
         },
+        // A team save goes to the server, where a teammate could take half a word; a library stored as
+        // one text is written whole, which would hold up the letters.
+        savesWhileTyping: () => personal.current && libraryStoredByRecord('spx-gfx-shows'),
         setTimeout: (run, ms) => setTimeout(run, ms),
         clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
       }),

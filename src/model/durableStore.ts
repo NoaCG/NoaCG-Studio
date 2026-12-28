@@ -1716,9 +1716,10 @@ export function libraryFormat(): 'records' | 'text' | null {
   return choice === 'records' || choice === 'text' ? choice : null;
 }
 
-/** Whether any list of the library in use is stored one value per record. */
-export function libraryStoredByRecord(): boolean {
-  return indexes.size > 0;
+/** Whether `key`, or any list where none is named, of the library in use is stored one value per
+ *  record. Lists are converted one at a time, so one can be while another is still a text. */
+export function libraryStoredByRecord(key?: RecordKey): boolean {
+  return key ? indexes.has(key) : indexes.size > 0;
 }
 
 /** One tab at a time. Without Web Locks nothing is converted. */
