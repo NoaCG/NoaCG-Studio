@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
-import { keepZip } from './elsewhere.mjs';
+import { formOf, keepZip } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
@@ -734,15 +734,17 @@ export class Own {
   }
 
   /** The files go into the project as they came, and the ZIP itself is kept, for the way out. */
-  async #takeIn(file, { bytes, files, top, out }, { format, at, title }, note) {
+  async #takeIn(file, { bytes, files, top, out, single }, { format, at, title }, note) {
     let done = false;
     await this.bench.step(`Opened ${title}`, async ({ project, history }) => {
       const known = project.elsewhere ?? {};
       const folder = await freeName(project.folder, title, Object.keys(known));
       const zip = await keepZip(this.bench.projects.came(project.id), bytes);
       // Known before its files are there: nothing may take it for one of NoaCG's, whatever happens now.
-      history.form = 2;
-      await this.bench.remember({ ours: project.ours ?? this.bench.graphics.filter(({ elsewhere }) => !elsewhere).map(({ name }) => name), elsewhere: { ...known, [folder]: { format, at, title, zip, top, out, file } } });
+      const elsewhere = { ...known, [folder]: { format, at, title, zip, top, out, file, ...(single && { single }) } };
+      history.form = Math.max(history.form, formOf(elsewhere));
+      const here = this.bench.graphics.filter((one) => !one.elsewhere).map(({ name }) => name);
+      await this.bench.remember({ ours: [...new Set([...project.ours ?? [], ...here])], elsewhere });
       try { await put(path.join(project.folder, folder), files); } catch (error) { await fs.rm(path.join(project.folder, folder), { recursive: true, force: true, maxRetries: 5 }); throw error; }
       done = true;
       return [folder];

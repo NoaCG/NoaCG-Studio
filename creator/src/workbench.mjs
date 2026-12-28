@@ -11,6 +11,7 @@ import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typ
 import { writeWhole } from './history.mjs';
 import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
+import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
 import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip } from './show.mjs';
 import { styleFrom } from './style.mjs';
@@ -911,13 +912,28 @@ export class Workbench {
     await this.#follow(open);
   }
 
-  /** A graphic from elsewhere as a ZIP, in the format that it came in. Without `packed` only how it differs. */
+  /** A field that the person names, for a page that does not say it has one. No file changes by it. */
+  nameField(graphic, name, there) {
+    return this.#next(async (open) => {
+      const known = this.#knownOf(open).elsewhere[graphic];
+      if (known?.format !== 'html') return;
+      const wanted = String(name).trim();
+      if (there && !mayName(wanted)) throw new Error('A field cannot have this name.');
+      const fields = [...(known.fields ?? []).filter((one) => one !== wanted), ...(there ? [wanted] : [])].slice(-FIELDS);
+      await this.rememberFor(open.project.id, { elsewhere: { ...open.project.elsewhere, [graphic]: { ...known, fields } } });
+      await this.#follow(open);
+    });
+  }
+
+  /** A graphic from elsewhere as the file that it came as: a ZIP, or a single page. Without `packed` only how it differs. */
   async goesOut(graphic, packed = true) {
     const open = this.#need();
     const { names, elsewhere } = this.#knownOf(open);
     if (!elsewhere[graphic]) throw new Error('This graphic is not there any more');
     const { format, title, file = `${title}.zip` } = elsewhere[graphic];
-    return { format, file, ...await outAgain(path.join(open.project.folder, graphic), elsewhere[graphic], this.projects.came(open.project.id), graphic === '.' ? [...names.filter((name) => name !== '.'), FOLDER, RUNDOWN] : [], packed) };
+    const { page, ...out } = await outAgain(path.join(open.project.folder, graphic), elsewhere[graphic], this.projects.came(open.project.id), graphic === '.' ? [...names.filter((name) => name !== '.'), FOLDER, RUNDOWN] : [], packed);
+    // More files than one do not fit into a page.
+    return { format, file: elsewhere[graphic].single && !page ? `${title}.zip` : file, ...out };
   }
 
   /** The names of these graphics that no other graphic has. */

@@ -54,7 +54,7 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
 
     actions: {
       files: async (packed) => {
-        const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], ...(packed === true && { filters: [{ name: 'ZIP', extensions: ['zip'] }] }) });
+        const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], ...(packed === true && { filters: [{ name: 'ZIP or HTML', extensions: ['zip', 'html', 'htm'] }] }) });
         if (!canceled) await own.add(filePaths);
       },
       sheet: (text) => own.sheet(String(text)),
