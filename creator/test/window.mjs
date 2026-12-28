@@ -722,7 +722,6 @@ async function own() {
   // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.click('#strip button:has-text("Reporter")');
   await window.fill('#message', 'Not sent yet');
-  await window.waitForTimeout(1000);
   await window.click('#home');
   await window.click('#settings');
   await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');

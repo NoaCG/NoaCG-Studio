@@ -71,7 +71,8 @@ December 2026). The engine is Apache 2.0. Both allow this use. CC BY asks that N
 10. Only the page of Creator's own window can open it, for sound alone, once after each press. The rule that every graphic,
     control panel and hidden window gets a no for everything stays as it is. The narrower rule stands beside it.
 11. The sound stays in memory and goes when it is written down. No sound of it is in a file, a log, a problem
-    report or a request, and no text of it either until the person sends the message.
+    report or a request, and no text of it either until the person sends the message, but for one:
+    a message that is not sent yet is kept in the project's record on this computer, whether it was typed or said.
 
 ### The engine
 12. It runs in a process of its own that gets sound and gives text. It needs no microphone, no network and no settings of the
@@ -126,7 +127,7 @@ after a no counts only after a new start, and the window says that. The text tha
 - AC-1: on a fresh installation on Windows one press and one yes lead to dictated Finnish in the message, also with the
   network off after the download.
 - AC-2: dictation causes no request, no sound of it is in a file, and no text of it is anywhere but in the message
-  until that is sent.
+  until that is sent, and in the record that keeps this message for the next start.
 - AC-3: a graphic, a control panel and a hidden window that ask for the microphone get a no at every moment.
 - AC-4: nothing is sent without a press on Send after the last words stood there.
 - AC-5: a sentence of five seconds stands there within two seconds on an ordinary laptop of the last five years.

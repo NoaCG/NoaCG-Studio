@@ -622,8 +622,8 @@ test('the model of a project never changes by itself, also when the agent begins
   // Its row "Default" leads to another model. The project stays with the one that it had, under its own row.
   usual({ behind: 'Small' });
   await bench.newConversation();
-  await bench.send('Which model');
   assert.deepEqual(await said(), ['large-3', 'large-3']);
+  assert.equal((await bench.view()).notice, null);
   // Another project begins with what the agent takes by itself, and that is said beside its name.
   usual({ own: 'small' });
   await bench.create('Second');
@@ -640,6 +640,12 @@ test('what is written and not sent is there after the next start', async () => {
   bench = make();
   await bench.open(id);
   assert.equal((await bench.view()).draft, 'Half a message');
+  // Sent right before Creator is closed, it is no draft any more.
+  bench.keepDraft(id, '');
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, '');
 });
 
 test('a graphic is renamed, colored and removed by hand, and undo brings all of it back', async () => {

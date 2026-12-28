@@ -390,13 +390,18 @@ export class Workbench {
   /** The model for this project's next message, or undefined when the agent decides. */
   #model(open = this.#open, agent = this.#agent) {
     const { own, choices = [] } = this.#models[agent] ?? {};
-    const chosen = open?.project.models?.[agent];
-    const name = open?.project.modelNames?.[agent];
-    // The row "Default" keeps its value when it begins to lead to another model, so the name counts first.
-    const same = choices.find((one) => one.value === chosen && one.name === name) ?? choices.find((one) => name && one.name === name);
     // An update of the agent can take a model away, its default too.
-    return same?.value ?? [chosen, own].find((one) => choices.some(({ value }) => value === one));
+    return this.#sameModel(agent, open?.project.models?.[agent], open?.project.modelNames?.[agent]) ?? choices.find(({ value }) => value === own)?.value;
   }
+
+  /** A model in the list that the agent offers now. The row "Default" keeps its value when it begins to lead to
+   *  another model, so the name counts first. */
+  #sameModel(agent, value, name) {
+    const { choices = [] } = this.#models[agent] ?? {};
+    return (choices.find((one) => one.value === value && one.name === name) ?? choices.find((one) => name && one.name === name) ?? choices.find((one) => one.value === value))?.value;
+  }
+
+  #nameOf(agent, value) { return this.#models[agent]?.choices.find((one) => one.value === value)?.name; }
 
   /** From its first message on, a project stays with the model that the button showed. The agent's own default can
    *  change at any time, by its settings or for another project. */
@@ -404,11 +409,13 @@ export class Workbench {
     const { project } = open;
     const model = this.#model(open, agent.id);
     if (!model) return;
-    const { name } = this.#models[agent.id].choices.find(({ value }) => value === model);
-    const was = project.modelNames?.[agent.id];
-    if (project.models?.[agent.id] === model && was === name) return;
+    const name = this.#nameOf(agent.id, model);
+    const [chosen, was] = [project.models?.[agent.id], project.modelNames?.[agent.id]];
+    if (chosen === model && was === name) return;
+    if (was && was !== name) open.notice = `${agent.name} does not offer ${was} now. It goes on with ${name}.`;
+    // It can come back, as after a change between an account and a key, and the choice still counts then.
+    if (chosen && !this.#nameOf(agent.id, chosen)) return;
     await this.rememberFor(project.id, { models: { ...project.models, [agent.id]: model }, modelNames: { ...project.modelNames, [agent.id]: name } }).catch(() => { /* the same again with the next message */ });
-    if (was && was !== name) open.notice = `${agent.name} does not offer ${was} any more. It goes on with ${name}.`;
   }
 
   async #hearModels(agent, { value, choices }, fresh) {
@@ -500,10 +507,12 @@ export class Workbench {
   /** Ends everything, before the window closes. What agents changed is kept. */
   async end() {
     await this.#writeDrafts();
-    return this.#through(async () => {
+    await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
     });
+    // The page can have said something meanwhile.
+    await this.#writeDrafts();
   }
 
   async #enter(id) {
@@ -621,8 +630,7 @@ export class Workbench {
 
   async pickModel(value) {
     const { project } = this.#need();
-    const name = this.#models[this.#agent]?.choices.find((one) => one.value === value)?.name;
-    await this.remember({ models: { ...project.models, [this.#agent]: value }, modelNames: { ...project.modelNames, [this.#agent]: name } });
+    await this.remember({ models: { ...project.models, [this.#agent]: value }, modelNames: { ...project.modelNames, [this.#agent]: this.#nameOf(this.#agent, value) } });
     this.onChange();
   }
 
@@ -809,7 +817,10 @@ export class Workbench {
       if (same) same.numbers.push(i + 1);
       else makers.push({ agent, model, numbers: [i + 1] });
     }
-    return makers;
+    return makers.map(({ model, ...one }) => {
+      const name = this.#nameOf(one.agent.id, model);
+      return { ...one, model: () => this.#sameModel(one.agent.id, model, name) ?? model };
+    });
   }
 
   async #hand(open, message) {
@@ -833,7 +844,7 @@ export class Workbench {
       const brand = await this.own.brand(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
+      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
       // The first time the agent only now said which models it has.
       await this.#stayWith(open, agent);
       const said = talk.entries.slice(Math.max(0, talk.entries.findLastIndex(({ type }) => type === 'person')));

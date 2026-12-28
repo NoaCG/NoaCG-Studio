@@ -1132,6 +1132,8 @@ const send = async () => {
   if (!text) return;
   if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
   by('message').value = '';
+  // Before it goes, so that it is never both sent and still to be sent.
+  keepDraft(project, '');
   spokenSent();
   const of = project;
   const who = chosenMakers();
@@ -1146,6 +1148,7 @@ const send = async () => {
   // It was refused before it was sent: the words are not lost, and stay with their project.
   if (of !== project) return keepFor(of, text);
   by('message').value = [text, by('message').value].filter(Boolean).join('\n');
+  keepDraft(project, by('message').value);
   wantVersions(Boolean(three), three);
   if (about.fresh) clear();
 };
