@@ -443,7 +443,8 @@ function drawSting() {
     pick('stingrate', 'Frame rate of the show', rates.map((rate) => [rate, rate]), sting.rate, (rate) => { sting.rate = rate; }),
     // One id for both, and one for the two below: the keyboard stays there.
     !view.drawing && make('div', { class: 'row' }, sting.sound ? [make('span', { class: 'sound' }, sting.sound), button('stingsound', 'Remove', () => sound(false), false)] : button('stingsound', 'Add a sound (WAV)', () => sound(true), false)),
-    make('div', { class: 'row' }, view.drawing ? button('stingsave', 'Stop', () => act('stopstinger'), false) : make('button', { id: 'stingsave', class: 'first' }, 'Save the movie')),
+    make('div', { class: 'row' }, view.drawing ? button('stingsave', 'Stop', () => act('stopstinger'), false) : make('button', { id: 'stingsave', class: 'first' }, 'Save the movie'),
+      !view.drawing && make('span', { class: 'heard' }, sting.sound ? 'With sound' : 'This movie has no sound')),
   ]);
   const now = told?.of === which() ? told : {};
   redraw(by('stingtold'), view.drawing ? [line(drawingNow(), { class: 'now' })] : [
@@ -463,9 +464,11 @@ function drawProgress() {
   const place = by('drawing');
   const [text, stop] = place.children;
   const open = by('studio').matches(':popover-open');
-  place.hidden = !view.drawing && (open || !told?.short);
+  // What came of it belongs to its project, and waits there.
+  const said = told?.project === view.project?.id ? told?.short : null;
+  place.hidden = !view.drawing && (open || !said);
   stop.hidden = !view.drawing;
-  const words = view.drawing ? drawingNow() : told?.short ?? '';
+  const words = view.drawing ? drawingNow() : said ?? '';
   if (text.textContent !== words) text.textContent = words;
 }
 
@@ -484,12 +487,12 @@ function repair() {
 
 async function saveSting() {
   if (view.drawing) return;
-  const [of, { name, title, changes }] = [which(), chosen()];
+  const [of, project, { name, title, changes }] = [which(), view.project?.id, chosen()];
   told = null;
   drawSting();
   const result = await act('stinger', name, sting.program, sting.rate);
   // It waits here for its graphic, also when the list was closed or another graphic was chosen since.
-  told = result && { ...result, of, changes, short: result.saved ? `${result.saved} is saved` : `No stinger of “${title}” yet` };
+  told = result && { ...result, of, project, changes, short: result.saved ? `${result.saved} is saved` : `No stinger of “${title}” yet` };
   drawSting();
   drawProgress();
 }

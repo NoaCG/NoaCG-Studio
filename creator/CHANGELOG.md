@@ -14,7 +14,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan, and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Or save it as OGraf, as a NoaCG package or as a picture.
-- Save a transition as a stinger for OBS or CasparCG, with the steps to set it up.
+- Save a transition as a stinger for OBS or CasparCG, with the sound the agent made for it and the steps to set it up.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
   "Add to Studio" need the internet.
 - Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.

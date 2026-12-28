@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
 import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
-import { makeStinger, PROGRAMS, ratesFor, transitionIn } from '../src/stinger.mjs';
+import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 import { inLibrary, inLibraryNow, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
@@ -70,7 +70,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   let page = null;
   /** The stinger that is being drawn: { graphic, frames, stop }. */
   let drawing = null;
-  /** The sound for one graphic's stinger. The page hears only its name. */
+  /** The sound for one graphic's stinger: { folder, file, own }. `own`: it lies with the graphic, and the
+   *  person has not chosen. The page hears only its name, and that one goes in the movie. */
   let heard = null;
   const soundOf = (graphic) => (heard?.folder === folderOf(graphic) ? heard.file : null);
   const about = (name) => bench.graphics.find((one) => one.name === String(name));
@@ -501,6 +502,11 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       stings: async (graphic) => {
         const made = stings && !about(graphic)?.elsewhere && await transitionIn(folderOf(graphic));
         if (!made) return null;
+        const folder = folderOf(graphic);
+        if (heard?.folder !== folder || heard.own) {
+          const file = await soundIn(folder);
+          heard = { folder, file, own: true };
+        }
         const last = bench.project.stinger;
         const programs = Object.entries(PROGRAMS).map(([id, name]) => ({ id, name, rates: ratesFor(id, about(graphic)) }));
         const { rates } = programs.find(({ id }) => id === last?.program) ?? programs[0];
@@ -510,7 +516,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
        *  @returns {Promise<string | null>} its name */
       stingersound: async (graphic, wanted) => {
         const file = wanted ? await sound() ?? soundOf(graphic) : null;
-        heard = file && { folder: folderOf(graphic), file };
+        // Also without one: what the person took away is not offered again.
+        heard = { folder: folderOf(graphic), file };
         return file && path.basename(file);
       },
       /** A transition graphic as the movie that OBS or CasparCG plays over a cut.

@@ -605,6 +605,20 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   assert.deepEqual([program, rate, sound], ['casparcg', '50i', 'whoosh.wav'], 'the show runs at the same the next time');
   assert.equal(await actions.stingersound('wipe', false), null);
 
+  // The agent made a sound: it is offered by itself, but not over what the person said.
+  const made = path.join(folder, 'wipe', 'agent.wav');
+  fs.writeFileSync(made, 'x');
+  assert.equal((await actions.stings('wipe')).sound, null, 'the person took the sound away');
+  const later = studioActions(parts('  stinger <dir|zip>')).actions;
+  await settled();
+  assert.equal((await later.stings('wipe')).sound, 'agent.wav');
+  next = async () => ({ ok: true, setup: [], notes: [] });
+  await later.stinger('wipe', 'obs', '50');
+  assert.equal(drawn.at(-1).sound, made, 'what the list showed is in the movie');
+  await later.stingersound('wipe', true);
+  assert.equal((await later.stings('wipe')).sound, 'whoosh.wav', 'the person’s own choice stays');
+  fs.rmSync(made);
+
   next = async ({ signal }) => { actions.stopstinger(); return signal.aborted ? { ok: false, stopped: true, errors: [] } : { ok: false, errors: ['not stopped'] }; };
   assert.equal(await actions.stinger('wipe', 'obs', '50'), null);
   assert.equal(also().drawing, null);
