@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
-import { fault } from '../src/show.mjs';
+import { fault, readRundown, stillOld } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { workbook } from './workbook.mjs';
@@ -607,6 +607,51 @@ test('without its second sheet a graphic keeps its table, and the other way roun
   bench.own.drop('at 20 Results.csv');
   await bench.own.erase('at 20 Results.csv');
   assert.deepEqual(linked().results, { table: 'at 20 Status.csv', cells: { f2: 'Counted %' } });
+});
+
+test('another table chosen in the menu takes the second sheet of its file along, or says what is still the old one', async () => {
+  await count({ table: 'at 20 Status.csv', cells: { f2: 'Counted %', f3: 'Updated' } });
+  await bench.own.add([file('at 22.xlsx', await counted('22:40', '97.9', '33'))]);
+  await bench.own.follow('results', 'at 22 Results.csv');
+  assert.deepEqual([await values('results'), linked().results.beside.table], [{ f0: 'Foxes', f1: '33', f2: '97.9', f3: '22:40' }, 'at 22 Status.csv']);
+  await bench.own.add([file('alone.csv', 'Name,Role\nFoxes,40\n')]);
+  await bench.own.follow('results', 'alone.csv');
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '40', f2: '97.9', f3: '22:40' });
+  assert.match((await bench.view()).notice, /Still from at 22\.xlsx, Status: Share and Time\./);
+});
+
+test('Refresh reads the second table of a graphic too, also when it is another file', async () => {
+  const at = await count();
+  const more = file('time.xlsx', await workbook({ Status: [['Counted %', '38.4'], ['Updated', '20:15']] }));
+  await bench.own.add([more]);
+  const second = (await bench.view()).tables.map(({ name }) => name).find((name) => name.startsWith('time'));
+  const links = linked();
+  links.results.beside = { table: second, cells: { f2: 'Counted %', f3: 'Updated' } };
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify(links));
+  fs.writeFileSync(at, await counted('20:20', '41.0', '30'));
+  fs.writeFileSync(more, await workbook({ Status: [['Counted %', '41.0'], ['Updated', '20:20']] }));
+  await bench.own.refresh('at 20 Results.csv');
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '30', f2: '41.0', f3: '20:20' });
+  await bench.undo();
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '28', f2: '38.4 %', f3: '20:15' });
+  // Without that file the rest is still read, and the person hears it.
+  fs.rmSync(more);
+  await bench.own.refresh('at 20 Results.csv');
+  assert.equal((await values('results')).f1, '30');
+  assert.match((await bench.view()).notice, /its values? stay|stays? as it was|What it had stays/);
+});
+
+test('a replaced text that a cue still says is remembered for a text typed on the picture, and through another name', async () => {
+  const one = 'topic';
+  page(one, [['f0', 'textfield', 'Topic', 'Maya']]);
+  await bench.create('Other');
+  await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: one, values: { f0: 'Maya' } }, { graphic: one, label: 'Two' }] }));
+  await bench.setText({ graphic: one, selector: '#f0', text: 'Aino' });
+  await bench.renameGraphic(one, 'Board');
+  await bench.settled();
+  const now = { Board: await values(one) };
+  assert.deepEqual(stillOld(await readRundown(project), bench.project.still, now), [{ title: 'Board', label: 'Board', text: 'Maya' }]);
 });
 
 test('values of the older file that an agent only typed are named after a newer one', async () => {

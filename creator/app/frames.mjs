@@ -52,7 +52,13 @@ function panel(look, files) {
       }
       return null;
     };
-    const lastPress = () => (JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null')?.sent ?? []).findLast(({ msg }) => msg?.t === 'play' || msg?.t === 'stop')?.msg.t;
+    // The panel keeps only the newest messages, and the last press can be older than those.
+    const lastPress = () => {
+      const kept = `creator-last-${graphics[0].channel}`;
+      const pressed = (JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null')?.sent ?? []).findLast(({ msg }) => msg?.t === 'play' || msg?.t === 'stop')?.msg.t;
+      if (pressed) localStorage.setItem(kept, pressed);
+      return pressed ?? localStorage.getItem(kept);
+    };
     const end = () => { sessionStorage.removeItem('creator-press'); run = null; };
     window.creatorRun = () => { run ??= { left: 60, waited: 0, plays: 0, pressed: false }; };
     window.creatorEnd = end;
@@ -88,10 +94,11 @@ function panel(look, files) {
       // The next load can come before this one is through.
       if (on && word !== 'Stop') sessionStorage.setItem('creator-air', '1');
       run.left -= 1;
-      if (shows) {
+      if (silent) {
+        if (!shows && run.left) return;
         // A page that loaded again is empty.
-        const again = !shows.creatorSeen && word !== 'Play' && sessionStorage.getItem('creator-air');
-        shows.creatorSeen = true;
+        const again = shows && !shows.creatorSeen && on && !['Play', 'Stop'].includes(word);
+        if (shows) shows.creatorSeen = true;
         if (word) click(word);
         if (again) click('Play');
         end();

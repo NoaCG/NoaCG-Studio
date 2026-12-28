@@ -389,7 +389,7 @@ export function changedValues(before, after, about, link, values) {
 }
 
 const textsIn = (value) => String(value ?? '').split(/[\n|]/).map((one) => one.trim()).filter(Boolean);
-export const holds = (all, one) => {
+const holds = (all, one) => {
   const letter = (at) => /[\p{L}\p{N}]/u.test(all[at] ?? '');
   for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + 1)) if (!letter(at - 1) && !letter(at + one.length)) return true;
   return false;
@@ -453,6 +453,11 @@ export function readLinks(text) {
     ...(typeof beside?.table === 'string' && words(beside.cells) && { beside: { table: beside.table, cells: beside.cells, ...(words(beside.last) && { last: beside.last }), ...(words(beside.hand) && { hand: beside.hand }) } }),
   }]));
 }
+/** Whether a text shows this value: alone, or also among other words when it is a time or a number with decimals. */
+export const showsValue = (all, value) => {
+  const text = String(all ?? '').trim();
+  return text === value || (/\d[.,:]\d/.test(value) ? holds(text, value) : text.startsWith(value) && /^\s*[%€$£°]$/.test(text.slice(value.length)));
+};
 /** The connections of one graphic: that to its table, and that to a second one with values by name. */
 export const partsOf = (link) => [link, ...(link?.beside ? [link.beside] : [])].filter(Boolean);
 /** The fields of a graphic that one of its connections may fill. */
@@ -464,7 +469,7 @@ export function aboutPart(about, link, part = link) {
 /** The values that stand beside another one for the same name in a newer copy of a sheet: { name, old }. Short ones
  *  are in a graphic by chance. */
 export function replacedValues(before, after) {
-  const read = (rows) => new Map(rows.map((row) => row.map((one) => one.trim())).filter(([name, value]) => name && value).map(([name, value]) => [norm(name), value]));
+  const read = (rows) => new Map(rows.filter((row) => nameAt(row) >= 0).map((row) => [norm(row[nameAt(row)]), (row[nameAt(row) + 1] ?? '').trim()]).filter(([, value]) => value));
   const now = read(after);
   const values = new Set(now.values());
   return [...read(before)].filter(([name, value]) => value.length > 2 && now.has(name) && !values.has(value)).map(([name, value]) => ({ name, old: value }));

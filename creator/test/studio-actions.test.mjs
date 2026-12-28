@@ -313,6 +313,25 @@ test('a graphic without states comes on at once, stays on when it loads again, a
   buttons[1].click();
   time(1);
   assert.deepEqual([pressed.splice(0), off, again('Update'), off], [['Stop'], true, ['Update'], true]);
+  // Its page loads in the moment after Stop.
+  buttons[0].click();
+  time(1);
+  buttons[1].click();
+  pressed.length = 0;
+  assert.deepEqual(again('Update'), ['Update']);
+  // The panel forgets old presses, and a slow page is waited for.
+  buttons[0].click();
+  time(1);
+  store['noacg-log-table'] = JSON.stringify({ sent: [{ msg: { t: 'update' } }] });
+  parent[2] = { document: { readyState: 'loading' } };
+  store['creator-press'] = 'Update';
+  pressed.length = 0;
+  line.onmessage({ data: { t: 'graphic-online' } });
+  time(30);
+  assert.deepEqual(pressed, []);
+  parent[2] = loaded();
+  time(2);
+  assert.deepEqual([pressed, off], [['Update', 'Play'], false]);
 });
 
 test('a panel that is still loading says nothing, and makes no fault in its page', () => {

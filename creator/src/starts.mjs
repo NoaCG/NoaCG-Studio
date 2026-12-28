@@ -155,7 +155,9 @@ export async function readPackage(file) {
       const all = inside.map(([one]) => one);
       const asKnown = (one, data) => {
         if (!top.includes(one)) return data;
-        const html = data.toString('utf8');
+        let html;
+        // A page in other letters stays as it is: writing it again would spoil them.
+        try { html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); } catch { return data; }
         const page = withPictures(html, all);
         return page === html ? data : Buffer.from(page);
       };
