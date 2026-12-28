@@ -1,0 +1,31 @@
+{
+  "name": "Newsroom",
+  "description": "A whole news programme: opening, top stories, headline, names, breaking news, place and time, quote, a map of any place in the world, ticker with a clock, and the mark of the channel.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 5 },
+    { "slug": "channel", "name": "Channel", "type": "bug", "layer": 30 },
+    { "slug": "ticker", "name": "Ticker", "type": "ticker", "layer": 12 },
+    { "slug": "stories", "name": "Top stories", "type": "info-card", "layer": 18 },
+    { "slug": "headline", "name": "Headline", "type": "lower-third", "layer": 20 },
+    { "slug": "name", "name": "Name", "type": "lower-third", "layer": 20 },
+    { "slug": "place", "name": "Place and time", "type": "bug", "layer": 28 },
+    { "slug": "map", "name": "Map", "type": "info-card", "layer": 18 },
+    { "slug": "quote", "name": "Quote", "type": "info-card", "layer": 18 },
+    { "slug": "breaking", "name": "Breaking news", "type": "lower-third", "layer": 14 }
+  ],
+  "cues": [
+    { "graphic": "Opening", "label": "Opening" },
+    { "graphic": "Channel", "label": "Channel" },
+    { "graphic": "Ticker", "label": "Ticker", "note": "New lines come in from the right while it runs." },
+    { "graphic": "Top stories", "label": "Top stories" },
+    { "graphic": "Headline", "label": "Headline" },
+    { "graphic": "Name", "label": "Name" },
+    { "graphic": "Place and time", "label": "Place and time" },
+    { "graphic": "Map", "label": "Map" },
+    { "graphic": "Quote", "label": "Quote" },
+    { "graphic": "Breaking news", "label": "Breaking news" },
+    { "graphic": "Opening", "label": "Good night", "values": { "f0": "Good night", "f1": "The Evening Desk is back tomorrow", "f2": "" } }
+  ],
+  "pins": [{ "cue": "Breaking news" }]
+}

@@ -7,6 +7,7 @@
 // `assemble` script that writes the graphics' folders from shared parts first.
 //
 // With no argument it builds every pack the repo ships:
+//   packs/newsroom               -> the newsroom set that NoaCG Creator offers;
 //   packs/fight-night            -> public/packs/fight-night.noacgpack.json, the fixture
 //                                   e2e/production-pack.spec.ts imports (listed nowhere in the
 //                                   studio);
@@ -255,6 +256,7 @@ if (process.argv[2]) {
   buildOne(process.argv[2], join(repo, 'public', 'packs'));
 } else {
   buildOne(join(repo, 'packs', 'fight-night'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'newsroom'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'election-rehearsal'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'duel-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'toon-cup'), join(repo, 'public', 'packs'));

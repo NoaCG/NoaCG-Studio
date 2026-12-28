@@ -4,6 +4,7 @@
 import duelCup from '../../public/packs/duel-cup.noacgpack.json';
 import homeGround from '../../public/packs/home-ground.noacgpack.json';
 import homeIce from '../../public/packs/home-ice.noacgpack.json';
+import newsroom from '../../public/packs/newsroom.noacgpack.json';
 import squadCup from '../../public/packs/squad-cup.noacgpack.json';
 import toonCup from '../../public/packs/toon-cup.noacgpack.json';
 import { paletteById } from '../../src/model/wizard';
@@ -19,6 +20,7 @@ const rank = ({ id }: { id: string }) => (BEST.includes(id) ? BEST.indexOf(id) :
 const notConnected = (publisher: string) => `Drawn by NoaCG. Not connected to or endorsed by ${publisher}.`;
 /** Each with the place of its Excel file, as in src/control/kitSheets.ts. */
 const SETS = [
+  { set: 'newsroom', pack: newsroom },
   { set: 'duel-cup', pack: duelCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
   { set: 'toon-cup', pack: toonCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
   { set: 'squad-cup', pack: squadCup, sheet: 'squad-cup/squad-sheet', note: notConnected('Valve') },

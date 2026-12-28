@@ -251,6 +251,74 @@
   ]
  },
  {
+  "id": "newsroom",
+  "name": "Newsroom",
+  "description": "A whole news programme: opening, top stories, headline, names, breaking news, place and time, quote, a map of any place in the world, ticker with a clock, and the mark of the channel.",
+  "set": "newsroom",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "newsroom/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "bug",
+    "design": "newsroom/Channel",
+    "name": "Channel",
+    "starter": true
+   },
+   {
+    "type": "ticker",
+    "design": "newsroom/Ticker",
+    "name": "Ticker",
+    "starter": true
+   },
+   {
+    "type": "info-card",
+    "design": "newsroom/Top stories",
+    "name": "Top stories",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "newsroom/Headline",
+    "name": "Headline",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "newsroom/Name",
+    "name": "Name",
+    "starter": true
+   },
+   {
+    "type": "bug",
+    "design": "newsroom/Place and time",
+    "name": "Place and time",
+    "starter": true
+   },
+   {
+    "type": "info-card",
+    "design": "newsroom/Map",
+    "name": "Map",
+    "starter": true
+   },
+   {
+    "type": "info-card",
+    "design": "newsroom/Quote",
+    "name": "Quote",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "newsroom/Breaking news",
+    "name": "Breaking news",
+    "starter": true
+   }
+  ]
+ },
+ {
   "id": "duel-cup",
   "name": "Duel Cup",
   "description": "Around the games of your own StarCraft II event: opening, match and maps, bracket, groups, casters and champion. One sheet fills all six.",
