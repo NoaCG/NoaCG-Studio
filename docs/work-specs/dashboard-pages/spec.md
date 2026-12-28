@@ -239,7 +239,7 @@ D1 to D12 for cues and folders, behind an address nobody is linked to (as `?live
 accident. **Useful alone:** a whole show can be run from pages. Six small pull requests, in this order:
 
 1. **Saving.** The record, its merge, the publish check. Nothing to see.
-2. **Presses and states.** D5 and D6 as one module without a screen, with its failure cases as tests. Waits for the repairs of faults 2 and 4.
+2. **Presses and states.** D5 and D6 as one module without a screen, with its failure cases as tests. Its exact rules are in `press-rules.md`. Waits for the repairs of faults 2 and 4.
 3. **The board for graphics.** The switch, the page strip, *Fill from the rundown*, and a basic Arrange: add, earlier, later, move, groups, sizes, colours, Undo.
    Fill leaves out what cannot be a button yet and says how many. Before this one is built, AC-5 is tried on the clickable page.
 4. **Clips, sound, OBS scenes and lights.** Waits for the repair of fault 3 and the Bridge release that carries it.

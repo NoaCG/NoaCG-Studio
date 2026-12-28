@@ -178,6 +178,12 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       const out = markerOut(markers, graphic);
       return out !== undefined ? out : (deps.live()[graphic] ?? null);
     },
+    /** The cue of the last press or row known to have landed there: the live marker moves at a press,
+     *  before any answer. */
+    heardUp(graphic: string): string | null {
+      const track = markers[graphic];
+      return !track ? (deps.live()[graphic] ?? null) : track.landed ? track.landed.cue : track.before;
+    },
     /** The graphics a marker press of this page is out on, its answer not back yet. */
     out: (): string[] => [...waiting.keys()],
   };

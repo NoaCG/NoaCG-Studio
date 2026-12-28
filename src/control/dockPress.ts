@@ -46,6 +46,8 @@ export interface DockMark {
   note: string | null;
   /** When the phase began. */
   at: number;
+  /** An Out not sent, and no failure: the id of the other cue that is up there (#4864). */
+  leftOn?: string;
 }
 
 /** How long a refusal stays on its row: long enough to read, then the row is the cue's again. */
@@ -69,6 +71,9 @@ export interface DockPressView {
   onAir: boolean;
   /** Why the cue's own Take would be refused (./takeBlockers.ts), or null. */
   takeRefusal: string | null;
+  /** The caller has decided that this action is what its button offers (./buttonPress.ts): an earlier press
+   *  with no answer does not block it, and what is on air is not asked again. */
+  offered?: true;
 }
 
 export type DockJudgement = { run: true } | { refused: string } | { ignored: true };
@@ -79,9 +84,11 @@ export type DockJudgement = { run: true } | { refused: string } | { ignored: tru
  * press already on its way when the row changed arrives here).
  */
 export function judgeDockPress(action: DockAction, view: DockPressView, mark: DockMark | undefined): DockJudgement {
-  if (mark && (mark.phase === 'sending' || mark.phase === 'unconfirmed')) return { ignored: true };
-  if (action === 'take' && view.onAir) return { refused: 'Take was not sent: it is already on air.' };
-  if (action === 'out' && !view.onAir) return { refused: 'Out was not sent: it is already off air.' };
+  if (!view.offered) {
+    if (mark && (mark.phase === 'sending' || mark.phase === 'unconfirmed')) return { ignored: true };
+    if (action === 'take' && view.onAir) return { refused: 'Take was not sent: it is already on air.' };
+    if (action === 'out' && !view.onAir) return { refused: 'Out was not sent: it is already off air.' };
+  }
   if (action === 'take' && view.takeRefusal) return { refused: `Take was not sent: ${view.takeRefusal}` };
   return { run: true };
 }
@@ -140,6 +147,10 @@ export interface DockPresses {
    * has come to something.
    */
   press: (cueId: string, action: DockAction, view: DockPressView, run: () => Promise<DockOutcome>) => Promise<DockJudgement>;
+  /** Show a sentence on the cue's row as a refusal is shown. What the earlier press comes to is still marked. */
+  say: (cueId: string, action: DockAction, note: string) => void;
+  /** The cue's Take that was not confirmed is over (./takesOut.ts `ended`): nothing more is said of it. */
+  over: (cueId: string) => void;
   /** The air state as the page now draws it: a landed or not-confirmed press whose air has come to
    *  match it is done. */
   reconcile: (onAir: (cueId: string) => boolean | null) => void;
@@ -203,10 +214,15 @@ export function createDockPresses(io: DockPressIo): DockPresses {
       }
       if (newest.get(cueId) !== n) return judged;
       if (outcome.ok) set(cueId, { phase: 'landed', action, note: null, at: io.now() });
-      else if (outcome.replaced) set(cueId, null);
+      else if (outcome.replaced || (!outcome.uncertain && !outcome.note)) set(cueId, null);
       else if (outcome.uncertain) set(cueId, { phase: 'unconfirmed', action, note: outcome.note, at: io.now() });
-      else set(cueId, { phase: 'refused', action, note: outcome.note, at: io.now() });
+      else set(cueId, { phase: 'refused', action, note: outcome.note, at: io.now(), ...(outcome.leftOn ? { leftOn: outcome.leftOn } : {}) });
       return judged;
+    },
+    say: (cueId, action, note) => set(cueId, { phase: 'refused', action, note, at: io.now() }),
+    over(cueId) {
+      const mark = marks.get().get(cueId);
+      if (mark?.phase === 'unconfirmed' && mark.action === 'take') set(cueId, null);
     },
     reconcile(onAir) {
       // A cue gone from the rundown has nothing left to show.

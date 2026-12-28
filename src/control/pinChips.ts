@@ -72,7 +72,7 @@ export interface PinState {
 
 /** `members`: the cue itself, or the folder's. On air is said while one of them surely is, and off air only
  *  when every one of them is heard. A gone target has no state: its cue may still be up. */
-export function pinState(chip: PinChip, members: readonly PinMember[]): PinState | null {
+export function pinState(chip: Pick<PinChip, 'gone' | 'live'>, members: readonly PinMember[]): PinState | null {
   if (chip.gone) return null;
   const up = members.filter((m) => m.up);
   const airing = up.filter((m) => !m.held);

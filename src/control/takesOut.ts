@@ -22,14 +22,28 @@ export interface TakesOut {
   of: (cueId: string) => TakeOut | undefined;
   /** Follow one Take until its answer; with none, for as long as its command may still be heard. */
   follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
-  /** What is on air as the page has it: a Take never answered is over once its cue is up. */
+  /** An Out of the graphic, or All out (none), leaves now. Call what it answers once that landed: the Takes
+   *  pressed before it are over, and none pressed since. */
+  ending: (graphic?: string) => () => void;
+  /** What is on air as the page has it: a Take never answered is over once its cue is up, or once another
+   *  cue was heard there since. */
   reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
   dispose: () => void;
 }
 
-export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (timer: unknown) => void }): TakesOut {
+export function createTakesOut(io: {
+  setTimeout: (run: () => void, ms: number) => unknown;
+  clearTimeout: (timer: unknown) => void;
+  /** The cue last heard on a graphic (./graphicVerbs.ts `heardUp`). Absent: another cue ends nothing. */
+  heardUp?: (graphic: string) => string | null;
+  /** The cue there once this page's presses still out land (`onLayer`): a marker that a failed Take gave back
+   *  says nothing while an Out before it is on its way. Absent: the marker is believed. */
+  next?: (graphic: string) => string | null;
+  /** This cue's Take with no answer was ended by an Out or by another cue. */
+  ended?: (cueId: string) => void;
+}): TakesOut {
   const part = storePart<ReadonlyMap<string, TakeOut>>(new Map());
-  let takes: { graphic: string; cueId: string; state: TakeOut; timer?: unknown }[] = [];
+  let takes: { graphic: string; cueId: string; state: TakeOut; timer?: unknown; heard?: string | null }[] = [];
   const say = () => {
     const now = new Map<string, TakeOut>();
     // One still being sent says more than an older one that was not answered.
@@ -41,6 +55,12 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
     for (const t of takes) if (which(t) && t.timer !== undefined) io.clearTimeout(t.timer);
     takes = takes.filter((t) => !which(t));
     say();
+  };
+  /** Over by what somebody pressed, not by an answer or the time. */
+  const end = (which: (t: (typeof takes)[number]) => boolean) => {
+    const ended = takes.filter(which);
+    over(which);
+    for (const t of ended) io.ended?.(t.cueId);
   };
   return {
     get: part.get,
@@ -54,12 +74,27 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
       void sent.then((answer) => {
         if (answer?.ok || !answer?.uncertain || !takes.includes(take)) return done();
         take.state = 'unanswered';
+        take.heard = io.heardUp?.(graphic);
         take.timer = io.setTimeout(done, UNCONFIRMED_MS);
         say();
       }, done);
     },
+    ending(graphic) {
+      const before = takes.filter((t) => graphic === undefined || t.graphic === graphic);
+      return () => end((t) => before.includes(t));
+    },
     reconcile(live) {
-      if (takes.some((t) => t.state === 'unanswered')) over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId);
+      if (!takes.some((t) => t.state === 'unanswered')) return;
+      over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId && (!io.next || io.next(t.graphic) === t.cueId));
+      if (!io.heardUp) return;
+      // What was up before it may still be: only a cue heard since says that this Take is not what airs.
+      for (const t of takes) {
+        if (t.state !== 'unanswered') continue;
+        const heard = io.heardUp(t.graphic);
+        if (heard === t.heard) continue;
+        t.heard = heard;
+        if (heard) end((x) => x === t);
+      }
     },
     dispose: () => over(() => true),
   };
