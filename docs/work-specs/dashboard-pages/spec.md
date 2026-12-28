@@ -90,8 +90,13 @@ air, and an arrow has one while something is on air on a page in its direction. 
 `+` adds an empty page after this one and opens Arrange.
 
 **D3. A group** has a border and a name (which may be empty), and its buttons flow in rows inside it. The
-group has a size for its buttons: Small, Normal (the trial's), Large. One size per group keeps rows straight; a
-single large button is a group of one. A group is as wide as its buttons need, up to the board's width. Groups stand side by side where they fit. A button never moves because of what is on air.
+group has a size for its buttons: Small, Normal (the trial's), Large. One size per group keeps rows straight, and
+is the default. **Any single button may have its own size** (owner, 28 December): its settings offer *As the group*, Small, Normal and
+Large. A button on *As the group* follows the group when that changes, one with its own size keeps it, and the group's settings
+then show *Same size for all*. What it costs, measured on the clickable page with 30 Normal buttons in one group: one Large button makes
+its row 34 px higher and moves the buttons after it out of line with the rows above and below; three Large ones in different rows
+made the group 464 px high instead of 288 at 1366 px wide (from 4 rows to 5), three in the same row 322. So Large buttons sit best together, first in a
+group. Nothing is moved for the operator: the order is theirs. A group is as wide as its buttons need, up to the board's width. Groups stand side by side where they fit. A button never moves because of what is on air.
 
 **D4. A button points at a cue or a folder** by its id and carries no values. Its name is the cue's name, so
 a corrected name is correct everywhere. Its colour is one of six (blue, teal, green, purple, sand, white) or
@@ -149,7 +154,7 @@ button a second time.
 page's own verbs. What each button shows is decided in one module without a screen, tested in Node.
 
 **D8. Where pages are kept.** A new optional field on the production, `Show.dashboardPages`, a list of
-`{ id, name, groups: [{ id, name, size, color, buttons: [{ id, kind, target, color }] }] }`. It is not put in the control
+`{ id, name, groups: [{ id, name, size, color, buttons: [{ id, kind, target, color, size? }] }] }`. It is not put in the control
 profile, where the prototype had it, for two reasons that were checked:
 
 - A browser tab from before this feature rewrites the profile without what it does not know
@@ -170,7 +175,7 @@ The column at the right changes with what is selected:
 
 - nothing selected: the rundown's cues and folders, with a find box. A press adds one to the chosen group, and it can
   be dragged to a place. What is already on this page has a mark.
-- a button: colour, move to another page, remove, and *Edit cue* for its text.
+- a button: colour, size, move to another page, remove, and *Edit cue* for its text.
 - a group: name, size, colour of its border, move to another page, remove.
 - the page's name: rename, move left or right, delete.
 
@@ -337,7 +342,7 @@ and a real or emulated Companion; AC-11 a cloud machine.
   it small. If phase 1 needs its own copy of a playout rule, stop and rethink.
 - **The production page is large and busy** (ProductionPage.tsx has 7889 lines, changed daily). The board is its own files,
   and the page passes it ready-made facts, as it does for the Live dock.
-- **Arrange grows into a layout editor.** No free placement, no free sizes, no pictures on buttons in this plan.
+- **Arrange grows into a layout editor.** No free placement, only three sizes, no pictures on buttons in this plan.
 - **The trial measured 10 to 24% less time than the rundown page, below the 25% the parent plan asked for.** The owner chose
   to build after trying it. The plan claims fewer steps to find a cue, not more.
 - **Small screens.** About 30 buttons fit on a laptop. More pages, not smaller text, is the answer.
@@ -350,13 +355,11 @@ and a real or emulated Companion; AC-11 a cloud machine.
 Phase 1 adds an optional field and a view behind an address. The ordinary page, outputs, exports and published shows send
 and draw what they did. No migration in phases 1 to 3.
 
-## Questions for the owner
+## Decided by the owner (28 December 2026)
 
-Each has a recommendation and none stops the review.
-
-1. Size per group (recommended: straight rows, one choice) or per button?
-2. Try phase 1 first behind an address on your own shows (recommended), or show it to everybody at once?
-3. Pages only for this show at first, with copying to another in phase 3 (recommended)?
+1. The group sets the size, and any button may have its own (D3).
+2. Phase 1 is tried first behind an address on the owner's own shows.
+3. Copying pages to another show comes in phase 3.
 
 ## Phase notes
 
