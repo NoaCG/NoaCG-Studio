@@ -189,3 +189,10 @@ test('a cue gone from the rundown leaves nothing behind; after dispose an answer
   assert.deepEqual(await presses.press('c1', 'take', OFF, async () => ((ran = true), { ok: true, note: '' })), { run: true });
   assert.equal(ran, true);
 });
+
+test('#4878: a press a later one took the place of leaves its row as the air is, with no words', async () => {
+  const c = clock();
+  const presses = createDockPresses(c.io);
+  await presses.press('c1', 'take', { onAir: false, takeRefusal: null }, async () => ({ ok: false, note: 'A later press replaced it.', replaced: true }));
+  assert.equal(presses.get().get('c1'), undefined);
+});

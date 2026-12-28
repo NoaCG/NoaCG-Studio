@@ -1880,3 +1880,29 @@ test('#4862: a member whose own wait ended more than 4 s late is not sent; one b
   assert.deepEqual(sent, ['o1', 'o2'], 'nine seconds behind the first is not late');
   assert.equal(results.every((m) => m.ok), true);
 });
+
+test('#4878: a folder\'s Out and a step\'s Outs name their cues, and the step\'s Take keeps the number of its press', async () => {
+  const r = folderRig({ folders: [MANUAL], cues: manualCues });
+  const said = [];
+  let press = 0;
+  r.page.pressed = () => (press += 1);
+  r.page.outOf = (ids, at) => said.push([[...ids], at]);
+  const take = r.page.takeCue;
+  r.page.takeCue = (c, at) => (said.push([c.id, at]), take(c));
+  r.live({ One: 'g1' });
+  await r.fp.step(MANUAL);
+  assert.deepEqual(said.splice(0), [[['g1'], 1], ['g2', 1]]);
+  await r.fp.out(MANUAL);
+  assert.deepEqual(said, [[manualCues.filter((c) => c.folderId === MANUAL.id).map((c) => c.id), undefined]]);
+});
+
+test('#4878: an All-together folder gives its members the number of its press, and says nothing of one a later press took the place of', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: LATE.map((c) => ({ ...c, delayMs: 0 })) });
+  const given = [];
+  r.page.pressed = () => 5;
+  const take = r.page.takeGraphic;
+  r.page.takeGraphic = (c, label, press) => (given.push(press), c.id === 'bug' ? Promise.resolve({ ok: false, note: 'A later press replaced it.', replaced: true }) : take(c, label));
+  await r.fp.take(TOGETHER);
+  assert.deepEqual(given, [5, 5]);
+  assert.deepEqual([r.folders().takeMisses, r.notes.at(-1)], [{}, '✓ Take: Opening, 1 of 1 on air']);
+});
