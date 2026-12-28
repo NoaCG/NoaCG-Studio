@@ -60,6 +60,8 @@ async function act(sessionId, call, permission, work, end = 'completed') {
   return 'done';
 }
 
+/** The page last: from then on the window shows the graphic, and with a half of its scripts it would tell of faults. */
+const bring = (from, to) => { for (const pages of [false, true]) fs.cpSync(from, to, { recursive: true, force: false, filter: (at) => pages || !/\.html$/.test(at) }); };
 const write = (name, text) => () => { fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true }); fs.writeFileSync(path.join(project, name), text); return []; };
 const edit = (sessionId, name, text) => act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, true, write(name, text));
 const noacg = (command) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, path: path.join(project, 'lower-third') } } });
@@ -111,7 +113,7 @@ async function answer(sessionId, prompt) {
       if (!mine.includes(i + 1)) continue;
       const name = `${base}-version-${i + 1}`;
       await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => {
-        if (graphic) fs.cpSync(graphic, path.join(project, name), { recursive: true });
+        if (graphic) bring(graphic, path.join(project, name));
         else write(`${name}/index.html`, `<b>${name}</b>`)();
         fs.mkdirSync(path.join(project, name, 'css'), { recursive: true });
         fs.appendFileSync(path.join(project, name, 'css', 'template.css'), `\n:root { --accent: ${color}; }\n#f0 { color: ${color}; }\n`);
@@ -124,16 +126,16 @@ async function answer(sessionId, prompt) {
     // Time for the window to show the empty canvas with a message under way.
     if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
     await act(sessionId, { kind: 'edit', title: 'Edit results', locations: [{ path: path.join(project, 'results') }] }, false, () => {
-      if (graphic) fs.cpSync(graphic, path.join(project, 'results'), { recursive: true });
+      if (graphic) bring(graphic, path.join(project, 'results'));
       else write('results/index.html', '<b>RESULTS</b>')();
       return [];
     });
     talk('Made another one.');
   } else if (/for upright video too/.test(text) && process.env.STAND_IN_UPRIGHT) {
-    await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { fs.cpSync(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright'), { recursive: true }); return []; });
+    await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { bring(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright')); return []; });
     talk('Made it upright.');
   } else if (/^Make a lower third/.test(text) && graphic) {
-    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, true, () => { fs.cpSync(graphic, path.join(project, 'lower-third'), { recursive: true }); return []; });
+    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, true, () => { bring(graphic, path.join(project, 'lower-third')); return []; });
     await look(sessionId);
     talk('Made it.');
   } else if (/^Make a lower third/.test(text) && wrong === 'needs-a-second-word') {
@@ -212,7 +214,7 @@ async function answer(sessionId, prompt) {
     await step(2);
     if (/ask/.test(text)) await ask(sessionId, 'Which color?', COLORS);
     if (/fail/.test(text)) return 'refusal';
-    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, false, () => { if (!fs.existsSync(page)) fs.cpSync(graphic, path.join(project, 'lower-third'), { recursive: true }); return []; });
+    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, false, () => { if (!fs.existsSync(page)) bring(graphic, path.join(project, 'lower-third')); return []; });
     await look(sessionId);
     await step(3);
     await act(sessionId, { kind: 'edit', title: 'Edit template.css', locations: [{ path: page }] }, false, () => { fs.appendFileSync(page, '\n:root { --accent: #1e78c8; }\n'); return []; });

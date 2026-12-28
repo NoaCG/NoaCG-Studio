@@ -252,6 +252,23 @@ export function replacedLogoOnAir(show: LookShow | null | undefined, applied: Ap
   return onAir.some((graphic) => !!applied[graphic]?.logo && applied[graphic].logo!.src !== carried);
 }
 
+/** THE LOGO FILES THE OUTPUTS HOLD, as this page knows them (`AirPart.logos`): those of the version
+ *  just read or published, after the ones it knew, since a graphic on air may wear a replaced one. */
+export function publishedLogos(held: ReadonlyMap<string, string> | undefined, files: readonly { path: string; data?: unknown }[]): ReadonlyMap<string, string> {
+  const out = new Map(held);
+  for (const f of files) if (isLogoSrc(f.path) && typeof f.data === 'string') out.set(f.path, f.data);
+  return out;
+}
+
+/** WHERE A PICTURE OF WHAT IS ON AIR FINDS THE LOOK'S FILES: a logo only among those the outputs hold,
+ *  once that is known, so PROGRAM never shows one they cannot draw (#4824); every other file, and a
+ *  logo while it is not known, in the production's own record. */
+export function onAirLookFile(show: LookShow | null | undefined, logos: ReadonlyMap<string, string> | undefined, src: string): string | null {
+  if (logos && isLogoSrc(src)) return logos.get(src) ?? null;
+  const data = lookFiles(show).find((a) => a.path === src)?.data;
+  return typeof data === 'string' ? data : null;
+}
+
 /** A published payload's graphics with one of the look's files carried once, by the first
  *  graphic, unless one already ships that file: every stage reads a file's bytes from any graphic
  *  of the production (output/stage.ts `assetData`). */

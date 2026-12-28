@@ -50,7 +50,7 @@ function panel(look, files) {
       if (data?.t !== 'graphic-online') return;
       there = true;
       window.creatorRun();
-      Object.assign(run, { waited: 0, pressed: run.pressed && answers });
+      Object.assign(run, { waited: 0, plays: 0, pressed: run.pressed && answers });
     };
     // What a person presses counts from then on.
     document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
@@ -86,7 +86,11 @@ function panel(look, files) {
       else if (answers && !on && run.plays < 3 && (word === 'Play' || sessionStorage.getItem('creator-air'))) {
         Object.assign(run, { plays: run.plays + 1, waited: 0 });
         click('Play');
-      } else end();
+      } else {
+        end();
+        // Never came on: its files can be half written yet, and the first Play is for the next load.
+        if (word === 'Play' && answers && !on) sessionStorage.setItem('creator-press', word);
+      }
     }, 250);
   }
   if (!window.creatorLook) {
@@ -287,4 +291,31 @@ export function mayAsk({ url, resourceType, frame }, origins) {
     from = one.url;
   } catch { /* A frame on its way out has no address any more. It is told apart below. */ }
   return from && /^https?:/.test(from) ? to === originOf(from) : origins().includes(to);
+}
+
+/** What goes with every answer to a page. The addresses of the graphics differ only in their port, which is not enough for
+ *  a process of its own: the first asks for one. The second keeps a page and the frames in it to its own address, and
+ *  Chromium ends a page that tries a call between browsers (WebRTC). */
+const ANSWERS = { 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] };
+
+/** Keeps the pages of a session to the graphics that are open: what else they ask for goes to a proxy that does not exist.
+ *  Chromium takes all of this computer for an exception until `<-loopback>`, so each graphic is named, before the first
+ *  request to it goes out.
+ *  @param {import('electron').Session} own
+ *  @param {() => string[]} origins the addresses of the graphics */
+export function only(own, origins) {
+  let named;
+  let set;
+  const name = (hosts) => {
+    if (named !== hosts) set = own.setProxy({ proxyRules: 'http://127.0.0.1:9', proxyBypassRules: ['<-loopback>', ...hosts ? [hosts] : []].join(';') });
+    named = hosts;
+    return set;
+  };
+  void name('');
+  own.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => done({ responseHeaders: { ...responseHeaders, ...ANSWERS } }));
+  own.webRequest.onBeforeRequest((details, done) => {
+    if (!mayAsk(details, origins)) return void done({ cancel: true });
+    if (!/^(http|ws):/.test(details.url)) return void done({ cancel: false });
+    void name(origins().map((one) => new URL(one).host).join(';')).then(() => done({ cancel: false }), () => done({ cancel: true }));
+  });
 }
