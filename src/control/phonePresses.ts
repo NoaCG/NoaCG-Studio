@@ -6,6 +6,9 @@
 // answered, as on a computer, unless the phone stopped the page in between: an Out that leaves
 // minutes later could take off what somebody else has put up since.
 //
+// The Live dock runs its cards' presses here too (docs/work-specs/obs-scene-operations/spec.md AC-11):
+// never locked, and never taken for asleep (`DOCK_CARDS`).
+//
 // Plain functions and timers through `io`: scripts/phone-presses.test.mjs runs it in Node.
 
 import { storePart } from './storePart.ts';
@@ -75,6 +78,18 @@ export interface PhonePressIo {
   stopSending: () => void;
 }
 
+/** Where the presses run. */
+export interface PressPlace {
+  /** The page opens locked. */
+  locked: boolean;
+  /** A long gap between two looks at the clock means that the page was stopped, and ends every press. */
+  sleeps: boolean;
+}
+export const ON_PHONE: PressPlace = { locked: true, sleeps: true };
+/** OBS slows a dock's timers while it is hidden, and a computer does not suspend it: a late look ends
+ *  only what is over its own time, and never the dock's Takes and Outs. */
+export const DOCK_CARDS: PressPlace = { locked: false, sleeps: false };
+
 interface Out {
   mark: PhoneMark;
   at: number;
@@ -91,8 +106,8 @@ function narrowed(mark: PhoneMark, keep: (graphic: string, cueId: string) => boo
   return left.length === 0 ? null : left.length === all.length ? mark : { ...mark, up: Object.fromEntries(left) };
 }
 
-export function createPhonePresses(io: PhonePressIo): PhonePresses {
-  const part = storePart<PhoneState>({ locked: true, marks: [] });
+export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHONE): PhonePresses {
+  const part = storePart<PhoneState>({ locked: place.locked, marks: [] });
   /** Presses whose answer is not back, and those that ended without one. */
   let out: Out[] = [];
   let unsure: PhoneMark[] = [];
@@ -115,7 +130,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
 
   const check = () => {
     const now = io.now();
-    const asleep = out.length > 0 && now - lastBeat > ASLEEP_MS;
+    const asleep = place.sleeps && out.length > 0 && now - lastBeat > ASLEEP_MS;
     lastBeat = now;
     if (asleep) {
       for (const o of out) o.slept = true;

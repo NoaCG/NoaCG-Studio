@@ -1,0 +1,81 @@
+// guards: src/control/dockUpdate.ts
+//
+// UPDATE IN THE LIVE DOCK (docs/work-specs/obs-scene-operations/spec.md AC-12): a half typed name is not
+// offered, a goal is never taken back, and the button never means another cue than the one it did.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const { createDockUpdates, DOCK_UPDATE_NEW_MS, DOCK_UPDATE_SETTLED_MS } = await import('../src/control/dockUpdate.ts');
+
+const cue = (id, fields, more = {}) => ({
+  graphic: `G${id}`,
+  cueId: id,
+  label: `Cue ${id}`,
+  fields: Object.entries(fields).map(([key, value]) => ({ key, label: key === 'f1' ? 'Name' : key === 'score' ? 'Score' : key, value })),
+  figures: new Set(['score']),
+  place: false,
+  ...more,
+});
+function dock() {
+  let t = 1_000_000;
+  const read = createDockUpdates(() => t);
+  return { read, after: (ms) => { t += ms; } };
+}
+
+test('saved text is offered once it has stood still, and again only after a new pause', () => {
+  const { read, after } = dock();
+  assert.equal(read([cue('a', { f1: 'An' })]), null);
+  after(DOCK_UPDATE_SETTLED_MS - 1);
+  assert.equal(read([cue('a', { f1: 'Anna B' })]), null, 'still being typed');
+  after(DOCK_UPDATE_SETTLED_MS);
+  assert.equal(read([cue('a', { f1: 'Anna B' })]).can, false, 'the button has only just come');
+  after(DOCK_UPDATE_NEW_MS);
+  assert.deepEqual(read([cue('a', { f1: 'Anna B' })]), { graphic: 'Ga', cueId: 'a', label: 'Cue a', says: 'Name: Anna B', can: true, more: 0 });
+  assert.equal(read([cue('a', { f1: 'Anna Berg' })]), null);
+  assert.equal(read([]), null);
+});
+
+test('a figure that a press moves, or a place, is never the dock\'s to send', () => {
+  const { read, after } = dock();
+  const goal = [cue('a', { f1: 'Anna', score: '0' })];
+  const place = [cue('a', { f1: 'Anna' }, { place: true })];
+  for (const [waiting, says] of [[goal, 'Score differs. Use the production page.'], [place, 'Place or size differs. Use the production page.']]) {
+    read(waiting);
+    after(DOCK_UPDATE_SETTLED_MS);
+    read(waiting);
+    after(DOCK_UPDATE_NEW_MS);
+    const offer = read(waiting);
+    assert.equal(offer.says, says);
+    assert.equal(offer.can, false);
+  }
+});
+
+test('the place keeps its cue while others come, and the next one waits before it can be pressed', () => {
+  const { read, after } = dock();
+  const a = cue('a', { f1: 'Anna' });
+  const b = cue('b', { f1: 'Bo', f2: 'Reporter' });
+  read([b]);
+  after(DOCK_UPDATE_SETTLED_MS);
+  read([a, b]);
+  after(DOCK_UPDATE_SETTLED_MS);
+  let offer = read([a, b]);
+  assert.deepEqual([offer.cueId, offer.says, offer.can, offer.more], ['b', '2 texts changed', true, 1]);
+  // Sent: the second click of a double click must not send the next one.
+  offer = read([a]);
+  assert.deepEqual([offer.cueId, offer.can], ['a', false]);
+  after(DOCK_UPDATE_NEW_MS);
+  assert.equal(read([a]).can, true);
+});
+
+test('its words: an emptied text, a list and a long text', () => {
+  const says = (value) => {
+    const { read, after } = dock();
+    read([cue('a', { f1: value })]);
+    after(DOCK_UPDATE_SETTLED_MS);
+    return read([cue('a', { f1: value })]).says;
+  };
+  assert.equal(says(''), 'Name: empty');
+  assert.equal(says('One\nTwo'), 'Name changed');
+  assert.equal(says('x'.repeat(61)), 'Name changed');
+});

@@ -1,0 +1,76 @@
+// UPDATE IN THE LIVE DOCK (docs/work-specs/obs-scene-operations/spec.md AC-12): which on-air cue's
+// saved text is offered to be sent, in what words, and when. The dock types nothing: the text was saved
+// on another screen, and the press is the page's own Update for the cue that is on air.
+//
+// ONE PLACE, for one cue at a time: a line on every row would double a long list, and one that came and
+// went would move the Takes under it. The place names its cue.
+//
+// Plain functions over a clock: scripts/dock-update.test.mjs runs it in Node.
+
+/** A saved text is offered once it has stood this long: a pause while typing saves half a name. */
+export const DOCK_UPDATE_SETTLED_MS = 3_000;
+/** A button that has come to mean another cue answers no press for this long. */
+export const DOCK_UPDATE_NEW_MS = 1_000;
+const LONGEST = 60;
+
+/** An on-air cue whose saved text differs from what its graphic was last sent. */
+export interface WaitingCue {
+  graphic: string;
+  cueId: string;
+  label: string;
+  /** The fields that differ, in the graphic's own words and order, with the saved values. */
+  fields: readonly { key: string; label: string; value: string }[];
+  /** The fields that a press on air moves (a goal, a plus). */
+  figures: ReadonlySet<string>;
+  /** Its place or size differs as well, and an Update would send that too. */
+  place: boolean;
+}
+
+export interface DockUpdateOffer {
+  graphic: string;
+  cueId: string;
+  label: string;
+  says: string;
+  can: boolean;
+  /** Others that wait behind it. */
+  more: number;
+}
+
+/** What an Update of it would change, in words; or why it is not the dock's to send. A figure that
+ *  differs can be a goal of another screen whose save has not arrived, and an Update would take it back. */
+function wordsOf(cue: WaitingCue): { says: string; can: boolean } {
+  const figure = cue.fields.find((f) => cue.figures.has(f.key));
+  if (figure) return { says: `${figure.label} differs. Use the production page.`, can: false };
+  if (cue.place) return { says: 'Place or size differs. Use the production page.', can: false };
+  if (cue.fields.length > 1) return { says: `${cue.fields.length} texts changed`, can: true };
+  const [{ label, value }] = cue.fields;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return { says: !text ? `${label}: empty` : value.trim().includes('\n') || text.length > LONGEST ? `${label} changed` : `${label}: ${text}`, can: true };
+}
+
+/** What stands in the place now, read at every draw. */
+export function createDockUpdates(now: () => number): (waiting: readonly WaitingCue[]) => DockUpdateOffer | null {
+  /** What each cue waits with, and since when. */
+  let since = new Map<string, { text: string; at: number }>();
+  let shown: { cueId: string; at: number } | null = null;
+  return (waiting) => {
+    const t = now();
+    since = new Map(
+      waiting.map((c) => {
+        const text = JSON.stringify([c.graphic, c.place, c.fields.map((f) => [f.key, f.value])]);
+        const was = since.get(c.cueId);
+        return [c.cueId, was?.text === text ? was : { text, at: t }];
+      }),
+    );
+    const ready = waiting.filter((c) => t - since.get(c.cueId)!.at >= DOCK_UPDATE_SETTLED_MS);
+    // The one in the place keeps it: nothing else comes under a pointer on its way there.
+    const cue = ready.find((c) => c.cueId === shown?.cueId) ?? ready[0];
+    if (!cue) {
+      shown = null;
+      return null;
+    }
+    if (shown?.cueId !== cue.cueId) shown = { cueId: cue.cueId, at: t };
+    const { says, can } = wordsOf(cue);
+    return { graphic: cue.graphic, cueId: cue.cueId, label: cue.label, says, can: can && t - shown.at >= DOCK_UPDATE_NEW_MS, more: ready.length - 1 };
+  };
+}
