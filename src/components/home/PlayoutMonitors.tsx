@@ -513,7 +513,7 @@ export default function PlayoutMonitors({
   const rankOf = (z: number) => paint.indexOf(z) + 1;
   const companionFrames = previewCompanions.map((frame) => <CompanionFrame key={frame.key} frame={frame} library={library} rank={rankOf(frame.z)} />);
   const companionStage = previewCompanions.length > 0 && (
-    <div className="pd-pvw-stage" style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
+    <div className="pd-pvw-stage" inert style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
       {companionFrames}
     </div>
   );
@@ -640,6 +640,7 @@ export default function PlayoutMonitors({
             >
               <div
                 className="pd-pvw-stage"
+                inert
                 style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}
               >
                 <iframe
