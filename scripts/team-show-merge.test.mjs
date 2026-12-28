@@ -474,7 +474,8 @@ test('a pin made while a graphic moved aside is kept beside its own', () => {
 });
 
 test('two people pinning and arranging buttons at once keep both, and only one graphic arranged by both is lost', () => {
-  const cue = (id) => ({ kind: 'cue', id });
+  // The database hands keys back in another order, which is no member of a newer build.
+  const cue = (id) => (id === 'b' ? { id, kind: 'cue' } : { kind: 'cue', id });
   const with_ = (profile) => show([live, logo], profile ? { profile: { v: 1, arrange: {}, ...profile } } : {});
   const both = (base, a, b, want, lost = []) => {
     for (const [ours, theirs, expected] of [[a, b, want[0]], [b, a, want[1] ?? want[0]]]) {
@@ -505,7 +506,13 @@ test('two people pinning and arranging buttons at once keep both, and only one g
 test('a control panel layout this build cannot read whole is kept as it was saved', () => {
   const base = show([live], { profile: { v: 1, arrange: {} } });
   const ours = show([live], { profile: { v: 1, arrange: {}, pinnedGraphics: ['House Live'] } });
-  for (const profile of [{ v: 2, layout: ['x'] }, { v: 1, arrange: {}, pinnedLater: ['x'] }]) {
+  for (const profile of [
+    { v: 2, layout: ['x'] },
+    { v: 1, arrange: {}, pinnedLater: ['x'] },
+    { v: 1, arrange: {}, pinnedItems: [{ kind: 'scene', id: 'z' }] },
+    { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'z', size: 'big' }] },
+    { v: 1, arrange: { 'House Live': { goal: { name: 'x', colour: 'red' } } } },
+  ]) {
     const { doc, lost } = mergeTeamShow(base, ours, show([live], { profile }), AT);
     assert.deepEqual(doc.profile, profile);
     assert.deepEqual(lost, ['the control panel layout']);
@@ -762,6 +769,8 @@ test("what the merge put over a teammate's version is named as a lost change is 
   assert.deepEqual(named({ graphics: [{ ...bug, template: { ...bug.template, js: 'x' } }] }, edit({ graphics: [{ ...bug, name: 'Bug', template: { ...bug.template, name: 'Bug' } }] })), ['the graphics'], 'beside their rename');
   assert.deepEqual(named({ name: 'Finals' }), ['the name']);
   assert.deepEqual(named({ hostPicks: { g: 'on' } }), ['the production'], 'no raw member name');
+  const pins = (...names) => ({ profile: { v: 1, arrange: {}, pinnedGraphics: names } });
+  assert.deepEqual(over(edit(pins('g')), base, edit(pins('g', 'x'))), ['the control panel layout'], 'the last pin here taken out, beside a new one there');
 });
 
 test("only this side's own edit counts as put over a teammate's version (#4591)", () => {

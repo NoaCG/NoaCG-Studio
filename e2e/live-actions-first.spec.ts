@@ -452,7 +452,7 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await page.keyboard.press('Escape');
 
   // On the narrowest phone the bar's Next stands whole beside Out, not under it.
-  await page.setViewportSize({ width: 336, height: 760 });
+  await page.setViewportSize({ width: 320, height: 760 });
   const next = page.getByTestId('verb-next');
   await expect.poll(() => next.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const [step, off] = [(await next.boundingBox())!, (await page.getByTestId('verb-out').boundingBox())!];

@@ -356,15 +356,19 @@ function mergePins<T>(base: readonly T[], ours: readonly T[], theirs: readonly T
  * stands, and so do both arrangements where they are of different graphics. One graphic's buttons
  * arranged by both are one choice, so `theirs` stands there and `lost` says so.
  *
- * Null where a side is a profile this build does not read whole, one of a newer build or with a member
- * it does not know: the caller then keeps one side's bytes as they are.
+ * Null where a side is a profile this build does not read whole, one of a newer build or holding
+ * anything it would drop, however deep: the caller then keeps one side's bytes as they are.
  */
 export function mergeProfiles(base: unknown, ours: unknown, theirs: unknown): { profile: ShowProfile; lost: boolean } | null {
-  const known = new Set(['v', 'arrange', 'pinnedGraphics', 'pinnedItems', 'combine']);
+  // Read apart from key order, which the database does not keep. A removed `combine` list is no loss.
+  const text = (value: unknown) => JSON.stringify(value, (_key, v) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => (a < z ? -1 : 1))) : v));
   const read = (value: unknown): ShowProfile | null => {
     if (value === undefined) return emptyProfile();
     const r = readShowProfile(value);
-    return r.status === 'ok' && Object.keys(value as object).every((key) => known.has(key)) ? r.profile : null;
+    if (r.status !== 'ok') return null;
+    const { combine: _combine, ...kept } = value as Record<string, unknown>;
+    const whole = serializeShowProfile(r.profile);
+    return text(kept) === text(whole) ? whole : null;
   };
   const [b, o, t] = [read(base), read(ours), read(theirs)];
   if (!b || !o || !t) return null;

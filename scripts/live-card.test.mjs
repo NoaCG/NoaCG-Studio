@@ -110,6 +110,9 @@ test('two names that begin alike are cut where they differ, at a word', () => {
   assert.deepEqual(read('Northview Basketball Blue', 'Northview Basketball Gold', 'Harbour City'), [['Northview Basketball', ' Blue'], ['Northview Basketball', ' Gold'], ['Harbour City', '']]);
   assert.deepEqual(read('Northview Blue', 'Northview Blues'), [['Northview', ' Blue'], ['Northview', ' Blues']]);
   assert.deepEqual(read('Player 1: SAM', 'player 2: SAM'), [['Player', ' 1: SAM'], ['player', ' 2: SAM']]);
+  assert.deepEqual(read('Mannheim-Red Eagles', 'Mannheim-Blue Eagles'), [['Mannheim-', 'Red Eagles'], ['Mannheim-', 'Blue Eagles']]);
+  assert.deepEqual(read('Featherstonehaugh', 'Featherstonelow'), [['Featherstone', 'haugh'], ['Featherstone', 'low']]);
+  assert.deepEqual(read('Team\u{1F534}', 'Team\u{1F535}'), [['Team', '\u{1F534}'], ['Team', '\u{1F535}']]);
   assert.deepEqual(read('Tigers', 'Timber', 'New York'), [['Tigers', ''], ['Timber', ''], ['New York', '']]);
   assert.deepEqual(read('Northview', 'Northview United'), [['Northview', ''], ['Northview', ' United']]);
   assert.deepEqual(read('Same Name', 'Same Name'), [['Same Name', ''], ['Same Name', '']]);

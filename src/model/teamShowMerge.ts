@@ -508,7 +508,8 @@ const GRAPHIC_STAMPS = new Set(['savedAt', 'designAt', 'updatedAt']);
  *  without the member counts as empty, as the merge reads it. `stamps`: members that never count. */
 function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown, stamps?: ReadonlySet<string>): boolean {
   if (same(ours, base) || same(result, theirs)) return false;
-  if (ours === undefined || result === undefined) return ours === result;
+  if (result === undefined) return ours === undefined;
+  if (ours === undefined && (result === null || typeof result !== 'object')) return false;
   const sides = [base, ours, theirs, result];
   const held = sides.filter((side) => side !== undefined);
   if (held.every(isItemList)) {

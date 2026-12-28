@@ -221,7 +221,8 @@ export function cardTeamNames(teams: readonly Pick<CardTeam, 'nameField' | 'titl
 }
 
 /** Each name in two parts where another begins alike ("Northview Basketball Blue" beside "… Gold"): cut
- *  short, the first part gives way and the part that tells them apart stays. `end` is empty otherwise. */
+ *  short, the first part gives way and the part that tells them apart stays, from its word's start where
+ *  it has one ("Harbour-Red"). `end` is empty otherwise. */
 export function cardNameParts(names: readonly string[]): { start: string; end: string }[] {
   const lower = names.map((n) => n.toLowerCase());
   return names.map((name, i) => {
@@ -231,7 +232,11 @@ export function cardNameParts(names: readonly string[]): { start: string; end: s
       while (j !== i && other !== lower[i] && n < name.length && other[n] === lower[i][n]) n++;
       alike = Math.max(alike, n);
     });
-    const cut = name.lastIndexOf(' ', alike);
+    if (alike < 4) return { start: name, end: '' };
+    let cut = alike;
+    while (cut > 0 && name[cut] !== ' ' && !/\p{P}/u.test(name[cut - 1])) cut--;
+    // One long word: cut where they differ, never inside a character.
+    if (cut === 0) for (cut = alike; cut > 0 && /[\p{M}\uDC00-\uDFFF]/u.test(name[cut] ?? ''); ) cut--;
     return cut > 0 ? { start: name.slice(0, cut), end: name.slice(cut) } : { start: name, end: '' };
   });
 }
