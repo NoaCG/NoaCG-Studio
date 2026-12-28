@@ -950,6 +950,8 @@ test('a new project begins with the model that the agent recommends', () => {
   const rows = [{ value: 'opus', name: 'Opus 5.6' }, { value: 'fable', name: 'Fable 5.2' }, { value: 'haiku', name: 'Haiku 5.5' }];
   // What Claude Code gave on a Mac: it recommends one model, and its conversation begins with a dearer one.
   assert.equal(from('fable', [{ value: 'default', name: 'Default (recommended)', description: 'Opus 5.6' }, ...rows]), 'default');
+  // It does not tell which model that is.
+  assert.equal(from('fable', [{ value: 'default', name: 'Default (recommended)', description: 'The one for your plan' }, ...rows]), 'default');
   // Nothing is recommended: the one that the agent begins with.
   assert.equal(from('fable', [{ value: 'default', name: 'Default', description: 'Opus 5.6' }, ...rows]), 'fable');
   assert.equal(from('haiku', rows), 'haiku');
