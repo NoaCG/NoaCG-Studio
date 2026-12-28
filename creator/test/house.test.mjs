@@ -92,11 +92,15 @@ test('a rule stays as it was typed, and the rules stay in the window while an ag
   await bench.house.set('x'.repeat(320), `${'x'.repeat(320)}y`);
   const rules = ['#ff6600 is the accent color', '-5 is written with a minus', `${'x'.repeat(320)}y`];
   assert.deepEqual((await now()).rules, rules);
-  const sent = bench.send(`Write material/rules.md: - ${CAPITALS}`);
-  const seen = new Set();
-  while (!seen.has(CAPITALS)) { seen.add((await now()).rules.join()); await new Promise((resolve) => { setTimeout(resolve, 1); }); }
+  // The agent changed them in this message, and waits for the answer to its list now.
+  const sent = bench.send('Plan a show: Scorebug, Goal, Table');
+  while (!(await bench.view()).entries.some(({ list }) => list)) await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.deepEqual((await now()).rules, rules);
+  fs.writeFileSync(file(), `- ${CAPITALS}\n`);
+  assert.deepEqual(await now(), { rules: [CAPITALS], strange: null });
+  await bench.send('No Goal');
   await sent;
-  assert.deepEqual([...seen], [rules.join(), CAPITALS]);
+  assert.deepEqual(await now(), { rules: [CAPITALS], strange: null });
 });
 
 test('rules that came with the folder count only after the person took them', async () => {
