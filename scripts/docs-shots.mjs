@@ -455,7 +455,6 @@ await shot('data-cue', async (page) => {
   // not the subject would show.
   return clipBetween(page, '[data-testid="live-block"]', '[data-testid="cue-editor"]', { top: 0, bottom: 0 });
 });
-});
 
 // ── 7. A table, and the cue that loads a row out of it ───────────────────────
 await shot('data-table', async (page) => {
