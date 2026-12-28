@@ -79,6 +79,22 @@ test('the place keeps its cue while others come, and the next one waits before i
   assert.equal(read([a]).can, true);
 });
 
+test('a cue the dock cannot send never hides one that it can', () => {
+  const { read, after } = dock();
+  const moved = cue('a', {}, { place: true });
+  const goal = cue('b', { score: '0' });
+  read([moved, goal]);
+  after(DOCK_UPDATE_SETTLED_MS);
+  assert.equal(read([moved, goal]).cueId, 'a');
+  const name = cue('c', { f1: 'Anna' });
+  read([moved, goal, name]);
+  after(DOCK_UPDATE_SETTLED_MS);
+  assert.deepEqual([read([moved, goal, name]).cueId, read([moved, goal, name]).can], ['c', false], 'it has only just come');
+  after(DOCK_UPDATE_NEW_MS);
+  const offer = read([moved, goal, name]);
+  assert.deepEqual([offer.cueId, offer.can, offer.more], ['c', true, 2]);
+});
+
 test('its words: an emptied text, a list and a long text', () => {
   const says = (value) => {
     const { read, after } = dock();

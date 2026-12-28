@@ -1540,11 +1540,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const own = await p.appearanceOf?.(cue, graphic);
       if (!still()) return refused(changedNote(graphic));
       const now = p.cueById?.(cue.id) ?? cue;
+      // The layer would go on following the candidate, whose next change would replace the text (E7.1).
+      if (p.airedCandidateFields(graphic).some((key) => key in texts)) return refused(`${cue.label} shows a live candidate. Use the production page.`);
       if (own && asksOtherwise(own, session.air.get().looks?.[graphic])) return refused(`${cue.label}: its place, size or style differs. Use the production page.`);
       const selection = p.selectionFor(now, graphic);
       const waits = selection.status === 'refused' ? Object.keys(texts) : (p.unreadFor?.(now, graphic)?.fields ?? []);
       const { data } = sendData(p, now, graphic, selection, { status: 'none' }, keptOf(graphic, now).values);
-      if (typedSendRefusal(now) || Object.entries(texts).some(([key, text]) => waits.includes(key) || data[key] !== text)) return refused(`${cue.label}: the text has changed since. Nothing was sent.`);
+      if (typedSendRefusal(now) || Object.entries(texts).some(([key, text]) => waits.includes(key) || data[key] !== text)) return refused(`${cue.label}: what this would send has changed. Nothing was sent.`);
       const sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data: { ...texts }, ...(own?.from ? { appearance: own } : {}) } }]], 'Update');
       if (!sent.ok) s.note(sent.note);
       return doneOf(sent, graphic);

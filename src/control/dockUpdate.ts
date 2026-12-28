@@ -66,8 +66,11 @@ export function createDockUpdates(now: () => number): (waiting: readonly Waiting
       }),
     );
     const ready = waiting.filter((c) => t - since.get(c.cueId)!.at >= DOCK_UPDATE_SETTLED_MS);
-    // The one in the place keeps it: nothing else comes under a pointer on its way there.
-    const cue = ready.find((c) => c.cueId === shown?.cueId) ?? ready[0];
+    // One that has something to send goes before one that has not. The one in the place keeps it among
+    // those: nothing else comes under a pointer on its way there.
+    const sendable = ready.filter((c) => wordsOf(c).can);
+    const first = sendable.length > 0 ? sendable : ready;
+    const cue = first.find((c) => c.cueId === shown?.cueId) ?? first[0];
     if (!cue) {
       shown = null;
       return null;

@@ -1932,6 +1932,12 @@ test('the dock\'s Update sends nothing when the text was saved again, the cue wa
   }
 });
 
+test('the dock\'s Update sends no text to a field where the layer follows a live candidate (E7.1)', async () => {
+  const r = dockUpdate({ airedFields: { Strap: ['name'] } });
+  const done = await r.verbs.updateText(r.view, { name: 'Anna Berg' });
+  assert.deepEqual([done.outcome, r.data()], ['refused', []]);
+});
+
 test('the dock\'s Update leaves a figure saved elsewhere alone, and fits a graphic placed by its own box again', async () => {
   const r = dockUpdate();
   const from = { place: 'br', x: 0, y: 0, scale: 1, frame: { width: 1920, height: 1080 }, stage: { width: 1920, height: 1080 } };

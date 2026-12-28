@@ -411,6 +411,7 @@ press, a hold and lost connections, for an own and a connected figure.
 - The dock has no text fields. One place of one height, above the cues, names one on-air cue whose saved
   text differs from what its graphic was last sent, says what would change, and has Update. Others are
   counted there. It keeps its room while empty, so no row moves.
+- A cue with something to send goes before one that only differs in what the dock never sends.
 - It offers a text once it has not changed for three seconds, since a pause while typing saves. A
   button that has come to mean another cue answers after one second.
 - The press sends the texts the place showed and nothing else of the cue. A figure that a live button moves
