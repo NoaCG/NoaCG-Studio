@@ -1356,6 +1356,12 @@ function textFields(text: Element, fontSize: (el: Element) => number): TextField
  *  stacked lines are stamped with it at import for exactly the same reason. */
 export const SVG_WRAPPED_LINE_ATTR = 'data-noacg-line';
 
+/** A file that KNOWS its lines says so: `data-noacg-line="break"` on a line that begins where the
+ *  designer pressed Return, as the Photoshop reader writes (assets/psd/toSvg.ts). Such a break is
+ *  part of the value, as an operator's own is (`svgLineBreaks` in the runtime): a list of names keeps
+ *  one name a line. A design program's SVG never says it, and its lines join with a space. */
+const breaksBefore = (line: TextRun[]): boolean => line[0].el.getAttribute(SVG_WRAPPED_LINE_ATTR) === 'break';
+
 /** Does this `<text>` become ONE field made of several drawn LINES - the case
  *  `markWrappedBlock` exists for? */
 function isWrappedBlock(fields: TextField[]): boolean {
@@ -1415,7 +1421,7 @@ function markWrappedBlock(el: Element, lines: TextRun[][], value: string): void 
       first.textContent = line.map((run) => run.text).join('');
       for (const run of line.slice(1)) run.el.remove();
     }
-    first.setAttribute(SVG_WRAPPED_LINE_ATTR, '');
+    first.setAttribute(SVG_WRAPPED_LINE_ATTR, breaksBefore(line) ? 'break' : '');
   }
 }
 
@@ -1440,11 +1446,14 @@ function candidateSample(el: Element, fontSize: (element: Element) => number): s
   if (el.tagName.toLowerCase() !== 'text' || leafTspans(el).length < 2) {
     return collapse(el.textContent ?? '');
   }
-  return collapse(
-    textFields(el, fontSize)
-      .map((field) => field.map((line) => line.map((run) => run.text).join('')).join(' '))
-      .join(' '),
-  );
+  const fields = textFields(el, fontSize);
+  // One wrapping block: collapsed between the breaks it states, never across them.
+  const parts: string[] = [''];
+  for (const [i, line] of fields.flat().entries()) {
+    if (i && fields.length === 1 && breaksBefore(line)) parts.push('');
+    parts[parts.length - 1] += `${parts[parts.length - 1] ? ' ' : ''}${line.map((run) => run.text).join('')}`;
+  }
+  return parts.map(collapse).filter(Boolean).join('\n');
 }
 
 /**

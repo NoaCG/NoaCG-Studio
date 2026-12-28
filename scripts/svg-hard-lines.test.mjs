@@ -172,3 +172,33 @@ test('ladder: three typed lines air as three, a break-free value paints the same
   assert.ok(got.most.height <= got.most.ceiling + 0.5, `inside the room's height (${got.most.height} of ${got.most.ceiling})`);
   assert.ok(got.most.over.includes('f1'), 'reported too long, as anything past 55% is');
 });
+
+// A Photoshop file says which of its lines begin at a typed Return (assets/psd/toSvg.ts).
+test('drawn breaks: a list whose file states them keeps them, at a leading tighter than its size', async () => {
+  const own = await browser.newPage({ viewport: { width: 1100, height: 500 } });
+  const names = ['Anna Koskinen', 'Johan Berg', 'Leena Aalto', 'Maya Lindholm'];
+  const lines = names.map((name, i) => `<tspan x="85" y="${150 + i * 26}" data-noacg-line="${i ? 'break' : ''}">${name}</tspan>`).join('');
+  await own.setContent(PAGE.replace(/<text .*<\/text>/s, `<text x="85" y="150" font-size="34" id="f1">${lines}</text>`));
+  await own.addScriptTag({ content: FIT });
+  const got = await own.evaluate(() => {
+    const el = document.getElementById('f1');
+    const painted = () => [...el.querySelectorAll('tspan')].map((t) => t.textContent);
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    const first = painted();
+    const steps = [...el.querySelectorAll('tspan')].slice(1).map((t) => parseFloat(t.getAttribute('dy')));
+    const value = window.svgFitValue(el);
+    el.textContent = 'One\nTwo';
+    window.refitSvgText();
+    const typed = painted();
+    el.textContent = value;
+    window.refitSvgText();
+    return { first, steps, value, typed, again: painted() };
+  });
+  await own.close();
+  assert.deepEqual(got.first, names);
+  assert.deepEqual(got.steps, [26, 26, 26]);
+  assert.equal(got.value, names.join('\n'));
+  assert.deepEqual(got.typed, ['One', 'Two']);
+  assert.deepEqual(got.again, names);
+});

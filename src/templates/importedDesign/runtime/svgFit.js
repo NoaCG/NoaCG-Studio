@@ -273,6 +273,8 @@ function svgSqueeze(el, budget) {
     for (var k = 0; k < el.children.length; k++) {
       var kid = el.children[k];
       lines.push(kid.textContent);
+      // A break the file states (assets/svgImport.ts) belongs to the drawn value, as a typed one does.
+      if (svgLineBreaks(kid)) { if (!lines.breaks) lines.breaks = {}; lines.breaks[k] = true; }
       // THE LEADING IS THE DESIGNER'S, and it is written two ways: a baked-in y per line
       // (Illustrator, Inkscape) or a dy step off the one before it. Both are read, because a
       // block repainted at some constant instead is a design nobody drew - a 30px standfirst
@@ -293,13 +295,14 @@ function svgSqueeze(el, budget) {
 /** THE STEP BETWEEN TWO LINES OF THIS BLOCK, in ems - the leading the designer drew where they
  *  drew one, and the house 1.2 where nothing says. Out-of-range values are not leadings: a
  *  block whose lines overlap, or sit a paragraph apart, is not a wrapping block's step and the
- *  constant is the safer answer. */
+ *  constant is the safer answer. Capitals of a condensed face are set tighter than their size
+ *  (a real title at 0.79), so the floor is where their capitals would touch. */
 function svgLineHeight(el) {
   var step = svgFitStep[el.id];
   var drawn = svgFitSizes[el.id];
   if (!(step > 0) || !(drawn > 0)) return SVG_LINE_HEIGHT;
   var ems = step / drawn;
-  return ems >= 0.8 && ems <= 3 ? ems : SVG_LINE_HEIGHT;
+  return ems >= 0.6 && ems <= 3 ? ems : SVG_LINE_HEIGHT;
 }
 
 /** PUT THE DRAWN VALUE BACK ON A NODE, to measure the design rather than the operator's copy.
@@ -2289,12 +2292,13 @@ function measureSvgRoom() {
  *  those lines exactly as before. A value with no break answers [value], untouched, so it takes
  *  the very same path it always did. So does the DRAWN value: a hand-written file may carry a
  *  newline inside its own text that SVG shows as a space, and the artwork at rest stays the
- *  artwork. Blank lines fold into the break around them, since an empty tspan carries no glyph
+ *  artwork - unless the file states its breaks, line by line, as a Photoshop file's do. Blank lines fold into the break around them, since an empty tspan carries no glyph
  *  for its dy to move and would be lost anyway. */
 function svgHardLines(el, value) {
   var text = String(value);
   // A PLACED line is one HTML line with a width alone, and never wraps (§6b).
-  if (!/[\r\n]/.test(text) || value === svgFitDrawn[el.id] || svgFitPlaced(el)) return [value];
+  if (!/[\r\n]/.test(text) || svgFitPlaced(el)) return [value];
+  if (value === svgFitDrawn[el.id] && !(svgFitLines[el.id] && svgFitLines[el.id].breaks)) return [value];
   var parts = text.split(/\r\n?|\n/);
   var out = [];
   for (var i = 0; i < parts.length; i++) {
