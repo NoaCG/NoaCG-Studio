@@ -787,6 +787,8 @@ async function own() {
   await until(shown('#f0'), 'Kim Virta');
   await window.waitForSelector('#notice:has-text("Changed ")');
   await see('6 spreadsheet refreshed');
+  await window.click('#undo');
+  await until(shown('#f0'), said);
 
   // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.fill('#message', 'Not sent yet');
