@@ -15,7 +15,7 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
-## Unreleased
+## 0.20.0 - 2026-12-28
 
 Out leaves another person's clip on, on CasparCG. Before, Out pressed just after someone else had
 taken a clip on the same layer stopped that new clip. Now the Bridge first checks what is on the layer.
