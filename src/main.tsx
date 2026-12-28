@@ -5,11 +5,12 @@ import { trackPageVisit } from './backend/events';
 import { getAccessToken, subscribeAuth } from './backend/auth';
 import { mountAdMeasurement, measureRegistration, hostedAdMeasurement } from './backend/adMeasurement';
 import './landing/adMeasurement.css';
-import { commitDurableWrites, hydrateDurableStore, settleLibraryFormat } from './model/durableStore';
+import { hydrateDurableStore, settleLibraryFormat } from './model/durableStore';
 import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
-import { isDrawHash } from './app/drawHash';
+import { loadedToDraw } from './app/drawHash';
+import { settleWork } from './app/settleWork';
 import { installTabSuggest } from './components/tabSuggest';
 import { leavingPractice, practised } from './model/practicePage';
 
@@ -42,31 +43,9 @@ if (!standsDown) {
   if (hostedAdMeasurement()) mountAdMeasurement();
 }
 
-/** Put the open work on disk; whether it all landed. */
-async function settleWork(): Promise<boolean> {
-  // The debounced autosaves write on this event (store/templateStore.ts, store/videoProjectStore.ts,
-  // components/home/useDeferredEdits.ts), as before an account reload (backend/accountLibrary.ts).
-  window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
-  const failed = await commitDurableWrites();
-  // Claimed here, so announce it as an unclaimed one would be: the work stays open, unsaved.
-  if (failed) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: failed } }));
-  // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it), or the
-  // open video. Both stores are loaded by the time anything can fail, so this fetches nothing.
-  const [{ useTemplateStore }, { videoAutosaveKept }] = await Promise.all([import('./store/templateStore'), import('./store/videoProjectStore')]);
-  return !failed && useTemplateStore.getState().saved.status !== 'failed' && videoAutosaveKept();
-}
-
 // A page left open across a deploy asks for code files the new deploy no longer has: reload it at
 // a safe moment (app/deploySkew.ts, issue #758).
 if (!standsDown) installDeploySkewRecovery(LIVE_BUILD, settleWork);
-
-// Draw on a picture and the studio are two page loads, whichever way the address changes between them.
-const drawing = isDrawHash(window.location.hash);
-if (!standsDown) {
-  window.addEventListener('hashchange', () => {
-    if (isDrawHash(window.location.hash) !== drawing) void settleWork().catch(() => false).then(() => window.location.reload());
-  });
-}
 
 // The saved documents live in IndexedDB behind a synchronous mirror (model/durableStore.ts).
 // Loading that mirror is the one asynchronous step in the boot, and it MUST finish before the
@@ -92,7 +71,7 @@ async function boot(): Promise<void> {
   followProductionsGone();
   // The library reloads every page it is open in when the account changes; a picture on its way to a mixer
   // must not go with it (docs/work-specs/draw-on-picture/spec.md R8).
-  if (!drawing) startAutoSync();
+  if (!loadedToDraw) startAutoSync();
   if (hostedAdMeasurement()) {
     subscribeAuth((state) => {
       if (state.status === 'signed-in') void getAccessToken().then(measureRegistration).catch(() => undefined);

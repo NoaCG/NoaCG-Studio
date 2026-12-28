@@ -1,4 +1,4 @@
-// covers: src/components/draw/**, src/app/drawHash.ts
+// covers: src/components/draw/**, src/app/{drawHash,settleWork}.ts
 // DRAW ON A PICTURE (docs/work-specs/draw-on-picture/spec.md AC-1, AC-2, AC-3, AC-5, AC-6): the picture
 // window, which a video mixer shows to viewers, changes on Take and Marks off and on nothing else.
 // The strokes and the line between the two pages have their own Node test, scripts/draw-on-picture.test.mjs.
@@ -237,9 +237,48 @@ test('one drawing page sends, and a second one takes over only by its button', a
   await button(second, 'Take').click();
   await expect.poll(async () => near((await pixels(other, [[10, 10]]))[0], GREEN)).toBe(true);
 
-  // The studio is another page load than this one, both ways (src/main.tsx).
+  // The studio is another page load than this one, both ways (src/components/draw/OtherPageLoad.tsx).
   await second.evaluate(() => { (window as unknown as { same: boolean }).same = true; window.location.hash = '#/home'; });
   await expect.poll(() => second.evaluate(() => (window as unknown as { same?: boolean }).same ?? false).catch(() => true)).toBe(false);
+});
+
+test('an open studio page changes to drawing only after its question and its save', async ({ context }) => {
+  const studio = await context.newPage();
+  await studio.goto('/app#/home');
+  await expect(studio.locator('.topbar').first()).toBeVisible();
+  const same = () => studio.evaluate(() => (window as unknown as { same?: boolean }).same ?? false);
+  // A surface with unsaved work asks first: nothing reloads while it does.
+  await studio.evaluate(async () => {
+    const world = window as unknown as { same: boolean; go?: () => void; unguard: () => void };
+    world.same = true;
+    const { guardNavigation } = await window.__noacgImport('/src/app/router.ts');
+    world.unguard = guardNavigation((proceed: () => void) => { world.go = proceed; });
+    window.location.hash = '#/draw';
+  });
+  await expect.poll(() => studio.evaluate(() => !!(window as unknown as { go?: () => void }).go)).toBe(true);
+  await studio.waitForTimeout(500);
+  expect(await same()).toBe(true);
+  await expect(studio.locator('.topbar').first()).toBeVisible();
+  // A save that failed keeps the page, with the work still open in it.
+  await studio.evaluate(async () => {
+    const world = window as unknown as { go: () => void; unguard: () => void };
+    const { useTemplateStore } = await window.__noacgImport('/src/store/templateStore.ts');
+    const s = useTemplateStore.getState();
+    s.setSaved({ ...s.saved, status: 'failed' });
+    world.unguard();
+    world.go();
+  });
+  await expect.poll(() => new URL(studio.url()).hash).toBe('#/home');
+  expect(await same()).toBe(true);
+  // Saved, it goes.
+  await studio.evaluate(async () => {
+    const { useTemplateStore } = await window.__noacgImport('/src/store/templateStore.ts');
+    const s = useTemplateStore.getState();
+    s.setSaved({ ...s.saved, status: 'saved' });
+    window.location.hash = '#/draw';
+  });
+  await expect(button(studio, 'Camera')).toBeVisible();
+  expect(await same()).toBe(false);
 });
 
 test('a refused source says so, and a trim goes when the shared window changes size', async ({ page }) => {

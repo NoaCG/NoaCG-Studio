@@ -69,7 +69,8 @@ Derived choices, all reversible.
   black until the next Take. A drawing page that starts first copies the stills, the shown state and the
   number from the window, or it would have nothing to give back. Without a drawing page it stays black.
   Both pages are page loads of their own that never open the library: a sign-in or sign-out in another tab
-  reloads every page that has it open.
+  reloads every page that has it open. An open studio page whose address becomes `#/draw` loads anew, after any
+  question about unsaved work and only when that work is saved.
 - R9. Space and Enter never press Take or Marks off, also when that button was clicked last.
 - R10. A Take is prepared whole and then put up in one drawing step: no half picture, no empty frame. The
   picture window answers with the number of the Take it put up. With no answer in two seconds the page

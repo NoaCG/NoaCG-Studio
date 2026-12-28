@@ -254,6 +254,27 @@ test('a covered window is said to be covered, and a picture put up in it is not 
   assert.deepEqual(windowWords(page.end.view(), true, 'no'), []);
 });
 
+test('a Take lost in the reload of its window is not passed over in silence', async () => {
+  const r = rig();
+  const page = r.page();
+  const kept = { n: null };
+  const win = r.picture('a', kept);
+  await settle();
+  page.end.take(still('one'), []);
+  await settle();
+  win.hold = new Promise(() => {});
+  page.end.take(still('two'), []);
+  await settle();
+  win.end.close();
+  const again = r.picture('b', kept);
+  await settle();
+  assert.equal(await again.painted[0].still.text(), 'one');
+  assert.match(windowWords(page.end.view(), true, 'no').join(' '), /did not answer/);
+  page.end.take(still('two'), []);
+  await settle();
+  assert.equal(page.end.view().press, 'up');
+});
+
 test('a page that may not send sends nothing', async () => {
   const r = rig();
   const page = r.page(false);

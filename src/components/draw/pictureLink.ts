@@ -115,7 +115,7 @@ export function createDrawEnd(o: {
   /** What a window has said it holds, sent from here or copied from it. */
   let held: Picture | null = null;
   /** The last press: its picture, whether its time to answer is over, and what each window came to. */
-  let press: { picture: Picture; late: boolean; came: Map<string, 'waiting' | 'covered' | 'up'> } | null = null;
+  let press: { picture: Picture; late: boolean; lost: boolean; came: Map<string, 'waiting' | 'covered' | 'up'> } | null = null;
   let closed = false;
 
   // Above every number a window has said, so a page opened later never repeats one.
@@ -123,13 +123,16 @@ export function createDrawEnd(o: {
   const holding = () => (held && [...windows.values()].some((w) => w.n === held?.n) ? held : null);
   const pressState = (): PressState => {
     const came = [...(press?.came.values() ?? [])];
-    if (!press || !came.length) return 'none';
+    if (!press) return 'none';
+    // A window that went away without an answer took the press with it, unless another one has it.
+    if (press.lost && held !== press.picture) return 'silent';
+    if (!came.length) return 'none';
     if (came.includes('waiting')) return press.late ? 'silent' : 'waiting';
     return came.includes('covered') ? 'covered' : 'up';
   };
 
   const send = (picture: Picture, message: LinkMessage) => {
-    const mine = { picture, late: false, came: new Map([...windows.keys()].map((win) => [win, 'waiting' as const])) };
+    const mine = { picture, late: false, lost: false, came: new Map([...windows.keys()].map((win) => [win, 'waiting' as const])) };
     press = mine;
     o.channel.postMessage(message);
     later(() => {
@@ -151,6 +154,7 @@ export function createDrawEnd(o: {
     if (w.n === null && w.wants !== null && w.wants === held?.n && o.sends()) o.channel.postMessage({ t: 'give', win: w.win, picture: held });
   };
   const gone = (win: string) => {
+    if (press?.came.get(win) === 'waiting') press.lost = true;
     press?.came.delete(win);
     return windows.delete(win);
   };

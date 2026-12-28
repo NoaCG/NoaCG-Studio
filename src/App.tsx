@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } fr
 // into the bundle every visitor downloads except the two surfaces below.
 import EditorFoundation from './components/editorFoundation/EditorFoundation';
 import AccountAuthoringGate from './components/AccountAuthoringGate';
+import OtherPageLoad from './components/draw/OtherPageLoad';
 import VideoAppShell from './components/video/VideoAppShell';
 import SendIn from './showchat/SendIn';
 import OldControlLink from './components/OldControlLink';
@@ -36,6 +37,7 @@ import { arrivingRecoveryLink, isRecoveryRequestUrl } from './backend/recoveryLi
 import { useDocKindStore } from './store/docKindStore';
 import { useTemplateStore } from './store/templateStore';
 import { parseRoute, useRouter, type Route } from './app/router';
+import { loadedToDraw } from './app/drawHash';
 import { practised } from './model/practicePage';
 import { RouteTitle } from './app/pageTitle';
 import { raiseStorageAlert } from './store/storageAlert';
@@ -399,6 +401,7 @@ export default function App() {
 
   // DRAW ON A PICTURE, instead of the studio: a mixer shows the picture window to viewers, so none of
   // the app's notices or dialogs may mount beside it (docs/work-specs/draw-on-picture/spec.md R12).
+  if ((route.view === 'draw') !== loadedToDraw) return <OtherPageLoad />;
   if (route.view === 'draw') return <Suspense fallback={null}>{route.picture ? <PictureWindow /> : <DrawPage />}</Suspense>;
 
   // Routed surfaces: Home, a saved graphic's control panel, a production's page, the video

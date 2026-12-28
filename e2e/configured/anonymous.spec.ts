@@ -72,12 +72,13 @@ test.describe('anonymous visitor (open editor)', () => {
     await studio.goto('/app#/home');
     await expect(studio.locator('.topbar').first()).toBeVisible();
     for (const p of [page, picture, studio]) await p.evaluate(() => { (window as unknown as { same: boolean }).same = true; });
-    const same = (p: Page) => p.evaluate(() => (window as unknown as { same?: boolean }).same ?? false).catch(() => true);
     const other = await context.newPage();
     await other.goto('/favicon-32.png');
     await other.evaluate(() => localStorage.setItem('spx-gfx-account', 'somebody'));
-    await expect.poll(() => same(studio)).toBe(false);
-    expect([await same(page), await same(picture)]).toEqual([true, true]);
+    await expect.poll(() => studio.evaluate(() => (window as unknown as { same?: boolean }).same ?? false).catch(() => true)).toBe(false);
+    await expect(studio.locator('.topbar').first()).toBeVisible(); // the studio is back, so theirs would be too
+    for (const p of [page, picture]) expect(await p.evaluate(() => (window as unknown as { same?: boolean }).same)).toBe(true);
+    await expect(page.getByTestId('draw-held').locator('svg')).toBeVisible();
   });
 
   test('creates a graphic and reaches export with no account', async ({ page }) => {
