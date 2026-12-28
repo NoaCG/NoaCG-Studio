@@ -6242,6 +6242,7 @@ const OUTS = {
   'a removal': (r) => r.verbs.takeOff('Strap'),
   'a folder': (r, cue) => r.verbs.outOf([cue.id]),
   'All out': (r) => r.verbs.allOut(),
+  'an agent\'s All out': (r) => r.verbs.allOutPressed(),
 };
 
 test('#4878: a Take that waits for its save is not sent after an Out pressed meanwhile, wherever it was pressed, and says nothing', async () => {
@@ -6412,4 +6413,66 @@ test('#4878: a step\'s Take keeps the place of its press: an Out pressed before 
     await settle();
     assert.equal(plays(r).length, ended ? 0 : 1);
   }
+});
+
+test('#4878: a Ready pressed before a Take ends nothing of it, and one of its Takes pressed over by an Out is not sent', async () => {
+  for (const action of ['take', 'out']) {
+    const r = slowRig();
+    const made = r.verbs.pressed();
+    void r.verbs.takeGraphic(slowCue('c2', 'Strap'), 'Take');
+    await settle();
+    void r.verbs.press(graphicCue('c1', 'Strap'), action, 'ready', made);
+    await settle();
+    const before = plays(r).length;
+    await release(r);
+    assert.equal(plays(r).length, before + 1, `the Take goes after the Ready's ${action}`);
+  }
+  const r = rig({ liveCue: { Strap: 'c0' } });
+  const made = r.verbs.pressed();
+  void r.verbs.outGraphic('Strap');
+  const ended = await r.verbs.press(graphicCue('c1', 'Strap'), 'take', 'ready', made);
+  assert.deepEqual([ended.ok, ended.replaced, plays(r).length], [false, true, 0]);
+});
+
+test('#4878: an All-together member sent after its delay ends no Take pressed since, and one pressed before its folder ends', async () => {
+  for (const before of [false, true]) {
+    const r = slowRig();
+    if (before) void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+    const folder = r.verbs.pressed();
+    if (!before) void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+    await settle();
+    void r.verbs.pressGraphic(graphicCue('m1', 'Strap'), 'Take of m1', false, folder);
+    await settle();
+    assert.equal(plays(r).length, 1, 'the member goes');
+    await release(r);
+    assert.equal(plays(r).length, before ? 1 : 2);
+  }
+  // An Out of its graphic while it waited for its time leaves it, as before (#4862).
+  const r = rig();
+  const folder = r.verbs.pressed();
+  void r.verbs.outGraphic('Strap');
+  void r.verbs.pressGraphic(graphicCue('m1', 'Strap'), 'Take of m1', false, folder);
+  await settle();
+  assert.equal(plays(r).length, 1);
+});
+
+test('#4878: an agent\'s Out sent in a later wave of its All out ends no Take pressed meanwhile', async () => {
+  const r = slowRig();
+  const made = r.verbs.allOutPressed();
+  void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+  await settle();
+  void r.verbs.outGraphic('Strap', undefined, made);
+  await release(r);
+  assert.equal(plays(r).length, 1);
+});
+
+test('#4878: of two timed Takes that wait the later one airs last', async () => {
+  const r = slowRig();
+  const yes = Promise.resolve(true);
+  void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Auto', false, yes);
+  await settle();
+  void r.verbs.takeGraphic(graphicCue('c2', 'Strap'), 'Auto', false, yes);
+  await settle();
+  await release(r);
+  assert.equal(plays(r).length, 1);
 });
