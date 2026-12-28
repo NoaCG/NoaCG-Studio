@@ -123,6 +123,8 @@ test('locking ends what was started at once, and leaves an Out going', async () 
   phone.lock();
   assert.equal(limit.aborted, true);
   assert.equal(phone.get().locked, true);
+  assert.equal(phonePressLine(phone.get().marks, () => false), `Not confirmed: ${play.label}. Look at the output.`);
+  assert.equal(phonePressLine(phone.get().marks, (graphic) => graphic === play.graphic), `Not confirmed: ${play.label}. Look at the output. Play is back within 30 seconds.`);
   assert.deepEqual(states(phone).sort(), ['out sending', 'play unconfirmed']);
 });
 

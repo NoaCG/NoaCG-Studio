@@ -304,7 +304,8 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await row(phone, 'Goal! Team 1').getByTestId('phone-play').click();
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Sending');
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Not confirmed', { timeout: 15_000 });
-  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output.');
+  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output. Play is back within 30 seconds.');
+  expect(await phone.getByTestId('phone-line').evaluate((p) => p.scrollHeight <= p.clientHeight), 'the line shows all of it').toBe(true);
   await goal.click();
   await row(phone, 'Penalty').getByTestId('phone-out').click();
   // Out has moved nothing yet, and the page does not say that it has. A Play on its layer would replace it.
@@ -327,10 +328,14 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await phone.unrouteAll({ behavior: 'ignoreErrors' });
 
   // Offline: every button is off.
+  const sync = await phone.evaluateHandle(() => __noacgImport('/src/backend/syncController.ts'));
   await phone.context().setOffline(true);
   await expect(phone.getByTestId('phone-line')).toHaveText('No connection. Nothing can be sent.');
   await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
   await expect(phone.getByTestId('verb-out-all')).toBeDisabled();
+  // A sync the connection cut says so on other pages, at the foot, where this one has its unlock button.
+  expect(await sync.evaluate(async (m) => { await m.syncNow(); return m.getSyncState().phase; })).toBe('error');
+  await expect(phone.getByTestId('account-save-notice')).toHaveCount(0);
   await phone.context().setOffline(false);
   await unlock(phone);
   await phone.waitForTimeout(30_000);

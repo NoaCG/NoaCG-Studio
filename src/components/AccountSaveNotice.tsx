@@ -7,8 +7,9 @@ import { canAuthorAccount, libraryInUse } from '../model/durableStore';
 import { exportPendingTeamWork } from '../model/teamOutbox';
 import { useAuthUi } from './auth/authUi';
 
-/** Cloud saving is separate from the readiness of a running output. */
-export default function AccountSaveNotice() {
+/** Cloud saving is separate from the readiness of a running output. `signInOnly`: say it only when the
+ *  account needs a new sign-in, not when a save has failed. */
+export default function AccountSaveNotice({ signInOnly = false }: { signInOnly?: boolean }) {
   const [account, setAccount] = useState(() => ({ owner: libraryInUse(), paused: !canAuthorAccount(), failed: false }));
   const [teams, setTeams] = useState(getTeamState);
   const notice = useRef<HTMLElement>(null);
@@ -38,7 +39,7 @@ export default function AccountSaveNotice() {
   // Ordinary saving belongs in the header. Keep recovery visible only when action is needed.
   const failed = account.failed || Object.values(teams.saving).includes('failed') || !!teams.loadError;
   // A Sign out the user pressed pauses the account until the page reloads; that is no recovery.
-  const visible = isBackendConfigured() && !!owner && !isSigningOut() && (paused || failed);
+  const visible = isBackendConfigured() && !!owner && !isSigningOut() && (paused || (failed && !signInOnly));
   // Reserve the actual wrapped height, including the bottom margins. The notice stays outside
   // the authoring gate, so recovery remains reachable, without covering a wizard or consent key.
   useLayoutEffect(() => {
