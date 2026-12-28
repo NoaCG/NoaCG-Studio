@@ -112,14 +112,14 @@ test('the totals board declares eleven controls and every one of them renders in
   await page.getByTestId('cue-list').locator('.pd-cue').nth(1).click();
   const actions = page.getByTestId('cue-actions');
   await expect(actions.locator('.pd-action')).toHaveCount(11);
-  await expect(actions.locator('.pd-actions-section h4')).toHaveText([
-    'Panelist 1',
-    'Panelist 2',
-    'Panelist 3',
-    'Panelist 4',
-    'Panelist 5',
-    'Game',
-  ]);
+  // A panelist is a row under their own name, with the figure and its two presses; the game's one press is no panelist's.
+  const panelists = actions.getByTestId('live-card-team');
+  await expect(panelists).toHaveCount(5);
+  for (const n of [1, 2, 3, 4, 5]) {
+    await expect(panelists.nth(n - 1).getByTestId(`cue-action-plus${n}`)).toBeVisible();
+    await expect(panelists.nth(n - 1).locator('.pd-action')).toHaveCount(2);
+  }
+  await expect(panelists.getByTestId('cue-action-newGame')).toHaveCount(0);
 
   // `destructive: true` is the author's own flag, and it is the only thing that makes New game
   // read differently from the ten presses beside it.
