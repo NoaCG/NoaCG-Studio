@@ -7,7 +7,8 @@
 
 import { PLAY_UP, TAKE_STILL_OUT } from './cardWords';
 
-/** The page's colours under the names live-card.css reads, and the base looks that sheet leans on. */
+/** The page's colours under the names live-card.css reads, and the base looks that sheet leans on. It stands
+ *  before the sheet, whose own rules win. */
 export const CONTROLLER_CARDS_CSS = `
   .live-stack.pd-card-stack { --border:var(--line); --bg-2:var(--panel); --accent:var(--amber); --danger:var(--air); margin:0; gap:8px; }
   .pd-card button { font:inherit; color:var(--text); background:var(--panel-2); border:1px solid var(--line); border-radius:6px; cursor:pointer; }

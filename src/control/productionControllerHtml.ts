@@ -366,7 +366,7 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
      own layer, in the production page's own look (styles/live-card.css). */
   .live-stack { display:flex; flex-direction:column; gap:8px; flex:none; }
   .live-stack:empty { display:none; }
-${payload.cards?.length ? cardCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*\n/g, '\n') + CONTROLLER_CARDS_CSS : ''}
+${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*\n/g, '\n') : ''}
   .events button:disabled { opacity:.4; cursor:default; }
   .events button[aria-disabled="true"] { opacity:.4; }
   /* A ONE-PRESS PICK: the control's word, then one button per option; the option the layer was

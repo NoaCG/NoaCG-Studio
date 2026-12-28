@@ -307,6 +307,8 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
   const { serve } = relayServe(await packaged(page, `Final ${'and a long name '.repeat(6)}${'x'.repeat(60)}`));
   const ctl = await open(context, serve);
   const a = card(ctl, SCORE);
+  // The sheet both pages share is what sizes its buttons, not this page's own.
+  for (const button of [a.play(), a.goal]) await expect(button).toHaveCSS('font-size', '12.5px');
   for (const width of [1920, 1366, 375]) {
     await ctl.setViewportSize({ width, height: 900 });
     const size = async () => { const box = (await a.root.boundingBox())!; return [box.x, box.width, box.height]; };
