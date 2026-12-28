@@ -337,7 +337,6 @@ import { useSignInCarry } from './useSignInCarry';
 import { prepareBring, useBroughtProduction } from './useSignInBring';
 import { takePublishOnOpen } from './signInBringNote';
 import { BRING_REASON, BRING_TO_PUBLISH_REASON, offersBring } from './bringOnSignIn';
-import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { followShowRecord } from '../../backend/savedRevision';
 import { useAuthUi } from '../auth/authUi';
 import ActionLog from './ActionLog';
@@ -411,6 +410,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
+import { useProductionLookup } from './useProductionLookup';
 import { usePublishedMoved } from './usePublishedMoved';
 import { otherDesigns } from '../../control/airDesign';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
@@ -975,36 +975,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
   const followAs = (dock || operate) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
   useEffect(() => (followAs ? followShowRecord(() => loadShows().find((s) => s.id === id) ?? null) : undefined), [followAs, id]);
-  /**
-   * A PRODUCTION LINK OPENED COLD. `noacg save --production` prints `#/production/<id>`, so the
-   * reader is very often a browser that has not pulled the record yet, or one nobody has signed
-   * into. "Not in this browser" is then not "no such production": ask the cloud first, as the
-   * graphic link does (backend/graphicWhenSynced.ts). Offline there is nowhere else to look.
-   */
-  const hasShow = !!show;
-  const [lookup, setLookup] = useState<'looking' | 'unknown' | 'needs-sign-in'>(() =>
-    backendConfigured ? 'looking' : 'unknown',
-  );
-  useEffect(() => {
-    if (hasShow || !backendConfigured) return;
-    setLookup('looking');
-    let live = true;
-    void productionWhenSynced(id).then((found) => {
-      if (!live) return;
-      if (found.status === 'found') setShows(loadShows());
-      else setLookup(found.status);
-    });
-    return () => {
-      live = false;
-    };
-    // authStatus re-asks once the session resolves, and after a sign-in from the prompt below.
-  }, [id, hasShow, backendConfigured, authStatus]);
+  const readShows = useCallback(() => setShows(loadShows()), []);
+  const lookup = useProductionLookup({ id, hasShow: !!show, backendConfigured, authStatus, onFound: readShows });
   const replaceRoute = useRouter((s) => s.replace);
   const openCarried = useCallback((made: string) => {
     setShows(loadShows());
     replaceRoute({ view: 'production', id: made });
   }, [replaceRoute]);
-  useSignInCarry({ routeId: id, show, backendConfigured, authStatus, user, lookedUp: lookup === 'unknown', open: openCarried });
+  useSignInCarry({ routeId: id, show, backendConfigured, authStatus, user, lookedUp: lookup.status === 'unknown', open: openCarried });
   const [accentPreview, setAccentPreview] = useState<{ productionId: string; cueId: string; color: string } | null>(null);
   /** The account's "Use CasparCG in new productions": it decides the CasparCG switch of a new
    *  production until the operator sets it (model/outputSetup.ts), so only a production whose
@@ -4175,7 +4153,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // THE PERMANENT DOCK (obs-scene-operations AC-9): a record that disappears while the dock is open
   // (deleted, or its team left) is told to the dock, which names it and shows the list, rather than
   // stranding the operator on "not found" with no way to switch.
-  const recordGone = !show && lookup === 'unknown' && teamShowsStatus() !== 'loading';
+  const recordGone = !show && lookup.status === 'unknown' && teamShowsStatus() !== 'loading';
   const dockLost = dockSwitch?.lost;
   useEffect(() => {
     if (recordGone && dockLost) dockLost(id);
@@ -4195,10 +4173,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A TEAM production opened cold - a teammate's link, a reload - arrives with the first team
     // fetch, a moment after this page. Saying "no longer exists" for that moment, or while the
     // cloud is still being asked, tells somebody their work is gone.
+    // A first "no" is asked again before it is said: another browser may still be saving it (#4840).
     // No session token while the auth state is still resolving is not yet an answer either.
     const opening =
-      lookup === 'looking' || teamShowsStatus() === 'loading' || (lookup === 'needs-sign-in' && authStatus === 'loading');
-    const signIn = !opening && lookup === 'needs-sign-in';
+      lookup.looking || teamShowsStatus() === 'loading' || (lookup.status === 'needs-sign-in' && authStatus === 'loading');
+    const signIn = !opening && lookup.status === 'needs-sign-in';
     return (
       <div className="app home-page" data-testid="production-page">
         <header className="topbar">
