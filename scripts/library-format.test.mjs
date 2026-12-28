@@ -353,4 +353,5 @@ test('a conversion stops between two lists once something may be on air', async 
   assert.equal(data.has('spx-gfx-graphics//index'), true);
   assert.equal(data.has(`${SHOWS}//index`), false);
   assert.deepEqual(await stored(), { x: 'X', y: 'Y' });
+  assert.deepEqual(['spx-gfx-graphics', SHOWS].map(a.store.libraryStoredByRecord), [true, false], 'the productions are still one text');
 });

@@ -20,7 +20,7 @@ import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../c
 import { clockSettingFields } from '../../control/airState';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listShape } from '../../control/listTable';
-import { listClearing, underHeadings } from '../../control/listShapes';
+import { listClearing, linkedFields } from '../../control/listShapes';
 import { orderRuleOf } from '../../control/listOrder';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
@@ -1797,7 +1797,7 @@ export default function CueEditor({
         '',
     ]),
   );
-  const descriptors = underHeadings(graphicFields, (key) => headingValues[key]);
+  const descriptors = linkedFields(graphicFields, (key) => headingValues[key]);
   const descriptorByKey = new Map(descriptors.map((d) => [d.key, d]));
   /** Rows and columns, where the graphic's titles say them (control/fieldTable.ts): the bands are then
    *  what stands before the table, the table, and what stands after it. */

@@ -1,0 +1,7 @@
+.topic { position: absolute; left: 120px; bottom: 108px; opacity: 0; }
+.topic-box { width: fit-content; max-width: 1680px; }
+.topic-low { padding: S(11) S(36) S(12) S(40); border-radius: 0 S(26) 0 0; }
+.topic-top { padding: S(26) S(64) S(30) S(40); border-radius: 0 0 S(38) 0; }
+.topic-mask { max-width: 1420px; }
+.topic-small { font-size: T(32); font-weight: 600; line-height: 1.25; }
+.topic-text { font-size: T(72); font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; }

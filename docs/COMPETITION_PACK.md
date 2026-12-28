@@ -154,11 +154,10 @@ Controls: **Reveal stats** · **Call MVP** · **Clear MVP**.
 spotlight --next--> [exit]
 ```
 
-`spotlight` carries the 1-based player number and ships naming a row (1; Initiative Order starts
-on its current turn, 2), so the first press lights a row; a number past either end of the line-up
-lights the row at that end. An empty line-up lights nothing until its rows arrive, and then the
-named row lights (#2271). An update while a row is lit keeps the row the field names lit; an
-update to a level line-up lights nothing (#2200). On the production page « Back from
+`spotlight` carries the player's name or 1-based row number and ships naming a row (1; Initiative
+Order starts on its current turn, 2), so the first press lights a row. Who is lit when the list
+changes is under [the lit row](#the-lit-row). An empty line-up lights nothing until its rows arrive,
+and then the named row lights (#2271); an update to a level line-up lights nothing (#2200). On the production page « Back from
 a lit row and ⟲ Reset also level the line-up, by snapping it to its first step. **Show all rows**
 stays because the per-graphic control page, an exported control panel, OGraf hosts and Companion
 have no Back or Reset.
@@ -222,18 +221,41 @@ before it, or the first named one (#2268).
 
 ### The lit row
 
-On a standings board and a timing tower the light belongs to a competitor, not to a place in the
-list (`litRowJs`, #4753).
+On a line-up, a standings board and a timing tower the light belongs to a competitor, not to a place
+in the list (`litRowJs`, #4753, #4759).
 
 - **A name** is lit wherever it stands, without regard to upper and lower case. When it is not in
   the list, nobody is lit and no row is dimmed; when it comes back it is lit again. Every output
-  shows the same, one loaded in the middle of it too.
+  shows the same, one loaded in the middle of it too. Of rows with one name `GOBLIN (2)` is the
+  second, or the last one there is, and `GOBLIN (0)` is one that left: nobody.
 - **A number** (an empty field reads as 1) is a place when it is asked: at the press, or when the
   field changes. The light then follows the competitor who stood there. If that one leaves the list,
   nobody is lit. If its name was corrected, or the whole list replaced, the light stays at the place.
   A number past either end lights the row at that end, and a place without a team lights nobody.
 - **An output loaded while a number is lit** asks the number again, so after an overtake it can light
   somebody else than the outputs that stayed up. Use the name when the order changes on air.
+
+**The box** (`src/control/litNames.ts`) offers the names of the list in Studio, on the exported
+control panel and in the exported show controller. − and + write the name before and after, round at
+the ends, and typing narrows the names; only a name of the list becomes the value, typed whole or by its
+number, at Enter, a choice or when the box is left. A number a cue or a sheet holds shows as its
+name. An edit of the list on the same page takes the box along:
+
+- A corrected name is corrected in the box. A number of a cue on air becomes the name it means
+  at the first edit of the list; off air it stays a place.
+- The one who is lit leaves: on air the box keeps the name, so nobody is lit after Update, and + goes
+  to the first one after it who is still there, − to the last one before it. That is kept by
+  the page. Off air the box goes on to who took the place.
+- With `GOBLIN` gone, a new `GOBLIN KING` passes that name while it is typed: the box lets go at the
+  next letter, so after Update nobody is lit. (With Live on every letter is
+  sent, so it is lit for that moment.) Whoever is typed in again by hand and then corrected is let go too.
+- A list filled by a source changes without an edit, so there a number counts places again at + and at
+  the press, and of several rows with one name the light can go to another. Different names have neither.
+  Of two lines that are alike to the letter, the one taken out is not told from the other: nobody
+  is lit, or the other one, which looks the same.
+- A press goes to the list on air. When rows of one name were moved, sorted or removed on the page and
+  not updated yet, it can light another of them until Update.
+- The last row, emptied to its only cell, is gone from the list: the box takes it for one who left.
 
 ### Nominee reveal (`nominee-reveal`) — nominees → winner
 

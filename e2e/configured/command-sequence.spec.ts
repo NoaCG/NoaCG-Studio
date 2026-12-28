@@ -13,7 +13,7 @@
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/takeTurned.ts, src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
-// covers: src/control/cueDraft.ts
+// covers: src/control/cueDraft.ts, src/control/folderPlayout.ts, src/control/folderEnds.ts
 //
 // Measured before this existed (docs/PLAYOUT_ISOLATION_RESEARCH.md §5.6): a Take held 6 s on its
 // way to the database, with the Out pressed 1.5 s behind it, aired AFTER the Out, and air ended
@@ -21,7 +21,7 @@
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, signIn, watchLogReads, wipeMyGraphics, openSecondProductionPage } from './_helpers';
 import { installDoor } from '../_door';
 
@@ -56,7 +56,7 @@ async function rowsAfter(page: Page, slug: string, afterSeq: number): Promise<{ 
 }
 
 /** The head's seq and this graphic's summary, from the proto-2 resolve. */
-async function head(page: Page, slug: string): Promise<{ seq: number; on: boolean | null }> {
+async function head(page: Page, slug: string, graphic = GRAPHIC): Promise<{ seq: number; on: boolean | null }> {
   return page.evaluate(
     async ({ slug, graphic }) => {
       const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
@@ -65,13 +65,14 @@ async function head(page: Page, slug: string): Promise<{ seq: number; on: boolea
       const d = data as { seq?: number; graphics?: Record<string, { on?: boolean }> } | null;
       return { seq: Number(d?.seq ?? 0), on: d?.graphics?.[graphic]?.on ?? null };
     },
-    { slug, graphic: GRAPHIC },
+    { slug, graphic },
   );
 }
 
-async function publishScorebug(page: Page, showName: string): Promise<{ showId: string; hosted: string; output: string }> {
+async function publishScorebug(page: Page, showName: string, prepare?: (showId: string) => Promise<void>): Promise<{ showId: string; hosted: string; output: string }> {
   await bootstrapGraphic(page, { name: GRAPHIC });
   const showId = await openProductionWithCurrent(page, showName);
+  await prepare?.(showId);
   await publishProduction(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   const links = page.getByTestId('production-status-panel');
@@ -347,6 +348,93 @@ test('an Out refused as overtaken stays refused until the page has drawn what ov
       return (await head(page, hosted)).on;
     }, { timeout: 30_000 })
     .toBe(false);
+
+  await Promise.all([a.close(), b.close()]);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
+// A FOLDER'S WAITING MEMBER AND ANOTHER PAGE'S OUT (#4862): the delayed graphic waits in the page that
+// pressed Take, so an Out or All out on another page has to reach it there, and hold when it does not.
+test("Out or All out on another page also stops a folder's delayed graphic, and a new Take right after still airs", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  test.skip(!(await hasSequenceRoad(page)), 'this server has not applied 0071 (the sequence road); see expected-run.json');
+  await clearPublishedShows(page);
+  const LATE = 'Hairline';
+  const DELAY = 4_000;
+  const { showId, hosted } = await publishScorebug(page, `Folder Out ${Date.now()}`, async (id) => {
+    await addCatalogGraphic(page, id, LATE);
+    const refused = await page.evaluate(async ({ id, delay }) => {
+      const { addFolderFromSelection, loadShows, setCueDelay, setFolderMode } = await __noacgImport('/src/model/shows.ts');
+      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      const cues = loadShows().find((x) => x.id === id)!.cues!;
+      const made = addFolderFromSelection(id, cues.map((c) => c.id), 'Opening');
+      const error = setFolderMode(id, made.folderId!, 'together').error ?? setCueDelay(id, cues[1].id, delay).error;
+      await commitDurableWrites();
+      await new Promise((r) => setTimeout(r));
+      return error ?? null;
+    }, { id, delay: DELAY });
+    expect(refused).toBeNull();
+  });
+  let cut = false;
+  const waiting: (() => void)[] = [];
+  const whenOpen = (run: () => void) => (cut ? void waiting.push(run) : run());
+  const a = await openOperator(page, showId, async (tab) => {
+    await tab.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => server.send(m));
+      server.onMessage((m) => whenOpen(() => ws.send(m)));
+    });
+    await tab.route('**/rpc/control_tail_seq*', (route) => whenOpen(() => void route.fallback()));
+  });
+  const b = await openOperator(page, showId);
+  for (const op of [a, b]) await op.getByTestId('select-folder').first().click();
+  const late = async () => (await head(page, hosted, LATE)).on ?? false;
+  const first = async () => (await head(page, hosted)).on ?? false;
+  /** Every answer A's sends of the late graphic got. */
+  const answers: { ok?: boolean; refused?: string }[] = [];
+  a.on('response', (r) => {
+    if (r.url().includes('/rpc/control_send_seq') && r.request().postData()?.includes(LATE)) void r.json().then((j) => answers.push(j), () => {});
+  });
+  /** A takes the folder; B sees its first graphic on. */
+  const take = async () => {
+    await a.getByTestId('verb-take').click();
+    await expect.poll(first, { timeout: 10_000 }).toBe(true);
+    await expect(b.getByTestId('live-cue-chip')).toContainText('on air:', { timeout: 10_000 });
+  };
+
+  // A hears B's Out of the folder: its waiting graphic is not sent at all.
+  await take();
+  await b.getByTestId('verb-out').click();
+  await expect(a.getByTestId('production-note')).toContainText('another screen took it off, so', { timeout: DELAY });
+  await a.waitForTimeout(DELAY);
+  expect(answers, 'A sent nothing of it').toEqual([]);
+  expect([await first(), await late()]).toEqual([false, false]);
+
+  // A cannot hear B's All out: its graphic is sent when due, and the server refuses it. It stays off
+  // once A hears the log again.
+  await take();
+  cut = true;
+  await b.getByTestId('verb-out-all').click();
+  await expect.poll(first, { timeout: 10_000 }).toBe(false);
+  await expect.poll(() => answers.length, { timeout: DELAY + 10_000 }).toBeGreaterThan(0);
+  expect(answers[0]).toMatchObject({ ok: false, refused: 'stale' });
+  cut = false;
+  for (const run of waiting.splice(0)) run();
+  await expect(a.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+  await a.waitForTimeout(2_000);
+  expect([await first(), await late()]).toEqual([false, false]);
+
+  // A new Take of the folder on B, right after its own Out: both graphics air and stay.
+  await take();
+  await b.getByTestId('verb-out').click();
+  await expect(b.getByTestId('verb-take')).toBeEnabled();
+  await b.getByTestId('verb-take').click();
+  await expect.poll(late, { timeout: DELAY + 10_000 }).toBe(true);
+  await a.waitForTimeout(1_000);
+  expect([await first(), await late()]).toEqual([true, true]);
 
   await Promise.all([a.close(), b.close()]);
   await clearPublishedShows(page);
