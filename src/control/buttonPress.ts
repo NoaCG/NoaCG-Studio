@@ -72,6 +72,8 @@ export function buttonState(f: ButtonFacts): ButtonState {
   if (f.taking) return state('out', 'sending', says({ up: false, known: f.known, taking: f.taking }).short);
   // It was up, and a press of this page that takes it off has no answer.
   if (f.heardUp === f.cueId && f.next !== f.cueId) return state('out', 'sending', 'Sending');
+  // The marker moved with a press of this page that has no answer: another cue may still be what airs.
+  if (f.live === f.cueId && f.heardUp !== f.cueId) return state('out', 'sending', 'Sending');
   if (f.live === f.cueId) {
     const { kind, short } = says({ up: true, known: f.known, held: f.held });
     return state('out', f.practice ? 'practice' : kind === 'off' ? 'last' : kind, short);
@@ -85,7 +87,7 @@ export interface ButtonPressIo {
   /** The newest facts of a cue, not those of the last drawing. */
   facts: (cueId: string) => ButtonFacts;
   /** The board's own (./dockPress.ts): no other surface's marks. */
-  dock: Pick<DockPresses, 'press' | 'say'>;
+  dock: Pick<DockPresses, 'press' | 'say' | 'over'>;
   /** The page's verb: a direct Take, or the cue's own Out. */
   send: (cueId: string, action: ButtonOffer) => Promise<DockOutcome>;
   /** The status line. */
@@ -95,10 +97,11 @@ export interface ButtonPressIo {
 export interface ButtonPresses {
   /** What the page has just drawn: the offer of every cue with a button on any page. `at`: when. */
   drew: (offers: Iterable<readonly [cueId: string, offer: ButtonOffer | null]>, at?: number) => void;
-  /** A finger, the mouse or Enter went down on a button. `at`: the event's own time. */
-  down: (button: string, cueId: string, at: number) => void;
-  /** It came up on a button, or off every one of them (null). */
-  up: (button: string | null) => void;
+  /** A finger, the mouse or Enter went down on a button. `at`: the event's own time. `by`: which finger
+   *  (`pointerId`) or key. One press is held at a time; the same finger down again has lost its up. */
+  down: (button: string, cueId: string, at: number, by?: number | string) => void;
+  /** It came up on a button, or off every one of them (null). Another finger's says nothing of the press held. */
+  up: (button: string | null, by?: number | string) => void;
   /** It ended in another way: the page turned, Arrange opened, the window lost focus. */
   cancel: () => void;
   /** A click that had no down, as a screen reader makes it. */
@@ -121,6 +124,7 @@ interface Kept {
 }
 
 interface Held {
+  by: number | string;
   button: string;
   cueId: string;
   name: string;
@@ -135,6 +139,7 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
   let kept = new Map<string, Kept>();
   let held: Held | null = null;
 
+  const changed = (name: string) => `${name} changed while you pressed, so nothing was sent.`;
   const fresh = (): Kept => ({ offer: null, was: null, turns: 0, quiet: null, holdUntil: -Infinity, asked: null });
 
   const say = (cueId: string, action: ButtonOffer, text: string) => {
@@ -150,6 +155,8 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
       return true;
     }
     if (at >= k.holdUntil || !k.offer) return false;
+    // Pressed before the first drawing that offered anything.
+    if (!k.turns) return say(cueId, k.offer, changed(name)), true;
     if (k.offer === 'take') k.holdUntil = Math.max(k.holdUntil, at + TURN_HOLD_MS);
     say(cueId, k.offer, turnedNote(name, k.offer === 'out' ? 'on' : 'off'));
     return true;
@@ -171,29 +178,34 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
         return (came = await io.send(cueId, action));
       } finally {
         asked.out -= 1;
+        // A press that came to nothing asks for no turn: the next one is somebody else's.
+        if (!came?.ok && !came?.uncertain && !asked.out && k.asked === asked) k.asked = null;
       }
     });
     if ('refused' in judged) return io.note(`${name}: ${judged.refused}`);
     const said = came as DockOutcome | null;
     if (said && !said.ok && said.note && !said.replaced) io.note(said.note);
+    // Another screen's cue had already ended the Take when it was given up.
+    if (action === 'take' && said?.uncertain && !io.facts(cueId).taking) io.dock.over(cueId);
   };
 
-  const down: ButtonPresses['down'] = (button, cueId, at) => {
-    if (held) return;
+  const down: ButtonPresses['down'] = (button, cueId, at, by = 0) => {
+    if (held && held.by !== by) return;
     const k = kept.get(cueId) ?? fresh();
     kept.set(cueId, k);
     const { name, graphic } = io.facts(cueId);
-    held = { button, cueId, name, graphic, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) };
+    held = { by, button, cueId, name, graphic, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) };
   };
 
-  const up: ButtonPresses['up'] = (button) => {
+  const up: ButtonPresses['up'] = (button, by = 0) => {
+    if (held?.by !== by) return;
     const h = held;
     held = null;
-    if (!h || h.dead || h.button !== button) return;
+    if (h.dead || h.button !== button) return;
     const f = io.facts(h.cueId);
     const k = kept.get(h.cueId);
     const { offer } = buttonState(f);
-    if (!k || k.turns !== h.turns || f.graphic !== h.graphic || offer !== h.offer) return say(h.cueId, h.offer ?? 'take', `${h.name} changed while you pressed, so nothing was sent.`);
+    if (!k || k.turns !== h.turns || f.graphic !== h.graphic || offer !== h.offer) return say(h.cueId, h.offer ?? 'take', changed(h.name));
     if (!offer) return say(h.cueId, 'take', f.graphic === null ? `${CUE_GONE}.` : STILL_READING);
     void run(f, k, offer);
   };
@@ -208,7 +220,10 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
         if (!offer || offer === k.was) continue;
         const first = k.was === null;
         k.was = offer;
-        if (first) continue;
+        if (first) {
+          k.holdUntil = at;
+          continue;
+        }
         k.turns += 1;
         // The turn that this page's own press asked for is no surprise, unless it comes late.
         const { asked } = k;
@@ -223,9 +238,8 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     up,
     cancel: () => { held = null; },
     click(button, cueId, at) {
-      if (held) return;
-      down(button, cueId, at);
-      up(button);
+      down(button, cueId, at, 'click');
+      up(button, 'click');
     },
   };
 }

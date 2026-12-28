@@ -53,6 +53,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
   const toCome = new Map<string, { graphic: string; n: number; over: boolean }>();
   /** Per graphic, the presses not answered yet: a row settles a press for the marker, not for this. */
   const waiting = new Map<string, Set<number>>();
+  /** Per graphic, the cue rows of other screens heard, a null one (an Out) left out. */
+  const others = new Map<string, number>();
   const landedOn = (graphic: string, n: number) => newestLanded.set(graphic, Math.max(newestLanded.get(graphic) ?? 0, n));
 
   /** Settle them with what the send came to, and move the marker where the answers leave it. */
@@ -167,6 +169,7 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
         if (item.msg.t !== 'cue' || applied?.(item.msg)) continue;
         const cue = (item.msg as { cue?: string | null }).cue ?? null;
         markers = foreignMarker(markers, item.graphic, cue);
+        if (cue) others.set(item.graphic, (others.get(item.graphic) ?? 0) + 1);
         for (const p of toCome.values()) if (p.graphic === item.graphic) p.over = true;
         foreign?.(item.graphic, cue);
       }
@@ -184,6 +187,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       const track = markers[graphic];
       return !track ? (deps.live()[graphic] ?? null) : track.landed ? track.landed.cue : track.before;
     },
+    /** How many cues other screens were heard to put there. */
+    othersHeard: (graphic: string): number => others.get(graphic) ?? 0,
     /** The graphics a marker press of this page is out on, its answer not back yet. */
     out: (): string[] => [...waiting.keys()],
   };

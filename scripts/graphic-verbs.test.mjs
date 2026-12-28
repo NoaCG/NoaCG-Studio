@@ -6531,7 +6531,7 @@ async function buttonsOn(r, cues) {
   const timers = { now: () => now, setTimeout: () => 0, clearTimeout: () => {} };
   const { verbs } = r;
   const dock = createDockPresses(timers);
-  const takes = createTakesOut({ ...timers, heardUp: verbs.heardUp, next: verbs.onLayer, ended: dock.over });
+  const takes = createTakesOut({ ...timers, heardUp: verbs.heardUp, others: verbs.othersHeard, next: verbs.onLayer, ended: dock.over });
   r.page.takeOut = takes.follow;
   r.page.cueById = (id) => cues.find((c) => c.id === id);
   const said = [];
@@ -6542,9 +6542,9 @@ async function buttonsOn(r, cues) {
   const send = async (id, action) => {
     const cue = cues.find((c) => c.id === id);
     if (action === 'take') return verbs.pressGraphic(cue, cue.label ?? id, true);
-    const landed = takes.ending(cue.graphic);
+    const landed = takes.ending();
     const out = await verbs.press(cue, 'out', 'button');
-    if (out.ok) landed();
+    if (out.ok) landed([cue.graphic]);
     return out;
   };
   const presses = createButtonPresses({ now: timers.now, facts, dock, send, note: (text) => said.push(text) });

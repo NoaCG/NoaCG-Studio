@@ -11,7 +11,7 @@ waiting Take never follows a later Out, and an Out leaves another graphic's Take
 - `src/control/dockPress.ts` is extended, not copied (R6): it judges, marks and keeps a press's sentence for 6 seconds. The board has a
   `createDockPresses` of its own, as the multiview's cards have, so the dock, Operate and the multiview cannot be affected.
 - `src/control/takesOut.ts` is the one owner of "a Take of this cue has no answer". It gets one method (R4), and asks what was last heard.
-- `src/control/markerSender.ts` gets one read-only method, `heardUp(graphic)`; `graphicVerbs.ts` hands it on with `onLayer`, the cue there once this page's presses still out land.
+- `src/control/markerSender.ts` gets two read-only methods, `heardUp(graphic)` and `othersHeard(graphic)`, how many cues other screens were heard to put there; `graphicVerbs.ts` hands them on with `onLayer`, the cue there once this page's presses still out land.
 - `takeTurned.ts` lends its sentence and its 0.7 s, `takeBounce.ts` its 0.4 s, `pinState` (`pinChips.ts`) its words.
 - No new command, table, server function or timer that sends.
 
@@ -27,26 +27,27 @@ The first line that fits:
 
 | # | Facts | Offer | State and word |
 |---|---|---|---|
-| 1 | The cue is deleted, or its graphic is no longer in the show | nothing | grey, "This cue was deleted". It may still be up: All out takes it off |
+| 1 | The cue is deleted, or its graphic is no longer in the show | nothing | grey, "This cue was deleted". It may still be up: All out takes it off (not a graphic that an OBS scene keeps) |
 | 2 | The page has not read what is on air since it opened, and has no Take of this cue out | nothing | "Checking"; a press says "Still reading what is on air. All out works now." |
 | 3 | A Take of this cue from this page is being sent, or was never answered (R4 says when that ends) | `out` | dark, "Sending" or "No reply" |
 | 4 | The cue was heard up, and a press of this page that takes it off has no answer: its Out, All out, a Take of another cue of the graphic or on its layer | `out` | dark, "Sending" |
-| 5 | The marker names the cue | `out` | red, "On air"; "On air?" when not known; "Not live" when unpublished; blue in a practice run |
-| 6 | Everything else | `take` | "Off air" when known; else "Checking", never drawn as off |
+| 5 | The marker names the cue, and it was not the one heard up: a timed end or another way of this page has sent it and has no answer | `out` | dark, "Sending" |
+| 6 | The marker names the cue | `out` | red, "On air"; "On air?" when not known; "Not live" when unpublished; blue in a practice run |
+| 7 | Everything else | `take` | "Off air" when known; else "Checking", never drawn as off |
 
 - "Off air" and the own colour are never shown while a press of this page is out on the graphic and the cue was heard up.
 - Line 2 is the one place where a button offers nothing on a cue that may be up. A toggle cannot tell Take from Out there, and a wrong guess would play an
   entrance again. TAKE's Out and the pins' Out are greyed then too, today; only All out goes. This is a limit of the plan's sentence "Unknown never means no Out",
   and the owner is told. It uses "read since it opened" (`liveRecovered`), not "hears the log now" (`airKnown`). A connection lost later is
-  line 5 or 6, from what was last heard: a Take then goes only if the server is reached in time (#4830) and nobody changed the graphic (`seqSend.ts`).
-- Line 3 covers a Take from anywhere on this page. Pressing A while a Take of B of the same graphic is out is line 6 for A, unless A was heard up.
+  line 6 or 7, from what was last heard: a Take then goes only if the server is reached in time (#4830) and nobody changed the graphic (`seqSend.ts`).
+- Line 3 covers a Take from anywhere on this page. Pressing A while a Take of B of the same graphic is out is line 7 for A, unless A was heard up.
 - The offer comes from these facts, never from the word or colour.
 - `take` with a refusal (`cuePlayRefusal`): greyed, and a press says the reason. Out is never greyed.
 
 ## R2. What a press holds
 
-- **Down** (pointer, or Enter without auto-repeat) notes the cue, its graphic, the offer *as drawn*, and how many times that offer has turned. A second
-  down while one is held is ignored.
+- **Down** (pointer, or Enter without auto-repeat) notes the cue, its graphic, the offer *as drawn*, and how many times that offer has turned. One press is held at a time:
+  another finger's down and up are ignored and do not end it. The same finger down again has lost its up, and its new press counts.
 - **Up on the same button** runs only if all of it is still true, read from the newest state and not from the last drawing. Otherwise nothing is sent and
   the button and the status line say: "<name> changed while you pressed, so nothing was sent."
 - Up elsewhere, a cancelled pointer, a page turn, Arrange opening, or the window losing focus: nothing, without a word.
@@ -55,7 +56,8 @@ The first line that fits:
 
 ## R3. Just after a turn
 
-Asked at down, with the time of the event itself, so a press the browser delivers late is judged by when it was made. In this order:
+Asked at down, with the time of the event itself, so a press the browser delivers late is judged by when it was made. One made
+before the first drawing that offered anything (on "Checking") is held with the sentence of R2. In this order:
 
 1. **The second half of a double click.** Less than 0.4 s after the last press of this cue on the board that sent something, or after the turn that press asked for was drawn:
    nothing, without a word. For Take and for Out. In a run of clicks after an own Out each starts this wait again once the button offers Take.
@@ -64,7 +66,7 @@ Asked at down, with the time of the event itself, so a press the browser deliver
 
 - Any other turn: another computer, a panel, the rundown, this page's All out, a timed end, a graphic that clears itself, a Take of another cue of the graphic or of
   another graphic on its layer, a Take that failed or was dropped, and the state read after a reconnect.
-- **A late answer.** When the turn a press asked for is drawn more than 1 s after the first unanswered press of that action, or that action was pressed more than once before the answer, it counts as any other turn (as `OWN_TURN_MS` does today).
+- **A late answer.** When the turn a press asked for is drawn more than 1 s after the first unanswered press of that action, or that action was pressed more than once before the answer, it counts as any other turn (as `OWN_TURN_MS` does today). A press that was refused or left out asks for no turn.
 - **A run of clicks never ends in a Take.** While a turn to `take` is waited out, each held press starts the wait again. Never for a turn to `out`: a needed Out is not put off by
   pressing for it.
 - Kept per cue, for every cue that has a button on any page, so the wait holds after a page turn and is the same on two buttons of one cue.
@@ -79,8 +81,8 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 - Answered: the state is the air's. Refused, dropped or replaced: the reason for 6 seconds, on the button and the status line.
 - Never answered: "No reply" for up to 30 s (`UNCONFIRMED_MS`), then the air's state, with dockPress's own sentence.
 - **It ends sooner, for good,** when an Out of the graphic or an All out from this page lands that was pressed after it, or when another cue is heard on the graphic. The Takes
-  an Out ends are noted at the Out's press (`takesOut.ending(graphic)` returns what to call when it lands), so its answer never ends a Take pressed after it. Another cue heard
-  counts from the moment the Take was given up without an answer: what was up before says nothing. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
+  an Out ends are noted at the Out's press (`takesOut.ending()` returns what to call when it lands, with the graphics taken off), so its answer never ends a Take pressed after it. Another cue heard
+  counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard while the Take was still being sent, once that is given up. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
 
 ## R5. Out
 
@@ -109,7 +111,7 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 
 ## R7. Colour
 
-The own colour shows only in line 6 when known. The hue rule of D4 (330 to 60 degrees above 45% saturation is not used) is one function, tested on the six colours.
+The own colour shows only in line 7 when known. The hue rule of D4 (330 to 60 degrees above 45% saturation is not used) is one function, tested on the six colours.
 
 ## R8. What stays unchanged
 
@@ -119,7 +121,13 @@ deploys: no effect; no page calls the module until step 3.
 ## R9. What step 3 must connect, written here so that it is not lost
 
 - `takesOut.follow` from page load: today it is connected only for the live card's trial and the phone page.
-- `takesOut.ending` around every Out and All out of this page, `heardUp`, `next` and `ended` where it is made, and `reconcile` also when
+- `takesOut.ending()` before every Out and All out of this page, and what it answers called with the graphics that were taken off, only when that landed.
+  `verbs.allOut`, `out` and `takeOff` answer nothing today: they must first say whether they landed and which graphics they cleared (All out keeps those of an OBS scene).
+- On the board's own `dockPress`: `reconcile((cue) => heardUp === cue)` (null for a cue that is gone) whenever the air changes, or a Take heard late still ends in "was not confirmed"; `dispose` with the page.
+- `pressGraphic` answers null when the cue or its graphic is gone: `send` turns that into a sentence. It also gives the board's own words to a Take dropped as late, which
+  today says "press Play again".
+- The `pointerId` with `down` and `up`, and the key's name for Enter.
+- `takesOut`'s `heardUp`, `others`, `next` and `ended` where it is made, and `reconcile` also when
   the answer to a press comes.
 - A real click of the mouse or Enter comes after its own up: only one with no down goes to `click`. A lost up is a `cancel`.
 - Two graphics on one layer in the page itself, with a real server (#4878 repairs the sending).
@@ -156,7 +164,8 @@ deploys: no effect; no page calls the module until step 3.
 | 24 | reload: before the read nothing is offered and a press says so; Out after it |
 
 Also: All out, then a press at 0.45 s on what was red; the wait of R5 and its 4 s; a graphic replaced on its layer (that its Out leaves the other's Take alone is tested with #4878); A up, then B and C pressed before B's answer; another
-screen's row while an own press is out; Out, Take, then the Out's answer; a real Take through `dockPress` after an unanswered Take and while an Out is out; a click every 450 ms across an Out's answer at 0.95 s and at 3 s; B, then A, then B's answer; a held Enter; a click without a down; two buttons of
-one cue; the dock's own tests pass unchanged; 4,000 buttons judged in under 5 ms. A random walk checks: an Out is never sent while another cue is known to be up; one
+screen's row while an own press is out; Out, Take, then the Out's answer; a real Take through `dockPress` after an unanswered Take and while an Out is out; a click every 450 ms across an Out's answer at 0.95 s and at 3 s; B, then A, then B's answer; a held Enter (its repeats are step 3's to leave out); a click without a down; two buttons of
+one cue; the dock's own tests pass unchanged; 4,000 buttons judged in under 5 ms. A press on "Checking" delivered after the read; a refused press, then another
+screen's turn; two fingers; a Take heard late. That an Out is never sent while another cue is known to be up is the verbs' own rule, tested on them. A random walk checks: one
 double click never sends twice; a press sends only what was drawn at its down; after the first read no button whose cue exists offers nothing; and "Off air" is never shown on a cue that was heard up
 while a press of this page is out on it.

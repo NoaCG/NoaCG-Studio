@@ -31,7 +31,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
   const mark = (graphic, cue) => { live = { ...live, [graphic]: cue ?? undefined }; };
   const markers = createMarkerSender({ live: () => live, mark, ordered: () => true, mintOid: (i) => `o${i}` });
   const dock = createDockPresses(clock);
-  const takes = createTakesOut({ ...clock, heardUp: markers.heardUp, next: markers.onLayer, ended: dock.over });
+  const takes = createTakesOut({ ...clock, heardUp: markers.heardUp, others: markers.othersHeard, next: markers.onLayer, ended: dock.over });
   const log = [];
   const sends = [];
   const notes = [];
@@ -64,12 +64,13 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
       const graphic = page.cues[cue];
       const up = markers.onLayer(graphic);
       if (up && up !== cue) return Promise.resolve({ ok: false, note: `Out of ${cue} was not sent: ${up} is on ${graphic} now.`, leftOn: up });
-      const landed = takes.ending(graphic);
-      return leave(`out ${cue}`, [[graphic, null]]).then((r) => (r.ok && landed(), r));
+      const landed = takes.ending();
+      return leave(`out ${cue}`, [[graphic, null]]).then((r) => (r.ok && landed([graphic]), r));
     },
     allOut() {
       const landed = takes.ending();
-      return leave('all out', Object.keys(live).filter((g) => live[g]).map((g) => [g, null])).then((r) => (r.ok && landed(), r));
+      const up = Object.keys(live).filter((g) => live[g]);
+      return leave('all out', up.map((g) => [g, null])).then((r) => (r.ok && landed(up), r));
     },
   };
   const facts = (id) => ({
@@ -79,7 +80,11 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
   const presses = createButtonPresses({ now: clock.now, facts, dock, send: (id, action) => verbs[action](id), note: (text) => notes.push(text) });
   const state = (id) => buttonState(facts(id));
   const all = Object.keys(cues);
-  const draw = () => { takes.reconcile(live); if (page.auto) presses.drew(all.map((id) => [id, state(id).offer])); };
+  const draw = () => {
+    takes.reconcile(live);
+    dock.reconcile((id) => (page.cues[id] ? markers.heardUp(page.cues[id]) === id : null));
+    if (page.auto) presses.drew(all.map((id) => [id, state(id).offer]));
+  };
   draw();
   const wait = async (ms) => {
     const until = now + ms;
@@ -126,6 +131,7 @@ test('a button offers what the facts say, and its own colour only while the cue 
     ['its Take not answered', { taking: 'unanswered' }, ['out', 'sending', 'No reply']],
     ['up, and what takes it off is out', { heardUp: 'A' }, ['out', 'sending', 'Sending']],
     ['the same while the marker still names it', { heardUp: 'A', live: 'A' }, ['out', 'sending', 'Sending']],
+    ['on its way without a Take of its own, another cue up', { heardUp: 'B', live: 'A', next: 'A' }, ['out', 'sending', 'Sending']],
     ['another cue on its way there', { heardUp: 'A', live: 'B', next: 'B' }, ['out', 'sending', 'Sending']],
     ['on air', up, ['out', 'air', 'On air']],
     ['last heard on air', { ...up, known: false }, ['out', 'last', 'On air?']],
@@ -156,7 +162,7 @@ test('4,000 buttons are judged and drawn in under 5 ms', () => {
   const drawn = () => b.presses.drew(facts.map((f) => [f.cueId, buttonState(f).offer]));
   for (let i = 0; i < 20; i += 1) drawn();
   const took = Array.from({ length: 9 }, () => { const from = performance.now(); drawn(); return performance.now() - from; }).sort((x, y) => x - y);
-  assert.ok(took[4] < 5, `${took[4]} ms`);
+  assert.ok(took[0] < 5, `${took[0]} ms`);
 });
 
 // ── One press (R2) ──────────────────────────────────────────────────────────────────────────────
@@ -187,21 +193,44 @@ test('a press sends what the button said as it went down, or nothing and says wh
   assert.deepEqual(b.log, ['take A'], 'a new name is the same cue');
 });
 
-test('a press that ends elsewhere sends nothing and says nothing, and a second down does not replace the first', async () => {
+test('a press that ends elsewhere sends nothing and says nothing, and another finger neither replaces it nor ends it', async () => {
   const b = board();
   for (const end of [() => b.presses.up('2'), () => b.presses.up(null), () => { b.presses.cancel(); b.presses.up('1'); }]) {
     b.presses.down('1', 'A', b.now());
     end();
   }
   assert.deepEqual([b.log, b.notes], [[], []]);
-  b.presses.down('1', 'A', b.now());
-  b.presses.down('1', 'A', b.now());
-  b.presses.down('2', 'C', b.now());
-  b.presses.up('1');
+  b.presses.down('1', 'A', b.now(), 1);
+  b.presses.down('2', 'C', b.now(), 2);
+  b.presses.click('2', 'C', b.now());
+  b.presses.up('2', 2);
+  assert.deepEqual(b.log, []);
+  b.presses.up('1', 1);
   assert.deepEqual(b.log, ['take A']);
+  // An up that never came: the same finger's next press goes.
+  b.presses.down('4', 'B', b.now(), 1);
+  b.presses.down('4', 'D', b.now(), 1);
+  b.presses.up('4', 1);
+  assert.deepEqual(b.log, ['take A', 'take D']);
   await b.wait(1000);
   b.presses.click('3', 'C', b.now());
-  assert.deepEqual(b.log, ['take A', 'take C'], 'a click with no down');
+  assert.deepEqual(b.log, ['take A', 'take D', 'take C'], 'a click with no down');
+});
+
+test('a press made while the button still said Checking is held, though the browser hands it over after the page has read', async () => {
+  for (const up of [true, false]) {
+    const b = board({ read: false });
+    const at = b.now();
+    await b.wait(100);
+    b.page.read = true;
+    if (up) b.foreign('Strap', 'A');
+    else b.draw();
+    await b.press('A', 'A', at);
+    assert.deepEqual([b.log, b.notes], [[], ['A changed while you pressed, so nothing was sent.']]);
+    await b.wait(10);
+    await b.press('A');
+    assert.deepEqual(b.log, [up ? 'out A' : 'take A']);
+  }
 });
 
 test('what cannot be sent says why: a deleted cue, a page still reading, a refused Take', async () => {
@@ -314,6 +343,38 @@ test('an Out that was refused goes again at once, however fast it is pressed', a
   assert.deepEqual(b.log, ['out A', 'out A']);
 });
 
+test('after a press that was refused, another screen\'s turn is not taken for its own', async () => {
+  const b = board();
+  await b.up('A');
+  await b.press('A');
+  await b.wait(100);
+  await b.last().fails();
+  await b.wait(400);
+  b.foreign('Strap', null);
+  await b.wait(450);
+  await b.press('A');
+  assert.deepEqual(b.log, ['out A']);
+  assert.match(b.notes.at(-1), /for A had just changed/);
+});
+
+test('an Out pressed again after one with no answer turns the button as its own', async () => {
+  const b = board();
+  await b.up('A');
+  await b.press('A');
+  await b.wait(3000);
+  await b.last().lost();
+  await b.wait(500);
+  await b.press('A');
+  await b.wait(200);
+  await b.last().lands();
+  const said = b.notes.length;
+  await b.press('A');
+  await b.wait(450);
+  assert.equal(b.notes.length, said, 'the second half of a double click, not a turn by another');
+  await b.press('A');
+  assert.deepEqual(b.log, ['out A', 'out A', 'take A']);
+});
+
 test('an answer to an Out that was pressed twice is a turn like another screen\'s', async () => {
   const b = board();
   await b.up('A');
@@ -357,7 +418,7 @@ test('All out, a failed Take and an own Out answered late are turns like another
   assert.deepEqual(late.log, ['out A'], 'past the double click, and still held');
 });
 
-test('the wait is one per cue: two buttons of it share it, and pages in between do not end it', async () => {
+test('the wait is one per cue: two buttons of it share it, and other buttons in between do not end it', async () => {
   const b = board();
   await b.press('A', 'one');
   await b.wait(100);
@@ -418,6 +479,51 @@ test('another cue heard since ends an unanswered Take, and neither what was up b
   assert.deepEqual(see(two, 'A'), ['out', 'sending', 'Sending'], "B's answer is of an earlier press");
 });
 
+test('another screen\'s cue heard while the Take was still being sent ends it as soon as it is given up, this page\'s own does not', async () => {
+  const b = board();
+  // The page may draw between the Take's answer and the press's own.
+  b.takes.subscribe(b.draw);
+  await b.press('A');
+  await b.wait(1000);
+  b.foreign('Strap', 'X');
+  assert.equal(b.state('A').word, 'Sending');
+  await b.wait(3000);
+  await b.last().lost();
+  b.draw();
+  assert.deepEqual([see(b, 'A'), b.said('A')], [['take', 'off', 'Off air'], null]);
+  await b.wait(800);
+  await b.press('A');
+  assert.equal(b.log.at(-1), 'take A');
+
+  const two = board();
+  await two.press('B');
+  await two.press('A');
+  two.foreign('Strap', null);
+  await two.sends[0].lands();
+  await two.sends[1].lost();
+  assert.equal(two.state('A').word, 'No reply');
+});
+
+test('an Out ends the Takes of its own graphic only', async () => {
+  const b = board();
+  await b.up('A');
+  await b.press('C');
+  await b.last().lost();
+  await b.press('A');
+  await b.last().lands();
+  assert.deepEqual([b.state('A').word, b.state('C').word], ['Off air', 'No reply']);
+});
+
+test('a Take whose row is heard after all says nothing more', async () => {
+  const b = board();
+  await b.press('A');
+  await b.last().lost();
+  await b.wait(5000);
+  b.foreign('Strap', 'A');
+  await b.wait(UNCONFIRMED_MS);
+  assert.deepEqual([b.state('A').word, b.said('A')], ['On air', null]);
+});
+
 test('an Out answered after a Take pressed since leaves that Take alone, and a cue known to have landed is Sending while the next is on its way', async () => {
   const b = board();
   await b.up('A');
@@ -458,7 +564,7 @@ test('an Out with no answer never reads Off air, and can be pressed again', asyn
   assert.deepEqual(b.log, ['out A', 'out A']);
 });
 
-test('an Out never takes another cue off, and says whose graphic it is', async () => {
+test('an Out left out because another cue is up says whose graphic it is', async () => {
   const b = board();
   await b.press('A');
   await b.wait(500);

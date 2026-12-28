@@ -22,9 +22,9 @@ export interface TakesOut {
   of: (cueId: string) => TakeOut | undefined;
   /** Follow one Take until its answer; with none, for as long as its command may still be heard. */
   follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
-  /** An Out of the graphic, or All out (none), leaves now. Call what it answers once that landed: the Takes
-   *  pressed before it are over, and none pressed since. */
-  ending: (graphic?: string) => () => void;
+  /** An Out or All out leaves now. Call what it answers once that landed, with the graphics it took off: their
+   *  Takes pressed before it are over, and none pressed since. */
+  ending: () => (cleared: readonly string[]) => void;
   /** What is on air as the page has it: a Take never answered is over once its cue is up, or once another
    *  cue was heard there since. */
   reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
@@ -36,6 +36,8 @@ export function createTakesOut(io: {
   clearTimeout: (timer: unknown) => void;
   /** The cue last heard on a graphic (./graphicVerbs.ts `heardUp`). Absent: another cue ends nothing. */
   heardUp?: (graphic: string) => string | null;
+  /** How many cue rows of other screens were heard on a graphic (`othersHeard`). */
+  others?: (graphic: string) => number;
   /** The cue there once this page's presses still out land (`onLayer`): a marker that a failed Take gave back
    *  says nothing while an Out before it is on its way. Absent: the marker is believed. */
   next?: (graphic: string) => string | null;
@@ -68,20 +70,23 @@ export function createTakesOut(io: {
     of: (cueId) => takes.filter((t) => t.cueId === cueId).pop()?.state,
     follow(graphic, cueId, sent) {
       const take: (typeof takes)[number] = { graphic, cueId, state: 'sending' };
+      const others = io.others?.(graphic);
       takes.push(take);
       say();
       const done = () => over((t) => t === take);
       void sent.then((answer) => {
         if (answer?.ok || !answer?.uncertain || !takes.includes(take)) return done();
         take.state = 'unanswered';
-        take.heard = io.heardUp?.(graphic);
+        // Another screen's cue heard while it was on its way counts as heard since: this page's own would
+        // have ended its sending. `reconcile` finds it.
+        take.heard = io.others?.(graphic) === others ? io.heardUp?.(graphic) : undefined;
         take.timer = io.setTimeout(done, UNCONFIRMED_MS);
         say();
       }, done);
     },
-    ending(graphic) {
-      const before = takes.filter((t) => graphic === undefined || t.graphic === graphic);
-      return () => end((t) => before.includes(t));
+    ending() {
+      const before = [...takes];
+      return (cleared) => end((t) => before.includes(t) && cleared.includes(t.graphic));
     },
     reconcile(live) {
       if (!takes.some((t) => t.state === 'unanswered')) return;
