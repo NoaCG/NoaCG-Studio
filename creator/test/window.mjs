@@ -1032,6 +1032,23 @@ try {
   await until(() => window.inputValue('#message'), `Change the buttons of “${(await view()).graphics[0].title}”: `);
   await see('1b2 the buttons');
   await window.fill('#message', '');
+  // And one press for its movement, which is not offered to a person who chose little of it.
+  const better = window.locator('#talk .done button:has-text("Better movement")');
+  await better.waitFor();
+  for (const [level, offered] of [['Static', 0], ['Essential', 0], ['Auto', 1]]) {
+    await window.click('#style');
+    await window.click(`#styles label:has-text("${level}"):has(input[name="motion"])`);
+    await window.keyboard.press('Escape');
+    await until(() => better.count(), offered);
+  }
+  await see('1b3 better movement');
+  const answers = await window.locator('#talk .done').count();
+  // Pressed twice, it asks once.
+  await better.dblclick();
+  await window.waitForSelector(`#talk .person:has-text("Make the movement of “${(await view()).graphics[0].title}” better: how it comes in")`);
+  await until(() => window.locator('#talk .done').count(), answers + 1);
+  await until(() => better.count(), 0);
+  assert.equal(await window.locator('#talk .person:has-text("Make the movement of")').count(), 1);
   await another();
 
   // Its thinking is there to read along, and one line afterwards.

@@ -24,7 +24,7 @@ import { animKeySpan, maskNonCode } from './tune.js';
 
 export type Phase = 'in' | 'out';
 type Value = number | string;
-interface Key { time: number; value: Value; ease?: string }
+export interface Key { time: number; value: Value; ease?: string }
 type Tracks = Record<string, Key[]>;
 interface Step {
   duration: number;
@@ -35,7 +35,7 @@ interface Step {
   dynamics?: Array<{ time?: number; target?: string }>;
   [key: string]: unknown;
 }
-interface Data {
+export interface Data {
   root: string;
   speed: number;
   steps: Step[];
@@ -121,7 +121,7 @@ export interface PhaseState {
 export type MotionState = Record<Phase, PhaseState | null>;
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
-const MOVES = /^(x|y|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotate|rotationX|rotationY|skewX|skewY)$/;
+export const MOVES = /^(x|y|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotate|rotationX|rotationY|skewX|skewY)$/;
 
 /** Does this value leave the element as its stylesheet has it? */
 function atRest(prop: string, value: Value): boolean {
@@ -151,7 +151,7 @@ function isTravel(step: Step, selector: string, prop: string, phase: Phase): boo
 const stepIndex = (data: Data, phase: Phase) => (phase === 'in' ? 0 : data.steps.length - 1);
 
 /** The animation data, or null when it is not the strict JSON the runtime's data is. */
-function readData(js: string): Data | null {
+export function readData(js: string): Data | null {
   const masked = maskNonCode(js, true, true);
   const open = /\bvar\s+NOACG_ANIM\s*=\s*\{/.exec(masked);
   if (!open) return null;
