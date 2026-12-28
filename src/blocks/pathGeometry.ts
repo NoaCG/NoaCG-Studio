@@ -11,7 +11,7 @@ export function validatePath(path: PathGeometry, draft = false) {
 }
 export function parsePath(source: string): PathGeometry {
   const tokens = source.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) ?? [];
-  if (!source.trim() || source.replace(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g, '').replace(/[\s,]/g, '')) throw new Error('This path has unsupported SVG syntax. Its source is preserved.');
+  if (!source.trim() || source.replace(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g, '').replace(/[\s,]/g, '')) throw new Error('This path has unsupported SVG syntax. The graphic stays as it is.');
   const path: PathGeometry = { points: [], closed: false };
   let index = 0, command = '', cursor: PathPosition = { x: 0, y: 0 };
   const position = (relative: boolean) => {

@@ -85,7 +85,7 @@ export function nativeValue(pose: RenderedPart['appearance'], owner: string, key
   const unit = pose?.unit ?? 1;
   if (channel === 'xPercent' || channel === 'yPercent') {
     const size = pose?.size?.[channel === 'xPercent' ? 0 : 1] ?? 0;
-    if (!(size > 0)) throw new Error(`${owner} has no ${channel === 'xPercent' ? 'width' : 'height'} to measure its ${channel} offset against. Its source is preserved.`);
+    if (!(size > 0)) throw new Error(`${owner} has no ${channel === 'xPercent' ? 'width' : 'height'} to measure its ${channel} offset against. The graphic stays as it is.`);
     return current + (value - before) * unit * 100 / size;
   }
   return key === 'x' || key === 'y' ? current + (value - before) * unit : key === 'rotation' ? current + value - before : before === 0 ? value : current * value / before;
@@ -121,7 +121,7 @@ export function transformOperations(data: AnimData | null, selector: string, own
   }
   const shared = operations.filter(operation => operation.property === 'scale');
   if (shared.length && (shared.length < 2 || Math.abs(shared[0].value - shared[1].value) > 1e-6 * Math.max(1, Math.abs(shared[0].value)))) {
-    throw new Error(`Scale X and Y share one scale track on ${owner}. Keep them linked to key it. Its source is preserved.`);
+    throw new Error(`Scale X and Y share one scale track on ${owner}. Keep them linked to key it. The graphic stays as it is.`);
   }
   const keyed: EditorOperation[] = operations.filter(operation => operation !== shared[1]);
   return Object.keys(unarmed).length ? [...keyed, { kind: 'base.set', selector, values: unarmed }] : keyed;

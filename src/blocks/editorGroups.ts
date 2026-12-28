@@ -24,7 +24,7 @@ const fine = (value: number) => Math.round(value * 1e9) / 1e9;
 export function groupBox(node: Element): GroupBox | null {
   if (!node.hasAttribute('data-noacg-group') && !node.hasAttribute('data-noacg-carrier')) return null;
   const values = ['x', 'y', 'width', 'height'].map(key => Number(node.getAttribute('data-group-' + key)));
-  if (values.some(value => !Number.isFinite(value)) || values[2] <= 0 || values[3] <= 0) throw new Error('This group has no valid transform frame. Its source is preserved.');
+  if (values.some(value => !Number.isFinite(value)) || values[2] <= 0 || values[3] <= 0) throw new Error('This group has no valid transform frame. The graphic stays as it is.');
   return { x: values[0], y: values[1], width: values[2], height: values[3] };
 }
 /** Group membership comes from source, never from a second scene or UI selection. */
@@ -57,7 +57,7 @@ function checkWrapperStyle(rules: CssStyleSource[], wrapper: Element, name: stri
       if (property === 'box-sizing' ||
           ['font-family', 'font-size', 'font-weight', 'line-height', 'color', '-webkit-font-smoothing', 'text-rendering'].includes(property) && ['inherit', 'unset'].includes(value) ||
           /^(?:margin|padding|border)(?:-|$)/.test(property) && /^(?:0(?:px)?|none)$/.test(value)) continue;
-      throw new Error('The source rule ' + rule.selectorText + ' would style ' + name + ' (' + property + '). Its source is preserved.');
+      throw new Error('The source rule ' + rule.selectorText + ' would style ' + name + ' (' + property + '). The graphic stays as it is.');
     }
   }
 }
@@ -67,7 +67,7 @@ function checkStructure(template: SpxTemplate, doc: Document, mutate: () => Elem
   const location = locateAnimData(template.js);
   const raw = location ? JSON.parse(template.js.slice(location.start, location.end)) : null;
   const branches = rules.flatMap(rule => rule.selectors);
-  if (branches.some(selector => /:(?:hover|active|focus(?:-visible|-within)?|target|visited|checked)\b/.test(selector))) throw new Error('This source uses interaction-state CSS selectors. Grouping cannot preserve their structural meaning exactly. Its source is preserved.');
+  if (branches.some(selector => /:(?:hover|active|focus(?:-visible|-within)?|target|visited|checked)\b/.test(selector))) throw new Error('This source uses interaction-state CSS selectors. Grouping cannot preserve their structural meaning exactly. The graphic stays as it is.');
   const selectors = new Set(branches.map(hostSelector));
   const motionSelectors = new Set<string>();
   const motion = (selector: string) => { selectors.add(selector); motionSelectors.add(selector); };
@@ -87,11 +87,11 @@ function checkStructure(template: SpxTemplate, doc: Document, mutate: () => Elem
   const wrappers = mutate();
   for (const { selector, matches } of before) {
     if (nodes.some((node, index) => node.isConnected && node.matches(selector) !== matches[index])) {
-      throw new Error('Grouping would change the structural selector ' + selector + '. Its source is preserved.');
+      throw new Error('Grouping would change the structural selector ' + selector + '. The graphic stays as it is.');
     }
   }
   for (const wrapper of wrappers) {
-    if ([...motionSelectors].some(selector => wrapper.matches(selector))) throw new Error('A source animation selector would also target the new group. Its source is preserved.');
+    if ([...motionSelectors].some(selector => wrapper.matches(selector))) throw new Error('A source animation selector would also target the new group. The graphic stays as it is.');
     checkWrapperStyle(rules, wrapper, name);
   }
 }
@@ -101,7 +101,7 @@ function sameDocumentTarget(template: SpxTemplate, doc: Document, selector: stri
 }
 function createGroup(template: SpxTemplate, selectors: string[], box: GroupBox) {
   if (!Array.isArray(selectors) || selectors.length < 2 || selectors.length > 100 || new Set(selectors).size !== selectors.length) throw new Error('Select 2 to 100 independent artwork layers to group.');
-  if (![box.x, box.y, box.width, box.height].every(value => Number.isFinite(value) && Math.abs(value) <= 100000) || fine(box.width) <= 0 || fine(box.height) <= 0) throw new Error('This selection has no finite, nonempty group transform frame. Its source is preserved.');
+  if (![box.x, box.y, box.width, box.height].every(value => Number.isFinite(value) && Math.abs(value) <= 100000) || fine(box.width) <= 0 || fine(box.height) <= 0) throw new Error('This selection has no finite, nonempty group transform frame. The graphic stays as it is.');
   const doc = new DOMParser().parseFromString(template.html, 'text/html');
   const nodes = selectors.map(selector => {
     const base = baseValues(template, selector);
@@ -116,11 +116,11 @@ function createGroup(template: SpxTemplate, selectors: string[], box: GroupBox) 
   const ordered = [...parent.children].filter(node => nodes.includes(node));
   const siblings = [...parent.children], first = siblings.indexOf(ordered[0]), last = siblings.indexOf(ordered[ordered.length - 1]);
   if (last - first + 1 !== nodes.length) throw new Error('Group contiguous sibling layers to preserve the paint order of unselected artwork.');
-  for (let between: ChildNode | null = ordered[0].nextSibling; between && between !== ordered[ordered.length - 1]; between = between.nextSibling) if (between.nodeType === Node.TEXT_NODE && between.textContent?.trim()) throw new Error('Grouping would include unaddressable text between the selected layers. Its source is preserved.');
+  for (let between: ChildNode | null = ordered[0].nextSibling; between && between !== ordered[ordered.length - 1]; between = between.nextSibling) if (between.nodeType === Node.TEXT_NODE && between.textContent?.trim()) throw new Error('Grouping would include unaddressable text between the selected layers. The graphic stays as it is.');
   const svg = nodes[0].namespaceURI === SVG;
   if (nodes.some(node => (node.namespaceURI === SVG) !== svg || svg && ['svg', 'foreignobject'].includes(node.tagName.toLowerCase()))) throw new Error('Group artwork in one HTML or SVG coordinate space.');
   const data = svg ? losslessAnimData(template.js) : null;
-  if (svg && (!data || sequenceAuthoringReason(data))) throw new Error('This SVG source has no supported group pivot initializer. Its source is preserved.');
+  if (svg && (!data || sequenceAuthoringReason(data))) throw new Error('This SVG source has no supported group pivot initializer. The graphic stays as it is.');
   if (svg && allTimelines(data!).some(step => Object.keys(step.layers).some(selector => Object.keys(step.layers[selector]).some(property => property !== 'transformOrigin') && nodes.some(node => node.matches(selector) || [...node.querySelectorAll('*')].some(member => member.matches(selector)))))) throw new Error('Group SVG members before authoring their motion so the new pivot can be initialized exactly. Their existing motion is preserved.');
   const ranges = ordered.map(node => artworkRange(template.html, node));
   const id = freshId(template, 'group-'), selector = '#' + id;
@@ -156,7 +156,7 @@ function createGroup(template: SpxTemplate, selectors: string[], box: GroupBox) 
 }
 function groupNode(template: SpxTemplate, selector: string) {
   const node = artworkNode(template, selector);
-  if (!node.matches(GROUP) || !node.id) throw new Error('Select an editable group. Its source is preserved.');
+  if (!node.matches(GROUP) || !node.id) throw new Error('Select an editable group. The graphic stays as it is.');
   groupBox(node);
   return node;
 }
@@ -168,67 +168,67 @@ function ungroup(template: SpxTemplate, selector: string) {
     if (!base.svgGroupPivot) throw new Error(base.anchorReason!);
   }
   const data = losslessAnimData(template.js);
-  if (locateAnimData(template.js) && !data) throw new Error('This animation contains data the current writer cannot preserve exactly. Its source is preserved.');
+  if (locateAnimData(template.js) && !data) throw new Error('This graphic’s animation holds something the editor does not know. The graphic stays as it is.');
   const timelines = data ? allTimelines(data) : [];
   if (fixed && timelines.some(step => step.layers[selector]?.['--base-anchor-x']?.length || step.layers[selector]?.['--base-anchor-y']?.length)) {
-    throw new Error('This SVG group animates its pivot. Disable that motion before ungrouping. Its source is preserved.');
+    throw new Error('This SVG group animates its pivot. Disable that motion before ungrouping. The graphic stays as it is.');
   }
   const originalData = JSON.stringify(data);
-  if (data && node.matches(data.root)) throw new Error('The graphic root is owned by playback. Its source is preserved.');
+  if (data && node.matches(data.root)) throw new Error('The whole graphic is shown and hidden by Play and Out. The graphic stays as it is.');
   for (const step of timelines) {
     const selectors = [...Object.keys(step.layers), ...Object.keys(step.spans ?? {}), ...Object.keys(step.loops ?? {}), ...step.reveals ?? [], ...step.hides ?? []];
-    if (selectors.some(target => target !== selector && node.matches(target)) || step.dynamics?.some(dynamic => dynamic.target && node.matches(dynamic.target))) throw new Error('This group is targeted by another animation selector or measured motion. Its source is preserved.');
+    if (selectors.some(target => target !== selector && node.matches(target)) || step.dynamics?.some(dynamic => dynamic.target && node.matches(dynamic.target))) throw new Error('This group is targeted by another animation selector or measured motion. The graphic stays as it is.');
   }
   const own = findRuleBody(template.css, selector);
-  if (!own) throw new Error('This group has no owned transform rule. Its source is preserved.');
+  if (!own) throw new Error('This group has no owned transform rule. The graphic stays as it is.');
   const cssStart = template.css.lastIndexOf(selector, own.start), cssEnd = own.end + 1;
   const doc = node.ownerDocument, rules = rulesOf(template, doc);
   const rule = rules.find(rule => !rule.nested && rule.selectorText === selector);
-  if (!rule) throw new Error('This group has no owned transform rule. Its source is preserved.');
+  if (!rule) throw new Error('This group has no owned transform rule. The graphic stays as it is.');
   const ownedProperties = new Set(['position', 'left', 'top', 'width', 'height', 'margin', 'padding', 'border', 'box-sizing',
     'transform-box', 'transform-origin', '--base-anchor-x', '--base-anchor-y', '--base-x', '--base-y', '--base-scale-x', '--base-scale-y', '--base-rotation',
     'transform', 'translate', 'scale', 'rotate', 'visibility', 'overflow', 'opacity',
     'filter', 'backdrop-filter', 'clip-path', 'mask', 'mask-image', 'mix-blend-mode', 'isolation', 'background', 'background-color', 'box-shadow']);
   if (fixed) for (const property of Object.values(SVG_GROUP_TRACK_CSS)) ownedProperties.add(property);
   const neutralEdge = (property: string) => /^(?:margin|padding)-(?:top|right|bottom|left)$/.test(property) && Number.parseFloat(rule.style.getPropertyValue(property)) === 0 || /^border-(?:top|right|bottom|left)-(?:width|style|color)$/.test(property) && ['top', 'right', 'bottom', 'left'].every(side => Number.parseFloat(rule.style.getPropertyValue('border-' + side + '-width')) === 0);
-  for (const property of rule.style) if (!ownedProperties.has(property) && !neutralEdge(property) && !(property.startsWith('border-image-') && ['none', 'initial', ''].includes(rule.style.getPropertyValue('border-image-source')))) throw new Error('This group owns unsupported CSS (' + property + '). Ungroup cannot remove or split that appearance exactly. Its source is preserved.');
+  for (const property of rule.style) if (!ownedProperties.has(property) && !neutralEdge(property) && !(property.startsWith('border-image-') && ['none', 'initial', ''].includes(rule.style.getPropertyValue('border-image-source')))) throw new Error('This group owns unsupported CSS (' + property + '). Ungroup cannot remove or split that appearance exactly. The graphic stays as it is.');
   const opacity = rule.style.opacity;
   const effects = ['filter', 'backdrop-filter', 'clip-path', 'mask', 'mask-image', 'mix-blend-mode', 'isolation', 'background', 'background-color', 'box-shadow'];
   if (opacity && Number(opacity) !== 1 || effects.some(property => {
     const value = rule.style.getPropertyValue(property); return value && !['none', 'normal', 'auto', 'transparent'].includes(value);
   }) || timelines.some(step => Object.entries(step.layers[selector] ?? {}).some(([property, keys]) => ['opacity', 'autoAlpha', 'filter', 'clipPath'].includes(property) && keys.some(key => property !== 'opacity' || key.value !== 1)))) {
-    throw new Error('This group composites opacity, masking or effects across its members. Ungroup cannot split that appearance exactly. Its source is preserved.');
+    throw new Error('This group composites opacity, masking or effects across its members. Ungroup cannot split that appearance exactly. The graphic stays as it is.');
   }
   const ownedAttributes = ['id', 'data-gfx', 'data-noacg-group', 'data-noacg-label', 'data-group-x', 'data-group-y', 'data-group-width', 'data-group-height'];
   if (fixed) ownedAttributes.push(SVG_GROUP_PIVOT_ATTRIBUTE);
-  if ([...node.attributes].some(attr => !ownedAttributes.includes(attr.name))) throw new Error('This group has additional source attributes. Ungroup would change their meaning; its source is preserved.');
+  if ([...node.attributes].some(attr => !ownedAttributes.includes(attr.name))) throw new Error('This group has additional source attributes. Ungroup would change their meaning. The graphic stays as it is.');
   const groupReference = new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])');
   const relatedRules = rules.filter(rule => rule.selectors.some(selector => groupReference.test(selector)));
-  if (relatedRules.length !== 1 || relatedRules[0].selectorText !== selector) throw new Error('Other CSS rules refer to this group. Its source is preserved.');
+  if (relatedRules.length !== 1 || relatedRules[0].selectorText !== selector) throw new Error('Other CSS rules refer to this group. The graphic stays as it is.');
   checkWrapperStyle(rules.filter(other => other !== rule), node, 'this group during ungroup');
   if (node.namespaceURI !== SVG && (rule.style.position !== 'absolute' || rule.style.display && rule.style.display !== 'block' || ['padding', 'margin', 'border'].some(property => {
     const value = rule.style.getPropertyValue(property); return value && !/^(?:0(?:px)?|none)$/.test(value);
-  }))) throw new Error('This group owns a layout that cannot be split between its members. Its source is preserved.');
+  }))) throw new Error('This group owns a layout that cannot be split between its members. The graphic stays as it is.');
   const location = locateAnimData(template.js);
   const outside = location ? template.js.slice(0, location.start) + template.js.slice(location.end) : template.js;
-  if (outside.includes(node.id)) throw new Error('Custom behavior refers to this group. Its source is preserved.');
+  if (outside.includes(node.id)) throw new Error('Custom behavior refers to this group. The graphic stays as it is.');
   const parts = getTemplateParts(template.html, template.fields, true);
   const members = parts.filter(part => doc.querySelector(part.selector)?.parentElement?.closest(GROUP) === node);
   const targets = members.filter(part => !members.some(other => other !== part && doc.querySelector(other.selector)!.contains(doc.querySelector(part.selector)))).map(part => part.selector);
-  if (!targets.length || [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent?.trim())) throw new Error('This group contains unaddressable content. Its source is preserved.');
+  if (!targets.length || [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent?.trim())) throw new Error('This group contains unaddressable content. The graphic stays as it is.');
   const children = [...node.children], ranges = children.map(child => artworkRange(template.html, child));
-  if (children.some(child => !targets.some(target => child === doc.querySelector(target) || child.contains(doc.querySelector(target))))) throw new Error('This group contains an unaddressable member. Its source is preserved.');
+  if (children.some(child => !targets.some(target => child === doc.querySelector(target) || child.contains(doc.querySelector(target))))) throw new Error('This group contains an unaddressable member. The graphic stays as it is.');
   const transformed = ['left', 'top', '--base-x', '--base-y', '--base-scale-x', '--base-scale-y', '--base-rotation'].some(property => {
     const value = rule.style.getPropertyValue(property); return value && Number.parseFloat(value) !== (property.includes('scale') ? 1 : 0);
   }) || ['transform', 'translate', 'scale', 'rotate', 'visibility', 'overflow'].some(property => {
     if (fixed && property === 'transform') return false;
     const value = rule.style.getPropertyValue(property); return value && !['none', 'visible'].includes(value);
   }) || node.namespaceURI !== SVG && (rule.style.width !== '100%' || rule.style.height !== '100%') || timelines.some(step => step.layers[selector] || step.spans?.[selector] || step.reveals?.includes(selector) || step.hides?.includes(selector));
-  if (transformed && rules.some(rule => rule.style.zIndex && rule.style.zIndex !== 'auto' && [...node.querySelectorAll('*')].some(member => rule.selectors.some(selector => member.matches(selector))))) throw new Error('Group members own a stacking order inside the shared transform. Ungroup cannot split that order exactly. Its source is preserved.');
+  if (transformed && rules.some(rule => rule.style.zIndex && rule.style.zIndex !== 'auto' && [...node.querySelectorAll('*')].some(member => rule.selectors.some(selector => member.matches(selector))))) throw new Error('Group members own a stacking order inside the shared transform. Ungroup cannot split that order exactly. The graphic stays as it is.');
   if (transformed && node.namespaceURI !== SVG && rules.some(rule => {
     const blend = rule.style.mixBlendMode, backdrop = rule.style.getPropertyValue('backdrop-filter');
     return (blend && blend !== 'normal' || backdrop && backdrop !== 'none') && [...node.querySelectorAll('*')].some(member => rule.selectors.some(selector => member.matches(hostSelector(selector))));
-  })) throw new Error('This group has member blending or backdrop filtering. Ungroup cannot split its shared compositing context exactly. Its source is preserved.');
+  })) throw new Error('This group has member blending or backdrop filtering. Ungroup cannot split its shared compositing context exactly. The graphic stays as it is.');
   let html: string, css = template.css, js = template.js;
   if (transformed && node.namespaceURI === SVG) {
     // Keep one transparent SVG carrier: per-member boxes would change GSAP's pivot.

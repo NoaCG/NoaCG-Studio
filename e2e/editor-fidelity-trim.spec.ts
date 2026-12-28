@@ -43,7 +43,7 @@ async function tryKey(page: Page, key: { selector: string; property: string; val
   if (!message) await ready(page);
   return message;
 }
-const LOOK = 'This graphic shows and hides this layer on air. It takes no keys; its look is preserved.';
+const LOOK = 'This graphic shows and hides this layer on air. It takes no keys; The graphic stays as it is.';
 /** The ownership rule's answer for each (layer, channel) of the working graphic (#1982). */
 async function ownership(page: Page, asks: [string, string][]) {
   return page.evaluate(async asks => {
@@ -205,7 +205,7 @@ test('nested Illustrator text keys its CSS pivot without re-folding the SVG sour
   expect(Math.hypot(changed[4] - first[4], changed[5] - first[5])).toBeGreaterThan(10);
   expect((await data(page)).steps[0].layers['#f0'].noacgAnchorX.map(key => key.value)).toEqual([start, start + 35]);
   const authored = await source(page);
-  expect(await tryKey(page, { selector: '#f0', property: 'x', value: 20 })).toMatch(/CSS pivot.*source is preserved/);
+  expect(await tryKey(page, { selector: '#f0', property: 'x', value: 20 })).toMatch(/CSS pivot.*stays as it is/);
   expect(await source(page)).toEqual(authored);
   expect(await history()).toBe(entries + 2);
   await seek(page, .4);
@@ -590,7 +590,7 @@ test('a nested field on a behaviour graphic takes keys, a drawn look refuses the
   expect((await source(page)).js).toBe(prepared.js); expect((await source(page)).fields).toEqual(prepared.fields);
   // K6: the nested score takes keys from the panel's own controls.
   await select(page, '#f2');
-  await expect(page.getByText(/state-machine ownership|shows and hides/)).toHaveCount(0);
+  await expect(page.getByText(/own logic moves this artwork|shows and hides/)).toHaveCount(0);
   await seek(page, 0); const placed = await standsAt(page, '#f2');
   await page.getByRole('button', { name: 'Enable Position X animation', exact: true }).click(); await ready(page);
   const shownX = Number(await page.locator('.ef-animation-properties').getByRole('textbox', { name: 'Position X', exact: true }).inputValue());

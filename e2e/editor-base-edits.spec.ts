@@ -861,7 +861,7 @@ test('E5F unsupported whole graphic sources refuse without mutation', async ({ p
     const reset = editComposition(changed, { x: 0, y: 0, scale: 1 });
     return { refused, values: compositionValues(changed), resetEqual: JSON.stringify(reset) === JSON.stringify(template) };
   }, await source(page));
-  for (const result of results.refused) { expect(result.reason).toContain('source is preserved'); expect(result.same).toBe(true); }
+  for (const result of results.refused) { expect(result.reason).toContain('stays as it is'); expect(result.same).toBe(true); }
   expect(results.values).toEqual({ x: 123, y: -45, scale: .75 }); expect(results.resetEqual).toBe(true);
 });
 

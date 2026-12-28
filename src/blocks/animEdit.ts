@@ -244,13 +244,13 @@ export function splitKeyframeSegment(data: AnimData, stepIndex: number, selector
   const t = round(time), keys = [...track].sort((a, b) => a.time - b.time);
   const at = keys.findIndex((key, i) => i > 0 && keys[i - 1].time < t - EPS && t < key.time - EPS);
   if (!step || at < 0) throw new Error('A split needs a time strictly inside one segment of an existing track.');
-  if (step.loops?.[selector]?.[prop]) throw new Error('A looping track keeps its cycle and is not split. Its source is preserved.');
+  if (step.loops?.[selector]?.[prop]) throw new Error('A looping track keeps its cycle and is not split. The graphic stays as it is.');
   const from = keys[at - 1], to = keys[at], ease = to.ease || step.ease;
-  if (typeof from.value !== 'number' || typeof to.value !== 'number') throw new Error('Only numeric tracks split exactly. Its source is preserved.');
+  if (typeof from.value !== 'number' || typeof to.value !== 'number') throw new Error('Only numeric tracks split exactly. The graphic stays as it is.');
   // An Out that interrupts the entrance tweens straight to the last exit key with THAT key's ease
   // (noacgBuildExit), so rewriting it would change the interrupted exit.
   if (stepIndex > 0 && stepIndex === data.steps.length - 1 && at === keys.length - 1) {
-    throw new Error('The last exit segment also shapes an interrupted Out, so it is not split. Its source is preserved.');
+    throw new Error('The last exit segment also shapes an interrupted Out, so it is not split. The graphic stays as it is.');
   }
   const next = clone(data), edited = next.steps[stepIndex].layers[selector][prop];
   const destination = edited[track.indexOf(to)], kind = parseEase(ease)?.kind;
@@ -260,18 +260,18 @@ export function splitKeyframeSegment(data: AnimData, stepIndex: number, selector
   // from the key, so it moves by at most 1e-5 of the other half, under the stored 1 ms for any
   // segment shorter than 100 s.
   if (from.value !== to.value && (kind === 'hold' ? to.time - t : kind === 'jump' ? t - from.time : Infinity) / data.speed < HOLD_SHORTEST) {
-    throw new Error(`The part of this ${kind} that jumps would last under ${HOLD_SHORTEST * 1000} ms, too short for every player to land on its key. Its source is preserved.`);
+    throw new Error(`The part of this ${kind} that jumps would last under ${HOLD_SHORTEST * 1000} ms, too short for every player to land on its key. The graphic stays as it is.`);
   }
   if (from.value === to.value || kind === 'hold' || kind === 'jump') {
     edited.push({ time: t, value: kind === 'jump' ? to.value : from.value, ease });
   } else {
     const curve = easeCurve(ease);
-    if (!curve || parseEase(ease)?.kind === 'steps') throw new Error(`The ease "${ease}" has no exact split form yet. Its source is preserved.`);
+    if (!curve || parseEase(ease)?.kind === 'steps') throw new Error(`The ease "${ease}" has no exact split form yet. The graphic stays as it is.`);
     const s = (t - from.time) / (to.time - from.time), progress = curve(s);
     if (!(Math.abs(progress) >= 1e-9 && Math.abs(1 - progress) >= 1e-9)) throw new Error(SAME_VALUE);
     const exact = from.value + (to.value - from.value) * progress, value = round(exact), range = BOUNDED_RANGES[prop];
     if (range && (value < range[0] || value > range[1])) {
-      throw new Error('At that moment the curve is outside the range this property can show, so no key can hold the split value. Its source is preserved.');
+      throw new Error('At that moment the curve is outside the range this property can show, so no key can hold the split value. The graphic stays as it is.');
     }
     // Storing `value` instead of `exact` moves the left half by (value - exact) * E(x) / E(s) and
     // the right half by (value - exact) * (1 - E(x)) / (1 - E(s)). Where the curve rescales by a
@@ -280,7 +280,7 @@ export function splitKeyframeSegment(data: AnimData, stepIndex: number, selector
     for (let i = 1; i <= 4000; i++) {
       reach = Math.max(reach, Math.abs(curve(s * i / 4000) / progress), Math.abs((1 - curve(s + (1 - s) * i / 4000)) / (1 - progress)));
     }
-    if (!(Math.abs(value - exact) * reach <= 0.001)) throw new Error('This split cannot be stored exactly at the saved precision. Its source is preserved.');
+    if (!(Math.abs(value - exact) * reach <= 0.001)) throw new Error('This split cannot be stored exactly at the saved precision. The graphic stays as it is.');
     edited.push({ time: t, value, ease: sliceEase(ease, 0, s) });
     destination.ease = sliceEase(ease, s, 1);
   }
@@ -308,9 +308,9 @@ export function withOut(data: AnimData) {
 /** A flag cuts or joins a cue only where its motion is keys: calls, measured motion and loops keep
  *  their timing, and keys stored past its end, which the runtime plays beyond it, fit no flag. */
 function requireCuttable(cue: AnimStep, why: string) {
-  if (cue.calls?.length || cue.dynamics?.length || Object.keys(cue.loops ?? {}).length) throw new Error('Steps cannot yet cut or join a cue with calls, measured motion or loops. Its source is preserved.');
+  if (cue.calls?.length || cue.dynamics?.length || Object.keys(cue.loops ?? {}).length) throw new Error('Steps cannot yet cut or join a cue with calls, measured motion or loops. The graphic stays as it is.');
   for (const [selector, tracks] of Object.entries(cue.layers)) for (const [prop, keys] of Object.entries(tracks)) {
-    if (keys.some(key => key.time > cue.duration + EPS)) throw new Error(`${selector} ${prop} has keys after the end of its cue, so ${why}. Its source is preserved.`);
+    if (keys.some(key => key.time > cue.duration + EPS)) throw new Error(`${selector} ${prop} has keys after the end of its cue, so ${why}. The graphic stays as it is.`);
   }
 }
 
@@ -421,7 +421,7 @@ export function splitCue(source: AnimData, at: number, b: number, minimum: numbe
   b = round(b);
   if (!cue || at >= source.steps.length - 1 || !Number.isFinite(b)) throw new Error('Put the playhead inside a cue before Out to add a Step.');
   if (b < EPS || b > cue.duration - EPS) throw new Error('A flag is already at this frame. Put the playhead between flags to add a Step there.');
-  if (b < minimum - 2 * EPS || cue.duration - b < minimum - 2 * EPS) throw new Error('A Step needs at least one frame on each side of its flag. Its source is preserved.');
+  if (b < minimum - 2 * EPS || cue.duration - b < minimum - 2 * EPS) throw new Error('A Step needs at least one frame on each side of its flag. The graphic stays as it is.');
   requireCuttable(cue, 'no flag splits it exactly');
   const { data, crossed } = holdAt(source, at, b, 'A Step', { flat: false });
   const into = ease ?? cue.ease, cut = data.steps[at];
@@ -479,23 +479,23 @@ function unsplitAt(keys: AnimKeyframe[], b: number, fallback: string) {
  */
 export function joinCues(source: AnimData, at: number, contains?: (ancestor: string, selector: string) => boolean): AnimData {
   const first = source.steps[at], second = source.steps[at + 1];
-  if (!first || !second || at + 1 >= source.steps.length - 1) throw new Error('Only a Step flag can be removed. Its source is preserved.');
+  if (!first || !second || at + 1 >= source.steps.length - 1) throw new Error('Only a Step flag can be removed. The graphic stays as it is.');
   for (const cue of [first, second]) requireCuttable(cue, 'joining it cannot keep their timing');
   const data = clone(source), a = data.steps[at], b = a.duration;
   // A legacy hide takes its layer off at its cue's end: the earlier one's would move later.
   for (const selector of first.hides ?? []) if (first.spans?.[selector] === undefined) {
-    throw new Error(`${selector} leaves at the end of ${at ? first.name : 'In'} through older source, and joining the cues would make it leave later. Its source is preserved.`);
+    throw new Error(`${selector} leaves at the end of ${at ? first.name : 'In'} through older source, and joining the cues would make it leave later. The graphic stays as it is.`);
   }
   for (const selector of second.hides ?? []) if (second.spans?.[selector] === undefined && first.spans?.[selector] !== undefined) {
-    throw new Error(`${selector} leaves at the end of ${second.name} through older source but has bars before it, so the joined cue could not keep both. Its source is preserved.`);
+    throw new Error(`${selector} leaves at the end of ${second.name} through older source but has bars before it, so the joined cue could not keep both. The graphic stays as it is.`);
   }
   // A layer the later cue reveals through older source appears at its flag: explicit bars keep it there.
   const pre = data.steps.length - 1;
   for (const selector of second.reveals ?? []) {
     if (data.steps.slice(0, pre).every(step => step.spans?.[selector] !== undefined)) continue;
-    if (data.steps.some(step => step.hides?.includes(selector))) throw new Error(`${selector} appears and leaves through older source, so its timing cannot be made explicit. Its source is preserved.`);
+    if (data.steps.some(step => step.hides?.includes(selector))) throw new Error(`${selector} appears and leaves through older source, so its timing cannot be made explicit. The graphic stays as it is.`);
     if (!Object.entries(second.layers[selector] ?? {}).some(([prop, keys]) => prop !== 'transformOrigin' && keys.length)) {
-      throw new Error(`${selector} appears with ${second.name} through older source without its own keys there, which keeps it hidden on air, so it cannot be given bars. Its source is preserved.`);
+      throw new Error(`${selector} appears with ${second.name} through older source without its own keys there, which keeps it hidden on air, so it cannot be given bars. The graphic stays as it is.`);
     }
     explicitBars(data, selector, pre);
   }
@@ -506,7 +506,7 @@ export function joinCues(source: AnimData, at: number, contains?: (ancestor: str
     // One cue has no instant jump at the old flag.
     if (jumpsAt(data, selector, prop, at + 1, start)) {
       const held = resolveValue(data, selector, prop, at, b);
-      throw new Error(`${selector} ${prop} jumps at the flag of ${c.name}, from ${held ?? 'its design value'} to ${start}, so one cue cannot play it. Its source is preserved.`);
+      throw new Error(`${selector} ${prop} jumps at the flag of ${c.name}, from ${held ?? 'its design value'} to ${start}, so one cue cannot play it. The graphic stays as it is.`);
     }
     const moved = keys.map((key, i) => {
       const ease = i && c.ease !== a.ease ? key.ease || c.ease : key.ease;
@@ -533,7 +533,7 @@ export function joinCues(source: AnimData, at: number, contains?: (ancestor: str
   // the end of Out then clears the layer, so it must sit inside the root.
   for (const selector of c.reveals ?? []) {
     if (at > 0) { a.reveals = [...new Set([...a.reveals ?? [], selector])]; continue; }
-    if (!contains?.(data.root, selector)) throw new Error(`${selector} appears with ${c.name} outside the graphic's root, and only that step's reveal clears it at Out. Its source is preserved.`);
+    if (!contains?.(data.root, selector)) throw new Error(`${selector} appears with ${c.name} outside the graphic's root, and only that step's reveal clears it at Out. The graphic stays as it is.`);
   }
   a.duration = round(b + c.duration);
   removeStepAt(data, at + 1);
@@ -549,13 +549,13 @@ export function joinCues(source: AnimData, at: number, contains?: (ancestor: str
  */
 export function moveStepFlag(source: AnimData, step: number, b: number, minimum: number, contains?: (ancestor: string, selector: string) => boolean): AnimData {
   const last = source.steps.length - 1;
-  if (step <= 0) throw new Error('In always starts at zero. Its source is preserved.');
-  if (step >= last) throw new Error('Out moves with Set Out at playhead. Its source is preserved.');
+  if (step <= 0) throw new Error('In always starts at zero. The graphic stays as it is.');
+  if (step >= last) throw new Error('Out moves with Set Out at playhead. The graphic stays as it is.');
   const before = source.steps[step - 1], cue = source.steps[step];
   b = round(b);
   if (Math.abs(b - before.duration) < EPS) return source;
   if (!Number.isFinite(b) || b < minimum - 2 * EPS || before.duration + cue.duration - b < minimum - 2 * EPS) {
-    throw new Error(`Keep ${cue.name} at least one frame after ${step > 1 ? before.name : 'In'} and one frame before ${step + 1 < last ? source.steps[step + 1].name : 'Out'}. Its source is preserved.`);
+    throw new Error(`Keep ${cue.name} at least one frame after ${step > 1 ? before.name : 'In'} and one frame before ${step + 1 < last ? source.steps[step + 1].name : 'Out'}. The graphic stays as it is.`);
   }
   return splitCue(joinCues(source, step - 1, contains), step - 1, b, minimum, { name: cue.name, ease: cue.ease });
 }
@@ -581,8 +581,10 @@ export function withPlacedLayer(data: AnimData, selector: string, time: number, 
     if (extendsCue && local >= duration && stored <= end) {
       throw new Error("Move the playhead outside the loop's extra time to place artwork.");
     }
-    // At an ordinary arriving flag, keep the layer visible on the last stored millisecond.
-    const start = local === duration ? round(Math.max(0, duration - .001)) : local;
+    // A flag is the held pose a cue arrives at, so artwork added there belongs to the whole cue: it
+    // is on screen from the cue's start, not from its last millisecond. The end of Out is no pose to
+    // hold, so there the layer keeps only that last stored millisecond.
+    const start = local !== duration ? local : index < data.steps.length - 1 ? 0 : round(Math.max(0, duration - .001));
     return { ...step, layers: { ...step.layers, [selector]: { opacity: [{ time: 0, value: 1, ease: 'none' }] } },
       spans: { ...step.spans, [selector]: start >= duration ? [] : [{ start, end: duration }] } };
   });
@@ -640,11 +642,11 @@ export function moveKeys(source: AnimData, keys: KeyRef[], delta: number, {
 
 function moveTrack(data: AnimData, source: AnimData, refs: KeyRef[], delta: number, pairs: boolean, starts: number[]) {
   const { selector, property: prop } = refs[0], out = data.steps.length - 1, ease = (cue: number) => data.steps[cue].ease;
-  if (data.steps.some(step => step.loops?.[selector]?.[prop])) throw new Error(`${selector} ${prop} loops, so its keys keep their cycle. Its source is preserved.`);
+  if (data.steps.some(step => step.loops?.[selector]?.[prop])) throw new Error(`${selector} ${prop} loops, so its keys keep their cycle. The graphic stays as it is.`);
   const placed: Placed[] = [];
   data.steps.forEach((step, cue) => {
     const track = step.layers[selector]?.[prop] ?? [];
-    if (cue < out && track.some(key => key.time > step.duration + EPS)) throw new Error(`${selector} ${prop} has keys after the end of its cue, so its keys cannot move across a flag exactly. Its source is preserved.`);
+    if (cue < out && track.some(key => key.time > step.duration + EPS)) throw new Error(`${selector} ${prop} has keys after the end of its cue, so its keys cannot move across a flag exactly. The graphic stays as it is.`);
     for (const key of track) placed.push({ cue, key, at: round(starts[cue] + key.time), moved: false });
   });
   for (const ref of refs) {
@@ -732,7 +734,7 @@ function moveTrack(data: AnimData, source: AnimData, refs: KeyRef[], delta: numb
   const flags = [...reached].sort((a, b) => a - b);
   // A legacy hide takes its layer off at its cue's end, which a key moved across flags would outlast.
   if (flags.length && data.steps.some(step => step.spans?.[selector] === undefined && step.hides?.includes(selector))) {
-    throw new Error(`${selector} leaves through older source (a legacy hide), so its keys cannot move across a flag exactly. Its source is preserved.`);
+    throw new Error(`${selector} leaves through older source (a legacy hide), so its keys cannot move across a flag exactly. The graphic stays as it is.`);
   }
   const jumps = (d: AnimData) => {
     for (const flag of flags) {
@@ -743,7 +745,7 @@ function moveTrack(data: AnimData, source: AnimData, refs: KeyRef[], delta: numb
   };
   // One curve has no instant jump at a flag, so a track that jumps at one the move involves refuses.
   const jumped = jumps(source);
-  if (jumped) throw new Error(`${selector} ${prop} changes at once at the flag of ${jumped}, so its keys cannot move across it exactly. Its source is preserved.`);
+  if (jumped) throw new Error(`${selector} ${prop} changes at once at the flag of ${jumped}, so its keys cannot move across it exactly. The graphic stays as it is.`);
   // Where each key lands: a moved key by its new time (a flag's arriving side), the rest where they were.
   const entries = [...ruler, ...[...copies].filter(copy => !reached.has(copy.cue))].map(p => {
     if (!p.moved || copies.has(p)) return { cue: p.cue, at: p.at, key: p.key };
@@ -788,10 +790,10 @@ function moveTrack(data: AnimData, source: AnimData, refs: KeyRef[], delta: numb
     else if (step.layers[selector]) { delete step.layers[selector][prop]; if (!Object.keys(step.layers[selector]).length) delete step.layers[selector]; }
   });
   const started = jumps(data);
-  if (started) throw new Error(`${selector} ${prop} would change at once at the flag of ${started}, from the value on screen before it. Its source is preserved.`);
+  if (started) throw new Error(`${selector} ${prop} would change at once at the flag of ${started}, from the value on screen before it. The graphic stays as it is.`);
   const carried = data.steps[out].carried;
   if (carried && crossesCarried(data.steps[out].layers[selector]?.[prop] ?? [], carried)) {
-    throw new Error(`${selector} ${prop} would move across the end of the motion Out carries, where its exit starts. Its source is preserved.`);
+    throw new Error(`${selector} ${prop} would move across the end of the motion Out carries, where its exit starts. The graphic stays as it is.`);
   }
 }
 
@@ -1095,7 +1097,7 @@ export function captureKeys(data: AnimData, refs: readonly KeyRef[], includeLega
     const at = round(starts[step] + key.time);
     if (authoredKeysAt(data, starts, selector, property, at) !== 1) throw new Error('A selected time has more than one key on its track. Copy keys away from that flag or jump.');
     const ease = track?.[0] === key ? cue.ease : key.ease || cue.ease;
-    if (!parseEase(ease)) throw new Error('A selected key uses an unsupported ease. Its source is preserved.');
+    if (!parseEase(ease)) throw new Error('A selected key uses an unsupported ease. The graphic stays as it is.');
     return { selector, property, at, value: key.value, ease };
   });
   const first = Math.min(...copied.map(key => key.at));

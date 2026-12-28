@@ -45,7 +45,7 @@ export default function SoundsControls({ template, onEdit }: {
   return <details className="sound-controls" data-testid="sound-controls">
     <summary><strong>Sounds</strong><span className="hint">{targets.filter(t => t.sound?.enabled).length} enabled</span></summary>
     <div className="sound-controls-body">
-      {!target ? <p className="hint">Sounds need editable animation data. This graphic’s source is preserved.</p> : <>
+      {!target ? <p className="hint">This graphic’s own code moves it, so sounds cannot be added here.</p> : <>
         <label>Move<select aria-label="Sound move" value={target.key} disabled={busy} onChange={e => { stopAudition(); setError(''); setChosen(e.target.value); }}>
           {targets.map(t => <option key={t.key} value={t.key}>{t.label}{t.sound ? ' · sound attached' : ''}</option>)}
         </select></label>

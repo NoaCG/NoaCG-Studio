@@ -320,3 +320,20 @@ test('path paint, movement, playhead visibility and save/reopen execute on all e
     expect(errors).toEqual([]); await output.close();
   }
 });
+
+test('on a new blank graphic the list holds no empty artwork row, and a pen shape is on screen from the start of In', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/app#/new');
+  await page.getByRole('button', { name: 'Blank graphic', exact: true }).click(); await ready(page);
+  const rows = () => page.locator('.ef-track').evaluateAll(els => els.map(el => el.getAttribute('data-selector')));
+  await expect.poll(rows).toEqual(['.imported-design', '.imported-design-box']);
+  const id = await draw(page);
+  expect(await rows()).toEqual(['.imported-design', '.imported-design-box', id]);
+  await page.getByRole('button', { name: 'Go to beginning', exact: true }).click(); await ready(page);
+  expect(await (await frame(page)).locator(id).evaluate(el => getComputedStyle(el).visibility)).toBe('visible');
+  // Artwork placed in that box from outside the editor is a layer again.
+  await page.evaluate(async () => {
+    const store = (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState();
+    store.setCss(store.template.css.replace('background: transparent;', 'background: #c02040;'));
+  });
+  await expect.poll(rows).toContain('.imported-design-art');
+});

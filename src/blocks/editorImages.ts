@@ -137,8 +137,8 @@ export function placeGraphicImage(template: SpxTemplate, path: string, geometry:
   next = { ...next, css: setCssDeclaration(next.css, '#' + wrapper, 'transform-origin', '50% 50%') };
   next = replaceGraphicImage(next, selector, path);
   const data = losslessAnimData(next.js);
-  if (!data) throw new Error('This source has no supported layer timeline that the writer can preserve exactly. Its code is preserved.');
+  if (!data) throw new Error('This graphic moves with its own code, so new artwork cannot be added to its timeline here. The graphic stays as it is.');
   const js = spliceAnimData(next.js, withPlacedLayer(data, selector, time, hasLoopRuntime(next.js)));
-  if (js === null) throw new Error('The layer timeline cannot be preserved.');
+  if (js === null) throw new Error('This graphic’s animation holds something the editor cannot write, so nothing was added.');
   return { template: { ...next, js }, selector };
 }

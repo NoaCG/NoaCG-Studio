@@ -29,12 +29,12 @@ export function inspectPath(template: SpxTemplate, selector: string) {
   let geometry: PathGeometry | null, reason = '';
   try {
     for (let ancestor: Element | null = node; ancestor?.namespaceURI === 'http://www.w3.org/2000/svg'; ancestor = ancestor.parentElement) {
-      if (['scale', 'rotate', 'translate'].some(property => cssOwns(template, ancestor!, property))) throw new Error('This path has independent SVG scale, rotation or translation that point editing cannot measure exactly. Its source is preserved.');
+      if (['scale', 'rotate', 'translate'].some(property => cssOwns(template, ancestor!, property))) throw new Error('This path has independent SVG scale, rotation or translation that point editing cannot measure exactly. The graphic stays as it is.');
     }
-    if (cssOwns(template, node, 'd') || node.querySelector('animate[attributeName="d"], animateMotion')) throw new Error('This path geometry is driven by CSS or SVG animation. Its source is preserved.');
+    if (cssOwns(template, node, 'd') || node.querySelector('animate[attributeName="d"], animateMotion')) throw new Error('This path geometry is driven by CSS or SVG animation. The graphic stays as it is.');
     const names = [node.id, ...node.classList, selector.startsWith('#') ? selector.slice(1) : ''].filter(Boolean);
     const driven = /morphSVG|setAttribute\s*\([^)]*["']d["']|\battr\s*:|\.d\s*=/.test(template.js);
-    if (driven && (!names.length || names.some(name => template.js.includes(name)))) throw new Error('This path geometry is driven by code. Its source is preserved.');
+    if (driven && (!names.length || names.some(name => template.js.includes(name)))) throw new Error('This path geometry is driven by code. The graphic stays as it is.');
     geometry = parsePath(node.getAttribute('d') ?? '');
     artworkRange(template.html, node);
   } catch (cause) { geometry = null; reason = cause instanceof Error ? cause.message : String(cause); }
@@ -45,7 +45,7 @@ export function patchPathAttribute(opening: string, name: string, value: string)
   if (!['d', 'fill', 'stroke', 'stroke-width'].includes(name) || /["<>]/.test(value)) throw new Error('Use a supported, literal path attribute.');
   const attribute = new RegExp('(\\s' + name + '\\s*=\\s*)(["\x27])(.*?)\\2', 'gis');
   const matches = [...opening.matchAll(attribute)];
-  if (matches.length > 1) throw new Error('This path has ambiguous duplicate attributes. Its source is preserved.');
+  if (matches.length > 1) throw new Error('This path has ambiguous duplicate attributes. The graphic stays as it is.');
   return matches.length ? opening.replace(attribute, (_match, prefix) => prefix + '"' + value + '"') : opening.replace(/\s*\/?>$/, tail => ' ' + name + '="' + value + '"' + tail);
 }
 function attribute(template: SpxTemplate, selector: string, name: string, value: string) {
@@ -83,7 +83,7 @@ export function createPath(template: SpxTemplate, geometry: PathGeometry, time: 
   validatePath(geometry);
   if (!Number.isFinite(time) || time < 0 || time > 100000) throw new Error('Use a finite, nonnegative path placement time.');
   const data = losslessAnimData(template.js);
-  if (!data) throw new Error('This source has no supported layer timeline that the writer can preserve exactly. Its code is preserved.');
+  if (!data) throw new Error('This graphic moves with its own code, so new artwork cannot be added to its timeline here. The graphic stays as it is.');
   const parent = creationParent(template), doc = new DOMParser().parseFromString(template.html, 'text/html');
   let n = 1; while (doc.getElementById('pen-' + n)) n++;
   const selector = '#pen-' + n, box = pathBounds(geometry);
@@ -93,6 +93,6 @@ export function createPath(template: SpxTemplate, geometry: PathGeometry, time: 
   const html = insertArtworkChild(template.html, parent, snippet);
   const css = appendCss(template.css, 'Path layer; geometry and transform frame are independent.', selector + ' { position: absolute; left: ' + precise(box.x) + 'px; top: ' + precise(box.y) + 'px; width: ' + precise(box.width) + 'px; height: ' + precise(box.height) + 'px; transform-origin: 50% 50%; }');
   const js = spliceAnimData(template.js, withPlacedLayer(data, selector, time, hasLoopRuntime(template.js)));
-  if (js === null) throw new Error('The layer timeline cannot be preserved.');
+  if (js === null) throw new Error('This graphic’s animation holds something the editor cannot write, so nothing was added.');
   return { template: { ...template, html, css, js }, selector };
 }
