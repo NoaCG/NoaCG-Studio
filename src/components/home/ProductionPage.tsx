@@ -133,7 +133,7 @@ import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
-import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
+import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
@@ -148,7 +148,7 @@ import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
 import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp, ografSure } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
-import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, READ_LATELY_MS, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
@@ -4992,7 +4992,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (taking) outTakes.end(taking, null);
       throw failure;
     }
-    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot);
+    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot, done.verb === 'out' && item.kind === 'template' ? cue.id : undefined);
     if (taking) outTakes.end(taking, outcome);
     const stopped = taking && stoppedOutcome(taking, outcome, label, passed);
     if (stopped) return stopped;
@@ -5656,6 +5656,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
     serverVerb,
+    openTakes: outTakes.open,
+    unmarked: () => unmarkedFiles(serverPlayout.ownership.get(), (slot) => {
+      const read = slot.adapter === 'casparcg' ? serverPlayout.readAt(slot.channel) : undefined;
+      return read !== undefined && performance.now() - read <= READ_LATELY_MS;
+    }),
+    airsAt: (cue) => {
+      const item = playoutItemFor(cue);
+      const through = places.get(cue.id)?.folder;
+      return through ? folderSlotOf(through) : item && addressOfItem(item);
+    },
     takeGraphic: (cue, label, press) => verbs.pressGraphic(cue, label, false, press),
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,

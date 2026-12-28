@@ -103,6 +103,20 @@ test('the refusal holds up only a Take: Out goes whatever it says', async () => 
   assert.deepEqual(h.sent.map((s) => s.action.verb), ['out']);
 });
 
+test('an Out given a place goes there also when its item is marked elsewhere, and leaves that mark (fix-4919.md M1)', async () => {
+  const onAir = { a: { cueId: 'a', slot: slot(2, 10), instance: 's1.0' } };
+  const h = harness({ onAir });
+  const r = rundownOf([cue('a', 'a')], [vt('a')]);
+  assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out', options: { at: slot(3, 40) } }))).ok, true);
+  assert.deepEqual(h.sent.map(({ action }) => [action.slot.layer, action.expectedInstance, action.expectedCue]), [[40, undefined, 'a']]);
+  assert.deepEqual(h.recorded.ownership.get().onAir, onAir);
+  // Another cue of the same item is marked there: this one's Out never carries that one's name.
+  const two = harness({ onAir });
+  const same = rundownOf([cue('a', 'a'), cue('a2', 'a')], [vt('a')]);
+  assert.equal((await runAndRecord(two.recorded, two.io, intentOf(same, same.cues[1], 'out', { label: 'Out', options: { at: slot(2, 10) } }))).ok, true);
+  assert.deepEqual(two.sent.map(({ action }) => [action.expectedInstance, action.expectedCue]), [[undefined, 'a2']]);
+});
+
 test('an Out owed to a Take that may still air goes where that Take went; a Take never moves by it (#2811)', async () => {
   const r = rundownOf([cue('a', 'a')], [vt('a')]);
   const h = harness();
@@ -1118,7 +1132,7 @@ test('a Play-through folder on vMix taken again, then Out or All out: one Out is
     const folders = createFolderPlayout(createPlayoutSession('show'), { now: () => 1000 }, () => ({
       cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
       folderSteps: {}, stepMembers: () => [], folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
-      ownership: () => h.store.ownership.get(), liveCueOf: () => ({}), setLiveCue: () => {},
+      ownership: () => h.store.ownership.get(), openTakes: () => [], unmarked: () => [], airsAt: () => null, liveCueOf: () => ({}), setLiveCue: () => {},
       serverVerb, flush: async () => {}, note: text => notes.push(text), noteOver: () => {},
     }));
     await folders.take(T);
@@ -1171,7 +1185,7 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, seco
   const folders = createFolderPlayout(createPlayoutSession('show'), { now: () => 1000 }, () => ({
     cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
     folderSteps: step ? { T: cues[step - 1].id } : {}, stepMembers: () => cues.map(c => ({ id: c.id, graphic: false, replaces: 'item:' + c.sourceId })), folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
-    ownership: () => h.store.ownership.get(), liveCueOf: () => ({}), setLiveCue: () => {},
+    ownership: () => h.store.ownership.get(), openTakes: () => [], unmarked: () => [], airsAt: () => null, liveCueOf: () => ({}), setLiveCue: () => {},
     serverVerb, stepOuts: () => async () => ({ ok: true, skipped: [], superseded: [], pressedAgain: [] }), isUp: () => false, takeCue: async c => { const said = await serverVerb(c, 'take', 'Take'); if (said.ok) folders.noteStep(c); else notes.push(said.note); },
     flush: async () => {}, note: text => notes.push(text), noteOver: (shown, text) => { if (notes.at(-1) === shown) notes.push(text); },
   }));

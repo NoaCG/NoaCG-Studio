@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 const serverPlayout = await import('../src/control/serverPlayout.ts');
 const { clockRank, folderRun, folderRunBlocker, folderTakeBlocker, playNextTarget, runServerVerb, runTogether, sequenceAction, takeBlocker, throughFolderOf, throughPlaces, togetherNote, togetherPlan } = serverPlayout;
 const { asFolderMember, takePlayback } = await import('../src/control/cuePlayback.ts');
-const { NO_OWNERSHIP, airClash, applyAccepted, applyReading, clipClock, clockedClip } = await import('../src/control/serverState.ts');
+const { NO_OWNERSHIP, airClash, applyAccepted, applyReading, clipClock, clockedClip, unmarkedFiles } = await import('../src/control/serverState.ts');
 const { folderAir, folderAirWords } = await import('../src/control/folderAir.ts');
 const { folderStep, stepFace } = await import('../src/control/folderStep.ts');
 
@@ -487,6 +487,7 @@ test('a folder lists every child\'s own outcome, and All together names the cues
 
 const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
+const { serverTakesOut } = await import('../src/control/serverTakesOut.ts');
 
 const SENT = { ok: true, skipped: [], superseded: [], pressedAgain: [] };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -508,6 +509,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
   let liveCue = {};
   let ownership = NO_OWNERSHIP;
   let clock = 5000;
+  const outTakes = serverTakesOut(() => true, () => () => {});
   const itemOf = (c) => (c.source === 'playout' ? (items.find((i) => i.id === c.sourceId) ?? null) : null);
   const call = (kind, detail, auto) =>
     new Promise((resolve) => {
@@ -532,6 +534,9 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
     stepBlocker: () => null,
     together: rundown({ items, graphicOf: (c) => (graphicOf(c) ? { name: graphicOf(c), layer: { 'g-strap': 20, 'g-bug': 22 }[c.sourceId] ?? 30 } : null), controlBlockerOf: () => null }),
     ownership: () => ownership,
+    openTakes: outTakes.open,
+    unmarked: () => unmarkedFiles(ownership, () => true),
+    airsAt: (c) => (itemOf(c) ? address(itemOf(c)) : null),
     liveCueOf: () => liveCue,
     setLiveCue: (fold) => {
       log.push('fold liveCue');
@@ -596,6 +601,8 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       entry.resolve(result);
     },
     up: (cueId, itemId, at = slot(2, 10)) => (ownership = { ...ownership, onAir: { ...ownership.onAir, [itemId]: { cueId, slot: at } } }),
+    outTakes,
+    owns: (fold) => (ownership = fold(ownership)),
     unsure: (vmixUnsure) => (ownership = { ...ownership, vmixUnsure }),
     down: (itemId) => (ownership = { ...ownership, onAir: Object.fromEntries(Object.entries(ownership.onAir).filter(([id]) => id !== itemId)) }),
     live: (map) => (liveCue = { ...liveCue, ...map }),
@@ -1879,6 +1886,215 @@ test('#4862: a member whose own wait ended more than 4 s late is not sent; one b
   results = await runTogether({ server: [], graphics: [], controls: [osc('o1'), osc('o2')] }, send(0));
   assert.deepEqual(sent, ['o1', 'o2'], 'nine seconds behind the first is not late');
   assert.equal(results.every((m) => m.ok), true);
+});
+
+// ── A FOLDER'S OUT AND A CLIP WITH NO MARK (docs/work-specs/live-publishing/evidence/fix-4919.md) ──
+
+const WITH_CLIP = () => [cue('vt', 'vt', 'A'), graphic('strap', 'A')];
+/** One reading of channel 2, as the page folds it. */
+const readBy = (r, session, ...slots) => r.owns((ownership) => applyReading({ ownership, timing: {} }, { session, slots: slots.map((s) => ({ producer: 'video', paused: false, loop: false, generation: 0, ...s })) }, { channel: 2, now: 9000, cues: r.page.cues, items: r.page.items, slotOf: (i) => slot(i.channel, i.layer) }).ownership);
+/** A Take of the cue that left the page for 2-10 and is still out; `end` answers it. */
+const takeOut = (r, c, at = slot(2, 10)) => {
+  const take = r.outTakes.begin(c, r.page.itemOf(c));
+  if (at) r.outTakes.mayLeave(take, at, {});
+  return { take, unsure: () => r.outTakes.end(take, { ok: false, uncertain: true }), leave: (to) => r.outTakes.mayLeave(take, to, {}) };
+};
+const outs = (r) => r.log.filter((l) => l.startsWith('server out'));
+
+test('a folder\'s Out reaches a clip whose Take got no answer in time, also where another cue is marked', async () => {
+  for (const marked of [null, 'elsewhere', 'inside']) {
+    const cues = [...WITH_CLIP(), cue('z', 'bed', marked === 'inside' ? 'A' : undefined)];
+    const r = folderRig({ folders: [TOGETHER], cues });
+    if (marked) r.up('z', 'bed');
+    r.live({ Hairline: 'strap' });
+    takeOut(r, cues[0]).unsure();
+    if (marked === 'inside') r.hold();
+    const out = r.fp.out(TOGETHER);
+    if (marked === 'inside') {
+      // The Bridge refuses the marked one's Out while the other's Take has no answer.
+      await settle();
+      r.answer('server out z', { ok: false, gone: true, unheld: true, note: 'Another Take on 2-10 has no answer yet.', accepted: [] });
+      await settle();
+      r.answer('send Out');
+      await settle();
+      r.answer('server out vt');
+    }
+    await out;
+    assert.deepEqual(outs(r), [...(marked === 'inside' ? ['server out z "Out of Z"'] : []), 'server out vt "Out of VT" to 2-10'], String(marked));
+    assert.equal(r.notes.at(-1), '✓ Out: Opening');
+  }
+});
+
+test('a clip marked on one slot, with a Take not confirmed on another, gets an Out on each', async () => {
+  const cues = WITH_CLIP();
+  const r = folderRig({ folders: [TOGETHER], cues });
+  r.up('vt', 'vt', slot(2, 30));
+  takeOut(r, cues[0]).unsure();
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(outs(r), ['server out vt "Out of VT"', 'server out vt "Out of VT" to 2-10']);
+});
+
+test('the Out behind a Take still out does not hold up the graphics, waits for one that has not left the page, and its failure is said', async () => {
+  const cues = WITH_CLIP();
+  for (const at of [slot(2, 10), null]) {
+    const r = folderRig({ folders: [TOGETHER], cues });
+    r.live({ Hairline: 'strap' });
+    const t = takeOut(r, cues[0], at);
+    r.hold();
+    const out = r.fp.out(TOGETHER);
+    await settle();
+    r.answer('send Out Hairline');
+    await settle();
+    assert.deepEqual(r.liveCue(), {});
+    assert.equal(r.notes.at(-1), 'Out: Opening. Waiting for its Take to end.');
+    assert.equal(outs(r).length, at ? 1 : 0);
+    if (!at) {
+      t.leave(slot(2, 20));
+      t.unsure();
+      await settle();
+      assert.deepEqual(outs(r), ['server out vt "Out of VT" to 2-20']);
+    }
+    r.answer('server out vt', { ok: false, note: 'VT did not answer.', accepted: [] });
+    await out;
+    assert.equal(r.notes.at(-1), 'Out: Opening did not take all of it off. VT did not answer.');
+  }
+});
+
+test('a refusal because another clip is there is a ✓, and a ✓ after the wait never covers a later note', async () => {
+  const cues = WITH_CLIP();
+  for (const later of [false, true]) {
+    const r = folderRig({ folders: [TOGETHER], cues });
+    takeOut(r, cues[0]).unsure();
+    r.hold();
+    const out = r.fp.out(TOGETHER);
+    await settle();
+    if (later) r.notes.push('✓ Take: OTHER');
+    r.answer('server out vt', { ok: false, gone: true, unheld: true, note: 'Another clip is on 2-10 now.', accepted: [] });
+    await out;
+    assert.equal(r.notes.at(-1), later ? '✓ Take: OTHER' : '✓ Out: Opening');
+  }
+});
+
+test('a cue taken again after the press, or All out, drops the Out that waited for its older Take', async () => {
+  for (const press of ['take', 'all-out']) {
+    const cues = [cue('bed', 'bed', 'A'), ...WITH_CLIP()];
+    const r = folderRig({ folders: [TOGETHER], cues });
+    r.up('bed', 'bed', slot(2, 30));
+    takeOut(r, cues[1]).unsure();
+    r.hold();
+    const out = r.fp.out(TOGETHER);
+    await settle();
+    if (press === 'take') takeOut(r, cues[1]);
+    else r.outTakes.stop();
+    r.answer('server out bed');
+    await out;
+    assert.deepEqual(outs(r), ['server out bed "Out of BED"'], press);
+  }
+});
+
+test('two Takes not confirmed on one slot, or one beside a template marked there, each get an Out', async () => {
+  const cues = [...WITH_CLIP(), cue('b', 'b', 'A')];
+  const two = folderRig({ folders: [TOGETHER], cues, items: [vt('vt', 10), vt('b', 10)] });
+  takeOut(two, cues[0]).unsure();
+  takeOut(two, cues[2]);
+  two.hold();
+  const out = two.fp.out(TOGETHER);
+  await settle();
+  two.answer('server out vt', { ok: false, gone: true, unheld: true, note: 'Another clip is on 2-10 now.', accepted: [] });
+  two.answer('server out b');
+  await out;
+  assert.deepEqual(outs(two), ['server out vt "Out of VT" to 2-10', 'server out b "Out of B" to 2-10']);
+  const beside = folderRig({ folders: [TOGETHER], cues, items: [vt('vt', 10), vt('b', 10, { kind: 'template' })] });
+  beside.up('b', 'b');
+  takeOut(beside, cues[0]).unsure();
+  await beside.fp.out(TOGETHER);
+  assert.deepEqual(outs(beside), ['server out b "Out of B"', 'server out vt "Out of VT" to 2-10']);
+});
+
+test('a Take already taken off by this press, refused while its Out waited, or on vMix gets no Out of its own', async () => {
+  const cues = WITH_CLIP();
+  const marked = folderRig({ folders: [TOGETHER], cues });
+  marked.up('vt', 'vt');
+  takeOut(marked, cues[0]);
+  await marked.fp.out(TOGETHER);
+  assert.deepEqual(outs(marked), ['server out vt "Out of VT"']);
+  const refused = folderRig({ folders: [TOGETHER], cues });
+  const t = takeOut(refused, cues[0], null);
+  const out = refused.fp.out(TOGETHER);
+  await settle();
+  t.leave(slot(2, 20));
+  refused.outTakes.end(t.take, { ok: false });
+  await out;
+  assert.deepEqual([outs(refused), refused.notes.at(-1)], [[], '✓ Out: Opening']);
+  const vmix = folderRig({ folders: [TOGETHER], cues, items: [vt('vt', 10, { adapter: 'vmix' })] });
+  takeOut(vmix, cues[0], null);
+  await vmix.fp.out(TOGETHER);
+  assert.deepEqual([outs(vmix), vmix.notes], [[], ['✓ Out: Opening']]);
+});
+
+test('the Take a folder is sending is taken back by its own run alone; one made of the cue by itself, or left by a run another page ended, is not', async () => {
+  const cues = [cue('bed', 'bed', 'A'), ...WITH_CLIP()];
+  // The run waits for BED. VT was taken by itself before.
+  const r = folderRig({ folders: [TOGETHER], cues });
+  r.hold();
+  const run = r.fp.take(TOGETHER);
+  await settle();
+  takeOut(r, cues[0], slot(2, 30));
+  takeOut(r, cues[1]);
+  const out = r.fp.out(TOGETHER);
+  await settle();
+  assert.deepEqual(outs(r), ['server out vt "Out of VT" to 2-10']);
+  r.answer('take bed');
+  await settle();
+  r.answer('out vt');
+  r.answer('out bed');
+  await Promise.all([run, out]);
+  assert.equal(outs(r).length, 2, 'one Out for each');
+  // Another page's Out ended the run: it takes nothing back.
+  const e = folderRig({ folders: [TOGETHER], cues });
+  e.hold();
+  const ended = e.fp.take(TOGETHER);
+  await settle();
+  takeOut(e, cues[0], slot(2, 30));
+  e.fp.endWaiting('it was taken off');
+  const after = e.fp.out(TOGETHER);
+  await settle();
+  assert.deepEqual(outs(e), ['server out bed "Out of BED" to 2-30']);
+  e.answer('out bed');
+  e.answer('take bed');
+  await Promise.all([ended, after]);
+});
+
+test('a clip the page cannot name after a Bridge restart is said and not stopped', async () => {
+  const STAYS = 'Out: Opening did not take all of it off. VT is still on 2-10, and this page cannot tell who put it there. All out takes it off.';
+  const cues = [...WITH_CLIP(), cue('other', 'vt2')];
+  const items = [vt('vt', 20), vt('vt2', 20)];
+  const rig = async (session, ...slots) => {
+    const r = folderRig({ folders: [TOGETHER], cues, items });
+    r.live({ Hairline: 'strap' });
+    r.owns((o) => ({ ...o, onAir: { vt: { cueId: 'vt', slot: slot(2, 10), instance: 's1.1' } } }));
+    readBy(r, session, ...slots);
+    await r.fp.out(TOGETHER);
+    return r;
+  };
+  const restarted = await rig('s2', { layer: 10, file: 'VT' });
+  assert.deepEqual([outs(restarted), restarted.notes.at(-1)], [[], STAYS]);
+  const retaken = await rig('s1', { layer: 10, file: 'VT' });
+  assert.equal(retaken.notes.at(-1), STAYS, 'the same file, put there by another computer');
+  for (const [why, session, s] of [['another file', 's2', { layer: 10, file: 'B' }], ['another cue marked', 's2', { layer: 10, file: 'VT2', instance: 's2.1', cueId: 'other' }], ['another slot', 's2', { layer: 40, file: 'VT' }]]) {
+    assert.equal((await rig(session, s)).notes.at(-1), '✓ Out: Opening', why);
+  }
+});
+
+test('a Play-through folder a Bridge restart stopped is said by the file of it that is on', async () => {
+  const cues = [cue('a', 'a', 'T'), cue('b', 'b', 'T')];
+  const items = [vt('a', 10), vt('b', 10, { layer: 40 })];
+  for (const [file, note] of [['B', 'Out: Opening did not take all of it off. B is still on 2-10, and this page cannot tell who put it there. All out takes it off.'], ['C', '✓ Out: Opening']]) {
+    const r = folderRig({ folders: [through()], cues, items });
+    r.owns((o) => ({ ...o, unidentified: [{ slot: slot(2, 10), producer: 'video', file, sequenceStopped: true, cueId: 'a' }] }));
+    await r.fp.out(through());
+    assert.deepEqual([outs(r), r.notes.at(-1)], [[], note]);
+  }
 });
 
 test('#4878: a folder\'s Out and a step\'s Outs name their cues, and the step\'s Take keeps the number of its press', async () => {
