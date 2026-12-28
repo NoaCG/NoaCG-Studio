@@ -29,8 +29,9 @@ export interface Shot { png: Blob; /** Where the drawing stands in it, in pixels
 
 type Leaf = Exclude<PsdNode, { kind: 'group' }>;
 
-function leaves(nodes: PsdNode[], hidden = false): Array<{ node: Leaf; hidden: boolean }> {
-  return nodes.flatMap((n) => (n.kind === 'group' ? leaves(n.children, hidden || n.hidden) : [{ node: n, hidden: hidden || n.hidden }]));
+/** `opacity` as it is seen, through all its groups. */
+function leaves(nodes: PsdNode[], hidden = false, opacity = 1): Array<{ node: Leaf; hidden: boolean; opacity: number }> {
+  return nodes.flatMap((n) => (n.kind === 'group' ? leaves(n.children, hidden || n.hidden, opacity * n.opacity) : [{ node: n, hidden: hidden || n.hidden, opacity: opacity * n.opacity }]));
 }
 
 const context = (width: number, height: number) => {
@@ -64,6 +65,7 @@ function differing(a: Uint8ClampedArray, b: Uint8ClampedArray, width: number, he
 export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, shots: { black: Shot; white: Shot }): Promise<PsdComparison> {
   const all = leaves(read.nodes);
   const label = (n: Leaf) => [...read.report[n.report].path, n.name].join(' / ');
+  const through = new Map(all.map((l) => [l.node, l.opacity]));
   const hidden = all.filter((l) => l.hidden).map((l) => label(l.node));
   const seen = all.filter((l) => !l.hidden).map((l) => l.node);
   const notes = [read.storedNote, read.colourNote].filter((n): n is string => !!n);
@@ -124,7 +126,7 @@ export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, s
         if (share > COMPARE_LIMITS.layer) layers.push({ name: label(node), share });
       }
     }
-    over.globalAlpha = node.opacity;
+    over.globalAlpha = through.get(node) ?? 1;
     if (node.kind === 'picture') {
       const bitmap = await createImageBitmap(node.blob);
       over.drawImage(bitmap, node.box.left, node.box.top);

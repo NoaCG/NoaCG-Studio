@@ -20,11 +20,11 @@ export interface PsdLayerReport {
 }
 
 export interface PsdText {
-  /** Lines as the file breaks them. `gap` is the space before a new paragraph. */
-  lines: Array<{ text: string; gap: number }>;
+  /** Lines as the file breaks them. `gap` is the space before a new paragraph, `leading` how far under
+   *  the line before it one stands. */
+  lines: Array<{ text: string; gap: number; leading: number }>;
   font: string;
   size: number;
-  leading: number;
   tracking: number;
   color: string;
   bold: boolean;
@@ -44,6 +44,8 @@ export interface PsdOutline {
   cuts?: Array<{ d: string; rule: 'nonzero' | 'evenodd'; out: boolean }>;
 }
 
+export interface PsdStroke { color: string; width: number; opacity?: number; dash?: number[]; offset?: number; cap?: string; join?: string }
+
 interface Common {
   name: string;
   hidden: boolean;
@@ -54,7 +56,7 @@ interface Common {
 export type PsdNode =
   | (Omit<Common, 'report'> & { kind: 'group'; children: PsdNode[] })
   | (Common & { kind: 'text'; text: PsdText; box: Box })
-  | (Common & PsdOutline & { kind: 'shape'; fill: string; stroke?: { color: string; width: number }; box: Box })
+  | (Common & PsdOutline & { kind: 'shape'; fill: string; stroke?: PsdStroke; box: Box })
   | (Common & { kind: 'picture'; blob: Blob; box: Box });
 
 export interface PsdStructure {

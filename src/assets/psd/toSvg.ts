@@ -3,7 +3,7 @@
 // text's letters are drawn, and an SVG wants the line they stand on.
 
 import { FONTS, type BundledFont } from '../../model/fonts';
-import type { PsdNode, PsdRead, PsdText } from './types';
+import type { PsdNode, PsdRead, PsdStroke, PsdText } from './types';
 
 export interface PsdTypeface {
   /** Its name in the file, as `Inter-Bold`. */
@@ -56,6 +56,8 @@ async function load(font: BundledFont): Promise<void> {
   document.fonts.add(await face.load());
 }
 
+const lineOf = ({ color, width, opacity, dash, offset, cap = 'butt', join = 'miter' }: PsdStroke) => ` stroke="${color}" stroke-width="${f(width)}"${opacity === undefined ? '' : ` stroke-opacity="${+opacity.toFixed(3)}"`}${dash ? ` stroke-dasharray="${dash.map(f).join(' ')}"${offset ? ` stroke-dashoffset="${f(offset)}"` : ''}` : ''}${cap === 'butt' ? '' : ` stroke-linecap="${cap}"`}${join === 'miter' ? '' : ` stroke-linejoin="${join}"`}`;
+
 export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
   const pen = document.createElement('canvas').getContext('2d')!;
   const used = new Map<string, number>();
@@ -92,29 +94,33 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     pen.font = `${italic ? 'italic ' : ''}${weight} ${t.size}px "${face.family}", Arial, sans-serif`;
     const width = (s: string) => pen.measureText(s).width + t.tracking * Math.max(0, s.length - 1);
     // A box breaks its lines by itself, and the file does not say where.
-    const lines = t.lines.flatMap(({ text: line, gap }) => {
-      if (!t.width || width(line) <= t.width + 1) return [{ line, gap }];
+    const lines = t.lines.flatMap(({ text: line, gap, leading }) => {
+      if (!t.width || width(line) <= t.width + 1) return [{ line, gap, leading }];
       const out: string[] = [];
       for (const word of line.split(' ')) {
         const longer = out.length ? `${out[out.length - 1]} ${word}` : word;
         if (out.length && width(longer) > t.width) out.push(word);
         else out[Math.max(0, out.length - 1)] = longer;
       }
-      return out.map((l, i) => ({ line: l, gap: i ? 0 : gap }));
+      return out.map((l, i) => ({ line: l, gap: i ? 0 : gap, leading }));
     });
     let y = 0;
-    const placed = lines.map(({ line, gap }, i) => ({ line, y: (y += i ? t.leading + gap : 0) }));
+    const placed = lines.map(({ line, gap, leading }, i) => ({ line, y: (y += i ? leading + gap : 0) }));
     const first = placed.find((l) => l.line.trim()) ?? placed[0];
     const baseline = t.baseline ?? node.box.top + pen.measureText(first.line).actualBoundingBoxAscent - first.y;
     const drawn = Math.max(...lines.map(({ line }) => { const m = pen.measureText(line.trim()); return m.actualBoundingBoxLeft + m.actualBoundingBoxRight + t.tracking * Math.max(0, line.trim().length - 1); }));
     const stored = node.box.right - node.box.left;
     if (face.bundled && stored > 0 && Math.abs(drawn / stored - 1) > 0.04) notes.push(`${Math.round(Math.abs(drawn / stored - 1) * 100)}% ${drawn > stored ? 'wider' : 'narrower'} than in Photoshop`);
     if (!face.bundled) notes.push(`drawn in a stand-in for ${t.font}, which NoaCG does not carry`);
-    const style = `font-family="${face.bundled ? esc(face.family) : `'${face.family}', Arial, sans-serif`}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}"`;
+    const style = `font-family="${face.bundled ? esc(face.family) : `'${face.family}', Arial, sans-serif`}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}"${lines.some(({ line }) => /^\s|\s\s/.test(line)) ? ' xml:space="preserve"' : ''}`;
     if (placed.length === 1) return `<text${attrs} ${style} x="${f(t.x)}" y="${f(baseline)}">${esc(first.line)}</text>`;
     return `<text${attrs} ${style}>${placed.filter((l) => l.line.trim()).map((l) => `<tspan x="${f(t.x)}" y="${f(baseline + l.y)}">${esc(l.line)}</tspan>`).join('')}</text>`;
   };
 
+  // No layer has a name that begins like the name of a mask.
+  const names = (list: PsdNode[]): string[] => list.flatMap((n) => [n.name.trim(), ...(n.kind === 'group' ? names(n.children) : [])]);
+  let cutName = 'cut-';
+  while (names(read.nodes).some((name) => name.startsWith(cutName))) cutName += '-';
   let cut = 0;
   const draw = async (node: PsdNode): Promise<string> => {
     const attrs = ` id="${esc(idOf(node.name))}"${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}`;
@@ -127,11 +133,11 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     if (node.kind === 'shape' && node.cuts) {
       const { left, top, right, bottom } = node.box;
       const at = `x="${f(left)}" y="${f(top)}" width="${f(right - left)}" height="${f(bottom - top)}"`;
-      const mask = esc(idOf(`cut-${++cut}`));
+      const mask = `${cutName}${++cut}`;
       const outlines = node.cuts.map((c) => `<path fill="${c.out ? '#000' : '#fff'}"${c.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''} d="${c.d}"/>`).join('');
       return `<mask id="${mask}" maskUnits="userSpaceOnUse" ${at}>${outlines}</mask>\n<rect${attrs} fill="${node.fill}" mask="url(#${mask})" ${at}/>`;
     }
-    if (node.kind === 'shape') return `<path${attrs} fill="${node.fill}"${node.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${node.stroke ? ` stroke="${node.stroke.color}" stroke-width="${f(node.stroke.width)}"` : ''} d="${node.d}"/>`;
+    if (node.kind === 'shape') return `<path${attrs} fill="${node.fill}"${node.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${node.stroke ? lineOf(node.stroke) : ''} d="${node.d}"/>`;
     const { left, top, right, bottom } = node.box;
     return `<image${attrs} x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" href="${await dataUrl(node.blob)}"/>`;
   };

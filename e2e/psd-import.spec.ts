@@ -172,9 +172,92 @@ test('what the converter cannot do is named, and nothing is left out in silence'
   expect(made.typefaces).toContainEqual(expect.objectContaining({ name: 'GothamNarrow-Bold', carried: false }));
 });
 
+test('what a file says in an uncommon way is drawn as Photoshop draws it, or named', async ({ page }) => {
+  await toBridge(page);
+  const red = await paint(page, [{ d: outlineOf(box(700, 20, 100, 50)), fill: '#ff0000' }]);
+  const bar = (name: string, x: number, y: number, more: Partial<Layer> = {}) => shape(name, '#ff0000', [{ at: box(x, y, 60, 40), does: 'combine' }], {}, more);
+  const word = (name: string, said: string, y: number, more: Partial<Layer> = {}, style: object = {}) => text(name, said, { x: 50, y, size: 40, fill: '#ffffff' }, {}, more, style);
+  const runs = (l: Layer, ...of: Array<[number, object]>): Layer => ({ ...l, text: { ...l.text!, styleRuns: of.map(([length, style]) => ({ length, style })) } });
+  const grey = (left: number, value: (x: number) => number[]) => ({ left, top: 400, right: left + 100, bottom: 450, imageData: { width: 100, height: 50, data: new Uint8ClampedArray(100 * 50 * 4).map((_, i) => value((i >> 2) % 100)[i % 4]) } });
+  const high = await paint(page, [{ text: 'High', x: 400, y: 20, size: 40 }]);
+  const layers: Layer[] = [
+    { name: 'Ground', vectorFill: { type: 'color', color: { r: 0, g: 0, b: 120 } } },
+    { name: 'Haze', ...grey(100, (x) => [255, 255, 255, x + 1]) },
+    { name: 'Half', ...grey(300, () => [255, 255, 255, 255]), vectorMask: { paths: [] },
+      mask: { ...grey(300, () => [255, 255, 255, 255]), defaultColor: 0, fromVectorData: true, userMaskDensity: 0.5 }, realMask: { ...grey(300, () => [0, 0, 0, 255]), defaultColor: 0 } },
+    bar('Hsb', 700, 20, { vectorFill: { type: 'color', color: { h: 1 / 3, s: 1, b: 1 } } }),
+    bar('Lab', 800, 20, { vectorFill: { type: 'color', color: { l: 54.3, a: 80.8, b: 69.9 } } }),
+    bar('Dashed', 700, 100, { vectorStroke: { strokeEnabled: true, fillEnabled: true, lineWidth: { value: 3, units: 'Points' }, resolution: 300, lineAlignment: 'center', lineDashSet: [{ value: 4, units: 'None' }, { value: 2, units: 'None' }], opacity: 0.3, content: { type: 'color', color: { r: 0, g: 255, b: 0 } } } }),
+    bar('cut-1', 700, 200),
+    shape('Ring', '#ff0000', MARK, {}),
+    { name: 'Badge', opened: true, blendMode: 'multiply', clipping: true, effects: { dropShadow: [{ enabled: true, size: { value: 4, units: 'Pixels' }, angle: 90, distance: { value: 4, units: 'Pixels' }, color: { r: 0, g: 0, b: 0 }, blendMode: 'normal', opacity: 0.5 }] }, children: [bar('In badge', 850, 300)] },
+    runs(word('Raised', '10m2', 60, red), [3, {}], [1, { fontBaseline: 1 }]),
+    runs(word('Uneven', 'One\nTwo\nThree', 120), [4, { autoLeading: false, leading: 40 }], [9, { autoLeading: false, leading: 90 }]),
+    word('Spaced', 'HOME   2     AWAY', 380),
+    { ...word('High', 'High', 0, { ...high, top: high.top - 20, bottom: high.bottom - 20 }), text: { ...word('High', 'High', 0).text!, transform: [1, 0, 0, 1, 400, -20], shapeType: 'box', boxBounds: [0, 0, 400, 60] } },
+  ];
+  const made = await convert(page, psd(layers, await paint(page, [], { whole: true })));
+  expect(made.refused).toBeUndefined();
+  const lines = Object.fromEntries(made.layers.map((l) => [l.name, `${l.state}: ${l.notes.join('; ')}`]));
+  expect(lines).toMatchObject({
+    Ground: 'editable: ', Haze: 'picture: ', Half: 'picture: without its drawn mask', Hsb: 'editable: its colour is close, not exact', Dashed: 'editable: ', Spaced: 'editable: ', Uneven: 'editable: ',
+    'In badge': 'editable: without the drop shadow of its group ("Badge"); its group is blended as "normal", not "multiply" ("Badge"); its group is not cut to the layer under it ("Badge")',
+    Raised: 'picture: a picture, because the text has several styles',
+  });
+  const drawn = await page.evaluate(async (svg) => {
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const of = (id: string, ...names: string[]) => names.map((n) => doc.getElementById(id)?.getAttribute(n));
+    const pixel = async (id: string) => {
+      const bitmap = await createImageBitmap(await (await fetch(doc.getElementById(id)!.getAttribute('href')!)).blob());
+      const pen = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d')!;
+      pen.drawImage(bitmap, 0, 0);
+      return pen.getImageData(bitmap.width >> 1, 10, 1, 1).data[3];
+    };
+    return {
+      ground: of('Ground', 'd', 'fill'), haze: of('Haze', 'x', 'width'), half: await pixel('Half'), hsb: of('Hsb', 'fill'), lab: of('Lab', 'fill')[0]!.match(/\d+/g)!.map(Number),
+      line: of('Dashed', 'stroke-width', 'stroke-opacity', 'stroke-dasharray'), masks: [...doc.querySelectorAll('mask')].map((m) => m.id), masked: of('Ring', 'mask'),
+      uneven: [...doc.querySelectorAll('#Uneven tspan')].map((t) => t.getAttribute('y')), space: of('Spaced', 'xml:space'), high: Number(of('High', 'y')[0]),
+    };
+  }, made.svg);
+  expect(drawn).toMatchObject({
+    ground: ['M0 0L960 0L960 540L0 540Z', 'rgb(0,0,120)'], haze: ['100', '100'], half: expect.any(Number), hsb: ['rgb(0,255,0)'],
+    line: ['12.5', '0.3', '50 25'], masks: ['cut--1'], masked: ['url(#cut--1)'], uneven: ['120', '210', '300'], space: ['preserve'],
+  });
+  expect(Math.abs(drawn.half - 128)).toBeLessThan(4);
+  // Pure red, as Photoshop says it in Lab.
+  expect(drawn.lab.every((v, i) => Math.abs(v - [255, 0, 0][i]) <= 8), String(drawn.lab)).toBe(true);
+  // Its letters stand on 0: 20 pixels of it are above the picture.
+  expect(Math.abs(drawn.high)).toBeLessThan(1);
+  // The spaces reach the graphic.
+  expect(await page.evaluate(async (svg) => ((await (window.noacgBridge as unknown as Bridge).scaffold({ svg, fileName: 'a.svg' })) as { template: { fields: Array<{ value?: string }> } }).template.fields.map((f) => f.value), made.svg)).toContain('HOME   2     AWAY');
+});
+
+test('a 32-bit file is as light as on a screen, and a see-through group hides nothing', async ({ page }) => {
+  await toBridge(page);
+  const all = PSD_SIZE.width * PSD_SIZE.height * 4;
+  const light = { ...PSD_SIZE, data: new Float32Array(all).fill(0.214).map((v, i) => (i % 4 === 3 ? 1 : v)) };
+  const made = await convert(page, psd([{ name: 'Grey', left: 0, top: 0, right: PSD_SIZE.width, bottom: PSD_SIZE.height, imageData: light }], null, { bitsPerChannel: 32, imageData: light }));
+  const value = await page.evaluate(async (svg) => {
+    const href = new DOMParser().parseFromString(svg, 'image/svg+xml').querySelector('image')!.getAttribute('href')!;
+    const pen = document.createElement('canvas').getContext('2d')!;
+    pen.drawImage(await createImageBitmap(await (await fetch(href)).blob()), 0, 0);
+    return pen.getImageData(5, 5, 1, 1).data[0];
+  }, made.svg);
+  expect(Math.abs(value - 128)).toBeLessThan(3);
+
+  const dark = await paint(page, [{ d: outlineOf(box(0, 0, 960, 540)), fill: '#000000' }]);
+  const lid = await convert(page, psd([
+    shape('Bar', '#ffffff', [{ at: box(100, 100, 60, 60), does: 'combine' }], {}),
+    { name: 'Shade', opacity: 0.3, opened: true, children: [{ name: 'Dark', ...dark }] },
+  ], await paint(page, [{ d: outlineOf(box(0, 0, 960, 540)), fill: '#000000', alpha: 0.3 }], { whole: true })));
+  const seen = await compare(page, lid);
+  expect(seen).toMatchObject({ result: 'differs', unchecked: [] });
+  expect(seen.layers.map((l) => l.name)).toContain('Bar');
+});
+
 test('an artboard is drawn alone, and a file with several asks which one', async ({ page }) => {
   await toBridge(page);
-  const board = async (name: string, left: number, fill: string): Promise<Layer> => ({ name, artboard: { rect: { left, top: 0, right: left + 400, bottom: 200 } }, children: [shape('Panel', fill, [{ at: box(left + 20, 20, 300, 100), does: 'combine' }], await paint(page, [{ d: outlineOf(box(left + 20, 20, 300, 100)), fill }]))] });
+  const board = async (name: string, left: number, fill: string): Promise<Layer> => ({ name, artboard: { rect: { left, top: 0, right: left + 400, bottom: 200 }, backgroundType: 3 }, children: [shape('Panel', fill, [{ at: box(left + 20, 20, 300, 100), does: 'combine' }], await paint(page, [{ d: outlineOf(box(left + 20, 20, 300, 100)), fill }]))] });
   const inks: Ink[] = [{ d: outlineOf(box(20, 20, 300, 100)), fill: '#aa0000' }, { d: outlineOf(box(520, 20, 300, 100)), fill: '#0000aa' }];
   const file = psd([await board('Strap', 0, '#aa0000'), await board('Bug', 500, '#0000aa')], await paint(page, inks, { whole: true }));
   expect((await convert(page, file)).refused).toBe('This Photoshop file has several artboards. Say which one: "Strap", "Bug".');
@@ -184,6 +267,15 @@ test('an artboard is drawn alone, and a file with several asks which one', async
   expect(made.layers.map((l) => l.name)).toEqual(['Panel']);
   expect(made.svg).toContain('M20 20L320 20L320 120L20 120');
   expect(await compare(page, made)).toMatchObject({ result: 'agrees' });
+
+  // An artboard has a ground of its own, and layers can stand beside it.
+  const white = await board('Card', 0, '#aa0000');
+  const logo = await paint(page, [{ d: outlineOf(box(350, 150, 100, 100)), fill: '#00aa00' }]);
+  const card = await convert(page, psd([{ ...white, artboard: { ...white.artboard!, backgroundType: 1 } }, { name: 'Logo on top', ...logo }], await paint(page, [{ d: outlineOf(box(0, 0, 400, 200)), fill: '#ffffff' }, inks[0]], { whole: true })));
+  expect(card.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join()}`).sort()).toEqual(['Artboard background: editable: it covers the whole picture; delete it when the graphic goes over video', 'Logo on top: not kept: it stands outside the artboards', 'Panel: editable: ']);
+  expect(await compare(page, card)).toMatchObject({ result: 'agrees' });
+  const gone = await convert(page, psd([{ ...white, hidden: true }], await paint(page, [], { whole: true })));
+  expect(gone).toMatchObject({ pictureBytes: 0, layers: [{ name: 'Panel', state: 'editable' }] });
 });
 
 test('names and words from the file stay names and words', async ({ page }) => {
