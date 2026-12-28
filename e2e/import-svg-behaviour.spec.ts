@@ -1956,6 +1956,8 @@ test('imported quiz: the behaviour survives the export and runs standalone from 
   // Listening BEFORE the navigation, or the check could never fire — which is the shape of a
   // guard that passes for the wrong reason.
   const missing: string[] = [];
+  // Off the app first: a font it is still loading is cut off by the navigation, and is not the package's.
+  await page.goto('about:blank');
   page.on('requestfailed', (r) => missing.push(r.url()));
   await page.goto(pathToFileURL(nodePath.join(dir, htmlPath)).href);
 

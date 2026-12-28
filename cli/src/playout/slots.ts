@@ -131,7 +131,14 @@ interface SlotMemory {
   /** The last playback this Bridge started there, with every file of its run, until the next Take, Out
    *  or Clear is accepted. Kept when a reading shows somebody else's clip, unlike `instance`: an Out
    *  that names this one must then be told apart (`outMeansAnother`). */
-  last?: { id: string; startedAt: number; entries: { item: ItemRef; cueId?: string }[] };
+  last?: {
+    id: string;
+    startedAt: number;
+    entries: { item: ItemRef; cueId?: string }[];
+    /** A reading begun after the Take was answered has shown one of its files: another file there after
+     *  that is somebody else's, however soon (fix-4919.md B1). */
+    seen?: true;
+  };
   follower?: Follower;
   sequence?: SequenceRun;
   /** The tail of the slot's serial queue. */
@@ -251,6 +258,11 @@ export class SlotMemoryBank {
       this.slots.set(key, m);
     }
     return m;
+  }
+
+  /** The bank's clock, for when a reading began. */
+  clock(): number {
+    return this.now();
   }
 
   generation(target: Target, slot: Slot): number {
@@ -439,8 +451,8 @@ export class SlotMemoryBank {
       // What this Bridge started since is still there, as far as its readings say.
       if (m.instance?.id === last.id) return true;
       // Something took that one's place. The cue's own file may be it, put there by another computer.
-    } else if (this.now() - last.startedAt < LOADING_GRACE_MS) {
-      // Its own playback. Just taken, the layer may still show what it held before.
+    } else if (!last.seen && this.now() - last.startedAt < LOADING_GRACE_MS) {
+      // Its own playback. Just taken and not seen yet, the layer may still show what it held before.
       return false;
     }
     if (reading === undefined) return this.now() < (this.slowUntil.get(targetKey(target)) ?? 0) ? false : 'read';
@@ -510,10 +522,11 @@ export class SlotMemoryBank {
    * server's own switches here, so the page's reading and the runner's agree on which entry is on
    * air whichever of them read first.
    */
-  private observe(m: SlotMemory, r: SlotReading): boolean {
+  private observe(m: SlotMemory, r: SlotReading, began = -Infinity): boolean {
     // With an action in flight the reading is from before it: it judges nothing.
     if (m.inFlight) return false;
     const holds = r.producer !== 'empty' && r.producer !== 'colour';
+    if (holds && m.last && began >= m.last.startedAt && m.last.entries.some((e) => playsItem(e.item, r.file))) m.last.seen = true;
     if (m.pending) {
       const p = m.pending;
       const since = this.now() - p.startedAt;
@@ -525,7 +538,7 @@ export class SlotMemoryBank {
       if (holds && playsItem(p.item, r.file) && fresh) {
         // Counted from when it went on air; a PLAY of a file left nothing behind it.
         m.instance = { ...p, startedAt: this.now() - (r.position ?? 0) * 1000, ...(r.position !== undefined ? { lastPosition: r.position } : {}) };
-        m.last = { id: p.id, startedAt: m.instance.startedAt, entries: [{ item: p.item, ...(p.cueId ? { cueId: p.cueId } : {}) }] };
+        m.last = { id: p.id, startedAt: m.instance.startedAt, entries: [{ item: p.item, ...(p.cueId ? { cueId: p.cueId } : {}) }], ...(began >= p.startedAt ? { seen: true } : {}) };
         delete m.pending;
         delete m.sequence;
         delete m.follower;
@@ -578,15 +591,15 @@ export class SlotMemoryBank {
    * One channel's reading, with what only this Bridge knows added: each layer's generation, and
    * its instance while the layer still plays what the Bridge started there. A layer the Bridge
    * acted on that the server no longer reports at all (after a CLEAR) is reported empty, so the
-   * page still receives its generation.
+   * page still receives its generation. `began`: when the reading was asked for (`clock`).
    */
-  annotate(target: Target, channel: number, readings: SlotReading[]): SlotState[] {
+  annotate(target: Target, channel: number, readings: SlotReading[], began?: number): SlotState[] {
     const out: SlotState[] = [];
     const seen = new Set<number>();
     for (const { starting: _starting, ...r } of readings) {
       seen.add(r.layer);
       const m = this.memory(target, { adapter: 'casparcg', channel, layer: r.layer });
-      const arriving = this.observe(m, r);
+      const arriving = this.observe(m, r, began);
       out.push({ ...r, generation: this.readingGeneration(m), ...owned(m), ...(arriving ? { arriving: true } : {}) });
     }
     const prefix = `${targetKey(target)} ${channel}-`;
