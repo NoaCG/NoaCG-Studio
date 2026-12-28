@@ -119,7 +119,7 @@ test.describe('deep-link boot', () => {
         const at = window as { __saidMissing?: number; __asked?: number };
         return at.__saidMissing! - at.__asked!;
       });
-      expect(saidAfter, 'said only after it was asked a second time').toBeGreaterThan(2_000);
+      expect.soft(saidAfter, 'said only after it was asked a second time').toBeGreaterThan(2_000);
 
       // Saved now. Nobody reloads, clicks or leaves the page.
       release();
