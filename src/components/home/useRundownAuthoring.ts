@@ -130,6 +130,9 @@ export interface RundownActionsIo {
   toggleCollapse: (folderId: string) => void;
 }
 
+/** How long "Remove anyway" waits for the Outs it sends once more. */
+const LAST_OUT_MS = 3000;
+
 /** The rundown's authoring handlers, over one render of the page. */
 export function rundownActions(state: RundownAuthoringState, io: RundownActionsIo) {
   const { clip, setClip, pendingClip, rangeEnd, setRangeIds, setRangeEnd, setRundownNote, setRefreshingRundown, refreshingId, pageOwner, removalAsk, setRemovalAsk } = state;
@@ -300,7 +303,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       const off = await outOf(l);
       if (!off && l.how !== 'quiet') missed.push(l);
     }
-    if (missed.length) return setRemovalAsk({ ...removal, showId: show.id, leaves: missed, missed: true });
+    // A newer delete may be waiting for its answer by now. It keeps the question, and these cues stay.
+    const askAgain = (next: RemovalAsk) => setRemovalAsk((now) => now ?? next);
+    if (missed.length) return askAgain({ ...removal, showId: show.id, leaves: missed, missed: true });
     // Read once more: Take is free while the Outs are on their way. A Take that an Out came after on the
     // server is let go one draw gap after its answer (control/serverTaking.ts), so what looks up is read
     // again past it.
@@ -309,7 +314,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       await new Promise<void>((resolve) => { workerTimeout(2 * PRESS_DRAW_MS, resolve); });
       up = stillUp(removal, removalAir());
     }
-    if (up.length) return setRemovalAsk({ ...removal, showId: show.id, leaves: up });
+    if (up.length) return askAgain({ ...removal, showId: show.id, leaves: up });
     await writeRemoval(removal);
   };
   /** Every delete of the rundown comes through here. */
@@ -326,14 +331,20 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   const confirmRemoval = async () => {
     if (!removalAsk) return;
     if (!canAuthorAccount()) { setNote('Account editing is paused. Sign in again; playout remains available.'); return; }
-    const { showId: _show, leaves: _named, missed, ...removal } = removalAsk;
+    const { showId: _show, leaves: named, missed, ...removal } = removalAsk;
     const air = removalAir();
     const leaves = removalLeaves(removal, air);
-    if (!missed && !answerStands(removalAsk, leaves, air.cues)) return void (await remove(removal));
+    if (!answerStands(removalAsk, leaves, air.cues)) return void (await remove(removal));
     setRemovalAsk(null);
     if (!missed) return void (await removeNow(removal, leaves));
-    // Removed whatever comes of it: the Outs go once more, in case they get through now.
-    for (const l of leaves) if (l.how !== 'unseen') void outOf(l).catch(() => false);
+    // Removed whatever comes of it: the Outs go once more, before the write, since a vMix clip is only
+    // cut while its cue is saved, and with a bound, since the server may never answer.
+    await Promise.race([
+      Promise.all(named.filter((l) => l.how !== 'unseen').map((l) => outOf(l).catch(() => false))),
+      new Promise<void>((resolve) => { workerTimeout(LAST_OUT_MS, resolve); }),
+    ]);
+    const now = removalAir();
+    if (!answerStands(removalAsk, removalLeaves(removal, now), now.cues)) return void (await remove(removal));
     await writeRemoval(removal);
   };
   const removeCue = (cue: ShowCue) => remove({ cueIds: [cue.id] });

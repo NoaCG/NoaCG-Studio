@@ -10,8 +10,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic } from './_create';
 import { settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
-import { fakeBridge, seedSettings, type Fake } from './_fakeBridge';
+import { fakeBridge, fakeVmix, seedSettings, type Fake } from './_fakeBridge';
 import { holdKeyRepeats, parkFocusOffControls } from './_keys';
+import { takeSettled } from './_takeSettled';
 
 const LONG = 'Closing interview with Professor Maximiliana Featherstonehaugh-Cholmondeley, full length';
 
@@ -135,6 +136,85 @@ test('an Out that does not go through keeps the cue, and says it may still be on
   await expect(row(page, 'ALPHA')).toHaveCount(0);
   // Tried once more on the way.
   await expect.poll(() => verbs(fake)).toEqual(['take', 'out', 'out']);
+});
+
+test('while an Out is on its way, a newer question is not swapped for the older one', async ({ page }) => {
+  const fake = await production(page, ['ALPHA', 'BETA']);
+  await take(page, 'ALPHA');
+  await take(page, 'BETA');
+  const answer = Promise.withResolvers<void>();
+  fake.gate = (a) => (a.verb === 'out' ? answer.promise : undefined);
+  fake.refuse = (a) => (a.verb === 'out' ? 'CasparCG refused the command: 501 STOP FAILED.' : null);
+  await select(page, 'ALPHA');
+  await page.keyboard.press('Delete');
+  await page.getByTestId('removal-yes').click();
+  await expect.poll(() => verbs(fake)).toEqual(['take', 'take', 'out']);
+  await select(page, 'BETA');
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toContainText('“BETA” is on air.');
+  answer.resolve();
+  await expect(page.getByTestId('production-note')).toContainText('STOP FAILED');
+  await expect(ask(page)).toContainText('“BETA” is on air.');
+  await expect(rows(page)).toHaveCount(3);
+});
+
+test('"Remove anyway" never takes off a clip its question did not name', async ({ page }) => {
+  const fake = await production(page, ['ALPHA', 'BETA']);
+  await take(page, 'ALPHA');
+  await take(page, 'BETA');
+  fake.refuse = (a) => (a.verb === 'out' && a.slot.layer === 11 ? 'CasparCG refused the command: 501 STOP FAILED.' : null);
+  await row(page, 'ALPHA').getByTestId('select-cue').click();
+  await row(page, 'BETA').getByTestId('select-cue').click({ modifiers: ['Shift'] });
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Delete');
+  await page.getByTestId('removal-yes').click();
+  await expect(ask(page)).toContainText('Out did not go through. “BETA” may still be on air.');
+  await takeSettled(page);
+  await take(page, 'ALPHA');
+  await page.getByTestId('removal-yes').click();
+  await expect(ask(page)).toContainText('“ALPHA” and “BETA” are on air. Take them off air and remove 2 cues?');
+  await expect(rows(page)).toHaveCount(3);
+  expect(verbs(fake)).toEqual(['take', 'take', 'out', 'out', 'take']);
+});
+
+test('"Remove anyway" sends a vMix clip its Out once more while its cue is still there', async ({ page }) => {
+  const folder = 'C:/Videos';
+  const vmix = fakeVmix(8, { folder, files: { [folder]: { '': [{ name: 'Clip.mp4', kind: 'movie' }] } } });
+  await seedSettings(page);
+  await fakeBridge(page.context(), { vmix });
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useTemplateStore, flushPendingProject } = await __noacgImport('/src/store/templateStore.ts');
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    const { id } = m.createShowNamedChecked('Evening News').show;
+    m.addGraphicToShow(id, useTemplateStore.getState().template);
+    m.addPlayoutItem(id, { adapter: 'vmix', kind: 'media', name: 'Clip.mp4', mediaKind: 'movie', layer: 0 } as never);
+    flushPendingProject();
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    useRouter.getState().navigate({ view: 'production', id });
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await expect(rows(page)).toHaveCount(2);
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('production-status-panel').getByTestId('vmix-switch').setChecked(true);
+  await page.keyboard.press('Escape');
+  await take(page, 'Clip');
+  const sent = () => vmix.media!.actions.map((a) => a.action.verb);
+  vmix.state.refuseAction = { hop: 'target', code: 'refused', detail: 'vMix refused the function.' };
+  await page.keyboard.press('Delete');
+  await page.getByTestId('removal-yes').click();
+  await expect(ask(page)).toContainText('may still be on air. Remove it anyway?');
+  expect(sent()).toEqual(['take', 'out-player-held']);
+  vmix.state.refuseAction = undefined;
+  // The next reading of the player finds the clip still on it.
+  await expect(row(page, 'Clip')).toContainText('ON AIR', { timeout: 15_000 });
+  await page.getByTestId('removal-yes').click();
+  await expect(row(page, 'Clip')).toHaveCount(0);
+  expect(sent()).toEqual(['take', 'out-player-held', 'out-player-held']);
+  expect(vmix.players.clips.instance).toBeFalsy();
 });
 
 test('a clip whose Take is still on its way is asked about, and does not stay up without a row', async ({ page }) => {

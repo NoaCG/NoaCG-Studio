@@ -97,6 +97,10 @@ test('an answer stands only for what the question named', () => {
   // Asked as "stays up if it is", and now known to be up: its Out would go, which was not said.
   const blind = ask(del('bug'), air({ known: false }));
   assert.equal(answerStands(blind, removalLeaves(del('bug'), was), was.cues), false);
+  // After a missed Out it may read either way, and only what the question named is covered.
+  const missed = ask(del('anna', 'ben', 'bug'), was, { missed: true });
+  assert.equal(answerStands(missed, removalLeaves(all, air({ takingGraphic: (g) => (g === 'Bug' ? 'unanswered' : undefined) })), was.cues), true);
+  assert.equal(answerStands(missed, removalLeaves(all, air({ liveCue: { Bug: 'bug', Strap: 'ben' } })), was.cues), false, 'the strap was taken again');
   // A colleague added a cue to the graphic being removed.
   const whole = { cueIds: ['anna', 'ben'], sourceId: 'strap' };
   const up = air({ liveCue: { Strap: 'anna' } });
@@ -105,10 +109,8 @@ test('an answer stands only for what the question named', () => {
   assert.equal(answerStands(ask(whole, up), removalLeaves(whole, grown), grown.cues), false);
 });
 
-test('after the Outs, a Take pressed meanwhile is still up, and an unanswered one before them is over', () => {
-  const taking = (state) => air({ takingGraphic: () => state });
-  assert.deepEqual(stillUp(del('bug'), taking('unanswered')), []);
-  assert.equal(stillUp(del('bug'), taking('sending')).length, 1);
+test('after the Outs, a Take pressed meanwhile is still up, answered or not', () => {
+  for (const state of ['sending', 'unanswered']) assert.equal(stillUp(del('bug'), air({ takingGraphic: () => state })).length, 1);
   assert.equal(stillUp(del('bug'), air({ liveCue: { Bug: 'bug' } })).length, 1);
   assert.equal(stillUp(del('c-clip'), air({ takingCue: () => true })).length, 1);
   assert.deepEqual(stillUp(del('bug'), air({ known: false })), []);

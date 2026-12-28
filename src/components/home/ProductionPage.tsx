@@ -5695,14 +5695,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       published: !!hostedSlug,
       practice: practised !== null,
     }),
-    offAir: async (graphic) => (await verbs.outGraphic(graphic)).ok,
+    offAir: async (graphic) => {
+      const older = takesOut.before(graphic);
+      const { ok } = await verbs.outGraphic(graphic);
+      if (ok) older();
+      return ok;
+    },
     // Before its row goes, a vMix clip is cut: the answer is then the player read empty, while a fade
     // could still be given up with no row left to stop the clip from.
     serverOut: async (cue) => {
-      if (playoutItemFor(cue)?.adapter !== 'vmix') return (await playoutVerb(cue, 'out', 'Out')) === true;
-      const outcome = await serverVerb(cue, 'out', 'Out', { cut: true });
+      const outcome = await serverVerb(cue, 'out', 'Out', playoutItemFor(cue)?.adapter === 'vmix' ? { cut: true } : {});
       if (outcome && pageCanDispatch()) setNote(outcome.note);
-      return !!outcome?.ok;
+      // `gone`: something else plays there by now. `unheld` alone says nothing of what is on air.
+      return !!outcome && (outcome.ok || !!outcome.gone);
     },
     toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),

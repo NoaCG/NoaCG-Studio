@@ -52,7 +52,7 @@ export interface Leaves {
   cue?: ShowCue;
 }
 
-const keyOf = (l: Leaves) => `${l.graphic !== undefined ? `g:${l.graphic}` : `c:${l.cue?.id}`}:${l.how}`;
+const whichOf = (l: Leaves) => (l.graphic !== undefined ? `g:${l.graphic}` : `c:${l.cue?.id}`);
 
 /** The cues a removal takes, as the rundown stands. */
 export const removalCues = (removal: Removal, cues: readonly ShowCue[]): ShowCue[] =>
@@ -99,19 +99,18 @@ export interface RemovalAsk extends Removal {
 export const askedOf = (leaves: readonly Leaves[]): Leaves[] => leaves.filter((l) => l.how !== 'quiet');
 
 /** Whether the answer to `ask` still covers the delete as it stands: nothing goes off that the question
- *  did not name that way, and no cue joined it. */
+ *  did not name that way, and no cue joined it. After a missed Out the question said it may be up, and
+ *  that covers however it reads by now. */
 export function answerStands(ask: RemovalAsk, leaves: readonly Leaves[], cues: readonly ShowCue[]): boolean {
+  const keyOf = (l: Leaves) => (ask.missed ? whichOf(l) : `${whichOf(l)}:${l.how}`);
   const named = new Set(ask.leaves.map(keyOf));
   const known = new Set(ask.cueIds);
   return askedOf(leaves).every((l) => named.has(keyOf(l))) && removalCues(ask, cues).every((c) => known.has(c.id));
 }
 
 /** What is up, or may be, once every Out went through: a Take pressed meanwhile, or one still on its way
- *  to the server. An unanswered Take of a graphic is over, since the Out came after it in the log. */
-export function stillUp(removal: Removal, air: RemovalAir): Leaves[] {
-  return askedOf(removalLeaves(removal, air)).filter((l) =>
-    l.how === 'air' || (l.how === 'maybe' && !(l.graphic !== undefined && air.takingGraphic(l.graphic) === 'unanswered')));
-}
+ *  to the server. */
+export const stillUp = (removal: Removal, air: RemovalAir): Leaves[] => askedOf(removalLeaves(removal, air)).filter((l) => l.how !== 'unseen');
 
 const NAMED = 3;
 /** A name in the question, short enough that its buttons and the rest of it stay in view. */
