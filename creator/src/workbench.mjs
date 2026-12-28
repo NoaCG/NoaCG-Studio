@@ -69,6 +69,7 @@ export class Workbench {
   /** Messages that are being written, by their project, until they are on the disk. */
   #drafts = new Map();
   #drafting = null;
+  #drafted = Promise.resolve();
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
@@ -774,12 +775,14 @@ export class Workbench {
     this.#drafting ??= setTimeout(() => void this.#writeDrafts(), 400);
   }
 
-  async #writeDrafts() {
+  /** Ends when all of them are on the disk, also those that an earlier call began with. */
+  #writeDrafts() {
     clearTimeout(this.#drafting);
     this.#drafting = null;
     const all = [...this.#drafts];
     this.#drafts.clear();
-    await Promise.allSettled(all.map(([id, draft]) => this.projects.update(id, { draft })));
+    this.#drafted = Promise.allSettled([this.#drafted, ...all.map(([id, draft]) => this.projects.update(id, { draft }))]);
+    return this.#drafted;
   }
 
   /** Takes a waiting message back.

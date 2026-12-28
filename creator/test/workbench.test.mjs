@@ -649,9 +649,16 @@ test('what is written and not sent is there after the next start', async () => {
   bench = make();
   await bench.open(id);
   assert.equal((await bench.view()).draft, 'Half a message');
-  // Sent right before Creator is closed, it is no draft any more.
+  // It is being written when Creator is closed, and the disk is slow.
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  let [begun, written] = [false, false];
+  projects.update = async (...args) => { begun = true; await wait(300); const done = await update(...args); written = true; return done; };
+  // Sent right before that, it is no draft any more.
   bench.keepDraft(id, '');
+  await until(() => begun);
   await bench.end();
+  assert.ok(written);
   bench = make();
   await bench.open(id);
   assert.equal((await bench.view()).draft, '');
