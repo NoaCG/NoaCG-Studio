@@ -132,6 +132,28 @@ test('the same cue edited on both: the cloud\'s version stands and the result na
   assert.equal(result.pushed, 0, 'the merge is the cloud\'s version: nothing new goes up');
 });
 
+test('an edit here while the merge is made is not written over: the next pass merges it (#4822)', async () => {
+  const { runSync } = loadSync();
+  const T0 = await now();
+  const remote = side([production(T0, [cue('a', 'A'), cue('b', 'B')])]);
+  const local = side([production(T0, [cue('a', 'A'), cue('b', 'B')])], { merges: true });
+  await runSync(local, remote);
+  remote.rows.set('p1', production(await now(), [cue('a', 'A there'), cue('b', 'B')]));
+  local.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B here')]));
+  const readBase = local.readBase;
+  local.readBase = async (...args) => {
+    local.readBase = readBase;
+    local.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B later')]));
+    return readBase(...args);
+  };
+  await runSync(local, remote);
+  assert.equal(labels(local.rows.get('p1')).b, 'B later');
+  await runSync(local, remote);
+  assert.deepEqual(labels(local.rows.get('p1')), { a: 'A there', b: 'B later' });
+  assert.deepEqual(labels(remote.rows.get('p1')), { a: 'A there', b: 'B later' });
+  assert.deepEqual(copies(local), []);
+});
+
 test('the base is the version last held alike, kept across a reload, and moves with every pull', async () => {
   const meta = new Map();
   const T0 = await now();

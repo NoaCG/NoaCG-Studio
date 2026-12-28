@@ -138,6 +138,9 @@ export interface AirPart {
   /** What each graphic holds applied of its place and size (./cueAdjust.ts `lookAfter`), as the
    *  renderer holds it: kept while the graphic is off air. ADDITIVE OPTIONAL: absent is none. */
   looks?: AppliedLooks;
+  /** The look's logo files the published versions this page knows of brought, by path (#4824): an
+   *  output draws no other. ADDITIVE OPTIONAL: absent is not known, or not published. */
+  logos?: ReadonlyMap<string, string>;
   /** The typed OGraf envelope each graphic airs (E1.2a), as sent: what rebuilds PROGRAM in place
    *  of its empty native data. ADDITIVE OPTIONAL: absent is none. */
   typedAired?: Readonly<Record<string, TypedValues>>;

@@ -18,6 +18,7 @@ import { partFor, readRundown, rowsInStudio, writeRundown } from '../src/show.mj
 import { answerOf, Studio } from '../src/studio.mjs';
 import { lastOf } from '../src/where.mjs';
 import { SHOWS } from './shows/shows.mjs';
+import { mustBeListed, readBy } from '../scripts/listed.mjs';
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-delivery-')));
 const repository = fileURLToPath(new URL('../..', import.meta.url));
@@ -26,13 +27,14 @@ const require = createRequire(import.meta.url);
 /** Studio's own source as one file. What it takes from the internet or an account is not a part of this. */
 const made = async (contents, name, more) => {
   const outfile = path.join(root, name);
-  await build({
-    stdin: { contents, resolveDir: repository, loader: 'ts' }, bundle: true, outfile, logLevel: 'error', ...more,
+  const { metafile } = await build({
+    stdin: { contents, resolveDir: repository, loader: 'ts' }, bundle: true, outfile, logLevel: 'error', metafile: true, absWorkingDir: repository, ...more,
     plugins: [{ name: 'no-packages', setup(it) {
       it.onResolve({ filter: /^[^./]/ }, ({ path: name, kind }) => (kind === 'entry-point' || name.startsWith('node:') || name.startsWith('src/') ? undefined : { path: name, namespace: 'none' }));
       it.onLoad({ filter: /.*/, namespace: 'none' }, () => ({ contents: 'module.exports = {};' }));
     } }],
   });
+  mustBeListed(readBy(metafile, repository).filter((one) => /^(src|api)\//.test(one)), repository);
   return outfile;
 };
 

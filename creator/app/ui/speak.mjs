@@ -154,7 +154,7 @@ function write() {
   const words = fitted(message.value.slice(0, at), waits.shift(), message.value.slice(at));
   message.setSelectionRange(at, at);
   // As typed, so that Ctrl+Z takes it back. That works only in the field that has the cursor.
-  if (document.activeElement === message) { document.execCommand('insertText', false, words); typed = 0; } else message.setRangeText(words, at, at, 'end');
+  if (document.activeElement === message) { document.execCommand('insertText', false, words); typed = 0; } else { message.setRangeText(words, at, at, 'end'); message.dispatchEvent(new Event('input')); }
   spoken = true;
   wrote = Date.now();
   write();

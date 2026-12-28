@@ -147,7 +147,7 @@ async function another() {
   await draw({ ...both, state: 'working', asked: said.id, entries: [...one.entries, said] });
   await until(() => window.locator('#strip img').count(), 2);
   assert.equal(await window.locator('#strip [aria-current]:has-text("New graphic")').count(), 1);
-  await draw(await view());
+  await drawReal();
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
 }
@@ -354,8 +354,26 @@ async function otherWays() {
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
-/** Gives the page a view of this test's own, as one that the program sent. */
-const draw = (own) => app.evaluate(({ BrowserWindow }, one) => BrowserWindow.getAllWindows().find(({ webContents }) => webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', one), own);
+/**
+ * Gives the page a view of this test's own, as one that the program sent. From then on the program's own views are held
+ * back, because one that comes late would take its place. `drawReal` ends that.
+ */
+const draw = (own) => app.evaluate(({ BrowserWindow }, one) => {
+  const { webContents } = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith('noacg-creator:'));
+  globalThis.sends ??= webContents.send;
+  webContents.send = (name, ...rest) => { if (name !== 'view') globalThis.sends.call(webContents, name, ...rest); };
+  globalThis.sends.call(webContents, 'view', one);
+}, own);
+const drawReal = async () => {
+  await app.evaluate(({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith('noacg-creator:'));
+    webContents.send = globalThis.sends;
+  });
+  const now = await view();
+  await app.evaluate(({ BrowserWindow }, one) => {
+    BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', one);
+  }, now);
+};
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
 const until = async (what, wanted, seconds = 25) => {
@@ -618,6 +636,7 @@ async function studio() {
 async function stinger() {
   const wipe = path.join(root, 'Stings', 'wipe');
   fs.cpSync(path.join(root, 'ready', 'wipe'), wipe, { recursive: true });
+  fs.writeFileSync(path.join(wipe, 'agent.wav'), 'x');
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, path.dirname(wipe));
   await window.click('#home');
   await window.click('#folder');
@@ -632,6 +651,13 @@ async function stinger() {
   const seconds = (n) => { const data = Buffer.alloc(48_000 * 2 * n); const head = Buffer.alloc(44); head.write('RIFF'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); [[16, 16, 4], [1, 20, 2], [1, 22, 2], [48_000, 24, 4], [96_000, 28, 4], [2, 32, 2], [16, 34, 2]].forEach(([value, at, size]) => head.writeUIntLE(value, at, size)); head.write('data', 36); head.writeUInt32LE(data.length, 40); return Buffer.concat([head, data]); };
   fs.writeFileSync(sound, seconds(9));
   await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, sound);
+  // The agent's own sound lies with the graphic and is offered by itself. The person takes another.
+  await window.waitForSelector('#sting .sound:has-text("agent.wav")');
+  await window.waitForSelector('#sting .heard:text-is("With sound")');
+  await see('8a1 its own sound');
+  await window.click('#sting button:has-text("Remove")');
+  await window.waitForSelector('#sting .heard:text-is("This movie has no sound")');
+  await see('8a2 no sound');
   await window.click('#sting button:has-text("Add a sound")');
   await window.waitForSelector('#sting .sound:has-text("whoosh.wav")');
   const movie = path.join(root, 'Wipe.mov');
@@ -656,8 +682,16 @@ async function stinger() {
   // What came of it waits there for the person.
   await window.keyboard.press('Escape');
   await window.waitForSelector('#drawing:has-text("No stinger of “Wipe” yet")', { timeout: 120_000 });
-  await window.click('#tostudio');
-  await window.waitForSelector('#sting .bad:has-text("The sound is 9000 ms")', { timeout: 120_000 });
+  // In another project the note says nothing.
+  for (const [name, noted] of [['From a friend', false], ['Stings', true]]) {
+    await window.click('#home');
+    await window.click(`#list li button:has-text("${name}")`);
+    await until(async () => (await view()).project?.name, name);
+    await until(() => window.isVisible('#drawing'), noted);
+  }
+  await otherWays();
+  await window.click('#stinger');
+  await window.waitForSelector('#sting .bad:has-text("The sound is 9000 ms")');
   assert.equal(await window.locator('#sting button:has-text("Let the agent repair it")').count(), 0, 'the sound is the person’s');
   assert.equal(fs.existsSync(movie), false);
   // The note goes when it was read.
@@ -801,7 +835,7 @@ async function own() {
   await draw({ ...whole, opening: true, graphics: [] });
   await draw(whole);
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
-  await draw(await view());
+  await drawReal();
   await window.click('#goback');
   await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
@@ -884,11 +918,15 @@ try {
     tables: [{ name: 'people', columns: [{ key: 'a', label: 'Nr' }, { key: 'b', label: 'Name' }], rows: [{ id: 'r', values: { a: '1', b: 'Maya' } }], selected: 'r', links: [{ graphicId: 'one', field: 'f0', column: 'b' }] }],
   }));
   fs.writeFileSync(path.join(root, 'no-agent'), '');
+  fs.writeFileSync(path.join(root, 'slow.txt'), '');
   await open();
 
   // Without an agent the first screen is the one to sign in on, and it sees by itself when one was installed.
   const focused = () => window.evaluate(() => document.activeElement.id || document.activeElement.textContent);
   const comeBack = () => window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  // On a slow computer it comes before the agents have answered. The keyboard goes on to their button when that is there.
+  await until(focused, 'without');
+  fs.rmSync(path.join(root, 'slow.txt'));
   await window.waitForSelector('#needed #agents .row:has-text("Stand-in is not installed. Needs a test")');
   assert.equal(await window.isVisible('#projects'), false);
   await until(focused, 'Install');
@@ -1163,6 +1201,7 @@ try {
   const signedIn = path.join(fs.readFileSync(path.join(root, 'sign-in.txt'), 'utf8'), 'credentials.json');
   fs.mkdirSync(path.dirname(signedIn), { recursive: true });
   fs.writeFileSync(signedIn, '{}');
+  await window.fill('#message', 'Not sent yet');
   await app.close();
   await open();
   await window.waitForSelector('#list button:has-text("Evening news")');
@@ -1171,6 +1210,8 @@ try {
   fs.rmSync(signedIn);
   await window.click('#list button:has-text("Evening news")');
   await window.waitForSelector('text=Not allowed');
+  assert.equal(await window.inputValue('#message'), 'Not sent yet');
+  await window.fill('#message', '');
   await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);

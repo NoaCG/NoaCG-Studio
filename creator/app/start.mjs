@@ -24,7 +24,7 @@ import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
 import { STUCK, Templates } from './outside.mjs';
 import { closed, listener, outOfSight, Thumbnails } from './thumbnails.mjs';
-import { answerOf, apart, living, Watch } from './watch.mjs';
+import { answerOf, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
@@ -83,7 +83,6 @@ export async function start(options = {}) {
   // Asked for only when a page loads, and then the workbench is there.
   const origins = () => bench.graphics.map((one) => one.origin);
   closed(own, origins);
-  apart(own);
 
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 620, show: false,
@@ -256,6 +255,7 @@ export async function start(options = {}) {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project));
       return true;
     },
+    draft: (id, text) => bench.keepDraft(String(id), String(text)),
     back: (id) => bench.takeBack(String(id)),
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
