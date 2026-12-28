@@ -2697,7 +2697,8 @@ test('one way to connect a Sheet: a graphic with its own reader still updates on
  * stood in on the network (as production-controls.spec.ts does), its resolve answers `wire.fixture`,
  * and its Realtime socket plays one output's Presence entry, `wire.output` (null: none joined), so
  * the page's positive evidence (presence joined, the outputs' versions, what is on air) is driven
- * here. `silent` leaves the Presence join unanswered; `resolveDelayMs` holds the resolve back so
+ * here. `silent` leaves the Presence join unanswered, `noList` answers it and never
+ * sends the list; `resolveDelayMs` holds the resolve back so
  * Presence answers first; `resolved` and `presenceSent` count what was answered. Every other
  * request answers empty.
  */
@@ -2705,6 +2706,7 @@ interface LegacyWire {
   fixture: Record<string, unknown> | null;
   output: { ver: { n: number; h: string }; waiting?: string[] } | null;
   silent?: boolean;
+  noList?: boolean;
   resolveDelayMs?: number;
   resolved?: number;
   presenceSent?: number;
@@ -2737,7 +2739,11 @@ async function standInBackend(page: Page, wire: LegacyWire): Promise<void> {
       const changes = event === 'phx_join' ? ((payload.config as { postgres_changes?: object[] } | undefined)?.postgres_changes ?? []) : [];
       const response = event === 'phx_join' ? { postgres_changes: changes.map((c, i) => ({ ...c, id: i + 1 })) } : {};
       ws.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response }]));
-      if (event !== 'phx_join' || !topic.startsWith('realtime:live-') || !wire.output) return;
+      if (event !== 'phx_join' || !topic.startsWith('realtime:live-') || wire.noList) return;
+      if (!wire.output) {
+        ws.send(JSON.stringify([joinRef, null, topic, 'presence_state', {}]));
+        return;
+      }
       const { ver, waiting } = wire.output;
       const entry = {
         kind: 'output', id: 'legacyout01', engine: 'OBS · Chromium 127', build: 'test', proto: 1, surface: 'output', log: true, cmd: true, at: Date.now(),
@@ -2891,6 +2897,10 @@ test('a library graphic with its own reader on a published production: Stop remo
   wire.silent = true;
   await stillHeld('Presence not joined', ((r) => () => (wire.resolved ?? 0) > r)(wire.resolved ?? 0));
   wire.silent = false;
+  // Off air and joined, but the list of who is there has not come (#4741): that is no empty list.
+  wire.noList = true;
+  await stillHeld('Presence without its list', ((r) => () => (wire.resolved ?? 0) > r)(wire.resolved ?? 0));
+  wire.noList = false;
   // On air with no output in Presence (one can drop out and keep its frame), and the page reopened:
   // an on-air map is not evidence until the resolve has answered, however late.
   wire.fixture = { ...wire.fixture, live_cue: { v: 2, layers: { 'Library Card': { cue: ids.cueId } } } };
