@@ -95,8 +95,7 @@ exports, saved productions, the database. A show already on air is not touched b
   phone must prove it; tests here only imitate them.
 - A press may feel slow on mobile data. Slow presses are a separate job; measure, promise nothing.
 - The production page's code is large for a phone. Measure the first load and memory on a real phone.
-- The compact card is still behind a trial link and Mirko has not approved its look for everybody. If it
-  changes, it changes here too.
+- The live card is the production page's own (#4685). If it changes, it changes here too.
 
 ## Acceptance
 
