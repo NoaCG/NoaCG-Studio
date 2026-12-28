@@ -19,6 +19,9 @@ internal names.
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
+- **`validate` names two button faults that a live match shows.** A second penalty for the same player did not appear,
+  because only typing started it and the same number typed again changes nothing. And one team had three names on the
+  buttons, such as "Goal A", "-1 Home" and "Clear KET 1". Both are warnings, and the guide tells your agent what to do.
 - **Your agent thinks of a table that orders itself for a small ranking too,** and for our ready standings designs. A
   team that is lit stays lit when the rows move.
 
