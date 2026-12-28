@@ -306,7 +306,11 @@ export default function Canvas({ template, sampleData, session, time, selection,
         keyboard.cancel(); event.preventDefault(); pause();
         setEditing(null);
         clickSelection.current = null;
+        // Taking the focus can finish an edit in a panel. The preview still shows the graphic without
+        // it, so this press selects but moves nothing.
+        const { source } = session.version();
         event.currentTarget.focus();
+        const finished = session.version().source !== source;
         if (event.button === 1 || space.current) {
           spaceTap.current = false;
           event.preventDefault();
@@ -334,7 +338,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
           return;
         }
         const handle = handleAt({ x, y });
-        if (handle) { gesture.begin({ x, y }, single!, handle); return; }
+        if (handle) { if (!finished) gesture.begin({ x, y }, single!, handle); return; }
         const index = event.altKey ? (hits.findIndex(p => p.selector === selection[0]) + 1) % Math.max(1, hits.length) : 0;
         const hit = hits[0], additive = !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey);
         if (!hit || (containers.has(hit.selector) && !selection.includes(hit.selector) && !event.altKey)) {
@@ -347,7 +351,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
         if (event.altKey) clickSelection.current = hits[index]?.selector ?? null;
         if (additive || !selection.includes(hit.selector)) select(hit.selector, additive);
         if (!additive && !event.altKey && selection.length > 1 && selection.includes(hit.selector)) clickSelection.current = hit.selector;
-        if (!additive) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
+        if (!additive && !finished) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
       }}
       onDoubleClick={event => {
         // The first click may have closed the panel it was on, which leaves the second on the canvas.

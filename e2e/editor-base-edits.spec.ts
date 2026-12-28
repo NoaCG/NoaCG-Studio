@@ -100,6 +100,54 @@ test('B04 basic opacity preserves motion and survives history and reopening', as
   expect(refused).toContain('animated');
 });
 
+test('B04 typed text is kept when the text is left without Apply, and dropped by Cancel or Escape', async ({ page }) => {
+  await seed(page);
+  const title = async () => (await source(page)).fields.find(f => f.field === 'f0')!.value;
+  const layer = page.locator('.ef-track[data-selector="#f0"] .ef-layer');
+  const text = page.locator('.ef-inspector').getByRole('textbox', { name: 'Artwork text', exact: true });
+  const selection = page.locator('.ef-selection rect');
+  const artboard = (await page.locator('.ef-artboard').boundingBox())!;
+  const original = await title();
+  await text.fill('Discarded');
+  await page.locator('.ef-inspector .ef-text-editor').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(text).toHaveValue(String(original));
+  await text.fill('Discarded');
+  await text.press('Escape');
+  await expect(text).toHaveValue(String(original));
+  expect(await title()).toBe(original);
+
+  // An empty part of the canvas.
+  await text.fill('Kept by the canvas');
+  await page.mouse.click(artboard.x + artboard.width * .9, artboard.y + artboard.height * .1);
+  await expect.poll(title).toBe('Kept by the canvas');
+  await expect(selection).toHaveCount(0);
+  await ready(page);
+
+  // The text itself on the canvas: the press saves, moves nothing and complains about nothing.
+  await layer.click();
+  await expect(selection).toHaveCount(1);
+  await text.fill('Kept by the artwork');
+  const css = (await source(page)).css, shown = (await selection.boundingBox())!;
+  await page.mouse.click(shown.x + shown.width / 2, shown.y + shown.height / 2);
+  await expect.poll(title).toBe('Kept by the artwork');
+  await ready(page);
+  expect((await source(page)).css).toBe(css);
+  await expect(page.locator('.ef-stage [role="alert"], .ef-inspector [role="alert"]')).toHaveCount(0);
+
+  // Another layer, from the editor over the canvas.
+  await expect(selection).toHaveCount(1);
+  const again = (await selection.boundingBox())!;
+  await page.mouse.dblclick(again.x + again.width / 2, again.y + again.height / 2);
+  await page.locator('.ef-inline-text textarea').fill('Kept by a layer');
+  await page.locator('.ef-track[data-selector="#f1"] .ef-layer').click();
+  await expect.poll(title).toBe('Kept by a layer');
+  await ready(page);
+
+  // One Undo takes the typed text back.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(title).toBe('Kept by the artwork');
+});
+
 for (const name of ['catalog', 'svg']) test('B04 artwork content, appearance and structure on ' + name, async ({ page }) => {
   await seed(page, name);
   const initial = await source(page);
