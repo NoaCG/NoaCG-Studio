@@ -39,6 +39,14 @@ const MAX_FIELDS = 6;
 /** Under this share of its drawn size, text that was set smaller no longer looks as designed: the
  *  share the imported artwork's own ladder reports at (templates/importedDesign/svg.ts). */
 const LEAST_SHARE = 0.55;
+/** How much of the animation passes in a millisecond of waiting. */
+const PACE = 20 / 1000;
+/** The steps, in seconds of the animation, that it moves in: a callback meets it where its author put it. */
+const STEP_S = 0.1;
+/** How long a line stands still on its way through a graphic that takes itself off air, to be at rest. */
+const REST_S = 1;
+/** How far into a graphic such a moment is looked for. */
+const SEEK_S = 12;
 /** Past this the fields measured so far are the answer: a slow graphic must not hold a validate. */
 const BUDGET_MS = 12_000;
 
@@ -66,6 +74,8 @@ interface Seen {
   px: number;
   rows: number;
   width: number;
+  /** The edges of its ink, on the frame. */
+  at: number[];
   /** The width of the panel painted behind it, where there is one. */
   panel: number | null;
   bad?: Limit;
@@ -78,6 +88,48 @@ function inkOf(el: Element): DOMRect[] {
   const range = el.ownerDocument.createRange();
   range.selectNodeContents(el);
   return [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1);
+}
+
+interface Motion { paused(): boolean; pause(): void; resume(): void }
+type Gsap = {
+  globalTimeline?: { timeScale(n: number): void; getChildren?(nested: boolean, tweens: boolean, timelines: boolean): Motion[] };
+  ticker?: { time: number; remove(callback: unknown): void };
+  updateRoot?(time: number): void;
+};
+
+/**
+ * The graphic's own clock, moved by hand. Left to run, it goes on while a length is measured, and a
+ * card that leaves the air by itself is gone sooner or later depending on how busy the computer is.
+ */
+class Clock {
+  private time: number | null = null;
+  private held: Motion[] = [];
+  constructor(private readonly gsap: Gsap | undefined) {
+    if (gsap?.updateRoot && gsap.ticker && gsap.globalTimeline?.getChildren) {
+      gsap.ticker.remove(gsap.updateRoot);
+      this.time = gsap.ticker.time;
+    } else gsap?.globalTimeline?.timeScale(PACE * 1000); // an older GSAP: it runs, only faster
+  }
+  get byHand(): boolean {
+    return this.time !== null;
+  }
+  /** Moves the animation on. */
+  advance(seconds: number): void {
+    if (this.time === null) return;
+    for (let left = seconds; left > 0.001; left -= STEP_S) this.gsap!.updateRoot!((this.time += Math.min(STEP_S, left)));
+  }
+  /** Everything under way stands still, a card's timer with it. What starts after this runs. */
+  hold(): void {
+    if (this.time === null) return;
+    for (const one of this.gsap!.globalTimeline!.getChildren!(false, true, true)) {
+      if (one.paused()) continue;
+      one.pause();
+      this.held.push(one);
+    }
+  }
+  release(): void {
+    for (const one of this.held.splice(0)) one.resume();
+  }
 }
 
 /** How much an element's own lengths are scaled down its column: a rotation or skew leaves it. */
@@ -109,7 +161,7 @@ function look(win: Window, field: string, moving: Element[], frame: { width: num
   const rows = new Set(rects.map((r) => Math.round((r.top + r.bottom) / px))).size;
   const surface = paintedAncestor(el, win);
   const panel = surface?.getBoundingClientRect() ?? null;
-  const seen: Seen = { px, rows, width: ink.width, panel: panel && panel.width, on: [] };
+  const seen: Seen = { px, rows, width: ink.width, at: [left, top, right, bottom], panel: panel && panel.width, on: [] };
   // A line's box is taller than its letters, so height gets a slack that width does not need.
   const slack = px * 0.35;
   const across = (box: DOMRect) => ink.left < box.left - 2 || ink.right > box.right + 2;
@@ -156,10 +208,15 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
   try {
     // A picture or font that never answers holds the load event, not the text.
     await Promise.race([loaded, wait(5000)]);
-    const win = iframe.contentWindow as (Window & { play?: () => void; next?: () => void; update?: (data: string) => void; gsap?: { globalTimeline?: { timeScale(n: number): void } }; noacgTextOverflow?: () => string[]; SVG_FIT_SMALLEST?: number; NOACG_LAYOUT?: { lines?: { el: string; max?: number }[] } }) | null;
+    const win = iframe.contentWindow as (Window & { play?: () => void; next?: () => void; update?: (data: string) => void; gsap?: Gsap; noacgTextOverflow?: () => string[]; SVG_FIT_SMALLEST?: number; NOACG_LAYOUT?: { lines?: { el: string; max?: number }[] } }) | null;
     if (!win?.update || !win.play) return [];
     await Promise.race([win.document.fonts.ready, wait(1500)]);
-    win.gsap?.globalTimeline?.timeScale(20);
+    const clock = new Clock(win.gsap);
+    /** Waits, and moves the animation on by what passes in that time. */
+    const pass = async (ms: number) => {
+      await wait(ms);
+      clock.advance(ms * PACE);
+    };
     const moving = dynamicsRoots(template, win);
     const steps = Math.max(1, parseInt(template.settings?.steps ?? '', 10) || 1);
     const until = Date.now() + BUDGET_MS;
@@ -170,27 +227,53 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
         const r = win.document.getElementById(field)?.getBoundingClientRect();
         return r ? `${r.left} ${r.top} ${r.width} ${r.height}` : '';
       };
-      await wait(40);
+      await pass(40);
       for (let was = '', i = 0; i < 8; i++) {
         for (const a of win.document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
         const now = at();
         if (now === was) return;
         was = now;
-        await wait(20);
+        await pass(20);
       }
     };
     // A field with no text of its own is held against a short one.
     const base = benchValues(template, 'default');
     for (const f of texts) if (!f.value) base[f.field] = textOfLength(LENGTHS[0], f.title ?? '', '');
     const send = (data: Record<string, string>) => win.update!(JSON.stringify(data));
+    /** Send a value, and let only what it starts move. */
+    const show = async (data: Record<string, string>, field: string) => {
+      clock.hold();
+      send(data);
+      await settle(field);
+    };
     const enter = async (step: number, field: string) => {
+      clock.release();
       win.play!();
-      await wait(300);
+      await pass(300);
       for (let i = 0; i < step && Date.now() < until; i++) {
         win.next?.();
-        await wait(80);
+        await pass(80);
       }
       await settle(field);
+      if (!see(field)) await rest(step, field);
+    };
+    /** Take it once more, up to the first moment the line stands still: by the end of `enter` a card
+     *  that leaves the air by itself is gone, and a notice shows its other language. */
+    const rest = async (step: number, field: string) => {
+      if (!clock.byHand) return;
+      clock.release();
+      win.play!();
+      for (let i = 0; i < step && Date.now() < until; i++) {
+        await pass(80);
+        win.next?.();
+      }
+      let was: Seen | null = null;
+      for (let still = 0, i = 0; still < REST_S && i < SEEK_S / STEP_S; i++) {
+        clock.advance(STEP_S);
+        const now = see(field);
+        still = now && was && now.at.every((edge, n) => Math.abs(edge - was!.at[n]) < 0.5) ? still + STEP_S : 0;
+        was = now;
+      }
     };
 
     const measure = async (f: (typeof texts)[number], step: number, drawn: Seen): Promise<TextRoom> => {
@@ -220,15 +303,13 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
         if (Date.now() > until) break;
         const text = textOfLength(length, f.title ?? '', f.value ?? '');
         const data = { ...base, [f.field]: text };
-        send(data);
-        await settle(f.field);
+        await show(data, f.field);
         let now = see(f.field);
         let lost = read(now, text.length);
         if (lost) {
           // Asked again from a fresh Take: the graphic may have left the air by itself.
           await enter(step, f.field);
-          send(data);
-          await settle(f.field);
+          await show(data, f.field);
           now = see(f.field);
           lost = read(now, text.length);
         }
@@ -263,6 +344,7 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
       await enter(step, left[0].field);
       for (const f of left) {
         if (Date.now() > until) break;
+        if (!see(f.field)) await rest(step, f.field);
         const drawn = see(f.field);
         // Behind its mask is where a line waits for the step that brings it in.
         const waits = !drawn || (drawn.bad && drawn.bad !== 'past its panel' && step < steps - 1);
@@ -272,8 +354,7 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
         } catch {
           skip(f, 'the graphic does not take ordinary words in it');
         }
-        send(base);
-        await settle(f.field);
+        await show(base, f.field);
       }
       left = left.filter((f) => !out.has(f.field));
     }

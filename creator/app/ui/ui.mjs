@@ -1,5 +1,6 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
+import { creator } from './bridge.mjs';
 import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
@@ -9,7 +10,6 @@ import { busy as speaking, drawSpeaking, keepsUndo, leave as leaveSpeech, sent a
 import { drawStudio, startStudio } from './studio.mjs';
 import { drawTune, heard, startTune, tuneKept } from './tune.mjs';
 
-const { creator } = window;
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
 const UNDO = 'M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7';
 const PEN = 'm3 13 .7-3L11 2.7 13.3 5 6 12.3Z';

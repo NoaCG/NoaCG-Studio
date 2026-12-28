@@ -11,7 +11,7 @@
 // folder as it is for a person to watch, with the control panel the deployment generated for it. `--json` on any command prints one JSON object on stdout for an
 // agent to parse.
 
-import { closeBrowser } from './browser.js';
+import { browserLeft, closeBrowser } from './browser.js';
 import { cliVersion } from './config.js';
 import { EXIT_OK, EXIT_USAGE, Out, parseArgs, type ParsedArgs } from './output.js';
 import { runDoctor } from './commands/doctor.js';
@@ -70,7 +70,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
   picture <file> <dir>           Copy a picture you made into the graphic's images/ folder and print the
-                                 path to use. PNG, JPEG, WebP or GIF; never replaces a file.
+                                 path to use. PNG, JPEG, WebP or GIF; never replaces a file. A PNG or
+                                 JPEG over 500 kB is written as WebP, a tenth of the size.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
                                  [--zip <file.zip>], the checked package as one file: an OGraf Graphic
                                  for any OGraf renderer, and a NoaCG package.
@@ -336,6 +337,8 @@ async function main(): Promise<number> {
 main().then(
   (code) => {
     process.exitCode = code;
+    // What was said goes out first: a pipe can still hold a part of it.
+    if (browserLeft()) process.stdout.write('', () => process.stderr.write('', () => process.exit()));
   },
   (e) => {
     process.stderr.write(`noacg: ${e instanceof Error ? e.message : String(e)}\n`);

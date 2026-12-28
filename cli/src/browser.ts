@@ -23,12 +23,17 @@ import { browserExecutable } from './config.js';
 import type { KeptPage } from './keptPage.js';
 
 let browser: Browser | null = null;
+let launching: Promise<Browser> | null = null;
 let launchedWith = '';
 
 /** Launch (once) the Chromium the CLI drives: NOACG_BROWSER, else the system Chrome/Edge, else
- *  a Playwright-installed Chromium. */
+ *  a Playwright-installed Chromium. Calls that come while it starts wait for the same one: a second
+ *  would be out of reach of `closeBrowser`. */
 export async function launchBrowser(): Promise<Browser> {
-  if (browser) return browser;
+  return browser ?? (launching ??= launch().finally(() => { launching = null; }));
+}
+
+async function launch(): Promise<Browser> {
   // The one place Playwright is genuinely needed, so the one place it is loaded.
   const { chromium } = await import('playwright-core');
   const exe = browserExecutable();
@@ -61,10 +66,31 @@ export function browserLabel(): string {
   return launchedWith;
 }
 
+/** So long the browser may take to end. The work is done by then, and a report is already out. */
+const CLOSE_MS = 5_000;
+let left = false;
+
+/** Ends the browser. A program that it started (an updater, say) can outlive it and keep its output open,
+ *  and Playwright waits for that to close, without an end when the program left the browser's group. */
 export async function closeBrowser(): Promise<void> {
-  const b = browser;
+  const b = browser ?? (await launching?.catch(() => null));
   browser = null;
-  if (b) await b.close().catch(() => undefined);
+  if (b && !(await soon(b.close()))) left = true;
+}
+
+/** Whether a browser did not end in its time. It then keeps this process alive, so whoever is done says
+ *  `process.exit`, at which Playwright kills it and removes its profile. */
+export const browserLeft = (): boolean => left;
+
+/** Waits for something to close, and says whether it did in time. */
+async function soon(closing: Promise<void>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), CLOSE_MS)));
+  try {
+    return await Promise.race([closing.then(() => true, () => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Where the pages of one session come from. Every context of the session shares it, so all of them
@@ -236,7 +262,7 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     async close() {
       closed = true;
       clearTimeout(quiet);
-      await context.close().catch(() => undefined);
+      await soon(context.close());
     },
   };
 }
