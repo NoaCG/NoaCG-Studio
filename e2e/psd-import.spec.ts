@@ -157,6 +157,18 @@ test('a missing typeface hides no other fault, and a layer that is not kept is m
   const mark = { ...shape('Mark', '#ffffff', [{ at: box(800, 60, 50, 50), does: 'combine' }], {}), vectorFill: { type: 'solid', colorStops: [], opacityStops: [] } as never };
   const without = await judged([plate, mark], [strap('#0b1f3a'), { d: outlineOf(box(800, 60, 50, 50)), fill: '#ffb400' }]);
   expect(without).toMatchObject({ result: 'differs', layers: [{ name: 'Mark' }] });
+  // The same mark as a colour that a painted mask cuts out: under a hundredth of the picture.
+  const colour = (name: string, mask: object, fill = '#ffb400'): Layer => ({ ...shape(name, fill, [], {}), vectorMask: undefined, mask });
+  const spot = await paint(page, [{ d: outlineOf(box(800, 60, 50, 50)), fill: '#ffffff' }]);
+  const masked = colour('Masked', { ...spot, defaultColor: 0 });
+  expect(await judged([plate, masked], [strap('#0b1f3a'), { d: outlineOf(box(800, 60, 50, 50)), fill: '#ffb400' }])).toMatchObject({ result: 'differs', layers: [{ name: 'Masked' }] });
+  // Under a text in a stand-in nothing can be said of it.
+  const under = colour('Under', { ...(await paint(page, [{ d: outlineOf(box(150, 425, 40, 25)), fill: '#ffffff' }])), defaultColor: 0 }, '#0b1f3a');
+  expect((await judged([plate, under, await words()], [strap('#0b1f3a'), name])).unchecked).toContain('Under');
+  // The empty mask that Photoshop gives a new colour hides nothing.
+  const ground = await convert(page, psd([colour('Ground', { left: 0, top: 0, right: 0, bottom: 0, defaultColor: 255 }), plate], await paint(page, [{ d: outlineOf(box(0, 0, 960, 540)), fill: '#ffb400' }, strap('#0b1f3a')], { whole: true })));
+  expect(ground.layers[0]).toMatchObject({ name: 'Ground', state: 'editable' });
+  expect(await compare(page, ground)).toMatchObject({ result: 'agrees' });
 });
 
 test('many pictures become few, each as it was, and a file that Photoshop writes another way reads the same', async ({ page }) => {
@@ -206,6 +218,7 @@ test('what the converter cannot do is named, and nothing is left out in silence'
     { name: 'Tint', vectorFill: { type: 'color', color: { r: 255, g: 0, b: 0 } }, clipping: true },
     { name: 'Wash', vectorFill: { type: 'color', color: { r: 255, g: 0, b: 0 } }, blendMode: 'soft light' },
     { name: 'By light', ...red, blendingRanges: { compositeGrayBlendSource: [0, 0, 255, 255], compositeGraphBlendDestinationRange: [40, 60, 255, 255], ranges: [] } },
+    { name: 'Lit', blendingRanges: { compositeGrayBlendSource: [0, 0, 255, 255], compositeGraphBlendDestinationRange: [40, 60, 255, 255], ranges: [] }, children: [{ name: 'In a group', ...red }] },
     { name: 'Soft mask', ...red, mask: { ...red, defaultColor: 0, userMaskFeather: 4 } },
     { name: 'Empty' },
     { name: 'Levels', adjustment: { type: 'invert' } },
@@ -223,6 +236,7 @@ test('what the converter cannot do is named, and nothing is left out in silence'
     Tint: 'not kept: a colour cut to the layer under it, which cannot be drawn yet',
     Wash: 'not kept: a colour blended as "soft light", which cannot be drawn yet',
     'By light': 'picture: without its "Blend If", which hides parts of it by how light they are',
+    'In a group': 'picture: without the "Blend If" of its group ("Lit")',
     'Soft mask': 'picture: the edge of its mask is not softened',
     Empty: 'not kept: it is empty',
     Levels: 'not kept: an adjustment layer: it changes the layers under it',

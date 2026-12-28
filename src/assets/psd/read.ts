@@ -75,6 +75,9 @@ function to8(image: PixelData, mask = false): Pixels {
 /** The layer's painted mask: beside a drawn one it is kept apart, but not how strong and soft it is. */
 function paintedMask(layer: Layer): { mask: LayerMaskData; density: number; soft: boolean; open: () => PixelData | undefined } | null {
   const { mask, realMask: real } = layer;
+  // A new colour fill comes with an empty mask that is white all over: it hides nothing.
+  const own = real ?? mask;
+  if (own && !sizeOf(own).width && own.defaultColor === 255) return null;
   const how = { density: mask?.userMaskDensity ?? real?.userMaskDensity ?? 1, soft: (mask?.userMaskFeather ?? real?.userMaskFeather ?? 0) > 0 };
   if (real) return real.disabled ? null : { mask: real, ...how, open: () => getLayerRealMaskImageData(layer) };
   return mask && !mask.disabled && !mask.fromVectorData ? { mask, ...how, open: () => getLayerMaskImageData(layer) } : null;
@@ -426,6 +429,8 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     const hidden = !!layer.hidden;
     const opacity = (layer.opacity ?? 1) * (layer.fillOpacity ?? 1);
     const effects = openEffects(layer);
+    const { ranges = [], compositeGrayBlendSource, compositeGraphBlendDestinationRange } = layer.blendingRanges ?? {};
+    const blendIf = [compositeGrayBlendSource, compositeGraphBlendDestinationRange, ...ranges.flatMap((r) => [r.sourceRange, r.destRange])].some((r) => r && r.join() !== '0,0,255,255') ? ['without the "Blend If"'] : [];
     const blended = layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'pass through' && `blended as "normal", not "${layer.blendMode}"`;
     if (layer.children) {
       const first = report.length;
@@ -435,6 +440,7 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
         ...(paintedMask(layer) || (layer.vectorMask && !layer.vectorMask.disable) ? ['without the mask of its group'] : []),
         ...(effects.length ? [`without the ${effects.join(', ')} of its group`] : []),
         ...(blended ? [`its group is ${blended}`] : []),
+        ...blendIf.map((what) => `${what} of its group`),
         ...(layer.clipping ? ['its group is not cut to the layer under it'] : []),
       ].map((what) => `${what} ("${plainName(name)}")`);
       for (const line of report.slice(first)) line.notes.push(...lost);
@@ -447,8 +453,7 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     if (layer.adjustment) { notes.push('an adjustment layer: it changes the layers under it'); return []; }
     if (effects.length) notes.push(`without its ${effects.join(', ')}`);
     if (blended) notes.push(blended);
-    const { ranges = [], compositeGrayBlendSource, compositeGraphBlendDestinationRange } = layer.blendingRanges ?? {};
-    if ([compositeGrayBlendSource, compositeGraphBlendDestinationRange, ...ranges.flatMap((r) => [r.sourceRange, r.destRange])].some((r) => r && r.join() !== '0,0,255,255')) notes.push('without its "Blend If", which hides parts of it by how light they are');
+    if (blendIf.length) notes.push('without its "Blend If", which hides parts of it by how light they are');
     if (layer.clipping) notes.push('not cut to the layer under it');
     const painted = paintedMask(layer);
 
@@ -490,10 +495,14 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     const ink = got && inkOf(got, 1);
     if (!got || !ink) {
       line.notes = [layer.vectorFill && !sizeOf(layer).width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? 'it is empty' : sizeOf(layer).width ? 'nothing of it is inside the picture' : 'it is empty'];
-      const corners = layer.vectorFill && !sizeOf(layer).width ? (layer.vectorMask?.disable ? undefined : layer.vectorMask)?.paths.flatMap((p) => p.knots.map((k) => k.points)) : undefined;
-      if (corners?.length && !hidden && !hiddenAbove) {
+      if (layer.vectorFill && !sizeOf(layer).width && !hidden && !hiddenAbove) {
+        // Where it was: in its outline, else where its mask shows it, else everywhere.
+        const corners = (layer.vectorMask?.disable ? undefined : layer.vectorMask)?.paths.flatMap((p) => p.knots.map((k) => k.points)) ?? [];
         const [xs, ys] = [corners.map((p) => p[2] - area.left), corners.map((p) => p[3] - area.top)];
-        lost.push({ report: index, box: { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) } });
+        const shown = painted && painted.density === 1 && sizeOf(painted.mask).width && !painted.mask.defaultColor ? painted.mask : undefined;
+        lost.push({ report: index, box: corners.length
+          ? { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
+          : { left: (shown?.left ?? area.left) - area.left, top: (shown?.top ?? area.top) - area.top, right: (shown?.right ?? area.left + area.width) - area.left, bottom: (shown?.bottom ?? area.top + area.height) - area.top } });
       }
       return [];
     }
