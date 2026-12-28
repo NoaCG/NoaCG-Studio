@@ -21,6 +21,7 @@ import { clockSettingFields } from '../../control/airState';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
+import { emptySaid } from '../../control/emptyFields';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { pictureMode, pictureShown, pictureTrial, showPicture } from '../../model/pictureTrial';
@@ -1665,6 +1666,7 @@ export default function CueEditor({
   ownReader,
   candidate,
   unread,
+  takeValues,
   picker,
   typed = null,
   typedForm = null,
@@ -1759,6 +1761,8 @@ export default function CueEditor({
   candidate: CueCandidate | null;
   /** Why this cue's Take would air the graphic's sample in a connected field (#4119), or null. */
   unread: string | null;
+  /** The values a Take of the cue would air, over its own (#4831). */
+  takeValues: (cue: ShowCue, own: Record<string, string>) => Record<string, string>;
   /** Which person the cue shows (E7.2a), null when no collection serves its graphic. */
   picker: CandidatePicker | null;
   /** The typed data switch (E1.2a), null when the cue's graphic declares no OGraf schema. */
@@ -1809,6 +1813,8 @@ export default function CueEditor({
    *  by itself. Undo brings back every cell nobody has written in since. */
   const buttons = eventButtons(poolGraphic.template.js);
   const clockSetting = clockSettingFields(poolGraphic.template.html, poolGraphic.template.js);
+  const willAir = takeValues(editingCue, editingView.values);
+  const emptyNote = editingCue.typed === undefined && emptySaid(poolGraphic.template.html, (key) => String(willAir[key] ?? descriptorByKey.get(key)?.defaultValue ?? ''));
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {
@@ -2077,6 +2083,7 @@ export default function CueEditor({
           </span>
         )}
         {unread && <span className="pd-unsent-note" data-testid="cue-unread">{unread}</span>}
+        {emptyNote && <span className="pd-unsent-note" data-testid="cue-empty">{emptyNote}</span>}
         {typed && (
           <label className="pd-typed-switch" data-testid="cue-typed">
             <input type="checkbox" checked={typed.on} onChange={(e) => typed.toggle(e.target.checked)} data-testid="cue-typed-toggle" />

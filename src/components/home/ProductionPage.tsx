@@ -173,6 +173,7 @@ import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
 import { orderRuleOf } from '../../control/listOrder';
+import { emptySaid } from '../../control/emptyFields';
 import { listColumns } from '../../control/listTable';
 import { pageLocal, pageName, pageSession, practised } from '../../model/practicePage';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
@@ -771,6 +772,8 @@ interface DrawnDraft {
   chipLabel: string | null;
   /** Place and size waiting to air (playout adjustments): on the edited cue, and the on-air cues. */
   place: { editing: boolean; cues: string[] };
+  /** The pinned cues whose Play would air a graphic without what it needs (#4831), and what is missing. */
+  empty: Record<string, string>;
 }
 /** `also`: another part the drawing reads (what the page measured, `geometry`), so a measurement
  *  after a keystroke renders the page only when what it draws reads differently. */
@@ -4667,7 +4670,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** A cue's place and size differ from what its graphic holds applied (playout adjustments): a
    *  waiting change like an unsent value, counted by the fate line and the rundown row. */
   const placeUnsent = (cue: ShowCue, graphic: string) => placeWaiting(adjustStateOf(cue), appliedLooks[graphic]);
-  const { unsent, typed: typedWaiting, chipLabel, place } = drawnDraft(() => ({
+  const { unsent, typed: typedWaiting, chipLabel, place, empty: pinsEmpty } = drawnDraft(() => ({
     unsent: unsentNow(
       cueDraft,
       editingIsLive && selectedGraphic && editingCue ? { cue: editingCue, graphic: selectedGraphic } : null,
@@ -4704,6 +4707,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return cue && placeUnsent(cue, graphic) ? [cue.id] : [];
       }),
     },
+    empty: Object.fromEntries(
+      pinnedItemsOf(show?.profile).flatMap((p) => {
+        const cue = p.kind === 'cue' ? cues.find((c) => c.id === p.id && c.typed === undefined) : undefined;
+        const template = cue && show?.graphics.find((g) => g.id === cue.sourceId)?.template;
+        if (!cue || !template) return [];
+        const airs = () => takeValuesOf(cue, cueDraft.view(cue).values);
+        const said = emptySaid(template.html, (key) => airs()[key] ?? template.fields.find((f) => f.field === key)?.value ?? '');
+        return said ? [[cue.id, said]] : [];
+      }),
+    ),
   }));
   const unsentFields = [...unsent.fields, ...typedWaiting.editing, ...(place.editing ? [PLACE_UNSENT] : [])];
   const hasUnsent = unsentFields.length > 0;
@@ -6415,7 +6428,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (
-    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} />
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} warnings={pinsEmpty} />
   );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
@@ -7394,6 +7407,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             ownReader={ownReaderOf(poolGraphic)}
             candidate={candidateOf(editingCue)}
             unread={unreadReasonOf(editingCue, poolGraphic.name)}
+            takeValues={takeValuesOf}
             picker={candidatePicker(editingCue)}
             typed={typedSwitch(editingCue)}
             typedForm={typedFormOf(editingCue)}

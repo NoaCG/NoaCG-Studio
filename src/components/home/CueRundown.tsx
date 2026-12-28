@@ -28,6 +28,7 @@ import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
+import { emptySaid } from '../../control/emptyFields';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
@@ -540,6 +541,17 @@ export default function CueRundown({
       .filter(Boolean)
       .slice(0, 2)
       .join(' · ') || cueGraphic || '';
+  };
+
+  /** What the cue would go on air without, in a graphic that says it makes no sense so (#4831). */
+  const emptyOf = (cue: ShowCue): string | null => {
+    const graphic = cue.typed === undefined ? graphicByPoolId.get(cue.sourceId) : undefined;
+    if (!graphic) return null;
+    let shown: Record<string, string> | undefined;
+    return emptySaid(graphic.template.html, (key) => {
+      shown ??= takeValues(cue, viewOf(typed, cue).values);
+      return shown[key] ?? wordFields.get(graphic.id)?.find((d) => d.key === key)?.defaultValue ?? '';
+    });
   };
 
   // ── THE FIND (docs/work-specs/show-control-surfaces/spec.md AC-4): `/` or Ctrl+K puts the caret
@@ -1283,6 +1295,7 @@ export default function CueRundown({
           const timedAuto = cueArms && cueGraphic && cue.auto ? readAuto(cue) : null;
           const armingArm = !cueIsLive ? armedBy?.get(cue.id) : undefined;
           const adjusted = adjustedSays(poolEntry?.adjust, cue.adjust);
+          const empty = emptyOf(cue);
           const rowMenuId = row.id;
           const inFolder = !!row.folderId;
           const ownFolder = row.folderId ? rundown.folders.get(row.folderId) : undefined;
@@ -1394,6 +1407,11 @@ export default function CueRundown({
                     title={`Data problem: ${dataProblems.get(cueGraphic)!.join(', ')}`}
                     data-testid="cue-data-mark"
                   >
+                    ⚠
+                  </span>
+                )}
+                {empty && (
+                  <span className="pd-cue-mark status-warn" role="img" aria-label={empty} title={empty} data-testid="cue-empty-mark">
                     ⚠
                   </span>
                 )}
