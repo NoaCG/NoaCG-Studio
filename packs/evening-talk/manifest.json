@@ -1,0 +1,17 @@
+{
+  "name": "Evening Talk",
+  "description": "A talk show behind a stage curtain: opening, names, topic, guest card, a question from a viewer, a quote, what is still to come, the break and a corner mark.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 5 },
+    { "slug": "corner", "name": "Corner", "type": "bug", "layer": 30 },
+    { "slug": "name", "name": "Name", "type": "lower-third", "layer": 20 },
+    { "slug": "names", "name": "Two names", "type": "lower-third", "layer": 20 },
+    { "slug": "topic", "name": "Topic", "type": "info-card", "layer": 20 },
+    { "slug": "guest", "name": "Guest card", "type": "info-card", "layer": 18 },
+    { "slug": "question", "name": "Question", "type": "audience", "layer": 20 },
+    { "slug": "quote", "name": "Quote", "type": "info-card", "layer": 20 },
+    { "slug": "coming", "name": "Coming up", "type": "info-box", "layer": 18 },
+    { "slug": "break", "name": "Break", "type": "starting-soon", "layer": 5 }
+  ]
+}

@@ -3,6 +3,7 @@
 // comes back empty, so a value from a feed is never run or loaded as anything but a picture.
 function pictureAddress(value) {
   var url = value == null ? '' : String(value).replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+  if (url === 'none') return '';  // what SPX sends when its file list stands on "-"
   var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\t\n\r]/g, ''));
   if (!scheme) return url;
   var name = scheme[1].toLowerCase();

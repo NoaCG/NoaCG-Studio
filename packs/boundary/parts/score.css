@@ -1,0 +1,38 @@
+.P { left: 96px; bottom: 60px; width: 1728px; }
+.P-box { width: 1728px; display: flex; flex-direction: column; align-items: center; }
+.P-tab { display: flex; align-items: center; max-width: 1500px; padding: S(8) S(28) S(6); border-bottom: S(4) solid var(--text-color); }
+.P-tab .P-mask { flex: 0 1 auto; max-width: 960px; }
+.P-tab .P-mask + .P-mask { margin-left: S(28); }
+.P-tab .P-mask.is-empty + .P-mask { margin-left: 0; }
+.P-says { font-size: Z(38); font-weight: 800; line-height: 1.15; }
+.P-rate { font-size: Z(32); font-weight: 600; line-height: 1.2; }
+.P-bar { display: flex; align-items: stretch; justify-content: center; max-width: 1728px; min-height: S(124); }
+.P-team { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; padding: S(6) S(30); }
+.P-team .P-mask { max-width: 330px; }
+.P-names { min-width: 0; }
+.P-against { font-size: Z(28); font-weight: 600; line-height: 1.15; }
+.P-name { font-size: Z(58); font-weight: 900; line-height: 1.08; }
+.P-logo { flex: none; height: S(84); max-width: S(120); margin-right: S(18); }
+.P-logo img { height: 100%; }
+.P-logo.is-away { display: none; }
+.P-board { flex: none; display: flex; align-items: center; padding: S(12) S(24); }
+.P-runs, .P-wickets { font-size: Z(84); }
+.P-dash { font-style: normal; font-size: Z(56); font-weight: 800; line-height: 1; padding: 0 S(10); }
+.P-count { margin-left: S(22); text-align: center; }
+.P-count .P-mask { max-width: 150px; margin: 0 auto; }
+.P-overs { font-family: var(--font-numeric); font-size: Z(46); font-weight: 800; line-height: 1.05; }
+.P-word { font-size: Z(24); font-weight: 600; line-height: 1.15; }
+.P-batters { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: S(8) S(26) S(8) S(22); border-left: S(4) solid var(--text-color); }
+.P-line { display: flex; align-items: center; }
+.P-line + .P-line { margin-top: S(2); }
+.P-bat { flex: none; width: S(9); height: S(34); margin-right: S(14); border-radius: S(2); }   /* the one who faces the next ball */
+.P-line.is-facing .P-bat { background: currentColor; }
+.P-who { flex: 1 1 auto; max-width: 340px; }
+.P-batter { font-size: Z(38); font-weight: 700; line-height: 1.2; }
+.P-line.is-facing .P-batter { font-weight: 900; }
+.P-made { flex: none; min-width: S(74); margin-left: S(20); text-align: right; font-family: var(--font-numeric); font-size: Z(42); font-weight: 900; line-height: 1.1; }
+.P-faced { flex: none; min-width: S(56); margin-left: S(10); text-align: right; font-family: var(--font-numeric); font-size: Z(28); font-weight: 600; line-height: 1.1; }
+.P-bowling { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: S(8) S(28) S(8) S(26); border-left: S(4) solid var(--text-color); }
+.P-bowling .P-mask { max-width: 280px; }
+.P-bowler { font-size: Z(34); font-weight: 700; line-height: 1.2; }
+.P-figures { font-family: var(--font-numeric); font-size: Z(40); font-weight: 900; line-height: 1.15; }
