@@ -14,12 +14,15 @@ function around() {
   addEventListener('error', (event) => { if (event.message) fault(event.message); });
   addEventListener('unhandledrejection', ({ reason }) => fault(reason));
   addEventListener('securitypolicyviolation', ({ blockedURI }) => { if (asked.size < 20) asked.add(short(blockedURI)); });
+  let own; // how many faults the page had before anything was pressed
   /** @param {object} does by the names of the buttons */
   const offer = (does, more) => Object.defineProperty(window, 'creatorTemplate', { value: Object.freeze({
     ...more,
     /** Presses a button. An animation can take longer than anybody waits here.
      *  @returns {Promise<boolean>} false only for a page that loads again first */
     async press(what, ...args) {
+      // What an earlier press brought is over. A Stop also comes by itself, and nobody has read it then.
+      if (what !== 'stop') faults.length = Math.min(faults.length, own ??= faults.length);
       try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch (error) { fault(error); return true; }
     },
     said: () => ({ asked: [...asked], faults: [...faults] }),
@@ -98,21 +101,33 @@ export const spxServer = `() => (${asSpx})((${around})(), ${FIELDS}, ${CHOICES})
 /** Stands in for an OGraf player. */
 function asOgraf({ offer }, { main, width, height }) {
   let element;
+  let name;
+  const place = () => {
+    element?.remove();
+    element = document.createElement(name);
+    Object.assign(element.style, { position: 'absolute', inset: 0 });
+    document.body.append(element);
+  };
   const made = (async () => {
     if (!main) throw new Error('Its script is outside of the graphic.');
     const { default: Graphic } = await import(main);
     if (typeof Graphic !== 'function') throw new Error('Its script exports no graphic.');
-    let name = 'creator-graphic';
-    try { customElements.define(name, Graphic); } catch (error) { name = customElements.getName(Graphic); if (!name) throw error; }
-    element = document.createElement(name);
-    Object.assign(element.style, { position: 'absolute', inset: 0 });
-    document.body.append(element);
+    let known = 'creator-graphic';
+    try { customElements.define(known, Graphic); } catch (error) { known = customElements.getName(Graphic); if (!known) throw error; }
+    name = known;
+    place();
   })();
   const good = (answer) => { if (answer?.statusCode >= 400) throw new Error(`${answer.statusCode} ${answer.statusMessage ?? ''}`.trim()); };
   let loaded = null;
   let on = false;
-  /** Nothing is asked of a graphic before it has loaded. */
-  const ready = (data) => { loaded ??= made.then(() => element.load({ data, renderType: 'realtime', renderCharacteristics: { resolution: { width, height }, frameRate: 50 } })).then(good); return loaded; };
+  /** Nothing is asked of a graphic before it has loaded. One that refused what it was given starts anew at the next press. */
+  const ready = (data) => {
+    loaded ??= made.then(() => element.load({ data, renderType: 'realtime', renderCharacteristics: { resolution: { width, height }, frameRate: 50 } })).then(good).catch((error) => {
+      if (name) { place(); loaded = null; }
+      throw error;
+    });
+    return loaded;
+  };
   offer({
     async play(data) {
       const first = !loaded;

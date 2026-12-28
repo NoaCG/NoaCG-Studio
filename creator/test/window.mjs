@@ -402,6 +402,8 @@ async function studio() {
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.equal(JSON.parse(fs.readFileSync(added, 'utf8')).production, 'Quiz night');
+  // The way there comes a moment later, and moves the list below it down. A click in that moment is lost.
+  await window.waitForSelector('#openstudio:has-text("Quiz night")');
   fs.rmSync(added);
   // Only the graphics, in no rundown. What went before is not sent again by itself.
   await window.click('#studiowhere label:has-text("Only my graphics")');
