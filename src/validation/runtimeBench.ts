@@ -21,7 +21,7 @@ import { unreachableFields } from './fieldPaint';
 import { markLegibilityFindings, markLegibilityMessage } from './markLegibility';
 import { designRulesWarnings, LEGIBILITY_UNMEASURED } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
-import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
+import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN, lettersStandOn } from './occlusion';
 import { alphaOf, frostsBackdrop, paintsSurface } from './surface';
 import { benchValues, leadStressData } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
@@ -775,6 +775,22 @@ function inkBox(el: Element, win: Window, x: number, y: number): { left: number;
   return ink.bottom > ink.top ? ink : null;
 }
 
+/** A picture that is cropped to fill the place it was given, such as a photo behind a headline. */
+const fillsItsPlace = (el: Element, win: Window) => el.tagName === 'IMG' && win.getComputedStyle(el).objectFit === 'cover';
+
+/** Whether `outer` holds the whole of `inner`, give or take a rounded pixel. */
+const holds = (outer: DOMRect, inner: { left: number; top: number; right: number; bottom: number }) =>
+  outer.left <= inner.left + 1 && outer.top <= inner.top + 1 && outer.right >= inner.right - 1 && outer.bottom >= inner.bottom - 1;
+
+/** A line in front of a picture, with all of its letters on the part that shows, is a caption and
+ *  not a collision. One that runs over the picture's edge still is, and so is one under it. */
+function standsOnPicture(a: Element, b: Element, ra: DOMRect, rb: DOMRect, win: Window): boolean {
+  const [picture, text, box, line] = fillsItsPlace(a, win) ? [a, b, ra, rb] : [b, a, rb, ra];
+  if (!fillsItsPlace(picture, win) || text.tagName === 'IMG') return false;
+  const shown = paintedPart(picture, box, win.document.body, win);
+  return !!shown && holds(shown, line) && lettersStandOn(win, text, picture, shown);
+}
+
 /** Pairwise overlap among leaves (ancestor/descendant pairs excluded - text on its own
  *  panel is design, two unrelated texts on top of each other is the #1 broadcast defect). */
 function overlapIssues(
@@ -796,7 +812,7 @@ function overlapIssues(
       const rb = boxes[j];
       const inter = intersection(ra, rb);
       if (inter < 4) continue;
-      if (isDeliberateLayer(a, b, ra, rb, inter)) continue;
+      if (isDeliberateLayer(a, b, ra, rb, inter) || standsOnPicture(a, b, ra, rb, win)) continue;
       const smaller = Math.min(ra.width * ra.height, rb.width * rb.height);
       const ratio = smaller > 0 ? inter / smaller : 0;
       if (ratio >= OVERLAP_ERROR) {
@@ -805,7 +821,8 @@ function overlapIssues(
             'bench-overlap',
             `${labelFor(a)} and ${labelFor(b)} overlap by ${Math.round(ratio * 100)}% ${phase} - ` +
               `two text/image elements must never collide. Stack them in a flex column with a gap ` +
-              `(or size the panel to its content); never absolutely position two siblings where long text can reach each other.`,
+              `(or size the panel to its content); never absolutely position two siblings where long text can reach each other.` +
+              (a.tagName === 'IMG' || b.tagName === 'IMG' ? ' A picture meant to lie behind the text has object-fit: cover and holds the whole text, long ones too.' : ''),
           ),
         );
       } else if (ratio >= OVERLAP_WARN) {
@@ -1016,6 +1033,9 @@ function overflowIssues(
     const rect = paintedBox(el, win);
     const area = rect.width * rect.height;
     if (area <= 0) continue;
+    // A picture that fills the frame is meant to run past its edges, also while it slowly grows.
+    const picture = fillsItsPlace(el, win);
+    if (picture && holds(rect, { left: 0, top: 0, right: canvas.width, bottom: canvas.height })) continue;
 
     // (a) Clipped mid-line by an overflow-hidden or clip-path'd ancestor that is NOT a
     // reveal mask. Reveal masks (`*-mask`) clip on purpose during the entrance; at the
@@ -1108,6 +1128,8 @@ function overflowIssues(
       const cutY =
         (clipsY && (rect.top < ar.top - 2 || rect.bottom > ar.bottom + 2)) ||
         (!!clip && (rect.top < clip.top - 2 || rect.bottom > clip.bottom + 2));
+      // The same in a smaller place: the picture still fills all of it.
+      if (picture && anc !== el && !clip && holds(rect, ar)) continue;
       if (cutX || cutY) {
         const how = clip
           ? `its clip-path paints only part of it`
@@ -1160,8 +1182,9 @@ function overflowIssues(
 
     // (b) Canvas escape: a meaningful fraction of the element renders off the canvas.
     const canvasRect = new DOMRect(0, 0, canvas.width, canvas.height);
-    const onCanvas = intersection(rect, canvasRect);
-    if (1 - onCanvas / area > 0.05) {
+    // Of a picture, only what its place lets show can be off the canvas.
+    const seen = (picture && paintedPart(el, rect, win.document.body, win)) || rect;
+    if (1 - intersection(seen, canvasRect) / (seen.width * seen.height) > 0.05) {
       errors.push(
         issue(
           'bench-overflow',
@@ -1172,8 +1195,10 @@ function overflowIssues(
       continue;
     }
 
-    // (c) Title-safe: fully on canvas but outside the 3.5% broadcast-safe margin.
-    if (rect.left < safe.left - 1 || rect.top < safe.top - 1 || rect.right > safe.right + 1 || rect.bottom > safe.bottom + 1) {
+    // (c) Title-safe: fully on canvas but outside the 3.5% broadcast-safe margin. A picture that runs
+    // to the edge loses only a strip of itself.
+    if (picture && (seen.left <= 1 || seen.top <= 1 || seen.right >= canvas.width - 1 || seen.bottom >= canvas.height - 1)) continue;
+    if (seen.left < safe.left - 1 || seen.top < safe.top - 1 || seen.right > safe.right + 1 || seen.bottom > safe.bottom + 1) {
       warnings.push(
         issue(
           'bench-overflow',
