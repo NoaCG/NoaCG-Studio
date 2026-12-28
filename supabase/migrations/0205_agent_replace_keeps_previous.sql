@@ -5,7 +5,14 @@ set statement_timeout = '30s';
 --
 -- `noacg save --replace` and `--update` write a new design over a library graphic. The design that
 -- was there now stays on the same record, as `previous` = { template, baseline?, origin?,
--- replacedAt }, and the library offers Restore. ONE copy: the next replace takes the slot.
+-- replacedAt }, and the library offers Restore. ONE copy: a later replace takes the slot.
+--
+-- SAVES IN A ROW KEEP THE VERSION BEFORE THE FIRST OF THEM. An agent often saves several times while
+-- it works, and its own last attempt is not the version somebody misses. So a replace leaves the slot
+-- when the design it writes over is itself an agent's save (`origin.design`), less than an hour old
+-- and untouched since (the record's `updatedAt` is still that save's `replacedAt`). Only `replacedAt`
+-- moves, so the next save is measured from this one. A person's save or rename moves `updatedAt` and
+-- a Restore removes the stamp, and the version they left then takes the slot.
 --
 -- agent_replace_graphic_kept locks the graphic, reads its design, lets 0145 (no `p_seen`) or 0203
 -- (with it) do the replace unchanged, and writes `previous` in the same transaction. Their refusals
@@ -72,6 +79,7 @@ language plpgsql security invoker set search_path = '' as $$
 declare
   v_before jsonb;
   v_answer jsonb;
+  v_iso    constant text := '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$';
 begin
   select d.body into v_before
     from public.documents d
@@ -84,7 +92,19 @@ begin
     v_answer := public.agent_replace_graphic_seen(p_user_id, p_key_id, p_operation_id, p_payload_hash, p_graphic_id, p_design, p_at, p_seen);
   end if;
 
-  if v_answer ->> 'outcome' = 'replaced' and jsonb_typeof(v_before -> 'template') = 'object'
+  if v_answer ->> 'outcome' is distinct from 'replaced' then
+    return v_answer;
+  end if;
+  if jsonb_typeof(v_before -> 'previous' -> 'template') = 'object'
+     and jsonb_typeof(v_before -> 'origin' -> 'design') = 'object'
+     and v_before ->> 'updatedAt' = v_before -> 'previous' ->> 'replacedAt'
+     and (case when v_before ->> 'updatedAt' ~ v_iso
+               then (v_answer ->> 'updatedAt')::timestamptz - (v_before ->> 'updatedAt')::timestamptz < interval '1 hour'
+               else false end) then
+    update public.documents d
+       set body = jsonb_set(d.body, '{previous,replacedAt}', v_answer -> 'updatedAt')
+     where d.id = p_graphic_id and d.user_id = p_user_id;
+  elsif jsonb_typeof(v_before -> 'template') = 'object'
      and not public.agent_same_design_sent(v_before -> 'template', p_design -> 'template', p_design -> 'origin' -> 'design' -> 'files') then
     update public.documents d
        set body = d.body || jsonb_build_object('previous',
@@ -192,7 +212,7 @@ begin
 end $$;
 
 -- Self-check, the behaviour, on a real owner's own made-up graphic: a replace keeps what it wrote
--- over; the next one takes the slot; a replay, a refusal and the same design again, its picture
+-- over; a later one takes the slot, one more save in a row does not; a replay, a refusal and the same design again, its picture
 -- stored under another name since, leave it; a changed field is another design; the copy is not
 -- shared. Rolled back by a sentinel the block catches, so nothing here deletes. Skipped on an
 -- instance with no account yet.
@@ -263,6 +283,23 @@ begin
        or (select d.body -> 'previous' ? 'baseline' from public.documents d where d.id = v_g) then
       raise exception '0205: a changed field did not keep the design before it';
     end if;
+
+    -- Saves in a row (7 to 9, the same design again as 8) leave the slot. After an hour (10), or once
+    -- somebody touched the graphic (11), the design written over takes it.
+    select d.body -> 'previous' into v_body from public.documents d where d.id = v_g;
+    for v_n in 7..11 loop
+      if v_n = 11 then
+        update public.documents d set body = d.body || '{"updatedAt": "2026-12-01T17:05:00.000Z"}'::jsonb where d.id = v_g;
+      end if;
+      v_answer := public.agent_replace_graphic_kept(v_owner, null, ('00000000-0205-4000-8000-0000000001' || lpad(v_n::text, 2, '0'))::uuid, v_hash, v_g,
+        jsonb_set(v_v2, '{template,html}', to_jsonb('row ' || case v_n when 8 then 7 else v_n end)),
+        (array['2026-12-01T14:40:00.000Z', '2026-12-01T15:20:00.000Z', '2026-12-01T16:00:00.000Z', '2026-12-01T17:00:00.000Z', '2026-12-01T17:10:00.000Z'])[v_n - 6]);
+      if exists (select 1 from public.documents d where d.id = v_g and case when v_n < 10
+           then d.body -> 'previous' is distinct from v_body || jsonb_build_object('replacedAt', v_answer -> 'updatedAt')
+           else d.body -> 'previous' -> 'template' ->> 'html' is distinct from 'row ' || (v_n - 1) end) then
+        raise exception '0205: a save in a row, or after one, kept the wrong version (%)', v_n;
+      end if;
+    end loop;
 
     perform set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
     perform public.review_share(v_g, v_answer ->> 'updatedAt', '');

@@ -605,12 +605,14 @@ under `x-noacg-operation`. It needs `graphics:create` and `graphics:update` (the
 
 **The version before is kept** (#4849). `agent_replace_graphic_kept` (0205) runs the same replace and,
 in its transaction, puts the design it wrote over in the record's `previous`: `{ template, baseline?,
-origin?, replacedAt }`. One copy: the next replace takes the slot, and a replay, a refusal or the same
-design sent again leaves it. Home's "Restore previous version" swaps the two, in the library only. An
+origin?, replacedAt }`. One copy: a later replace takes the slot, and a replay, a refusal or the same
+design sent again leaves it. So do saves in a row: while the design written over is an agent's own
+save, less than an hour old and untouched since, the slot keeps the version before the first of them
+(only `replacedAt` moves). A save, rename or Restore by a person ends the row. Home's "Restore previous version" swaps the two, in the library only. An
 `unedited` update after a Restore is refused as edited in the studio (the restored design carries no
 design stamp); `--replace` works. A reviewer of
-a shared or delivered graphic never sees `previous`. Known limits: three replaces in a row leave the
-second one's design in the slot, a production's copy that differed from the library's is not kept, and
+a shared or delivered graphic never sees `previous`. Known limits: a version somebody liked between two saves
+in a row, without touching it, is not kept, a production's copy that differed from the library's is not kept, and
 the record grows by the size of the kept design (its pictures are references to stored files).
 
 **What reaches air.** No publication, live cue or `control_*` row is written. The outputs show the

@@ -1273,10 +1273,12 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const doc = record.doc;
       const kept = new Set(r.design.template.fields.map((f) => f.field));
       const dropped = [...new Set(doc.template.fields.map((f) => f.field).filter((f) => !kept.has(f)))].sort();
-      // 0205: the version written over is kept, unless this is that same design. The database also
-      // knows a file under its stored name; here a file is only ever inline.
+      // 0205: the version written over is kept, unless this is that same design, or one more agent
+      // save in a row. The database also knows a file under its stored name; here it is only inline.
       const design = (t: SpxTemplate) => JSON.stringify({ ...t, name: '' });
-      if (design(doc.template) !== design(r.design.template)) {
+      const inRow = doc.previous && doc.origin?.design && doc.updatedAt === doc.previous.replacedAt && Date.parse(at) - Date.parse(doc.updatedAt) < 3_600_000;
+      if (inRow) doc.previous = { ...doc.previous!, replacedAt: at };
+      else if (design(doc.template) !== design(r.design.template)) {
         doc.previous = structuredCopy({ template: doc.template, ...(doc.baseline ? { baseline: doc.baseline } : {}), ...(doc.origin ? { origin: doc.origin } : {}), replacedAt: at });
       }
       doc.template = { ...structuredCopy(r.design.template), name: doc.name };

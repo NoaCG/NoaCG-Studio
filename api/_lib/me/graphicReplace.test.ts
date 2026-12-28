@@ -308,11 +308,22 @@ test('the version replaced is kept, one only; a replay, a refusal and the same d
   assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v2</p>') })).status, 200, 'a replay');
   assert.equal((await send({ replace: GRAPHIC, graphic: { ...fixed(), template: template('Built', '<p>v3</p>', 'fullscreen') } }, { op: OTHER_OP })).status, 400);
   assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v2</p>') }, { op: crypto.randomUUID() })).status, 201, 'the same design again');
-  assert.deepEqual(doc.previous, kept);
+  assert.deepEqual(doc.previous, { ...kept, replacedAt: doc.updatedAt });
+
+  // Saves in a row keep the version before the first of them.
+  assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>try</p>') }, { op: crypto.randomUUID() })).status, 201);
+  assert.deepEqual(doc.previous, { ...kept, replacedAt: doc.updatedAt });
+  // Somebody touched it since: what they left is the version kept.
+  doc.template.html = '<p>v2</p>';
+  doc.updatedAt = new Date(Date.parse(doc.updatedAt) + 1).toISOString();
 
   assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v3</p>') }, { op: crypto.randomUUID() })).status, 201);
   assert.match(doc.previous!.template.html, /v2/);
   assert.equal('previous' in doc.previous!, false, 'one copy, never a chain');
+  // An hour later the save before counts as the version in use.
+  doc.updatedAt = doc.previous!.replacedAt = new Date(Date.parse(doc.updatedAt) - 3_600_000).toISOString();
+  assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v4</p>') }, { op: crypto.randomUUID() })).status, 201);
+  assert.match(doc.previous!.template.html, /v3/);
   assert.doesNotMatch(JSON.stringify(store.productions), /"previous"/);
 });
 
