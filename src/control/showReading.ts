@@ -9,7 +9,7 @@
 import type { FieldDescriptor, FieldKind } from '../model/fieldModel';
 import type { Show, ShowCue } from '../model/shows';
 import { contentHash } from '../model/contentHash.ts';
-import { cueKind, controlReadOnly, readLocked, readWanted } from '../model/controlCue.ts';
+import { cueKind, unreadable } from '../model/controlCue.ts';
 import { readAuto } from '../model/cueEnd.ts';
 import { typedReadOnly } from '../model/ografTyped.ts';
 import { selectionReadOnly } from '../model/productionData.ts';
@@ -81,7 +81,7 @@ const LATER = 'a later version of NoaCG made it';
 
 /** Whether a later version of NoaCG wrote this cue, so that every write here keeps it whole. */
 export const laterCue = (show: Pick<Show, 'collections'>, cue: ShowCue): boolean =>
-  (controlReadOnly(cue) && !readLocked(cue.control) && !readWanted(cue.control)) || typedReadOnly(cue) || selectionReadOnly(cue, show.collections);
+  unreadable(cue) || typedReadOnly(cue) || selectionReadOnly(cue, show.collections);
 
 /** A cue as one short word. A device's message is left out: from its hash one could test guesses about it. */
 export function cuePrint({ control: _sent, ...cue }: ShowCue): string {
