@@ -16,6 +16,13 @@ export const icon = (path) => {
   return svg;
 };
 
+/** Gets a message ready that the person can still change. */
+export function draft(text) {
+  const message = by('message');
+  message.value = [message.value, text].filter(Boolean).join('\n');
+  message.focus();
+}
+
 const last = {};
 /** Whether something is new since it was drawn. What did not change is not drawn again: that would
  *  close an open list and take the focus away. */

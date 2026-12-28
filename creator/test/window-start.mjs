@@ -1,4 +1,4 @@
-// The window for the journeys in window.mjs and window-show.mjs. Everything is the real program, except the agent.
+// The window for the journeys in window.mjs, window-show.mjs and window-import.mjs. Everything is the real program, except the agent.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

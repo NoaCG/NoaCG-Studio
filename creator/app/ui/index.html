@@ -41,6 +41,7 @@
     <form id="write">
       <div id="given" hidden></div>
       <div id="points" hidden></div>
+      <div id="three" class="row" role="group" aria-label="Who makes each version" hidden></div>
       <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
       <div class="row">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
@@ -60,7 +61,7 @@
   <div id="who" popover></div>
   <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
-    <div id="state" hidden></div>
+    <div class="row"><div id="state" hidden></div><span class="space"></span><button type="button" id="another" class="quiet" aria-label="New graphic" title="New graphic" hidden><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></div>
     <div id="strip"></div>
     <div id="room">
       <div id="picture"><div id="glass" hidden></div><div id="marks"></div><div id="box" hidden></div></div>
@@ -72,7 +73,7 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
     <div id="empty" hidden><p>Your graphics appear here.</p><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
@@ -87,6 +88,7 @@
   <form id="studioname" hidden><label>Production <input id="production" maxlength="120"></label></form>
   <div id="studioplan" aria-live="polite"></div>
   <details class="files"><summary>Other ways</summary>
+    <button type="button" id="asitcame" hidden><span>Export<small></small></span></button>
     <button type="button" id="still"><span>Picture (PNG)<small>The graphic as it stands now, with a transparent background. To show it to somebody, or as a still in OBS</small></span></button>
     <button type="button" id="spx" hidden><span>Export for SPX<small>All graphics with their rundown, as a ready SPX project. The README in it says where it goes</small></span></button>
     <button type="button" id="stinger" aria-expanded="false" aria-controls="sting" hidden><span>Stinger for OBS or CasparCG<small>A transparent movie that hides the cut from one picture to the next</small></span></button>
@@ -97,6 +99,7 @@
   <div id="saved" role="status"></div>
 </div>
 <dialog id="kits" aria-label="Templates"></dialog>
+<dialog id="several" aria-label="Choose a graphic"></dialog>
 <dialog id="options" aria-label="Settings">
   <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
   <section id="agents" aria-label="Agents"></section>

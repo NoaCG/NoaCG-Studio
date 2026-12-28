@@ -82,6 +82,9 @@ export class AgentSession {
   /** Above 0 while Creator itself sets the mode. */
   #choosing = 0;
   #turns = 0;
+  /** Whether the agent takes pictures inside a message, and the file of the last one when it does not. */
+  #sees = false;
+  #shown = null;
   /** A stop that came before the agent had the message. */
   #stopped = false;
   /** The modes that the agent offers, or null when it did not say. */
@@ -98,6 +101,7 @@ export class AgentSession {
    * @param {AbortSignal} [options.signal] ends it while it is still starting
    * @param {(request: object, call: object) => Promise<'allow'|'refuse'>} options.answer the person's answer
    * @param {(form: object) => Promise<object|null>} [options.ask] the person's answers to a question of the agent's own, null for none. Without it the agent is told that there is nobody to ask
+   * @param {() => object} [options.known] the graphics of the project, for `decide`
    * @param {string[]} options.signIns the kinds of sign-in that may be used
    * @param {(event: object) => void} options.onEvent
    */
@@ -119,8 +123,8 @@ export class AgentSession {
     return session;
   }
 
-  constructor({ agent, project, auto = false, answer, ask = null, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
-    Object.assign(this, { agent, project, auto, answer, ask, signIns, stopLimit, onEvent });
+  constructor({ agent, project, auto = false, answer, ask = null, known, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
+    Object.assign(this, { agent, project, auto, answer, ask, known, signIns, stopLimit, onEvent });
   }
 
   async #open({ start, env, mcpServers, resume = null }) {
@@ -165,6 +169,7 @@ export class AgentSession {
     });
     this.agentVersion = hello.agentInfo?.version ?? null;
     const can = hello.agentCapabilities ?? {};
+    this.#sees = can.promptCapabilities?.image === true;
     const { load, resume: goOn } = acp.methods.agent.session;
     const back = can.sessionCapabilities?.resume && (this.agent.resumes || !can.loadSession) ? goOn : can.loadSession ? load : null;
     if (resume && !back) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
@@ -278,7 +283,7 @@ export class AgentSession {
     return all && this.agent.picturesByConversation ? this.sessionId && path.join(all, this.sessionId) : all ?? null;
   }
 
-  #decide(call) { return decide(call, this.project, this.agent.picturesByConversation ? this.pictures : null); }
+  #decide(call) { return decide(call, this.project, this.agent.picturesByConversation ? this.pictures : null, this.known, this.#shown); }
 
   /** An old message that is told again, or one of another conversation. */
   #notNow(sessionId) {
@@ -338,11 +343,11 @@ export class AgentSession {
     const call = this.#know(toolCall);
     call.asked = true;
     const rule = this.#decide(call);
-    const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow ? 'rule' : 'person', answer: rule.allow ? 'allow' : 'none' };
+    const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow || rule.never ? 'rule' : 'person', answer: rule.allow ? 'allow' : rule.never ? 'refuse' : 'none' };
     // What an unknown agent tells about a call, by name only, to make sense of a question later.
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
     this.requests.push(request);
-    if (!rule.allow) {
+    if (request.by === 'person') {
       request.answer = await this.#wait(this.answer(request, call), signal);
     }
     this.onEvent({ type: 'request', request });
@@ -421,10 +426,11 @@ export class AgentSession {
 
   /** Sends one message and waits for the end of the turn.
    *  @param {string|null} note told to the agent before the message, not by the person
+   *  @param {{ bytes: Buffer, file: string }|null} picture goes along: inside the message, or as a file for an agent that takes none there
    *  @returns {Promise<{ end: string, text: string }>} `end` is ACP's stop reason, 'timeout' or 'lost' */
-  async prompt(text, limit, note = null) {
+  async prompt(text, limit, note = null, picture = null) {
     try {
-      const turn = await this.#turn(text, limit, note);
+      const turn = await this.#turn(text, limit, note, picture);
       if (this.#paysOtherwise()) throw Object.assign(this.#otherwise('It was stopped.'), { sent: true });
       return turn;
     } finally {
@@ -432,7 +438,7 @@ export class AgentSession {
     }
   }
 
-  async #turn(text, limit, note) {
+  async #turn(text, limit, note, picture) {
     if (this.state !== 'ready') throw new Error(`${this.agent.name} is ${this.state}, not ready`);
     if (this.#paysOtherwise()) throw this.#otherwise('Nothing was sent.');
     if (!this.signInFits()) throw new Error(`${this.agent.name} is not signed in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
@@ -446,8 +452,11 @@ export class AgentSession {
     if (this.#paysOtherwise()) throw this.#otherwise('Nothing was sent.');
     if (this.#stopped) return { end: 'cancelled', text: '' };
     this.#set('working');
+    this.#shown = picture && !this.#sees ? picture.file : null;
+    const say = (part) => part && { type: 'text', text: part };
+    const prompt = [say(note), picture && (this.#sees ? { type: 'image', mimeType: 'image/png', data: picture.bytes.toString('base64') } : say(`From Creator: the picture is in the file ${picture.file}`)), say(text)].filter(Boolean);
     const turn = Promise.race([
-      this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: [note, text].filter(Boolean).map((part) => ({ type: 'text', text: part })) }),
+      this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt }),
       this.#lost,
     ]);
     turn.catch(() => {});

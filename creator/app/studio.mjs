@@ -24,6 +24,8 @@ const inStudio = (project, upright) => (pageOf(project, upright) ? { production:
 const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `“${seen(name)}”`));
 /** Every text in it, so that each character of it can be seen. */
 const readable = (value) => (typeof value === 'string' ? seen(value) : Array.isArray(value) ? value.map(readable) : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, readable(one)])) : value);
+/** Those that Studio can take. One that was made elsewhere stays here. */
+const ours = (all = []) => all.filter(({ elsewhere }) => !elsewhere);
 /** A clock that was tried out carries the moment of its start, and would count from there on. What goes along is the time
  *  that it was set to: the last part, where there is one (src/control/matchClockWire.ts of NoaCG Studio). */
 const unstarted = (value) => {
@@ -81,8 +83,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
    *  left out. */
   const inTheWay = (file, titles) => {
     if (!file) return null;
-    const sets = versionsOf(bench.graphics.map(({ name }) => name));
-    const [two] = doubles(bench.graphics.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
+    const own = ours(bench.graphics);
+    const sets = versionsOf(own.map(({ name }) => name));
+    const [two] = doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
     if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
     const wrong = fault(file, titles);
     return wrong && { ...nothing, error: seen(wrong.text), repair: `“Add to Studio” cannot use the running order. ${wrong.text} Repair it.` };
@@ -92,12 +95,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
    *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault' */
   const heldBack = (file, upright, { cannot = [], checks = {}, show }) => {
     const bare = (show?.tiles ?? []).filter(({ state }) => state === 'bare').map(({ name }) => name);
-    const own = bench.graphics.filter((one) => isUpright(one) === upright);
+    const own = ours(bench.graphics).filter((one) => isUpright(one) === upright);
     const missed = missing(strip(file, bench.graphics, bare)).filter((title) => !bench.graphics.some((one) => one.title.trim() === title && isUpright(one) !== upright));
     return [
       ...missed.map((title) => ({ title, why: 'missing' })),
       // Its shape and its title are not known, so each shape names it.
-      ...cannot.map(({ name }) => ({ title: name, why: 'broken' })),
+      ...ours(cannot).map(({ name }) => ({ title: name, why: 'broken' })),
       ...own.filter(({ name, title }) => checks[name] === 'fault' && !missed.includes(title.trim())).map(({ name, title }) => ({ name, title, why: 'fault' })),
     ];
   };
@@ -203,7 +206,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { stop: { ...nothing, held: aboutHeld(held, file, titles, all) } };
 
     // The shape of one that cannot be shown is not known, and it can be the wide one.
-    const hasWide = bench.graphics.some((one) => !isUpright(one)) || Boolean(state.cannot?.length);
+    const hasWide = ours(bench.graphics).some((one) => !isUpright(one)) || ours(state.cannot).length > 0;
     const what = {
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.
@@ -363,7 +366,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
       spx: async (upright) => {
-        const [own, others] = [true, false].map((mine) => bench.graphics.filter((one) => (isUpright(one) === (upright === true)) === mine));
+        const [own, others] = [true, false].map((mine) => bench.graphics.filter((one) => (!one.elsewhere && isUpright(one) === (upright === true)) === mine));
         const { name } = bench.project;
         const typed = await typedOf(bench.project, own);
         return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => {
@@ -386,7 +389,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       },
       /** What a stinger of this graphic can be made for, or null: not every graphic hides a cut. */
       stings: async (graphic) => {
-        const made = stings && await transitionIn(folderOf(graphic));
+        const made = stings && !about(graphic)?.elsewhere && await transitionIn(folderOf(graphic));
         if (!made) return null;
         const last = bench.project.stinger;
         const programs = Object.entries(PROGRAMS).map(([id, name]) => ({ id, name, rates: ratesFor(id, about(graphic)) }));
@@ -437,7 +440,17 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       stopstinger: () => drawing?.stop.abort(),
       copy: (text) => copy(String(text)),
       /** All the graphics in one file for NoaCG Studio. */
-      pack: () => write(`${bench.project.name}.json`, bench.graphics.map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
+      pack: () => write(`${bench.project.name}.json`, ours(bench.graphics).map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
+      /** How one that was made elsewhere differs from the way it came. */
+      changes: async (graphic) => { const { same, changed, added, removed } = await bench.goesOut(String(graphic), false); return { same, changed, added, removed }; },
+      /** Such a one as a file of the kind it came as. */
+      asitcame: async (graphic) => {
+        const { file: name, bytes } = await bench.goesOut(String(graphic));
+        const file = await where(name);
+        if (!file) return false;
+        await fs.writeFile(file, bytes);
+        return path.basename(file);
+      },
     },
   };
 }
