@@ -7,15 +7,15 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52228312879"
     },
-    "e2e/configured/late-commit-notice.spec.ts": {
-      "since": "2026-12-28",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52284025371"
-    },
     "e2e/configured/live-ready.spec.ts": {
       "since": "2026-12-28",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52313271997"
+    },
+    "e2e/configured/phone-page.spec.ts": {
+      "since": "2026-12-28",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52359827642"
     },
     "e2e/output-debate-clock.spec.ts": {
       "since": "2026-12-28",
@@ -84,6 +84,10 @@
     "e2e/configured/hosted-reveal-after-reload.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
+    },
+    "e2e/configured/late-commit-notice.spec.ts": {
+      "count": 2,
+      "last": "2026-12-28"
     },
     "e2e/configured/late-send-abandoned.spec.ts": {
       "count": 17,

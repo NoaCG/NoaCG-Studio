@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useTemplateStore } from '../store/templateStore';
+import { bareKeyHeld } from './home/strayPress';
 
 // Who owns a keystroke, in ONE place: a typing field, a modal surface, or the editor's own
 // shortcuts. Every surface asks the same question here and gets the same answer, so there is
@@ -33,6 +34,16 @@ export function editorShortcutsLive(target?: EventTarget | null): boolean {
 
 /** True while focus sits on something Space/Enter would activate. */
 export const activatableFocus = () => focusIn(ACTIVATABLE);
+
+/**
+ * True for a quick Space meant for a button that its own press just took off the page (an Unpin,
+ * home/strayPress.ts): the focus fell to the bare page, where Space is Take. A surface that acts on
+ * Space there asks this on every keydown, auto-repeat included, and does nothing with a stray one.
+ */
+export const strayKey = (e: KeyboardEvent): boolean =>
+  e.key === ' '
+  && (!document.activeElement || document.activeElement === document.body)
+  && bareKeyHeld(e.timeStamp);
 
 /**
  * Every modal surface calls this. Counted rather than flagged so stacked modals close correctly,

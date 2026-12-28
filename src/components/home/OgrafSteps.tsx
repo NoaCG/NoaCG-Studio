@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { OGRAF_STEP_GOTO_MAX } from '../../control/ografSteps';
 
 /** The step controls of an imported OGraf package (#1775), as the page works them out. */
@@ -18,9 +18,9 @@ export interface OgrafStepsView {
 /** Up to this many steps are a button each; more, or a count only the graphic knows, is typed. */
 const STEP_BUTTONS_MAX = 12;
 
-/** One row, as ± LIVE NUMBERS: go to a step, and whether steps animate. « Back and » Next are on
+/** One row under the card's own: go to a step, and whether steps animate. « Back and » Next are on
  *  the verb bar, as for every graphic. */
-export default function OgrafSteps({ steps, head, tail }: { steps: OgrafStepsView; head?: ReactNode; tail?: ReactNode }) {
+export default function OgrafSteps({ steps }: { steps: OgrafStepsView }) {
   const [typed, setTyped] = useState('1');
   const { count, at, live, skip } = steps;
   const target = Number(typed);
@@ -29,7 +29,6 @@ export default function OgrafSteps({ steps, head, tail }: { steps: OgrafStepsVie
   return (
     <div className="pd-actions pd-live-numbers" data-testid="ograf-steps">
       <span className="pd-actions-kicker">STEPS</span>
-      {head}
       {count > 0 && count <= STEP_BUTTONS_MAX ? (
         <div className="pd-actions-row" role="group" aria-label="Go to step">
           {Array.from({ length: count }, (_, i) => (
@@ -75,7 +74,6 @@ export default function OgrafSteps({ steps, head, tail }: { steps: OgrafStepsVie
         <input type="checkbox" checked={skip} onChange={(e) => steps.setSkip(e.target.checked)} data-testid="ograf-step-skip" />
         Skip animation
       </label>
-      {tail}
     </div>
   );
 }

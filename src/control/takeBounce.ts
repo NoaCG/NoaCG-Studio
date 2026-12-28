@@ -3,6 +3,7 @@
 // a stop about 60 ms after the play and the graphic flashed on air for a tenth of a second (on air
 // 2026-11-30). This remembers what this page last took and when; the dispatcher ignores a CLICK
 // that would take that same cue or folder off within TAKE_BOUNCE_MS. Keys and panels never bounce.
+// A button that something ELSE turned is ./takeTurned.ts.
 // Runs in Node (scripts/verb-dispatch.test.mjs).
 
 /** Longer than any double-click (60-70 ms on air, the OS default tops out near 500 ms but a

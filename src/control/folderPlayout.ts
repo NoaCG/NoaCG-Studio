@@ -42,6 +42,7 @@ import { clockRank, runTogether, togetherNote, togetherPlan } from './serverPlay
 import { controlReadOnly, isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { hasOscOut } from './oscSend.ts';
 import { storePart, type StorePart } from './storePart.ts';
+import { leftOnNote } from './liveControls.ts';
 import { notTakenNote } from './offOutputs.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { ALL_FOLDERS, canWait, createEndsBook, newEnds, withEnds, type Ending, type FolderEnds } from './folderEnds.ts';
@@ -129,6 +130,8 @@ export interface FolderPage {
   /** The same for the Outs of a One-by-one step that has a next cue: dropped when late and the server
    *  cannot be reached, as its Take is (#4830). Called at the press; what it returns sends them. */
   stepOuts: () => FolderPage['send'];
+  /** Whether a late Out for one cue goes (./graphicVerbs.ts). */
+  judgeOut: (graphic: string, cueId: string) => Promise<{ goes: boolean; up?: string; later?: true }>;
   /** Up on air as the next press meets it, this page's own presses still out included. */
   isUp: (graphic: string) => boolean;
   /** Only where other pages can be open, a published production: what an Out needs to end the folder
@@ -466,6 +469,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       }
       return;
     }
+    // Another cue took the graphic meanwhile: it stays.
+    const { goes, up, later } = await p.judgeOut(m.graphic, m.cue.id);
+    if (!goes && up) stayed(p, run, leftOnNote(m.cue.label, m.graphic, p.cues.find((c) => c.id === up)?.label, later));
+    if (!goes || !session.alive()) return;
     const settle = p.selectionAired ? pressOuts(p.selectionAired, [m.graphic]) : null;
     const sent = await p.send([clearCueItems(m.graphic)], 'Out');
     settle?.(sent);
@@ -658,7 +665,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const up = members.filter((c) => isServerCue(c) && onAirNow(p, c)).map((cue) => ({ cue, at: heldAt(p, p.itemOf(cue)?.id ?? '') }));
     for (const { cue, at } of up) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
-      if (off?.ok) stopped?.outs.push({ at, came: 'off' });
+      if (off?.ok || off?.gone) stopped?.outs.push({ at, came: off.ok ? 'off' : 'gone' });
       else if (stopped && off?.unheld) unheld.push({ at, note: off.note, since: stopped.outs.length });
       else if (off) {
         notes.push(off.note);
@@ -720,7 +727,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   const offWith = async (p: FolderPage, cues: readonly ShowCue[], step?: StepOuts): Promise<boolean> => {
     for (const cue of cues.filter(isServerCue)) {
       const res = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
-      if (res && !res.ok) {
+      if (res && !res.ok && !res.gone) {
         p.note(res.note);
         return false;
       }

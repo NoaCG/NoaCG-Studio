@@ -2,13 +2,13 @@
 // covers: src/components/home/CueEditor.tsx
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
-// covers: src/components/home/{CueActions,LiveCard}.tsx, src/control/liveCard.ts, src/model/liveCardTrial.ts, src/styles/live-card.css
+// covers: src/components/home/{CueActions,LiveCard}.tsx, src/components/home/strayPress.ts, src/control/liveCard.ts, src/styles/live-card.css
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts, src/control/{takesOut,pinChips}.ts
 // covers: src/components/home/CueRundown.tsx, src/model/profile.ts
 // covers: src/control/cueDraft.ts
 // focus
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { settleDurableWrites } from './_durable';
 import { refuseNextProductionSave } from './_storage';
@@ -24,12 +24,12 @@ import { parkFocusOffControls } from './_keys';
 // COMPACT (owner, 2026-10-03: "use the space efficiently, so we don't get long vertical pages ...
 // the button texts should be short and to the point"). The block has no sentence under its head and
 // one on-air status, and its sections sit side by side, so its HEIGHT is pinned here: the duel
-// score and the quiz in one row of buttons, the twelve-action hockey scorebug in two.
+// score and the quiz in under 100 px, the twelve-action hockey scorebug, figures too, in under 150.
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
 /** A production holding one catalog graphic, opened on its Playout page. */
-async function catalogProduction(page: Page, variant: string, name: string, query = ''): Promise<void> {
+async function catalogProduction(page: Page, variant: string, name: string): Promise<void> {
   await page.goto('/app');
   await page.keyboard.press('Escape');
   const id = await page.evaluate(
@@ -47,14 +47,14 @@ async function catalogProduction(page: Page, variant: string, name: string, quer
     { variant, name },
   );
   await settleDurableWrites(page);
-  await page.goto(`/app${query}#/production/${id}`);
+  await page.goto(`/app#/production/${id}`);
   await expect(page.getByTestId('production-page')).toBeVisible();
 }
 
 /** How many rows the block's buttons sit in, and how tall the block is. */
 async function blockRows(page: Page): Promise<{ rows: number; height: number }> {
-  return page.getByTestId('cue-actions').evaluate((el) => {
-    const tops = new Set([...el.querySelectorAll('.pd-actions-groups button')].map((b) => Math.round(b.getBoundingClientRect().top)));
+  return page.getByTestId('live-block').evaluate((el) => {
+    const tops = new Set([...el.querySelectorAll('button.pd-action')].map((b) => Math.round(b.getBoundingClientRect().top)));
     return { rows: tops.size, height: el.getBoundingClientRect().height };
   });
 }
@@ -69,6 +69,27 @@ async function slots(page: Page, within = 'cue-actions'): Promise<Record<string,
       }),
     ),
   );
+}
+
+/** Everything on the card that works while its buttons are edited stands where it stood. */
+async function editingMovesNothing(card: Locator, where: string): Promise<void> {
+  const places = () =>
+    card.evaluate((el) =>
+      [...el.querySelectorAll<HTMLElement>('.pd-card-row :is(button, .pd-card-value, .pd-card-state, .pd-card-team-name)')]
+        .filter((b) => !b.closest('.pd-card-section, .pd-actions-more, .pd-card-reset'))
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          return [b.dataset.testid ?? b.textContent, Math.round(r.x - el.getBoundingClientRect().x), Math.round(r.y - el.getBoundingClientRect().y), Math.round(r.width)];
+        }),
+    );
+  const before = await places();
+  await card.getByTestId('cue-actions-arrange').click();
+  await expect(card.getByTestId('cue-actions-arranging')).toBeVisible();
+  await expect(card.locator('.pd-card-row .pd-action:visible')).toHaveCount(0);
+  expect(await places(), where).toEqual(before);
+  await card.getByTestId('cue-actions-arrange').click();
+  await expect(card.getByTestId('cue-actions-arranging')).toHaveCount(0);
+  expect(await places(), where).toEqual(before);
 }
 
 /** Whether the element is wholly on screen, inside the control area's scroller too. */
@@ -104,10 +125,11 @@ test('the hockey scorebug: its clock and goal buttons show without scrolling, ab
 
   // THE AC: the buttons pressed all game, wholly on screen at 1600x900.
   for (const id of ['clockStart', 'clockStop', 'goalA', 'goalB']) await onScreen(page, `cue-action-${id}`);
-  // COMPACT: four sections side by side, twelve buttons in two rows, and no sentence in the block.
+  // COMPACT: a line per team, the clock's and the game's buttons in two rows under them, and no sentence.
+  // Its three figures stand in the same lines; they had a block of their own under a 140 px one.
   const hockey = await blockRows(page);
-  expect(hockey.rows, 'the twelve hockey actions sit in two rows').toBe(2);
-  expect(hockey.height).toBeLessThan(140);
+  expect(hockey.rows, 'two teams, and ten other hockey actions in two rows').toBe(4);
+  expect(hockey.height, 'the whole card, its figures too').toBeLessThan(150);
   await expect(actions.locator('p')).toHaveCount(0);
 
   // Take it, start the clock, score: the presses work from where they now sit.
@@ -156,7 +178,7 @@ test('the answer board quiz: every answer action shows without scrolling', async
   const actionsTop = (await page.getByTestId('cue-actions').boundingBox())!.y;
   const editorTop = (await page.getByTestId('cue-editor').boundingBox())!.y;
   expect(actionsTop).toBeLessThan(editorTop);
-  // Reset sits in the block's head, beside Arrange: one press, no list to open (#2181).
+  // Reset sits beside Edit buttons: one press, no list to open (#2181).
   await expect(page.getByTestId('cue-actions-reset')).toBeVisible();
   await expect(page.getByTestId('cue-actions-recovery')).toHaveCount(0);
 });
@@ -186,7 +208,7 @@ test('» Next names its target: the answer board at Question reads Reveal correc
   await expect(page.getByTestId('verb-next')).toBeDisabled();
 });
 
-test('the duel score: one compact row, and its point buttons name the players ON AIR', async ({ page }) => {
+test('the duel score: compact, and its point buttons name the players ON AIR', async ({ page }) => {
   test.setTimeout(60_000);
   // sb26, the two-player score whose long labels ("Take one back from player 1") the owner looked
   // at on 2026-10-03.
@@ -196,23 +218,22 @@ test('the duel score: one compact row, and its point buttons name the players ON
   const pointA = page.getByTestId('cue-action-pointA');
   const pointB = page.getByTestId('cue-action-pointB');
 
-  // ONE status, the chip: no "act on air" beside it and no sentence under the head.
-  await expect(chip).toHaveText('not on air');
+  // ONE status: no "act on air" beside it and no sentence under the head.
+  await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
   await expect(actions).not.toContainText('act on air');
   await expect(actions.locator('p')).toHaveCount(0);
   // Nothing on air yet: the buttons read the fallbacks, never the editor's names.
-  await expect(pointA).toHaveText('⚡ +1 P1');
-  await expect(pointB).toHaveText('⚡ +1 P2');
+  await expect(pointA).toHaveAccessibleName('+1 P1');
+  await expect(pointB).toHaveAccessibleName('+1 P2');
 
   await page.getByTestId('verb-take').click();
   await expect(chip).toContainText('Live');
-  // Short, P1 then P2 left to right, every section in one row of the 1600-wide page.
-  await expect(actions.locator('.pd-actions-groups button')).toHaveText(['⚡ +1 ALEX', '⚡ +1 SAM', '⚡ −1 ALEX', '⚡ −1 SAM', '⚡ Final', '⚡ Reset 0-0']);
+  // Short words, each player's own beside the name, and the match's own two last.
+  await expect(actions.locator('button.pd-action')).toHaveText(['+1', '−1', '+1', '−1', 'Final', 'Reset 0-0']);
   const duel = await blockRows(page);
-  expect(duel.rows).toBe(1);
   expect(duel.height).toBeLessThan(100);
   const before = await slots(page);
-  expect(before['cue-action-pointA'].x).toBeLessThan(before['cue-action-pointB'].x);
+  expect(before['cue-action-pointA'].y).toBeLessThan(before['cue-action-pointB'].y);
   // The hover still says what the press does, with the name whole.
   await expect(pointA).toHaveAttribute('title', /\+1 ALEX on the live graphic and moves Score 1 with it/);
 
@@ -220,58 +241,54 @@ test('the duel score: one compact row, and its point buttons name the players ON
   const name1 = page.getByTestId('cue-field-f0');
   await name1.fill('ALEXANDRA THE GREAT');
   await expect(page.getByTestId('cue-unsent')).toBeVisible();
-  await expect(pointA).toHaveText('⚡ +1 ALEX');
-  // Sent, it reads the new name at once, and NOTHING MOVES: the slot is fixed, the long name
-  // truncates on one line and the hover carries it whole.
+  await expect(pointA).toHaveAccessibleName('+1 ALEX');
+  // Sent, it reads the new name at once, and NOTHING MOVES: the button shows its word only, and the
+  // hover carries the name whole.
   await page.getByTestId('verb-update').click();
-  await expect(pointA).toHaveText('⚡ +1 ALEXANDRA THE GREAT');
+  await expect(pointA).toHaveAccessibleName('+1 ALEXANDRA THE GREAT');
   await expect(pointA).toHaveAttribute('title', /ALEXANDRA THE GREAT/);
   expect(await slots(page)).toEqual(before);
-  expect(await pointA.evaluate((b) => b.scrollWidth > b.clientWidth), 'the long name truncates in its slot').toBe(true);
+  expect(await pointA.evaluate((b) => b.scrollWidth <= b.clientWidth), 'the word is read whole').toBe(true);
 
   // Two players with one name stay apart: P1 SAM and P2 SAM.
   await name1.fill('SAM');
   await page.getByTestId('verb-update').click();
-  await expect(pointA).toHaveText('⚡ +1 P1 SAM');
-  await expect(pointB).toHaveText('⚡ +1 P2 SAM');
-  await expect(page.getByTestId('cue-action-undoB')).toHaveText('⚡ −1 P2 SAM');
+  await expect(pointA).toHaveAccessibleName('+1 P1 SAM');
+  await expect(pointB).toHaveAccessibleName('+1 P2 SAM');
+  await expect(page.getByTestId('cue-action-undoB')).toHaveAccessibleName('−1 P2 SAM');
   // An empty name on air reads its fallback.
   await name1.fill('');
   await page.getByTestId('verb-update').click();
-  await expect(pointA).toHaveText('⚡ +1 P1');
-  await expect(pointB).toHaveText('⚡ +1 SAM');
+  await expect(pointA).toHaveAccessibleName('+1 P1');
+  await expect(pointB).toHaveAccessibleName('+1 SAM');
   expect(await slots(page)).toEqual(before);
 
   // The press still scores the player it names.
   await pointB.click();
   await expect(page.getByTestId('cue-field-f3')).toHaveValue('1');
 
-  // A RENAME IN ARRANGE WINS: the operator's word stays when the name on air changes.
+  // A RENAME WINS: the operator's word stays when the name on air changes.
   await page.getByTestId('cue-actions-arrange').click();
   await page.getByTestId('arrange-name-pointB').fill('Goal right');
   await page.getByTestId('arrange-name-pointB').press('Enter');
   await page.getByTestId('cue-actions-arrange').click();
-  await expect(pointB).toHaveText('⚡ Goal right');
+  await expect(pointB).toHaveAccessibleName('Goal right');
   await page.getByTestId('cue-field-f2').fill('BEA');
   await page.getByTestId('verb-update').click();
-  await expect(page.getByTestId('cue-action-undoB')).toHaveText('⚡ −1 BEA');
-  await expect(pointB).toHaveText('⚡ Goal right');
+  await expect(page.getByTestId('cue-action-undoB')).toHaveAccessibleName('−1 BEA');
+  await expect(pointB).toHaveAccessibleName('Goal right');
 });
 
-// ON TRIAL (#4685): the same controls as one compact card, drawn only in a tab opened with `?livecard`.
-test('the live card on trial: a row per player with name, figure and buttons, and nothing moves on air', async ({ page }) => {
+// THE CARD (#4685): a player's row says the name once, with the figure and the buttons beside it.
+test('the live card: a row per player with name, figure and buttons, and nothing moves on air', async ({ page }) => {
   test.setTimeout(60_000);
-  await catalogProduction(page, 'sb26', 'Duel', '?livecard');
+  await catalogProduction(page, 'sb26', 'Duel');
   const card = page.getByTestId('live-block');
   const players = card.getByTestId('live-card-team');
-  const state = card.getByTestId('machine-state-chip');
+  const state = card.getByTestId('live-card-state');
   const pointA = card.getByTestId('cue-action-pointA');
   const height = async () => Math.round((await card.boundingBox())!.height);
   const read = async () => ({ height: await height(), slots: await slots(page, 'live-block') });
-
-  // The tab remembers the trial, whatever its address says next.
-  await expect(card).toBeVisible();
-  await page.goto(page.url().replace('?livecard', ''));
 
   // Off air: what a Take would send, and every press greyed with its reason.
   await expect(state).toHaveText('Off air');
@@ -281,7 +298,7 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await expect(pointA).toBeDisabled();
   await expect(card.getByTestId('live-number-f1-up')).toHaveAttribute('title', /not on air/);
   const off = await read();
-  expect(off.height, 'one card, shorter than a row of the block it replaces and its figures').toBeLessThan(90);
+  expect(off.height, 'one card, with the figures, in little over two rows of buttons').toBeLessThan(90);
 
   await page.getByTestId('verb-take').click();
   // Unpublished, nothing here is on air, and the card says so as the rundown does.
@@ -350,17 +367,24 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   expect(await card.getByTestId('live-value-f1').evaluate((v) => v.scrollWidth <= v.clientWidth), 'the figure is read whole').toBe(true);
   expect(await read()).toEqual(two);
 
-  // Editing the buttons is today's block, and the card comes back with the new word.
-  await card.getByTestId('cue-actions-arrange').click();
+  // Editing the buttons keeps the state, Out and the figures of what is up; only the buttons give way. The
+  // press keeps the keyboard's place, and the card comes back with the new word.
+  await card.getByTestId('cue-actions-arrange').press('Enter');
+  await expect(card.getByTestId('cue-actions-arrange')).toBeFocused();
+  await expect(card.getByTestId('cue-action-final')).toBeHidden();
+  await expect(state).toContainText('Up, not live');
+  await expect(card.getByTestId('live-block-out')).toBeEnabled();
+  await card.getByTestId('live-number-f3-up').click();
+  await expect(card.getByTestId('live-value-f3')).toHaveText('2');
   await page.getByTestId('arrange-name-final').fill('End the match');
   await page.getByTestId('arrange-name-final').press('Enter');
   await page.getByTestId('cue-actions-arrange').click();
   await expect(card.getByTestId('cue-action-final')).toHaveText('End the match');
 });
 
-test('the live card on trial: one Pin brings a cue and its buttons, and Play and Out keep their places', async ({ page }) => {
+test('the live card: one Pin brings a cue and its buttons, and Play and Out keep their places', async ({ page }) => {
   test.setTimeout(60_000);
-  await catalogProduction(page, 'sb26', 'Duel', '?livecard');
+  await catalogProduction(page, 'sb26', 'Duel');
   await page.evaluate(async () => {
     const shows = await __noacgImport('/src/model/shows.ts');
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
@@ -376,7 +400,7 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await expect(rows).toHaveCount(3);
   const row = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
   const card = page.locator('[data-testid="live-block"][data-graphic="Sticker Score"]');
-  const state = card.getByTestId('machine-state-chip');
+  const state = card.getByTestId('live-card-state');
   const plays = card.getByTestId('live-block-play');
   const out = card.getByTestId('live-block-out');
   const pinItem = async (name: string) => {
@@ -389,8 +413,11 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await expect(card).toHaveCount(0);
   const item = await pinItem('Sticker Score');
   await expect(item).toHaveText('Pin');
-  await expect(page.getByTestId('cue-pin-live')).toHaveCount(0);
+  const marked = rows.filter({ has: page.getByRole('img', { name: 'Pinned' }) }).locator('.pd-cue-label strong');
+  await expect(marked).toHaveCount(0);
   await item.click();
+  // Its row is marked, and the graphic's other cue, which has no Play on the page, is not.
+  await expect(marked).toHaveText(['Sticker Score']);
   // Its buttons and its Play are one card, and it is no chip as well.
   await expect(card).toBeVisible();
   await expect(page.getByTestId('pin-chip')).toHaveCount(0);
@@ -438,12 +465,14 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await page.getByTestId('pin-out').click();
   await expect(strap).toHaveAccessibleName('Off air');
 
+  await expect(marked).toHaveCount(3);
   // Unpinning one cue keeps the card for the other. The card's own pin takes the rest, and says so.
   const unpin = await pinItem('Sticker Score');
   await expect(unpin).toHaveText('Unpin');
   await unpin.click();
   // What is up is Second half, and the one Play left says which cue it is. Another is pinned than is up.
   await expect(plays).toHaveText(['Play Second half']);
+  await expect(marked).toHaveText(['Second half', 'Strap']);
   await row('Sticker Score').locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
   await expect(card.locator('.pd-card-cue')).toHaveText('Sticker Score');
@@ -470,10 +499,112 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   expect(step.x + step.width).toBeLessThanOrEqual(off.x);
 });
 
+// Unpinning with nothing on air takes the card away at once and the one below moves up into its place.
+test('a quick series of presses on Unpin stops there: it never reaches what moved up, and Space takes nothing', async ({ page }) => {
+  await catalogProduction(page, 'sb26', 'Duel');
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    for (const [variant, name] of [['sb26', 'Final'], ['lt01', 'Strap'], ['lt01', 'Guest'], ['lt01', 'Host']]) {
+      const tpl = variantById(variant)!.create({});
+      tpl.name = name;
+      shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name }).doc!.id });
+    }
+  });
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(5);
+  const row = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
+  const marked = rows.filter({ has: page.getByRole('img', { name: 'Pinned' }) }).locator('.pd-cue-label strong');
+  await row('Host').locator('.pd-cue-label').click();
+  for (const name of ['Sticker Score', 'Final', 'Strap', 'Guest']) {
+    await row(name).getByTestId('cue-menu').click();
+    await page.getByTestId('cue-pin').click();
+  }
+  await expect(marked).toHaveText(['Sticker Score', 'Final', 'Strap', 'Guest']);
+  const cards = page.getByTestId('live-block');
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByTestId('pin-chip')).toHaveCount(2);
+  const middle = async (what: Locator) => {
+    const box = (await what.boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+
+  // Another card's pin is under the pointer after the first press. The series ends at the first.
+  const at = await middle(cards.first().getByTestId('live-pin'));
+  for (let press = 0; press < 5; press++) {
+    await page.mouse.click(...at);
+    await page.waitForTimeout(120);
+  }
+  await expect(marked).toHaveText(['Final', 'Strap', 'Guest']);
+  expect(await middle(cards.first().getByTestId('live-pin'))).toEqual(at);
+  // A press elsewhere is taken at once, and there too once the moment is over.
+  await page.waitForTimeout(800);
+  await page.mouse.click(...at);
+  await expect(marked).toHaveText(['Strap', 'Guest']);
+
+  // The cross of a deleted cue's chip, the same: the next chip moves up with its Play.
+  await row('Strap').getByTestId('cue-menu').click();
+  await page.getByTestId('delete-cue').click();
+  const chips = page.getByTestId('pin-chip');
+  const cross = await middle(page.getByTestId('pin-unpin'));
+  await page.mouse.dblclick(...cross);
+  await expect(chips).toHaveCount(1);
+  await page.waitForTimeout(800);
+  await expect(chips.getByTestId('pin-state')).toHaveAccessibleName('Off air');
+
+  // From the keyboard the focus falls to the page, where Space is Take.
+  await row('Sticker Score').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-pin').click();
+  await page.waitForTimeout(800);
+  await cards.getByTestId('live-pin').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(marked).toHaveText(['Guest']);
+  await page.waitForTimeout(800);
+  await expect(row('Host')).not.toHaveClass(/\b(on-air|up-here)\b/);
+  await expect(page.getByTestId('verb-take')).not.toContainText('TAKE OFF');
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('verb-take')).toContainText('TAKE OFF');
+});
+
+// Its teams are known from its buttons alone ("Goal {team}"): the card kept no team, and no place, without them.
+test('editing the buttons moves neither Out nor a figure, on a board whose teams only its buttons name', async ({ page }) => {
+  await catalogProduction(page, 'sb26', 'Duel');
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    const tpl = variantById('sb26')!.create({});
+    tpl.name = 'Board';
+    ['Home team', 'Home score', 'Away team', 'Away score'].forEach((title, i) => (tpl.fields[i].title = title));
+    shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name: 'Board' }).doc!.id });
+  });
+  const row = page.getByTestId('cue-list').locator('.pd-cue').filter({ has: page.getByText('Board', { exact: true }) });
+  await row.getByTestId('cue-menu').click();
+  await page.getByTestId('cue-pin').click();
+  const card = page.locator('[data-testid="live-block"][data-graphic="Board"]');
+  await expect(card.getByTestId('live-card-team')).toHaveCount(2);
+  await card.getByTestId('live-block-play').click();
+  await expect(card.getByTestId('live-block-out')).toBeEnabled();
+  for (const width of [1600, 1366, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await editingMovesNothing(card, `at ${width}`);
+  }
+  // An arrangement that takes a team's buttons away moves the card only once it is Done.
+  await card.getByTestId('cue-actions-arrange').click();
+  const out = await card.getByTestId('live-block-out').boundingBox();
+  await card.getByTestId('arrange-hide-pointA').click();
+  await expect(card.getByTestId('live-card-team')).toHaveCount(2);
+  expect(await card.getByTestId('live-block-out').boundingBox()).toEqual(out);
+});
+
 // The widest cards there are: the two sports sets' scoreboards, the hockey one also with two buttons lifted out.
-test('the live card on trial: in every window its buttons are read whole, inside the card and off each other', async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.goto('/app?livecard');
+/** Every button and figure of the two scoreboards, looked at in each window width. */
+async function readWhole(page: Page, widths: number[]): Promise<void> {
+  await page.goto('/app');
   await page.keyboard.press('Escape');
   const card = page.getByTestId('live-block');
   for (const [pack, lifted] of [['home-ground', []], ['home-ice', []], ['home-ice', ['clockStart', 'clockStop']]] as const) {
@@ -493,12 +624,14 @@ test('the live card on trial: in every window its buttons are read whole, inside
     await page.goto(`/app#/production/${id}`);
     await expect(card).toBeVisible();
     await expect(card.getByTestId('cue-actions-pinned')).toHaveCount(lifted.length ? 1 : 0);
-    for (const width of [1536, 1366, 1180, 820, 390, 320]) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       const faults = () =>
         card.evaluate((el) => {
           const box = el.getBoundingClientRect();
-          const all = [...el.querySelectorAll('button, .pd-card-value')].map((b) => ({ b, r: b.getBoundingClientRect() }));
+          // On a phone Edit buttons is not drawn.
+          const all = [...el.querySelectorAll('button, .pd-card-value')].map((b) => ({ b, r: b.getBoundingClientRect() })).filter((x) => x.r.width > 0);
+          if (all.length < 12) return [`only ${all.length} drawn`];
           return all.flatMap(({ b, r }, i) => [
             ...(b.scrollWidth > b.clientWidth + 1 ? [`cut: ${b.textContent}`] : []),
             ...(r.left < box.left || r.right > box.right || r.bottom > box.bottom ? [`outside: ${b.textContent}`] : []),
@@ -506,8 +639,24 @@ test('the live card on trial: in every window its buttons are read whole, inside
           ]);
         });
       await expect.poll(faults, { message: `${pack} at ${width}` }).toEqual([]);
+      // Edit buttons moves nothing that goes on working beside it. On a phone it is not drawn.
+      if (width > 900) await editingMovesNothing(card, `${pack} at ${width}`);
     }
   }
+}
+
+test('the live card: in every window its buttons are read whole, inside the card and off each other', async ({ page }) => {
+  test.setTimeout(90_000);
+  await readWhole(page, [1536, 1366, 1180, 820, 390, 320]);
+});
+
+test.describe('on a tablet', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  // Its plus and minus are a finger wide, in windows as wide as a laptop's.
+  test('the live card: its buttons are read whole there too', async ({ page }) => {
+    test.setTimeout(90_000);
+    await readWhole(page, [1366, 1180, 1024]);
+  });
 });
 
 // U and N are keys of their own (components/playoutKeys.ts), and until phase 12 of the
