@@ -58,6 +58,8 @@ const says = (words) => fs.writeFileSync(path.join(root, 'say.txt'), words);
 /** How many microphones the page holds open. */
 const open = () => window.evaluate(() => window.tracks.filter(({ readyState }) => readyState === 'live').length);
 const agentGot = () => window.locator('#talk .person').count();
+/** Whether the page knows that the engine is here. */
+const here = async () => await window.locator('#dictating button').count() > 0;
 const press = () => window.click('#transcribe');
 async function listen() {
   await press();
@@ -117,7 +119,7 @@ try {
   release();
   await press();
   await window.click('#dictation button:has-text("Download dictation")');
-  await until(async () => (await view()).speech.has, true);
+  await until(here, true);
   await until(line, '');
   assert.equal(await open(), 0);
 
@@ -188,6 +190,24 @@ try {
     assert.deepEqual([await message(), await agentGot()], ['Make it blue', before]);
     await window.fill('#message', '');
   }
+  // Or when there was nothing more to write.
+  await listen();
+  says('Make it blue');
+  await until(message, 'Make it blue');
+  await wait(1200);
+  await window.dblclick('#send');
+  await wait(1000);
+  assert.deepEqual([await message(), await agentGot()], ['Make it blue', before]);
+  await window.fill('#message', '');
+  // Nothing is put into the middle of a word that is being typed.
+  await listen();
+  says('Hello');
+  await window.locator('#message').pressSequentially('goodmorningeverybody', { delay: 120 });
+  assert.equal(await message(), 'goodmorningeverybody');
+  await until(message, 'goodmorningeverybody Hello');
+  await window.keyboard.press('Escape');
+  await until(line, '');
+  await window.fill('#message', '');
   // With the keyboard alone Ctrl+Z is about the words too.
   await window.focus('#transcribe');
   await window.keyboard.press('Space');
@@ -250,11 +270,11 @@ try {
   says('broken');
   await window.click('#settings');
   await window.click('#dictating button:has-text("Remove")');
-  await until(async () => (await view()).speech.has, false);
+  await until(here, false);
   await window.click('#options button:has-text("Close")');
   await press();
   await window.click('#dictation button:has-text("Download dictation")');
-  await until(async () => (await view()).speech.has, true);
+  await until(here, true);
   await press();
   await until(line, 'The speech engine cannot start. Remove the download in the settings and get it again.');
   assert.equal(await open(), 0);
@@ -345,7 +365,7 @@ try {
   // ── The settings take it off the computer ──
   await window.click('#settings');
   await window.click('#dictating button:has-text("Remove")');
-  await until(async () => (await view()).speech.has, false);
+  await until(here, false);
   assert.equal(fs.existsSync(path.join(root, 'data', 'speech')), false);
   await window.click('#options button:has-text("Close")');
   // No sound and no words were kept by the program.

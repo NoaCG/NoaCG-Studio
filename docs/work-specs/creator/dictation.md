@@ -117,7 +117,7 @@ after a no counts only after a new start, and the window says that. The text tha
 | Who may open the microphone: each kind of page and wish, directly at the rule | Node tests |
 | The engine ends, hangs, is slow or never gets ready; five minutes; a changed engine file | Node tests with a stand-in engine |
 | A graphic, a control panel and the hidden window ask for it, before, during and after | window walk, with Chromium's pretend microphone, without its switch that says yes to everything |
-| A late microphone after a second press, after leaving, after closing | window walk with a delayed one |
+| A late microphone after a second press, after leaving | window walk with a delayed one |
 | Press, speak, words at the cursor, typing meanwhile, an open dialog, two times Ctrl+Z after the last words, leaving, two quick presses on Send, a held Enter key, a microphone that is missing, in use or refused, a refused message after a change of project | window walk, with a stand-in engine |
 | The real engine inside Electron on Windows and Linux | `creator-speech.yml`, by hand and when the engine changes, since the download is large. From the real address once there is one |
 | A real microphone, real voices, an ordinary laptop, Windows' own switch for the microphone | a person's own computer |
@@ -148,6 +148,7 @@ that is not there.
 
 ## Known limits
 
+- Only the removal on Windows asks about the model. On Linux the button in the settings takes it away.
 - Linux does not tell a program that the screen was locked. Creator asks once a second while it listens, and a desktop that does
   not answer ends it only when the lock takes the keyboard away, or after a minute without speech.
 - Sleep, closing the window while it listens, and a disk that fills up in the middle are handled and not tested.

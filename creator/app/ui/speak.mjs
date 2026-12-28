@@ -11,7 +11,7 @@ const QUIET = 80_000;
 const SILENT = 3000;
 /** No word is put in while the person is in the middle of one. */
 const TYPED = 700;
-/** So long after the last words nothing is sent: the second half of a double press comes before anybody read them. */
+/** So long after the end of a dictation nothing is sent: the second half of a double press comes before anybody read them. */
 const READ = 800;
 /** The 25 languages of the model. */
 const LANGUAGES = ['bg', 'hr', 'cs', 'da', 'nl', 'en', 'et', 'fi', 'fr', 'de', 'el', 'hu', 'it', 'lv', 'lt', 'mt', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'es', 'sv', 'uk'];
@@ -66,6 +66,10 @@ function shut() {
 }
 
 function be(next, why = null) {
+  // Also when no more words came: the press before only ended listening.
+  if (state === 'writing') wrote = Date.now();
+  // The button cannot be pressed while the last words are written, and would lose the keyboard to nobody.
+  if (next === 'writing' && document.activeElement === by('transcribe')) by('message').focus();
   state = next;
   if (next !== 'starting' && next !== 'listening') { turn += 1; shut(); }
   if (why) note = { why, text: WHY[why] ?? why };
@@ -75,8 +79,6 @@ function be(next, why = null) {
 /** Ends listening. The last words still come. */
 export function stop(why = null) {
   if (state !== 'starting' && state !== 'listening') return;
-  // The button cannot be pressed while the last words are written, and would lose the keyboard to nobody.
-  if (document.activeElement === by('transcribe')) by('message').focus();
   be(state === 'listening' ? 'writing' : 'off', why);
   void act('hearend');
 }
