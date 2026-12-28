@@ -435,7 +435,7 @@ export async function runSync(
   // What a pull may write over, as this pass listed it, so an edit made here meanwhile is seen
   // (`unchanged`). Taken now, before the pass writes anything, and only for the records it pulls: as
   // text, the whole library is one long task, and a press on the page waits for it (#4822). Every
-  // conflict is among them, because its winner is pulled.
+  // conflict it settles is among them, because its winner is pulled.
   const pulls = new Set(plan.toLocal.map(recordKey));
   const original = new Map(localRecs.filter((r) => pulls.has(recordKey(r))).map((r) => [recordKey(r), JSON.stringify(r)]));
   // The version of each record this pass leaves on each side (`updatedAt`), so that at its end an

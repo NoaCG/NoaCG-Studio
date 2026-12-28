@@ -310,7 +310,7 @@ test('an edit here of a record the last pass left alone is pushed: no false conf
   assert.equal(remote.rows.get('shared').body.name, 'Edit on one');
 });
 
-// What a pass compares before it writes over a record is taken for the records it pulls alone
+// What a pass compares before it writes over a record is taken only for the records it pulls
 // (#4822): the whole library as text held up every press on the page.
 
 /** `record`, counting in `read` each time its body is turned into text. */
