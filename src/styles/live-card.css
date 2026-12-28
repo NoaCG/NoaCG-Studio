@@ -4,7 +4,7 @@
 .pd-card-stack { --up: #d2363b; --quiet: #a3acba; display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
 /* Nothing in a practice is on air, so nothing in it is red (teams.css). */
 .pd-practice ~ .pd-body .pd-card-stack { --up: #2f7fc4; }
-.pd-card { container-type: inline-size; background: var(--bg-2, #14161c); border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 4px 8px 5px; }
+.pd-card { container-type: inline-size; background: var(--bg-2, #14161c); border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 3px 8px 4px; }
 .pd-card.live:not(.local) { border-color: var(--up); }
 .pd-card.live.local { border-color: var(--quiet); border-style: dashed; border-left-style: solid; }
 
@@ -36,8 +36,8 @@
 .pd-card.selected .pd-live-name { color: var(--accent); }
 .pd-card-main > .pd-card-state { width: 104px; }
 .pd-card-cue { width: 9em; font-size: 12.5px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-card-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; min-width: 0; }
-.pd-card-rest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; min-width: 0; }
+.pd-card-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px 12px; min-width: 0; }
+.pd-card-rest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px 12px; min-width: 0; }
 .pd-card-buttons { display: contents; }
 .pd-card-section, .pd-card-figure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .pd-card-caption, .pd-card-now { font-size: 11.5px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -55,8 +55,9 @@
 .pd-card .pd-card-raises .pd-action { font-weight: 700; }
 .pd-card .pd-card-raises .pd-action:not(:disabled) { background: #33445f; border-color: #6b83a6; color: #fff; }
 .pd-card .pd-card-raises .pd-action:hover:not(:disabled) { background: #3d5273; }
-/* A Reset clock is not filled, as a button for live use is. */
-.pd-card .pd-action.destructive { background: none; }
+/* A Reset clock looks like no other button and stands off from the one before it: a wrong press cannot be taken back. */
+.pd-card .pd-action.destructive { margin-left: 10px; background: none; border: 1px dashed #a8683c; color: #eba877; }
+.pd-card .pd-action.destructive:disabled { border-color: #6b4a33; color: var(--quiet); }
 /* A press's mark sits in the button's corner, so it widens nothing. */
 .pd-card .pd-action[data-press] { position: relative; }
 .pd-card .pd-action[data-press]::after { position: absolute; top: 2px; right: 3px; margin: 0; font-size: 9px; line-height: 1; }
@@ -66,11 +67,11 @@
 .pd-card-rest .pd-action.named { width: 9.5em; }
 
 /* TEAMS: a line each, their figures and button groups in columns with the headings once on top. */
-.pd-card-teams { --name: minmax(2.7em, 8em); display: grid; gap: 4px 12px; min-width: 0; font-size: 13px; }
+.pd-card-teams { --name: minmax(2.7em, 8em); display: grid; gap: 3px 12px; min-width: 0; font-size: 13px; }
 .pd-card-teams.columns > * { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
 /* Each named once, on top; with no room for columns the headings go and each row says its own. */
 .pd-card-teams.columns :is(.pd-card-section, .pd-card-figure) > .pd-card-caption { display: none; }
-.pd-card-headings { min-height: 18px; }
+.pd-card-headings { min-height: 16px; }
 .pd-card-headings > * { min-width: 0; display: flex; }
 .pd-card-teams:not(.columns) .pd-card-team { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
 .pd-card-team-name { flex: 0 1 8em; min-width: 2.7em; font-size: 13px; font-weight: 600; display: flex; }
@@ -81,17 +82,18 @@
 .pd-card-team .pd-card-section { flex-wrap: nowrap; }
 /* Only figures: read down one column and then the next, as the table itself is. */
 .pd-card-teams.cells { display: block; flex: 1 1 100%; columns: 285px; column-gap: 26px; }
-.pd-card-teams.cells .pd-card-team { flex-wrap: nowrap; break-inside: avoid; padding-bottom: 4px; }
+.pd-card-teams.cells .pd-card-team { flex-wrap: nowrap; break-inside: avoid; padding-bottom: 3px; }
 .pd-card-teams.cells .pd-card-team-name { flex: 1 1 7em; }
 
 /* THE BAND: name, state, Play and Out in one block; the teams; what is no team's, two lines high; the tools. */
-.pd-card.band .pd-card-main { width: 128px; }
-.pd-card.band .pd-live-name { flex: 0 0 100%; line-height: 18px; }
+.pd-card.band .pd-card-main { width: 128px; row-gap: 3px; }
+.pd-card.band .pd-live-name { flex: 0 0 100%; line-height: 16px; }
 .pd-card.band .pd-card-state { width: 100%; }
+.pd-card.band .pd-card-cue { order: 1; width: 100%; line-height: 28px; }
 .pd-card.band :is(.pd-card-play, .pd-card-out) { flex: 1 1 0; }
 .pd-card.band .pd-card-body { padding-left: 11px; border-left: 1px solid var(--border); }
-.pd-card-body > .pd-card-now { flex: 0 0 100%; height: 18px; line-height: 18px; }
-.pd-card.band .pd-card-tools { display: grid; grid-template-columns: 1fr auto; padding-top: 22px; align-self: stretch; align-content: start; }
+.pd-card-body > .pd-card-now { flex: 0 0 100%; height: 16px; line-height: 16px; }
+.pd-card.band .pd-card-tools { display: grid; grid-template-columns: 1fr auto; gap: 3px 4px; padding-top: 19px; align-self: stretch; align-content: start; }
 .pd-card.band .pd-pin-toggle { grid-column: 2; }
 .pd-card.band .pd-card-edit { grid-column: 1 / -1; }
 @container (min-width: 900px) {
@@ -99,8 +101,8 @@
   .pd-card.band .pd-card-body:not(:has(> .cells)) { flex-wrap: nowrap; }
   .pd-card.band .pd-card-teams:not(.cells) + .pd-card-rest { padding-left: 11px; border-left: 1px solid var(--border); }
   .pd-card.band .pd-card-teams:not(.cells) { flex: 0 1000 auto; min-width: auto; }
-  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) { display: grid; grid-template-rows: 18px auto; }
-  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) > .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: 28px 28px; grid-auto-flow: column; gap: 4px; }
+  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) { display: grid; grid-template-rows: 16px auto; row-gap: 3px; }
+  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) > .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: 28px 28px; grid-auto-flow: column; gap: 3px 4px; }
 }
 @container (max-width: 899.9px) {
   .pd-card.band .pd-card-rest { flex: 0 0 100%; }
@@ -112,15 +114,16 @@
 /* THE STACK: Plays by name, or no room beside them, and the teams below. */
 .pd-card.stack .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
 .pd-card.stack .pd-card-main { grid-area: main; }
-.pd-card.stack .pd-card-body { grid-area: body; }
+.pd-card.stack .pd-card-body { grid-area: body; align-items: flex-end; }
 
 @container (max-width: 700px) {
-  .pd-card .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
+  .pd-card:is(.band, .line, .stack) .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
   .pd-card-row > .pd-card-main { grid-area: main; }
   .pd-card-row > .pd-card-body { grid-area: body; }
   .pd-card.band .pd-card-main { width: auto; }
   .pd-card.band .pd-live-name { flex: 0 1 auto; }
   .pd-card.band .pd-card-state { width: 104px; }
+  .pd-card.band .pd-card-cue { order: 0; width: 9em; }
   .pd-card.band :is(.pd-card-play, .pd-card-out) { flex: none; }
   .pd-card.band .pd-card-body { padding-left: 0; border-left: 0; }
   .pd-card.band .pd-card-tools { display: flex; padding-top: 0; }
@@ -131,7 +134,7 @@
   .pd-card-headings > .pd-card-caption { display: none; }
   .pd-card-teams.columns :is(.pd-card-section, .pd-card-figure) > .pd-card-caption { display: inline; }
   .pd-card-teams .pd-card-team-name { flex: 1 1 100%; }
-  .pd-card .pd-card-row { grid-template: 'main' 'body' 'tools' / minmax(0, 1fr); }
+  .pd-card:is(.band, .line, .stack) .pd-card-row { grid-template: 'main' 'body' 'tools' / minmax(0, 1fr); }
   .pd-card .pd-card-tools { grid-area: tools; padding-left: 0; border-left: 0; justify-content: flex-start; }
 }
 @media (max-width: 900px) {

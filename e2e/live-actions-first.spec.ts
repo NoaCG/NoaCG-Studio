@@ -297,6 +297,10 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await card.getByTestId('live-number-f3-up').click();
   await expect(card.getByTestId('live-value-f3')).toHaveText('1');
 
+  // The point plays its move and the plus corrects in silence: a finger's slip from one is not on the other.
+  const [plus, point] = [(await card.getByTestId('live-number-f1-up').boundingBox())!, (await pointA.boundingBox())!];
+  expect(point.x - plus.x - plus.width).toBeGreaterThanOrEqual(10);
+
   // An unsent name is not on the card; sent, however long, it moves nothing.
   const name1 = page.getByTestId('cue-field-f0');
   await name1.fill('ALEXANDRA THE GREAT OF THE NORTHERN HALL');
