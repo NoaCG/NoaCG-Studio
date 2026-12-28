@@ -527,9 +527,14 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
 
   // ── PUBLISHED FIRST: air waits for Send, and then has the file at once. ──
   await takeNewest(THIRD);
-  const version = (await readyOf(airs[0]))?.v?.n ?? 0;
+  // The graphic on air keeps its own document until it is off, so its newer version is a change it waits with.
+  const version = async (air: Page) => {
+    const ready = (await readyOf(air)) as { v?: { n: number } | null; chg?: { v?: { n: number } } } | null;
+    return Math.max(ready?.v?.n ?? 0, ready?.chg?.v?.n ?? 0);
+  };
+  const before = await Promise.all(airs.map(version));
   await page.getByTestId('production-publish-changes').click();
-  for (const air of airs) await expect.poll(async () => (await readyOf(air))?.v?.n ?? 0, { timeout: 120_000 }).toBeGreaterThan(version);
+  for (const [i, air] of airs.entries()) await expect.poll(() => version(air), { timeout: 120_000 }).toBeGreaterThan(before[i]);
   await everywhere(SECOND, 'published, not sent');
   await sent(() => page.getByTestId('look-send').click());
   await everywhere(THIRD, 'sent');
