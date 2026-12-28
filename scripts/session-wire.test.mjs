@@ -1582,7 +1582,7 @@ test('THE HAND-OVER WAITS FOR THE JOIN\'S OWN READ (#1797): on a real numbered f
 
 test('the hand-over waits for a join read that reached the end of the log, not one that failed (#1698)', async () => {
   const wire = scriptedWire();
-  const page = fakePage();
+  const page = fakePage({ level: () => page.said.push('level') });
   const { stop } = start(wire, page);
   await boot(wire, { ...RESOLVED, seq: { epoch: 'e1', from: 7 } });
   wire.follows[0].answer.resolve(() => {});
@@ -1593,11 +1593,13 @@ test('the hand-over waits for a join read that reached the end of the log, not o
   follow.opts.onBusy(false);
   await flush();
   assert.deepEqual(wire.pings, [], 'the join read failed: nothing was read, so no ping yet');
+  assert.equal(page.said.includes('level'), false, 'nor does the page hear that it knows what is on air');
   follow.opts.onBusy(true);
   follow.opts.onLevel();
   follow.opts.onBusy(false);
   await flush();
   assert.equal(wire.pings.length, 1, 'a read reached the end: the one ping goes');
+  assert.equal(page.said.filter((s) => s === 'level').length, 1, 'and the page hears it');
   stop();
 });
 

@@ -102,6 +102,11 @@ concurrency:
 permissions:
   contents: read
 
+# Give up on a code download that has stopped, so that actions/checkout tries again (reviewed.yml has why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
 jobs:
   # 'true' only when CI has a run of this very commit. GitHub starts none for a pull request that
   # conflicts with main, so an open pull request alone does not count. No answer runs everything.
@@ -200,6 +205,16 @@ jobs:
         # On macOS this walk has not proven itself yet, and CI's run decides about the pull requests of others.
         # Until it went through twenty times in a row, only the run of a pushed branch has it.
         os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || needs.pull-request.outputs.covered == 'true' && '["macos-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        # The long walk alone, and everything else, so that a second try fits into the time as well.
+        part: [window, rest]
+        exclude:
+          - { os: macos-latest, part: rest }
+    outputs:
+      Linux-window: ${{ steps.walk.outputs.Linux-window }}
+      Linux-rest: ${{ steps.walk.outputs.Linux-rest }}
+      Windows-window: ${{ steps.walk.outputs.Windows-window }}
+      Windows-rest: ${{ steps.walk.outputs.Windows-rest }}
+      macOS-window: ${{ steps.walk.outputs.macOS-window }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -219,31 +234,25 @@ jobs:
       - name: The parts from Studio, made from this very source
         run: node scripts/build-shared.mjs
       - name: Walk through the window
-        if: ${{ runner.os == 'Linux' }}
+        id: walk
+        env:
+          PART: ${{ matrix.part }}
+          WALKS: ${{ matrix.part == 'window' && 'window' || runner.os == 'Linux' && 'window-show window-import window-speak window-building' || 'window-speak' }}
         run: |
           # Electron's own protection needs this on Ubuntu.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-import.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-speak.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-building.mjs "$RUNNER_TEMP/pictures/building"
+          [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node test/walks.mjs "$RUNNER_TEMP/pictures" $WALKS
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
-        if: ${{ runner.os == 'Linux' }}
+        if: ${{ runner.os == 'Linux' && matrix.part == 'rest' }}
         run: node test/delivery.mjs
-      - name: Walk through the window
-        if: ${{ runner.os != 'Linux' }}
-        run: |
-          node test/window.mjs "$RUNNER_TEMP/pictures"
-          [ "$RUNNER_OS" = macOS ] || node test/window-speak.mjs "$RUNNER_TEMP/pictures"
       - name: The folder for Windows opens
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'rest' }}
         run: |
           node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" --without-page
           node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
           node test/on-screen.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
       - name: The trial with a signed-in agent starts, also without Node, and says that there is none here
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'rest' }}
         run: |
           export ELECTRON_RUN_AS_NODE=1
           "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/NoaCG Creator/try/window-agents.mjs" "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/trial" codex || true
@@ -252,7 +261,30 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
-          name: window-${{ matrix.os }}
+          name: window-${{ matrix.os }}-${{ matrix.part }}
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
           retention-days: 7
+
+  # A second try lets a landing go on, so each one is written down as an issue. That this cannot be
+  # done, as for a pull request from a fork, stops nobody.
+  second-try:
+    name: A second try was needed
+    needs: window
+    if: >-
+      ${{ !cancelled() && (needs.window.outputs.Linux-window || needs.window.outputs.Linux-rest || needs.window.outputs.Windows-window
+      || needs.window.outputs.Windows-rest || needs.window.outputs.macOS-window) }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TOLD: ${{ toJSON(needs.window.outputs) }}
+        run: node scripts/creator-second-try.mjs

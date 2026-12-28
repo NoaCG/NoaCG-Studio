@@ -436,6 +436,15 @@ describe('measurements: identified and qualified', () => {
     assert.deepEqual(A.qualifyStep(a, a, 0), { done: a });
     assert.deepEqual(A.qualifyStep(a, b, 0), { again: b, tries: 1 });
     assert.deepEqual(A.qualifyStep(a, b, 2), { giveUp: true });
+    // With patience: words still moving are asked again though the shape rests, and at the end what rested counts.
+    const rested = { ...a, paint: { x: 0, y: 0, w: 200, h: 20 } };
+    const moving = { ...rested, info: b.info };
+    const { step } = A.MEASURE_PATIENTLY;
+    assert.deepEqual(step(null, a, 0), { again: a, tries: 0 });
+    assert.deepEqual(step(a, a, 0), { done: a });
+    assert.deepEqual(step(rested, moving, 2), { again: moving, tries: 3 });
+    assert.deepEqual(step(rested, moving, A.PATIENT_TRIES - 1), { done: A.qualify(rested, moving) });
+    assert.deepEqual(step(a, b, A.PATIENT_TRIES - 1), { giveUp: true });
     assert.equal(A.QUALIFY_GAP_MS, 250);
   });
 
@@ -639,6 +648,10 @@ describe('measurements: identified and qualified', () => {
     const moved = rememberAired(air, [{ graphic: 'Strap', msg: { t: 'update', data: {}, appearance: later } }]);
     assert.equal(placedLook(moved, 'Strap', sent, resolved), moved, 'a later send stands');
     assert.equal(placedLook(air, 'Strap', sent, sent), air, 'nothing to change');
+    // A logo waiting for its publish keeps the one that stands in for it (#4824).
+    const logo = { field: 'f1', src: 'images/look/b/m.png' };
+    const waits = { ...air, looks: { Strap: { ...sent, logo: { ...logo, was: 'images/look/a/m.png' } } } };
+    assert.deepEqual(placedLook(waits, 'Strap', { ...sent, logo }, { ...resolved, logo }).looks.Strap, { ...resolved, logo: waits.looks.Strap.logo });
   });
 
   test('W1: a place hint off the wire is read whole or not at all', () => {
@@ -1172,6 +1185,31 @@ describe('type and colour (phase 2): the record, the fold, the resolve', () => {
     assert.equal(A.readAppearance({ v: 1, fonts: [{ family: 'A', src: 'https://x/y.woff2', weight: [400, 400] }] }), null, 'a src off the asset road');
     assert.ok(!A.appearanceEquals(sent, A.appearanceOf(sent.frame, null)), 'a change of style alone is a change');
     assert.ok(A.appearanceEquals(sent, A.readAppearance(JSON.parse(JSON.stringify(sent)))));
+  });
+
+  test('a logo whose file is not here names the one that stays up for it (#4824)', () => {
+    const logo = (src, was) => ({ v: 1, frame: { dx: 0, dy: 0, s: 1, ox: 0, oy: 0 }, logo: { field: 'f1', src: `images/look/${src}/m.png`, ...(was ? { was: `images/look/${was}/m.png` } : {}) } });
+    const holding = (...files) => new Map(files.map((f) => [`images/look/${f}/m.png`, 'data:,']));
+    const sent = (looks, look, files) => A.lookAfter(looks, 'Bug', { t: 'update', appearance: look }, files).Bug?.logo;
+    assert.deepEqual(sent({ Bug: logo('a') }, logo('b'), holding('a')), logo('b', 'a').logo);
+    assert.deepEqual(sent({ Bug: logo('b', 'a') }, logo('c'), holding('a')), logo('c', 'a').logo, 'two changes before one publish');
+    assert.deepEqual(sent({ Bug: logo('b', 'a') }, logo('b'), holding('a')), logo('b', 'a').logo, 'taken again');
+    assert.deepEqual(sent({ Bug: logo('b', 'a') }, { ...logo('b'), vars: { accent: '#fff' } }, holding('a', 'b')), logo('b').logo, 'published since');
+    assert.deepEqual(sent({ Bug: logo('b', 'a') }, logo('a'), holding('a')), logo('a').logo, 'back to the first');
+    assert.deepEqual(sent({ Bug: logo('b') }, logo('c'), holding('a')), logo('c').logo, 'nothing it drew is here');
+    assert.deepEqual(sent({}, logo('b'), holding('a')), logo('b').logo, 'it never drew one');
+    assert.deepEqual(sent({ Bug: logo('a') }, logo('b'), undefined), logo('b').logo, 'not published: PROGRAM draws the new one');
+    assert.equal(sent({ Bug: logo('b', 'a') }, { v: 1 }, holding('a')), undefined, 'the logo off');
+    // A report carries it; one no logo could be is dropped, and the rest applies.
+    assert.deepEqual(A.readAppearance(JSON.parse(JSON.stringify(logo('b', 'a')))), logo('b', 'a'));
+    assert.deepEqual(A.readAppearance({ ...logo('b'), logo: { ...logo('b').logo, was: 'https://x/y.png' } }), logo('b'));
+    // What is asked for is the same with and without it, so nothing reads as changed.
+    assert.ok(A.appearanceEquals(logo('b'), logo('b', 'a')));
+    assert.equal(A.styleKey(logo('b')), A.styleKey(logo('b', 'a')));
+    const at = (...held) => St.documentStyle(logo('b', 'a'), (src) => (held.some((f) => src.includes(`/${f}/`)) ? src : null)).logo?.data;
+    assert.equal(at('a'), 'images/look/a/m.png');
+    assert.equal(at('a', 'b'), 'images/look/b/m.png');
+    assert.equal(at(), undefined);
   });
 
   test('rule 2 with style: a styled cue sends its style; resetting every scope sends the identity', () => {

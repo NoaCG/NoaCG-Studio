@@ -2,7 +2,8 @@
 // operator pages draw the same one (control/fieldTablePageJs.ts).
 
 import { useState } from 'react';
-import { movedRow, sortedBy, type OrderRule } from '../../control/listOrder';
+import { orderingOf, type OrderRule } from '../../control/listOrder';
+import type { ListShape } from '../../control/listShapes';
 import type { SharedOrder } from './handOrder';
 import { useListRows } from './useListRows';
 
@@ -10,9 +11,11 @@ import { useListRows } from './useListRows';
  *  lands on the row that took this one's place, and a key goes with the row. */
 const byKey = (e: { detail: number }) => e.detail === 0;
 
-export function ListTable({ label, columns, value, onChange, testId, order, orderKey = '', shared }: {
+export function ListTable({ label, columns, shape, value, onChange, testId, order, orderKey = '', shared }: {
   label: string;
   columns: string[];
+  /** How a list of our own designs parts its lines. */
+  shape?: ListShape;
   value: string;
   onChange: (value: string) => void;
   testId?: string;
@@ -22,8 +25,9 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   orderKey?: string;
   shared?: SharedOrder;
 }) {
-  const list = useListRows({ columns, value, onChange, order, orderKey, shared });
+  const list = useListRows({ columns, shape, value, onChange, order, orderKey, shared });
   const { around, edits, drawnValue, rows, drawn, enter, change, goTo, drop, auto, fixed, fix, orderItself, going } = list;
+  const { movedRow, sortedBy } = orderingOf(shape);
   const [sorted, setSorted] = useState<{ column: number; top: 'high' | 'low'; before: string; after: string; fixed: boolean } | null>(null);
 
   const move = (row: number, step: -1 | 1, key: boolean) => {

@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
 import { adjustedValue } from '../../control/adjustedValue';
 import { noClockValue } from '../../control/matchClockWire';
-import { listColumns, listName } from '../../control/listTable';
+import { listColumns, listLabel, listShape } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';
 import type { SharedOrder } from './handOrder';
 import { ListTable } from './ListTable';
@@ -246,7 +246,8 @@ export function FieldControl(props: FieldControlProps) {
     // be pasted in at once.
     case 'lines': {
       const columns = listColumns(d);
-      if (columns) return <ListTable label={d.label} columns={columns} value={String(value)} onChange={onChange} testId={testId} order={props.order} orderKey={props.orderKey} shared={props.sharedOrder} />;
+      // Other columns are another table: nothing half typed in the old one goes on in it.
+      if (columns) return <ListTable key={columns.length} label={d.label} columns={columns} shape={listShape(d)} value={String(value)} onChange={onChange} testId={testId} order={props.order} orderKey={props.orderKey} shared={props.sharedOrder} />;
       return (
         <textarea
           rows={3}
@@ -349,7 +350,7 @@ export interface FieldRowProps extends FieldControlProps {
 export function FieldRow({ badge, testIdPrefix, overflow, ...props }: FieldRowProps) {
   const { descriptor: d, value, onChange } = props;
   const changed = String(value) !== String(d.defaultValue);
-  const label = listColumns(d) ? listName(d.label) : d.label;
+  const label = listColumns(d) ? listLabel(d) : d.label;
 
   return (
     <div className={`field-row${overflow ? ' field-row-over' : ''}`}>

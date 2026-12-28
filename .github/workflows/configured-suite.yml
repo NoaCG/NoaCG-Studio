@@ -137,6 +137,11 @@ permissions:
   contents: read
   issues: write # the rolling-issue steps
 
+# Give up on a code download that has stopped, so that actions/checkout tries again (reviewed.yml has why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
 jobs:
   # WHICH SPEC FILES EACH RUNNER GETS. The weights are the last few main runs' own merged reports
   # (main's, so a branch being debugged cannot skew main's packing), fetched best effort: a file no report measured weighs the median, and with no report at all

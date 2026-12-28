@@ -152,8 +152,10 @@ export function moveLiveCue(air: AirPart, next: LiveCueMap | ((map: LiveCueMap) 
  *  still the one the Take sent: a later send stands. */
 export function placedLook(air: AirPart, graphic: string, sent: AppliedAppearance, resolved: AppliedAppearance): AirPart {
   const looks = air.looks ?? {};
-  if (!appearanceEquals(looks[graphic], sent) || appearanceEquals(sent, resolved)) return air;
-  return { ...air, looks: { ...looks, [graphic]: resolved } };
+  const held = looks[graphic];
+  if (!appearanceEquals(held, sent) || appearanceEquals(sent, resolved)) return air;
+  // The logo it holds may name the one that stands in for it (./cueAdjust.ts `standInLogo`).
+  return { ...air, looks: { ...looks, [graphic]: held?.logo ? { ...resolved, logo: held.logo } : resolved } };
 }
 
 /** What these commands leave on air, MERGED into what was (`airedAfter`): an update may be partial
@@ -163,7 +165,7 @@ export function rememberAired(air: AirPart, items: readonly ControlSendItem[]): 
   const aired = items.reduce<AiredMap>((next, item) => airedAfter(next, item.graphic, item.msg), air.aired);
   // The place and size each graphic holds applied, by the same commands (./cueAdjust.ts rules 1, 3).
   const was = air.looks ?? {};
-  const looks = items.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg), was);
+  const looks = items.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg, air.logos), was);
   const typedWas = air.typedAired ?? {};
   const stepsWas = air.typedSteps ?? {};
   const { typedAired, typedSteps } = items.reduce((next, item) => typedStepAfter(next, item.graphic, item.msg), { typedAired: typedWas, typedSteps: stepsWas });
@@ -622,7 +624,7 @@ export function seedFromResolve(
       looks = rest;
     }
   }
-  looks = replay.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg), looks);
+  looks = replay.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg, air.logos), looks);
   // The envelopes the reports bank (E1.2b, ./outputRecovery.ts `reportedTyped`), with the steps since
   // each entrance, then what the rows after them leave on air. A graphic no report banks has its
   // rows as its only word. Only a live layer keeps one.

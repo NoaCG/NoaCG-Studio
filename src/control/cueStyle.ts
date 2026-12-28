@@ -221,8 +221,8 @@ export function facesCss(fonts: readonly FontDeclaration[] | undefined, assetDat
 }
 
 /** THE STYLE A DOCUMENT IS TOLD (preview/previewProtocol.ts `style`): the variables, the faces' rules
- *  and the look's logo with its bytes. A logo whose bytes this surface does not hold is left out, so
- *  the document keeps the design's own. */
+ *  and the look's logo with its bytes. A logo whose bytes this surface does not hold is the one that
+ *  stands in for it (`LogoSlot.was`), else left out, so the document keeps the design's own. */
 export interface DocumentStyle {
   vars: Record<string, string> | null;
   faces: string;
@@ -230,7 +230,8 @@ export interface DocumentStyle {
 }
 
 export function documentStyle(style: AppearanceStyle | null | undefined, assetData: (src: string) => string | null): DocumentStyle {
-  const data = style?.logo ? assetData(style.logo.src) : null;
+  const { src, was } = style?.logo ?? {};
+  const data = (src && assetData(src)) || (was && assetData(was)) || null;
   return { vars: style?.vars ?? null, faces: facesCss(style?.fonts, assetData), ...(style?.logo && data ? { logo: { field: style.logo.field, data } } : {}) };
 }
 

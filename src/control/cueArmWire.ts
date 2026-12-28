@@ -66,6 +66,9 @@ export interface CueArmWireOptions {
   fire: (lane: string, arm: LaneArm) => void | Promise<void>;
   /** This page cannot judge the arm's next cue yet (./cueArmEngine.ts `unready`). */
   unready?: (arm: LaneArm) => boolean;
+  /** This page only follows the arms: it asks neither the anchor nor the fire, so every timed end is
+   *  another page's (the phone page, docs/work-specs/phone-page/spec.md D2). */
+  followOnly?: boolean;
   /** A refusal worth a sentence on this page. */
   note?: (text: string) => void;
   now?: () => number;
@@ -231,7 +234,7 @@ export function createCueArmWire(o: CueArmWireOptions): CueArmWire {
 
   const tick = () => {
     timer = undefined;
-    if (stopped) return;
+    if (stopped || o.followOnly) return;
     const t = now();
     for (const [lane, arm] of Object.entries(o.get())) {
       if (asking.has(lane)) continue;
@@ -247,7 +250,7 @@ export function createCueArmWire(o: CueArmWireOptions): CueArmWire {
   };
 
   function schedule() {
-    if (stopped) return;
+    if (stopped || o.followOnly) return;
     if (timer !== undefined) clearTimer(timer);
     timer = undefined;
     let soonest: number | null = null;
@@ -322,7 +325,7 @@ export function createCueArmWire(o: CueArmWireOptions): CueArmWire {
         schedule();
         return;
       }
-      if (msg.t !== 'live') return;
+      if (msg.t !== 'live' || o.followOnly) return;
       // A RENDERER REPORTED a lane that is waiting for air. The server decides whether the report
       // covers the Take; a moment's jitter lets the first page's ask serve every page.
       const arm = o.get()[r.graphic];
