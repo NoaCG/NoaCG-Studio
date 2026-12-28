@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setValues, valuesOf } from '../src/handedit.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, readTables, sheetLink, stillThere, toCsv, valuesFrom } from '../src/tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isTable, isUnknown, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, stillThere, toCsv, valueRows, valuesFrom } from '../src/tables.mjs';
 import { workbook } from './workbook.mjs';
 
 const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
@@ -225,4 +225,55 @@ test('a text that was replaced in one graphic is found in the others, and nothin
 
 test('a text file is no table', () => {
   assert.deepEqual(['notes.txt', 'a.csv', 'a.tsv', 'a.xlsx', 'a.json'].map((name) => isTable(name)), [false, true, true, true, true]);
+});
+
+test('what depends on a cell with an error in it is not known, for every kind of field', async () => {
+  const kinds = [['textfield', 'Title', 'Cup'], ['number', 'Score', '3'], ['dropdown', 'Team', 'red'], ['checkbox', 'Live', '1'], ['color', 'Shade', '#ff0000'], ['textarea', 'Note', 'Final'], ['textfield', 'Place', 'Oslo']];
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: kinds.map(([ftype, title, value], i) => ({ field: `f${i}`, ftype, title, value, ...(ftype === 'dropdown' && { items: [{ text: 'Red', value: 'red' }, { text: 'Blue', value: 'blue' }] }) })) };
+  const all = valueRows(about);
+  const without = (rows, row, col) => ({ rows: rows.map((cells, r) => cells.map((cell, c) => (r === row && c === col ? '' : cell))), cells: [{ row, col, at: 'X' }] });
+  const table = [kinds.map(([, title]) => title), kinds.map(([, , value]) => value)];
+  const columns = Object.fromEntries(kinds.map(([, title], i) => [`f${i}`, title]));
+  for (const [i, [, title, value]] of kinds.entries()) {
+    const row = all.findIndex((cells) => cells.includes(title));
+    const broken = without(all, row, all[row].lastIndexOf(value));
+    const read = await sheetValues(about, { name: 'one', rows: broken.rows, broken });
+    assert.deepEqual([read.unknown, Object.keys(read.values).length, read.values[`f${i}`]], [[`f${i}`], kinds.length - 1, undefined], title);
+    const mark = { column: i ? 'Title' : 'Place', value: i ? 'Cup' : 'Oslo' };
+    const cell = without(table, 1, i);
+    assert.equal(await isUnknown({ rows: cell.rows, broken: cell }, about, { columns, row: mark }), true, title);
+    const { [`f${i}`]: _, ...others } = columns;
+    if (i > 1) assert.equal(await isUnknown({ rows: cell.rows, broken: cell }, { ...about, fields: about.fields.filter((_, at) => at !== i) }, { columns: others, row: mark }), false, title);
+  }
+});
+
+test('a cell with an error in the row of another graphic is no reason to stop, unless the graphic lists the whole table', async () => {
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: [
+    { field: 'f0', ftype: 'textfield', title: 'Name', value: 'Aino' },
+    { field: 'f1', ftype: 'dropdown', title: 'Team', value: 'blue', items: [{ text: 'Red', value: 'red' }, { text: 'Blue', value: 'blue' }] },
+    { field: 'f2', ftype: 'textarea', title: 'All', value: '' }] };
+  const link = { columns: { f0: 'Name', f1: 'Team' }, row: { column: 'Name', value: 'Aino' } };
+  const rows = (own, other) => [['Name', 'Team', 'Points'], ['Aino', own, '3'], ['Lee', other, '']];
+  const unknown = (table, row, col, more) => isUnknown({ broken: { rows: table, cells: [{ row, col }] } }, about, { ...link, ...more });
+  assert.deepEqual(valuesFrom(rows('blue', ''), about, link), { f0: 'Aino', f1: 'blue' });
+  assert.equal(await unknown(rows('blue', ''), 2, 1), false);
+  assert.equal(await unknown(rows('', 'red'), 1, 1), true);
+  assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Team}' } }), true);
+  assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Points}' } }), false);
+});
+
+test('a name that a graphic looks for can be under the error', async () => {
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Aino' }, { field: 'f1', ftype: 'number', title: 'Score', value: '3' }] };
+  const link = { columns: { f1: 'Score' }, row: { column: 'Name', value: 'Aino' } };
+  const unknown = (rows, at, more) => isUnknown({ broken: { rows, cells: at.map(([row, col]) => ({ row, col })) } }, about, { ...link, ...more });
+  const table = [['Name', 'Score', 'Average'], ['', '9', '1'], ['', '10', '2']];
+  assert.equal(await unknown(table, [[1, 0]]), true);
+  assert.equal(await unknown(table, [[1, 0], [2, 0]]), true);
+  assert.equal(await unknown([['Name', '', 'Average'], ['Aino', '9', '1']], [[0, 1]]), true);
+  assert.equal(await unknown([['', 'Score', 'Average'], ['Aino', '9', '1']], [[0, 0]]), true);
+  assert.equal(await unknown(table, [[1, 0]], { row: { cells: ['Aino', '9', '1'] } }), true);
+  assert.equal(await unknown([['', '3'], ['Score', '4']], [[0, 0]], { columns: undefined, row: undefined, cells: { f0: 'Title', f1: 'Score' } }), true);
+  // Aino's row was taken out long ago, or is there: the error is somewhere else.
+  assert.equal(await unknown([['Name', 'Score', 'Average'], ['Lee', '9', '']], [[1, 2]]), false);
+  assert.equal(await unknown([['Name', 'Score', 'Average'], ['Aino', '9', '1'], ['', '10', '2']], [[2, 0]]), false);
 });
