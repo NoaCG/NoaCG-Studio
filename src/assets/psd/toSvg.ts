@@ -3,6 +3,7 @@
 // text's letters are drawn, and an SVG wants the line they stand on.
 
 import { FONTS, type BundledFont } from '../../model/fonts';
+import { plainName } from './limits';
 import type { PsdNode, PsdRead, PsdStroke, PsdText } from './types';
 
 export interface PsdTypeface {
@@ -109,9 +110,11 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const first = placed.find((l) => l.line.trim()) ?? placed[0];
     const baseline = t.baseline ?? node.box.top + pen.measureText(first.line).actualBoundingBoxAscent - first.y;
     const drawn = Math.max(...lines.map(({ line }) => { const m = pen.measureText(line.trim()); return m.actualBoundingBoxLeft + m.actualBoundingBoxRight + t.tracking * Math.max(0, line.trim().length - 1); }));
+    const from = t.x - (t.align === 'start' ? 0 : t.align === 'end' ? drawn : drawn / 2);
+    node.drawn = { left: from, top: baseline - t.size, right: from + drawn, bottom: baseline + placed[placed.length - 1].y + t.size * 0.3 };
     const stored = node.box.right - node.box.left;
     if (face.bundled && stored > 0 && Math.abs(drawn / stored - 1) > 0.04) notes.push(`${Math.round(Math.abs(drawn / stored - 1) * 100)}% ${drawn > stored ? 'wider' : 'narrower'} than in Photoshop`);
-    if (!face.bundled) notes.push(`drawn in a stand-in for ${t.font}, which NoaCG does not carry`);
+    if (!face.bundled) notes.push(`drawn in a stand-in for ${plainName(t.font)}, which NoaCG does not carry`);
     const style = `font-family="${face.bundled ? esc(face.family) : `'${face.family}', Arial, sans-serif`}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}"${lines.some(({ line }) => /^\s|\s\s/.test(line)) ? ' xml:space="preserve"' : ''}`;
     if (placed.length === 1) return `<text${attrs} ${style} x="${f(t.x)}" y="${f(baseline)}">${esc(first.line)}</text>`;
     return `<text${attrs} ${style}>${placed.filter((l) => l.line.trim()).map((l) => `<tspan x="${f(t.x)}" y="${f(baseline + l.y)}">${esc(l.line)}</tspan>`).join('')}</text>`;

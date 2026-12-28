@@ -18,7 +18,7 @@ export interface PsdComparison {
   share?: number;
   /** Layers that differ, worst first. */
   layers: Array<{ name: string; share: number }>;
-  /** Layers nothing can be said about: hidden, or under others. */
+  /** Layers nothing can be said about: hidden, under others, or under a text in another typeface. */
   unchecked: string[];
   /** Texts in a stand-in typeface: left out of the judgment. */
   standIn: string[];
@@ -96,16 +96,31 @@ export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, s
 
   // A text in another typeface differs, and is said to be that.
   const standIn = seen.filter((n) => n.kind === 'text' && standIns.has(n.text.font));
+  // Only where its letters are, there and here, and not far from where Photoshop has them: what stands
+  // round it is judged all the same.
+  const veiled = new Uint8Array(width * height);
   for (const n of standIn) {
-    const wide = n.kind === 'text' ? n.text.size * scale : 0;
-    const b = place(n.box, wide);
-    for (let y = b.top; y < b.bottom; y++) off.fill(0, y * width + b.left, y * width + b.right);
+    const { box, drawn = box } = n as Extract<Leaf, { kind: 'text' }>;
+    const [w, h] = [(box.right - box.left) / 2, (box.bottom - box.top) / 2];
+    const b = place({
+      left: Math.max(box.left - w, Math.min(box.left, drawn.left)), top: Math.max(box.top - h, Math.min(box.top, drawn.top)),
+      right: Math.min(box.right + w, Math.max(box.right, drawn.right)), bottom: Math.min(box.bottom + h, Math.max(box.bottom, drawn.bottom)),
+    }, 2);
+    for (let y = b.top; y < b.bottom; y++) {
+      off.fill(0, y * width + b.left, y * width + b.right);
+      veiled.fill(1, y * width + b.left, y * width + b.right);
+    }
   }
 
-  const count = (b: Box) => {
-    let sum = 0;
-    for (let y = b.top; y < b.bottom; y++) for (let x = b.left; x < b.right; x++) sum += off[y * width + x];
-    return sum;
+  /** What differs in a place, of what of it can be judged: not under a text in another typeface, and `open`. */
+  const count = (b: Box, open: (x: number, y: number) => boolean = () => true) => {
+    let sum = 0, of = 0;
+    for (let y = b.top; y < b.bottom; y++) for (let x = b.left; x < b.right; x++) {
+      if (veiled[y * width + x] || !open(x, y)) continue;
+      of += 1;
+      sum += off[y * width + x];
+    }
+    return { sum, of };
   };
 
   // From the top down: what lies over a layer hides it.
@@ -118,11 +133,10 @@ export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, s
     if (area(b) && !standIn.includes(node)) {
       const [x, y, w, h] = [b.left >> 1, b.top >> 1, Math.max(1, (b.right - b.left) >> 1), Math.max(1, (b.bottom - b.top) >> 1)];
       const lid = over.getImageData(x, y, w, h).data;
-      let open = 0;
-      for (let i = 3; i < lid.length; i += 4) if (lid[i] < 250) open += 1;
-      if (open < w * h * 0.02) covered.push(label(node));
+      const { sum, of } = count(b, (X, Y) => lid[(Math.min(h - 1, (Y >> 1) - y) * w + Math.min(w - 1, (X >> 1) - x)) * 4 + 3] < 250);
+      if (of < area(b) * 0.02) covered.push(label(node));
       else {
-        const share = count(b) / area(b);
+        const share = sum / of;
         if (share > COMPARE_LIMITS.layer) layers.push({ name: label(node), share });
       }
     }
@@ -141,7 +155,13 @@ export async function comparePsd(read: PsdRead, standIns: ReadonlySet<string>, s
       over.drawImage(own.canvas, 0, 0, over.canvas.width / (scale / 2), over.canvas.height / (scale / 2));
     } else if (node.kind === 'shape' && node.fill !== 'none') over.fill(new Path2D(node.d), node.rule);
   }
-  const share = count({ left: 0, top: 0, right: width, bottom: height }) / (width * height);
+  // What is not kept is missed where it was.
+  for (const { report, box } of read.lost) {
+    const { sum, of } = count(place(box));
+    const { path, name } = read.report[report];
+    if (of && sum / of > COMPARE_LIMITS.layer) layers.push({ name: [...path, name].join(' / '), share: sum / of });
+  }
+  const share = count({ left: 0, top: 0, right: width, bottom: height }).sum / (width * height);
   layers.sort((a, b) => b.share - a.share);
   return { result: share > COMPARE_LIMITS.whole || layers.length ? 'differs' : 'agrees', share, layers, unchecked: [...hidden, ...covered], standIn: standIn.map(label), notes };
 }

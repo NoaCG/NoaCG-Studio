@@ -103,7 +103,7 @@ export async function convertPsd(file: string, dir: string, opts: { artboard?: s
     const [black, white, blackPlayed, whitePlayed] = await Promise.all([frame(drawn, '#000'), frame(drawn, '#fff'), frame(played, '#000'), frame(played, '#fff')]);
     const as = await page.compare({ black, white });
     const settled = await page.compare({ black: blackPlayed, white: whitePlayed });
-    const comparison: PsdComparison = { ...as, moves: settled.layers.map((l) => l.name).filter((name) => !as.layers.some((l) => l.name === name)) };
+    const comparison: PsdComparison = { ...as, moves: settled.layers.map((l) => l.name).filter((name) => !as.layers.some((l) => l.name === name)), ...(settled.share === undefined ? {} : { settledShare: settled.share }) };
     return { svg, picture: pictureBytes ? Buffer.concat(parts) : null, read, comparison };
   });
 
@@ -114,16 +114,25 @@ export async function convertPsd(file: string, dir: string, opts: { artboard?: s
   await mustBeInside(dir);
   await fs.mkdir(dir, { recursive: true });
   const files: Array<[string, string | Buffer]> = [['artwork.svg', made.svg], ...(made.picture ? [['picture.png', made.picture] as [string, Buffer]] : []), ['report.json', `${JSON.stringify(report, null, 2)}\n`]];
-  for (const [name, content] of files) {
-    const target = path.join(dir, name);
-    await mustBeInside(target);
-    await fs.writeFile(target, content, { flag: 'wx' });
+  const written: string[] = [];
+  try {
+    for (const [name, content] of files) {
+      const target = path.join(dir, name);
+      await mustBeInside(target);
+      await fs.writeFile(target, content, { flag: 'wx' }).finally(() => written.push(target));
+    }
+  } catch (error) {
+    // A disk that is full: the folder was empty, and is again.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') for (const target of written) await fs.rm(target, { force: true });
+    throw error;
   }
   return { dir: path.resolve(dir), files: files.map(([name]) => name), report };
 }
 
+/** Words from the file, which anybody made: on one line, and short. */
+const plain = (text: string, most = 80) => { const all = [...text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').trim()]; return all.length > most ? `${all.slice(0, most).join('')}…` : all.join(''); };
 /** The first ones by name, the others by number. */
-const some = (names: string[], most = 8) => names.slice(0, most).join(', ') + (names.length > most ? ` and ${names.length - most} more` : '');
+const some = (names: string[], most = 8) => names.slice(0, most).map((n) => `"${plain(n)}"`).join(', ') + (names.length > most ? ` and ${names.length - most} more` : '');
 const percent = (share: number) => (share < 0.001 ? 'under 0.1%' : `${(share * 100).toFixed(1)}%`);
 
 export function describePsd({ dir, files, report }: PsdResult, next = 'noacg scaffold --svg'): string {
@@ -131,26 +140,27 @@ export function describePsd({ dir, files, report }: PsdResult, next = 'noacg sca
   const missing = report.typefaces.filter((t) => !t.carried);
   const noted = report.layers.filter((l) => l.notes.length);
   return [
-    `${report.file}${report.artboard ? `, artboard "${report.artboard}"` : ''}: ${report.width} x ${report.height}. Layers: ${counts.editable} editable, ${counts.picture} as pictures, ${counts['not kept']} not kept.`,
+    `${report.file}${report.artboard ? `, artboard "${plain(report.artboard)}"` : ''}: ${report.width} x ${report.height}. Layers: ${counts.editable} editable, ${counts.picture} as pictures, ${counts['not kept']} not kept.`,
     `In ${dir}: ${files.join(', ')}`,
     '',
     c.result === 'agrees'
-      ? `The graphic looks like Photoshop's picture${c.standIn.length ? ', apart from the texts in another typeface' : ''} (${percent(c.share ?? 0)} of the pixels are clearly different).`
+      ? `The graphic looks like Photoshop's picture${c.standIn.length ? ', apart from the texts in another typeface' : ''} (${percent(c.share ?? 0)} of the pixels are clearly different; small differences of colour are not counted).`
       : c.result === 'differs'
-        ? `The graphic DIFFERS from Photoshop's picture: ${percent(c.share ?? 0)} of the pixels${c.layers.length ? `, most in ${c.layers.slice(0, 5).map((l) => `"${l.name}" (${percent(l.share)})`).join(', ')}` : ''}. Compare with picture.png, or use picture.png as one picture instead.`
+        ? `The graphic DIFFERS from Photoshop's picture: ${percent(c.share ?? 0)} of the pixels${c.layers.length ? `, most in ${c.layers.slice(0, 5).map((l) => `"${plain(l.name)}" (${percent(l.share)})`).join(', ')}` : ''}. Compare with picture.png, or use picture.png as one picture instead.`
         : 'The graphic was NOT compared with a finished picture.',
+    ...(!c.moves?.length && c.result === 'agrees' && (c.settledShare ?? 0) > 0.01 ? [`On air ${percent(c.settledShare ?? 0)} of the pixels stand differently, because it arranges itself by its texts. Look at a screenshot of the graphic.`] : []),
     ...(c.moves?.length ? [`On air it arranges itself by its texts, so these stand differently than in Photoshop: ${some(c.moves)}. Look at a screenshot of the graphic.`] : []),
     ...c.notes,
-    ...(c.unchecked.length ? [`Not checked, because hidden or covered: ${some(c.unchecked)}.`] : []),
-    ...(missing.length ? [`Typefaces NoaCG does not carry, drawn in a stand-in: ${missing.map((t) => `${t.name} (${some(t.layers)})`).join('; ')}.`] : []),
-    ...(noted.length ? ['', 'Layers that are not as in Photoshop:', ...noted.map((l) => `- ${[...l.path, l.name].join(' / ')}: ${l.state === 'not kept' ? 'not kept: ' : ''}${l.notes.join('; ')}`)] : []),
+    ...(c.unchecked.length ? [`Not checked, because hidden, covered or under a text in a stand-in typeface: ${some(c.unchecked)}.`] : []),
+    ...(missing.length ? [`Typefaces NoaCG does not carry, drawn in a stand-in: ${missing.map((t) => `"${plain(t.name)}" (${some(t.layers)})`).join('; ')}.`] : []),
+    ...(noted.length ? ['', 'Layers that are not as in Photoshop:', ...noted.map((l) => `- "${plain([...l.path, l.name].join(' / '))}": ${l.state === 'not kept' ? 'not kept: ' : ''}${plain(l.notes.join('; '), 400)}`)] : []),
     '',
     `Next: ${next} ${path.join(dir, 'artwork.svg')} into a new folder. Rename layers in the SVG first if the fields need better names.`,
   ].join('\n');
 }
 
 export function describeStructure(file: string, s: PsdStructure): string {
-  return `${path.basename(file)}: ${s.width} x ${s.height}, ${s.mode}, ${s.bits} bit, ${s.layers} layers.${s.artboards.length ? ` Artboards: ${s.artboards.map((a) => `"${a}"`).join(', ')}.` : ''}`;
+  return `${path.basename(file)}: ${s.width} x ${s.height}, ${s.mode}, ${s.bits} bit, ${s.layers} layers.${s.artboards.length ? ` Artboards: ${s.artboards.map((a) => `"${plain(a)}"`).join(', ')}.` : ''}`;
 }
 
 export async function runPsd(args: ParsedArgs, out: Out): Promise<number> {

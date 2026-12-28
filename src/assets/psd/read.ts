@@ -3,7 +3,7 @@
 // layer is opened at a time, made into a WebP no larger than the artboard, and let go.
 
 import { getCompositeImageData, getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData, initializeCanvas, readPsd, type Color, type Layer, type LayerMaskData, type ParagraphStyle, type PixelData, type Psd, type TextStyle } from 'ag-psd';
-import { judgeBitmap, judgeHeader, judgeSide, judgeTotal, openedBytes, PSD_LIMITS, PsdRefusal } from './limits';
+import { judgeBitmap, judgeHeader, judgeSide, judgeTotal, openedBytes, plainName, PSD_LIMITS, PsdRefusal } from './limits';
 import type { Box, PsdLayerReport, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdStructure, PsdText } from './types';
 
 initializeCanvas(
@@ -111,11 +111,11 @@ export function openStructure(bytes: Uint8Array): Opened {
 
 /** The artboard to draw: the one named, the only one, or the whole picture. */
 function pickBoard({ psd, boards }: Opened, wanted: string | undefined): { area: Area; list: Layer[]; board?: Layer } {
-  const names = boards.map((b) => `"${b.name}"`).join(', ');
+  const names = boards.map((b) => `"${plainName(b.name ?? '')}"`).join(', ');
   const whole = { area: { left: 0, top: 0, width: psd.width, height: psd.height }, list: psd.children ?? [] };
   if (wanted !== undefined) {
     const found = boards.filter((b) => b.name === wanted);
-    if (found.length !== 1) throw new PsdRefusal(found.length ? `Two artboards are named "${wanted}". Rename one in Photoshop.` : boards.length ? `There is no artboard "${wanted}". This file has: ${names}.` : 'This Photoshop file has no artboards. Leave the artboard out.');
+    if (found.length !== 1) throw new PsdRefusal(found.length ? `Two artboards are named "${plainName(wanted)}". Rename one in Photoshop.` : boards.length ? `There is no artboard "${plainName(wanted)}". This file has: ${names}.` : 'This Photoshop file has no artboards. Leave the artboard out.');
     boards = found;
   } else if (boards.length > 1) throw new PsdRefusal(`This Photoshop file has several artboards. Say which one: ${names}.`);
   const board = boards[0];
@@ -419,6 +419,7 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
   judgeTotal(total);
 
   const report: PsdLayerReport[] = [];
+  const lost: PsdRead['lost'] = [];
 
   const one = async (layer: Layer, path: string[], hiddenAbove: boolean): Promise<PsdNode[]> => {
     const name = layer.name?.trim() || 'Layer';
@@ -435,7 +436,7 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
         ...(effects.length ? [`without the ${effects.join(', ')} of its group`] : []),
         ...(blended ? [`its group is ${blended}`] : []),
         ...(layer.clipping ? ['its group is not cut to the layer under it'] : []),
-      ].map((what) => `${what} ("${name}")`);
+      ].map((what) => `${what} ("${plainName(name)}")`);
       for (const line of report.slice(first)) line.notes.push(...lost);
       return children.length ? [{ kind: 'group', name, hidden, opacity, children }] : [];
     }
@@ -446,6 +447,8 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     if (layer.adjustment) { notes.push('an adjustment layer: it changes the layers under it'); return []; }
     if (effects.length) notes.push(`without its ${effects.join(', ')}`);
     if (blended) notes.push(blended);
+    const { ranges = [], compositeGrayBlendSource, compositeGraphBlendDestinationRange } = layer.blendingRanges ?? {};
+    if ([compositeGrayBlendSource, compositeGraphBlendDestinationRange, ...ranges.flatMap((r) => [r.sourceRange, r.destRange])].some((r) => r && r.join() !== '0,0,255,255')) notes.push('without its "Blend If", which hides parts of it by how light they are');
     if (layer.clipping) notes.push('not cut to the layer under it');
     const painted = paintedMask(layer);
 
@@ -467,6 +470,11 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
       notes.push(`a picture, because ${text}`);
     } else if (layer.text) notes.push('a picture, because the text has a mask');
 
+    // Without the layer under it or its way of blending, such a colour would be one opaque sheet over all.
+    if (layer.vectorFill && !layer.text && !(layer.vectorMask && !layer.vectorMask.disable) && (layer.clipping || blended)) {
+      line.notes = [`a colour ${layer.clipping ? 'cut to the layer under it' : `blended as "${layer.blendMode}"`}, which cannot be drawn yet`];
+      return [];
+    }
     if (layer.vectorFill && !layer.text) {
       const shape = painted ? 'it has a painted mask' : shapeOf(layer, area);
       if (typeof shape !== 'string') {
@@ -482,6 +490,11 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     const ink = got && inkOf(got, 1);
     if (!got || !ink) {
       line.notes = [layer.vectorFill && !sizeOf(layer).width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? 'it is empty' : sizeOf(layer).width ? 'nothing of it is inside the picture' : 'it is empty'];
+      const corners = layer.vectorFill && !sizeOf(layer).width ? (layer.vectorMask?.disable ? undefined : layer.vectorMask)?.paths.flatMap((p) => p.knots.map((k) => k.points)) : undefined;
+      if (corners?.length && !hidden && !hiddenAbove) {
+        const [xs, ys] = [corners.map((p) => p[2] - area.left), corners.map((p) => p[3] - area.top)];
+        lost.push({ report: index, box: { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) } });
+      }
       return [];
     }
     if (painted?.soft) notes.push('the edge of its mask is not softened');
@@ -509,7 +522,10 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     for (const layer of layers) {
       const name = layer.name?.trim() || 'Layer';
       if (layer.children) outside(layer.children, [...path, name]);
-      else report.push({ name, path, state: 'not kept', notes: ['it stands outside the artboards'], ...(layer.hidden ? { hidden: true } : {}) });
+      else {
+        const at = report.push({ name, path, state: 'not kept', notes: ['it stands outside the artboards'], ...(layer.hidden ? { hidden: true } : {}) }) - 1;
+        if (!layer.hidden) lost.push({ report: at, box: { left: (layer.left ?? 0) - area.left, top: (layer.top ?? 0) - area.top, right: (layer.right ?? 0) - area.left, bottom: (layer.bottom ?? 0) - area.top } });
+      }
     }
   };
   if (board) outside((psd.children ?? []).filter((l) => !l.artboard?.rect), []);
@@ -520,7 +536,7 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
   const colour = cmyk ? 'print colours (CMYK)' : structure.bits === 32 ? '32-bit colours' : profile && !isSrgb(profile) ? 'a colour profile other than sRGB' : null;
   return {
     ...structure, artboards: boards.map((b) => b.name ?? ''), width: area.width, height: area.height, ...(area.name ? { artboard: area.name } : {}),
-    nodes, report, ...stored, ...(colour ? { colourNote: `The file has ${colour}, so its colours are close, not exact, and may count as a difference.` } : {}),
+    nodes, report, lost, ...stored, ...(colour ? { colourNote: `The file has ${colour}, so its colours are close, not exact, and may count as a difference.` } : {}),
   };
 }
 
@@ -554,6 +570,8 @@ async function fitPictures(nodes: PsdNode[], report: PsdLayerReport[]): Promise<
   const plain = (n: PsdNode | undefined): n is PictureNode => n?.kind === 'picture' && !n.hidden && n.opacity === 1 && !/^f:/i.test(n.name);
   const around = (a: Box, b: Box): Box => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) });
   const size = (b: Box) => (b.right - b.left) * (b.bottom - b.top);
+  // First which ones, then each group once from its own pictures: joined pair by pair they would lose a little each time.
+  const joined = new Map<PictureNode, PictureNode[]>();
   while (pictures().length > PSD_LIMITS.pictures) {
     let best: { list: PsdNode[]; at: number; box: Box } | null = null;
     for (const list of lists) {
@@ -566,17 +584,23 @@ async function fitPictures(nodes: PsdNode[], report: PsdLayerReport[]): Promise<
     }
     if (!best) throw new PsdRefusal(`This Photoshop file needs ${pictures().length} pictures; one graphic takes ${PSD_LIMITS.pictures}. Merge the ones that belong together in Photoshop.`);
     const [a, b] = best.list.slice(best.at, best.at + 2) as PictureNode[];
-    const canvas = new OffscreenCanvas(best.box.right - best.box.left, best.box.bottom - best.box.top);
-    for (const n of [a, b]) {
+    const whole = { ...a, box: best.box };
+    joined.set(whole, [a, b].flatMap((n) => joined.get(n) ?? [n]));
+    best.list.splice(best.at, 2, whole);
+  }
+  for (const whole of pictures()) {
+    const parts = joined.get(whole);
+    if (!parts) continue;
+    const { left, top, right, bottom } = whole.box;
+    const pen = new OffscreenCanvas(right - left, bottom - top).getContext('2d', { willReadFrequently: true })!;
+    for (const n of parts) {
       const bitmap = await createImageBitmap(n.blob);
-      canvas.getContext('2d')!.drawImage(bitmap, n.box.left - best.box.left, n.box.top - best.box.top);
+      pen.drawImage(bitmap, n.box.left - left, n.box.top - top);
       bitmap.close();
     }
-    best.list.splice(best.at, 2, { ...a, box: best.box, blob: await canvas.convertToBlob({ type: 'image/webp', quality: QUALITIES[0] }) });
-    const into = report[a.report];
-    into.box = best.box;
-    into.joined = [...(into.joined ?? [a.name]), ...(report[b.report].joined ?? [b.name])];
-    report[b.report].notes.push(`joined into "${a.name}"`);
+    whole.blob = await encodePicture(pen.getImageData(0, 0, right - left, bottom - top));
+    Object.assign(report[whole.report], { box: whole.box, joined: parts.map((n) => n.name) });
+    for (const n of parts.slice(1)) report[n.report].notes.push(`joined into "${plainName(whole.name)}"`);
   }
   const weight = () => pictures().reduce((sum, p) => sum + p.blob.size, 0);
   for (const quality of QUALITIES.slice(1)) {

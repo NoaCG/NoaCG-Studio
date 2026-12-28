@@ -5,7 +5,7 @@
 // is what gets compared with the finished picture inside the file, as the command does it.
 
 import { test, expect, type Page } from '@playwright/test';
-import type { Layer } from 'ag-psd';
+import { writePsdUint8Array, type Layer } from 'ag-psd';
 import { box, outlineOf, paint, psd, PSD_SIZE, shape, text, type Ink } from './_psd';
 
 type Line = { name: string; path: string[]; state: string; notes: string[]; hidden?: boolean };
@@ -139,6 +139,61 @@ test('no result that is known to be wrong is said to look right', async ({ page 
   }
 });
 
+test('a missing typeface hides no other fault, and a layer that is not kept is missed', async ({ page }) => {
+  await toBridge(page);
+  const strap = (fill: string): Ink => ({ d: outlineOf(box(80, 380, 520, 110)), fill });
+  const name: Ink = { text: 'Anna Virtanen', x: 110, y: 460, size: 64, fill: '#ffffff' };
+  const words = async (size = 64) => text('Name', 'Anna Virtanen', { x: 110, y: 460, size, fill: '#ffffff', font: 'GothamNarrow-Bold' }, await paint(page, [name]));
+  const plate = shape('Plate', '#0b1f3a', [{ at: box(80, 380, 520, 110), does: 'combine' }], await paint(page, [strap('#0b1f3a')]));
+  const judged = async (layers: Layer[], ink: Ink[]) => compare(page, await convert(page, psd(layers, await paint(page, ink, { whole: true }))));
+  expect(await judged([plate, await words()], [strap('#0b1f3a'), name])).toMatchObject({ result: 'agrees', standIn: ['Name'] });
+  // The plate has another colour in Photoshop, also where the file says the letters are huge.
+  for (const size of [64, 900]) {
+    const seen = await judged([plate, await words(size)], [strap('#ff8800'), name]);
+    expect.soft(seen, `letters of ${size}`).toMatchObject({ result: 'differs' });
+    expect.soft(seen.layers.map((l) => l.name), `letters of ${size}`).toContain('Plate');
+  }
+  // A small mark with a gradient, of which the file holds no pixels.
+  const mark = { ...shape('Mark', '#ffffff', [{ at: box(800, 60, 50, 50), does: 'combine' }], {}), vectorFill: { type: 'solid', colorStops: [], opacityStops: [] } as never };
+  const without = await judged([plate, mark], [strap('#0b1f3a'), { d: outlineOf(box(800, 60, 50, 50)), fill: '#ffb400' }]);
+  expect(without).toMatchObject({ result: 'differs', layers: [{ name: 'Mark' }] });
+});
+
+test('many pictures become few, each as it was, and a file that Photoshop writes another way reads the same', async ({ page }) => {
+  test.slow();
+  await toBridge(page);
+  const tiles: Ink[] = Array.from({ length: 45 }, (_, i) => ({ d: outlineOf(box(40 + (i % 15) * 58, 60 + Math.floor(i / 15) * 90, 50, 70)), fill: `#${((i * 5023 + 0x334455) & 0xffffff).toString(16).padStart(6, '0')}` }));
+  const layers: Layer[] = [];
+  for (const [i, ink] of tiles.entries()) layers.push({ name: `Tile ${i}`, ...await paint(page, [ink]) });
+  const finished = await paint(page, tiles, { whole: true });
+  const many = await convert(page, psd(layers, finished));
+  expect(many.svg.match(/<image /g)).toHaveLength(20);
+  // Each of the others names a layer that is in the drawing.
+  const joined = many.layers.flatMap((l) => l.notes.map((n) => /^joined into "(.*)"$/.exec(n)?.[1]));
+  expect(joined).toHaveLength(25);
+  for (const name of joined) expect(many.svg).toContain(`id="${name}"`);
+  const seen = await compare(page, many);
+  expect(seen).toMatchObject({ result: 'agrees', layers: [] });
+  expect(seen.share).toBeLessThan(0.001);
+
+  const few = layers.slice(0, 3), some = await paint(page, tiles.slice(0, 3), { whole: true });
+  const deep = (from: { width: number; height: number; data: ArrayLike<number> }) => ({ width: from.width, height: from.height, data: Uint16Array.from(from.data, (v) => v * 257) });
+  const cases: Array<[string, Uint8Array]> = [
+    ['16 bit', psd(few.map((l) => ({ ...l, imageData: deep(l.imageData!) })), null, { bitsPerChannel: 16, imageData: deep(some.imageData) })],
+    ['print colours', psd(few, some, { colorMode: 4 })],
+    ['PSB', writePsdUint8Array({ ...PSD_SIZE, children: few, imageData: some.imageData }, { psb: true })],
+  ];
+  for (const [what, file] of cases) {
+    const made = await convert(page, file);
+    expect.soft(made.refused, what).toBeUndefined();
+    expect.soft(await compare(page, made), what).toMatchObject({ result: 'agrees', layers: [] });
+  }
+  const grey = tiles.slice(0, 3).map((ink, i) => ({ ...ink, fill: ['#303030', '#808080', '#d0d0d0'][i] }));
+  const greys: Layer[] = [];
+  for (const ink of grey) greys.push({ name: 'Grey', ...await paint(page, [ink]) });
+  expect(await compare(page, await convert(page, psd(greys, await paint(page, grey, { whole: true }), { colorMode: 1 })))).toMatchObject({ result: 'agrees' });
+});
+
 test('what the converter cannot do is named, and nothing is left out in silence', async ({ page }) => {
   await toBridge(page);
   const red = await paint(page, [{ d: outlineOf(box(100, 100, 80, 80)), fill: '#ff0000' }]);
@@ -148,6 +203,10 @@ test('what the converter cannot do is named, and nothing is left out in silence'
     { name: 'Shadowed', ...red, effects: { dropShadow: [{ enabled: true, size: { value: 4, units: 'Pixels' }, angle: 90, distance: { value: 4, units: 'Pixels' }, color: { r: 0, g: 0, b: 0 }, blendMode: 'normal', opacity: 0.5 }] } },
     { name: 'Multiplied', ...red, blendMode: 'multiply' },
     { name: 'Clipped', ...red, clipping: true },
+    { name: 'Tint', vectorFill: { type: 'color', color: { r: 255, g: 0, b: 0 } }, clipping: true },
+    { name: 'Wash', vectorFill: { type: 'color', color: { r: 255, g: 0, b: 0 } }, blendMode: 'soft light' },
+    { name: 'By light', ...red, blendingRanges: { compositeGrayBlendSource: [0, 0, 255, 255], compositeGraphBlendDestinationRange: [40, 60, 255, 255], ranges: [] } },
+    { name: 'Soft mask', ...red, mask: { ...red, defaultColor: 0, userMaskFeather: 4 } },
     { name: 'Empty' },
     { name: 'Levels', adjustment: { type: 'invert' } },
     { ...shape('Fill without pixels', '#00ff00', [{ at: box(1, 1, 5, 5), does: 'combine' }], {}), vectorFill: { type: 'solid', colorStops: [], opacityStops: [] } as never },
@@ -161,6 +220,10 @@ test('what the converter cannot do is named, and nothing is left out in silence'
     Shadowed: 'picture: without its drop shadow',
     Multiplied: 'picture: blended as "normal", not "multiply"',
     Clipped: 'picture: not cut to the layer under it',
+    Tint: 'not kept: a colour cut to the layer under it, which cannot be drawn yet',
+    Wash: 'not kept: a colour blended as "soft light", which cannot be drawn yet',
+    'By light': 'picture: without its "Blend If", which hides parts of it by how light they are',
+    'Soft mask': 'picture: the edge of its mask is not softened',
     Empty: 'not kept: it is empty',
     Levels: 'not kept: an adjustment layer: it changes the layers under it',
     'Fill without pixels': 'not kept: it is filled with a gradient, and the file holds no pixels of it',
@@ -178,6 +241,7 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
   const bar = (name: string, x: number, y: number, more: Partial<Layer> = {}) => ({ ...shape(name, '#ff0000', [{ at: box(x, y, 60, 40), does: 'combine' }], {}), ...more });
   const word = (name: string, said: string, y: number, more: Partial<Layer> = {}, style: object = {}) => text(name, said, { x: 50, y, size: 40, fill: '#ffffff' }, {}, more, style);
   const runs = (l: Layer, ...of: Array<[number, object]>): Layer => ({ ...l, text: { ...l.text!, styleRuns: of.map(([length, style]) => ({ length, style })) } });
+  const spaced = (l: Layer): Layer => ({ ...l, text: { ...l.text!, paragraphStyle: { justification: 'left', spaceAfter: 10 } } });
   const grey = (left: number, value: (x: number) => number[]) => ({ left, top: 400, right: left + 100, bottom: 450, imageData: { width: 100, height: 50, data: new Uint8ClampedArray(100 * 50 * 4).map((_, i) => value((i >> 2) % 100)[i % 4]) } });
   const high = await paint(page, [{ text: 'High', x: 400, y: 100, size: 40 }]);
   const layers: Layer[] = [
@@ -193,6 +257,7 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
     { name: 'Badge', opened: true, blendMode: 'multiply', clipping: true, effects: { dropShadow: [{ enabled: true, size: { value: 4, units: 'Pixels' }, angle: 90, distance: { value: 4, units: 'Pixels' }, color: { r: 0, g: 0, b: 0 }, blendMode: 'normal', opacity: 0.5 }] }, children: [bar('In badge', 850, 300)] },
     runs(word('Raised', '10m2', 60, red), [3, {}], [1, { fontBaseline: 1 }]),
     runs(word('Uneven', 'One\nTwo\nThree', 120), [4, { autoLeading: false, leading: 40 }], [9, { autoLeading: false, leading: 90 }]),
+    spaced(word('Apart', 'One\nTwo', 440)),
     word('Spaced', 'HOME   2     AWAY', 380),
     { ...word('High', 'High', 0, { ...high, top: high.top - 88, bottom: high.bottom - 88 }), text: { ...word('High', 'High', 0).text!, transform: [1, 0, 0, 1, 400, -20], shapeType: 'box', boxBounds: [0, 0, 400, 60] } },
   ];
@@ -216,12 +281,12 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
     return {
       ground: of('Ground', 'd', 'fill'), haze: of('Haze', 'x', 'width'), half: await pixel('Half'), hsb: of('Hsb', 'fill'), lab: of('Lab', 'fill')[0]!.match(/\d+/g)!.map(Number),
       line: of('Dashed', 'stroke-width', 'stroke-opacity', 'stroke-dasharray'), masks: [...doc.querySelectorAll('mask')].map((m) => m.id), masked: of('Ring', 'mask'),
-      uneven: [...doc.querySelectorAll('#Uneven tspan')].map((t) => t.getAttribute('y')), space: of('Spaced', 'xml:space'), high: Number(of('High', 'y')[0]),
+      apart: [...doc.querySelectorAll('#Apart tspan')].map((t) => t.getAttribute('y')), uneven: [...doc.querySelectorAll('#Uneven tspan')].map((t) => t.getAttribute('y')), space: of('Spaced', 'xml:space'), high: Number(of('High', 'y')[0]),
     };
   }, made.svg);
   expect(drawn).toMatchObject({
     ground: ['M0 0L960 0L960 540L0 540Z', 'rgb(0,0,120)'], haze: ['100', '100'], half: expect.any(Number), hsb: ['rgb(0,255,0)'],
-    line: ['12.5', '0.3', '50 25'], masks: ['cut--1'], masked: ['url(#cut--1)'], uneven: ['120', '210', '300'], space: ['preserve'],
+    line: ['12.5', '0.3', '50 25'], masks: ['cut--1'], masked: ['url(#cut--1)'], apart: ['440', '498'], uneven: ['120', '210', '300'], space: ['preserve'],
   });
   expect(Math.abs(drawn.half - 128)).toBeLessThan(4);
   // Pure red, as Photoshop says it in Lab.
@@ -359,7 +424,7 @@ test('a file that is broken, hostile or too large is refused in plain words, and
 test('a file saved without its finished picture is converted and said not to be compared', async ({ page }) => {
   await toBridge(page);
   const file = await strap(page);
-  const { readPsd, writePsdUint8Array } = await import('ag-psd');
+  const { readPsd } = await import('ag-psd');
   const again = readPsd(file, { useImageData: true });
   again.imageResources = { ...again.imageResources, versionInfo: { hasRealMergedData: false, writerName: 'a', readerName: 'b', fileVersion: 1 } };
   const made = await convert(page, writePsdUint8Array(again));
