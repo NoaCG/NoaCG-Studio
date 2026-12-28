@@ -31,10 +31,11 @@ export function explain(name, request, call) {
   if (args?.command === 'save') return say('save a graphic to your NoaCG library');
   if (args?.command === 'pack') return say('pack the graphics together. This can also send them to your NoaCG library');
   if (args) return say('use the NoaCG tools on a place outside this project');
-  // Codex names the server and the tool. When several such steps wait at once it does not say which one it asks for.
-  if (raw.serverName === 'noacg') return say('use the NoaCG tools. Several steps wait, and it does not say which one this is');
-  if (typeof raw.serverName === 'string') return { ...say('use a tool that is not part of Creator'), command: plain(raw.description ?? raw.serverName) };
-  if (typeof raw.server === 'string') return { ...say('use a tool that is not part of Creator'), command: plain([raw.server, raw.tool].filter(Boolean).join(': ')) };
+  // Codex names the server and the tool, but not when it asks while several such steps wait.
+  if (call.title === 'MCP tool call approval' && typeof raw.serverName === 'string') {
+    return raw.serverName === 'noacg' ? say('use the NoaCG tools, and does not say for which step') : { ...say('use a tool that is not part of Creator'), command: plain(raw.description ?? raw.serverName) };
+  }
+  if (typeof raw.server === 'string' && !call._meta?.claudeCode) return { ...say('use a tool that is not part of Creator'), command: plain([raw.server, raw.tool].filter(Boolean).join(': ')) };
   if (request.what === 'edit') return say(places.length ? 'change a file outside this project' : 'change a file, and does not say which one');
   if (request.what === 'read') return say(places.length ? 'read a file outside this project' : 'read a file, and does not say which one');
   if (request.what === 'command') {

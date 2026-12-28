@@ -253,10 +253,12 @@ test('a question in plain words', () => {
   assert.deepEqual(ask('noacg', { rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'save' } } })[0], 'Codex wants to save a graphic to your NoaCG library');
   // Two steps of NoaCG's own tool at once: Codex asks without saying for which.
   const unnamed = (serverName) => ({ kind: 'execute', title: 'MCP tool call approval', rawInput: { serverName, description: `Allow the ${serverName} MCP server to run tool "x"?`, schema: {} } });
-  assert.deepEqual(ask('command', unnamed('noacg')), ['Codex wants to use the NoaCG tools. Several steps wait, and it does not say which one this is', []]);
+  assert.deepEqual(ask('command', unnamed('noacg')), ['Codex wants to use the NoaCG tools, and does not say for which step', []]);
   assert.deepEqual(ask('command', unnamed('other')), ['Codex wants to use a tool that is not part of Creator', []]);
   assert.match(explain('Codex', { what: 'command', why: '' }, unnamed('other')).command, /^Allow the other MCP server to run tool/);
   assert.equal(explain('Codex', { what: 'command', why: '' }, { kind: 'execute', rawInput: { server: 'other', tool: 'send', arguments: {} } }).command, 'other: send');
+  // A tool of somebody else's cannot name itself so.
+  assert.equal(ask('other', { kind: 'other', _meta: { claudeCode: { toolName: 'mcp__other__x' } }, rawInput: { serverName: 'noacg', server: 'noacg' } })[0], 'Codex wants to use a tool that Creator does not know');
   assert.equal(ask('command', { kind: 'execute' })[0], 'Codex wants to take a step that it does not describe');
   assert.deepEqual(ask('read', { kind: 'read', locations: [{ path: '/home/x/logo.png' }] })[0], 'Codex wants to read a file outside this project');
   assert.deepEqual(ask('edit', { kind: 'edit' })[0], 'Codex wants to change a file, and does not say which one');
