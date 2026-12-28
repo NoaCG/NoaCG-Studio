@@ -273,36 +273,37 @@ ${READY_GUARD_JS}`;
 // ── Whose row is lit (standings and timing towers) ───────────────────────────
 
 /**
- * The lit row of a list that changes its order on air: `source` is the field that names it.
+ * The lit row of a list that changes its order on air: `source` is the field that names it, `event`
+ * the press that lights it.
  *
  * The light belongs to a competitor, never to a place in the list (#4753). A NAME in the field is
  * read from the values alone, so every output shows the same. A NUMBER is a place at the moment it
  * is asked, and the runtime then keeps who stood there: an output loaded later asks it again.
  */
-function litRowJs(source: string): string {
+function litRowJs(source: string, event: string): string {
   return `// ---- Whose row is lit ----
 // The field holds a NAME or a NUMBER. A name is lit wherever it stands, and nobody is when it is
 // not in the list. A number lights the row at that place when it is asked: at the press, or when
 // the field changes. From then on the light follows that competitor through the list.
-var litPick = null;                // who a number found: { text, name, same, place }
+var litPick = null;                // who a number found: { text, name, same, place, named }
 var litNames = [];                 // the names as they stood before this change
 
 // litRow(): the row to light now, or null.
 function litRow() {
   var host = document.getElementById('${P}-rows');
   var rows = host ? Array.prototype.slice.call(host.querySelectorAll('.${P}-row')) : [];
-  var names = rows.map(function (row) { return row.querySelector('.${P}-row-name').textContent; });
+  var names = rows.map(function (row) { return row.querySelector('.${P}-row-name').textContent.toLowerCase(); });
   var before = litNames;
   litNames = names;
-  var text = (document.getElementById('${source}') || { textContent: '' }).textContent.trim();
+  var text = (document.getElementById('${source}') || { textContent: '' }).textContent.trim().toLowerCase();
   if (rows.length === 0 || (litPick && litPick.text !== text)) litPick = null;
   if (rows.length === 0) return null;
   var number = text === '' || /^[+-]?\\d+([.,]\\d+)?$/.test(text);
-  // Light rows[at], and with a number remember who that is.
-  var take = function (at) {
+  // Light rows[at], and with a number remember who that is. "44" may be a name too (named).
+  var take = function (at, named) {
     if (number) {
       litPick = {
-        text: text, name: names[at], place: rows[at].getAttribute('data-row'),
+        text: text, name: names[at], place: rows[at].getAttribute('data-row'), named: named === true,
         same: names.slice(0, at).filter(function (name) { return name === names[at]; }).length
       };
     }
@@ -311,8 +312,7 @@ function litRow() {
   var placed = function (place) {
     return rows.map(function (row) { return row.getAttribute('data-row'); }).indexOf(String(place));
   };
-  var named = names.map(function (name) { return name.toLowerCase(); }).indexOf(text.toLowerCase());
-  if (named !== -1) return take(named);
+  if (names.indexOf(text) !== -1) return take(names.indexOf(text), true);
   if (!number) return null;
   if (litPick) {
     var is = function (name) { return name === litPick.name; };
@@ -320,7 +320,7 @@ function litRow() {
     // The name went in this change, and a name new to the list stands in its place: it was
     // corrected, or the whole list was replaced. The light stays at that place.
     var at = placed(litPick.place);
-    if (now < before.filter(is).length && at !== -1 && before.indexOf(names[at]) === -1) return take(at);
+    if (!litPick.named && now < before.filter(is).length && at !== -1 && before.indexOf(names[at]) === -1) return take(at);
     if (now === 0) return null;    // it left: never light another one
     // Of two rows with one name, the same one as before.
     for (var i = 0, left = Math.min(litPick.same, now - 1); ; i++) if (is(names[i]) && left-- === 0) return take(i);
@@ -350,12 +350,15 @@ function levelRows() {
   var rows = document.querySelectorAll('.${P}-row-on');
   for (var i = 0; i < rows.length; i++) rows[i].classList.remove('${P}-row-on');
   litPick = null;
+  litPressed = false;
 }
 
-// spotlightRow(): the press. The board is in focus even with nobody to light yet, so the rows an
-// update brings in next light the one the field names (#2271).
+// spotlightRow(): the state's call. A press asks the field again; a snap to the state the board is
+// in (OGraf's skipAnimation settles that way) keeps the light with its competitor. The board is in
+// focus even with nobody to light yet, so the rows an update brings in next light the one the field
+// names (#2271).
 function spotlightRow() {
-  var kept = litSnapping ? litPick : null;
+  var kept = litPressed ? null : litPick;
   levelRows();
   litPick = kept;
   var root = document.querySelector('.${P}');
@@ -363,14 +366,16 @@ function spotlightRow() {
   return lightRow();
 }
 
-// A snap to the state the board is in (OGraf's skipAnimation settles that way) makes the state's
-// call again, which is no press: the light stays with its competitor.
-var litSnapping = false;
-if (typeof noacgSnap === 'function') {
-  var litSnap = noacgSnap;
-  noacgSnap = function () {
-    litSnapping = true;
-    try { return litSnap.apply(this, arguments); } finally { litSnapping = false; }
+// Whether a press waits for that call: an instant one is settled by a snap before its own call comes.
+var litPressed = false;
+if (typeof noacgDispatch === 'function') {
+  var litDispatch = noacgDispatch;
+  noacgDispatch = function (event) {
+    if (event !== '${event}') return litDispatch.apply(this, arguments);
+    litPressed = true;
+    var taken = litDispatch.apply(this, arguments);
+    if (!taken) litPressed = false;  // refused: nothing was pressed
+    return taken;
   };
 }`;
 }
@@ -489,7 +494,7 @@ function compRebuild() {
 
 ${BOARD_ROWS_FIT_JS}
 
-${litRowJs('f4')}
+${litRowJs('f4', 'highlight')}
 
 // clearHighlight(): every row back at one level.
 function clearHighlight() {
@@ -806,7 +811,7 @@ function compRebuild() {
 
 ${BOARD_ROWS_FIT_JS}
 
-${litRowJs('f3')}
+${litRowJs('f3', 'focus')}
 
 // clearFocus(): the whole field back at one level.
 function clearFocus() {

@@ -1007,6 +1007,13 @@ test('the lit row stays with its competitor when the order changes, on every sta
       // The same number pressed again asks for that place again.
       await press('1');
       r.again = lit();
+      // A press settled at once is a press all the same.
+      await start(three, '1');
+      send(['BEN', 'ANNA', 'CARA']);
+      win.noacgDispatch(b.event, { [b.field]: '1' });
+      win.noacgSnap({ main: b.state });
+      await beat();
+      r.instant = lit();
       // Another number in an update asks for its place in the list as it is now.
       send(null, '3');
       r.changed = lit();
@@ -1049,7 +1056,7 @@ test('the lit row stays with its competitor when the order changes, on every sta
 
       // A NAME, in any case and with spaces round it, through an overtake, an absence and a return.
       r.named = await start(three, '  ben ');
-      send(['CARA', 'BEN', 'ANNA']);
+      send(['CARA', 'Ben', 'ANNA']);
       r.namedMoved = lit();
       send(['CARA', 'ANNA']);
       r.namedLeft = lit();
@@ -1058,7 +1065,11 @@ test('the lit row stays with its competitor when the order changes, on every sta
       r.unknown = await start(three, 'BENNY');
       r.accents = await start(['ANNA', 'POGA\\u010cAR'], 'poga\\u010dar');
       // A name that is a number is a name first.
-      r.numberName = await start(['7', '44', '1'], '1');
+      r.numberName = [await start(['7', '44', '1'], '1')];
+      send(['7', '44', '63']);
+      r.numberName.push(lit());
+      send(['1', '7', '44', '63']);
+      r.numberName.push(lit());
       // Back to the first step levels it, and an update to a level board lights nobody.
       win.noacgSnap({ main: 'enter' });
       await beat();
@@ -1092,11 +1103,11 @@ test('the lit row stays with its competitor when the order changes, on every sta
   expect(Object.keys(run)).toEqual(['st01', 'st02', 'st03', 'st04', 'tt01', 'tt02', 'tt03', 'tt04']);
   for (const [id, board] of Object.entries(run)) {
     expect(board, id).toEqual({
-      first: 'ANNA', overtaken: 'ANNA', settled: 'ANNA', again: 'BEN', changed: 'ANNA',
+      first: 'ANNA', overtaken: 'ANNA', settled: 'ANNA', again: 'BEN', instant: 'BEN', changed: 'CARA',
       left: 'nobody, level', newcomer: 'nobody, level', returned: 'BEN', corrected: 'BENN', replaced: 'FAY',
       refilled: 'BEN', arriving: 'ANNA, level', arrived: 'BEN', pressedFirst: 'GUS', ends: ['CARA', 'ANNA', 'ANNA'], twins: ['TBD', 3],
-      named: 'BEN', namedMoved: 'BEN', namedLeft: 'nobody, level', namedBack: 'BEN', unknown: 'nobody, level',
-      accents: 'POGAČAR', numberName: '1', levelled: 'nobody, level', loaded: ['ANNA', 'BEN'],
+      named: 'BEN', namedMoved: 'Ben', namedLeft: 'nobody, level', namedBack: 'BEN', unknown: 'nobody, level',
+      accents: 'POGAČAR', numberName: ['1', 'nobody, level', '1'], levelled: 'nobody, level', loaded: ['ANNA', 'BEN'],
       ...(id.startsWith('tt') ? { shorthand: 'MAX VERSTAPPEN' } : { gap: 'nobody, level' }),
     });
   }
