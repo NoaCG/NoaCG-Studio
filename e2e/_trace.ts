@@ -10,8 +10,8 @@
 // while a function that ran is something the test really used. Binary function coverage is the
 // cheapest mode V8 has, and it survives the same-origin reloads and navigations specs make.
 //
-// Tracing never fails a test: a page that closed before its coverage was read just contributes
-// nothing, and the merge keeps the previous entry for any spec that did not finish.
+// Tracing never fails a test: a page that closed or crashed before its coverage was read just
+// contributes nothing, and the merge keeps the previous entry for any spec that did not finish.
 import { test as base, type CDPSession, type Page } from 'playwright/test';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -31,6 +31,9 @@ async function startCoverage(page: Page): Promise<CDPSession> {
   return session;
 }
 
+/** Resolves when the page crashes. A crashed page neither answers nor refuses a question. */
+const crashOf = (page: Page): Promise<null> => new Promise((resolve) => { page.on('crash', () => resolve(null)); });
+
 async function takeCoverage(session: CDPSession) {
   return (await session.send('Profiler.takePreciseCoverage')).result;
 }
@@ -39,13 +42,14 @@ async function takeCoverage(session: CDPSession) {
  *  build a script is a chunk of many modules, so for a chunk this answers source files instead, as
  *  URLs of the same origin: those of the functions that ran, and every component in the chunk,
  *  which the dev server counts on load (scripts/e2e-build-sources.mjs). */
-async function executedUrls(session: CDPSession): Promise<string[]> {
-  let result: Awaited<ReturnType<typeof takeCoverage>>;
+async function executedUrls(session: CDPSession, crashed: Promise<null>): Promise<string[]> {
+  let result: Awaited<ReturnType<typeof takeCoverage>> | null;
   try {
-    result = await takeCoverage(session);
+    result = await Promise.race([crashed, takeCoverage(session)]);
   } catch {
     return []; // The page closed before its coverage was read.
   }
+  if (!result) return [];
   const urls: string[] = [];
   for (const script of result) {
     if (!script.url) continue;
@@ -67,18 +71,23 @@ export const test = base.extend<{ noacgTrace: void }>({
   noacgTrace: [
     async ({ page }, use, testInfo) => {
       if (!dir) return use();
-      const sessions: Promise<CDPSession | null>[] = [startCoverage(page).catch(() => null)];
-      await sessions[0];
-      const onPage = (other: Page) => sessions.push(startCoverage(other).catch(() => null));
+      const traced: { crashed: Promise<null>; session: Promise<CDPSession | null> }[] = [];
+      const onPage = (other: Page) => {
+        const crashed = crashOf(other);
+        traced.push({ crashed, session: Promise.race([crashed, startCoverage(other).catch(() => null)]) });
+      };
+      onPage(page);
+      await traced[0].session;
       page.context().on('page', onPage);
       await use();
       page.context().off('page', onPage);
       const urls = new Set<string>();
-      for (const session of await Promise.all(sessions)) {
+      for (const { crashed, session: started } of traced) {
+        const session = await started;
         if (!session) continue;
         // Unguarded: a page that closed answers nothing inside, but a chunk the build map cannot
         // read fails the test, so a broken build map never quietly records too little.
-        for (const url of await executedUrls(session)) urls.add(url);
+        for (const url of await executedUrls(session, crashed)) urls.add(url);
       }
       const spec = path.relative(testInfo.project.testDir, testInfo.file).replaceAll('\\', '/');
       mkdirSync(dir, { recursive: true });
