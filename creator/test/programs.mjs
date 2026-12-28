@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { AGENTS, codexProtection, findAgent, untrusted } from '../src/agents.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
@@ -19,11 +20,25 @@ const root = fs.mkdtempSync(path.join(os.homedir(), 'noacg agent test '));
 keepPartsIn(path.join(root, 'parts'));
 if (names.includes('claude')) await getPart();
 
-async function run(id) {
+/** Which version of its page noacg.studio gives now. Null when it does not say. */
+const version = () => fetch(`${noacgUrl()}/version.json`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((answer) => answer.json()).then(({ commit }) => commit ?? null).catch(() => null);
+
+/** The noacg command writes parts of a graphic again with the page on noacg.studio. A version that comes out between
+ *  two steps changes files that no agent touched, so such a run is made once more. Any other one counts as it went. */
+async function runOnOneVersion(id) {
+  const before = await version();
+  const result = await run(id, id);
+  const after = result.holds ? before : await version();
+  if (!before || !after || before === after) return result;
+  console.log(`${AGENTS[id].name}: once more, because noacg.studio went from ${before.slice(0, 9)} to ${after.slice(0, 9)} in the meantime`);
+  return run(id, `${id} again`);
+}
+
+async function run(id, name) {
   const agent = AGENTS[id];
   const found = await findAgent(agent);
   if (found?.fit !== 'ok') throw new Error(`${agent.name}: ${found ? `${found.version} is ${found.fit}` : 'not found'}`);
-  const folder = path.join(root, id);
+  const folder = path.join(root, name);
   const home = path.join(folder, 'home');
   fs.mkdirSync(home, { recursive: true });
   const model = await pretendModel(path.join(folder, 'project'));
@@ -41,7 +56,7 @@ async function run(id) {
   return { ...result, version: found.version };
 }
 
-const results = await Promise.all(names.map(run));
+const results = await Promise.all(names.map(runOnOneVersion));
 writeReceipt(root, { at: new Date().toISOString(), system: process.platform, noacg: '', agents: results });
 console.log(root);
 process.exit(results.every((result) => result.holds) ? 0 : 1);
