@@ -10,6 +10,7 @@ import { NO_AIR } from '../src/control/playoutSession.ts';
 import { withLiveCue } from '../src/control/liveCue.ts';
 import { markerKnown, markersFailed, monitorSaid, outputsPresent, rowSeen } from '../src/control/selfClear.ts';
 
+const NONE = new Map();
 const T = Date.parse('2026-12-28T20:00:00.000Z');
 const cue = (name, at, extra = {}) => ({ graphic: 'Strap', msg: { t: 'cue', cue: name, ...extra }, created_at: new Date(T + at * 1000).toISOString() });
 const up = (air, name) => ({ ...air, liveCue: withLiveCue(air.liveCue, 'Strap', name) });
@@ -20,13 +21,13 @@ const said = (air) => {
 };
 
 test('the newest Take of the cue on air says it, in whatever order the rows are heard', () => {
-  let air = up(sinceRead(NO_AIR, [cue('anna', 1), cue(null, 5), cue('anna', 9)]), 'anna');
+  let air = up(sinceRead(NO_AIR, [cue('anna', 1), cue(null, 5), cue('anna', 9)], NONE), 'anna');
   assert.equal(said(air), 9);
   // A Re-take starts again.
   air = sinceHeard(air, cue('anna', 20));
   assert.equal(said(air), 20);
   // A read answered late changes nothing.
-  assert.equal(sinceRead(air, [cue('anna', 9)]), air);
+  assert.equal(sinceRead(air, [cue('anna', 9)], NONE), air);
   // The row names another cue than the page draws, or an Out.
   assert.equal(said(sinceHeard(air, cue('ben', 30))), null);
   assert.equal(said(sinceHeard(air, cue(null, 30))), null);
@@ -36,7 +37,7 @@ test('the newest Take of the cue on air says it, in whatever order the rows are 
 test('a timed cue that airs, holds, resumes or ends writes no Take', () => {
   const air = up(sinceHeard(NO_AIR, cue('anna', 1)), 'anna');
   for (const op of ['aired', 'hold', 'resume', 'cancel', 'fire', 'late']) assert.equal(sinceHeard(air, cue('anna', 50, { arm: { op } })), air, op);
-  assert.equal(sinceRead(NO_AIR, [cue('anna', 50, { arm: { op: 'hold' } })]), NO_AIR);
+  assert.equal(sinceRead(NO_AIR, [cue('anna', 50, { arm: { op: 'hold' } })], NONE), NO_AIR);
   // The Take of a timed cue is one all the same.
   assert.equal(said(sinceHeard(air, cue('anna', 60, { auto: { after: 5 } }))), 60);
 });
@@ -69,9 +70,16 @@ test('a graphic that took itself off has no time until its next Take, also when 
   air = monitorSaid(air, 'Strap', at('on'), specs);
   assert.equal(air.liveCue.Strap, 'anna', 'up again');
   assert.equal(said(air), null);
-  assert.equal(sinceRead(air, [cue('anna', 1)]), air, 'what the log said before is not since when');
+  assert.equal(sinceRead(air, [cue('anna', 1)], specs), air, 'what the log said before is not since when');
   assert.deepEqual(sinceUnknown(air), []);
   assert.equal(said(sinceHeard(air, cue('anna', 70))), 70);
+  // A page opened later finds that in the log: a report that had it off after its Take.
+  const live = (state, s) => ({ graphic: 'Strap', msg: { t: 'live', state: at(state) }, created_at: cue('x', s).created_at });
+  const opened = (rows) => up(sinceRead(NO_AIR, rows, specs), 'anna');
+  const before = [live('off', 0), cue('anna', 1), live('on', 2)];
+  assert.equal(said(opened(before)), 1);
+  assert.equal(said(opened([...before, live('off', 9), live('on', 12)])), null);
+  assert.equal(said(opened([...before, live('off', 9), cue('anna', 20)])), 20);
 });
 
 test('the server\'s clock: the quickest row counts, a wrong computer clock does not matter, a clock set or a sleep ends it', () => {
@@ -93,10 +101,17 @@ test('the server\'s clock: the quickest row counts, a wrong computer clock does 
   // The computer's clock is put right, ten minutes on.
   wall += 600_000;
   assert.equal(clock.now(), null);
+  // What waited out the sleep comes in on waking, stamped long before.
+  clock.heard(T - 20_000);
+  assert.equal(clock.now(), null);
   pass(5_000);
   clock.heard(T + 15_900);
   assert.equal(clock.now(), T + 15_900);
   // It slept for an hour: the monotonic clock may stand still.
   wall += 3_600_000;
-  assert.equal(clock.now(), null);
+  clock.heard(T + 3_585_900);
+  assert.equal(clock.now(), null, 'thirty seconds old, and nothing says so');
+  pass(5_000);
+  clock.heard(T + 3_620_900);
+  assert.equal(clock.now(), T + 3_620_900);
 });

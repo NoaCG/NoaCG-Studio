@@ -16,6 +16,7 @@
 
 import type { ControlEventRow } from './hostedControl';
 import type { AirPart } from './playoutSession';
+import type { SelfClearSpecs } from './selfClear';
 
 /** Per graphic, the cue its newest marker row named and when, by the server's clock in ms. Null: it took
  *  itself off, so nothing heard before now says since when it is up. */
@@ -39,13 +40,19 @@ export function sinceHeard(air: AirPart, row: MarkerRow): AirPart {
   return { ...air, since: { ...air.since, [row.graphic]: said } };
 }
 
-/** Rows read from the log's past, oldest first. They say nothing of a graphic that took itself off. */
-export function sinceRead(air: AirPart, rows: readonly MarkerRow[]): AirPart {
-  return rows.reduce((next, row) => (air.since?.[row.graphic] === null ? next : sinceHeard(next, row)), air);
-}
-
 /** It took itself off. */
 export const sinceCleared = (air: AirPart, graphic: string): AirPart => ({ ...air, since: { ...air.since, [graphic]: null } });
+
+/** Rows read from the log's past, oldest first. They say nothing of a graphic that took itself off, here
+ *  or by a report among them that has it off after its Take. */
+export function sinceRead(air: AirPart, rows: readonly MarkerRow[], specs: SelfClearSpecs): AirPart {
+  return rows.reduce((next, row) => {
+    if (air.since?.[row.graphic] === null) return next;
+    const spec = specs.get(row.graphic);
+    if (row.msg.t === 'live' && spec && next.since?.[row.graphic]?.cue && row.msg.state?.groups?.[spec.group] === spec.off) return sinceCleared(next, row.graphic);
+    return sinceHeard(next, row);
+  }, air);
+}
 
 /** The log these came from is gone, or the page stopped following it. */
 export const sinceForgotten = (air: AirPart): AirPart => (air.since ? { ...air, since: undefined } : air);
@@ -65,6 +72,8 @@ export function takenAt(since: AirSince | undefined, liveCue: AirPart['liveCue']
 /** How far this computer's two clocks may move apart before what was measured is thrown away: its clock
  *  was set, or it slept. */
 const DRIFT_MS = 1_000;
+/** Rows that waited out a sleep arrive on waking and look new, so none is measured by for this long. */
+const SETTLE_MS = 5_000;
 
 /**
  * THE SERVER'S CLOCK, as this page can tell it from the rows it hears live: each is stamped by the server
@@ -72,18 +81,31 @@ const DRIFT_MS = 1_000;
  */
 export function createServerClock(monotonic: () => number = () => performance.now(), wall: () => number = Date.now) {
   let ahead: number | null = null;
-  let apart = 0;
-  const moved = () => Math.abs(wall() - monotonic() - apart) > DRIFT_MS;
+  let apart: number | null = null;
+  let settled = -Infinity;
+  /** Forgets what was measured once the clocks have moved apart. */
+  const check = () => {
+    const now = wall() - monotonic();
+    if (apart !== null && Math.abs(now - apart) > DRIFT_MS) {
+      ahead = null;
+      settled = monotonic() + SETTLE_MS;
+    }
+    apart = now;
+  };
   return {
     /** A row stamped `at` arrived now. */
     heard(at: number): void {
       if (!Number.isFinite(at)) return;
+      check();
+      if (monotonic() < settled) return;
       const now = at - monotonic();
-      ahead = ahead === null || moved() ? now : Math.max(ahead, now);
-      apart = wall() - monotonic();
+      ahead = ahead === null ? now : Math.max(ahead, now);
     },
     /** Null until a row was heard since the clocks last moved. */
-    now: (): number | null => (ahead === null || moved() ? null : ahead + monotonic()),
+    now(): number | null {
+      check();
+      return ahead === null ? null : ahead + monotonic();
+    },
   };
 }
 

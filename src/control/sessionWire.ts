@@ -202,6 +202,8 @@ export interface SessionWireIo {
   hostedControlHistory: (slug: string, lastEventId: number, rows: number) => Promise<ControlEventRow[]>;
   /** One graphic's newest Take or Out still on the numbered log, null when none can be read (./airSince.ts). */
   newestMarkerRow?: (showId: string, graphic: string) => Promise<ControlEventRow | null>;
+  /** The server's clock (./airSince.ts `serverClock` unless a test brings its own). */
+  serverClock?: { heard: (at: number) => void };
   followControlLog: typeof followControlLog;
   controlOutputSeenAt: typeof controlOutputSeenAt;
   controlPingSeq: typeof controlPingSeq;
@@ -507,15 +509,17 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     // graphic that has been up longer than they reach. Only the numbered log's stamps are in its order.
     let epochs = 0;
     if (resolved.seq) {
-      session.apply((parts) => ({ ...parts, air: sinceRead(parts.air, [...history].sort((a, b) => a.id - b.id)) }));
-      for (const graphic of io.newestMarkerRow && !watchOnly ? sinceUnknown(session.air.get()) : []) {
-        void io.newestMarkerRow?.(showId, graphic).then(
-          (row) => {
-            if (row && live() && epochs === 0) session.apply((parts) => ({ ...parts, air: sinceRead(parts.air, [row]) }));
-          },
-          () => {},
-        );
-      }
+      const specs = page().selfClearing();
+      const read = (rows: ControlEventRow[]) => session.apply((parts) => ({ ...parts, air: sinceRead(parts.air, rows, specs) }));
+      read([...history].sort((a, b) => a.id - b.id));
+      // One after the other, and never for a graphic that takes itself off: its reports are not read.
+      void (async () => {
+        for (const graphic of watchOnly ? [] : sinceUnknown(session.air.get()).filter((g) => !specs.has(g))) {
+          const row = await io.newestMarkerRow?.(showId, graphic).catch(() => null);
+          if (!live() || epochs > 0) return;
+          if (row) read([row]);
+        }
+      })();
     }
     const off = await io.followControlLog({
       showId,
@@ -576,7 +580,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onRow: (row) => {
         if (!live()) return;
         const msg = row.msg;
-        if (typeof row.seq === 'number' && row.created_at && !replaying) serverClock.heard(Date.parse(row.created_at));
+        if (typeof row.seq === 'number' && row.created_at && !replaying) (io.serverClock ?? serverClock).heard(Date.parse(row.created_at));
         if (msg.t === 'ping' && msg.id === awaiting && !replaying) awaiting = null;
         // What says a graphic took itself off (./selfClear.ts): on both sides of the door, which may
         // move the marker by this very row.

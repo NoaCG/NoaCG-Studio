@@ -1638,6 +1638,8 @@ test('since when a graphic is on air: the history, one read for an older one, th
       reads.push(d);
       return d.promise;
     };
+    wire.heard = [];
+    wire.io.serverClock = { heard: (at) => wire.heard.push((at - 1_800_000_000_000) / 1000) };
     const session = createPlayoutSession('prod-1');
     const { stop } = start(wire, fakePage(), session);
     await flush();
@@ -1653,12 +1655,18 @@ test('since when a graphic is on air: the history, one read for an older one, th
   };
   const { wire, reads, since, stop } = await run({ seq: { epoch: 'e1', from: 50 } });
   assert.deepEqual(since(), { lt: ['c1', 920] });
-  assert.deepEqual(wire.calls.filter((c) => c.startsWith('marker')), ['marker prod-1 bug', 'marker prod-1 old'], 'one read for each it did not find');
-  const { onRow, onEpochReset } = wire.follows[0].opts;
+  assert.deepEqual(wire.calls.filter((c) => c.startsWith('marker')), ['marker prod-1 bug'], 'one read for each it did not find, one after the other');
+  const { onRow, onReplay, onEpochReset } = wire.follows[0].opts;
+  // The server's clock is told by a row heard live alone.
+  onReplay(true);
+  onRow({ ...cue(1000, 'lt', 'c1', { arm: { op: 'hold' } }), seq: 50 });
+  onReplay(false);
+  assert.deepEqual(wire.heard, []);
   onRow({ ...cue(1001, 'bug', null), seq: 51 });
   reads[0].resolve(cue(100, 'bug', 'b1'));
   await flush();
   assert.deepEqual(since(), { lt: ['c1', 920], bug: [null, 1001] }, 'a read answered after a newer Out changes nothing');
+  assert.deepEqual(wire.calls.filter((c) => c.startsWith('marker')), ['marker prod-1 bug', 'marker prod-1 old']);
   onRow({ ...cue(1002, 'lt', 'c1'), seq: 52 });
   assert.deepEqual(since().lt, ['c1', 1002]);
   onEpochReset();
@@ -1668,6 +1676,7 @@ test('since when a graphic is on air: the history, one read for an older one, th
   assert.deepEqual(since(), {}, 'nor one asked of the log that is gone');
   onRow({ ...cue(1003, 'lt', 'c1'), seq: 1 });
   assert.deepEqual(since(), { lt: ['c1', 1003] });
+  assert.deepEqual(wire.heard, [1001, 1002, 1003]);
   stop();
   assert.deepEqual(since(), {});
   // A read that fails says nothing, and a server that does not number its log is not asked.
