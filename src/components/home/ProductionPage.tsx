@@ -159,6 +159,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
+import { takeMeaning, takeTurned } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
@@ -815,6 +816,8 @@ function entitiesIn(recipe: CollectionRecipe, tree: object): ReturnType<typeof c
   return byRecipe.get(key)!;
 }
 const airedOf = (air: AirPart) => air.aired;
+/** The presses that can turn the Take button beside a cue's own Take and Out. */
+const AIRS = new Set(['trigger', 'all-out', 'take-off', 'folder-step', 'folder-out', 'folder-take', 'folder-out-and-stage']);
 const NO_LOOKS: AppliedLooks = {};
 /** The unsent entry a waiting place-and-size change adds: no field has this id. */
 const PLACE_UNSENT = '@place';
@@ -1130,6 +1133,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
+  /** What the Take button means, as each render draws it, and when something else changed that (#4835). */
+  const [turned] = useState(() => takeTurned(() => performance.now()));
+  const takeDrawn = useRef<{ target: string | null; meaning: string } | null>(null);
+  useLayoutEffect(() => {
+    if (takeDrawn.current) turned.drew(takeDrawn.current.target, takeDrawn.current.meaning);
+  });
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
   /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/serverTakesOut.ts). */
@@ -5398,6 +5407,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (selectedFolder
       ? !enabledHeldMembers.some(isServerCue) && enabledHeldMembers.some(isGraphicCue)
       : !selectedPlayoutItem && !isControlCue(selectedCue));
+  takeDrawn.current = { target: selectedFolder?.id ?? selectedCue?.id ?? null, meaning: takeMeaning(selectedFolder ? view.folderUp : view.selectedCueIsLive, heldStep) };
   const takeButton = {
     ...view.take,
     face: view.take.step ? { ...view.take.step, className: takeFace(view.take.space).className } : takeFace(view.take.space),
@@ -5799,6 +5809,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       rows: rundown.rows,
       rowOf: rundown.rowOf,
       folderId: selectedFolder?.id ?? null,
+      folderName: selectedFolder ? folderName(selectedFolder) : undefined,
       step: heldStep,
       onAirNow: cueOnAirNow,
       stepBlocked: stepBlocker,
@@ -5807,8 +5818,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
+      turned: turned.held,
       taking: serverTakes.has,
     });
+    // What this page's operator asked for does not surprise them when it is drawn; a panel's key does.
+    if (!press?.panel && decision.do !== 'none' && decision.do !== 'note') {
+      const cueTurns = decision.do === 'take' ? 'on' : decision.do === 'out-and-stage' || decision.do === 'out' ? 'off' : undefined;
+      if (cueTurns || AIRS.has(decision.do)) turned.asked(cueTurns);
+    }
     if (decision.do === 'take') bounce.took(decision.cue.id);
     if (decision.do === 'folder-take') bounce.took(decision.folderId);
     switch (decision.do) {
@@ -5979,7 +5996,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       });
     },
     // A key that names a row or a clip carries it as `cue`; the verbs that act on the selection never read it.
-    (verb, target) => onVerb(verb, { repeat: false, cue: target || undefined }),
+    (verb, target) => onVerb(verb, { repeat: false, cue: target || undefined, panel: true }),
     // A refused press is a note in the activity feed, not a command row: nothing was sent.
     (text) => logHere([(id) => noteEntry(id, text)]),
     panelOffer(),
@@ -6186,7 +6203,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     // After a Take that was never answered it may be up though nothing marks it, so its Out is offered too (#4685).
     const unanswered = () => takesOut.get().get(b.graphic) === 'unanswered';
-    const out = b.pinned ? { live: !!cueId || takesNow.get(b.graphic) === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) } : undefined;
+    const out = b.pinned ? { live: !!cueId || takesNow.get(b.graphic) === 'unanswered', press: () => { turned.asked(); void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)); } } : undefined;
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
     const plays = liveCardTrial && b.pinned && poolMachines.has(b.graphic)
       ? {
@@ -6357,6 +6374,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const onNow = session.air.get().liveCue[graphic] || null;
     const moved = outMoved(seen, onNow, cueLabelOf);
     if (moved) return setNote(moved);
+    turned.asked();
     void cardOutPresses.press(graphic, 'out', { onAir: !!onNow, takeRefusal: null }, () => verbs.outGraphic(graphic)).then((judged) => 'refused' in judged && setNote(`${graphic}: ${judged.refused}`));
   };
   /** THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2): each pinned cue or
@@ -6388,10 +6406,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     playRefusal: cuePlayRefusal,
     folderRefusal,
   });
+  const pressAllOut = () => { turned.asked(); void outAll(); };
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
     // A chip press holds the rundown where the operator left it, as a cue shortcut does.
     window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
+    turned.asked();
     if (chip.kind === 'folder') {
       const folder = folders.find((f) => f.id === chip.id);
       if (folder) void (action === 'play' ? takeFolder(folder) : outFolder(folder));
@@ -6766,7 +6786,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         note={[rundownNote, note].filter(Boolean).join(' · ') || null}
         stillSending={stillSending}
         onStopSending={stopEverySend}
-        onAllOut={() => void outAll()}
+        onAllOut={pressAllOut}
         allOutEnabled={view.allOutEnabled}
         allOutKeeps={sceneGraphicNames(show).size > 0}
         clearing={clearing}
@@ -6918,7 +6938,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // productions list only when this page was opened cold (a bookmark, a new tab), where there
       // is nowhere to go back to. Home, beside it, always goes to the dashboard.
       onBack={() => goBack({ view: 'home', section: 'productions' })}
-      onAllOut={() => void outAll()}
+      onAllOut={pressAllOut}
       allOutEnabled={view.allOutEnabled}
       allOutClearing={clearing}
       panel={panel}
@@ -7076,7 +7096,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           <button
             className={`${takeButton.face.className}${rehearsing && takeButton.space !== 'preview' ? ' pd-verb-rehearsal' : ''}`}
             disabled={takeButton.disabled}
-            onClick={() => onVerb('take', { repeat: false, pointer: true })}
+            onClick={(e) => onVerb('take', { repeat: false, pointer: true, at: e.timeStamp })}
             title={takeButton.title && said(takeButton.title, namesInNotes)}
             data-testid="verb-take"
             data-sends-first

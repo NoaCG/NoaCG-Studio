@@ -1,4 +1,4 @@
-// guards: src/control/verbDispatch.ts, src/control/verbView.ts, src/control/serverState.ts
+// guards: src/control/verbDispatch.ts, src/control/takeTurned.ts, src/control/verbView.ts, src/control/serverState.ts
 //
 // ONE DISPATCHER FOR THE VERBS, in Node (production-page refactor spec §4.2's "Panel and keyboard"
 // row, phase 12): what each verb does from a key, the button that wears it or a hardware panel's key,
@@ -281,6 +281,88 @@ test('a double-click on the Take button takes the cue once: the bounced click ne
   now += 68;
   assert.deepEqual(decideVerb('take', press({ pointer: true }), heldView(folder({ up: true }), {}, { justTook })), { do: 'none' });
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }), {}, { justTook })), { do: 'folder-out-and-stage', folderId: 'F' });
+});
+
+test('a press on a Take button that something else turned does nothing and says why (#4835)', async () => {
+  const { takeTurned, takeMeaning, TURN_HOLD_MS, OWN_TURN_MS } = await import('../src/control/takeTurned.ts');
+  const setup = (first = 'off', target = 'c1') => {
+    let now = 10_000;
+    const t = takeTurned(() => now);
+    t.drew(target, first);
+    return { t, pass: (ms) => { now += ms; return now; }, at: () => now };
+  };
+  const decide = (v, t, at, extra = {}) => decideVerb('take', press({ at, ...extra }), view(v, { turned: t.held }));
+
+  // Another page took the cue: a click, and SPACE, meant as Take. Out goes at any moment.
+  let s = setup();
+  s.t.drew('c1', 'on');
+  assert.match(decide(live, s.t, s.pass(60), { pointer: true }).text, /^C1 had just gone on air, so that press did nothing\. .*Out/);
+  assert.equal(decide(live, s.t, s.at()).do, 'note');
+  assert.deepEqual(decideVerb('out', press({ at: s.at() }), view(live, { turned: s.t.held })), { do: 'out' });
+  assert.deepEqual(decideVerb('all-out', press({ at: s.at() }), view(live, { turned: s.t.held })), { do: 'all-out' });
+  assert.equal(decideVerb('retake', press({ at: s.at() }), view(live, { turned: s.t.held })).do, 'take');
+  // A panel's key names no time and is never held.
+  assert.deepEqual(decideVerb('take', press(), view(live, { turned: s.t.held })), { do: 'out-and-stage', cueId: 'c1' });
+  // A held press does not start the time again, and drawing the same again does not either.
+  s.t.drew('c1', 'on');
+  assert.deepEqual(decide(live, s.t, s.pass(TURN_HOLD_MS - 60)), { do: 'out-and-stage', cueId: 'c1' });
+  // A press made before the change and handed over long after it answers the old button.
+  assert.equal(decide(live, s.t, 9_990).do, 'note');
+
+  // The other way round: it went off by itself or elsewhere, and a Take off must not air it again.
+  s = setup('on');
+  s.t.drew('c1', 'off');
+  assert.match(decide({}, s.t, s.pass(60)).text, /gone off air/);
+  // "Preview first": nothing is staged by a held press either.
+  assert.equal(decide({ spaceMode: 'preview-then-take', previewCueId: null }, s.t, s.at()).do, 'note');
+
+  // This page's own press: what it asked for is no surprise, for a while.
+  s = setup();
+  s.t.asked('on');
+  s.pass(150);
+  s.t.drew('c1', 'on');
+  assert.deepEqual(decide(live, s.t, s.pass(50)), { do: 'out-and-stage', cueId: 'c1' });
+  // An own Take off, and another page's Take at once: that one is a surprise.
+  s.t.asked('off');
+  s.t.drew('c1', 'off');
+  s.pass(100);
+  s.t.drew('c1', 'on');
+  assert.equal(decide(live, s.t, s.pass(60)).do, 'note');
+  // A failed Take that falls back is one too, and so is an answer that comes long after the press.
+  s = setup();
+  s.t.asked('on');
+  s.t.drew('c1', 'on');
+  s.t.drew('c1', 'off');
+  assert.equal(decide({}, s.t, s.pass(10)).do, 'note');
+  s = setup();
+  s.t.asked('on');
+  s.pass(OWN_TURN_MS);
+  s.t.drew('c1', 'on');
+  assert.equal(decide(live, s.t, s.pass(10)).do, 'note');
+
+  // Another target starts nothing: what it says when first drawn is what the operator sees.
+  s = setup('off', 'c2');
+  s.t.drew('c1', 'on');
+  assert.deepEqual(decide(live, s.t, s.pass(10)), { do: 'out-and-stage', cueId: 'c1' });
+
+  // A held folder, and a One-by-one folder whose next cue another page took: the button still says NEXT.
+  s = setup('off', 'F');
+  s.t.drew('F', 'on');
+  const held = (f, at) => decideVerb('take', press({ at }), heldView(folder(f), {}, { turned: s.t.held, folderName: 'Opening' }));
+  assert.match(held({ up: true }, s.pass(60)).text, /^Opening had just gone on air/);
+  assert.deepEqual(held({ up: true }, s.pass(TURN_HOLD_MS)), { do: 'folder-out-and-stage', folderId: 'F' });
+  const step = (cueId) => ({ kind: 'take', cueId, off: [] });
+  s = setup(takeMeaning(true, step('c1')), 'F');
+  s.t.drew('F', takeMeaning(true, step('c2')));
+  assert.match(held({ up: true, step: step('c2') }, s.pass(60)).text, /moved on/);
+  assert.deepEqual(held({ up: true, step: step('c2') }, s.pass(TURN_HOLD_MS)), { do: 'folder-step', folderId: 'F' });
+  // This page's own step moves it in several drawings; the next quick press goes.
+  s.t.asked();
+  s.t.drew('F', takeMeaning(true, step('v1')));
+  s.pass(200);
+  s.t.drew('F', takeMeaning(false, step('v1')));
+  s.t.drew('F', takeMeaning(false, { kind: 'top', off: [] }));
+  assert.equal(held({ step: step('v1') }, s.pass(10)).do, 'folder-step');
 });
 
 test('a server cue whose Take is still out is not taken again by any route, and its TAKE waits (#2384)', () => {
