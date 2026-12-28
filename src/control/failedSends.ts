@@ -9,8 +9,9 @@
 // did send it again and it aired everywhere: a quiz question on air under "Take is on this monitor
 // only".
 //
-// Plain functions over plain data, importing nothing, so scripts/failed-sends.test.mjs runs them
-// in Node.
+// Plain functions over plain data, so scripts/failed-sends.test.mjs runs them in Node.
+
+import { beforeAttempt } from './beforeAttempt.ts';
 
 /**
  * WHEN A FAILED SEND IS SENT AGAIN, and why it stops so soon.
@@ -281,6 +282,7 @@ export async function sendWithResend(
   let last: unknown = null;
   const pressedAt = opts.pressedAt ?? now();
   for (let attempt = 0; ; attempt += 1) {
+    beforeAttempt();
     if (stop?.aborted) throw stopped(last);
     if (opts.ready) {
       await abortable(abortable(opts.ready(), stop), opts.settled);
@@ -391,14 +393,14 @@ interface SendDebts {
   replacedSince(items: readonly { graphic: string; msg?: unknown }[], order: number): boolean;
 }
 
-/** commandRoads.ts `oidOf`, restated because this file imports nothing. */
+/** commandRoads.ts `oidOf`, restated so that this file does not import the roads. */
 const oidIn = (msg: unknown): string | null => {
   const oid = (msg as { oid?: unknown } | null | undefined)?.oid;
   return typeof oid === 'string' && oid.length > 0 ? oid : null;
 };
 
 /** Whether this command replaces its graphic's state rather than modifying it (#2655 R7): a Take's
- *  `play` or an Out's `stop`. Restated from seqSend.ts `REPLACING`, because this file imports nothing. */
+ *  `play` or an Out's `stop`. Restated from seqSend.ts `REPLACING`, so that this file does not import the sender. */
 const replacing = (msg: unknown): boolean => {
   const t = (msg as { t?: unknown } | null | undefined)?.t;
   return t === 'play' || t === 'stop';
