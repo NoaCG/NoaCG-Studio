@@ -22,7 +22,7 @@ const original = () => ({ v: 1, projects: [{ id: 'p1', name: 'First', documents:
 const journal = id => ({ v: 1, id, target: 'show', before: { id: 'show' }, after: { id: 'show' }, sources: [], status: 'prepared' });
 const localEdit = base => ({ ...base, documents: base.documents.map(d => d.id === 'd1' ? { ...d, template: template('Local draft'), baseline: template('Original baseline'), history: [template('Before edit')], future: [template('Redo')], saved: { graphicId: 'master', dirty: true }, reservedGraphicId: 'reserved-local', view: { time: .42, cue: 0, selectedParts: ['#f0'], sampleData: { f0: 'Rehearsal' } }, sampleData: { f0: 'Rehearsal' } } : d) });
 const adoptedEdit = base => ({ ...base, projects: [...base.projects, { id: 'p2', name: 'Adopted', documents: ['d3'] }], documents: [...base.documents.map(d => d.id === 'd2' ? { ...d, template: template('Adopted second'), history: [template('Adopted previous')] } : d), document('d3')], installations: [journal('adopted-install')], active: 'd3' });
-function harness(base = original()) {
+function harness(base = original(), globals = {}) {
   let owner = null, sequence = 0;
   const mirror = new Map(), disk = new Map(), latest = new Map(), last = new Map(), writes = [];
   const key = () => String(owner), record = workspace => ({ id: 'singleton', name: 'Working', template: template('Working'), baseline: template('Working'), updatedAt: '2026-11-12T15:00:00.000Z', workspace });
@@ -38,7 +38,7 @@ function harness(base = original()) {
   h.model = evaluate('src/model/project.ts', { './authoringDocument': codec, './workspaceStage': rules,
     './durableStore': { durable, lastDurableWrite: () => last.get(key()), libraryInUse: () => owner }, './id': { uuid: () => crypto.randomUUID() },
     './library': { graphicIdTaken: () => false }, './deviceIds': { readDeviceIds: () => ({ ids: [], writable: true }), writeDeviceIds: value => JSON.stringify(value) } },
-  { localStorage: { getItem: name => local.get(name) ?? null, setItem: (name, value) => local.set(name, value) }, sessionStorage: { getItem: () => null, setItem: () => {} } });
+  { localStorage: { getItem: name => local.get(name) ?? null, setItem: (name, value) => local.set(name, value) }, sessionStorage: { getItem: () => null, setItem: () => {} }, ...globals });
   h.seed(base); return h;
 }
 test('clean cached adoption preserves new membership, complete documents and journal on a slot save', async () => {
@@ -195,4 +195,40 @@ test('a refused complete replacement restores only its unchanged owner and keeps
   p.restoreRefusedDocument(replacement, previous, 'd2');
   assert.equal(p.authoringWorkspace().active, null, 'a removed former selection must stay removed');
   assert.equal(codec.readableWorkspace(p.authoringWorkspace()), true);
+});
+
+const linkedTo = (base, edited) => ({ ...base, documents: base.documents.map(d => d.id === 'd1' ? { ...d, saved: { graphicId: 'master', dirty: edited } } : d) });
+test('a restore takes a retained document off its record and keeps its source', async () => {
+  const base = linkedTo(original(), false), h = harness(base), p = h.model;
+  p.graphicSuperseded('master', null, true); await h.settle();
+  same(h.stored().workspace, { ...base, documents: [{ ...base.documents[0], saved: { graphicId: null, dirty: true } }, base.documents[1]] });
+  assert.equal(p.workspaceRefusal(), null);
+});
+for (const edited of [false, true]) test(`a restore in another tab leaves the ${edited ? 'edited' : 'clean'} project document open here writable (#4849)`, async () => {
+  let channel;
+  class BroadcastChannel { constructor() { channel = this; } postMessage() {} }
+  const window = { addEventListener() {}, dispatchEvent() {} };
+  const base = linkedTo(original(), false), h = harness(base, { window, BroadcastChannel, CustomEvent, Event }), p = h.model;
+  p.authoringWorkspace();
+  if (edited) p.stageAuthoringWorkspace({ ...base, documents: base.documents.map(d => d.id === 'd1' ? { ...d, template: template('Local draft'), saved: { graphicId: 'master', dirty: true } } : d) });
+  // The other tab: the same step, written to the slot this tab then adopts.
+  let sent;
+  const Sender = class { postMessage(data) { sent = data; } };
+  const other = harness(base, { window, BroadcastChannel: Sender, CustomEvent, Event }); other.model.graphicSuperseded('master', null, true); await other.settle();
+  h.adopt(other.stored().workspace);
+  assert.match(p.workspaceRefusal(), /changed in another tab/, 'until the message says whose change it is');
+  channel.onmessage({ data: sent });
+  assert.equal(p.workspaceRefusal(), null);
+  p.saveProject(template('Later autosave')); await h.settle();
+  const d1 = h.stored().workspace.documents[0];
+  same(d1.saved, { graphicId: null, dirty: true });
+  assert.equal(d1.template.name, edited ? 'Local draft' : 'd1');
+});
+test('a restore that could not write the drafts tells the other tabs to let go, and leaves their project writable', () => {
+  let channel; const heard = [];
+  class BroadcastChannel { constructor() { channel = this; } }
+  const base = linkedTo(original(), false), h = harness(base, { window: { addEventListener() {}, dispatchEvent() {} }, BroadcastChannel, CustomEvent, Event }), p = h.model;
+  p.authoringWorkspace(); p.onGraphicSuperseded(lost => heard.push(clean(lost)));
+  channel.onmessage({ data: { graphicId: 'master', copy: null, only: true, written: false } });
+  assert.deepEqual(heard, [['master']]); assert.equal(p.workspaceRefusal(), null);
 });

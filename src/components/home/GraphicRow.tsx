@@ -193,7 +193,7 @@ export default function GraphicRow({
   const restore = async (replacedAt: string) => {
     if (restoring) return;
     setRestoring(true);
-    onNote(null);
+    onNote(`Restoring “${g.name}”…`);
     const ready = await readyPreviousVersion(g.id, replacedAt);
     const error = 'error' in ready ? ready.error : await restorePreviousVersion(g.id, ready.version);
     setRestoring(false);
@@ -243,7 +243,7 @@ export default function GraphicRow({
     { label: 'Rename', icon: <IconPencil />, onClick: () => { setName(g.name); setRenaming(true); }, testid: 'rename-graphic' },
     { label: 'Duplicate', icon: <IconCopy />, onClick: () => { duplicateGraphic(g.id); onChanged(); }, testid: 'duplicate-graphic' },
     ...(g.previous && !designLocked(g)
-      ? [{ label: restoring ? 'Restoring…' : 'Restore previous version', icon: <IconUndo />, onClick: () => void restore(g.previous!.replacedAt), testid: 'restore-graphic' }]
+      ? [{ label: 'Restore previous version', icon: <IconUndo />, onClick: () => void restore(g.previous!.replacedAt), testid: 'restore-graphic' }]
       : []),
     ...(backendConfigured && authStatus === 'signed-in'
       ? [{ label: 'Share with NoaCG…', icon: <IconUpload />, onClick: () => setSharing(true), testid: 'share-graphic-noacg' }]

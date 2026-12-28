@@ -316,6 +316,21 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   await row.getByTestId('row-menu').click();
   await row.getByTestId('restore-graphic').click();
   await expect.poll(async () => (await records(page)).agent).toBe(true);
+
+  // Where the drafts cannot be written, they could not let go of the design either: nothing is restored.
+  const slot = await page.evaluate(async () => {
+    const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    const raw = durable.getItem('spx-gfx-project')!;
+    durable.setItem('spx-gfx-project', JSON.stringify({ ...JSON.parse(raw), workspace: { v: 99 } }));
+    return raw;
+  });
+  const undone = await records(page);
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('was not restored.');
+  expect(await records(page)).toEqual(undone);
+  await page.evaluate(async (raw) => (await __noacgImport('/src/model/durableStore.ts')).durable.setItem('spx-gfx-project', raw), slot);
+
   await page.getByTestId('home-search').fill('');
   const plain = page.getByTestId(`graphic-row-${seeded.neitherId}`);
   await plain.getByTestId('row-menu').click();
