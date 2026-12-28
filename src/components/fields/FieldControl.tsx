@@ -130,10 +130,11 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
   };
 
   // Written by somebody else while this box is typed in: a refused figure goes back to it
-  // (control/numberComma.ts). An emptied box stands for '' where emptying is a value.
+  // (control/numberComma.ts). An emptied box stands for '' where emptying is a value, and one that
+  // sets a clock keeps the value from before, so whatever is committed then is the one to go back to.
   const committed = String(value);
   const elsewhere =
-    draft === '' ? !!onEmpty && !setsClock && committed !== '' : draft !== null && (committed === '' || clampToField(d, Number(draft)) !== Number(value));
+    draft === '' ? (!!onEmpty || !!setsClock) && committed !== '' : draft !== null && (committed === '' || clampToField(d, Number(draft)) !== Number(value));
 
   const input = (
     <input

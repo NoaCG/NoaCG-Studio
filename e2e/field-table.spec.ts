@@ -1205,6 +1205,19 @@ test('the cue editor: a match clock emptied keeps its time, and a length deleted
   await minutes.press('Backspace');
   await minutes.press('Tab');
   await expect(minutes).toHaveValue('10');
+
+  // Emptied, then set elsewhere: an unclear figure goes back to the new length (#4944).
+  await minutes.press('ControlOrMeta+a');
+  await minutes.press('Delete');
+  await expect(minutes).toHaveAttribute('data-value', '10');
+  await page.evaluate(async (id) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const cue = shows.loadShows().find((s) => s.id === id)!.cues![1];
+    shows.updateShowCue(id, cue.id, { values: { ...cue.values, f1: '20' } });
+  }, show);
+  await expect(minutes).toHaveAttribute('data-value', '20');
+  await minutes.pressSequentially('1,234');
+  await expect(minutes).toHaveValue('20');
 });
 
 test('the exported controller: an emptied clock box sends what the cue held, and follows a clock moved meanwhile', async ({ page, context }) => {
