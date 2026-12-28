@@ -495,10 +495,14 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
         const late = miss !== null && name === 'TimeoutError';
         const gone = name === 'NotFoundError' || (error instanceof FileRefusal && error.answer.error === FILE_GONE);
         const other = error instanceof FileRefusal || name === 'TimeoutError' || name === 'NotAllowedError' || name === 'SecurityError';
+        // Not chosen: what is chosen next may be another file of the same size and time.
+        const forget = gone || !other || (error instanceof FileRefusal && error.answer.error === FILE_NOT_HERE);
+        if (forget) {
+          seen = null;
+          last = null;
+          misses += 1;
+        }
         if (!late && !gone && (other || !held)) throw error;
-        seen = null;
-        last = null;
-        misses += 1;
         if (late || gaveUp || looks > SETTLE_LOOKS) {
           gaveUp = true;
           throw late ? miss : error;
@@ -562,6 +566,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     if (last && unmoved(last.stamp, file)) return last.read;
     const known = seen !== null && unmoved(seen, file);
     let grows = true;
+    let shrank = false;
     let settling = misses;
     try {
       for (let looks = 1; looks <= SETTLE_LOOKS; looks += 1) {
@@ -572,7 +577,14 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
           if (!('file' in again)) return again;
           settled = unmoved(file, again.file);
           wasEmpty &&= settled;
-          grows &&= again.file.size > file.size;
+          // Missed since, or smaller for the first time: a new file is being written, and only grows from here.
+          // Smaller once more, it is written all the time.
+          const missed = misses !== settling;
+          const shrinks = again.file.size < file.size;
+          grows = missed || (shrinks ? !shrank : grows && again.file.size > file.size);
+          shrank = !missed && (shrank || shrinks);
+          settled &&= !missed;
+          settling = misses;
           file = again.file;
         }
         // Still moving: looked at once more, then taken between two writes, so a file written all

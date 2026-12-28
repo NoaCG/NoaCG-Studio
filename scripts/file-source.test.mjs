@@ -534,6 +534,58 @@ test('a gap at any point of a read ends what was known of the file, though its s
   assert.equal(waits, 1);
 });
 
+test('a file that is held for a moment, or gets smaller, is not taken half way through its new text', async () => {
+  const old = 'An older and longer line of text\n';
+  const steps = ['Fin', 'Final score', 'Final score 2', 'Final score 2-1\n'];
+  // Locked for 200 ms, let go with the old text, then written a step each 400 ms, begun at any moment of a read.
+  for (const name of ['NotReadableError', 'NotFoundError']) {
+    for (let start = SHEET_READ_MS - 1_000; start < 2 * SHEET_READ_MS; start += 100) {
+      const handle = fakeHandle('ticker.csv', old);
+      const r = reader(handle);
+      const real = handle.getFile;
+      r.clock.setTimer(() => { handle.getFile = async () => { throw Object.assign(new Error('held'), { name }); }; }, start);
+      r.clock.setTimer(() => { handle.getFile = real; }, start + 200);
+      steps.forEach((text, i) => r.clock.setTimer(() => handle.save(text), start + 700 + 400 * i));
+      await r.clock.advance(5 * SHEET_READ_MS);
+      assert.deepEqual(r.writes.map((w) => w.file.f1.lines), [old.trim(), 'Final score 2-1'], `${name} at ${start}`);
+      r.reader.stop();
+    }
+  }
+  // One that goes up and down all the time goes on updating, over a folder that takes its time too.
+  for (const every of [100, 450]) {
+    const busy = fakeHandle('ticker.csv', 'A line\n');
+    const r = reader(busy);
+    const real = busy.getFile;
+    busy.getFile = async () => {
+      await new Promise((resolve) => r.clock.setTimer(resolve, 30));
+      const file = await real();
+      const at = busy.lastModified;
+      return { ...file, arrayBuffer: async () => {
+        await new Promise((resolve) => r.clock.setTimer(resolve, 30));
+        if (busy.lastModified !== at) throw Object.assign(new Error('changed'), { name: 'NotReadableError' });
+        return file.arrayBuffer();
+      } };
+    };
+    let n = 0;
+    const write = () => {
+      busy.save(n++ % 2 ? 'A longer line\n' : 'Short\n');
+      r.clock.setTimer(write, every);
+    };
+    r.clock.setTimer(write, every);
+    await r.clock.advance(60_000);
+    assert.ok(!r.statuses.some((s) => s.stale), `written every ${every} ms`);
+    r.reader.stop();
+  }
+});
+
+test('a page asks whether it can read a file without waiting for one that another program holds', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\n');
+  handle.getFile = async () => { throw Object.assign(new Error('held'), { name: 'NotReadableError' }); };
+  let waits = 0;
+  assert.equal(await fileRead({ handle: async () => handle, format: 'csv', wait: async () => void (waits += 1) }).canRead(signal()), null);
+  assert.equal(waits, 0);
+});
+
 test('a slow folder without the file says it is gone, not that it opens slowly, and a stop ends the wait', async () => {
   const handle = fakeHandle('ticker.csv', 'One\n');
   const r = reader(handle);
@@ -1284,7 +1336,37 @@ test('through the Bridge a file is followed, held while the Bridge is stopped, a
   let missed = 0;
   const away = bridgeFileHandle(ref, 'ticker.csv', async (...a) => (missed++ < 2 ? { body: { problem: { code: 'missing', detail: 'a reason' } } } : ask(...a)));
   const once = await fileRead({ handle: async () => away, format: 'csv', wait: async () => {} }).read(signal());
-  assert.equal(once.ok, true);
+  assert.deepEqual(once.rows, [['Järvi'], ['Lahti']]);
+
+  // Away, or held, for a moment: another file with the same size and time is not taken for the old one.
+  for (const code of ['missing', 'unreadable', 'not-chosen']) {
+    const twin = fakeBridge('Kotka\n');
+    const twinHandle = bridgeFileHandle(ref, 'ticker.csv', twin.ask);
+    const back = fileRead({ handle: async () => twinHandle, format: 'csv', wait: async () => { twin.problem = null; } });
+    assert.deepEqual((await back.read(signal())).rows, [['Kotka']]);
+    twin.problem = code;
+    twin.body = 'Vaasa\n';
+    // Met as the page asks whether it can read, or as it reads.
+    assert.equal((await back.canRead(signal())) === null, code !== 'not-chosen', code);
+    twin.problem = null;
+    assert.deepEqual((await back.read(signal())).rows, [['Vaasa']], code);
+    twin.problem = code;
+    twin.body = 'Turku\n';
+    if (code === 'not-chosen') {
+      assert.equal((await back.read(signal())).ok, false);
+      twin.problem = null;
+    }
+    assert.deepEqual((await back.read(signal())).rows, [['Turku']], code);
+  }
+  // A slow folder says nothing of the file: no bytes are sent again.
+  const slowly = fakeBridge('Kotka\n');
+  const handle = bridgeFileHandle(ref, 'ticker.csv', slowly.ask);
+  await handle.getFile();
+  slowly.problem = 'slow';
+  await assert.rejects(handle.getFile());
+  slowly.problem = null;
+  await handle.getFile();
+  assert.equal(slowly.sent, 1);
 
   bridge.running = false;
   bridge.save('Oulu\n');
