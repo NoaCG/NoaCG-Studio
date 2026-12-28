@@ -420,7 +420,9 @@ async function runVerb(
   }
   // Read from the store as it stands now, not from the press: a reading may have moved it
   // while the verb was waiting its turn.
-  const before = store.ownership.get().onAir[item.id];
+  const marked = store.ownership.get().onAir[item.id];
+  // An Out of a Take that went elsewhere goes there, not to where the item is marked (fix-4919.md M1).
+  const before = verb === 'out' && options.at && marked && slotAddress(marked.slot) !== slotAddress(options.at) ? undefined : marked;
   if (alreadyOff(store, io.now, intent, slotNow)) return { ok: false, note: `${label} was not sent: ${item.name} is no longer on ${slotAddress(slotNow)}.`, accepted: [], unheld: true, gone: true };
   const outcome = await runServerVerb({
     verb,

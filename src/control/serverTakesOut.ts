@@ -47,6 +47,18 @@ export interface ServerTakeOut {
   readonly settled: Promise<void>;
 }
 
+/** One Take that may be on, or still come on. */
+export interface OpenTake {
+  /** Where it was sent; nothing while it has not left the page. */
+  slot: () => Slot | undefined;
+  /** Its answer did not come in time. False: it is still waited for. */
+  unconfirmed: boolean;
+  settled: Promise<void>;
+  /** The cue was taken again, or All out was pressed, since this was asked for: an Out made for the
+   *  older Take would stop the newer one. */
+  overtaken: () => boolean;
+}
+
 export interface ServerTakesOut {
   /** Whether All out has a Take to stop. */
   part: StorePart<boolean>;
@@ -63,6 +75,9 @@ export interface ServerTakesOut {
   replaced: (slot: Slot) => void;
   /** A Take of this cue that is not answered, or not confirmed, so it may be on or still land. */
   mayBeOn: (cueId: string) => boolean;
+  /** The Takes of this cue on CasparCG that a folder's Out must reach (fix-4919.md M1): not answered yet,
+   *  or not confirmed. Not those All out has cut. */
+  open: (cueId: string) => OpenTake[];
   /** All out was pressed: every Take here, those that never left the page included. */
   stop: () => ServerTakeOut[];
 }
@@ -74,6 +89,8 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
   /** Answered, and kept until the page has drawn that. */
   const undrawn = new Set<ServerTakeOut>();
   const settle = new Map<ServerTakeOut, () => void>();
+  /** The newest Take of each cue. */
+  const newest = new Map<string, ServerTakeOut>();
   const part = storePart(false);
   const drop = (take: ServerTakeOut) => {
     out.delete(take);
@@ -89,6 +106,7 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       const take: ServerTakeOut = { cue, item, settled: new Promise((resolve) => { done = resolve; }) };
       settle.set(take, done);
       out.add(take);
+      newest.set(cue.id, take);
       part.set(true);
       return take;
     },
@@ -120,6 +138,11 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) drop(take);
     },
     mayBeOn: (cueId) => [...out].some((take) => take.cue.id === cueId),
+    open: (cueId) => {
+      const last = newest.get(cueId);
+      return [...out].filter((take) => take.cue.id === cueId && !take.stopped && !undrawn.has(take) && (!take.slot || take.slot.adapter === 'casparcg'))
+        .map((take) => ({ slot: () => take.slot, unconfirmed: unconfirmed.has(take), settled: take.settled, overtaken: () => !!take.stopped || newest.get(cueId) !== last }));
+    },
     stop: () => {
       const all = [...out];
       for (const take of all) take.stopped = true;

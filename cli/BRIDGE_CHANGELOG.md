@@ -15,6 +15,12 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+Out leaves another person's clip on also just after your own Take. Before, for a second and a half after
+your Take on CasparCG, Out stopped whatever was on that layer. Now it does so only until the Bridge has
+seen your clip there, normally within half a second.
+
 ## 0.20.0 - 2026-12-28
 
 Out leaves another person's clip on, on CasparCG. Before, Out pressed just after someone else had
