@@ -621,6 +621,12 @@ test('a permanent dock whose production has not reached its browser yet says so,
   const showId = await openProductionWithCurrent(page, title);
   await publishProduction(page);
 
+  // The account has the record before the dock asks, or there is nothing to hold back (#4840).
+  await page.evaluate(async () => {
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+  });
+
   // The dock in OBS, in a browser of its own. The production is published, and its record is held
   // back from this browser, as when it is still on its way from the one that published it.
   const obsBrowser = await browser.newContext({ viewport: { width: 300, height: 800 } });
@@ -859,6 +865,27 @@ test('Ready: one press puts a scene in its ready look, Program asks for a confir
   test.info().annotations.push({ type: 'network drop', description: landed ? 'the Take landed after the drop' : 'the Take did not land; the scene reads Not ready' });
   await dock.unrouteAll({ behavior: 'ignoreErrors' });
   base = await counts();
+
+  // ── No network at all (#4830): the first command is dropped, the rest of the list is never sent, and
+  //    nothing of it airs when the network is back. Pressed again, the list goes out once. ──
+  if (landed === 1) {
+    await cue(ids.Desk, 'House Scorebug').getByTestId('dock-out').click();
+    await expectCounts('Out House Scorebug before the network goes', { desk: [0, 1], whole: [0, 1] });
+  }
+  await cue(ids.Desk, 'Hairline').getByTestId('dock-take').click();
+  await expectCounts('Take Hairline before the network goes', { desk: [1, 0], whole: [1, 0] });
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1');
+  await dock.context().setOffline(true);
+  await press(ids.Desk).click();
+  await expect(dock.getByTestId('production-note')).toContainText('Ready in Desk: Take House Scorebug (Take was not sent: the connection was down. It is on this monitor only. Press Ready again if you still want it.). The rest was not sent: Out Hairline.', { timeout: 30_000 });
+  await dock.context().setOffline(false);
+  await dock.waitForTimeout(15_000);
+  await expectCounts('a Ready pressed without a network airs nothing later', {});
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1', { timeout: 60_000 });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-confirm', 'false', { timeout: 60_000 });
+  await press(ids.Desk).click();
+  await expectCounts('Ready pressed again', { desk: [1, 1], whole: [1, 1] });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
 
   // ── All out on its own: it clears the graphic in no scene, on the whole-production link only,
   //    and leaves every scene graphic as it is. ──

@@ -54,7 +54,10 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |
 | `src/material.mjs` | The project's folder `material`, and what the agent is told about it |
 | `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
+| `src/showbook.mjs` | The one Excel file with the words of all graphics of a project |
 | `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
+| `src/basics.mjs`, `src/basics/` | Basics, the plain set that lies in Creator itself: its parts, its looks, and how they become graphics |
+| `app/ui/basics.mjs` | Draws its small pictures in the colors that the person tries |
 | `src/zip.mjs` | Reads a ZIP from outside within limits, before anything of it is written |
 | `src/elsewhere.mjs` | Templates for SPX and CasparCG, OGraf graphics and HTML pages that were not made with NoaCG: how they are found, what stays out, and how they go out again |
 | `src/plays.mjs` | Plays such a template the way an SPX server, an OGraf player or CasparCG does, and reads its fields |
@@ -62,7 +65,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/serve.mjs` | Serves its files as they are |
 | `app/outside.mjs` | The same in the window: its fields and buttons, and a try out of sight |
 | `src/dictate.mjs` | Starts the computer's own dictation |
-| `src/shared/` | Studio's spreadsheet readers, kits and rundown checks, made by `node scripts/build-shared.mjs`. Not edited by hand |
+| `src/shared/` | Studio's spreadsheet readers, kits, rundown checks and the code that plays an animation, made by `node scripts/build-shared.mjs`. Not edited by hand |
 
 Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
 validate` after it are one turn, so they are one step. A change by another program becomes a step of
@@ -86,6 +89,17 @@ Transcribe writes what is said into the message, and sends nothing. On Windows a
 itself, after a download of about 480 MB that the person asks for (`src/speech.json`). The other way is
 the computer's own dictation, and the only one on macOS: Transcribe presses the Windows key and H, or
 starts dictation on macOS. Windows does this with Microsoft's own online service.
+
+## Basics
+
+Eight plain graphics with invented names. Each one has a page and styles of its own in `src/basics`, and
+`graphics.mjs` holds its fields and movement. `shared.css`, `shared.js` and `player.js` go into every one
+of them. What plays an animation, and the countdown, are NoaCG's own (`src/shared`). After a change, make the set in its three looks and run `noacg validate` on it.
+
+The very first start opens it as a finished show, `My first show`. Later it stands first under Templates
+and on the canvas of an empty project. In Tune a color changes in every graphic that has the same color
+under the same variable name, as one step, and a tick turns that off. It is the same for graphics that an
+agent made.
 
 ## Traps
 

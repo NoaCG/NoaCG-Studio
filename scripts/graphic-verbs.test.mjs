@@ -309,6 +309,73 @@ test('a failed send says which failure it was, owes the failed batch and those a
   assert.equal((await plain).uncertain, undefined, 'a refusal is a definite failure');
 });
 
+test('an operator\'s Play or Take asks to be dropped when late and says what became of it; a Take nobody pressed then does not (#4830)', async () => {
+  const drop = (more = {}) => Object.assign(new Error('the connection was down'), { dropped: true, ...more });
+  const cue = graphicCue('goal', 'Strap');
+  for (const [go, label, again] of [
+    [(v) => v.pressGraphic(cue, 'Play now GOAL', true), 'Play now GOAL', 'press Play again'],
+    [(v) => v.pressGraphic(cue, 'Take of GOAL'), 'Take of GOAL', 'take GOAL on its own'],
+    [(v) => v.take(cue), 'Take', 'take it again'],
+    [(v) => v.press(cue, 'take', 'button'), 'Take', 'take it again'],
+  ]) {
+    const r = rig();
+    const press = async (error) => {
+      const taken = go(r.verbs);
+      await settle();
+      r.sends.at(-1).answer.reject(error);
+      return (await taken)?.note ?? r.notes.at(-1);
+    };
+    const Again = again[0].toUpperCase() + again.slice(1);
+    assert.equal(await press(drop()), `${label} was not sent: the connection was down. ${Again} if you still want it.`);
+    assert.equal(r.sends[0].dropLate, 'play', label);
+    assert.equal(typeof r.sends[0].pressedAt, 'number', 'late counts from the press');
+    assert.equal(r.sends[0].batches.flat().some((i) => i.msg.t === 'cue' && i.msg.direct), label.startsWith('Play'), 'only Play now is a direct Take');
+    assert.equal(await press(drop({ aired: true })), `${label} was not sent: the connection was down. It is on this monitor only. ${Again} if you still want it.`);
+    assert.equal(
+      await press(Object.assign(drop({ unanswered: true }), { message: 'the connection was lost' })),
+      `${label} may have reached air; not confirmed (the connection was lost). Check the output before you ${again}.`,
+    );
+  }
+  // A step's Outs are dropped with its Take.
+  const step = rig();
+  const outs = step.verbs.stepOuts()([[{ graphic: 'Strap', msg: { t: 'stop' } }]], 'The step to GOAL');
+  await settle();
+  assert.equal(step.sends[0].dropLate, 'all');
+  assert.equal(typeof step.sends[0].pressedAt, 'number');
+  step.sends[0].answer.reject(drop());
+  assert.equal((await outs).note, 'The step to GOAL was not sent: the connection was down. Take it again if you still want it.');
+  // A scene's Ready: its Takes, and its Outs, which are part of one press.
+  for (const [action, as] of [['take', 'all'], ['out', 'all']]) {
+    const ready = rig();
+    const pressing = ready.verbs.press(cue, action, 'ready');
+    await settle();
+    assert.equal(ready.sends[0].dropLate, as);
+    ready.sends[0].answer.reject(drop());
+    const word = action === 'take' ? 'Take' : 'Out';
+    assert.deepEqual(await pressing, { ok: false, note: `${word} was not sent: the connection was down. Press Ready again if you still want it.`, dropped: true });
+  }
+  // A Ready's Take whose own call landed while the Outs after it were dropped, or not answered.
+  for (const flag of ['dropped', 'uncertain']) {
+    const many = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
+    sharing(many, 'A', 'B', 'C', 'Strap');
+    const pressing = many.verbs.press(cue, 'take', 'ready');
+    await settle();
+    assert.equal(many.sends[0].batches.length, 2);
+    many.sends[0].answer.reject(Object.assign(flag === 'dropped' ? drop() : new Error('no answer'), { landed: 1, ...(flag === 'uncertain' ? { unanswered: true } : {}) }));
+    const done = await pressing;
+    assert.equal(done.ok, true);
+    assert.equal(done[flag], true);
+  }
+  // A timed end's Take, a joining scene, and an operator's Out.
+  for (const go of [(v) => v.takeGraphic(cue, 'Next: GOAL', false, Promise.resolve(true)), (v) => v.joinGraphic(cue), (v) => v.outGraphic('Strap'), (v) => v.press(cue, 'out', 'button')]) {
+    const r = rig();
+    void go(r.verbs);
+    await settle();
+    assert.equal(r.sends.length, 1);
+    assert.equal(r.sends[0].dropLate, undefined);
+  }
+});
+
 test('a refusal as stale on any send blocks the live candidates on the graphics it names; an answer this page cannot read may have landed (E7.1)', async () => {
   const r = rig();
   const batches = [[{ graphic: 'Strap', msg: { t: 'event', event: 'x' } }], [{ graphic: 'Score', msg: { t: 'update' } }]];
@@ -438,7 +505,7 @@ test('a replacing Take that fails, or is refused because another screen changed 
 test('more graphics up on the layer than one call takes: the Take counts once its own call landed, and what may still be up is named (#4554)', async () => {
   const r = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
   sharing(r, 'A', 'B', 'C', 'K');
-  const taking = r.verbs.press(graphicCue('k', 'K'), 'take');
+  const taking = r.verbs.press(graphicCue('k', 'K'), 'take', 'button');
   await settle();
   r.sends[0].answer.reject(Object.assign(new Error('boom'), { landed: 1 }));
   const came = await taking;
@@ -451,7 +518,7 @@ test('more graphics up on the layer than one call takes: the Take counts once it
 test('an Out pressed while a Take\'s last Outs were on their way stands when those Outs fail (#4554)', async () => {
   const r = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
   sharing(r, 'A', 'B', 'C', 'K');
-  const taking = r.verbs.press(graphicCue('k', 'K'), 'take');
+  const taking = r.verbs.press(graphicCue('k', 'K'), 'take', 'button');
   await settle();
   const off = r.verbs.outGraphic('K');
   await settle();
@@ -513,14 +580,14 @@ test('a Take of a scene graphic that would out a graphic of another OBS scene, o
 test('a bound press runs exactly its action and says what it came to: a Take never becomes an Out (obs-scene-operations AC-2)', async () => {
   // A Take of a cue already on air re-takes it: it is never taken off.
   const r = rig({ liveCue: { Strap: 'c1' } });
-  const taking = r.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  const taking = r.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button');
   await settle();
   assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.deepEqual(await taking, { ok: true, note: '✓ Take: C1' });
   assert.ok(r.log.some(([k, id]) => k === 'noteStep' && id === 'c1'));
   // An Out sends the graphic's Out, whatever the cue's state.
-  const out = r.verbs.press(graphicCue('c1', 'Strap'), 'out');
+  const out = r.verbs.press(graphicCue('c1', 'Strap'), 'out', 'button');
   await settle();
   assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:stop+Strap:cue']);
   r.sends[1].answer.resolve({ ...noneLeft });
@@ -529,7 +596,7 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   // No answer: the outcome says it may still commit, for Take and Out alike.
   for (const action of ['take', 'out']) {
     const u = rig({ liveCue: action === 'out' ? { Strap: 'c1' } : {} });
-    const pressing = u.verbs.press(graphicCue('c1', 'Strap'), action);
+    const pressing = u.verbs.press(graphicCue('c1', 'Strap'), action, 'button');
     await settle();
     u.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
     const came = await pressing;
@@ -538,7 +605,7 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   }
   // Refused as stale: not uncertain, with the server's sentence.
   const st = rig();
-  const stale = st.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  const stale = st.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button');
   await settle();
   st.sends[0].answer.reject(Object.assign(new Error('stale'), { stale: true, reason: 'x' }));
   const refused = await stale;
@@ -547,7 +614,7 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   // A cue whose graphic is gone sends nothing.
   const gone = rig();
   gone.page.graphicOf = () => null;
-  assert.equal((await gone.verbs.press(graphicCue('c1', 'Strap'), 'take')).ok, false);
+  assert.equal((await gone.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button')).ok, false);
   assert.equal(gone.sends.length, 0);
 });
 
@@ -555,7 +622,7 @@ test('the page is told of a Take as it is pressed, the pressed one and a folder\
   const r = rig();
   const told = [];
   r.page.takeOut = (graphic, cueId, sent) => { told.push([graphic, cueId]); void sent.then((a) => told.push([cueId, a.ok, a.uncertain ?? false])); };
-  const pressing = r.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  const pressing = r.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button');
   assert.deepEqual(told, [['Strap', 'c1']]);
   await settle();
   r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
@@ -608,7 +675,7 @@ test('a Take on a shared layer while a reloaded page boots takes off what the re
   await settle();
   assert.deepEqual(sends().at(-1), ['send', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue']);
   assert.equal(r.log.filter((e) => e[0] === 'timer').length, timers, 'no wait once the resolve answered');
-  assert.equal(r.sends.at(-1).pressedAt, undefined, 'a Take that did not wait is timed as before');
+  assert.equal(typeof r.sends.at(-1).pressedAt, 'number', 'every Take an operator presses carries the time of its press');
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await bug;
   // Seeded: the marker alone decides again.
@@ -694,6 +761,12 @@ test('a Take on a shared layer whose wait for a reloaded page\'s resolve runs ou
   assert.equal(r.sends.length, 0, 'a Take whose Outs are not known never leaves');
   assert.equal(r.liveCue().Board, undefined, 'nor is it marked on air');
   assert.equal(r.notes.at(-1), 'K1: this page is still reading what is on air, so the Take was not sent. Take it again.');
+  // A scene's Ready ends its list on it (#4830 L11).
+  const ready = r.verbs.press(graphicCue('k1', 'Board'), 'take', 'ready');
+  await settle();
+  r.timers.at(-1)();
+  assert.equal((await ready).dropped, true);
+  assert.equal(r.sends.length, 0);
   // A boot that ends without an answer (the wire stopped) leaves the marker to decide, at once.
   boot.end();
   const again = r.verbs.take(graphicCue('k2', 'Board'));
@@ -5937,4 +6010,101 @@ test('a figure this page\'s own Undo put back while a press was out is no newer 
     await pressing; await settle();
     assert.deepEqual(r.log.filter(([k]) => k === 'writeLive'), undone ? [['writeLive', 'b1', '{"home":"8"}']] : []);
   }
+});
+
+// ── All out also ends the folders of every page (#4862, evidence/fix-4862.md F2, F8, F9) ─────────
+
+const ENDS = { of: 'all', id: 'press-1' };
+/** All out over Strap, with a folder that could still send Clock. */
+const endingRig = (more = {}) => {
+  const r = rig({ liveCue: { Strap: 'c1' }, ...more });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r.page.endFolders = (clears) => (r.log.push(['endFolders', clears.join(',')]), { graphics: ['Clock'], ends: ENDS, missed: () => r.log.push(['missed']) });
+  return r;
+};
+
+test('#4862: All out clears first and ends the folders last, in one press, and waits only for the clears', async () => {
+  const r = endingRig();
+  const clearing = r.verbs.allOut();
+  await settle();
+  assert.equal(r.sends.length, 1, 'one press');
+  const [send] = r.sends;
+  assert.deepEqual(send.batches.map((b) => b.map((i) => [i.graphic, i.msg.t, i.msg.ends])), [
+    [['Strap', 'stop', ENDS], ['Strap', 'cue', ENDS]],
+    [['Clock', 'stop', { ...ENDS, idle: true }], ['Clock', 'cue', { ...ENDS, idle: true }]],
+  ]);
+  assert.equal(send.allOut, true);
+  assert.equal(send.batches[1][0].msg.sound, false);
+  send.onLanded(1, { ...noneLeft });
+  await clearing;
+  assert.deepEqual(r.liveCue(), {}, 'the marker of what was up is answered by its own batch');
+  assert.deepEqual(r.log.filter(([k]) => k === 'headsStillOn').map((l) => l[2]), ['Strap'], 'only what was up is judged');
+  assert.deepEqual(r.log.filter(([k]) => k === 'clearing'), [['clearing', true], ['clearing', false]]);
+  assert.deepEqual(r.notes, []);
+  // The rest failing says so, and takes nothing off CasparCG.
+  send.stillSending?.();
+  send.answer.reject(Object.assign(new Error('offline'), { landed: 1 }));
+  await settle();
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /^What a folder was still to send may go on air/);
+  assert.ok(r.log.some(([k]) => k === 'missed'), 'the next All out sends them again');
+  assert.deepEqual(r.liveCue(), {});
+});
+
+test('#4862: an agent\'s All out is the same one press, what is up first, and a failed one is sent whole again', async () => {
+  const r = endingRig();
+  const ending = r.page.endFolders(['Strap']);
+  const out = r.verbs.outAll(['Strap'], ending);
+  await settle();
+  assert.deepEqual(r.sends.map((s) => [s.allOut, s.batches.map((b) => `${b[0].graphic}:${b[0].msg.ends.idle}`)]), [[true, ['Strap:undefined', 'Clock:true']]]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal((await out).ok, true);
+  assert.deepEqual(r.liveCue(), {});
+  const failing = r.verbs.outAll([], ending);
+  await settle();
+  r.sends[1].answer.reject(new Error('offline'));
+  assert.equal((await failing).ok, false);
+  assert.ok(r.log.some(([k]) => k === 'missed'));
+});
+
+test('#4862: an All out whose clears fail says it as before, though it also ended folders', async () => {
+  const r = endingRig();
+  const clearing = r.verbs.allOut();
+  await settle();
+  r.sends[0].answer.reject(new Error('offline'));
+  await clearing;
+  assert.deepEqual(r.notes, ['bridge: All out failed: offline']);
+  assert.deepEqual(r.liveCue(), { Strap: 'c1' });
+});
+
+test('#4862: with nothing up, All out sends only the message, without Clearing…; with no folder to end, exactly today\'s rows', async () => {
+  const r = rig();
+  r.heads.say = new Map([['Strap', false], ['Score', false], ['Clock', false]]);
+  r.page.endFolders = () => ({ graphics: ['Clock'], ends: ENDS, missed() {} });
+  await r.verbs.allOut();
+  assert.deepEqual(r.sends.map((s) => [s.allOut, s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`).join()]), [[true, 'Clock:stop,Clock:cue']]);
+  assert.ok(!r.log.some(([k]) => k === 'clearing'));
+  const plain = endingRig();
+  plain.page.endFolders = () => null;
+  void plain.verbs.allOut();
+  await settle();
+  assert.equal(plain.sends[0].batches.length, 1);
+  assert.ok(plain.sends[0].batches[0].every((i) => !('ends' in i.msg)));
+  const unpublished = endingRig({ published: null });
+  await unpublished.verbs.allOut();
+  assert.ok(!unpublished.log.some(([k]) => k === 'endFolders'));
+});
+
+test('#4862: a Take names the ending presses this page knows, an Out and a page that knows none do not; sends are counted per graphic', async () => {
+  let known = [];
+  const r = rig({ ioWith: { seenEnds: () => known } });
+  const marker = () => r.sends.at(-1).batches.flat().find((i) => i.msg.t === 'cue').msg;
+  void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'cue', cue: 'c1' } }]], 'Take');
+  assert.ok(!('seen' in marker()));
+  known = ['p1', 'p2'];
+  void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'cue', cue: 'timed' } }]], 'Take');
+  assert.deepEqual([marker().seen, marker().auto?.then], [['p1', 'p2'], 'out']);
+  void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'cue', cue: null } }]], 'Out');
+  assert.ok(!('seen' in marker()));
+  assert.deepEqual([r.verbs.sendsOf('Strap'), r.verbs.sendsOf('Clock')], [3, 0]);
 });

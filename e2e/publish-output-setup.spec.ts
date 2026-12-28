@@ -539,10 +539,12 @@ test('the rundown badge reads the layer, with the CasparCG slot only when Caspar
   await seedSettings(page);const bridge=await fakeBridge(page);
   const b=backend();await account(page,b);const id=await seed(page);
   const graphic=page.locator('.pd-cue').first().getByTestId('cue-layer');
-  await expect(graphic).toHaveText(/^G\d+$/);
+  await expect(graphic).toHaveText(/^\d+$/);
   const before=await page.locator('.pd-cue').first().boundingBox();
   await setCasparSwitch(page,true);
   await expect(graphic).toHaveText(/^1-20 · G\d+$/);
+  // Two layer systems side by side: the badge's hover says they are separate.
+  await expect(graphic).toHaveAttribute('title',/layers are separate/);
   expect((await page.locator('.pd-cue').first().boundingBox())!.height).toBe(before!.height);
   const cueId=await page.evaluate(async showId=>(await __noacgImport('/src/model/shows.ts')).addPlayoutItem(showId,{adapter:'casparcg',kind:'media',name:'OPENER',channel:2,layer:10}).cueId,id);
   const clip=page.getByTestId(`cue-${cueId}`);
@@ -550,7 +552,7 @@ test('the rundown badge reads the layer, with the CasparCG slot only when Caspar
   await expect(clip.getByTestId('cue-caspar-off')).toHaveCount(0);
   // Switched off, a native cue says why it cannot be taken, in place.
   await setCasparSwitch(page,false);
-  await expect(graphic).toHaveText(/^G\d+$/);
+  await expect(graphic).toHaveText(/^\d+$/);
   await expect(clip.getByTestId('cue-caspar-off')).toHaveText('CasparCG off');
   // Its greyed TAKE says the same, rather than nothing.
   await clip.getByTestId('select-cue').click();

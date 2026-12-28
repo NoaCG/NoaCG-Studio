@@ -44,15 +44,40 @@ export function startTune(ask, show, hide, changed) {
   rows = tuneRows({
     rows: by('rows'),
     lists: TUNE_LISTS,
-    read: (at) => act('tuned', names[at]),
-    keep: async (change, at) => await act('tune', names[at], change) === true,
+    read: async (at) => {
+      const state = await act('tuned', names[at]);
+      shared = state?.shared ?? {};
+      return state;
+    },
+    keep: async (change, at) => {
+      const kept = await act('tune', names[at], change, everywhere) === true;
+      // Now other graphics can have the same color, or none.
+      if (kept && 'name' in change && names[at] === now) {
+        shared = (await act('tuned', now))?.shared ?? {};
+        by('everywhere')?.remove();
+        drawEverywhere();
+      }
+      return kept;
+    },
     show: (message, at) => show(names[at], message),
     parts: (at) => pieces.get(names[at]) ?? [],
     replay: (half, at) => void replay(half, names[at], hide),
   });
+  new MutationObserver(drawEverywhere).observe(by('rows'), { childList: true });
   for (const type of ['focusin', 'change']) by('rows').addEventListener(type, ({ target }) => { settled = target.value; });
   for (const [id, on] of [['tocontrols', false], ['totune', true]]) by(id).addEventListener('click', () => { open = on; changed(); });
   for (const button of by('tune').querySelectorAll('[data-press]')) button.addEventListener('click', () => { playing += 1; if (now) void act('press', now, button.dataset.press); });
+}
+
+let everywhere = true; // a color is changed in all graphics that have the same one
+let shared = {}; // by color: which other graphics have it
+let count = 0; // of all graphics
+/** The tick under the first color that several graphics share. The rows are drawn anew at times, and it comes back. */
+function drawEverywhere() {
+  const colors = [...by('rows').querySelectorAll('input[type=color]')].map((input) => ({ row: input.closest('.row'), others: shared[input.dataset.key.replace(/:color$/, '')] ?? [] }));
+  const first = colors.find(({ others }) => others.length);
+  if (!first || by('everywhere')) return;
+  first.row.after(make('label', { id: 'everywhere' }, make('input', { type: 'checkbox', checked: everywhere, onchange: ({ target }) => { everywhere = target.checked; } }), colors.every(({ others }) => others.length === count - 1) ? `In all ${count} graphics` : 'In all graphics with the same color'));
 }
 
 let settled = null; // the number that somebody is in, as it was last kept
@@ -79,6 +104,7 @@ export function drawTune(view, graphic) {
   by('tocontrols').ariaSelected = String(!open);
   by('totune').ariaSelected = String(open);
   now = graphic?.name ?? null;
+  count = view.graphics.length;
   // An agent that works writes the same files.
   by('rows').disabled = view.state !== 'idle';
   if (fresh('grounds', ground)) {

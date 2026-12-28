@@ -1639,7 +1639,7 @@ test('imported credits: one pasted list rolls through the Credits box in the sam
   await expect(credits).toHaveValue(/^Host:\nMaija Meikäläinen\nGuests:\nVille Virtanen\nAino Aalto\n/);
   await expect(credits).toHaveValue(/Brain Battle 2026$/);
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('100');
-  await expect(page.getByTestId('live-numbers')).toContainText('Scroll speed');
+  await expect(page.getByTestId('live-block')).toContainText('Scroll speed');
   // Never a field per name: the heading, the list, the speed, and no fourth box.
   await expect(page.getByTestId('cue-field-f0')).toHaveValue('END CREDITS');
   await expect(page.getByTestId('cue-field-f3')).toHaveCount(0);

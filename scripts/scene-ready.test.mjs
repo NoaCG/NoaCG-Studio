@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { readyDiff, readyWords, readyNeedsConfirm, readyKey, liveArm, readyPress, sendReady } = await import('../src/control/sceneReady.ts');
+const { readyDiff, readyWords, readyNeedsConfirm, readyKey, liveArm, readyPress, readyView, sendReady } = await import('../src/control/sceneReady.ts');
 const { airMark } = await import('../src/control/sceneJoin.ts');
 
 const scene = ['Score', 'Clock', 'Sponsor', 'Promo'];
@@ -67,12 +67,13 @@ test('a confirm stands for exactly its list: a change of the scene, its air or i
   assert.equal(readyPress(null, 'desk', key, steps, false), 'send');
 });
 
-test('each command reports on its own: a refused one and a lost one stop nothing else and are not sent again', async () => {
+test('each command reports on its own: a refused one stops nothing else and is not sent again, and one with no answer ends the list', async () => {
   const sent = [];
   const steps = [{ action: 'take', graphic: 'A' }, { action: 'take', graphic: 'B' }, { action: 'out', graphic: 'C' }, { action: 'take', graphic: 'D' }];
-  const failed = await sendReady(
+  const { failed, rest } = await sendReady(
     {
       live: () => true,
+      stopped: () => false,
       send: async (step) => {
         sent.push(step.graphic);
         if (step.graphic === 'B') return { ok: false, note: 'B: refused by its gate' };
@@ -82,13 +83,42 @@ test('each command reports on its own: a refused one and a lost one stop nothing
     },
     steps,
   );
-  assert.deepEqual(sent, ['A', 'B', 'C', 'D'], 'each sent once, in order, none retried');
+  assert.deepEqual(sent, ['A', 'B', 'C'], 'each sent once, in order, none retried');
   assert.deepEqual(failed.map((f) => `${f.step.graphic}: ${f.note}`), ['B: B: refused by its gate', 'C: the network is gone']);
+  assert.deepEqual(rest.map((x) => x.graphic), ['D'], 'nobody knows what became of C');
   // The page goes away: nothing more is sent.
   const after = [];
   let live = true;
-  await sendReady({ live: () => live, send: async (s) => { after.push(s.graphic); live = false; return { ok: true, note: null }; } }, steps);
+  await sendReady({ live: () => live, stopped: () => false, send: async (s) => { after.push(s.graphic); live = false; return { ok: true, note: null }; } }, steps);
   assert.deepEqual(after, ['A']);
+});
+
+test('a Ready dropped without a connection, left unanswered or stopped sends nothing more of its list, and names what was not sent (#4830 L11)', async () => {
+  const { sendSceneReady } = await import('../src/control/sceneReady.ts');
+  const graphics = ['A', 'B', 'C'];
+  const record = { obsScenes: true, folders: [{ id: 'desk', name: 'Desk', mode: 'manual', obsScene: true }], graphics: graphics.map((name) => ({ id: name, name })), cues: graphics.map((g) => ({ id: g, sourceId: g, label: g, values: {}, folderId: 'desk' })) };
+  const view = readyView('desk', graphics, new Set(['C']), { C: 'C' }, 'hidden', true, []);
+  const run = async (answers, stopAfter = Infinity) => {
+    const sent = [];
+    const note = await sendSceneReady({
+      view: () => view,
+      record: () => record,
+      cueOnAir: (graphic) => record.cues.find((c) => c.id === graphic),
+      press: async (cue) => (sent.push(cue.id), answers[cue.id] ?? { ok: true, note: null }),
+      live: () => true,
+      stops: () => (sent.length >= stopAfter ? 1 : 0),
+    }, { id: 'desk', name: 'Desk' }, view.key);
+    return [sent.join(''), note];
+  };
+  const down = { ok: false, note: 'down.', dropped: true };
+  assert.deepEqual(await run({}), ['ABC', null]);
+  assert.deepEqual(await run({ A: down }), ['A', 'Ready in Desk: Take A (down.). The rest was not sent: Take B, Out C.']);
+  assert.deepEqual(await run({ A: { ok: false, note: 'refused' }, B: { ok: false, note: 'may have.', uncertain: true } }), ['AB', 'Ready in Desk: Take A (refused), Take B (may have.). The rest was not sent: Out C.']);
+  assert.deepEqual(await run({ C: down }), ['ABC', 'Ready in Desk: Out C (down.)']);
+  assert.deepEqual(await run({ A: { ok: true, note: 'Promo may still be up.', dropped: true } }), ['A', 'Ready in Desk: Take A (Promo may still be up.). The rest was not sent: Take B, Out C.']);
+  // Stop sending or All out, while a command is out or just after it: Ready adds nothing to their words.
+  assert.deepEqual(await run({}, 1), ['A', null]);
+  assert.deepEqual(await run({ B: { ok: false, note: 'sending stopped' } }, 2), ['AB', null]);
 });
 
 test('Ready acts on what the link carries: the published scene\'s graphics still saved in it, every saved one unpublished, none while unknown', async () => {
@@ -143,6 +173,7 @@ test('sending a scene\'s Ready: refused whole when the scene changed, the join\'
     cueOnAir: (graphic) => record.cues.find((c) => c.id === { Promo: 'c-promo' }[graphic]) ?? null,
     press: async (cue, action, retake) => (pressed.push(`${action} ${cue.id}${retake ? ' again' : ''}`), action === 'out' ? { ok: false, note: 'refused' } : { ok: true, note: null }),
     live: () => true,
+    stops: () => 0,
     ...over,
   });
   const scene = { id: 'desk', name: 'Desk' };
@@ -183,6 +214,7 @@ test('a join its scene held on Program: Ready takes the graphic again though it 
       cueOnAir: () => null,
       press: async (cue, action, retake) => (pressed.push(`${action} ${cue.id}${retake ? ' again' : ''}`), { ok: true, note: null }),
       live: () => true,
+      stops: () => 0,
     },
     { id: 'desk', name: 'Desk' },
     desk.key,
@@ -213,6 +245,7 @@ test('a layer holds one graphic: Ready asks for one base graphic per layer, and 
     cueOnAir: (graphic) => (air.liveCue[graphic] ? { id: air.liveCue[graphic], label: graphic } : null),
     press: async (cue, action) => { pressed.push(`${action} ${cue.id}`); air.liveCue = { A: 'c-a' }; return { ok: true, note: null }; },
     live: () => true,
+    stops: () => 0,
   }, { id: 'desk', name: 'Desk' }, view().key);
   assert.deepEqual([note, pressed, view().words], [null, ['take c-a'], '']);
 });

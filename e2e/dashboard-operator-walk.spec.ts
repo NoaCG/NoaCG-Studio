@@ -119,7 +119,7 @@ test('an imported quiz and scoreboard run from one dashboard through every press
   await page.getByTestId('verb-take').click();
   await expect(page.getByTestId('live-cue-chip')).toContainText('Quiz board');
   await expect(page.getByTestId('live-cue-chip')).toContainText('Team score');
-  const live = page.getByTestId('live-numbers');
+  const live = page.getByTestId('live-block');
   await live.getByTestId('live-number-f1-up').click();
   await live.getByTestId('live-number-f1-up').click();
   await live.getByTestId('live-number-f2-down').click();
@@ -306,28 +306,33 @@ test('a pinned cue airs and clears with one press and the selection and its edit
   await expect(page.getByTestId('select-cue')).toHaveCount(2);
 
   const strip = page.getByTestId('pin-strip');
-  const scoreChip = strip.getByTestId('pin-chip').filter({ hasText: 'Team score' });
+  const block = page.locator('[data-testid="live-block"][data-graphic="Team score"]');
+  const play = block.getByTestId('live-block-play');
+  const out = block.getByTestId('live-block-out');
   const row = (label: string) => page.locator('.pd-cue').filter({ has: page.getByTestId('select-cue').filter({ hasText: label }) });
   const logRows = page.getByTestId('action-log-row');
   // Nothing pinned takes no room (D4).
   await expect(strip).toHaveCount(0);
   await shot(page, 'pins-0-none');
 
-  // Pin the score's cue from its ⋯ menu: one chip, off air, Out greyed.
+  // Pin the score's cue from its ⋯ menu: its Play stands on its graphic's card, off air, Out greyed, and
+  // it is no chip besides.
   await row('Team score').getByTestId('cue-menu').click();
-  await page.getByRole('menuitem', { name: 'Pin cue' }).click();
-  await expect(scoreChip).toHaveAttribute('data-kind', 'cue');
-  await expect(scoreChip.getByTestId('pin-out')).toBeDisabled();
+  await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+  await expect(play).toBeEnabled();
+  await expect(out).toBeDisabled();
+  await expect(strip).toHaveCount(0);
 
   // The quiz selected and an edit typed, not sent.
   await selectCue(page, 'Quiz board');
   const question = page.getByTestId('cue-field-f0');
   await question.fill('Which planet is red?');
 
-  // Play on the chip: the score is up, written as a cue shortcut writes it, and nothing else moved.
-  await scoreChip.getByTestId('pin-play').click();
+  // Play on the card: the score is up, written as a cue shortcut writes it, and nothing else moved.
+  await play.click();
   await expect(row('Team score')).toHaveClass(/\b(on-air|up-here)\b/);
-  await expect(scoreChip).toHaveAttribute('data-live', 'true');
+  await expect(block.getByTestId('live-card-state')).toHaveText('Up, not live');
+  await shot(page, 'pins-1-card-live');
   // The cue shortcut's own words: its note, and its activity row.
   await expect(page.getByTestId('production-note')).toContainText('Play now Team score');
   await expect(logRows.filter({ hasText: 'Took “Team score”' })).toHaveCount(1);
@@ -335,32 +340,19 @@ test('a pinned cue airs and clears with one press and the selection and its edit
   await expect(question).toHaveValue('Which planet is red?');
   await expect(score(page).locator('#f1')).toBeVisible();
 
-  // Out on the chip: the score is off, the quiz still selected with its edit.
-  await scoreChip.getByTestId('pin-out').click();
+  // Out on the card (AC-3): the score is off, the quiz still selected with its edit.
+  await out.click();
   await expect(row('Team score')).not.toHaveClass(/\b(on-air|up-here)\b/);
-  await expect(row('Quiz board')).toHaveClass(/\bselected\b/);
-  await expect(question).toHaveValue('Which planet is red?');
-
-  // AC-3: the score's live controls pinned too. Off air its block's Out is greyed.
-  await row('Team score').getByTestId('cue-menu').click();
-  await page.getByTestId('cue-pin-live').click();
-  const block = page.locator('[data-testid="live-block"][data-graphic="Team score"]');
-  await expect(block.getByTestId('live-block-out')).toBeDisabled();
-  await scoreChip.getByTestId('pin-play').click();
-  await expect(block.getByTestId('live-block-out')).toBeEnabled();
-  await shot(page, 'pins-1-chip-and-block-live');
-  await block.getByTestId('live-block-out').click();
-  await expect(row('Team score')).not.toHaveClass(/\b(on-air|up-here)\b/);
-  await expect(block.getByTestId('live-block-out')).toBeDisabled();
+  await expect(out).toBeDisabled();
   await expect(row('Quiz board')).toHaveClass(/\bselected\b/);
   await expect(question).toHaveValue('Which planet is red?');
 
   // The pin is the production's: it survives a reload.
   await settleDurableWrites(page);
   await page.reload();
-  await expect(scoreChip).toBeVisible();
+  await expect(play).toBeVisible();
 
-  // Deleting the pinned cue greys its chip with why, and a press there writes nothing.
+  // Deleting the pinned cue leaves a grey chip that says why, and a press there writes nothing.
   await row('Team score').getByTestId('cue-menu').click();
   await page.getByTestId('delete-cue').click();
   const gone = strip.getByTestId('pin-chip').filter({ hasText: 'This cue was deleted' });

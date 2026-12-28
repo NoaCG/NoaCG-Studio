@@ -1,0 +1,33 @@
+/* One shape for the whole set: plates that stand on each other from the left edge, each with one
+   round corner at its free end. The accent color is a whole plate, never a thin line. */
+.G-plate {
+  display: block;
+  width: -moz-fit-content;
+  width: fit-content;              /* a plate is as wide as its words */
+}
+.G-top {
+  background: var(--accent);
+  color: var(--on-accent, var(--panel-bg));  /* chosen in js/template.js so that it reads */
+}
+.G-low {
+  background: var(--panel-bg);
+  color: var(--text-color);
+}
+.G-ink {                           /* never seen: js/template.js reads the three colors here */
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  background: var(--accent);
+  border: 0 solid var(--panel-bg);
+  outline-color: var(--text-color);
+}
+.G-mask { overflow: hidden; }
+.G-mask > span {
+  display: block;
+  overflow-wrap: anywhere;
+  padding-right: 0.05em;           /* the tight letters lean out a little at the end */
+  text-wrap: balance;
+}
+.G-mask.is-empty, .G-plate.is-empty { display: none; }
+.G-logo { display: none; }
+.G-logo.has-image { display: block; }
+.G-logo img { display: block; width: auto; object-fit: contain; }
+.noacg-data-source { display: none; }  /* read by the template, never drawn */

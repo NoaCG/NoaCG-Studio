@@ -12,6 +12,11 @@ internal names.
 
 ## Unreleased
 
+- **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
+  block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in
+  `--json`, and in the MCP server's answer). It is a hint for the agent that makes the graphic: no error, no warning,
+  and the exit code stays the same. For a graphic that is meant to be quiet, write "motion: quiet" in a comment of its
+  stylesheet and the line does not come back.
 - **A clock that counts up can say where it stops.** A period that ends at 20:00 stood still in the picture while the
   controls counted on, and the next press could put 20:14 on air. The guide now tells agents to write
   `data-stop-at="20:00"` on such a clock: the picture and the controls then stop together. A clock without it runs on
@@ -29,6 +34,9 @@ internal names.
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
+- **`validate` names two button faults that a live match shows.** A second penalty for the same player did not appear,
+  because only typing started it and the same number typed again changes nothing. And one team had three names on the
+  buttons, such as "Goal A", "-1 Home" and "Clear KET 1". Both are warnings, and the guide tells your agent what to do.
 - **Your agent thinks of a table that orders itself for a small ranking too,** and for our ready standings designs. A
   team that is lit stays lit when the rows move.
 

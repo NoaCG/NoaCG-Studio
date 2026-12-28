@@ -30,12 +30,13 @@ const bundle = async (name) => {
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-shared-'));
 const file = path.join(scratch, 'kits.mjs');
 fs.writeFileSync(file, await bundle('shared-kits.ts'));
-const { kits } = await import(pathToFileURL(file));
+const { kits, basics } = await import(pathToFileURL(file));
 fs.rmSync(scratch, { recursive: true, force: true });
 
 const made = {
   'studio.mjs': `// Made by scripts/build-shared.mjs from NoaCG Studio's source. Do not edit.\n${await bundle('shared.ts')}`,
   'kits.json': `${JSON.stringify(kits, null, 1)}\n`,
+  ...basics,
 };
 const target = path.join(here, '..', 'src', 'shared');
 const current = (name) => { try { return fs.readFileSync(path.join(target, name), 'utf8'); } catch { return ''; } };

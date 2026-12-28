@@ -233,6 +233,22 @@ test('a typeless graphic from a field list validates', { skip }, async () => {
   assert.equal(vj.ok, true, `validate not ok: ${JSON.stringify(vj.validation?.merged?.errors)}`);
   const i = await run(['inspect', pkg, '--json']);
   assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 3);
+
+  // An entrance that only fades gets a hint, which is no finding: the verdict and the exit code stay.
+  // The stylesheet comment that silences it survives the regenerate, so it stays silent.
+  assert.equal(vj.motionHint, undefined);
+  const js = path.join(pkg, 'js', 'template.js');
+  const fade = JSON.stringify({ '#f0': { opacity: [{ time: 0, value: 0 }, { time: 0.4, value: 1 }] }, '#f1': { opacity: [{ time: 0, value: 0 }, { time: 0.4, value: 1 }] } });
+  const source = await fs.readFile(js, 'utf8');
+  const faded = source.replace(/(var NOACG_ANIM = \{[\s\S]*?"layers":\s*)\{[\s\S]*?\n      \}/, (_, before) => before + fade);
+  assert.notEqual(faded, source, 'the scaffold keeps its first step as JSON data');
+  await fs.writeFile(js, faded);
+  const hinted = await run(['validate', pkg, '--json', '--no-bench']);
+  assert.equal(hinted.code, 0, hinted.stderr);
+  assert.match(JSON.parse(hinted.stdout).motionHint, /^a hint, not a fault: everything only fades in/);
+  assert.equal(JSON.parse(hinted.stdout).ok, true);
+  await fs.appendFile(path.join(pkg, 'css', 'template.css'), '\n/* motion: quiet */\n');
+  for (let twice = 0; twice < 2; twice += 1) assert.equal(JSON.parse((await run(['validate', pkg, '--json', '--no-bench'])).stdout).motionHint, undefined);
 });
 
 test('save drives the whole client path and stops at the server', { skip }, async () => {

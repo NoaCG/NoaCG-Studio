@@ -12,15 +12,15 @@ import { expect, type Page } from '@playwright/test';
  *
  * The chip has THREE phases and they are diagnostically different:
  *
- *   'not on air'            nothing is up on this layer — the Take has not landed
- *   'no state reported yet' the Take landed, the reply is still in flight
+ *   empty                   nothing is up on this layer — the Take has not landed
+ *   'No state reported yet' the Take landed, the reply is still in flight
  *   '<state name>'          a state was reported
  *
  * So this waits in two bounded hops instead of one opaque one: first that a state was reported
  * AT ALL (generously, because that is the slow hop and its length is the machine's business),
  * then that it is the right one (at the default budget, because by then the answer is in hand
  * and a wrong state is a real failure, not a slow one). A failure now says WHICH hop missed —
- * "still not on air" and "reported the wrong state" are different bugs, and the single-assertion
+ * "still nothing up" and "reported the wrong state" are different bugs, and the single-assertion
  * form reported them identically.
  *
  * This is a wait on a precondition, not a longer sleep: nothing here is timed against a
@@ -28,6 +28,6 @@ import { expect, type Page } from '@playwright/test';
  */
 export async function expectMachineState(page: Page, expected: string | RegExp): Promise<void> {
   const chip = page.getByTestId('machine-state-chip');
-  await expect(chip).not.toHaveText(/^(not on air|no state reported yet)$/, { timeout: 20_000 });
+  await expect(chip).not.toHaveText(/^(No state reported yet)?$/, { timeout: 20_000 });
   await expect(chip).toHaveText(expected);
 }
