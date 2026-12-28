@@ -291,7 +291,7 @@ test('its files are served as they are, and nothing else', async () => {
 
 /** The player of an OGraf graphic, with these functions in place of the graphic. */
 function ografPage(graphic) {
-  const window = { addEventListener() {}, setTimeout, customElements: { define() {} }, document: { body: { append() {} }, createElement: () => ({ style: {}, ...graphic }) } };
+  const window = { addEventListener() {}, setTimeout, customElements: { define() {} }, document: { body: { append() {} }, createElement: () => ({ style: {}, remove() {}, ...graphic }) } };
   window.window = window;
   const context = vm.createContext(window);
   const run = (script) => vm.runInContext(script, context);
@@ -308,6 +308,27 @@ test('an OGraf graphic has loaded before anything else is asked of it', async ()
   await run(presses('action', { a: 1 }, 'goal'));
   await run(presses('next', { a: 2 }));
   assert.deepEqual(structuredClone(calls), [['load', { a: 1 }], ['customAction', 'goal'], ['playAction', 1]]);
+});
+
+test('an OGraf graphic that refused its texts plays once they are right', async () => {
+  for (const refuse of [() => ({ statusCode: 400, statusMessage: 'The code is too short' }), () => { throw new Error('The code is too short'); }]) {
+    const calls = [];
+    // Each element loads once, so a second try needs a new one.
+    let elements = 0;
+    const graphic = {
+      remove() { calls.push('remove'); },
+      get load() { elements += 1; let tries = 0; return async ({ data }) => { calls.push(`load ${data.code}`); tries += 1; if (tries > 1 || data.code.length < 3) return refuse(); return { statusCode: 200 }; }; },
+      updateAction: async () => {}, playAction: async () => { calls.push('play'); },
+    };
+    const run = ografPage(graphic);
+    await run(presses('play', { code: '' }));
+    await run(presses('update', { code: 'ab' }));
+    assert.match(structuredClone(await run(says())).faults[0], /The code is too short/);
+    await run(presses('play', { code: 'abc' }));
+    await run(presses('play', { code: 'abcd' }));
+    assert.deepEqual(calls, ['load ', 'remove', 'load ab', 'remove', 'load abc', 'play', 'play']);
+    assert.equal(elements, 3);
+  }
 });
 
 test('Play begins an OGraf graphic at its first step, also after a Stop, and Continue goes on from there', async () => {
