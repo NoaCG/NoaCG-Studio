@@ -743,6 +743,23 @@ export function advanceTarget(
 }
 
 /**
+ * Whether this press ends the graphic as it stands: the operator event it fires, or null for » Next,
+ * takes the main group from the reported state to its exit or back to off (`selfClearing`). False
+ * until the graphic has reported.
+ */
+export function pressEnds(js: string, state: { groups?: Record<string, string> } | null | undefined, event: string | null): boolean {
+  const main = machineOf(js)?.groups[0];
+  const cur = main && state?.groups?.[main.id];
+  if (!main || cur === undefined || cur === main.initial) return false;
+  const ends = (to: string | undefined) => to === main.initial || to === main.defaultPath?.[main.defaultPath.length - 1];
+  if (event === null) {
+    const next = advanceTarget(js, state);
+    return !!next && ends(next.state);
+  }
+  return main.transitions.some((t) => t.trigger === 'operator' && t.from === cur && t.event === event && ends(t.to));
+}
+
+/**
  * The words » Next wears for its target: the control's word when the arrow is one, as the ⚡
  * button wears it (the answer board's `judge` reads "Reveal correct", or the production's rename
  * of it - pass the ARRANGED controls), else the state's own name. A plain `next` arrow is no
