@@ -250,6 +250,19 @@ test('an Out the Bridge did not send, because another clip is there, drops the m
   assert.ok(h.log.includes('wake'), 'the server is read at once');
 });
 
+test('a mark that moved while the Out was on its way stands (#4863)', async () => {
+  const r = plain();
+  const h = harness({ states: ['replaced'], onAir: upA() });
+  const send = h.io.act;
+  h.io.act = async (...args) => {
+    const answer = await send(...args);
+    h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, onAir: { a: { cueId: 'a', slot: slot(2, 10), instance: 's1.9' } } } }));
+    return answer;
+  };
+  assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out'))).gone, true);
+  assert.equal(h.store.ownership.get().onAir.a.instance, 's1.9');
+});
+
 test('what an Out makes way for goes on when its clip was already gone (#4863)', async () => {
   // A Re-take after the cue moved to another layer.
   const r = plain();
@@ -272,9 +285,9 @@ test('what an Out makes way for goes on when its clip was already gone (#4863)',
 test('an Out whose clip a fresh reading shows gone is not sent; whatever is not known sends it (#4863)', async () => {
   const r = plain();
   const b = { b: { cueId: 'b', slot: slot(2, 10), instance: 's1.0' } };
-  const run = async ({ onAir = b, readAt = 1000, unidentified = [], ...extra } = {}) => {
+  const run = async ({ onAir = b, readAt = 1000, unidentified = [], own = {}, ...extra } = {}) => {
     const h = harness({ onAir });
-    h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, unidentified } }));
+    h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, unidentified, ...own } }));
     if (readAt !== null) h.store.noteRead(2, readAt);
     const outcome = await runAndRecord({ ...h.recorded, readAt: h.store.readAt }, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out', ...extra }));
     return { sent: h.sent.length, outcome };
@@ -288,6 +301,9 @@ test('an Out whose clip a fresh reading shows gone is not sent; whatever is not 
   assert.equal((await run({ mayBeOn: () => true })).sent, 1, 'a Take that may still land');
   assert.equal((await run({ options: { at: slot(2, 10) } })).sent, 1, 'the Out was given a place');
   assert.equal((await run({ options: { cut: true } })).sent, 1, 'All out');
+  const theirs = (file) => ({ replaced: { a: { cueId: 'a', slot: slot(2, 10), file } } });
+  assert.equal((await run({ own: theirs('A') })).sent, 1, 'another computer plays its file there');
+  assert.equal((await run({ own: theirs('OTHER') })).sent, 0);
   assert.equal((await run({ unidentified: [{ slot: slot(2, 10), file: 'A' }] })).sent, 1, 'its file plays, and the Bridge restarted');
 });
 

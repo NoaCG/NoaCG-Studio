@@ -23,7 +23,8 @@ export const correctionReplacedNote = (graphic: string) => `${graphic}: another 
 /** A live press on a graphic with nothing on its layer. */
 export const offAirNote = (graphic: string) => `${graphic} is off air`;
 /** An Out made for one cue, whose graphic another cue holds by now. */
-export const leftOnNote = (label: string, graphic: string, other = 'another cue') => `Out of ${label} was not sent: ${other} is on ${graphic} now.`;
+export const leftOnNote = (label: string, graphic: string, other = 'another cue', later = false) =>
+  `Out of ${label} was not sent: ${other} ${later ? `was taken on ${graphic} after it` : `is on ${graphic} now`}.`;
 /** A live press on a layer airing a cue this page does not hold: there is no cue to count from. */
 export const unheldNote = (graphic: string) => `The cue on ${graphic} is not one this page holds`;
 /** A press's shared-value write that did not land (control/productionDataSession.ts). */

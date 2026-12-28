@@ -65,7 +65,9 @@ function alreadyOff(store: Pick<ServerPlayoutStore, 'ownership'> & Partial<Pick<
   const read = store.readAt?.(slot.channel);
   if (read === undefined || now() - read > READ_LATELY_MS) return false;
   const own = store.ownership.get();
-  // The Bridge restarted: its clip plays on, and only the name of its file says so.
+  // Its file plays there, but not as a take of this Bridge: the Bridge restarted, or another computer took it.
+  const replaced = own.replaced[item.id];
+  if (replaced?.file && slotAddress(replaced.slot) === slotAddress(slot) && namesItem(item.name, replaced.file)) return false;
   return !own.onAir[item.id] && !own.unidentified.some((u) => slotAddress(u.slot) === slotAddress(slot) && !!u.file && namesItem(item.name, u.file));
 }
 

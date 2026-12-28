@@ -1023,6 +1023,17 @@ test('Out takes every server cue of the folder off, one after another, then its 
   assert.deepEqual(failed.notes, ['Out: Opening did not take all of it off. Not sent: offline.']);
 });
 
+test('Out of a folder whose clip somebody else replaced is done, not failed (#4863)', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  r.up('vt', 'vt');
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  await settle();
+  r.answer('out vt', { ok: false, note: 'another clip is there', accepted: [], unheld: true, gone: true });
+  await done;
+  assert.deepEqual(r.notes, ['✓ Out: Opening']);
+});
+
 const MANUAL = { id: 'M', name: 'Steps', mode: 'manual' };
 const manualCues = [graphic('g1', 'M'), graphic('g2', 'M'), cue('vt', 'vt', 'M')];
 

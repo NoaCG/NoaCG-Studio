@@ -32,24 +32,25 @@ export async function actOn(on: ActOn, action: PlayoutAction, context: ActAsked 
 }
 
 /** How long an Out waits for a reading of what is on its layer, and how long none is asked for after
- *  one that took longer, so a folder's Out of many clips waits for a slow server once. */
+ *  one that took longer than `OUT_READING_SLOW_MS` (2 ms is usual), so a folder's Out of many clips
+ *  waits for a slow server once. */
 export const OUT_READING_MS = 250;
+const OUT_READING_SLOW_MS = 60;
 export const OUT_READING_PAUSE_MS = 5_000;
 
 async function quickReading(memory: SlotMemoryBank, adapter: PlayoutAdapter, target: Target, { channel, layer }: CasparSlot): Promise<SlotReading | null> {
-  if (!adapter.state || !memory.mayRead(target)) return null;
+  if (!adapter.state) return null;
+  const from = performance.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
-      memory.readSlowly(target, OUT_READING_PAUSE_MS);
-      resolve(null);
-    }, OUT_READING_MS);
+    timer = setTimeout(() => resolve(null), OUT_READING_MS);
   });
   const read = adapter.state(target, channel).then((r) => (r.ok && r.value.find((l) => l.layer === layer)) || null, () => null);
   try {
     return await Promise.race([read, late]);
   } finally {
     clearTimeout(timer);
+    if (performance.now() - from > OUT_READING_SLOW_MS) memory.readSlowly(target, OUT_READING_PAUSE_MS);
   }
 }
 

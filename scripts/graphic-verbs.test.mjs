@@ -6113,10 +6113,11 @@ test('#4862: a Take names the ending presses this page knows, an Out and a page 
 
 const A1 = { id: 'c1', sourceId: 'g', label: 'ANNA', values: {}, graphic: 'Strap' };
 const B1 = { ...A1, id: 'c2', label: 'BEN' };
+const C1 = { ...A1, id: 'c3', label: 'CID' };
 const upIn = (r, cue) => r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: cue ? { Strap: cue } : {} } }));
 const outRig = (up) => {
   const r = rig();
-  r.page.cueById = (id) => [A1, B1].find((c) => c.id === id);
+  r.page.cueById = (id) => [A1, B1, C1].find((c) => c.id === id);
   upIn(r, up);
   return r;
 };
@@ -6165,6 +6166,43 @@ test('#4864: with this page\'s Take of another cue unanswered the Out waits for 
     if (how === 'lands') assert.equal((await out).leftOn, 'c2');
     if (how === 'silent') assert.match(r.notes.at(-1), /^Out went without an answer to the Take of BEN/);
   }
+});
+
+test('#4864: a Take of a third cue pressed while the Out waits is waited for too: failed, the Out goes; landed or unanswered, that cue stays', async () => {
+  for (const how of ['fails', 'lands', 'silent']) {
+    const r = outRig('c1');
+    void r.verbs.press(B1, 'take', 'button');
+    await settle();
+    const out = r.verbs.press(A1, 'out', 'button');
+    await settle();
+    void r.verbs.press(C1, 'take', 'button');
+    await settle();
+    r.sends[0].answer.reject(new Error('offline'));
+    await settle();
+    assert.equal(stopsOf(r), 0, 'it waits for the second Take');
+    if (how === 'fails') r.sends.slice(1).forEach((s) => s.answer.reject(new Error('offline')));
+    else if (how === 'lands') r.sends.slice(1).forEach((s) => s.answer.resolve({ ...noneLeft }));
+    else r.timers.splice(0).forEach((t) => t());
+    await settle();
+    assert.equal(stopsOf(r), how === 'fails' ? 1 : 0, how);
+    if (how === 'lands') assert.deepEqual(await out, { ok: false, note: 'Out of ANNA was not sent: CID is on Strap now.', leftOn: 'c3' });
+    if (how === 'silent') assert.deepEqual(await out, { ok: false, note: 'Out of ANNA was not sent: CID was taken on Strap after it.', leftOn: 'c3' });
+  }
+});
+
+test('#4864: this page\'s Take landed and another person\'s cue was heard since: that cue stays, and the first cue\'s own Out goes when it came back', async () => {
+  const r = outRig(null);
+  void r.verbs.press(A1, 'take', 'button');
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await settle();
+  upIn(r, 'c3');
+  assert.equal((await r.verbs.press(A1, 'out', 'button')).leftOn, 'c3');
+  assert.equal(stopsOf(r), 0);
+  upIn(r, 'c1');
+  void r.verbs.press(A1, 'out', 'button');
+  await settle();
+  assert.equal(stopsOf(r), 1);
 });
 
 test('#4864: a Take of the cue pressed after a waiting Out stands', async () => {

@@ -135,9 +135,9 @@ test('an Out the server refuses has still ended the list, as one without a name 
   assert.equal((await b.read()).slots[0].sequence, undefined);
 });
 
-test('a slow reading is waited for once: the Outs of a folder\'s clips go, and none is asked for again at once', async (t) => {
+for (const ms of [120, 900]) test(`a slow reading (${ms} ms) is waited for once: the Outs of a folder's clips go, and none is asked for again at once`, async (t) => {
   let slow = false;
-  const { caspar, bridges: [b] } = await studio(t, ['b1'], { intercept: (line, { answer }) => (slow && line.startsWith('INFO') ? new Promise((r) => setTimeout(() => r(answer()), 900)) : undefined) });
+  const { caspar, bridges: [b] } = await studio(t, ['b1'], { intercept: (line, { answer }) => (slow && line.startsWith('INFO') ? new Promise((r) => setTimeout(() => r(answer()), ms)) : undefined) });
   const layers = [10, 11, 12].map((layer) => ({ ...at, layer }));
   const taken = [];
   for (const slot of layers) taken.push(await b.take('A', 'a', slot));
@@ -146,20 +146,56 @@ test('a slow reading is waited for once: the Outs of a folder\'s clips go, and n
   const from = performance.now();
   for (const [i, slot] of layers.entries()) assert.equal((await b.out('a', taken[i].instance, { slot })).ok, true);
   const took = performance.now() - from;
-  assert.ok(took >= OUT_READING_MS - 5 && took < 2 * OUT_READING_MS + 200, `${Math.round(took)} ms`);
+  const waits = Math.min(ms, OUT_READING_MS);
+  assert.ok(took >= waits - 5 && took < waits + 450, `${Math.round(took)} ms`);
   assert.equal(caspar.seen.filter((l) => l.startsWith('INFO')).length, 1);
 });
 
-test('a Take not answered in time: its own Out goes, and another cue\'s is refused for as long as it may land', async () => {
+test('a Take not answered in time: its own Out goes, and another cue\'s is judged by what the layer shows for as long as it may land', async () => {
   let now = 0;
   const target = { adapter: 'casparcg', host: 'h', port: 1 };
   const bank = new SlotMemoryBank('b1', () => now);
   const a = bank.started(target, at, clip('A'), 'a');
   bank.mayStart(target, at, clip('B'), 'b');
   assert.equal(bank.outMeansAnother(target, at, { expectedCue: 'b' }), false);
-  assert.equal(bank.outMeansAnother(target, at, { expectedInstance: a, expectedCue: 'a' }), true);
+  const a1 = { expectedInstance: a, expectedCue: 'a' };
+  assert.equal(bank.outMeansAnother(target, at, a1), 'read', 'only a reading that shows it lets it go');
+  assert.equal(bank.outMeansAnother(target, at, a1, { layer: 10, producer: 'video', file: 'A' }), false);
+  assert.equal(bank.outMeansAnother(target, at, a1, { layer: 10, producer: 'video', file: 'B' }), true);
+  assert.equal(bank.outMeansAnother(target, at, a1, null), true, 'no answer: the server is still busy with B');
+  assert.equal(bank.outMeansAnother(target, at, { expectedCue: 'c' }), true);
   now += PENDING_MS + 1;
   assert.equal(bank.outMeansAnother(target, at, { expectedInstance: a, expectedCue: 'a' }), 'read');
+});
+
+test('with a Take of B unanswered through the server: Out of A goes while A is still on, and not once B landed; B\'s own Out takes the late clip off', async (t) => {
+  /** `lands`: B's PLAY is carried out after the Bridge stopped waiting; else never. */
+  const run = async (lands) => {
+    let done;
+    const played = new Promise((r) => (done = r));
+    const intercept = (line, { answer }) => (line.startsWith('PLAY 2-10 "B"') ? new Promise((r) => setTimeout(() => { r(lands ? answer() : '502 PLAY FAILED\r\n'); done(); }, 4_300)) : undefined);
+    const { caspar, bridges: [b] } = await studio(t, ['b1'], { intercept });
+    const { instance } = await b.take('A');
+    caspar.advance(3_000);
+    assert.equal((await b.take('B')).error.code, 'uncertain');
+    if (lands) await played;
+    return { caspar, b, instance };
+  };
+  const [never, late] = await Promise.all([run(false), run(true)]);
+  assert.equal((await never.b.out('a', never.instance)).ok, true, 'A is on, so it goes');
+  assert.equal(outs(never.caspar).length, 1);
+  replaced(await late.b.out('a', late.instance));
+  assert.equal(outs(late.caspar).length, 0);
+  assert.equal((await late.b.out('b')).ok, true);
+  assert.equal(outs(late.caspar).length, 1);
+});
+
+test('an Out the server does not answer has ended the list too', async (t) => {
+  const { caspar, bridges: [b] } = await studio(t, ['b1'], { intercept: (line) => (/^(STOP|CLEAR)/.test(line) ? new Promise((r) => setTimeout(() => r('202 STOP OK\r\n'), 4_300)) : undefined) });
+  const { instance } = await b.act({ verb: 'sequence', entries: ['C', 'D'].map((n) => ({ item: clip(n), cueId: n.toLowerCase(), media: { kind: 'movie', seconds: n === 'C' ? 5 : 60 } })) });
+  caspar.advance(2_000);
+  assert.equal((await b.out('c', instance)).error.code, 'uncertain');
+  assert.equal((await b.read()).slots[0].sequence, undefined);
 });
 
 test('the names are read field by field, on a CasparCG Out alone', async (t) => {

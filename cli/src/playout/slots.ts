@@ -421,22 +421,26 @@ export class SlotMemoryBank {
     const m = this.memory(target, slot);
     // An id from before a restart, or from another computer's Bridge, says nothing here.
     if (expectedInstance && !expectedInstance.startsWith(`${this.session}.`)) return false;
-    if (m.pending && this.now() - m.pending.startedAt < PENDING_MS) return !!expectedCue && !!m.pending.cueId && m.pending.cueId !== expectedCue;
     const { last } = m;
+    const sameCue = !!expectedCue && !!last?.entries.some((e) => e.cueId === expectedCue);
+    const meant = last && (last.id === expectedInstance || sameCue) ? last : undefined;
+    const shows = (run: { entries: { item: ItemRef }[] }) => !!reading?.file && run.entries.some((e) => playsItem(e.item, reading.file));
+    if (m.pending && this.now() - m.pending.startedAt < PENDING_MS) {
+      if (!expectedCue || !m.pending.cueId || m.pending.cueId === expectedCue) return false;
+      // Another cue's Take has no answer: the named clip goes only while the layer is read to show it.
+      // Without a reading the server is still busy with that Take, and an Out would reach it.
+      if (!meant) return true;
+      return reading === undefined ? 'read' : !shows(meant);
+    }
     if (!last) return false;
-    const sameCue = !!expectedCue && last.entries.some((e) => e.cueId === expectedCue);
-    if (last.id !== expectedInstance && !sameCue) return !!expectedInstance || last.entries.every((e) => e.cueId);
+    if (!meant) return !!expectedInstance || last.entries.every((e) => e.cueId);
     // Its own playback. Just taken, the layer may still show what it held before.
     if (this.now() - last.startedAt < LOADING_GRACE_MS) return false;
-    if (reading === undefined) return 'read';
-    return !!reading?.file && reading.producer !== 'empty' && reading.producer !== 'colour' && !last.entries.some((e) => playsItem(e.item, reading.file));
+    if (reading === undefined) return this.now() < (this.slowUntil.get(targetKey(target)) ?? 0) ? false : 'read';
+    return !!reading?.file && reading.producer !== 'empty' && reading.producer !== 'colour' && !shows(last);
   }
 
-  /** Whether the server may be read before an Out: not for a while after a slow reading. */
-  mayRead(target: Target): boolean {
-    return this.now() >= (this.slowUntil.get(targetKey(target)) ?? 0);
-  }
-
+  /** A reading before an Out was slow: for `ms` the next ones are not judged by one. */
   readSlowly(target: Target, ms: number): void {
     this.slowUntil.set(targetKey(target), this.now() + ms);
   }
