@@ -863,6 +863,37 @@ const NOT_LOADED_WHY =
  *  output's last beat: it allows for the two clocks it is compared across. */
 export const LEFT_MARGIN_MS = 5000;
 
+/** How old an output's check-in may be to say that it is still there after it left the live channel
+ *  (`checksInOffChannel`). It checks in every minute, 80 s after a beat that did not answer
+ *  (output/checkin.ts), and this page reads it every 30 s, so one missed beat still fits. One that
+ *  was sent nothing for 24 hours checks in every 5 minutes, and counts for part of that time only. */
+export const OFF_CHANNEL_FRESH_MS = 180_000;
+
+/**
+ * DOES AN OUTPUT STILL ANSWER, THOUGH THE LIVE CHANNEL LISTS NONE (#4740)? An output that lost only
+ * its Realtime connection goes on checking in with the server and takes commands by its 30 s poll,
+ * so a press does reach it. True only when every output this page saw has left the channel and the
+ * server has heard a check-in since. The check-in is the production's, not one output's: it cannot
+ * say which of them it was, so the red "lost" line of each stays as it is.
+ *
+ * The check-in's time is the server's and the leaving is this page's. A page clock that is slow can
+ * take a closed output's last check-in for a new one, so its age is also counted from when this page
+ * first read it (`readAt`), on one clock: the mistake ends after `OFF_CHANNEL_FRESH_MS`.
+ */
+export function checksInOffChannel(input: {
+  presence: LivePresenceStatus;
+  peers: readonly LiveEntry[];
+  seenAt: string | null;
+  /** When this page first read this `seenAt`, on its own clock. */
+  readAt: number;
+  outputLeftAt: number | null;
+  now: number;
+}): boolean {
+  if (input.presence !== 'joined' || input.outputLeftAt === null || input.peers.some((p) => p.kind === 'output')) return false;
+  const seen = input.seenAt ? Date.parse(input.seenAt) : NaN;
+  return seen > input.outputLeftAt + LEFT_MARGIN_MS && Math.max(input.now - seen, input.now - input.readAt) <= OFF_CHANNEL_FRESH_MS;
+}
+
 /**
  * THE HEALTH LINE, decided once for both surfaces.
  *

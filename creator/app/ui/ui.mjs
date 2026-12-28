@@ -1,6 +1,7 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
 import { creator } from './bridge.mjs';
+import { drawBuilding, leave as leaveBuilding, startBuilding } from './building.mjs';
 import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
@@ -20,14 +21,14 @@ const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 let view = null;
 let shown = null; // the graphic on the picture, or the one whose fields are shown
 let seen = null; // the graphics that were there last time
-let stays = null; // the message during which the person chose what is on the picture
+let stays = null; // the message during which the person chose what is on the picture, 'next' for one that is not there yet
 let brought; // the last message whose changed graphic came to the front
 let together = false; // all graphics are on the picture
 let blank = null; // an empty canvas beside graphics: 'new' until its message is sent, then 'sent'
 let selected = null; // { graphic, selector, text, box }
 let points = []; // other parts that go with the message, chosen with Ctrl or Shift
 let own = null; // a notice of this page itself
-const pressed = { messages: null, sounds: null }; // the last press, until a view shows it
+const pressed = { messages: null, sounds: null, building: null }; // the last press, until a view shows it
 
 /** Every message names the project that it is for, also one that a button writes. */
 const named = (text, points = [], versions = false, canvas = {}) => [text, points, versions, canvas, project];
@@ -378,10 +379,13 @@ function standing() {
   if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
   return checked ?? (!passed ? ['', 'Not checked'] : made < all ? ['ask', `${made} of ${all} graphics made`] : ['good', 'Done']);
 }
+const offline = () => view.state !== 'checking' && !navigator.onLine;
+/** For how many minutes nothing came from the agent. */
+const silent = () => (view.quiet ? Math.floor((Date.now() - view.quiet) / 60_000) : 0);
 function doingNow() {
-  const { state, quiet, doing } = view;
-  if (state !== 'checking' && !navigator.onLine) return 'waits for the internet connection';
-  const minutes = quiet ? Math.floor((Date.now() - quiet) / 60_000) : 0;
+  const { state, doing } = view;
+  if (offline()) return 'waits for the internet connection';
+  const minutes = silent();
   if (minutes >= 2) return `nothing heard for ${minutes} minutes. It can be thinking, or its connection is lost`;
   return ((state === 'working' && doing) || WORKING[state]).toLowerCase();
 }
@@ -395,6 +399,7 @@ function drawState() {
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';
   by('examples').hidden = view.state !== 'idle' || !view.agent;
+  drawBuilding(view, together || blank === 'new' ? undefined : current(), { holds: view.state === 'waiting' || offline() || silent() >= 2, good: how === 'good' });
   const copy = view.state === 'idle' && text ? withCopy(pictured().map((one) => view.kept[one])) : '';
   if (!fresh('state', how, text, copy)) return;
   by('state').className = how ?? '';
@@ -507,6 +512,8 @@ const openPlace = () => {
 };
 
 const lastMessage = () => view.entries.findLast(({ type }) => type === 'person')?.id ?? null;
+/** What the person chose stays on the picture for as long as the agent works on this message. */
+const stay = () => { if (view.state !== 'idle') stays = view.asked ?? 'next'; };
 
 function drawPicture() {
   const { graphics, opening } = view;
@@ -514,7 +521,8 @@ function drawPicture() {
   const names = graphics.map((one) => one.name);
   const added = !opening && seen?.length && names.find((name) => !seen.includes(name));
   // Until the person chose one while the agent works. Then it stays until the next message.
-  const held = stays !== null && stays === lastMessage();
+  if (stays === 'next') stays = view.state === 'idle' ? null : view.asked ?? 'next';
+  const held = stays !== null && (stays === 'next' || stays === lastMessage());
   if (added && !together && !held) { shown = added; select(null); }
   // So does one that a message changed, once, when the message is through.
   const through = view.entries.findLast((one) => one.type === 'done');
@@ -543,7 +551,7 @@ function drawPicture() {
   by('strip').hidden = !graphic && !cannot.length && !places.length;
   if (fresh('strip', !together && shown, together, blank, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
-      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; if (view.state !== 'idle') stays = lastMessage(); select(null); draw(); });
+      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; stay(); select(null); draw(); });
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
       if (mark) button.append(make('small', {}, mark));
       const maker = one.version && madeBy(one.name);
@@ -586,7 +594,7 @@ function clear() {
   shown = null;
   together = false;
   // What the agent still works on does not take its place.
-  if (view.state !== 'idle') stays = lastMessage();
+  stay();
   points = [];
   select(null);
   draw();
@@ -971,10 +979,10 @@ function draw() {
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents(needed);
   if (first !== before && !project) begin();
-  for (const what of ['messages', 'sounds']) {
+  for (const what of Object.keys(pressed)) {
     // A view from before a press would take the press back for a moment.
-    if (pressed[what]?.taken && pressed[what].on === view[what]) pressed[what] = null;
-    if (!pressed[what]) by(what).checked = view[what];
+    if (pressed[what]?.taken && pressed[what].on === Boolean(view[what])) pressed[what] = null;
+    if (!pressed[what]) by(what).checked = Boolean(view[what]);
   }
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
@@ -991,6 +999,7 @@ function draw() {
     drawMaterial(view, null);
     drawStudio(view, null);
     drawElsewhere(view, null);
+    leaveBuilding();
     keep(null, frames, []);
     keep(null, panels, []);
     drawn.clear();
@@ -1142,7 +1151,7 @@ by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
-for (const what of ['messages', 'sounds']) by(what).addEventListener('change', async ({ target }) => {
+for (const what of Object.keys(pressed)) by(what).addEventListener('change', async ({ target }) => {
   if (what === 'sounds' && target.checked) sound('done');
   const press = pressed[what] = { on: target.checked, taken: false };
   press.taken = await act('news', what, press.on) === true;
@@ -1188,6 +1197,7 @@ window.addEventListener('keydown', (event) => {
 // Someone who installed an agent comes back to the window.
 window.addEventListener('focus', () => { if (view?.agents.length && !signing && (!view.agent || (first === 'agents' && view.agents.some((one) => one.problem)))) void act('agents'); });
 
+startBuilding((name) => frames.get(name));
 startMaterial(act, (files) => told(() => creator.add(files)));
 startSpeaking(act, say);
 startStudio(act);
