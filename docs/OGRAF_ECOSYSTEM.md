@@ -497,8 +497,8 @@ here may delay it.
    layers behind the boundary, recovery replays via the standard's snap on the log's baselines -
    the owner-ruled next-major item, and the thing no ecosystem product gives its users today
    (the reference server itself has no recovery, §1a).
-5. **`/output` wears the Server API facade** (already on the ladder): ingress that writes the
-   log; contract tests off the published OpenAPI, with ograf-server as the behavioural oracle.
+5. **`/output` wears the Server API facade**: not planned (Mirko, 2026-12-28; `OGRAF_FULL_STACK_PLAN.md`
+   section 8).
 
 **Gated outreach, only after a real production runs on the above:** ograf.dev listing (one
 curator, approachable - §1d), the checker-CI community contribution, ebu/ograf doc PRs

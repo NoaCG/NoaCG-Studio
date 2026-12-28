@@ -293,7 +293,7 @@ model, generic control adapter and output host by unrelated implementation sessi
 | D. Agent revision/evidence contract | CLI, bridge and existing transforms; [backlog](https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/agent-authoring-revisions-evidence.md) | Native source hash/version mapping | Atomic stale-write rejection; visual evidence tied to exact source and exported bytes |
 | E. GDD generic control coverage | `ografContract` and existing control descriptors; [existing backlog](https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/ograf-form-oracle.md) | Schema oracle from A | Typed values, fallback order, action payload forms and explicit structured-data limits |
 | F. Foreign package hosting | Existing OGraf import/host and `/output`; GOALS ladder | Isolation proof plus A/E | Foreign packages remain opaque/playable; no unsafe code conversion or second output service |
-| G. Server API facade contract and implementation | Existing control log and backend boundary; [backlog](https://github.com/NoaCG/NoaCG-Studio/issues/790) | F and identity/acknowledgement design | Standard endpoint parity, instance addressing, no fabricated success or unsafe retries |
+| G. Server API facade contract and implementation (**not planned**, see below) | Existing control log and backend boundary; [backlog](https://github.com/NoaCG/NoaCG-Studio/issues/790) | F and identity/acknowledgement design | Standard endpoint parity, instance addressing, no fabricated success or unsafe retries |
 | H. Outward controller adapter | Control command boundary; same Server API backlog | G semantics proven; external server fixture | Targets discovered from GDD, uncertain completion surfaced, no assumption of NoaCG recovery remotely |
 | I. AE/Lottie field/marker adapter | Sealed asset import; [existing backlog](https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/ograf-lottie-ferryman-conventions.md) | A fixtures and explicit supported profile | Content replacement/marker lifecycle without claiming full AE or editable-path parity |
 | J. Native renderer study | Native output process, not editor | Production need plus refreshed device/SDK evidence | Measured paced output and recovery before an engine decision; stays parked |
@@ -302,6 +302,13 @@ C and D can be designed independently; implementations touching canonical source
 must agree on the shared contract before branching. E is a focused extension of the existing
 control model. F/G/H remain the existing ladder, not a newly authorized competing programme.
 No outreach, release or production deployment is part of these research changes.
+
+**G is not planned (Mirko, 2026-12-28).** Stations operate NoaCG from NoaCG's own controller, and play
+NoaCG graphics on their own OGraf servers: H, live since 2026-12-24, or an exported package under
+the server's own controller. Nothing is built for other makers' controllers driving `/output`; the
+design notes on the facade in this document stay as research. A check on 2026-12-28 played four NoaCG
+exports from Sofie's OGraf device (`timeline-state-resolver` 10.0.0) on the pinned `ograf-server`:
+take, text and number updates, steps, custom actions, two layers and out all worked.
 
 ### Production-page execution mapping, 2026-10-19
 
