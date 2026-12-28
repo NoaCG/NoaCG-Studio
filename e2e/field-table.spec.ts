@@ -1400,6 +1400,17 @@ test('a standings table (#4765): its columns are the headings the operator types
   const last = () => (rows.filter((r) => r.stream === 'program').at(-1)!.msg as { data?: Record<string, string> }).data;
   const field = (at: Page, key: string) => at.locator('.field', { hasText: key }).first();
   const boxes = ctl.locator('.flist');
+  // A cue without the column a rule orders by does not take the rule from the next cue that has it.
+  const ruled = await ctl.evaluate(() => {
+    const { headedBox } = window as unknown as { headedBox(c: unknown, headings: () => string, draw: () => Element): void };
+    const rule = { by: [{ column: 'PTS' }] };
+    const c = { key: 'f2', list: { columns: [], order: rule as unknown } };
+    return ['W | PTS', 'W | L', 'W | PTS'].map((names) => {
+      headedBox(c, () => names, () => document.createElement('p'));
+      return c.list.order === rule;
+    });
+  });
+  expect(ruled).toEqual([true, false, true]);
   const names = field(ctl, 'F3 ·').locator('input');
   await expect(boxes.locator('thead th')).toHaveText(['Name', 'W', 'L', '+/-', 'PTS']);
   await names.fill('Won | Points');

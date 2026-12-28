@@ -67,7 +67,9 @@ function clearBar(clear, undo) {
 // A list whose columns another field names (listShapes.ts underHeadings): draw() makes its box, for the
 // columns in c.list.columns or, with none, as text. follow() makes it again once headings() names others.
 function headedBox(c, headings, draw) {
-  var host = tableElement('div'), order = c.list.order;
+  // The next cue's box shares c, so the export's own rule is kept beside the one these columns allow.
+  if (!c.list.ruled) c.list.ruled = { by: c.list.order };
+  var host = tableElement('div'), order = c.list.ruled.by;
   function make() {
     c.list.columns = headedColumns(String(headings() == null ? '' : headings()));
     var here = c.list.columns.map(function (name) { return name.toLowerCase(); }), named = [];
