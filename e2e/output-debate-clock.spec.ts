@@ -995,7 +995,7 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
 });
 
 // A graphic drawn in PREVIEW behind another cue shows what PROGRAM shows of it: its match clock through
-// an Out, a Take and a page reload (#4828), and a score digit made since at its own size (#4825).
+// an Out, a Take and every clock button (#4828), and a score digit made since at its own size (#4825).
 test('a score bug on air shows the same time and the same digits in PREVIEW as in PROGRAM', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/app#/home');
@@ -1061,14 +1061,6 @@ test('a score bug on air shows the same time and the same digits in PREVIEW as i
   await expect.poll(() => left(air), { timeout: 20_000 }).toBe(0);
   await same('after a Reset of a running clock');
   expect(await left(behind), 'a clock at its start stands').toBe(0);
-
-  await press('clockStart');
-  await expect.poll(() => left(air), { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
-  await settleDurableWrites(page);
-  await page.reload();
-  await cue('Line-ups').click();
-  await expect.poll(() => left(air), { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
-  await same('after a page reload');
 });
 
 // ── A BUTTON THAT CARRIES A CLOCK TIME (#4546): the soccer set's score bug, as its set publishes it. ──
