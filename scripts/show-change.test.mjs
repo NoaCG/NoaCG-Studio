@@ -455,6 +455,13 @@ test('case 5: a later version’s cue keeps its folder', () => {
   assert.deepEqual(labels(), ['Opening', 'Ben', 'Anna', 'Score', 'Cleo']);
 });
 
+test('a stored text over the limit can be made shorter', () => {
+  const record = HOCKEY();
+  record.cues[1].note = 'x'.repeat(20_500);
+  pressed(asked(start(record), (_f, at) => { at('anna').note = 'Short'; }));
+  assert.equal(show().cues[1].note, 'Short');
+});
+
 test('a suggestion from outside is read strictly', () => {
   const s = asked(start(HOCKEY()), guests);
   assert.deepEqual(readSuggestion({ ...s, v: 2, more: 1 }), { ok: false, error: RELOAD });

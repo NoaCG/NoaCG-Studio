@@ -284,7 +284,7 @@ export function readSuggestion(raw: unknown): { ok: true; suggestion: ShowSugges
   const { show, read, order, changes, adds, removes, names } = raw;
   if (!isObject(show) || !only(show, ['id', 'name']) || !isId(show.id) || typeof show.name !== 'string' || !spots(read) || !spots(order) || read.length > MAX_SHOW_ROWS || !isObject(names)) return bad;
   if (!Object.values(names).every((n) => isText(n) && n.length <= MAX_NAME)) return bad;
-  if (!list<ShowSuggestion['changes'][number]>(changes, (c) => only(c, ['id', 'parts']) && isId(c.id) && list<PartChange>(c.parts, (p) => only(p, ['part', 'was', 'to']) && isId(p.part) && /^(name|note|values\..+)$/s.test(p.part) && typeof p.was === 'string' && p.was.length <= TEXT_LIMIT && isText(p.to)))) return bad;
+  if (!list<ShowSuggestion['changes'][number]>(changes, (c) => only(c, ['id', 'parts']) && isId(c.id) && list<PartChange>(c.parts, (p) => only(p, ['part', 'was', 'to']) && isId(p.part) && /^(name|note|values\..+)$/s.test(p.part) && typeof p.was === 'string' && isText(p.to)))) return bad;
   if (!list<ShowSuggestion['adds'][number]>(adds, (a) => only(a, ['id', 'graphic', 'name', 'note', 'values']) && isId(a.id) && UUID.test(a.id) && isId(a.graphic) && isText(a.name) && isText(a.note) && texts(a.values))) return bad;
   if (!list<ShowSuggestion['removes'][number]>(removes, (r) => only(r, ['id', 'print']) && isId(r.id) && isId(r.print))) return bad;
   const was = new Set(read.map(([id]) => id)), is = new Set(order.map(([id]) => id));
