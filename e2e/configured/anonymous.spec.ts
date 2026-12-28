@@ -266,7 +266,7 @@ test.describe('anonymous visitor (open editor)', () => {
     await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
     await expect(page.getByTestId('production-status')).toContainText('Not published');
     // Nothing was tried, so the panel reports no failure and points at no note.
-    await expect(page.getByTestId('playout-panel')).toBeVisible();
+    await expect(page.getByTestId('production-status-panel')).toBeVisible();
     await expect(page.getByTestId('playout-panel-problems')).toHaveCount(0);
   });
 
