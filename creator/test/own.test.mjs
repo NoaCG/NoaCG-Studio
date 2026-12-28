@@ -618,6 +618,9 @@ test('another table chosen in the menu takes the second sheet of its file along,
   await bench.own.follow('results', 'alone.csv');
   assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '40', f2: '97.9', f3: '22:40' });
   assert.match((await bench.view()).notice, /Still from at 22\.xlsx, Status: Share and Time\./);
+  // Back to a file that has both, by way of one that had not.
+  await bench.own.follow('results', 'at 20 Results.csv');
+  assert.deepEqual([await values('results'), linked().results.beside.table], [{ f0: 'Foxes', f1: '28', f2: '38.4', f3: '20:15' }, 'at 20 Status.csv']);
 });
 
 test('Refresh reads the second table of a graphic too, also when it is another file', async () => {

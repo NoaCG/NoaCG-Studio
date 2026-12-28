@@ -306,7 +306,7 @@ export class Own {
       if (before && fits(rows, about, was)) {
         links[graphic] = { ...was, table };
         const changed = await this.#renew(graphic, links[graphic], before, rows, said, { other: true });
-        const more = await this.#besideToo(project, graphic, links[graphic], was.table, said);
+        const more = await this.#besideToo(project, graphic, links[graphic], said);
         await this.#keepLinks(project, links);
         return changed || more ? [graphic] : [];
       }
@@ -320,24 +320,25 @@ export class Own {
       const values = { ...filled.values, ...first?.values };
       if (before) said.push(...stays(about, gave(before, about, was), values, await valuesOf(folder, entry)));
       await this.#put(graphic, values);
-      if (before) await this.#besideToo(project, graphic, links[graphic], was.table, said);
+      if (before) await this.#besideToo(project, graphic, links[graphic], said);
       await this.#keepLinks(project, links);
       return [graphic];
     });
     if (said.length) this.bench.say(said.join(' '));
   }
 
-  /** The second table of a graphic comes from the same file as the first did. When the first is one of another file now,
-   *  the second goes along, or its values are named. Called inside a step.
-   *  @param {string} from the first table before
+  /** When the first table of a graphic is one of another file now, the second goes along if that file has the same
+   *  sheet. If not, the values that stay are named. Called inside a step.
    *  @returns {Promise<boolean>} whether the graphic changed */
-  async #besideToo(project, graphic, link, from, said) {
+  async #besideToo(project, graphic, link, said) {
     const { beside } = link;
     if (!beside) return false;
     const there = (await this.#tables(project)).map((one) => ({ ...project.sources?.[one.name], ...one }));
-    const [old, was, is] = [beside.table, from, link.table].map((name) => there.find((one) => one.name === name));
-    if (!old || !was || !is || originOf(old) !== originOf(was) || originOf(old) === originOf(is)) return false;
-    for (const to of there.filter((one) => originOf(one) === originOf(is) && sameName(old, one))) {
+    const [old, is] = [beside.table, link.table].map((name) => there.find((one) => one.name === name));
+    // All sheets of one Google Sheet are one file.
+    const fileOf = (one) => one.sheet?.sheetId ?? originOf(one);
+    if (!old || !is || fileOf(old) === fileOf(is)) return false;
+    for (const to of there.filter((one) => fileOf(one) === fileOf(is) && sameName(old, one))) {
       const rows = await this.#rows(project, to.name);
       if (!hasNames(namesIn(rows), beside)) continue;
       const before = await this.#rows(project, old.name);
