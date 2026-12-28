@@ -12,6 +12,7 @@ import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { addCatalogGraphic, bootstrapGraphic, openExportWindow, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
+import { fillList, listRows } from './_list';
 import { relayServe, routeOrigin } from './_relay';
 
 test.beforeEach(({ context }) => installDoor(context));
@@ -1288,4 +1289,206 @@ test('the exported controller: an emptied clock box sends what the cue held, and
   await pick(ctl, 1);
   await field(ctl, 'F1 ·').fill('');
   expect(await update('f1')).toBe('');
+});
+
+test('a list of our own designs (#4765): the same rows in the cue editor, the exported panel and the exported controller, and the text it always held', async ({ page, context }) => {
+  await bootstrapGraphic(page, { category: 'Polls', name: 'House Vote' });
+  await openProductionWithCurrent(page, 'Vote Night');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  const list = page.getByTestId('cue-field-f1');
+  await expect(list.locator('thead th')).toHaveText(['Option', 'Votes']);
+  const shipped = await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    return useTemplateStore.getState().template.fields.find((f) => f.field === 'f1')!.value;
+  });
+  const asRows = (text: string) => text.split('\n').map((line) => line.split(' | '));
+  expect(await listRows(list)).toEqual(asRows(shipped));
+
+  // A name with a "|" of its own, as such a list could always hold, and a cell typed beside it.
+  await page.getByTestId('verb-take').click();
+  await fillList(list, 'Yes | or no | 10\nMaybe | 30');
+  await list.getByLabel('Votes, row 2').fill('90');
+  await list.getByLabel('Option, row 3').pressSequentially('None of it');
+  await page.getByTestId('verb-update').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="House Vote"]');
+  await expect(air.locator('.poll-row-label')).toHaveText(['Yes | or no', 'Maybe', 'None of it']);
+  await expect(air.locator('body')).toContainText('90%');
+  const cueText = () => page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows()[0].cues![0].values.f1);
+  await expect.poll(cueText).toBe('Yes | or no | 10\nMaybe | 90\nNone of it');
+
+  const files = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { renderControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const zip = await buildShowZipFor(loadShows()[0], 'html-overlay');
+    const out: Record<string, string> = { 'panel.html': renderControlPanelHtml(variantById('pl01')!.create({}), null, {}) };
+    for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    return out;
+  });
+  const { serve, rows } = relayServe(new Map(Object.entries(files)));
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, 'http://vote-host.local', serve);
+  await ctl.goto('http://vote-host.local/controller.html', { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#editor')).toHaveClass(/live/);
+  const boxes = ctl.locator('.flist');
+  await expect(boxes.locator('thead th')).toHaveText(['Option', 'Votes']);
+  expect(await listRows(boxes)).toEqual([['Yes \u2758 or no', '10'], ['Maybe', '90'], ['None of it', '']]);
+  await boxes.getByLabel('Votes, row 3').fill('5');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => (rows.filter((r) => r.stream === 'program').at(-1)!.msg as { data?: Record<string, string> }).data)
+    .toMatchObject({ f1: 'Yes | or no | 10\nMaybe | 90\nNone of it | 5' });
+
+  await ctl.goto('http://vote-host.local/panel.html', { waitUntil: 'load' });
+  const panel = ctl.locator('.field[data-key="f1"]');
+  await expect(panel.locator('thead th')).toHaveText(['Option', 'Votes']);
+  expect(await listRows(panel)).toEqual(asRows(shipped));
+  await ctl.locator('#live').uncheck();
+  await panel.getByLabel('Votes, row 1').fill('77');
+  const typed = await ctl.evaluate(() => (window as unknown as { GRAPHICS: { typedNow(): Record<string, string> }[] }).GRAPHICS[0].typedNow().f1);
+  expect(typed).toBe(shipped.replace(/^(.*)\| .*$/m, '$1| 77'));
+});
+
+test('a standings table (#4765): its columns are the headings the operator types, in the cue editor, the exported panel and the exported controller', async ({ page, context }) => {
+  await bootstrapGraphic(page, { name: 'League Table' });
+  await openProductionWithCurrent(page, 'League Night');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  const list = page.getByTestId('cue-field-f2');
+  const headings = page.getByTestId('cue-field-f3');
+  await expect(list.locator('thead th')).toHaveText(['Name', 'W', 'L', '+/-', 'PTS']);
+  await page.getByTestId('verb-take').click();
+
+  // Fewer headings: the rows keep every value, and the last column takes what is left over.
+  await headings.fill('W | L');
+  await expect(list.locator('thead th')).toHaveText(['Name', 'W', 'L']);
+  await expect(headings).toBeFocused();
+  await expect(list.getByLabel('L, row 1')).toHaveValue('1 | +14 | 12');
+  await headings.fill('W | L | +/- | PTS');
+  await list.getByLabel('PTS, row 2').fill('13');
+  await list.getByRole('button', { name: 'PTS' }).click();
+  await expect(list.getByLabel('Name, row 1')).toHaveValue('NAVI');
+  await page.getByTestId('verb-update').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="League Table"]');
+  await expect(air.locator('.results-board-row-name').first()).toHaveText('NAVI');
+  await expect(air.locator('.results-board-row').first().locator('.results-board-cell')).toHaveText(['3', '2', '+6', '13']);
+  // No headings: the plain text, and nothing of it is lost.
+  await headings.fill('');
+  await expect(page.locator('textarea[data-testid="cue-field-f2"]')).toHaveValue(/^NAVI \| 3 \| 2 \| \+6 \| 13\nTEAM LIQUID \| 4 \| 1 \| \+14 \| 12\n/);
+  await headings.fill('W | L | +/- | PTS');
+  await expect(list.locator('thead th')).toHaveCount(5);
+  await page.waitForTimeout(1000); // the draft is saved by now
+
+  const files = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { renderControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const zip = await buildShowZipFor(loadShows()[0], 'html-overlay');
+    const out: Record<string, string> = { 'panel.html': renderControlPanelHtml(variantById('st01')!.create({}), null, {}) };
+    for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    return out;
+  });
+  const { serve, rows } = relayServe(new Map(Object.entries(files)));
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, 'http://league-host.local', serve);
+  await ctl.goto('http://league-host.local/controller.html', { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#editor')).toHaveClass(/live/);
+  const last = () => (rows.filter((r) => r.stream === 'program').at(-1)!.msg as { data?: Record<string, string> }).data;
+  const field = (at: Page, key: string) => at.locator('.field', { hasText: key }).first();
+  const boxes = ctl.locator('.flist');
+  // A cue without the column a rule orders by does not take the rule from the next cue that has it.
+  const ruled = await ctl.evaluate(() => {
+    const { headedBox } = window as unknown as { headedBox(c: unknown, headings: () => string, draw: () => Element): void };
+    const rule = { by: [{ column: 'PTS' }] };
+    const c = { key: 'f2', list: { columns: [], order: rule as unknown } };
+    return ['W | PTS', 'W | L', 'W | PTS'].map((names) => {
+      headedBox(c, () => names, () => document.createElement('p'));
+      return c.list.order === rule;
+    });
+  });
+  expect(ruled).toEqual([true, false, true]);
+  const names = field(ctl, 'F3 ·').locator('input');
+  await expect(boxes.locator('thead th')).toHaveText(['Name', 'W', 'L', '+/-', 'PTS']);
+  await names.fill('Won | Points');
+  await expect(boxes.locator('thead th')).toHaveCount(5); // not while it is typed
+  await names.press('Tab');
+  await expect(boxes.locator('thead th')).toHaveText(['Name', 'Won', 'Points']);
+  await boxes.getByLabel('Won, row 1').fill('7');
+  await ctl.locator('#v-update').click();
+  await expect.poll(last).toMatchObject({ f3: 'Won | Points', f2: expect.stringMatching(/^NAVI \| 7 \| 2 \| \+6 \| 13\nTEAM LIQUID \| 4 \| 1 \| \+14 \| 12\n/) });
+  // Left by a press on a cell: the letters go into that cell, and none is a verb.
+  const sent = rows.length;
+  await names.fill('Won | Points | Diff');
+  await boxes.getByLabel('Name, row 2').click();
+  await ctl.keyboard.type(' un');
+  await expect(boxes.locator('thead th')).toHaveText(['Name', 'Won', 'Points', 'Diff']);
+  await expect(boxes.getByLabel('Name, row 2')).toBeFocused();
+  await ctl.keyboard.type(' r');
+  await expect(boxes.getByLabel('Name, row 2')).toHaveValue(/ un r/);
+  // A last column that held the rest of its line: a number begun in it is not finished in another.
+  await names.fill('W | L');
+  await names.press('Tab');
+  await expect(boxes.locator('thead th')).toHaveCount(3);
+  await names.fill('W | L | +/- | PTS');
+  await boxes.getByLabel('L, row 2').click();
+  await ctl.keyboard.press('End');
+  await ctl.keyboard.type('1');
+  await expect(boxes.locator('thead th')).toHaveCount(5);
+  await ctl.keyboard.type('0');
+  await expect(boxes.getByLabel('L, row 2')).toHaveValue('1');
+  await expect(boxes.getByLabel('PTS, row 2')).toHaveValue('121');
+  await names.fill('');
+  await field(ctl, 'F2 ·').getByLabel('Name, row 2').click();
+  await expect(field(ctl, 'F2 ·').locator('textarea')).toBeFocused();
+  await ctl.keyboard.type(' r');
+  await expect(field(ctl, 'F2 ·').locator('textarea')).not.toHaveValue(/ r$/);
+  expect(rows.length).toBe(sent);
+  await expect(field(ctl, 'F2 ·').locator('textarea')).toHaveValue(/^NAVI \| 7 \| 2/);
+
+  await ctl.goto('http://league-host.local/panel.html', { waitUntil: 'load' });
+  const panel = ctl.locator('.field[data-key="f2"]');
+  await expect(panel.locator('thead th')).toHaveText(['Name', 'W', 'L', '+/-', 'PTS']);
+  await ctl.locator('#live').uncheck();
+  await ctl.locator('.field[data-key="f3"] input').fill('Points');
+  await ctl.locator('.field[data-key="f3"] input').press('Tab');
+  await expect(panel.locator('thead th')).toHaveText(['Name', 'Points']);
+  await panel.getByLabel('Name, row 2').fill('Navi');
+  const typed = await ctl.evaluate(() => (window as unknown as { GRAPHICS: { typedNow(): Record<string, string> }[] }).GRAPHICS[0].typedNow());
+  expect(typed.f3).toBe('Points');
+  expect(typed.f2).toContain('\nNavi | 3 | 2 | +6 | 9\n');
+});
+
+test('a timing tower and a match list (#4765): the short lines they always took, as rows', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'Timing Tower' });
+  await openProductionWithCurrent(page, 'Race Night');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  const list = page.getByTestId('cue-field-f2');
+  await expect(list.locator('thead th')).toHaveText(['Name', 'Time', 'Status']);
+  await page.getByTestId('verb-take').click();
+  await fillList(list, 'De Vries LEADER\nVER +1.284\nNOR | +2.1 | PIT');
+  await list.getByLabel('Time, row 2').fill('+1.5');
+  await page.getByTestId('verb-update').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Timing Tower"]');
+  await expect(air.locator('body')).toContainText(/De Vries\s*LEADER\s*2\s*VER\s*\+1\.5\s*3\s*NOR\s*\+2\.1\s*PIT/);
+
+  // The exported panel, whose match without a result has three parts.
+  const panel = await page.evaluate(async () => {
+    const { renderControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    return renderControlPanelHtml(variantById('ig28')!.create({}), null, {});
+  });
+  await page.setContent(panel, { waitUntil: 'load' });
+  const matches = page.locator('.field[data-key="f0"]');
+  await expect(matches.locator('thead th')).toHaveText(['When', 'Home', 'Result', 'Away']);
+  await page.locator('#live').uncheck();
+  await fillList(matches, 'THU | Norway | 31-28 | Denmark\nFRI | France | Sweden');
+  expect(await listRows(matches)).toEqual([['THU', 'Norway', '31-28', 'Denmark'], ['FRI', 'France', '', 'Sweden']]);
+  const typed = () => page.evaluate(() => (window as unknown as { GRAPHICS: { typedNow(): Record<string, string> }[] }).GRAPHICS[0].typedNow().f0);
+  expect(await typed()).toBe('THU | Norway | 31-28 | Denmark\nFRI | France | Sweden');
+  await matches.getByLabel('Result, row 2').fill('30-30');
+  expect(await typed()).toBe('THU | Norway | 31-28 | Denmark\nFRI | France | 30-30 | Sweden');
 });

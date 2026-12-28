@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { readDockPick, writeDockPick, resolveDockPick, goneWords, reportingLinks, switchRefusal, switchQuestion, NO_LINKS, LIST_LINE } = await import('../src/control/dockPick.ts');
+const { dockRecordDeleted, readDockPick, writeDockPick, resolveDockPick, goneWords, reportingLinks, switchRefusal, switchQuestion, NO_LINKS, LIST_LINE } = await import('../src/control/dockPick.ts');
 
 const PICK = { account: 'acct-a', id: 'show-1', name: 'Friday Show', teamId: null };
 const TEAM_PICK = { account: 'acct-a', id: 'show-2', name: 'Team Show', teamId: 'team-1' };
@@ -58,6 +58,26 @@ test('AC-9: a pick that is deleted, unpublished or revoked is named as such', ()
   assert.equal(resolveDockPick({ pick: TEAM_PICK, listed: [], teams: 'unread', held: held() }).why, 'unavailable');
   // A pick stored with no name is still named.
   assert.equal(goneWords(resolveDockPick({ pick: { ...PICK, name: '' }, listed: [], teams: new Set(), held: held() })), 'The production was deleted.');
+});
+
+test('a listed pick whose record has not arrived is not called deleted (#4774)', () => {
+  const at = (over) => resolveDockPick({ pick: PICK, listed: [choice('show-1')], teams: new Set(), held: held(), missing: 'show-1', ...over });
+  assert.deepEqual(at({}), { kind: 'gone', why: 'not-here', name: 'Friday Show' });
+  assert.match(goneWords(at({})), /^Friday Show is published, but its rundown has not reached this browser yet\./);
+  // The mark is about that production alone, and a new pick clears it.
+  assert.deepEqual(at({ missing: 'other' }), { kind: 'open', id: 'show-1' });
+  assert.deepEqual(at({ missing: null }), { kind: 'open', id: 'show-1' });
+  // No longer listed: the rules above decide.
+  assert.equal(at({ listed: [] }).why, 'deleted');
+  assert.equal(at({ listed: [], held: held('show-1') }).why, 'unpublished');
+});
+
+test('a record is deleted when it was open here, or is known as deleted and has no team (#4774)', () => {
+  assert.equal(dockRecordDeleted({ wasHeld: true, teamId: null, marked: false }), true);
+  assert.equal(dockRecordDeleted({ wasHeld: true, teamId: 'team-1', marked: false }), true);
+  assert.equal(dockRecordDeleted({ wasHeld: false, teamId: null, marked: true }), true);
+  assert.equal(dockRecordDeleted({ wasHeld: false, teamId: 'team-1', marked: true }), false, 'a move to a team leaves the mark too');
+  assert.equal(dockRecordDeleted({ wasHeld: false, teamId: null, marked: false }), false);
 });
 
 test("AC-9: another account's pick on this profile opens nothing for this one", () => {

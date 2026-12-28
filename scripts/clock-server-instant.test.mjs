@@ -12,7 +12,7 @@
 //   node --test scripts/clock-server-instant.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockRowEffect, clockValueAfterUpdate, clockValueAt, needsServerInstant, plainClockValue } from '../src/control/matchClockWire.ts';
+import { clockOriginOf, clockRowEffect, clockValueAfterUpdate, clockValueAt, needsServerInstant, plainClockValue } from '../src/control/matchClockWire.ts';
 
 const IMPORTED = { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' };
 const CLOCKS = {
@@ -47,6 +47,7 @@ test('the slow road gets exactly the Takes and Updates whose clock reads the row
   let fast = 0;
   let outs = 0;
   let natives = 0;
+  let ends = 0;
   for (const [name, clock] of Object.entries(CLOCKS)) {
     for (const held of HELD) {
       for (const msg of ROWS) {
@@ -78,6 +79,15 @@ test('the slow road gets exactly the Takes and Updates whose clock reads the row
           natives += 1;
           continue;
         }
+        // THE THIRD, slow although this clock's own value does not show the instant: 0:00 typed into a
+        // running native countdown ends it, and the clocks that stop with it hold at the instant (#4743).
+        const typed = msg.t === 'update' ? msg.data[clock.field] : undefined;
+        if (!clock.events && clock.countsDown && typed === '0:00' && clockOriginOf(held) !== null && clockValueAfterUpdate(held, typed) !== held) {
+          assert.equal(needsServerInstant(clock, msg, held, T - 86_400_000), true, `${name}: a typed end is slow`);
+          assert.match(outputAfter(clock, held, msg, undefined, T), /^0:00@\//, 'and holds the clock');
+          ends += 1;
+          continue;
+        }
         assert.equal(needsServerInstant(clock, msg, held, T - 86_400_000), readsInstant, `${name}: ${JSON.stringify(msg)} over ${held}`);
         if (readsInstant) slow += 1;
         else fast += 1;
@@ -87,6 +97,7 @@ test('the slow road gets exactly the Takes and Updates whose clock reads the row
   // The table reaches both answers, and most rows stay fast.
   assert.ok(slow >= 10 && fast > slow * 3, `slow ${slow}, fast ${fast}`);
   assert.ok(outs > 0, 'the table reaches the Out of a running duration');
+  assert.ok(ends > 0, 'the table reaches a countdown ended by typing 0:00');
   assert.ok(natives > 0, 'the table reaches a native correction while it runs');
 });
 

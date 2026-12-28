@@ -5141,6 +5141,12 @@ test('a place, size or style another page just corrected stays on air, until it 
   marked.look = { v: 1, logo: { field: 'f1', src: 'images/look/a/mark.png' } };
   marked.verbs.looksEdited([marked.cue]);
   assert.deepEqual((await pressSent(marked, () => marked.update())).appearance.logo, marked.look.logo);
+  // An output's own word for the logo it stands in with is never sent (#4824).
+  const waiting = looked();
+  waiting.look = { v: 1, vars: { accent: '#f00' }, logo: marked.look.logo };
+  waiting.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Older', f1: 'Host' }, appearance: { ...theirs, logo: { ...marked.look.logo, was: 'images/look/b/mark.png' } } } }]);
+  const kept = (await pressSent(waiting, () => waiting.update())).appearance;
+  assert.deepEqual(kept.logo, marked.look.logo);
   const exception = looked();
   const record = (x) => ({ cues: [{ ...exception.cue, adjust: { v: 1, x: 5 } }], graphics: [{ id: 'g-Strap', adjust: { v: 1, x } }] });
   exception.verbs.cuesEdited(record(1), record(2));
@@ -5842,6 +5848,33 @@ test('AC-9: every verb an agent presses goes under its limit, whatever it waits 
     limit.abort();
     assert.equal(r.sends[0].stop.aborted, true, name);
   }
+});
+
+test('a press given its own ear says its sentence there, and never on the note line', async () => {
+  const cue = graphicCue('c1', 'Strap', { f0: 'A' });
+  const view = sel({ selectedCue: cue, selectedGraphic: 'Strap', selectedLayerLive: true, editingCue: cue, editingIsLive: true, airCue: cue });
+  const refused = { ok: false, uncertain: false, message: 'Refused.' };
+  for (const [name, make] of Object.entries({
+    next: (v, say) => v.under(new AbortController().signal, () => v.next(view), '', say),
+    out: (v, say) => v.outGraphic('Strap', say),
+  })) {
+    const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { f0: 'A' } } });
+    const said = [];
+    const pressing = make(r.verbs, (note) => said.push(note));
+    await settle();
+    r.sends[0].answer.reject(new Error(refused.message));
+    await pressing;
+    assert.equal(said.length, 1, name);
+    assert.ok(!r.notes.includes(said[0]), name);
+  }
+  // Also what is said after a wait: a save of another page that did not come in time.
+  const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { f0: '1' } } });
+  r.page.shared = async () => false;
+  const said = [];
+  void r.verbs.under(new AbortController().signal, () => r.verbs.bump(view, 'f0', 1), '', (note) => said.push(note));
+  await settle();
+  assert.match(said[0], /still loading/);
+  assert.deepEqual(r.notes, []);
 });
 
 test('AC-9: an agent\'s press given up without an answer moves no shared value', async () => {

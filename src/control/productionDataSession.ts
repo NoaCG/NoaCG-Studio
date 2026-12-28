@@ -15,6 +15,7 @@
 // operator's door, localStorage and the other tabs' `storage` event. Only pure `.ts` modules are
 // imported, so `scripts/production-data-session.test.mjs` drives it with fakes.
 
+import { beforeAttempt } from './beforeAttempt.ts';
 import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, SOURCE_KINDS, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
 import { SHARED_NOT_MOVED } from './liveControls.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
@@ -431,6 +432,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     if (calling || waiting || !session.alive()) return;
     const old = queue.filter((q) => now() - q.at > PRESS_MAX_AGE_MS);
     if (old.length > 0) drop(old, 'not sent within an hour.');
+    beforeAttempt();
     dropGivenUp();
     const callSlug = slug;
     if (queue.length === 0 || callSlug === null) return counted();

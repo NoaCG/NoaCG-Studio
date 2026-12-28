@@ -69,24 +69,28 @@ export type DockResolution =
   /** The picked production is published and this account can open it. */
   | { kind: 'open'; id: string }
   /** The pick cannot be opened: the list is shown with this line. Nothing is sent. */
-  | { kind: 'gone'; why: 'deleted' | 'unpublished' | 'revoked' | 'unavailable'; name: string };
+  | { kind: 'gone'; why: 'deleted' | 'unpublished' | 'revoked' | 'unavailable' | 'not-here'; name: string };
 
 /**
  * What a pick resolves to. `listed` is the account's published productions (null while it is read),
  * `teams` the teams this account is in (null while they are read, 'unread' when they could not be),
- * and `held` whether this account's library holds the production's record.
+ * and `held` whether this account's library holds the production's record. `missing` is a production
+ * the dock tried to open and whose record was not there, though the server lists it (#4774): most
+ * often it was published a moment ago in another browser, and its record is still on its way. It may
+ * also be one deleted elsewhere that the server has not swept yet, so its line claims neither.
  */
 export function resolveDockPick(f: {
   pick: DockPick | null;
   listed: readonly DockChoice[] | null;
   teams: ReadonlySet<string> | null | 'unread';
   held: (id: string) => boolean;
+  missing?: string | null;
 }): DockResolution {
   const { pick } = f;
   if (!pick) return { kind: 'none' };
   if (f.listed === null) return { kind: 'reading' };
-  if (f.listed.some((c) => c.id === pick.id)) return { kind: 'open', id: pick.id };
   const name = pick.name || 'The production';
+  if (f.listed.some((c) => c.id === pick.id)) return f.missing === pick.id ? { kind: 'gone', why: 'not-here', name } : { kind: 'open', id: pick.id };
   if (pick.teamId) {
     if (f.teams === null) return { kind: 'reading' };
     // Teams that could not be read cannot say whether access was revoked or the production deleted.
@@ -94,6 +98,15 @@ export function resolveDockPick(f: {
     if (!f.teams.has(pick.teamId)) return { kind: 'gone', why: 'revoked', name };
   }
   return { kind: 'gone', why: f.held(pick.id) ? 'unpublished' : 'deleted', name };
+}
+
+/**
+ * Whether a record that was not there when the dock opened it is a deleted one, to be left out of
+ * the list: it was open here and went away, or this library knows it as deleted. A production moved
+ * to a team leaves that mark in the personal library too, so with a team the mark says nothing.
+ */
+export function dockRecordDeleted(f: { wasHeld: boolean; teamId: string | null; marked: boolean }): boolean {
+  return f.wasHeld || (f.marked && !f.teamId);
 }
 
 /** The line naming a pick that cannot be opened. */
@@ -104,6 +117,8 @@ export function goneWords(gone: Extract<DockResolution, { kind: 'gone' }>): stri
       return `${name} was deleted.`;
     case 'unpublished':
       return `${name} is not published.`;
+    case 'not-here':
+      return `${name} is published, but its rundown has not reached this browser yet. If it was published just now, pick it again in a moment.`;
     case 'revoked':
       return `${name} is no longer shared with you: you are not in its team.`;
     default:
