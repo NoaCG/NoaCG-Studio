@@ -7,7 +7,8 @@
 .draw-bar { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; }
 .draw-page button, .draw-page select { min-height: 40px; }
 .draw-line { flex: 1; min-width: 0; color: var(--text-mid); font-size: 13px; }
-.draw-file { position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-3); cursor: pointer; }
+/* The app's own label rule is a field's small caption; this one is a button. */
+.draw-page .draw-file { position: relative; margin: 0; font-size: inherit; color: var(--text); display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-3); cursor: pointer; }
 .draw-file:focus-within { outline: 2px solid var(--accent); }
 .draw-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 
@@ -33,7 +34,7 @@
 .draw-colors i { width: 22px; height: 22px; border-radius: 50%; }
 
 @media (max-width: 768px) {
-  .draw-page { grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+  .draw-page { height: 100dvh; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); }
   .draw-out { grid-area: auto; border-left: 0; border-top: 1px solid var(--hairline); flex-flow: row wrap; align-items: center; max-height: 34vh; }
   .draw-out h2 { width: 100%; }
   .draw-held { width: 112px; }

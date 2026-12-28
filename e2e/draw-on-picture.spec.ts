@@ -191,7 +191,10 @@ test('a reloaded picture window gets back what it held, a new one stays black', 
   await expect.poll(() => whole(next)).toBe(taken);
 
   // The drawing page crashes: the window keeps the picture, and a new page takes it from there.
-  await (await context.newCDPSession(page)).send('Page.crash').catch(() => undefined);
+  const crashed = page.waitForEvent('crash');
+  const devtools = await context.newCDPSession(page);
+  void devtools.send('Page.crash').catch(() => undefined); // never answers: the page is gone
+  await crashed;
   const again = await context.newPage();
   await again.goto('/app#/draw');
   await expect(again.getByTestId('draw-held').locator('svg')).toBeVisible();
