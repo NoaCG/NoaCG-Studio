@@ -51,7 +51,16 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await panel.goto(`${origin}/`);
   const sent = () => panel.evaluate(() => (window as unknown as { __sent: { t: string; data?: Record<string, string> }[] }).__sent);
 
+  // What NoaCG Creator takes along of the boxes: all that is typed and not sent. To be asked changes nothing.
+  const typed = () => panel.evaluate(() => {
+    const kept = JSON.stringify(localStorage);
+    const now = (window as unknown as { GRAPHICS: { typedNow(): Record<string, string> }[] }).GRAPHICS[0].typedNow();
+    if (JSON.stringify(localStorage) !== kept) throw new Error('asking wrote to the storage');
+    return now;
+  });
+
   const table = panel.getByTestId('field-table');
+  expect(await typed()).toEqual({});
   await expect(table.locator('thead th')).toHaveText(['Name', 'Score', 'Kit']);
   await expect(table.locator('tbody tr')).toHaveCount(6); // three headings, three rows
   await expect(panel.locator('.field[data-key="f0"]')).toBeVisible();
@@ -68,16 +77,20 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   // Typing goes out letter by letter with Live on; after Clear all it waits.
   await first.fill('Ann');
   await panel.locator('.field[data-key="f0"] input').fill('Final');
+  const cleared = { n2: '', n3: '', s2: '0', s3: '0' };
+  expect(await typed()).toEqual({ f0: 'Final', n1: 'Ann', s1: '0', ...cleared });
   expect(await sent()).toEqual([]);
 
   // A button counts from what is on air, not from the emptied cell, and carries nothing else.
   await panel.getByRole('button', { name: '⚡ Goal' }).click();
   expect(await sent()).toEqual([{ t: 'event', event: 'goal', payload: { s1: '6' } }]);
+  expect(await typed()).toEqual({ f0: 'Final', n1: 'Ann', ...cleared });
 
   // Undo brings back what is still empty, and keeps what was typed.
   await table.getByTestId('field-table-undo').click();
   await expect(second).toHaveValue('Team 2');
   await expect(first).toHaveValue('Ann');
+  expect(await typed()).toEqual({ f0: 'Final', n1: 'Ann' });
   expect(await sent()).toHaveLength(1);
 
   // Two clears are one: the button still counts from air (6), and Undo gives everything back but
@@ -101,6 +114,7 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await panel.getByRole('button', { name: '✎ Update' }).click();
   expect((await sent()).map((m) => m.t)).toEqual(['event', 'event', 'event', 'update']);
   expect((await sent())[3].data).toMatchObject({ f0: 'Final', n1: '', n2: '', s1: '0', c1: 'red' });
+  expect(await typed()).toEqual({});
   await second.fill('Bo');
   expect((await sent()).at(-1)!.data).toMatchObject({ n2: 'Bo' });
 
@@ -915,10 +929,14 @@ test('the exported panel: a length emptied or half typed never reaches a running
   await expect.poll(left).toBeGreaterThan(720);
   await expect(box).toHaveValue('13');
   // With Live off a length typed and not sent yet comes back, and air has the other.
+  const typed = () => panel.evaluate(() => (window as unknown as { GRAPHICS: { typedNow(): Record<string, string> }[] }).GRAPHICS[0].typedNow());
   await panel.locator('#live').uncheck();
+  await box.fill('');
+  expect(await typed()).toEqual({});
   await box.fill('30');
   await box.press('Tab');
   await box.fill('');
+  expect(await typed()).toEqual({ f1: '30' });
   await box.press('Tab');
   await expect(box).toHaveValue('30');
   await expect(panel.locator('.staged-chip')).toBeVisible();

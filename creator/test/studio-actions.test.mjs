@@ -219,6 +219,20 @@ test('a row that is still typed goes along to Studio, but is not in the picture 
   assert.ok(run.at(-1).includes('f0=Bo'));
 });
 
+test('what is typed after Clear all goes along to Studio, as the panel tells it, but is not in the picture that is saved', async () => {
+  // The log of such a panel knows only what was sent. A row that it kept from before does not count any more.
+  const log = { data: { f0: 'Bo', f1: 'Coach', f2: '4' }, typed: { f1: 'Old row' }, sent: [] };
+  const from = { was: { f0: 'Anna', f1: 'Coach', f2: '4' }, files: { f0: 'Anna', f1: 'Coach', f2: '4' } };
+  const now = (typedNow) => new Function('localStorage', 'GRAPHICS', 'window', `return ${nowShown()}`)({ getItem: () => JSON.stringify(log) }, [{ channel: 'strap', typedNow }], { creatorFrom: from });
+  const it = typing();
+  Object.assign(it.on, now(() => ({ f0: 'Cy', f2: '' })));
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Cy', f2: '' } });
+  assert.deepEqual(now(() => ({ f0: 'Cy' })).data, log.data);
+  // It has nothing to tell after Update.
+  Object.assign(it.on, now(() => ({})));
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Bo' } });
+});
+
 test('a panel that is still loading says nothing, and makes no fault in its page', () => {
   assert.equal(new Function('localStorage', 'window', `return ${nowShown()}`)({ getItem: () => null }, {}), null);
 });

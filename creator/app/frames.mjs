@@ -56,7 +56,8 @@ function panel(look, files) {
     // This page goes when another graphic is chosen, so the window hears of each value that was typed or pressed.
     let told = null;
     const tell = () => {
-      const { data, typed } = JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null') ?? {};
+      const { data, typed: kept } = JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null') ?? {};
+      const typed = graphics[0].typedNow ? graphics[0].typedNow() : kept;
       const { files: from, was } = window.creatorFrom ?? {};
       const values = JSON.stringify({ data: { ...data, ...typed }, was, files: from });
       if (was && values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
@@ -228,8 +229,10 @@ function shownNow() {
   const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
   const sent = (log?.sent ?? []).map(({ msg }) => msg);
   const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
-  // A row of a list that is still being typed waits beside the rest, and is not on the picture yet.
-  return { data: log?.data ?? {}, typed: log?.typed ?? {}, ...window.creatorFrom, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+  // What is typed and not sent waits beside the rest, and is not on the picture yet. A panel from before it could
+  // tell that itself keeps a row of a list that is still being typed in its log.
+  const typed = GRAPHICS[0].typedNow ? GRAPHICS[0].typedNow() : log?.typed ?? {};
+  return { data: log?.data ?? {}, typed, ...window.creatorFrom, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;
 
