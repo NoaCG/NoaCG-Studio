@@ -725,9 +725,13 @@ for (const link of ['', '&scene=scA']) test(`a reloaded /output shows the logo t
   const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); };';
   row.output.graphics = row.output.graphics.map((g) => ({ ...g, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: 'Logo', value: '' }] })};</script><img id="f1" class="x-logo">`, js, assets: g.key === 'Bug' ? [{ path: src, data: PIXEL.brand }] : [] })) as never;
   await standInBackend(page, row);
+  const posted: string[] = [];
+  page.on('request', (r) => { if (r.url().startsWith(BACKEND)) posted.push(r.postData() ?? ''); });
   (row.output as { scenes?: unknown }).scenes = [{ id: 'scA', name: 'A', graphics: ['Strap'] }];
   await page.goto(`/output?production=adjust-probe${link}`);
   await expect(page.frameLocator('iframe[title="Strap"]').locator('#f1')).toHaveAttribute('src', PIXEL.brand, { timeout: 20_000 });
+  // The picture is never a value: nothing the output reports holds its bytes.
+  expect(posted.filter((body) => body.includes('data:image'))).toEqual([]);
 });
 
 test('a restored look never draws the logo in a portrait or a sponsor slot of the design that replaced its own', async ({ page }) => {
@@ -745,4 +749,26 @@ test('a restored look never draws the logo in a portrait or a sponsor slot of th
     await expect.poll(() => doc.locator('html').evaluate((el) => el.style.getPropertyValue('--accent')).catch(() => null), { timeout: 20_000 }).toBe('#00a3ff');
     await expect(doc.locator('#f1')).toHaveAttribute('src', '');
   }
+});
+
+test('a graphic is measured with the look\'s logo as with the same logo built in', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  const m = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { measureCue } = await __noacgImport('/src/components/home/measureCue.ts');
+    const { seedValues } = await __noacgImport('/src/model/shows.ts');
+    const { withBrandLogo, brandSlotField } = await __noacgImport('/src/model/packets.ts');
+    const wide = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="#0f0"/></svg>')}`;
+    const plain = variantById('bug04')!.create({});
+    const built = withBrandLogo(plain, { path: 'images/mark.svg', data: wide });
+    const field = brandSlotField(plain)!.field;
+    return {
+      none: await measureCue(plain, seedValues(plain.fields)),
+      look: await measureCue(plain, seedValues(plain.fields), { id: 'x', vars: null, faces: '', logo: { field, data: wide } }),
+      built: await measureCue(built, seedValues(built.fields)),
+    };
+  });
+  expect(m.look).toEqual(m.built);
+  expect(m.look, 'the picture takes its own room').not.toEqual(m.none);
 });
