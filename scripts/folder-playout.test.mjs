@@ -895,6 +895,31 @@ test('Out on a folder with a vMix clip ends with what else of it did not go off,
   }
 });
 
+test('the late Out of a folder leaves a graphic another cue holds by then, and says so (#4864)', async () => {
+  const run = async (holds) => {
+    const r = folderRig({ folders: [MANUAL], cues: manualCues });
+    r.hold();
+    const step = r.fp.step(MANUAL);
+    await settle();
+    const out = r.fp.out(MANUAL);
+    await settle();
+    r.page.judgeOut = async (graphic, cueId) => {
+      assert.deepEqual([graphic, cueId], ['One', 'g1']);
+      return holds === 'g1' ? { goes: true } : { goes: false, up: holds };
+    };
+    r.answer('graphic g1');
+    await settle();
+    const sent = r.log.filter((l) => l.startsWith('send Out')).length;
+    if (sent) r.answer('send Out');
+    await Promise.all([step, out]);
+    return { sent, note: r.notes.at(-1) };
+  };
+  assert.equal((await run('g1')).sent, 1);
+  const left = await run('g2');
+  assert.equal(left.sent, 0);
+  assert.match(left.note, /G2/);
+});
+
 test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {
   // CasparCG answers PLAY once the file is open, so a Take not answered in time may still air.
   // Nothing marks it ON AIR, yet the Out pressed meanwhile is owed: the server runs it after the
