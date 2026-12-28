@@ -679,6 +679,387 @@ function noacgAuthoredCueEnd(step, includeLegacy, speed) {
   });
   return end;
 }`;
+var hasAuthoredLoop = (step) => Object.values(step.loops ?? {}).some((tracks) => Object.values(tracks).some((loop) => loop.range));
+
+// src/blocks/animLoopTiming.ts
+var timing;
+function shared() {
+  return timing ??= new Function(`${LOOP_TIMING_JS}
+return { end: noacgAuthoredCueEnd, window: noacgLoopWindow, time: noacgLoopTime };`)();
+}
+function hasMovingKeys(keys) {
+  return keys.length > 1 && keys.some((key) => key.value !== keys[0].value);
+}
+var fitsStoredTime = (value) => Number.isFinite(value) && Number.isFinite(value * 1e3);
+function validAuthoredLoop(loop, duration, keys) {
+  if (!Array.isArray(loop.range) || loop.range.length !== 2) return false;
+  const [from, to] = loop.range;
+  const delay = loop.repeatDelay ?? 0;
+  if (!fitsStoredTime(from) || !fitsStoredTime(to) || from < 0 || to <= from || to > duration || !fitsStoredTime(delay) || delay < 0 || !hasMovingKeys(keys) || !Number.isSafeInteger(loop.repeat) || loop.repeat < -1) return false;
+  if (!keys.every((key, index) => Number.isFinite(key.value) && key.time >= from && key.time <= to && (index === 0 || key.time > keys[index - 1].time))) return false;
+  const phase = loop.phase ?? 0, window = shared().window(loop);
+  return fitsStoredTime(phase) && phase >= 0 && phase < (loop.repeat < 0 ? window.lap : window.total) && (loop.repeat < 0 || window.total < 1e7);
+}
+
+// src/assets/animationLiteral.ts
+var ANIM_DECLARATION = "var NOACG_ANIM";
+function locateAnimData(js) {
+  const declaration = `${ANIM_DECLARATION} = `;
+  const at = js.indexOf(declaration);
+  if (at < 0) return null;
+  const start = js.indexOf("{", at + declaration.length);
+  if (start < 0) return null;
+  let depth = 0, quoted2 = false;
+  for (let i = start; i < js.length; i++) {
+    const c = js[i];
+    if (quoted2) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted2 = false;
+    } else if (c === '"') quoted2 = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return { start, end: i + 1 };
+  }
+  return null;
+}
+
+// src/blocks/animData.ts
+var ANIM_CALL_NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+var RESERVED_EVENTS = ["play", "stop"];
+function parseAnimData(js) {
+  const loc = locateAnimData(js);
+  if (!loc) return null;
+  let raw;
+  try {
+    raw = JSON.parse(js.slice(loc.start, loc.end));
+  } catch {
+    return null;
+  }
+  if (raw.version === 1) raw = migrateAnimData(raw);
+  if (!isAnimData(raw)) return null;
+  if (raw.machine) ensureLifecycleEdges(raw.machine);
+  return raw;
+}
+function transitionComparator(group) {
+  const stateIndex = new Map(group.states.map((s, i) => [s.id, i]));
+  const order = (id2) => stateIndex.get(id2) ?? group.states.length;
+  return (a, b) => order(a.from) - order(b.from) || a.trigger.localeCompare(b.trigger) || (a.event ?? "").localeCompare(b.event ?? "") || order(a.to) - order(b.to);
+}
+function ensureLifecycleEdges(machine) {
+  const main = machine.groups[0];
+  const path = main?.defaultPath;
+  if (!main || !path || path.length < 2) return;
+  const pairs = [
+    { event: "play", from: main.initial, to: path[0] },
+    { event: "stop", from: path[path.length - 2], to: path[path.length - 1] }
+  ];
+  const cmp = transitionComparator(main);
+  for (const { event, from, to } of pairs) {
+    if (from === to) continue;
+    const hasLifecycle = main.transitions.some((t) => t.trigger === "lifecycle" && t.event === event);
+    const pairTaken = main.transitions.some((t) => t.from === from && t.to === to && t.trigger !== "data-condition");
+    if (hasLifecycle || pairTaken) continue;
+    const edge = { from, to, trigger: "lifecycle", event };
+    const at = main.transitions.findIndex((t) => cmp(edge, t) < 0);
+    main.transitions.splice(at < 0 ? main.transitions.length : at, 0, edge);
+  }
+}
+function migrateAnimData(raw) {
+  return { ...raw, version: 2 };
+}
+function isAnimData(raw) {
+  const d = raw;
+  if (!d || typeof d !== "object") return false;
+  if (d.version !== 2) return false;
+  if (typeof d.root !== "string" || !d.root) return false;
+  if (typeof d.speed !== "number" || !(d.speed > 0)) return false;
+  if (!Array.isArray(d.steps) || d.steps.length < 1) return false;
+  for (const step of d.steps) {
+    if (!isAnimStepShape(step, true)) return false;
+  }
+  if (d.steps.length > 1 && hasAuthoredLoop(d.steps[d.steps.length - 1])) return false;
+  if (d.machine !== void 0 && !isMachineShape(d.machine, d.steps.length)) return false;
+  return true;
+}
+function isAnimSound(sound) {
+  return !!sound && typeof sound === "object" && typeof sound.id === "string" && /^[A-Za-z0-9_-]+$/.test(sound.id) && typeof sound.asset === "string" && /^(?:[A-Za-z0-9_-]+\/)+[A-Za-z0-9_.-]+\.(?:wav|mp3|ogg|m4a)$/i.test(sound.asset) && typeof sound.enabled === "boolean" && Number.isFinite(sound.levelDb) && sound.levelDb >= -60 && sound.levelDb <= 6 && (sound.mode === "one-shot" || sound.mode === "loop");
+}
+function isAnimStepShape(step, revealsAllowed) {
+  if (!step || typeof step !== "object") return false;
+  if (typeof step.name !== "string") return false;
+  if (typeof step.duration !== "number" || !Number.isFinite(step.duration) || step.duration < 0) return false;
+  if (typeof step.ease !== "string") return false;
+  if (step.sound !== void 0 && !isAnimSound(step.sound)) return false;
+  if (step.carried !== void 0 && (typeof step.carried !== "number" || !Number.isFinite(step.carried) || step.carried < 0)) return false;
+  if (!revealsAllowed && (step.reveals !== void 0 || step.hides !== void 0)) return false;
+  if (step.reveals !== void 0 && !Array.isArray(step.reveals)) return false;
+  if (step.hides !== void 0 && !Array.isArray(step.hides)) return false;
+  if (step.spans !== void 0) {
+    if (!step.spans || typeof step.spans !== "object" || Array.isArray(step.spans)) return false;
+    for (const [selector, spans] of Object.entries(step.spans)) {
+      if (!selector || !Array.isArray(spans)) return false;
+      if (spans.some((s) => !s || !Number.isFinite(s.start) || !Number.isFinite(s.end) || s.start < 0 || s.end <= s.start || s.end > step.duration)) return false;
+    }
+  }
+  if (step.calls !== void 0) {
+    if (!Array.isArray(step.calls)) return false;
+    for (const c of step.calls) {
+      if (!c || typeof c !== "object") return false;
+      if (typeof c.time !== "number" || c.time < 0) return false;
+      if (typeof c.call !== "string" || !ANIM_CALL_NAME_RE.test(c.call)) return false;
+    }
+  }
+  if (step.dynamics !== void 0) {
+    if (!Array.isArray(step.dynamics)) return false;
+    for (const d of step.dynamics) {
+      if (!d || typeof d !== "object") return false;
+      if (typeof d.build !== "string" || !ANIM_CALL_NAME_RE.test(d.build)) return false;
+      if (d.time !== void 0 && (typeof d.time !== "number" || d.time < 0)) return false;
+      if (d.target !== void 0 && (typeof d.target !== "string" || !d.target)) return false;
+    }
+  }
+  if (!step.layers || typeof step.layers !== "object") return false;
+  if (step.loops !== void 0) {
+    if (typeof step.loops !== "object" || step.loops === null || Array.isArray(step.loops)) return false;
+    for (const [selector, perProp] of Object.entries(step.loops)) {
+      if (!perProp || typeof perProp !== "object" || Array.isArray(perProp)) return false;
+      for (const [property, loop] of Object.entries(perProp)) {
+        if (!loop || typeof loop !== "object") return false;
+        if (typeof loop.repeat !== "number" || !Number.isInteger(loop.repeat) || loop.repeat < -1) return false;
+        if (loop.yoyo !== void 0 && typeof loop.yoyo !== "boolean") return false;
+        if (loop.repeatDelay !== void 0 && (typeof loop.repeatDelay !== "number" || loop.repeatDelay < 0)) return false;
+        if (loop.range !== void 0) {
+          const keys = step.layers[selector]?.[property];
+          if (!Array.isArray(keys) || keys.some((key) => !key) || !validAuthoredLoop({ ...loop, range: loop.range }, step.duration, keys)) return false;
+        } else if (loop.phase !== void 0) return false;
+      }
+    }
+  }
+  for (const tracks of Object.values(step.layers)) {
+    if (!tracks || typeof tracks !== "object") return false;
+    for (const kfs of Object.values(tracks)) {
+      if (!Array.isArray(kfs)) return false;
+      for (const kf of kfs) {
+        if (!kf || typeof kf !== "object") return false;
+        if (typeof kf.time !== "number" || kf.time < 0) return false;
+        if (typeof kf.value !== "number" && typeof kf.value !== "string") return false;
+        if (kf.ease !== void 0 && typeof kf.ease !== "string") return false;
+      }
+    }
+  }
+  return true;
+}
+function isMachineShape(raw, stepCount) {
+  const m = raw;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return false;
+  if (!Array.isArray(m.groups) || m.groups.length === 0) return false;
+  const groupIds = /* @__PURE__ */ new Set();
+  for (let g = 0; g < m.groups.length; g++) {
+    const group = m.groups[g];
+    if (!group || typeof group !== "object") return false;
+    if (typeof group.id !== "string" || !group.id || groupIds.has(group.id)) return false;
+    groupIds.add(group.id);
+    if (!Array.isArray(group.states) || group.states.length === 0) return false;
+    const stateIds = /* @__PURE__ */ new Set();
+    for (const s of group.states) {
+      if (!s || typeof s !== "object") return false;
+      if (typeof s.id !== "string" || !s.id || stateIds.has(s.id)) return false;
+      stateIds.add(s.id);
+      if (s.name !== void 0 && typeof s.name !== "string") return false;
+      if (s.at !== void 0 && (!Array.isArray(s.at) || s.at.length !== 2 || !s.at.every((n) => typeof n === "number" && Number.isFinite(n)))) {
+        return false;
+      }
+      if (s.timeline !== void 0 && !isAnimStepShape(s.timeline, false)) return false;
+    }
+    if (typeof group.initial !== "string" || !stateIds.has(group.initial)) return false;
+    if (g === 0) {
+      if (!Array.isArray(group.defaultPath) || group.defaultPath.length !== stepCount) return false;
+      const pathStates = /* @__PURE__ */ new Set();
+      for (const id2 of group.defaultPath) {
+        if (typeof id2 !== "string" || !stateIds.has(id2) || pathStates.has(id2)) return false;
+        pathStates.add(id2);
+      }
+      for (const s of group.states) {
+        if (pathStates.has(s.id) && s.timeline !== void 0) return false;
+      }
+    } else if (group.defaultPath !== void 0) {
+      return false;
+    }
+    if (!Array.isArray(group.transitions)) return false;
+    const operatorPairs = /* @__PURE__ */ new Set();
+    const timerFroms = /* @__PURE__ */ new Set();
+    const lifecycleEvents = /* @__PURE__ */ new Set();
+    for (const t of group.transitions) {
+      if (!t || typeof t !== "object") return false;
+      if (typeof t.from !== "string" || !stateIds.has(t.from)) return false;
+      if (typeof t.to !== "string" || !stateIds.has(t.to)) return false;
+      if (t.sound !== void 0) {
+        if (!isAnimSound(t.sound) || t.sound.mode !== "one-shot") return false;
+      }
+      if (t.trigger !== "operator" && t.trigger !== "timer" && t.trigger !== "lifecycle" && t.trigger !== "data-condition") return false;
+      if (t.trigger === "operator") {
+        if (typeof t.event !== "string" || !ANIM_CALL_NAME_RE.test(t.event)) return false;
+        if (RESERVED_EVENTS.includes(t.event)) return false;
+        const pair = `${t.from}\0${t.event}`;
+        if (operatorPairs.has(pair)) return false;
+        operatorPairs.add(pair);
+      } else if (t.trigger === "lifecycle") {
+        if (g !== 0) return false;
+        if (typeof t.event !== "string" || !RESERVED_EVENTS.includes(t.event)) return false;
+        if (lifecycleEvents.has(t.event)) return false;
+        lifecycleEvents.add(t.event);
+      } else if (t.event !== void 0) {
+        return false;
+      }
+      if (t.trigger === "timer") {
+        if (typeof t.after !== "number" || !(t.after > 0)) return false;
+        if (timerFroms.has(t.from)) return false;
+        timerFroms.add(t.from);
+      } else if (t.after !== void 0) {
+        return false;
+      }
+      if (t.style !== void 0 && typeof t.style !== "string") return false;
+      if (t.duration !== void 0 && (typeof t.duration !== "number" || !(t.duration > 0))) return false;
+      if (t.ease !== void 0 && typeof t.ease !== "string") return false;
+    }
+  }
+  if (m.controls !== void 0) {
+    if (!Array.isArray(m.controls)) return false;
+    const events = /* @__PURE__ */ new Set();
+    for (const c of m.controls) {
+      if (!c || typeof c !== "object") return false;
+      if (typeof c.event !== "string" || !ANIM_CALL_NAME_RE.test(c.event) || events.has(c.event)) return false;
+      events.add(c.event);
+      if (c.label !== void 0 && typeof c.label !== "string") return false;
+      if (c.order !== void 0 && (typeof c.order !== "number" || !Number.isFinite(c.order))) return false;
+      if (c.section !== void 0 && typeof c.section !== "string") return false;
+      if (c.payload !== void 0) {
+        if (!Array.isArray(c.payload)) return false;
+        for (const key of c.payload) {
+          if (typeof key !== "string" || !key) return false;
+        }
+      }
+      if (c.adjust !== void 0) {
+        if (!c.adjust || typeof c.adjust !== "object" || Array.isArray(c.adjust)) return false;
+        for (const [key, delta] of Object.entries(c.adjust)) {
+          if (!key || typeof delta !== "number" || !Number.isFinite(delta) || delta === 0) return false;
+          if (Array.isArray(c.payload) && c.payload.includes(key)) return false;
+        }
+      }
+      if (c.min !== void 0) {
+        if (!c.min || typeof c.min !== "object" || Array.isArray(c.min)) return false;
+        for (const [key, least] of Object.entries(c.min)) {
+          if (typeof least !== "number" || !Number.isFinite(least)) return false;
+          if (!c.adjust || !Object.prototype.hasOwnProperty.call(c.adjust, key)) return false;
+        }
+      }
+      if (c.set !== void 0) {
+        if (!c.set || typeof c.set !== "object" || Array.isArray(c.set)) return false;
+        for (const [key, value] of Object.entries(c.set)) {
+          if (!key || typeof value !== "string") return false;
+          if (Array.isArray(c.payload) && c.payload.includes(key)) return false;
+          if (c.adjust && typeof c.adjust === "object" && key in c.adjust) return false;
+        }
+      }
+      for (const member of ["add", "remove"]) {
+        const map = c[member];
+        if (map === void 0) continue;
+        if (!map || typeof map !== "object" || Array.isArray(map)) return false;
+        for (const [key, source] of Object.entries(map)) {
+          if (!key || typeof source !== "string" || !source) return false;
+          if (Array.isArray(c.payload) && c.payload.includes(key)) return false;
+          if (c.adjust && typeof c.adjust === "object" && key in c.adjust) return false;
+          if (c.set && typeof c.set === "object" && key in c.set) return false;
+          if (member === "remove" && c.add && typeof c.add === "object" && key in c.add) return false;
+        }
+      }
+      if (c.destructive !== void 0 && typeof c.destructive !== "boolean") return false;
+    }
+  }
+  return true;
+}
+
+// src/blocks/controlLabels.ts
+var FIELD_RE = /\{([a-z][\w-]*)(?:\|([^{}]*))?\}/g;
+function labelFields(label) {
+  const re = new RegExp(FIELD_RE.source, FIELD_RE.flags);
+  const out = [];
+  for (let m = re.exec(label); m !== null; m = re.exec(label)) out.push({ key: m[1], fallback: (m[2] ?? "").trim() });
+  return out;
+}
+var tidy = (s) => s.replace(/\s+/g, " ").trim();
+function buttonLabel(declared, event) {
+  return declared && plainLabel(declared) || event;
+}
+function plainLabel(label) {
+  return tidy(label.replace(FIELD_RE, (_whole, _key, fallback) => fallback ?? ""));
+}
+
+// src/blocks/animMachine.ts
+function allOperatorArrows(machine) {
+  const arrows = [];
+  for (const group of machine.groups) {
+    for (const t of group.transitions) {
+      if (t.trigger !== "operator" || !t.event) continue;
+      arrows.push({ groupId: group.id, from: t.from, to: t.to, event: t.event });
+    }
+  }
+  return arrows;
+}
+function allOperatorEvents(machine) {
+  return [...new Set(allOperatorArrows(machine).map((a) => a.event))];
+}
+function machineControls(machine) {
+  const authored = allOperatorEvents(machine);
+  const declared = machine.controls ?? [];
+  const byEvent = new Map(declared.map((c) => [c.event, c]));
+  const events = [
+    ...declared.map((c) => c.event).filter((e) => authored.includes(e)),
+    ...authored.filter((e) => !byEvent.has(e) && e !== "next")
+  ];
+  return events.map((event) => {
+    const c = byEvent.get(event);
+    const declared2 = c?.label ?? event;
+    const button = { event, label: buttonLabel(declared2, event) };
+    if (labelFields(declared2).length > 0) button.labelTemplate = declared2;
+    if (c?.section !== void 0) button.section = c.section;
+    if (c?.payload !== void 0) button.payload = c.payload;
+    if (c?.adjust !== void 0) button.adjust = c.adjust;
+    if (c?.min !== void 0) button.min = c.min;
+    if (c?.set !== void 0) button.set = c.set;
+    if (c?.add !== void 0) button.add = c.add;
+    if (c?.remove !== void 0) button.remove = c.remove;
+    if (c?.destructive !== void 0) button.destructive = c.destructive;
+    return button;
+  });
+}
+
+// src/control/controlUpgrades.ts
+function answerKeyField(js) {
+  const table = parseBehaviourData(js);
+  if (table) {
+    const quiz = table.recipe === "quiz" || (table.parts ?? []).includes("quiz");
+    const key = table.fields?.correctAnswer;
+    return quiz && typeof key === "string" ? key : null;
+  }
+  return /var correctEl = document\.getElementById\('(f\d+)'\);/.exec(js)?.[1] ?? null;
+}
+var LEDGER = [
+  {
+    since: "2026-09-22 (4b9f0139)",
+    what: "a quiz's Reveal carries the answer key, so a key corrected in the cue is the one that lights",
+    apply(machine, js) {
+      const controls = machine.controls ?? [];
+      const reveal = controls.find((c) => c.event === "judge" && !c.payload?.length);
+      if (!reveal) return machine;
+      const key = answerKeyField(js);
+      if (!key) return machine;
+      return { ...machine, controls: controls.map((c) => c === reveal ? { ...c, payload: [key] } : c) };
+    }
+  }
+];
+function upgradeControls(machine, js) {
+  return LEDGER.reduce((m, upgrade) => upgrade.apply(m, js), machine);
+}
 
 // src/model/profile.ts
 var PROFILE_VERSION = 1;
@@ -990,6 +1371,10 @@ function fieldDescriptors(fields, { includeHidden = false } = {}) {
   }
   return out;
 }
+function eventButtons(js) {
+  const machine = parseAnimData(js)?.machine;
+  return machine ? machineControls(upgradeControls(machine, js)) : [];
+}
 var adjustWords = actionButtons.adjustWords;
 var showingTitle = actionButtons.showingTitle;
 var illegalEventTitle = actionButtons.illegalEventTitle;
@@ -1200,8 +1585,8 @@ function parseSheetLink(text2) {
   if (url.hostname !== "docs.google.com") return notSheet;
   const path = url.pathname.replace(/^\/spreadsheets\/u\/\d+\//, "/spreadsheets/");
   const published = /^\/spreadsheets\/d\/e\/([A-Za-z0-9_-]{10,})\//.exec(path + "/");
-  const shared = /^\/spreadsheets\/d\/([A-Za-z0-9_-]{10,})(?:\/|$)/.exec(path);
-  const id2 = published?.[1] ?? (shared && shared[1] !== "e" ? shared[1] : null);
+  const shared2 = /^\/spreadsheets\/d\/([A-Za-z0-9_-]{10,})(?:\/|$)/.exec(path);
+  const id2 = published?.[1] ?? (shared2 && shared2[1] !== "e" ? shared2[1] : null);
   if (!id2) return notSheet;
   const gid = /(?:^|[#&?])gid=(\d+)/.exec(`${url.search}${url.hash}`)?.[1] ?? null;
   return { link: published ? { sheetId: id2, gid, published: true } : { sheetId: id2, gid } };
@@ -1629,6 +2014,18 @@ async function parseXlsx(bytes, sheet) {
   if (!chosen) return sheet === null ? NOT_A_WORKBOOK : { ...sheetGone(sheet), workbook: { sheets, sheet } };
   return { ...await parseSheet(zip, chosen.rel?.Target, listed.length === 1, date1904), workbook: { sheets, sheet: chosen.name } };
 }
+async function parseWorkbook(bytes) {
+  const book = await openXlsx(bytes);
+  if (!("zip" in book)) return book;
+  const sheets = [];
+  for (const { name, hidden, rel } of book.listed) {
+    if (/\/(chart|dialog)sheet$/i.test(rel?.Type ?? "")) continue;
+    const read = await parseSheet(book.zip, rel?.Target, book.listed.length === 1, book.date1904);
+    if (!read.ok) return read;
+    sheets.push({ name, hidden, rows: read.rows, noValue: read.noValue ?? [] });
+  }
+  return { ok: true, sheets };
+}
 async function parseSheet(zip, target, only, date1904) {
   const part = async (path) => await zip.file(path)?.async("string") ?? null;
   const usual = "xl/worksheets/sheet1.xml";
@@ -1637,7 +2034,7 @@ async function parseSheet(zip, target, only, date1904) {
   if (!sheetFile) return NOT_A_WORKBOOK;
   const sheet = await sheetFile.async("string");
   if (sheet.length > XLSX_MAX_CHARS) return TOO_LARGE;
-  const shared = [...(await part("xl/sharedStrings.xml") ?? "").matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map((m) => runs(m[1]));
+  const shared2 = [...(await part("xl/sharedStrings.xml") ?? "").matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map((m) => runs(m[1]));
   const formats = cellFormats(await part("xl/styles.xml"));
   const filled = /* @__PURE__ */ new Map();
   const noValue = [];
@@ -1664,7 +2061,7 @@ async function parseSheet(zip, target, only, date1904) {
       let text2;
       if (a.t === "inlineStr") text2 = runs(/<(?:\w+:)?is\b[^>]*>([\s\S]*?)<\/(?:\w+:)?is>/.exec(inner)?.[1] ?? "");
       else if (!v?.trim()) text2 = v ?? "";
-      else if (a.t === "s") text2 = shared[Number(v)] ?? "";
+      else if (a.t === "s") text2 = shared2[Number(v)] ?? "";
       else if (a.t === "b") text2 = v.trim() === "1" ? "TRUE" : "FALSE";
       else if (a.t === "str") text2 = xmlText(v);
       else {
@@ -1994,8 +2391,8 @@ function readCueSheet(rows, fields, images = []) {
     const names = [...new Set(fields.map((d) => d.label))];
     return { ok: false, error: `The first row must name columns after this graphic's fields: ${names.slice(0, 6).join(", ")}${names.length > 6 ? " and more" : ""}.` };
   }
-  const shared = matched.find((c) => c.fields.length > 1);
-  if (shared) return { ok: false, error: `This graphic has ${shared.fields.length} fields named ${shared.fields[0].label}, so a column cannot fill just one. Rename them first.` };
+  const shared2 = matched.find((c) => c.fields.length > 1);
+  if (shared2) return { ok: false, error: `This graphic has ${shared2.fields.length} fields named ${shared2.fields[0].label}, so a column cannot fill just one. Rename them first.` };
   const isDuration = (c) => !c.fields.length && norm(c.name) === "duration";
   const used = columns.filter((c) => c.fields.length || isDuration(c));
   const twice = used.find((c, i) => used.slice(0, i).some((other) => norm(other.name) === norm(c.name)));
@@ -2068,6 +2465,146 @@ function quizCues(rows, sheet, quiz, fields, images) {
     cues.push({ label: `${i + 1}. ${q.question}`, values, ...q.duration === void 0 ? {} : { duration: q.duration } });
   }
   return { ok: true, cues, ignored: sheet.ignored.filter((name) => !columns.some((c) => c.name === name)) };
+}
+
+// src/control/bookFile.ts
+var STYLE = { text: 1, wrap: 2, head: 3, number: 4, off: 5, title: 6, line: 7 };
+var STYLES = `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF9AA0A6"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EEE8"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F2F4"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFDADCE0"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8">${[
+  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+  '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>',
+  '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
+  '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>',
+  // "Fill" cuts the number at the column's edge instead of letting it run into the next one.
+  '<xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="fill" vertical="top"/></xf>',
+  '<xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>',
+  '<xf numFmtId="49" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>',
+  '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
+].join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+var attr = (text2) => xml(text2).replace(/"/g, "&quot;").replace(/\n/g, "_x000a_");
+var menuList = (menu) => {
+  const list = menu?.join(",") ?? "";
+  return menu?.length && list.length <= 255 && !menu.some((m) => /[,"\n]/.test(m) || m !== m.trim() || m === "") ? list : null;
+};
+async function bookFile(sheets) {
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  const shared2 = /* @__PURE__ */ new Map();
+  let uses = 0;
+  const cell = (row, col2, text2, style) => {
+    const name = `${columnName(col2)}${row + 1}`;
+    if (text2 === "") return `<c r="${name}" s="${style}"/>`;
+    if (!shared2.has(text2)) shared2.set(text2, shared2.size);
+    uses += 1;
+    return `<c r="${name}" s="${style}" t="s"><v>${shared2.get(text2)}</v></c>`;
+  };
+  const line = (row, cells) => `<row r="${row + 1}">${cells}</row>`;
+  const col = (at, width, style) => `<col min="${at + 1}" max="${at + 1}" width="${width}" style="${style}" customWidth="1"/>`;
+  const overrides = [];
+  let tables = 0;
+  sheets.forEach((sheet, i) => {
+    const part = `sheet${i + 1}.xml`;
+    overrides.push(`<Override PartName="/xl/worksheets/${part}" ContentType="${TYPE}.worksheet+xml"/>`);
+    const open = `${HEAD}<worksheet xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships">`;
+    if (sheet.kind === "text") {
+      zip.file(`xl/worksheets/${part}`, `${open}<cols>${col(0, 90, STYLE.line)}</cols><sheetData>${sheet.lines.map((text2, r) => line(r, cell(r, 0, text2, r === 0 ? STYLE.title : STYLE.line))).join("")}</sheetData></worksheet>`);
+      return;
+    }
+    if (sheet.kind === "grid") {
+      const { rows: rows2 } = sheet;
+      const widths = Array.from({ length: Math.max(1, ...rows2.map((r) => r.length)) }, (_, at) => Math.min(60, Math.max(12, ...rows2.map((r) => (r[at] ?? "").length + 2))));
+      zip.file(`xl/worksheets/${part}`, `${open}<cols>${widths.map((width, at) => col(at, width, STYLE.text)).join("")}</cols><sheetData>${rows2.map((cells, r) => line(r, cells.map((c, at) => cell(r, at, c, r === 0 ? STYLE.head : STYLE.text)).join(""))).join("")}</sheetData></worksheet>`);
+      return;
+    }
+    if (sheet.kind === "hidden") {
+      const width = Math.max(1, ...sheet.rows.map((r) => r.length));
+      zip.file(`xl/worksheets/${part}`, `${open}<cols>${Array.from({ length: width }, (_, at) => col(at, 20, STYLE.text)).join("")}</cols><sheetData>${sheet.rows.map((cells, r) => line(r, cells.map((c, at) => c === "" ? "" : cell(r, at, c, STYLE.text)).join(""))).join("")}</sheetData></worksheet>`);
+      return;
+    }
+    tables += 1;
+    const { columns, rows } = sheet;
+    const styleOf = (at) => columns[at].grey ? STYLE.number : columns[at].wrap ? STYLE.wrap : STYLE.text;
+    const range = `A1:${columnName(columns.length - 1)}${rows.length + 1}`;
+    const menus = columns.flatMap((c, at) => {
+      const list = menuList(c.menu);
+      const letter = columnName(at);
+      return list === null ? [] : [`<dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="${letter}2:${letter}${rows.length + 1}"><formula1>"${xml(list)}"</formula1></dataValidation>`];
+    });
+    zip.file(
+      `xl/worksheets/${part}`,
+      `${open}<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><cols>${columns.map((c, at) => col(at, c.width, styleOf(at))).join("")}</cols><sheetData>${line(0, columns.map((c, at) => cell(0, at, c.heading, STYLE.head)).join(""))}${rows.map((cells, r) => line(r + 1, cells.map((c, at) => cell(r + 1, at, c, sheet.off.has(`${r}:${at}`) ? STYLE.off : styleOf(at))).join(""))).join("")}</sheetData>` + (menus.length ? `<dataValidations count="${menus.length}">${menus.join("")}</dataValidations>` : "") + `<ignoredErrors><ignoredError sqref="A1:${columnName(columns.length - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>`
+    );
+    zip.file(`xl/worksheets/_rels/${part}.rels`, `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/table" Target="../tables/table${tables}.xml"/></Relationships>`);
+    zip.file(
+      `xl/tables/table${tables}.xml`,
+      `${HEAD}<table xmlns="${NS}/spreadsheetml/2006/main" id="${tables}" name="Cues${tables}" displayName="Cues${tables}" ref="${range}" totalsRowShown="0"><autoFilter ref="${range}"/><tableColumns count="${columns.length}">${columns.map((c, at) => `<tableColumn id="${at + 1}" name="${attr(c.heading)}"/>`).join("")}</tableColumns><tableStyleInfo showFirstColumn="0" showLastColumn="0" showRowStripes="0" showColumnStripes="0"/></table>`
+    );
+    overrides.push(`<Override PartName="/xl/tables/table${tables}.xml" ContentType="${TYPE}.table+xml"/>`);
+  });
+  zip.file("xl/sharedStrings.xml", `${HEAD}<sst xmlns="${NS}/spreadsheetml/2006/main" count="${uses}" uniqueCount="${shared2.size}">${[...shared2.keys()].map((text2) => `<si><t xml:space="preserve">${xml(text2)}</t></si>`).join("")}</sst>`);
+  zip.file("xl/styles.xml", STYLES);
+  zip.file(
+    "[Content_Types].xml",
+    `${HEAD}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${TYPE}.sheet.main+xml"/>${overrides.join("")}<Override PartName="/xl/styles.xml" ContentType="${TYPE}.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${TYPE}.sharedStrings+xml"/></Types>`
+  );
+  zip.file("_rels/.rels", `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  const first = Math.max(0, sheets.findIndex((s) => s.kind === "table"));
+  zip.file(
+    "xl/workbook.xml",
+    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${first}"/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${attr(s.name)}" sheetId="${i + 1}"${s.kind === "hidden" ? ' state="hidden"' : ""} r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId${sheets.length + 2}" Type="${NS}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`
+  );
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+// src/control/cellWords.ts
+var NAME = "";
+function asCell(text2) {
+  const kept = text2.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "");
+  return kept.trim() === "" ? "" : kept;
+}
+function wordOf(d, value) {
+  if (d.kind === "toggle") return value === "1" || value === "true" ? "yes" : value === "0" || value === "false" || value === "" ? "no" : asCell(value);
+  if (d.kind === "select") {
+    const option = d.options?.find((o) => o.value === value);
+    const label = option ? asCell(option.label) : "";
+    if (label && d.options.every((o) => o === option || norm(o.label) !== norm(label) && norm(o.value) !== norm(label))) return label;
+  }
+  return asCell(value);
+}
+function valueOf(d, word) {
+  if (d.key === NAME) return word.replace(/\s*\n\s*/g, " ").trim() || void 0;
+  if (d.kind === "toggle" && /^(yes|no)$/i.test(word.trim())) return /^y/i.test(word.trim()) ? "1" : "0";
+  return cellValue(d, d.kind === "text" || d.kind === "lines" ? word : word.trim(), []);
+}
+function same(d, a, b) {
+  if (a === b) return true;
+  const value = valueOf(d, a);
+  return value !== null && value !== void 0 && value === valueOf(d, b);
+}
+function oneEach(names, taken, cut) {
+  const used = new Set(taken.map((t) => t.toLowerCase()));
+  const often = (name) => names.filter((n) => n.toLowerCase() === name.toLowerCase()).length > 1 || used.has(name.toLowerCase());
+  const plain2 = names.map((name) => !often(name));
+  names.forEach((name, i) => plain2[i] && used.add(name.toLowerCase()));
+  return names.map((name, i) => {
+    if (plain2[i]) return name;
+    for (let n = 1; ; n += 1) {
+      const numbered = cut(name, ` ${n}`);
+      if (used.has(numbered.toLowerCase())) continue;
+      used.add(numbered.toLowerCase());
+      return numbered;
+    }
+  });
+}
+function tabNamesOf(names, taken) {
+  const clean = names.map((name) => asCell(name).replace(/[[\]:*?/\\]+/g, " ").replace(/\s+/g, " ").replace(/^[' ]+|[' ]+$/g, "").slice(0, 31).replace(/[' ]+$/, "") || "Graphic");
+  return oneEach(clean, taken, (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
+}
+function pressedFields(js) {
+  return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));
 }
 
 // src/model/deliveredData.ts
@@ -2148,7 +2685,7 @@ var stray = (raw, keys) => {
   return key === void 0 ? null : `has no \`${key}\`. It takes ${keys.map((k) => `\`${k}\``).join(", ")}.`;
 };
 var unstorable = (v) => typeof v === "string" ? /\0|[\ud800-\udfff]/u.test(v) : typeof v === "object" && v !== null && Object.values(v).some(unstorable);
-var tidy = (text2) => text2.replace(/\s+/g, " ").trim();
+var tidy2 = (text2) => text2.replace(/\s+/g, " ").trim();
 var rowKinds = (raw) => isRecord5(raw) ? ["graphic", ...SHOW_ROW_KINDS].filter((k) => raw[k] !== void 0) : [];
 var STUDIO_KEYS = ["control", "held", "sent", "source"];
 function oscMessage(raw) {
@@ -2252,8 +2789,8 @@ var readers = {
       page: raw.page,
       row: raw.row,
       column: raw.column,
-      name: tidy(raw.name ?? ""),
-      pageName: tidy(raw.pageName),
+      name: tidy2(raw.name ?? ""),
+      pageName: tidy2(raw.pageName),
       ...raw.anyName === true ? { anyName: true } : {}
     };
   },
@@ -2521,6 +3058,8 @@ export {
   SHEET_TIMEOUT_MS,
   SHOW_ROW_KINDS,
   STUDIO_KEYS,
+  asCell,
+  bookFile,
   checkGraphicSheet,
   deliveredDuration,
   deliveredProduction,
@@ -2534,7 +3073,9 @@ export {
   parseCsvFile,
   parseJsonTable,
   parseSheetLink,
+  parseWorkbook,
   parseXlsx,
+  pressedFields,
   readDeliveredData,
   readDeliveredSheets,
   readDevices,
@@ -2543,6 +3084,11 @@ export {
   readSheet,
   readShowRow,
   resolveHandover,
+  same as sameWord,
   serializeCsv,
+  sheetFields,
+  tabNamesOf,
+  valueOf,
+  wordOf,
   xlsxFile
 };
