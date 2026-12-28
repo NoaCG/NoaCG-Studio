@@ -1,0 +1,14 @@
+.opening { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; opacity: 0; }
+.opening-box { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--panel-bg); }
+.opening .desk-bar { position: absolute; left: 0; top: 0; width: 100%; height: 760px; }
+.opening-name { position: absolute; left: 120px; bottom: 44px; max-width: 1660px; font-size: Z(216); font-weight: 700; line-height: 1.02; letter-spacing: -0.03em; padding-bottom: 0.1em; }
+.opening .desk-rule { position: absolute; left: 0; top: 760px; width: 100%; height: S(34); border-bottom-width: S(8); }
+.opening-low { position: absolute; left: 120px; top: 794px; height: 232px; display: flex; flex-direction: column; justify-content: center; }
+.opening-line { max-width: 1660px; font-size: Z(64); font-weight: 600; line-height: 1.2; color: var(--text-color); }
+.opening-small { max-width: 1660px; margin-top: S(6); font-family: var(--font-numeric); font-size: Z(40); font-weight: 500; line-height: 1.25; color: var(--text-dim); }
+/* Without the lines below, your colour fills the picture. */
+.opening.is-bare .desk-bar { height: 1080px; }
+.opening.is-bare .opening-name { bottom: 120px; }
+.opening.is-bare .desk-rule, .opening.is-bare .opening-low { display: none; }
+.opening .desk-logo { position: absolute; right: 120px; top: 0; padding: S(56) S(36) S(34); background: var(--panel-bg); }
+.opening .desk-logo img { height: S(110); max-width: 700px; object-fit: contain; }

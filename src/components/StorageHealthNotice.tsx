@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { durableStoreHealth } from '../model/durableStore';
+import { useNoticeHeight } from './useNoticeHeight';
 
 /**
  * The boot-health notice for a browser where the durable store could not run on IndexedDB
@@ -21,10 +22,14 @@ import { durableStoreHealth } from '../model/durableStore';
 export default function StorageHealthNotice() {
   const [dismissed, setDismissed] = useState(false);
   const { degraded, unreadable } = durableStoreHealth();
-  if ((!degraded && !unreadable) || dismissed) return null;
+  const visible = (!!degraded || !!unreadable) && !dismissed;
+  const notice = useRef<HTMLElement>(null);
+  useNoticeHeight(notice, '--storage-notice-height', 28, visible);
+  if (!visible) return null;
   const wedged = degraded === 'timeout';
   return (
     <aside
+      ref={notice}
       className="storage-health-notice"
       role="status"
       aria-label="Browser storage warning"

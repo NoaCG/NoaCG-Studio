@@ -214,7 +214,12 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
     return REFUSED.test(here ?? '') ? goal : REFUSED.test(onComputer.join()) ? there : null;
   };
   await expect.poll(async () => (await scoreOn(air)) === '2' || !!(await lost())).toBe(true);
-  if ((await scoreOn(air)) !== '2') await (await lost())!.click();
+  if ((await scoreOn(air)) !== '2') {
+    const again = (await lost())!;
+    // Until it has heard the other goal, a page is refused again, on purpose (settleAnswer, control/seqSend.ts).
+    await expect((again === goal ? card(phone) : page.getByTestId('live-stack')).locator('.pd-card-value').first()).toHaveText('1');
+    await again.click();
+  }
   await expect.poll(() => scoreOn(air)).toBe('2');
   await expect(card(phone).locator('.pd-card-value').first()).toHaveText('2');
   await expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${SCORE}"]`).locator('#much1')).toHaveText('2');
@@ -304,7 +309,32 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await row(phone, 'Goal! Team 1').getByTestId('phone-play').click();
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Sending');
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Not confirmed', { timeout: 15_000 });
-  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output.');
+  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output. Play is back within 30 seconds.');
+  await phone.setViewportSize({ width: 360, height: 664 });
+  expect(await phone.getByTestId('phone-line').evaluate((p) => p.scrollHeight <= p.clientHeight), 'the line shows all of it').toBe(true);
+  // With a notice at the foot (here only the room it reserves) the page ends above it, and the buttons
+  // between head and foot scroll in what is left.
+  const reserve = (room: string) => phone.evaluate((px) => document.documentElement.style.setProperty('--storage-notice-height', px), room);
+  await reserve('200px');
+  const foot = (await phone.locator('.phone-foot').boundingBox())!;
+  const body = (await phone.locator('.phone-body').boundingBox())!;
+  expect(foot.y + foot.height, 'the page ends above a notice').toBeLessThanOrEqual(464);
+  expect(body.y + body.height, 'the buttons end above the foot').toBeLessThanOrEqual(foot.y + 0.5);
+  expect(body.height, 'the buttons keep some room').toBeGreaterThan(200);
+  await reserve('0px');
+  // A failed save stands above the foot, moves nothing, and every row can be scrolled clear of it (#4923).
+  const stood = await phone.locator('.phone-foot').boundingBox();
+  await phone.evaluate(() => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: 'Browser storage is full.' } })));
+  const failed = phone.getByTestId('storage-alert');
+  const above = (await failed.boundingBox())!;
+  expect(await phone.locator('.phone-foot').boundingBox()).toEqual(stood);
+  expect(above.y + above.height, 'the notice ends above the foot').toBeLessThanOrEqual(stood!.y);
+  const lastOut = phone.getByTestId('phone-out').last();
+  await phone.locator('.phone-body').evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  const out = (await lastOut.boundingBox())!;
+  expect(out.y + out.height, 'the last Out is clear of the notice').toBeLessThanOrEqual(above.y);
+  await failed.getByTestId('storage-alert-close').click();
+  await phone.setViewportSize({ width: 390, height: 664 });
   await goal.click();
   await row(phone, 'Penalty').getByTestId('phone-out').click();
   // Out has moved nothing yet, and the page does not say that it has. A Play on its layer would replace it.
@@ -327,10 +357,14 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await phone.unrouteAll({ behavior: 'ignoreErrors' });
 
   // Offline: every button is off.
+  const sync = await phone.evaluateHandle(() => __noacgImport('/src/backend/syncController.ts'));
   await phone.context().setOffline(true);
   await expect(phone.getByTestId('phone-line')).toHaveText('No connection. Nothing can be sent.');
   await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
   await expect(phone.getByTestId('verb-out-all')).toBeDisabled();
+  // A sync the connection cut says so on other pages, at the foot, where this one has its unlock button.
+  expect(await sync.evaluate(async (m) => { await m.syncNow(); return m.getSyncState().phase; })).toBe('error');
+  await expect(phone.getByTestId('account-save-notice')).toHaveCount(0);
   await phone.context().setOffline(false);
   await unlock(phone);
   await phone.waitForTimeout(30_000);
@@ -357,6 +391,13 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
       await deleteAccountByEmail(admin, stranger);
     }
   }
+  // The account is gone without a press on Sign out: the notice brings the way back in at once.
+  await phone.evaluate(async () => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    await (await getSupabase())!.auth.signOut({ scope: 'local' });
+  });
+  await expect(phone.getByTestId('phone-line')).toHaveText('Sign in to run this show.');
+  await expect(phone.getByTestId('account-save-notice').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await phone.context().close();
   await air.context().close();
 });

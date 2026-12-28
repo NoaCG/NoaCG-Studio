@@ -277,3 +277,10 @@ test('a Take on the same layer number in another OBS scene leaves a held join ow
   assert.deepEqual(steps({ liveCue: { B: 'b', E: 'e' }, tookAt: { B: 1, E: 2 } }), ['take B'], 'E is in no scene');
   assert.ok(steps({ liveCue: { B: 'b', D: 'd' }, tookAt: { B: 1, D: 2 } }).includes('take B'), 'D is on demand');
 });
+
+test('#4878: a command a later press took the place of is no failure, and the rest of the Ready goes', async () => {
+  const steps = [{ action: 'take', graphic: 'A' }, { action: 'take', graphic: 'B' }];
+  const sent = [];
+  const done = await sendReady({ live: () => true, stopped: () => false, send: async (s) => (sent.push(s.graphic), s.graphic === 'A' ? { ok: false, note: 'A later press replaced it.', replaced: true } : { ok: true, note: null }) }, steps);
+  assert.deepEqual([sent, done], [['A', 'B'], { failed: [], rest: [] }]);
+});

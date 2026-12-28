@@ -342,7 +342,9 @@ function stagedLines() {
     // A one- or two-character leaf is a glyph, a letter chip or a single digit: it cannot
     // wrap, so it has no room to be held to - and reserving one clipped sn03's avatar, whose
     // icon sits inside a fixed circular frame that was never ours to resize.
-    if (text.length < 3) continue;
+    // A line fitted before goes through the fit all the same: "NY" after a long name kept its smaller
+    // size, its second row and its centring.
+    if (text.length < 3 && !el.stageFitted) continue;
     if (el.className && String(el.className).indexOf('noacg-data-source') >= 0) continue;
     if (el.noacgStageRows) stageUnpin(el);                  // the clamp a strip set is not the design's
     // A DESIGN THAT ALREADY BOUNDS ITS OWN LINE IS LEFT ALONE. \`-webkit-line-clamp\` is the
@@ -357,7 +359,16 @@ function stagedLines() {
   return out;
 }
 
-${STAGE_FIT_HEAD_V2}  for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
+${STAGE_FIT_HEAD_V2}  // Every line back to its design size first: a line fitted beside a neighbour that still had its last
+  // size found another width than it would find next time, and the same names took one row on one
+  // update and two on the next.
+  for (var k = 0; k < lines.length; k++) stageDesignSize(lines[k]);
+  for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
+  // A line fitted early can lose width to one fitted after it (the columns of a bracket share the
+  // panel), wrap again inside its pin and lie on the line below. Such a line is fitted once more.
+  for (var j = 0; j < lines.length; j++) {
+    if (lines[j].style.height && stageOutgrown(lines[j])) fitOneStagedLine(lines[j]);
+  }
   holdStageStrips(lines);
   holdStageHeight();
 }
@@ -450,6 +461,40 @@ function stageRowCount(el) {
   return tops.length || 1;
 }
 
+// Whether the wrapped rows need more height than the line's box has. Counted in ROWS: two tight rows
+// can stand well past the box and still report less than half a row of \`scrollHeight\`, because the
+// box's own padding, or the room its one row had to spare, swallows the difference.
+function stageOutgrown(el) {
+  var rows = stageRowCount(el);
+  if (rows < 2) return false;
+  var cs = window.getComputedStyle(el);
+  var need = rows * stageLineHeight(el, cs, parseFloat(cs.fontSize)) +
+    (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) +
+    (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+  return need > stageLayoutHeight(el, cs) + 1;
+}
+
+// HOW FAR A WORD OUTGREW ITS LINE: the width of the widest word that broke over two rows, against
+// the line's own, and 1 when none broke. A broken word fits the width by definition, so nothing else
+// here sees it: "PARLIAMENTAR / Y ELECTION" stood in ss02's two rows at full size. A word ends at a
+// space, a hyphen or a slash, and scripts written without spaces are left alone.
+function stageBrokenWord(el, limit, turn) {
+  var text = el.firstChild;
+  if (!(limit > 0) || !text || text.nodeType !== 3 || stageRowCount(el) < 2) return 1;
+  var range = document.createRange();
+  var words = /[^\\s\\-\\u2010-\\u2015\\/\\u00ad\\u200b\\u0e00-\\u0e7f\\u3000-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uffef]{2,}/g;
+  var worst = 1;
+  for (var m = words.exec(text.data); m; m = words.exec(text.data)) {
+    range.setStart(text, m.index);
+    range.setEnd(text, m.index + m[0].length);
+    var rects = range.getClientRects();
+    var width = 0;
+    for (var i = 0; i < rects.length; i++) width += stageRectWidth(rects[i], turn);
+    if (rects.length > 1 && Math.abs(rects[rects.length - 1].top - rects[0].top) > rects[0].height / 2) worst = Math.max(worst, 1.01 * width / limit);
+  }
+  return worst;
+}
+
 // THE TURN A LINE STANDS UNDER: every transform from it to the top, as the four numbers of one
 // matrix, or null when they leave it as laid out (a move does). A rect is the box after them, so an
 // update during an entrance, or a line on a leaning panel, read its widths through the motion and
@@ -524,6 +569,17 @@ function drawnBoxOf(el) {
   return null;
 }
 
+// Whether the line draws its own tile, or is the only thing drawn in one. Read off the elements and
+// never off the texts: a name whose neighbours are empty today is still a name among others. The
+// panel itself is no tile.
+function stageAlone(el, cs) {
+  if (stagePaints(cs)) return true;
+  var tile = drawnBoxOf(el);
+  if (!tile || stageFitBoxes().indexOf(tile) >= 0) return false;
+  for (var p = el.parentNode; p.children.length === 1; p = p.parentNode) if (p === tile) return true;
+  return false;
+}
+
 // Whether an element draws a box of its own: a ground, a picture or a border.
 function stagePaints(cs) {
   var bg = cs.backgroundColor;
@@ -551,16 +607,50 @@ function stageUnpin(el) {
   el.noacgStageRows = null;
 }
 
-function fitOneStagedLine(el) {
-  el.style.fontSize = '';                       // back to the design size before measuring
+// A line back at its design's size and wrapping. Its pinned height stays: that is the room it has.
+function stageDesignSize(el) {
+  el.style.fontSize = '';
   el.style.maxWidth = '';
-  el.style.minHeight = '';
-  el.style.paddingBottom = '';
-  // …and back to the design's own wrapping. A line this function let wrap stays wrapping, so the next
-  // update (a goal, with the same names) would not see it run out of its width and would fit it by
-  // another rule: a long period name left sb05 97px tall after one update and 145px after two.
+  // …and at the design's own wrapping. A line the fit let wrap stays wrapping, so the next update (a
+  // goal, with the same names) would not see it run out of its width and would fit it by another
+  // rule: a long period name left sb05 97px tall after one update and 145px after two.
   el.style.whiteSpace = '';
   el.style.overflowWrap = '';
+}
+
+// A NAME IN A LIST GIVES UP ONLY WHAT IT MUST. A name a little too long wraps, reads as twice too
+// tall and drops to 71% at once, where 95% would have kept it on its row: "Nico Hulkenberg" stood
+// smaller than "Max Verstappen" on tt01. So the size is looked for once more, between the one that
+// fits and the last that did not. Only for the rows a list builds (a field's own line has an id):
+// they stand under each other, where the difference shows.
+function stageGrowBack(el, tooBig, over, limitW, turn) {
+  // Scaled to nothing it has no rows to count, so it keeps the size it has.
+  if (turn && Math.abs(turn[0] * turn[3] - turn[1] * turn[2]) < 0.01) return;
+  var fits = parseFloat(window.getComputedStyle(el).fontSize);
+  if (!stageFitsAt(el, fits, over, limitW, turn)) return;
+  for (var step = 0; step < 5 && tooBig - fits > 0.5; step++) {
+    var size = (tooBig + fits) / 2;
+    if (stageFitsAt(el, size, over, limitW, turn)) fits = size;
+    else tooBig = size;
+  }
+  el.style.fontSize = fits + 'px';
+}
+
+// Whether the line fits its room at this size, by the measures fitOneStagedLine shrinks by.
+function stageFitsAt(el, size, over, limitW, turn) {
+  el.style.fontSize = size + 'px';
+  // One row, smaller than drawn, is never taller than the design's own row.
+  if (over > 0 && stageRowCount(el) > 1 && el.scrollHeight / over > 1.005) return false;
+  var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el), turn);
+  return !(limit > 0) || Math.max(stageTextWidth(el, turn) / limit, stageBrokenWord(el, limit, turn)) <= 1.005;
+}
+
+function fitOneStagedLine(el) {
+  // Not a \`noacg\` name: control/machineFollow.ts reads those as the runtime's own words.
+  el.stageFitted = true;                   // a one-letter text is fitted from here on too
+  stageDesignSize(el);                          // back to the design size before measuring
+  el.style.minHeight = '';
+  el.style.paddingBottom = '';
   el.style.textAlign = '';
   el.noacgStageRows = null;
   var cs = window.getComputedStyle(el);
@@ -722,6 +812,7 @@ function fitOneStagedLine(el) {
   // grown the panel, so only its width is judged - a held chip still shrinks a number it cannot
   // hold (owner, 2026-11-12: numbers keep their drawn size when the digit count changes).
   var oneRowFigure = stageIsFigure(el.textContent) && stageRowCount(el) <= 1;
+  var tooBig = 0;                             // the smallest size that still did not fit
   for (var pass = 0; pass < 4; pass++) {
     var tallBy = oneRowFigure ? 1 : over > 0 ? (el.scrollHeight / over) : 1;
     // Sideways too: a line inside a fixed row or a HELD chip cannot reflow, so it runs out of the
@@ -731,7 +822,7 @@ function fitOneStagedLine(el) {
     // there on screen. What it has to fit inside is the furniture around it.
     var wideBy = 1;
     var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el), turn);
-    if (limit > 0) wideBy = stageTextWidth(el, turn) / limit;
+    if (limit > 0) wideBy = Math.max(stageTextWidth(el, turn) / limit, stageBrokenWord(el, limit, turn));
     if (tallBy <= 1.005 && wideBy <= 1.005) break;    // it fits - leave the size alone
     var current = parseFloat(window.getComputedStyle(el).fontSize);
     // A wrapped block's height falls with the SQUARE of the size (shorter text, shorter rows),
@@ -741,9 +832,12 @@ function fitOneStagedLine(el) {
     var byWidth = wideBy > 1 ? (1 / wideBy) : 1;
     var next = Math.max(floor, current * Math.min(byHeight, byWidth));
     if (next >= current) break;                 // no progress left to make
+    tooBig = current;
     el.style.fontSize = next + 'px';
     if (next === floor) break;                  // at the floor: as small as it may go
   }
+  if (tooBig && !el.id && !multicol) stageGrowBack(el, tooBig, oneRowFigure ? 0 : over, limitW, turn);
+
   // PAST THE FLOOR THE LINE TAKES THE ROWS IT NEEDS. The reserve only holds the panel while the
   // words can still be shrunk into it; a value still too tall at the type floor kept its one-row
   // pin, and the rows it needed spilled out of that box, where the reveal mask or the panel's edge
@@ -751,13 +845,13 @@ function fitOneStagedLine(el) {
   // on al09). The panel already lets go at this point (holdOneStageBox writes a floor, not a
   // height), so the line lets go too: the mask grows to the words, and the panel grows only when
   // the mask has no room of its own to give. Only ever past the floor, so every value that fits
-  // keeps exactly the reserve it had. A whole row has to be spilling, not a pixel of rounding or a
-  // box's own padding, and a line that governs itself (a drawn tile, \`limitW\`) keeps its tile.
+  // keeps exactly the reserve it had. A row has to be spilling, not a pixel of rounding or a box's
+  // own padding, and a line that governs itself (a drawn tile, \`limitW\`) keeps its tile.
   if (!limitW && !multicol && !oneRowFigure && over > 0) {
     var atCs = window.getComputedStyle(el);
     var atSize = parseFloat(atCs.fontSize);
     var spill = el.scrollHeight - over;
-    if (atSize <= floor + 0.01 && spill > stageLineHeight(el, atCs, atSize) / 2) el.style.height = '';
+    if (atSize <= floor + 0.01 && (spill > stageLineHeight(el, atCs, atSize) / 2 || stageOutgrown(el))) el.style.height = '';
   }
   // A LINE THAT TRIMS ITSELF, AND PAINTS NOTHING, LETS GO THE SAME WAY. A scoreboard name capped at
   // a width hides its own overflow, so once it wraps past the floor the pin above does not bleed a
@@ -783,10 +877,11 @@ function fitOneStagedLine(el) {
 
   // ONCE IT HAS WRAPPED, CENTRE IT. A label that took two rows inside a tile was drawn as one,
   // and a ragged left edge in a coloured square reads as a mistake rather than a choice; centred,
-  // two short rows read as the label they are. Only inside a drawn box, and only once the line
-  // actually occupies more rows than the design gave it - a single row keeps the alignment its
-  // designer chose.
-  if (box) {
+  // two short rows read as the label they are. Only for a line that draws its own box or stands
+  // alone in one (sb18's event word on its orange), and only once it actually occupies more rows
+  // than the design gave it - a single row, and a name among others however it wraps, keep the
+  // alignment their designer chose.
+  if (box && stageAlone(el, cs)) {
     var lh = stageLineHeight(el, window.getComputedStyle(el), design);
     if (lh > 0 && el.scrollHeight > lh * 1.5) el.style.textAlign = 'center';
   }

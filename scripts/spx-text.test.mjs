@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const { SPX_TEXT_JS, SPX_TYPED_JS, spxTextJs, spxTextScript, keepsNoFileWord, SPX_TEXT_SCRIPT_ID } = await import('../src/export/spxText.ts');
+const { SPX_TEXT_JS, SPX_TYPED_JS, spxTextJs, spxTextScript, keepsNoFileWord, emptiableFields, SPX_TEXT_SCRIPT_ID } = await import('../src/export/spxText.ts');
 /** The source of NoaCG's animation code, which stands in the graphic between its two marks. */
 const ANIM_SOURCE = readFileSync(new URL('../src/templates/shared/animRuntime.ts', import.meta.url), 'utf8').replace(/\/\* == [A-Z ]*ANIMATION/g, '');
 
@@ -208,13 +208,13 @@ test('the script tag carries the id the import door strips it by', () => {
   assert.doesNotMatch(spxTextJs(['f0']), /=>|\blet\b|\bconst\b|`|\?\./);
 });
 
-/** The rule as the OGraf wrapper runs it (issue #1047): spxTyped(fields, asText, files) on the
- *  data SPX 1.4 hands load() and updateAction(), already parsed. */
-function spxTyped(fields, asText, files, keepsWord) {
+/** The rule as the OGraf wrapper runs it (issue #1047): spxTyped() on the data SPX 1.4 hands
+ *  load() and updateAction(), already parsed. */
+function spxTyped(fields, asText, files, keepsWord, emptiable) {
   const context = {};
   vm.createContext(context);
   vm.runInContext(SPX_TYPED_JS, context);
-  return context.spxTyped(fields, asText, files, keepsWord);
+  return context.spxTyped(fields, asText, files, keepsWord, emptiable);
 }
 
 test('an OGraf payload SPX escaped comes back as typed, once only', () => {
@@ -247,7 +247,8 @@ test('a file that is named none is a file', () => {
 
 /** The package's own script for a graphic with one file list field. */
 const packaged = (templateJs, field) =>
-  spxTextScript({ fields: [{ field, ftype: 'filelist' }], html: '', js: templateJs }).replace(/<\/?script[^>]*>/g, '');
+  inTag(spxTextScript({ fields: [{ field, ftype: 'filelist' }], html: '', js: templateJs }));
+const inTag = (tag) => tag.slice(tag.indexOf('>') + 1, tag.lastIndexOf('</script>'));
 
 test('the Picture graphic, which has no setFieldValue, hides on no file', () => {
   const { el, spxUpdate } = page({ script: packaged(PICTURE_JS, 'f0'), templateJs: PICTURE_JS });
@@ -285,4 +286,60 @@ test('the OGraf rule reads no file the same way', () => {
   assert.deepEqual({ ...spxTyped(sent, true, ['f1']) }, { f0: 'none', f1: '' });
   assert.deepEqual({ ...spxTyped(sent, false, ['f1'], false) }, { f0: 'none', f1: '' });
   assert.deepEqual({ ...spxTyped(sent, false, ['f1'], true) }, sent);
+});
+
+// AN EMPTIED FIELD (issue #4935): SPX leaves an empty value out of a rundown item's data, so the
+// page kept its example text. The item's id, `epochID`, is what marks data from a rundown item.
+
+const FIELDS = [
+  { field: 'f0', ftype: 'textfield' }, { field: 'f1', ftype: 'textarea' }, { field: 'f2', ftype: 'number' }, { field: 'f3', ftype: 'filelist' },
+  { field: 'f4', ftype: 'dropdown', items: [{ text: 'None', value: '' }, { text: 'One', value: '1' }] },
+  { field: 'f5', ftype: 'dropdown', items: [{ text: 'One', value: '1' }] },
+  { field: 'f6', ftype: 'color' }, { field: 'f7', ftype: 'checkbox' }, { field: 'f8', ftype: 'hidden' },
+];
+const EMPTIED = ['f0', 'f1', 'f2', 'f3', 'f4'];
+const KEPT = ['f5', 'f6', 'f7', 'f8'];
+/** The package's script over a page that shows an example in every field. `shown()` is what airs. */
+function example(templateJs) {
+  const p = page({ script: inTag(spxTextScript({ fields: FIELDS, html: '', js: '' })), templateJs });
+  for (const { field } of FIELDS) p.el(field).textContent = 'example';
+  return { ...p, shown: () => Object.fromEntries(FIELDS.map(({ field }) => [field, p.elements[field].textContent])) };
+}
+const all = (ids, value) => Object.fromEntries(ids.map((id) => [id, value]));
+
+test('a field emptied in an SPX rundown item goes on air empty, one SPX cannot empty keeps its default', () => {
+  assert.deepEqual(emptiableFields(FIELDS), EMPTIED);
+  const web = example();
+  web.spxUpdate({ epochID: '1798492449644' });
+  assert.deepEqual(web.shown(), { ...all(EMPTIED, ''), ...all(KEPT, 'example') });
+  // Through a CasparCG server that SPX drives, each arrives as the text `undefined`.
+  const caspar = example();
+  caspar.spxUpdate({ ...all(FIELDS.map((f) => f.field), 'undefined'), epochID: '1798492449644' });
+  assert.deepEqual(caspar.shown(), { ...all(EMPTIED, ''), ...all(KEPT, 'example') });
+});
+
+test('a value SPX does send for a rundown item arrives as it was', () => {
+  const { spxUpdate, shown } = example();
+  const sent = { f0: ' ', f1: 'none', f2: '0', f3: './images/a.png', f4: '1', f5: '1', f6: '#fff', f7: '0', f8: 'x' };
+  spxUpdate({ ...sent, epochID: '1' });
+  assert.deepEqual(shown(), sent);
+});
+
+test('data that names no rundown item stays partial, and none at all leaves the example', () => {
+  const { context, shown } = example();
+  assert.deepEqual(shown(), all(FIELDS.map((f) => f.field), 'example'));
+  for (const data of [{}, { f0: 'Ada' }, { f0: 'Ada', epochID: '' }]) context.update(JSON.stringify(data));
+  context.update({ f0: 'Ada' });
+  assert.deepEqual(shown(), { ...all(FIELDS.map((f) => f.field), 'example'), f0: 'Ada' });
+});
+
+test('an imported SPX template is not told about a field SPX left out', () => {
+  const { context, spxUpdate } = example('var seen; function update(data) { seen = JSON.parse(data); }');
+  spxUpdate({ f0: 'Ada', epochID: '1' });
+  assert.deepEqual({ ...context.seen }, { f0: 'Ada', epochID: '1' });
+});
+
+test('the OGraf rule empties the fields its package names', () => {
+  assert.deepEqual({ ...spxTyped({ f0: 'Ada', epochID: '1' }, true, [], false, ['f0', 'f1']) }, { f0: 'Ada', f1: '', epochID: '1' });
+  assert.deepEqual({ ...spxTyped({ f0: 'Ada' }, true, [], false, ['f0', 'f1']) }, { f0: 'Ada' });
 });

@@ -205,12 +205,12 @@ function drawSeveral({ name, rundowns }) {
 }
 
 /** Whether an answer has nothing in it that the person did not read before the press. */
-const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], follow = [], renamed = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
-  && ![leftOut, lost, typed, follow, renamed].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
+const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], follow = [], renamed = [], still = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
+  && ![leftOut, lost, typed, follow, renamed, still].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
 
 /** What Studio says to it, before anything there changes. */
 function drawPlan(told, changed = told.changed) {
-  const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [] } = told;
+  const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [], still = [] } = told;
   if (unconfirmed) return drawUnconfirmed(unconfirmed);
   if (taken) return drawThere(taken);
   if (several) return drawSeveral(several);
@@ -249,6 +249,8 @@ function drawPlan(told, changed = told.changed) {
     nearlyFull(storage) && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
     typed.length > 0 && drawTyped(typed),
     follow.length > 0 && line(`What you typed under the picture of ${named(follow)} does not show where it follows shared data. Change that data in Studio`),
+    still.slice(0, 3).map(({ label, text }) => line(`The cue “${label}” still says “${text}”, which was replaced in its graphic`, { class: 'bad' })),
+    still.length > 3 && line(`${still.length - 3} more cues still say old texts`, { class: 'bad' }),
     only && line('This rundown is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
     stop && line(error, { class: 'bad' }),
     stop && mend,

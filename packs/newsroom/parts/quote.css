@@ -1,0 +1,9 @@
+.quote { position: absolute; right: 0; bottom: 240px; margin-bottom: calc(186px * var(--scale) - 186px); width: 720px; opacity: 0; }
+.quote .desk-bar { min-height: S(16); padding: S(9) 96px S(9) S(48); }
+.quote .desk-bar.is-bare { padding-top: 0; padding-bottom: 0; }
+.quote .desk-label { max-width: 576px; }
+.quote .desk-sheet { padding: S(30) 96px S(28) S(48); }
+.quote-mark { display: block; width: S(84); height: S(56); margin-bottom: S(20); fill: var(--accent); }
+.quote-words { max-width: 576px; font-size: Z(48); font-weight: 600; line-height: 1.2; letter-spacing: -0.008em; }
+.quote-who { max-width: 576px; margin-top: S(24); font-family: var(--font-numeric); font-size: Z(32); font-weight: 700; line-height: 1.2; }
+.quote-what { max-width: 576px; font-family: var(--font-numeric); font-size: Z(28); font-weight: 500; line-height: 1.25; color: var(--text-dim); }
