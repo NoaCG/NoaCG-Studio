@@ -18,10 +18,9 @@ import { cueKind } from '../model/controlCue';
 import { folderMode, type Place } from '../model/showFolders';
 import { ownSheetGraphics, type CueBookEdit, type Show } from '../model/shows';
 import type { BookColumn, BookSheet } from './bookFile';
-import { asCell, NAME, oneEach, same, tabNamesOf, valueOf, wordOf } from './cellWords';
+import { asCell, NAME, oneEach, pressedFields, same, tabNamesOf, valueOf, wordOf } from './cellWords';
 import { sheetFields } from './cueSheet';
 import { isQuizBoard } from './messageStaging';
-import { pressedFields } from './makeSheet';
 import { norm, quizFields } from './quizSheet';
 import { cellName, type NoValueCell } from './sheetSource';
 

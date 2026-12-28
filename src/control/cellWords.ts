@@ -3,6 +3,7 @@
 // Creator (creator/src/showbook.mjs).
 
 import type { FieldDescriptor } from '../model/fieldModel';
+import { eventButtons } from './controlModel';
 import { cellValue } from './cueSheet';
 import { norm } from './quizSheet';
 
@@ -68,4 +69,9 @@ export function oneEach(names: readonly string[], taken: readonly string[], cut:
 export function tabNamesOf(names: readonly string[], taken: readonly string[]): string[] {
   const clean = names.map((name) => asCell(name).replace(/[[\]:*?/\\]+/g, ' ').replace(/\s+/g, ' ').replace(/^[' ]+|[' ]+$/g, '').slice(0, 31).replace(/[' ]+$/, '') || 'Graphic');
   return oneEach(clean, taken, (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
+}
+
+/** The fields a graphic's own buttons change: the score, a clock, a penalty. */
+export function pressedFields(js: string): Set<string> {
+  return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));
 }

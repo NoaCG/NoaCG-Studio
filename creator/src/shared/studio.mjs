@@ -616,8 +616,8 @@ function numberText(raw) {
   const digits = text2.slice(/^[-+\u2212]/.test(text2) ? 1 : 0, text2.endsWith("%") ? -1 : void 0).trim();
   const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
   if (!form) return null;
-  const plain3 = (form[1] ? digits.replace(form[1], "") : digits).replace(",", ".");
-  return minus ? `-${plain3}` : plain3;
+  const plain2 = (form[1] ? digits.replace(form[1], "") : digits).replace(",", ".");
+  return minus ? `-${plain2}` : plain2;
 }
 function valueFor(field, raw) {
   if (raw.trim() === "") return "";
@@ -697,8 +697,8 @@ function validAuthoredLoop(loop, duration, keys) {
   const delay = loop.repeatDelay ?? 0;
   if (!fitsStoredTime(from) || !fitsStoredTime(to) || from < 0 || to <= from || to > duration || !fitsStoredTime(delay) || delay < 0 || !hasMovingKeys(keys) || !Number.isSafeInteger(loop.repeat) || loop.repeat < -1) return false;
   if (!keys.every((key, index) => Number.isFinite(key.value) && key.time >= from && key.time <= to && (index === 0 || key.time > keys[index - 1].time))) return false;
-  const phase = loop.phase ?? 0, window2 = shared().window(loop);
-  return fitsStoredTime(phase) && phase >= 0 && phase < (loop.repeat < 0 ? window2.lap : window2.total) && (loop.repeat < 0 || window2.total < 1e7);
+  const phase = loop.phase ?? 0, window = shared().window(loop);
+  return fitsStoredTime(phase) && phase >= 0 && phase < (loop.repeat < 0 ? window.lap : window.total) && (loop.repeat < 0 || window.total < 1e7);
 }
 
 // src/assets/animationLiteral.ts
@@ -1189,7 +1189,7 @@ function matchTitle(title, leaves) {
   return hits;
 }
 var sourcePrefix = (sourceId, kind) => `${kind}.${sourceId}`;
-function proposeMapping(fields, offered, current2, refuses, holds = () => true) {
+function proposeMapping(fields, offered, current, refuses, holds = () => true) {
   const leaves = offered.map((o) => ({ path: o.path, value: o.sample, text: o.sample }));
   const byLabel = (title) => {
     const want = normalize(title);
@@ -1197,7 +1197,7 @@ function proposeMapping(fields, offered, current2, refuses, holds = () => true) 
     return [.../* @__PURE__ */ new Set([...named, ...matchTitle(title, leaves)])];
   };
   return fields.map((field) => {
-    const base = { fieldId: field.key, label: field.label, current: current2[field.key] ?? null };
+    const base = { fieldId: field.key, label: field.label, current: current[field.key] ?? null };
     if (refuses(field.key)) return { ...base, status: "refused", path: null, candidates: [] };
     const fits = offered.filter((o) => holds(field.key, o.sample));
     const keyed = fits.find((o) => o.key === field.key);
@@ -1212,14 +1212,14 @@ function proposeMapping(fields, offered, current2, refuses, holds = () => true) 
 function controlName(label, section) {
   const head = section === void 0 ? "" : section.trim();
   if (!head) return label;
-  const plain3 = (s) => s.toLowerCase().replace(/\s+/g, " ").trim();
-  return plain3(label).startsWith(plain3(head)) ? label : `${head} ${label}`;
+  const plain2 = (s) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  return plain2(label).startsWith(plain2(head)) ? label : `${head} ${label}`;
 }
 function labelCarriesDelta(button, label) {
   const deltas = Object.values(button.adjust || {});
   if (deltas.length === 0) return false;
-  const plain3 = label.replace(/[−–—]/g, "-");
-  return deltas.every((delta) => plain3.includes(`${delta > 0 ? "+" : ""}${delta}`));
+  const plain2 = label.replace(/[−–—]/g, "-");
+  return deltas.every((delta) => plain2.includes(`${delta > 0 ? "+" : ""}${delta}`));
 }
 
 // src/control/actionButtons.ts
@@ -1312,7 +1312,7 @@ var actionButtons = createActionButtons({ controlName, labelCarriesDelta });
 var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)})({ controlName: (${String(controlName)}), labelCarriesDelta: (${String(labelCarriesDelta)}) });`;
 
 // src/control/adjustedValue.ts
-function adjustedValue(current2, delta, min) {
+function adjustedValue(current, delta, min) {
   const read = (value) => {
     const found = /^\s*([+-]?\d*)(?:\.(\d+)|,(\d{1,2})(?!\d))?(?:e([+-]?\d{1,2}))?/i.exec(value);
     const whole = found && found[1] || "";
@@ -1321,7 +1321,7 @@ function adjustedValue(current2, delta, min) {
     const sized = /\d/.test(whole + part) ? (/\d/.test(whole) ? whole : whole + "0") + "." + (part || "0") + "e" + power : "0";
     return { figure: Number(sized), places: Math.max(0, part.length - power) };
   };
-  const from = read(current2 === null || current2 === void 0 ? "" : String(current2));
+  const from = read(current === null || current === void 0 ? "" : String(current));
   const by = read(String(delta));
   if (delta < 0 && typeof min === "number" && from.figure + delta < min) return String(Math.min(from.figure, min));
   return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
@@ -1445,11 +1445,11 @@ function midiMessage(control) {
     return { problem, message };
   }
   const [first, second] = midiDataNames(type);
-  const channel2 = whole(control.channel, 1, 16, "The channel");
+  const channel = whole(control.channel, 1, 16, "The channel");
   const data1 = whole(control.data1, 0, 127, `The ${first.toLowerCase()}`);
-  if (type === "program") return { problem, message: { type, channel: channel2, data1 } };
+  if (type === "program") return { problem, message: { type, channel, data1 } };
   const data2 = whole(control.data2, type === "note-on" ? 1 : 0, 127, `The ${second.toLowerCase()}`);
-  return { problem, message: { type, channel: channel2, data1, data2 } };
+  return { problem, message: { type, channel, data1, data2 } };
 }
 var COMPANION_ADDRESS = "127.0.0.1:8000";
 function companionAddressProblem(address) {
@@ -1673,8 +1673,8 @@ function sheetShapeFor(graphic, rows, fields = []) {
     const head = filled[0]?.map(word) ?? [];
     if (head.includes("field id") && head.includes("value")) return "values";
     const headed = ["name", "field"].includes(head[0]) && head[1] === "value";
-    const matching2 = filled.filter((r) => names.has(word(r[0]))).length;
-    if (matching2 > (headed ? 0 : 1) || matching2 * 2 > filled.length) return "values";
+    const matching = filled.filter((r) => names.has(word(r[0]))).length;
+    if (matching > (headed ? 0 : 1) || matching * 2 > filled.length) return "values";
   }
   return format.adapter;
 }
@@ -1825,13 +1825,13 @@ function tableValues(rows, noValue, blanks) {
   for (const cell of cells) at.set(cell.key, [...at.get(cell.key) ?? [], cell]);
   const leaves = {};
   const labels = {};
-  const held2 = [];
+  const held = [];
   const problems = [];
   const unread = [];
   for (const [key, [cell, again]] of at) {
     const by = lost.get(`${cell.row}:${cell.col}`);
     if (again || by) {
-      held2.push(`values.${key}`);
+      held.push(`values.${key}`);
       if (again) problems.push(`${cell.label} is in ${cellName(cell)} and ${cellName(again)}, so it keeps its value`);
       else unread.push({ row: cell.row, col: cell.col, by });
       continue;
@@ -1842,7 +1842,7 @@ function tableValues(rows, noValue, blanks) {
   for (const c of noValue) if (c.col === 0 || !cells.some((o) => o.row === c.row)) unread.push({ row: c.row, col: c.col, by: c });
   if (unread.length > 0) problems.push(`No value in ${cellNames(failedRanges(unread))}, so ${unread.length === 1 ? "its field keeps what it has" : "their fields keep what they have"}`);
   const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
-  return { leaves, labels, preview, problems, held: held2, byFieldId: false };
+  return { leaves, labels, preview, problems, held, byFieldId: false };
 }
 function keyedValues(rows, noValue, blanks) {
   if (isTableSheet(rows)) return tableValues(rows, noValue, blanks);
@@ -1884,16 +1884,16 @@ function keyedValues(rows, noValue, blanks) {
   }
   const leaves = {};
   const labels = {};
-  const held2 = [];
+  const held = [];
   for (const [key, { rows: at2, value, label, lost: cell }] of seen) {
     if (at2.length > 1) {
       problems.push(`${key} is on rows ${at2.join(" and ")}, so it keeps its value`);
-      held2.push(`values.${key}`);
+      held.push(`values.${key}`);
       continue;
     }
     if (cell) {
       unread.push({ row: at2[0] - 1, col: valueAt, by: cell });
-      held2.push(`values.${key}`);
+      held.push(`values.${key}`);
       continue;
     }
     leaves[`values.${key}`] = value;
@@ -1901,7 +1901,7 @@ function keyedValues(rows, noValue, blanks) {
   }
   if (unread.length > 0) problems.push(`No value in ${cellNames(failedRanges(unread))}, so ${unread.length === 1 ? "its field keeps what it has" : "their fields keep what they have"}`);
   const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
-  return { leaves, labels, preview, problems, held: held2, byFieldId: template };
+  return { leaves, labels, preview, problems, held, byFieldId: template };
 }
 var fieldValue = valueFor;
 
@@ -2587,10 +2587,10 @@ function same(d, a, b) {
 function oneEach(names, taken, cut) {
   const used = new Set(taken.map((t) => t.toLowerCase()));
   const often = (name) => names.filter((n) => n.toLowerCase() === name.toLowerCase()).length > 1 || used.has(name.toLowerCase());
-  const plain3 = names.map((name) => !often(name));
-  names.forEach((name, i) => plain3[i] && used.add(name.toLowerCase()));
+  const plain2 = names.map((name) => !often(name));
+  names.forEach((name, i) => plain2[i] && used.add(name.toLowerCase()));
   return names.map((name, i) => {
-    if (plain3[i]) return name;
+    if (plain2[i]) return name;
     for (let n = 1; ; n += 1) {
       const numbered = cut(name, ` ${n}`);
       if (used.has(numbered.toLowerCase())) continue;
@@ -2603,1023 +2603,6 @@ function tabNamesOf(names, taken) {
   const clean = names.map((name) => asCell(name).replace(/[[\]:*?/\\]+/g, " ").replace(/\s+/g, " ").replace(/^[' ]+|[' ]+$/g, "").slice(0, 31).replace(/[' ]+$/, "") || "Graphic");
   return oneEach(clean, taken, (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
 }
-
-// raw:/home/user/show/src/assets/OFL.txt
-var OFL_default = 'NoaCG Studio bundles seventeen fonts. Each is licensed under the SIL Open Font\nLicense, Version 1.1, reproduced in full below. The copyright notice for every\nbundled font follows; the licence text after them applies to all seventeen.\n\nCopyright 2020 The Inter Project Authors (https://github.com/rsms/inter)\nCopyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)\nCopyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)\nCopyright 2018 The Manrope Project Authors (https://github.com/sharanda/manrope)\nCopyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)\nCopyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)\nCopyright © 2010 by Dharma Type.\nCopyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display"\nCopyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)\nCopyright © 2017 IBM Corp. with Reserved Font Name "Plex"\nCopyright 2020 The Libre Franklin Project Authors (https://github.com/googlefonts/Libre-Franklin)\nCopyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)\nCopyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)\nCopyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)\nCopyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders)\nCopyright 2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira)\nCopyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)\n\nOf these, "Playfair Display" and "Plex" are declared Reserved Font Names by\ntheir copyright holders; NoaCG ships the fonts unmodified under their original\nnames, which the OFL permits. None of the other bundled fonts declares one.\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttps://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------\nSIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n-----------------------------------------------------------\n\nPREAMBLE\nThe goals of the Open Font License (OFL) are to stimulate worldwide\ndevelopment of collaborative font projects, to support the font creation\nefforts of academic and linguistic communities, and to provide a free and\nopen framework in which fonts may be shared and improved in partnership\nwith others.\n\nThe OFL allows the licensed fonts to be used, studied, modified and\nredistributed freely as long as they are not sold by themselves. The\nfonts, including any derivative works, can be bundled, embedded, \nredistributed and/or sold with any software provided that any reserved\nnames are not used by derivative works. The fonts and derivatives,\nhowever, cannot be released under any other type of license. The\nrequirement for fonts to remain under this license does not apply\nto any document created using the fonts or their derivatives.\n\nDEFINITIONS\n"Font Software" refers to the set of files released by the Copyright\nHolder(s) under this license and clearly marked as such. This may\ninclude source files, build scripts and documentation.\n\n"Reserved Font Name" refers to any names specified as such after the\ncopyright statement(s).\n\n"Original Version" refers to the collection of Font Software components as\ndistributed by the Copyright Holder(s).\n\n"Modified Version" refers to any derivative made by adding to, deleting,\nor substituting -- in part or in whole -- any of the components of the\nOriginal Version, by changing formats or by porting the Font Software to a\nnew environment.\n\n"Author" refers to any designer, engineer, programmer, technical\nwriter or other person who contributed to the Font Software.\n\nPERMISSION & CONDITIONS\nPermission is hereby granted, free of charge, to any person obtaining\na copy of the Font Software, to use, study, copy, merge, embed, modify,\nredistribute, and sell modified and unmodified copies of the Font\nSoftware, subject to the following conditions:\n\n1) Neither the Font Software nor any of its individual components,\nin Original or Modified Versions, may be sold by itself.\n\n2) Original or Modified Versions of the Font Software may be bundled,\nredistributed and/or sold with any software, provided that each copy\ncontains the above copyright notice and this license. These can be\nincluded either as stand-alone text files, human-readable headers or\nin the appropriate machine-readable metadata fields within text or\nbinary files as long as those fields can be easily viewed by the user.\n\n3) No Modified Version of the Font Software may use the Reserved Font\nName(s) unless explicit written permission is granted by the corresponding\nCopyright Holder. This restriction only applies to the primary font name as\npresented to the users.\n\n4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font\nSoftware shall not be used to promote, endorse or advertise any\nModified Version, except to acknowledge the contribution(s) of the\nCopyright Holder(s) and the Author(s) or with their explicit written\npermission.\n\n5) The Font Software, modified or unmodified, in part or in whole,\nmust be distributed entirely under this license, and must not be\ndistributed under any other license. The requirement for fonts to\nremain under this license does not apply to any document created\nusing the Font Software.\n\nTERMINATION\nThis license becomes null and void if any of the above conditions are\nnot met.\n\nDISCLAIMER\nTHE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT\nOF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE\nCOPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,\nINCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL\nDAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING\nFROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM\nOTHER DEALINGS IN THE FONT SOFTWARE.\n';
-
-// src/model/fonts.ts
-var FONT_LICENSE_NOTE = licenseNoteWith(`Fonts you imported yourself are NOT covered by any of this and are governed by their own
-licences — make sure you have the right to embed and distribute them before sharing a
-package that contains one.`);
-function licenseNoteWith(importedParagraph) {
-  return `# Font licenses
-
-The fonts under fonts/ that came from this builder's bundled set are licensed under the
-SIL Open Font License, Version 1.1. They may be bundled, embedded, redistributed and used
-commercially, but not sold on their own. The complete licence and the copyright notice for
-every bundled font follow.
-
-${importedParagraph}
-
-----------------------------------------------------------------------
-
-${OFL_default}`;
-}
-
-// src/model/accountScope.ts
-var LIBRARY_ACCOUNT_KEY = "spx-gfx-account";
-var current = readStoredAccount();
-function readStoredAccount() {
-  try {
-    const value = localStorage.getItem(LIBRARY_ACCOUNT_KEY);
-    return value ? value : null;
-  } catch {
-    return null;
-  }
-}
-function libraryAccount() {
-  return current;
-}
-function accountKey(key, account = libraryAccount()) {
-  return account ? `${key}@${account}` : key;
-}
-
-// src/model/projectFormat.ts
-var PROJECT_FORMAT_PRESETS = [
-  {
-    id: "landscape-1080p",
-    aspectId: "16:9",
-    width: 1920,
-    height: 1080,
-    label: "1080p (1920×1080)",
-    capabilities: { packages: true, hostedMedia: "standard" }
-  },
-  {
-    id: "landscape-2160p",
-    aspectId: "16:9",
-    width: 3840,
-    height: 2160,
-    label: "4K UHD (3840×2160)",
-    capabilities: { packages: true, hostedMedia: "tier-dependent" }
-  },
-  {
-    id: "landscape-720p",
-    aspectId: "16:9",
-    width: 1280,
-    height: 720,
-    label: "720p (1280×720)",
-    capabilities: { packages: true, hostedMedia: "standard" }
-  },
-  {
-    id: "vertical-1080p",
-    aspectId: "9:16",
-    width: 1080,
-    height: 1920,
-    label: "Vertical (1080×1920)",
-    capabilities: { packages: true, hostedMedia: "standard" }
-  },
-  {
-    id: "vertical-720p",
-    aspectId: "9:16",
-    width: 720,
-    height: 1280,
-    label: "Vertical (720×1280)",
-    capabilities: { packages: true, hostedMedia: "standard" }
-  },
-  {
-    id: "square-1080p",
-    aspectId: "1:1",
-    width: 1080,
-    height: 1080,
-    label: "Square (1080×1080)",
-    capabilities: { packages: true, hostedMedia: "standard" }
-  }
-];
-var ASPECTS = [
-  {
-    id: "16:9",
-    label: "16:9 Landscape",
-    resolutions: PROJECT_FORMAT_PRESETS.filter((preset) => preset.aspectId === "16:9")
-  },
-  {
-    id: "9:16",
-    label: "9:16 Vertical",
-    resolutions: PROJECT_FORMAT_PRESETS.filter((preset) => preset.aspectId === "9:16")
-  },
-  {
-    id: "1:1",
-    label: "1:1 Square",
-    resolutions: PROJECT_FORMAT_PRESETS.filter((preset) => preset.aspectId === "1:1")
-  }
-];
-function canonicalResolution(preset) {
-  return { width: preset.width, height: preset.height, label: preset.label };
-}
-var RESOLUTIONS = ASPECTS[0].resolutions.map(canonicalResolution);
-var DEFAULT_GRAPHICS_FORMAT = {
-  aspectId: "16:9",
-  resolutionId: "landscape-1080p",
-  fps: 25
-};
-var DEFAULT_VIDEO_FORMAT = {
-  aspectId: "16:9",
-  resolutionId: "landscape-1080p",
-  fps: 30
-};
-var DEFAULT_GRAPHICS_RESOLUTION = canonicalResolution(
-  PROJECT_FORMAT_PRESETS.find((preset) => preset.id === DEFAULT_GRAPHICS_FORMAT.resolutionId)
-);
-var DEFAULT_VIDEO_RESOLUTION = canonicalResolution(
-  PROJECT_FORMAT_PRESETS.find((preset) => preset.id === DEFAULT_VIDEO_FORMAT.resolutionId)
-);
-
-// src/model/id.ts
-function uuid() {
-  const c = typeof crypto !== "undefined" ? crypto : void 0;
-  if (c && typeof c.randomUUID === "function") return c.randomUUID();
-  const b = new Uint8Array(16);
-  if (c && typeof c.getRandomValues === "function") c.getRandomValues(b);
-  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
-  b[6] = b[6] & 15 | 64;
-  b[8] = b[8] & 63 | 128;
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0"));
-  return `${h[0]}${h[1]}${h[2]}${h[3]}-${h[4]}${h[5]}-${h[6]}${h[7]}-${h[8]}${h[9]}-${h[10]}${h[11]}${h[12]}${h[13]}${h[14]}${h[15]}`;
-}
-
-// src/model/heldRecords.ts
-var roundTrip = (value) => {
-  const text2 = JSON.stringify(value);
-  return text2 === void 0 ? void 0 : JSON.parse(text2);
-};
-var absent = (value) => value === void 0 || typeof value === "function" || typeof value === "symbol";
-var scalar = (value) => typeof value === "number" ? Number.isFinite(value) ? value + 0 : null : value;
-var plain2 = (value) => {
-  const proto = Object.getPrototypeOf(value);
-  return (proto === Object.prototype || proto === null) && typeof value.toJSON !== "function";
-};
-function copy(value) {
-  if (typeof value !== "object" || value === null) return scalar(value);
-  if (Array.isArray(value)) {
-    const out2 = new Array(value.length);
-    for (let i = 0; i < value.length; i++) out2[i] = absent(value[i]) ? null : copy(value[i]);
-    return out2;
-  }
-  if (!plain2(value)) return roundTrip(value);
-  const out = {};
-  for (const key of Object.keys(value)) {
-    const member = copy(value[key]);
-    if (absent(member)) continue;
-    if (key === "__proto__") Object.defineProperty(out, key, { value: member, writable: true, enumerable: true, configurable: true });
-    else out[key] = member;
-  }
-  return out;
-}
-function sameStored(value, held2) {
-  const own = scalar(value);
-  if (own === held2) return true;
-  if (typeof own !== "object" || own === null) return false;
-  if (!Array.isArray(own) && !plain2(own)) return sameStored(roundTrip(own), held2);
-  if (typeof held2 !== "object" || held2 === null) return false;
-  if (Array.isArray(own)) {
-    if (!Array.isArray(held2) || own.length !== held2.length) return false;
-    for (let i = 0; i < own.length; i++) if (!sameStored(absent(own[i]) ? null : own[i], held2[i])) return false;
-    return true;
-  }
-  if (Array.isArray(held2)) return false;
-  const keys = Object.keys(held2);
-  let at = 0;
-  for (const key of Object.keys(own)) {
-    const member = own[key];
-    if (absent(member)) continue;
-    if (keys[at++] !== key || !sameStored(member, held2[key])) return false;
-  }
-  return at === keys.length;
-}
-var HeldList = class {
-  records;
-  constructor(records) {
-    this.records = records;
-  }
-};
-var recordKeys = /* @__PURE__ */ new Set();
-function storeByRecord(key, on) {
-  if (on) recordKeys.add(key);
-  else recordKeys.delete(key);
-}
-var idOf = (value) => {
-  const id2 = typeof value === "object" && value !== null ? value.id : void 0;
-  return typeof id2 === "string" ? id2 : void 0;
-};
-function sharedCopy(value, held2) {
-  const own = scalar(value);
-  if (own === held2) return held2;
-  if (typeof own !== "object" || own === null) return own;
-  if (typeof held2 !== "object" || held2 === null) return copy(own);
-  if (Array.isArray(own)) {
-    if (!Array.isArray(held2)) return copy(own);
-    let byId;
-    let same3 = own.length === held2.length;
-    const out2 = new Array(own.length);
-    for (let i = 0; i < own.length; i++) {
-      const id2 = idOf(own[i]);
-      let match2 = held2[i];
-      if (id2 !== void 0 && idOf(match2) !== id2) {
-        byId ??= new Map(held2.flatMap((member) => {
-          const key = idOf(member);
-          return key === void 0 ? [] : [[key, member]];
-        }));
-        match2 = byId.get(id2);
-      }
-      out2[i] = absent(own[i]) ? null : sharedCopy(own[i], match2);
-      if (out2[i] !== held2[i]) same3 = false;
-    }
-    return same3 ? held2 : out2;
-  }
-  if (Array.isArray(held2)) return copy(own);
-  if (!plain2(own)) return sharedCopy(roundTrip(own), held2);
-  const out = {};
-  const keys = Object.keys(held2);
-  let at = 0, same2 = true;
-  for (const key of Object.keys(own)) {
-    const raw = own[key];
-    if (absent(raw)) continue;
-    const before = Object.prototype.hasOwnProperty.call(held2, key) ? held2[key] : void 0;
-    const member = sharedCopy(raw, before);
-    if (absent(member)) continue;
-    if (keys[at++] !== key || member !== before) same2 = false;
-    if (key === "__proto__") Object.defineProperty(out, key, { value: member, writable: true, enumerable: true, configurable: true });
-    else out[key] = member;
-  }
-  return same2 && at === keys.length ? held2 : out;
-}
-var held = /* @__PURE__ */ new Map();
-function matching(entries, text2) {
-  const entry = entries.find((e) => e.text === text2);
-  if (entry) entry.text = text2;
-  return entry;
-}
-function shareList(value, bases) {
-  const given = value instanceof HeldList ? value : null, own = value instanceof HeldList ? value.records : value;
-  const byId = [];
-  const find = (at, i, id2) => idOf(bases[at].records[i]) === id2 ? bases[at].records[i] : (byId[at] ??= new Map(bases[at].records.map((record) => [idOf(record), record]))).get(id2);
-  const records = own.map((record, i) => {
-    let nearest;
-    const id2 = idOf(record);
-    for (let at = 0; at < bases.length; at++) {
-      const before = find(at, i, id2);
-      if (before === void 0) continue;
-      if (sameStored(record, before)) return before;
-      nearest ??= before;
-    }
-    return given ? record : sharedCopy(record, nearest);
-  });
-  const is = (list) => list.records.length === records.length && list.records.every((record, i) => record === records[i]);
-  return bases.find(is) ?? (given && is(given) ? given : new HeldList(records));
-}
-function heldRecordsOf(key, value) {
-  if (typeof value !== "string") return value.records;
-  const entry = matching(held.get(key) ?? [], value);
-  const list = entry ? entry.value : JSON.parse(value);
-  return Array.isArray(list) ? list : null;
-}
-
-// src/model/recordStore.ts
-var RECORD_KEYS = ["spx-gfx-graphics", "spx-gfx-shows", "spx-gfx-video-saved", "spx-gfx-looks", "spx-gfx-packets"];
-var isRecordKey = (key) => RECORD_KEYS.includes(key);
-var indexName = (list) => `${list}//index`;
-var fromName = (list) => `${list}//from`;
-var recordName = (list, id2) => `${list}/${encodeURIComponent(id2)}`;
-var partName = (list, id2, part) => `${recordName(list, id2)}/${encodeURIComponent(part)}`;
-var listRange = (list) => IDBKeyRange.bound(`${list}/`, `${list}0`, false, true);
-var partRange = (list, id2) => IDBKeyRange.bound(`${recordName(list, id2)}/`, `${recordName(list, id2)}0`, false, true);
-var revisions = /* @__PURE__ */ new WeakMap();
-var NO_INDEX = { token: "", entries: /* @__PURE__ */ new Map() };
-var token = () => uuid();
-var indexStart = (token2) => `{"v":1,"t":${JSON.stringify(token2)},`;
-function indexText(index) {
-  return `${indexStart(index.token)}"r":${JSON.stringify([...index.entries].map(([id2, e]) => e.parts.size ? [id2, e.rev, [...e.parts]] : [id2, e.rev]))}}`;
-}
-function parseIndex(raw) {
-  if (typeof raw !== "string") return null;
-  let version = 1;
-  try {
-    const value = JSON.parse(raw);
-    version = value.v;
-    if (version === 1) return { token: value.t, entries: new Map(value.r.map(([id2, rev, parts]) => [id2, { rev, parts: new Map(parts) }])) };
-  } catch {
-  }
-  if (version !== 1) throw new Error("This library was stored by a newer version.");
-  return NO_INDEX;
-}
-var asked = (request) => new Promise((resolve, reject) => {
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error ?? new Error("IndexedDB read failed"));
-});
-function readIndex(store, list) {
-  return asked(store.get(indexName(list))).then(parseIndex);
-}
-function partsOf(key, record) {
-  const list = key === "spx-gfx-shows" ? record.graphics : null;
-  if (!Array.isArray(list)) return null;
-  const ids = new Set(list.map((g) => g?.id));
-  return ids.size === list.length && [...ids].every((id2) => typeof id2 === "string" && id2) ? list : null;
-}
-function storable(records) {
-  const ids = new Set(records.map((r) => r?.id));
-  return ids.size === records.length && [...ids].every((id2) => typeof id2 === "string" && id2);
-}
-function revisionOf(value) {
-  let rev = revisions.get(value);
-  if (!rev) revisions.set(value, rev = token());
-  return rev;
-}
-function changes(base, next) {
-  const before = new Set(base.records), ids = new Set(next.records.map((r) => r.id));
-  return {
-    changed: next.records.filter((r) => !before.has(r)),
-    removed: base.records.map((r) => r.id).filter((id2) => !ids.has(id2))
-  };
-}
-function putChanges(store, key, list, base, next, index, unreadable2 = []) {
-  if (!storable(next.records)) throw new Error("A saved record has no id of its own.");
-  const { changed, removed } = changes(base, next);
-  const entries = new Map(index.entries);
-  for (const record of changed) {
-    const rev = revisionOf(record), old = entries.get(record.id);
-    if (old?.rev === rev) continue;
-    const lost = unreadable2.find((u) => u.id === record.id);
-    if (lost) store.put(lost.raw, `${list}//unread/${encodeURIComponent(record.id)}`);
-    const parts = partsOf(key, record);
-    const named = new Map((parts ?? []).map((part) => [part.id, revisionOf(part)]));
-    for (const part of parts ?? []) {
-      const partRev = named.get(part.id);
-      if (old?.parts.get(part.id) !== partRev) store.put(JSON.stringify({ r: partRev, v: part }), partName(list, record.id, part.id));
-    }
-    for (const id2 of old?.parts.keys() ?? []) if (!named.has(id2)) store.delete(partName(list, record.id, id2));
-    store.put(JSON.stringify(parts ? { r: rev, g: [...named], v: { ...record, graphics: 0 } } : { r: rev, v: record }), recordName(list, record.id));
-    entries.set(record.id, { rev, parts: named });
-  }
-  for (const id2 of removed) {
-    store.delete(recordName(list, id2));
-    store.delete(partRange(list, id2));
-    entries.delete(id2);
-  }
-  const after = { token: token(), entries: inOrder(base, next, entries) };
-  store.put(indexText(after), indexName(list));
-  return after;
-}
-function inOrder(base, next, entries) {
-  const own = next.records.map((r) => r.id), mine = new Set(own);
-  let order = own;
-  if ([...entries.keys()].some((id2) => !mine.has(id2))) {
-    const was = new Set(base.records.map((r) => r.id)), lead = own.findIndex((id2) => was.has(id2));
-    const first = new Set(own.slice(0, Math.max(lead, 0)));
-    order = [...first, ...[...entries.keys()].filter((id2) => !first.has(id2))];
-  }
-  return new Map(order.flatMap((id2) => {
-    const entry = entries.get(id2);
-    return entry ? [[id2, entry]] : [];
-  }));
-}
-function assemble(raw, part) {
-  try {
-    const body = JSON.parse(raw);
-    if (typeof body.r !== "string" || typeof body.v?.id !== "string") return null;
-    if (body.g) {
-      const graphics = body.g.map(([id2, rev]) => part(id2, rev));
-      if (graphics.includes(null)) return null;
-      body.v.graphics = graphics;
-    }
-    revisions.set(body.v, body.r);
-    return { record: body.v, entry: { rev: body.r, parts: new Map(body.g) } };
-  } catch {
-    return null;
-  }
-}
-function readPart(raw) {
-  try {
-    const part = JSON.parse(raw);
-    revisions.set(part.v, part.r);
-    return part.v;
-  } catch {
-    return null;
-  }
-}
-async function loadRecords(store, list) {
-  const index = await readIndex(store, list);
-  if (!index) return null;
-  const [names, values] = await Promise.all([asked(store.getAllKeys(listRange(list))), asked(store.getAll(listRange(list)))]);
-  const stored = new Map(names.map((name, i) => [String(name), values[i]]));
-  const ids = new Set(index.entries.keys());
-  for (const name of stored.keys()) {
-    const rest = name.slice(list.length + 1);
-    if (rest && !rest.includes("/")) ids.add(decodeURIComponent(rest));
-  }
-  const records = [], entries = /* @__PURE__ */ new Map(), unreadable2 = [];
-  for (const id2 of ids) {
-    const raw = stored.get(recordName(list, id2));
-    if (raw === void 0) continue;
-    const found = assemble(raw, (part) => readPart(stored.get(partName(list, id2, part))));
-    if (found) {
-      records.push(found.record);
-      entries.set(id2, found.entry);
-    } else {
-      unreadable2.push({ id: id2, raw });
-      entries.set(id2, index.entries.get(id2) ?? { rev: "", parts: /* @__PURE__ */ new Map() });
-    }
-  }
-  return { list: new HeldList(records), index: { token: index.token, entries }, unreadable: unreadable2 };
-}
-function staleIds(held2, index) {
-  const out = new Set(index.entries.keys());
-  for (const record of held2.records) {
-    if (index.entries.get(record.id)?.rev === revisions.get(record) && revisions.has(record)) out.delete(record.id);
-    else out.add(record.id);
-  }
-  return out;
-}
-async function refreshRecords(store, key, list, held2, ids, index) {
-  const byId = new Map(held2.records.map((r) => [r.id, r]));
-  await Promise.all([...ids].map(async (id2) => {
-    const raw = await asked(store.get(recordName(list, id2)));
-    if (raw === void 0) {
-      byId.delete(id2);
-      return;
-    }
-    const own = new Map((byId.has(id2) ? partsOf(key, byId.get(id2)) ?? [] : []).map((part) => [revisions.get(part), part]));
-    let wanted = [];
-    try {
-      wanted = JSON.parse(raw).g ?? [];
-    } catch {
-    }
-    const parts = new Map(await Promise.all(wanted.map(async ([part, rev]) => [part, own.get(rev) ?? readPart(await asked(store.get(partName(list, id2, part))))])));
-    const found = assemble(raw, (part) => parts.get(part) ?? null);
-    if (found) byId.set(id2, found.record);
-  }));
-  const order = [...index.entries.keys()].filter((id2) => byId.has(id2));
-  const records = [...order, ...[...byId.keys()].filter((id2) => !index.entries.has(id2))].map((id2) => byId.get(id2));
-  return records.length === held2.records.length && records.every((r, i) => r === held2.records[i]) ? held2 : new HeldList(records);
-}
-function digest(text2) {
-  let a = 3735928559, b = 1103547991;
-  for (let i = 0; i < text2.length; i++) {
-    const c = text2.charCodeAt(i);
-    a = Math.imul(a ^ c, 2654435761);
-    b = Math.imul(b ^ c, 1597334677);
-  }
-  a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909);
-  b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909);
-  return `${text2.length.toString(36)}.${(4294967296 * (2097151 & b) + (a >>> 0)).toString(36)}`;
-}
-var convertedFrom = (text2, records) => ({ text: digest(text2), at: (/* @__PURE__ */ new Date()).toISOString(), records: Object.fromEntries(records.map((r) => [r.id, digest(JSON.stringify(r))])) });
-var EMPTY = new HeldList([]);
-async function mergeOlderText(store, list, text2, held2, copyOf) {
-  const raw = await asked(store.get(fromName(list)));
-  const from = typeof raw === "string" ? JSON.parse(raw) : { text: "", at: "", records: {} };
-  if (from.text === digest(text2)) return null;
-  const parsed = JSON.parse(text2);
-  if (!Array.isArray(parsed) || !storable(parsed)) return null;
-  const written = convertedFrom(text2, parsed);
-  const out = [...held2.records];
-  for (const theirs of parsed) {
-    if (written.records[theirs.id] === from.records[theirs.id]) continue;
-    const at = out.findIndex((r) => r.id === theirs.id), ours = out[at];
-    if (!ours) {
-      if (!theirs.deleted) out.push(theirs);
-      continue;
-    }
-    const mine = digest(JSON.stringify(ours));
-    if (mine === written.records[theirs.id]) continue;
-    if (mine === from.records[theirs.id] || ours.deleted && !theirs.deleted) out[at] = theirs;
-    else if (!theirs.deleted) out.push(copyOf(theirs));
-  }
-  return {
-    next: shareList(out, [held2]),
-    confirm: () => {
-      store.put(JSON.stringify({ ...written, at: from.at || written.at, records: { ...from.records, ...written.records } }), fromName(list));
-    }
-  };
-}
-
-// src/model/closingSaves.ts
-var CLOSING_SAVES_KEY = "spx-gfx-closing-saves";
-var VERSION = 1;
-var MOST_CHARACTERS = 5e5;
-var digestOf = (record) => digest(JSON.stringify(record));
-function parse(raw) {
-  if (raw === null) return {};
-  try {
-    const note = JSON.parse(raw);
-    return note?.v === VERSION && typeof note.lists === "object" && note.lists ? note.lists : null;
-  } catch {
-    return null;
-  }
-}
-function keepClosing(name, key, bases, now) {
-  try {
-    const lists = parse(localStorage.getItem(name));
-    if (!lists) return;
-    const byId = bases.map((base) => new Map(base.map((record) => [record.id, record])));
-    const changes2 = { ...lists[key] };
-    for (const record of now) {
-      const from = byId.map((base) => base.get(record.id)).filter((before) => before !== void 0 && !sameStored(record, before));
-      if (typeof record.id !== "string" || !from.length) continue;
-      const set = Object.fromEntries(Object.entries(record).filter(([member, value]) => from.some((before) => !sameStored(value, before[member]))));
-      changes2[record.id] = { was: [...new Set(from.map(digestOf))], set, order: Object.keys(record) };
-    }
-    if (!Object.keys(changes2).length) return;
-    const note = JSON.stringify({ v: VERSION, lists: { ...lists, [key]: changes2 } });
-    if (note.length <= MOST_CHARACTERS) localStorage.setItem(name, note);
-  } catch {
-  }
-}
-
-// src/model/durableStore.ts
-var STORE = "kv";
-var DURABLE_KEYS = [
-  "spx-gfx-graphics",
-  // the graphics library (model/library.ts)
-  "spx-gfx-shows",
-  // productions (model/shows.ts)
-  "spx-gfx-project",
-  // the working graphic slot (model/project.ts)
-  "spx-gfx-video-project",
-  // the working video slot (model/videoProject.ts)
-  "spx-gfx-video-saved",
-  // saved videos (model/videoProject.ts)
-  "spx-gfx-looks",
-  // brand looks (model/packets.ts)
-  "spx-gfx-packets",
-  // the retired package store, still read by library.ts's v1 migration
-  "spx-gfx-team-outbox"
-  // unacknowledged team edits, scoped to the library's account
-];
-var durableKeySet = new Set(DURABLE_KEYS);
-var namespace = libraryAccount();
-function physical(key) {
-  return accountKey(key, namespace);
-}
-var mirror = /* @__PURE__ */ new Map();
-var indexes = /* @__PURE__ */ new Map();
-var unreadable = /* @__PURE__ */ new Map();
-var db = null;
-var pending = /* @__PURE__ */ new Set();
-var latestWrite = /* @__PURE__ */ new Map();
-async function idbReadKey(target, key) {
-  const raw = await idbReadRecord(target, key);
-  return typeof raw === "string" ? raw : null;
-}
-function idbReadRecord(target, key) {
-  return new Promise((resolve, reject) => {
-    const tx = target.transaction(STORE, "readonly");
-    const request = tx.objectStore(STORE).get(key);
-    tx.oncomplete = () => resolve(request.result);
-    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB read failed"));
-    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB read was aborted"));
-  });
-}
-var pageClosing = false;
-var unlanded = /* @__PURE__ */ new Map();
-var savedClosing = /* @__PURE__ */ new Set();
-if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => {
-    pageClosing = true;
-    for (const key of unlanded.keys()) noteClosing(key);
-  }, { capture: true });
-  window.addEventListener("pageshow", () => {
-    pageClosing = false;
-    for (const key of savedClosing) void adoptWrite(key, true, true).then(() => mergeOlderBuild(key));
-    savedClosing.clear();
-  }, { capture: true });
-}
-function noteClosing(key) {
-  const writes = (unlanded.get(key) ?? []).filter((write) => write.account === namespace);
-  if (!writes.length) return;
-  const records = (value) => (value === null ? null : heldRecordsOf(key, value)) ?? [];
-  try {
-    keepClosing(accountKey(CLOSING_SAVES_KEY, namespace), key, writes.map(({ before }) => records(before)), records(writes[writes.length - 1].value));
-  } catch {
-  }
-}
-function holdAsRecords(key, loaded) {
-  storeByRecord(key, true);
-  indexes.set(key, loaded.index);
-  unreadable.set(key, loaded.unreadable);
-  mirror.set(key, loaded.list);
-}
-function holdAsText(key, text2) {
-  storeByRecord(key, false);
-  indexes.delete(key);
-  unreadable.delete(key);
-  if (text2 === null) mirror.delete(key);
-  else mirror.set(key, text2);
-}
-function inTransaction(target, mode, run) {
-  return new Promise((resolve, reject) => {
-    const tx = target.transaction(STORE, mode);
-    let answer, error;
-    const stop = (e) => {
-      error ??= e;
-      try {
-        tx.abort();
-      } catch {
-        reject(error);
-      }
-    };
-    const only = () => error?.name === "AbortError";
-    tx.onabort = () => reject(only() ? tx.error ?? error : error ?? tx.error ?? new Error("IndexedDB write was aborted"));
-    try {
-      void Promise.resolve(run(tx.objectStore(STORE))).then((value) => {
-        answer = value;
-      }, stop);
-    } catch (e) {
-      stop(e);
-    }
-    tx.oncomplete = () => resolve(answer);
-  });
-}
-function readList(store, key, storedKey, held2, done, failed, edited) {
-  const byRecords = isRecordKey(key) ? readIndex(store, storedKey) : null;
-  const readText = () => {
-    const text2 = store.get(storedKey);
-    return () => {
-      const answer = () => done({ value: typeof text2.result === "string" ? text2.result : null, foreign: text2.result !== void 0 && typeof text2.result !== "string" });
-      if (text2.readyState === "done") answer();
-      else text2.onsuccess = answer;
-    };
-  };
-  const textAhead = held2 instanceof HeldList ? null : readText();
-  if (!byRecords || !isRecordKey(key)) {
-    textAhead();
-    return;
-  }
-  byRecords.then(async (index) => {
-    if (!index) {
-      (textAhead ?? readText())();
-      return;
-    }
-    if (!(held2 instanceof HeldList)) {
-      const loaded = await loadRecords(store, storedKey);
-      done({ value: loaded.list, index: loaded.index, unreadable: loaded.unreadable });
-      return;
-    }
-    const stale = staleIds(held2, index), lost = unreadable.get(key);
-    const value = edited && !edited.some((id2) => stale.has(id2)) ? held2 : await refreshRecords(store, key, storedKey, held2, stale, index);
-    done({ value, index, unreadable: lost });
-  }).catch(failed);
-}
-function holdStored(key, { value, index, unreadable: unreadable2 }) {
-  if (!isRecordKey(key)) mirror.set(key, value);
-  else if (index && value instanceof HeldList) holdAsRecords(key, { list: value, index, unreadable: unreadable2 ?? [] });
-  else holdAsText(key, value);
-}
-var channel = null;
-var ownWritesSynced = false;
-var thisTab = uuid();
-var announced = {};
-function announceWrite(key) {
-  const name = `${thisTab}/${key}`;
-  announced[name] = (announced[name] ?? 0) + 1;
-  channel?.postMessage({ key, synced: ownWritesSynced, byRecord: isRecordKey(key) && indexes.has(key), wrote: { [name]: announced[name] } });
-}
-async function adoptWrite(key, syncedElsewhere, onlyNews = false, wrote) {
-  const target = db;
-  if (!target || !durableKeySet.has(key)) return;
-  const queued = latestWrite.get(key), account = namespace, storedKey = physical(key), held2 = mirror.get(key) ?? null;
-  try {
-    const read = await inTransaction(target, "readonly", (store) => new Promise((resolve, reject) => {
-      readList(store, key, storedKey, held2, resolve, () => reject(new Error("unreadable")));
-    }));
-    if (namespace !== account) return;
-    if (latestWrite.get(key) !== queued) {
-      if (read.index) adoptLater(key, syncedElsewhere, onlyNews, wrote);
-      return;
-    }
-    if (read.value === null) mirror.delete(key);
-    else holdStored(key, { ...read, value: read.value });
-    if (typeof window !== "undefined" && !(onlyNews && read.value === held2)) {
-      const teamOnly = key === "spx-gfx-team-outbox";
-      window.dispatchEvent(new CustomEvent("spx-data-changed", { detail: { syncedElsewhere, teamOnly, wrote } }));
-    }
-  } catch {
-  }
-}
-function adoptLater(key, syncedElsewhere, onlyNews, wrote) {
-  void flushDurableStore().then(() => adoptWrite(key, syncedElsewhere, onlyNews, wrote));
-}
-var conflictCopy = null;
-async function mergeOlderBuild(key) {
-  const target = db, account = namespace, copyOf = conflictCopy;
-  if (!target || !copyOf || !indexes.has(key)) return;
-  const storedKey = accountKey(key, account);
-  try {
-    const text2 = await idbReadKey(target, storedKey);
-    if (text2 === null) return;
-    const merged = await inTransaction(target, "readwrite", async (store) => {
-      const loaded = await loadRecords(store, storedKey);
-      const merge = loaded && await mergeOlderText(store, storedKey, text2, loaded.list, copyOf);
-      if (!merge) return false;
-      merge.confirm();
-      if (merge.next === loaded.list) return false;
-      putChanges(store, key, storedKey, loaded.list, merge.next, loaded.index, loaded.unreadable);
-      return true;
-    });
-    if (!merged || namespace !== account) return;
-    announceWrite(key);
-    await adoptWrite(key, false);
-  } catch {
-  }
-}
-async function flushDurableStore() {
-  while (pending.size > 0) await Promise.all([...pending]);
-}
-
-// src/model/rundownHistory.ts
-var CUE_SETTINGS = [
-  ["hotkey"],
-  ["accentColor"],
-  ["imageFit"],
-  ["adjust"],
-  ["handOrdered"],
-  ["playback", "auto", "delayMs", "folderId", "alsoIn"]
-];
-var MERGED_APART = /* @__PURE__ */ new Set(["id", "label", "note", "values", ...CUE_SETTINGS.flat()]);
-
-// src/assets/graphicSoundRuntime.ts
-var SOUND_RUNTIME_JS = `// Capability: graphic-sound-v2
-var noacgSoundContext = null;
-var noacgSoundBuffers = {};
-var noacgSoundPlaying = {};
-var noacgSoundPreparing = null;
-var noacgSoundError = null;
-var noacgSoundQuiet = window.noacgSoundInitialQuiet === true;
-var noacgSoundDisposed = false;
-var noacgSoundCached = false;
-var noacgSoundShows = 0;
-var noacgSoundSuppressShot = false;
-
-function noacgSoundStats() {
-  var paths = {}, count = 0, bytes = 0, prepared = 0;
-  noacgSoundDescriptors().forEach(function (s) {
-    if (!s.enabled || paths[s.asset]) return;
-    paths[s.asset] = true; count++;
-    var buffer = noacgSoundBuffers[s.asset];
-    if (buffer) { prepared++; bytes += buffer.length * buffer.numberOfChannels * 4; }
-  });
-  return { n: prepared, of: count, bytes: bytes, error: noacgSoundStatus() };
-}
-function noacgSoundNotify() {
-  if (window.noacgSoundReport) window.noacgSoundReport(noacgSoundStats());
-}
-
-function noacgSoundBinding(key) {
-  if (typeof NOACG_PRODUCTION_SOUNDS === 'undefined' || noacgSoundConfigError) return null;
-  var visual = NOACG_PRODUCTION_SOUNDS.visuals[typeof noacgSoundVisual === 'undefined' ? 'graphic' : noacgSoundVisual];
-  return visual && visual.bindings[key];
-}
-function noacgSoundDescriptors() {
-  var sounds = [];
-  function step(s) { if (s && s.sound) sounds.push(s.sound); }
-  if (typeof NOACG_ANIM !== 'undefined') NOACG_ANIM.steps.forEach(step);
-  if (typeof NOACG_ANIM !== 'undefined' && NOACG_ANIM.machine) NOACG_ANIM.machine.groups.forEach(function (g) {
-    g.states.forEach(function (s) { step(s.timeline); });
-    g.transitions.forEach(function (t) { if (t.sound) sounds.push(t.sound); });
-  });
-  if (typeof NOACG_PRODUCTION_SOUNDS !== 'undefined') Object.keys(NOACG_PRODUCTION_SOUNDS.visuals).forEach(function (key) {
-    var bindings = NOACG_PRODUCTION_SOUNDS.visuals[key].bindings;
-    Object.keys(bindings).forEach(function (trigger) { sounds.push(bindings[trigger]); });
-  });
-  return sounds;
-}
-function noacgSoundAudible() {
-  return !noacgSoundDisposed && !noacgSoundCached && !noacgSoundQuiet && window.noacgSoundMode !== 'silent';
-}
-function noacgSoundPrepare() {
-  if (window.noacgSoundMode === 'silent') return Promise.resolve();
-  if (noacgSoundContext && noacgSoundContext.state === 'suspended' && !noacgSoundCached) {
-    noacgSoundContext.resume().catch(function (e) { console.error(String(e.message || e)); });
-  }
-  if (noacgSoundPreparing) return noacgSoundPreparing;
-  var sounds = noacgSoundDescriptors().filter(function (s) { return s.enabled; });
-  if (!sounds.length) return Promise.resolve();
-  try {
-    var Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) throw new Error('This output has no Web Audio support.');
-    if (!noacgSoundContext) noacgSoundContext = new Ctx();
-    noacgSoundContext.onstatechange = function () {
-      if (noacgSoundContext.state !== 'running') noacgSoundStopAll();
-      else noacgSoundRestore();
-      noacgSoundNotify();
-    };
-    var paths = {};
-    sounds = sounds.filter(function (s) { if (paths[s.asset]) return false; paths[s.asset] = true; return true; });
-    noacgSoundPreparing = sounds.reduce(function (chain, s) { return chain.then(function () {
-      var url = window.noacgResolveSound ? window.noacgResolveSound(s.asset) : s.asset;
-      if (noacgSoundBuffers[s.asset]) return Promise.resolve();
-      var bytesReady = window.noacgLoadSound ? window.noacgLoadSound(s.asset) : fetch(url).then(function (r) {
-        if (!r.ok) throw new Error('Could not load sound ' + s.id);
-        return r.arrayBuffer();
-      });
-      return bytesReady.then(function (bytes) {
-        return new Promise(function (resolve, reject) {
-          noacgSoundContext.decodeAudioData(bytes, function (buffer) {
-            if (buffer.length * buffer.numberOfChannels * 4 > 67108864) { reject(new Error('Decoded sound exceeds 64 MiB: ' + s.id)); return; }
-            var size = buffer.length * buffer.numberOfChannels * 4;
-            if (noacgSoundStats().bytes + size > 536870912) { reject(new Error('Prepared sounds exceed 512 MiB. Reduce the sounds in this production.')); return; }
-            var retain = window.noacgSoundRetain ? window.noacgSoundRetain(s.asset,size) : Promise.resolve();
-            retain.then(function () {
-              if (!noacgSoundDisposed) noacgSoundBuffers[s.asset] = buffer;
-              resolve();
-            },reject);
-          }, function () { reject(new Error('Could not decode sound ' + s.id)); });
-        });
-      });
-    }); }, Promise.resolve()).then(function () { noacgSoundError = null; noacgSoundRestore(); noacgSoundNotify(); }, function (e) {
-      noacgSoundPreparing = null; noacgSoundError = String(e.message || e); noacgSoundNotify(); throw e;
-    });
-  } catch (e) {
-    noacgSoundError = String(e.message || e);
-    noacgSoundNotify();
-    return Promise.reject(e);
-  }
-  return noacgSoundPreparing;
-}
-function noacgSoundStatus() {
-  if (window.noacgSoundMode === 'silent') return null;
-  if (typeof noacgSoundConfigError !== 'undefined' && noacgSoundConfigError) return noacgSoundConfigError;
-  if (noacgSoundError) return noacgSoundError;
-  if (!noacgSoundDescriptors().some(function (s) { return s.enabled; })) return null;
-  if (!noacgSoundContext) return 'Sounds have not been prepared.';
-  if (noacgSoundDescriptors().some(function (s) { return s.enabled && !noacgSoundBuffers[s.asset]; })) return 'Sounds are still decoding.';
-  if (window.noacgSoundMode !== 'silent' && noacgSoundContext.state !== 'running') return 'Output audio is blocked. Enable audio in the receiving browser and prepare again.';
-  return null;
-}
-function noacgSoundCanExecute() {
-  if (!noacgSoundAudible()) return true;
-  var error = noacgSoundStatus();
-  if (error) console.error(error);
-  return true;
-}
-function noacgSoundStop(key) {
-  var p = noacgSoundPlaying[key];
-  if (!p) return;
-  delete noacgSoundPlaying[key];
-  if (noacgSoundCached || noacgSoundContext.state !== 'running') {
-    p.source.onended = null;
-    try { p.source.stop(); } catch (e) {}
-    p.source.disconnect(); p.gain.disconnect(); p.envelope.disconnect(); return;
-  }
-  var now = noacgSoundContext.currentTime;
-  p.envelope.gain.cancelScheduledValues(now);
-  p.envelope.gain.setValueAtTime(p.envelope.gain.value, now);
-  p.envelope.gain.linearRampToValueAtTime(0, now + 0.05);
-  try { p.source.stop(now + 0.05); } catch (e) {}
-}
-function noacgSoundStopAll() {
-  Object.keys(noacgSoundPlaying).forEach(noacgSoundStop);
-}
-function noacgSoundLeave(group) {
-  Object.keys(noacgSoundPlaying).forEach(function (key) {
-    var p = noacgSoundPlaying[key];
-    if (p.group === group && p.sound.mode === 'loop') noacgSoundStop(key);
-  });
-}
-function noacgSoundStart(sound, group, restore) {
-  if (!sound || !sound.enabled || !noacgSoundAudible()) return;
-  if (typeof noacgSoundConfigError !== 'undefined' && noacgSoundConfigError) return;
-  var key = group + ':' + sound.id, old = noacgSoundPlaying[key];
-  if (restore && old && old.sound.mode === 'loop') return;
-  noacgSoundStop(key);
-  var buffer = noacgSoundBuffers[sound.asset];
-  if (!buffer || !noacgSoundContext || noacgSoundContext.state !== 'running') {
-    console.error(noacgSoundStatus() || ('Sound is not decoded: ' + sound.id)); return;
-  }
-  var source = noacgSoundContext.createBufferSource(), gain = noacgSoundContext.createGain(), envelope = noacgSoundContext.createGain();
-  source.buffer = buffer; source.loop = sound.mode === 'loop';
-  gain.gain.value = Math.pow(10, sound.levelDb / 20);
-  envelope.gain.setValueAtTime(0, noacgSoundContext.currentTime);
-  envelope.gain.linearRampToValueAtTime(1, noacgSoundContext.currentTime + 0.005);
-  source.connect(gain); gain.connect(envelope); envelope.connect(noacgSoundContext.destination);
-  var p = { source: source, gain: gain, envelope: envelope, sound: sound, group: group };
-  noacgSoundPlaying[key] = p;
-  source.onended = function () {
-    if (noacgSoundPlaying[key] === p) delete noacgSoundPlaying[key];
-    source.disconnect(); gain.disconnect(); envelope.disconnect();
-  };
-  source.start(0);
-}
-function noacgSoundExecute(sound, group, tl, edgeSound) {
-  if (noacgSoundSuppressShot && (!sound || sound.mode !== 'loop')) return;
-  if (!sound || !sound.enabled || !noacgSoundAudible()) return;
-  if (!edgeSound && tl && tl.__noacgOutSoundAt > 0) {
-    tl.call(function () { noacgSoundStart(sound, group); }, [], tl.__noacgOutSoundAt);
-  } else noacgSoundStart(sound, group);
-}
-function noacgSoundRestore() {
-  if (!noacgSoundAudible()) return;
-  if (typeof noacgSoundQuiz === 'function' && noacgSoundQuiz()) {
-    var quiz = noacgSoundQuiz(), current = noacgCurrent[noacgMachine.groups[0].id];
-    noacgSoundPick = current === quiz.selectionState || current === 'locked' ? noacgSoundField(quiz.selected) : null;
-  }
-  if (typeof noacgSoundClockRestore === 'function') noacgSoundClockRestore();
-  if (typeof noacgMachine === 'undefined') {
-    var binding = noacgSoundBinding('in');
-    if (typeof noacgSoundOnAir !== 'undefined' && noacgSoundOnAir && binding && binding.mode === 'loop') noacgSoundStart(binding,'visual',true);
-    return;
-  }
-  noacgMachine.groups.forEach(function (group) {
-    if (noacgCurrent[group.id] === group.initial) return;
-    var step = noacgStepFor(group, noacgCurrent[group.id]);
-    if (step && step.sound && step.sound.mode === 'loop') noacgSoundStart(step.sound, group.id, true);
-  });
-}
-function noacgSoundSetQuiet(quiet) {
-  if (noacgSoundQuiet === quiet) return;
-  noacgSoundQuiet = quiet;
-  if (quiet) noacgSoundStopAll();
-  else noacgSoundRestore();
-}
-function noacgSoundDispose() {
-  if (noacgSoundDisposed) return;
-  noacgSoundDisposed = true;
-  noacgSoundStopAll();
-  if (typeof noacgCancelAllTimers !== 'undefined') noacgCancelAllTimers();
-  if (typeof noacgQueue !== 'undefined') noacgQueue.length = 0;
-  if (window.removeEventListener) {
-    window.removeEventListener('pagehide', noacgSoundPageHide);
-    window.removeEventListener('pageshow', noacgSoundPageShow);
-  }
-  if (noacgSoundContext) noacgSoundContext.close().catch(function () {});
-}
-// A page the browser keeps in its back-forward cache can come back: pause the audio, keep the
-// decoded sounds, and resume on pageshow. Any other pagehide is the page going away.
-function noacgSoundPageHide(event) {
-  if (!event || !event.persisted) { noacgSoundDispose(); return; }
-  if (noacgSoundDisposed) return;
-  noacgSoundCached = true;
-  noacgSoundShows++;
-  noacgSoundStopAll();
-  if (noacgSoundContext && noacgSoundContext.state !== 'closed') noacgSoundContext.suspend().catch(function () {});
-}
-// The page stays cached until resume settles: a suspend begun on pagehide can land after pageshow,
-// and resume() is ordered behind it. A later pagehide makes an earlier show's result stale.
-function noacgSoundPageShow(event) {
-  if (!event || !event.persisted || !noacgSoundCached) return;
-  var show = ++noacgSoundShows;
-  function shown() { if (show !== noacgSoundShows) return false; noacgSoundCached = false; return true; }
-  if (!noacgSoundContext) { shown(); return; }
-  noacgSoundContext.resume().then(function () { if (shown()) { noacgSoundRestore(); noacgSoundNotify(); } }, function (e) {
-    if (shown()) { console.error(String(e.message || e)); noacgSoundNotify(); }
-  });
-}
-if (window.addEventListener) {
-  window.addEventListener('pagehide', noacgSoundPageHide);
-  window.addEventListener('pageshow', noacgSoundPageShow);
-}
-`;
-var SOUND_RUNTIME_BEFORE_BFCACHE_JS = SOUND_RUNTIME_JS.replace("var noacgSoundCached = false;\nvar noacgSoundShows = 0;\n", "").replace(" && !noacgSoundCached && !noacgSoundQuiet", " && !noacgSoundQuiet").replace(" === 'suspended' && !noacgSoundCached) {", " === 'suspended') {").replace("  if (noacgSoundCached || noacgSoundContext.state", "  if (noacgSoundContext.state").replace("    window.removeEventListener('pagehide', noacgSoundPageHide);\n    window.removeEventListener('pageshow', noacgSoundPageShow);\n", "    window.removeEventListener('pagehide', noacgSoundDispose);\n").replace(/\/\/ A page the browser keeps[\s\S]*$/, "if (window.addEventListener) {\n  window.addEventListener('pagehide', noacgSoundDispose);\n}\n");
-var SOUND_RUNTIME_BEFORE_PAGEHIDE_JS = SOUND_RUNTIME_BEFORE_BFCACHE_JS.replace("    window.removeEventListener('pagehide', noacgSoundDispose);\n", "$&    window.removeEventListener('unload', noacgSoundDispose);\n").replace("  window.addEventListener('pagehide', noacgSoundDispose);\n", "$&  window.addEventListener('unload', noacgSoundDispose);\n");
-
-// src/assets/soundAssets.ts
-var MAX_SOUND_BYTES = 20 * 1024 * 1024;
-var MAX_DECODED_SOUND_BYTES = 64 * 1024 * 1024;
-var WARN_DECODED_AUDIO_BYTES = 128 * 1024 * 1024;
-var MAX_DECODED_AUDIO_BYTES = 512 * 1024 * 1024;
-
-// src/model/cueShortcuts.ts
-var OPERATOR_KEYS = [" ", "r", "u", "n", "0", "p", "h", "arrowup", "arrowdown", "escape", "/"];
-var VERB_KEYS = new Set(OPERATOR_KEYS);
-
-// src/model/practicePage.ts
-var born = typeof window === "undefined" ? void 0 : window.__noacgPractice;
-var practised = typeof born === "object" ? born.production : null;
-var practisesCopy = typeof born === "object" && born.copy === true;
-function memoryStorage(startFrom = () => null) {
-  const kept = /* @__PURE__ */ new Map();
-  return {
-    getItem: (key) => {
-      if (!kept.has(key)) kept.set(key, startFrom(key));
-      return kept.get(key) ?? null;
-    },
-    setItem: (key, value) => void kept.set(key, String(value)),
-    removeItem: (key) => void kept.set(key, null)
-  };
-}
-var STARTS_FROM_THE_SHOW = /* @__PURE__ */ new Set([
-  "spx-gfx-production-data",
-  "spx-gfx-audience-inbox",
-  "spx-gfx-audience-room"
-]);
-function pageStorage(practising, browser) {
-  if (!practising) return browser;
-  const memory = memoryStorage((key) => STARTS_FROM_THE_SHOW.has(key) ? browser()?.getItem(key) ?? null : null);
-  return () => memory;
-}
-var pageLocal = pageStorage(practised !== null, () => typeof localStorage === "undefined" ? void 0 : localStorage);
-var pageSession = pageStorage(practised !== null, () => typeof sessionStorage === "undefined" ? void 0 : sessionStorage);
-var OWN = practised === null ? "" : `noacg-practice:${Math.random().toString(36).slice(2)}:`;
-
-// src/control/makeSheet.ts
 function pressedFields(js) {
   return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));
 }
@@ -3627,22 +2610,22 @@ function pressedFields(js) {
 // src/model/deliveredData.ts
 var SHEET_SHAPES = ["lines", "schedule", "standings", "credits", "values"];
 var DELIVERED_DATA_LIMITS = { characters: 1e5, depth: 20, sheets: 20 };
-var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRecord3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var deeperThan = (value, depth) => typeof value === "object" && value !== null && (depth === 0 || Object.values(value).some((v) => deeperThan(v, depth - 1)));
 function readDeliveredData(raw) {
   const out = {};
   if (raw.data !== void 0) {
-    if (!isRecord4(raw.data)) return '`data` must be an object of the shared values, such as { "match": { "home": 0 } }.';
+    if (!isRecord3(raw.data)) return '`data` must be an object of the shared values, such as { "match": { "home": 0 } }.';
     if (deeperThan(raw.data, DELIVERED_DATA_LIMITS.depth)) return `\`data\` is nested deeper than ${DELIVERED_DATA_LIMITS.depth} levels.`;
     if (JSON.stringify(raw.data).length > DELIVERED_DATA_LIMITS.characters) return `\`data\` holds at most ${DELIVERED_DATA_LIMITS.characters} characters.`;
     if (Object.keys(raw.data).length) out.data = raw.data;
   }
   if (raw.bindings !== void 0) {
     const bad = '`bindings` must be { "<graphic>": { "<field id>": "<path in data>" } }.';
-    if (!isRecord4(raw.bindings)) return bad;
+    if (!isRecord3(raw.bindings)) return bad;
     const bindings = [];
     for (const [graphic, fields] of Object.entries(raw.bindings)) {
-      if (!isRecord4(fields) || Object.values(fields).some((p) => typeof p !== "string")) return bad;
+      if (!isRecord3(fields) || Object.values(fields).some((p) => typeof p !== "string")) return bad;
       const paths = Object.entries(fields).map(([field, path]) => [field, path.trim()]);
       if (paths.length) bindings.push([graphic, Object.fromEntries(paths)]);
     }
@@ -3667,7 +2650,7 @@ function connectSheets(d, mintId) {
 }
 
 // src/control/deliveredSheets.ts
-var isRecord5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function readDeliveredSheets(raw) {
   if (raw === void 0) return [];
   const bad = "`sheets` must be a list of { name, link, shape }.";
@@ -3675,7 +2658,7 @@ function readDeliveredSheets(raw) {
   if (raw.length > DELIVERED_DATA_LIMITS.sheets) return `At most ${DELIVERED_DATA_LIMITS.sheets} sheets.`;
   const sheets = [];
   for (const [i, s] of raw.entries()) {
-    if (!isRecord5(s)) return bad;
+    if (!isRecord4(s)) return bad;
     const name = typeof s.name === "string" ? s.name.trim() : "";
     if (!/^[A-Za-z0-9_-]{1,60}$/.test(name)) return `Sheet ${i + 1} needs a name of letters, digits, - and _, at most 60.`;
     const stray2 = Object.keys(s).find((k) => !["name", "link", "shape"].includes(k));
@@ -3695,7 +2678,7 @@ function readDeliveredSheets(raw) {
 // src/model/deliveredCues.ts
 var SHOW_ROW_KINDS = ["osc", "http", "midi", "companion", "clip"];
 var SHOW_ROW_LIMITS = { devices: 50, deviceName: 120, name: 200 };
-var isRecord6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRecord5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var typed = (v) => typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" ? v.trim() : null;
 var stray = (raw, keys) => {
   const key = Object.keys(raw).find((k) => !keys.includes(k));
@@ -3703,7 +2686,7 @@ var stray = (raw, keys) => {
 };
 var unstorable = (v) => typeof v === "string" ? /\0|[\ud800-\udfff]/u.test(v) : typeof v === "object" && v !== null && Object.values(v).some(unstorable);
 var tidy2 = (text2) => text2.replace(/\s+/g, " ").trim();
-var rowKinds = (raw) => isRecord6(raw) ? ["graphic", ...SHOW_ROW_KINDS].filter((k) => raw[k] !== void 0) : [];
+var rowKinds = (raw) => isRecord5(raw) ? ["graphic", ...SHOW_ROW_KINDS].filter((k) => raw[k] !== void 0) : [];
 var STUDIO_KEYS = ["control", "held", "sent", "source"];
 function oscMessage(raw) {
   if (typeof raw.address !== "string") return 'needs an `address`, such as "/cue/go".';
@@ -3712,7 +2695,7 @@ function oscMessage(raw) {
   for (const a of raw.args ?? []) {
     if (typeof a === "string") args.push({ type: "s", value: a });
     else if (typeof a === "number" && Number.isInteger(a)) args.push({ type: "i", value: String(a) });
-    else if (isRecord6(a) && Object.keys(a).length === 1 && typeof a.f === "number") args.push({ type: "f", value: String(a.f) });
+    else if (isRecord5(a) && Object.keys(a).length === 1 && typeof a.f === "number") args.push({ type: "f", value: String(a.f) });
     else return 'an argument is a text, a whole number, or { "f": 0.5 } for a decimal number.';
   }
   const message = { address: raw.address.trim(), args };
@@ -3728,7 +2711,7 @@ var readers = {
     const message = oscMessage(raw);
     if (typeof message === "string") return message;
     if (raw.out === void 0) return { device, ...message };
-    if (!isRecord6(raw.out)) return "`out` is { address, args? }, sent when the cue goes out.";
+    if (!isRecord5(raw.out)) return "`out` is { address, args? }, sent when the cue goes out.";
     const strayOut = stray(raw.out, ["address", "args"]);
     const out = strayOut ?? oscMessage(raw.out);
     return typeof out === "string" ? `\`out\`: ${out}` : { device, ...message, out };
@@ -3761,7 +2744,7 @@ var readers = {
     const midi = { ...empty, type, port: typeof raw.port === "string" ? raw.port.trim() : "" };
     if (type === "show") {
       if (["channel", "data1", "data2"].some((k) => raw[k] !== void 0)) return 'a "show" message has no channel or data.';
-      if (!isRecord6(raw.show)) return "`show` is { command, cue?, list?, device?, format? }.";
+      if (!isRecord5(raw.show)) return "`show` is { command, cue?, list?, device?, format? }.";
       const strayShow = stray(raw.show, ["command", "cue", "list", "device", "format"]);
       if (strayShow) return `\`show\` ${strayShow}`;
       const { command, format = "lighting" } = raw.show;
@@ -3828,7 +2811,7 @@ function readShowRow(raw, devices) {
   if (extra !== void 0) return `has \`${extra}\` beside \`${kind}\`. Only \`label\` and \`note\` go there.`;
   if (unstorable(raw)) return "holds a character that cannot be stored.";
   const value = raw[kind];
-  if (!isRecord6(value)) return `\`${kind}\` must be an object.`;
+  if (!isRecord5(value)) return `\`${kind}\` must be an object.`;
   const read = readers[kind](value, devices);
   return typeof read === "string" ? `\`${kind}\` ${read}` : { [kind]: read };
 }
@@ -3839,7 +2822,7 @@ function readDevices(raw) {
   if (raw.length > SHOW_ROW_LIMITS.devices) return `At most ${SHOW_ROW_LIMITS.devices} devices.`;
   const devices = [];
   for (const [i, d] of raw.entries()) {
-    if (!isRecord6(d)) return bad;
+    if (!isRecord5(d)) return bad;
     const name = typeof d.name === "string" ? d.name.trim() : "";
     if (!name || name.length > SHOW_ROW_LIMITS.deviceName) return `Device ${i + 1} needs a name of 1-${SHOW_ROW_LIMITS.deviceName} characters.`;
     const strayKey = stray(d, ["name", "host", "port"]);
@@ -3860,20 +2843,20 @@ var DEFAULT_PORT = 8e3;
 var deliveredDestinations = (devices, mintId) => devices.map((d) => ({ id: mintId(), name: d.name, host: d.host ?? "", port: d.port ?? DEFAULT_PORT }));
 function deliveredControl(row, destinations) {
   if (row.clip) return { v: 1, kind: "wanted", file: row.clip.kind, name: row.clip.name };
-  const held2 = (message) => ({ v: 1, kind: "held", message });
+  const held = (message) => ({ v: 1, kind: "held", message });
   if (row.osc) {
     const { device, ...message } = row.osc;
-    return held2({ v: 1, kind: "osc", destinationId: destinations.find((d) => d.name === device).id, ...message });
+    return held({ v: 1, kind: "osc", destinationId: destinations.find((d) => d.name === device).id, ...message });
   }
-  if (row.http) return held2({ v: 1, kind: "http", ...row.http });
-  if (row.midi) return held2({ v: 1, kind: "midi", ...row.midi });
-  if (row.companion) return held2({ v: 1, kind: "companion", ...row.companion });
+  if (row.http) return held({ v: 1, kind: "http", ...row.http });
+  if (row.midi) return held({ v: 1, kind: "midi", ...row.midi });
+  if (row.companion) return held({ v: 1, kind: "companion", ...row.companion });
   return null;
 }
 
 // src/model/productionHandover.ts
 var HANDOVER_LIMITS = { folders: 100, pins: 100, name: 120 };
-var isRecord7 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRecord6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var text = (v) => typeof v === "string" ? v.trim() : "";
 var quoted = (s) => `"${s}"`;
 function readHandover(raw) {
@@ -3884,7 +2867,7 @@ function readHandover(raw) {
     if (raw.folders.length > HANDOVER_LIMITS.folders) return `At most ${HANDOVER_LIMITS.folders} folders.`;
     const folders = [];
     for (const [i, f] of raw.folders.entries()) {
-      if (!isRecord7(f)) return bad;
+      if (!isRecord6(f)) return bad;
       const name = text(f.name);
       if (!name || name.length > HANDOVER_LIMITS.name) return `Folder ${i + 1} needs a name of 1-${HANDOVER_LIMITS.name} characters.`;
       if (!Array.isArray(f.cues) || f.cues.some((c) => typeof c !== "string" || !c.trim())) return `Folder ${quoted(name)} needs \`cues\`: a list of cue labels.`;
@@ -3904,8 +2887,8 @@ function readHandover(raw) {
     const pins = [];
     const seen = /* @__PURE__ */ new Set();
     for (const p of raw.pins) {
-      const kinds = isRecord7(p) ? ["cue", "folder", "graphic"].filter((k) => k in p) : [];
-      if (!isRecord7(p) || kinds.length !== 1) return bad;
+      const kinds = isRecord6(p) ? ["cue", "folder", "graphic"].filter((k) => k in p) : [];
+      if (!isRecord6(p) || kinds.length !== 1) return bad;
       const target = text(p[kinds[0]]);
       if (!target) return bad;
       const pin = { [kinds[0]]: target };
@@ -4024,8 +3007,8 @@ function deliveredProduction(input) {
   const used = /* @__PURE__ */ new Set();
   for (const layer of request.layers ?? []) if (Number.isInteger(layer)) used.add(layer);
   const pool = graphics.map((g, i) => {
-    const asked2 = request.layers?.[i];
-    const layer = asked2 !== void 0 && Number.isInteger(asked2) ? asked2 : freeLayer(used);
+    const asked = request.layers?.[i];
+    const layer = asked !== void 0 && Number.isInteger(asked) ? asked : freeLayer(used);
     used.add(layer);
     return {
       id: mintId(),
