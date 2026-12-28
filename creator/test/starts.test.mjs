@@ -152,6 +152,7 @@ test('folder names are safe on every system', async (t) => {
 
 test('every kit has graphics to start with', () => {
   assert.ok(KITS.length >= 10);
+  for (const key of ['id', 'name']) assert.equal(new Set(KITS.map((kit) => kit[key])).size, KITS.length, `two kits with the same ${key}`);
   for (const kit of KITS) assert.ok(kit.graphics.length && kit.graphics.some((one) => one.starter) && kit.graphics.every((one) => one.type && one.design && one.name), kit.name);
 });
 

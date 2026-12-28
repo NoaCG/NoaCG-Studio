@@ -60,9 +60,19 @@ function keptWordOverflow(el) {
       top = rects[i].top;
       width += rects[i].width;
     }
+    // A mark the design sets in front of the text (the @ of a handle) shares the first word's row.
+    if (m.index === 0 && rows > 1 && drawnMark(el)) width += Math.max(0, rects[0].left - rect.left - scale * (parseFloat(cs.paddingLeft) || 0));
     if (rows > 1 && width / room > worst) worst = width / room;
   }
+  // A line the design clamps to a number of rows drops the words that need one more, unseen.
+  if (worst <= 1 && box === el && cs.webkitLineClamp !== 'none' && el.scrollHeight > el.clientHeight + parseFloat(cs.fontSize) / 2) return 1.08;
   return worst;
+}
+
+// Whether the line opens with a drawn mark that takes room in its row (a ::before in the flow).
+function drawnMark(el) {
+  var mark = window.getComputedStyle(el, '::before');
+  return mark.content !== 'none' && mark.content !== 'normal' && mark.position === 'static';
 }
 
 function fitOneKeptLine(el) {
@@ -71,7 +81,7 @@ function fitOneKeptLine(el) {
   var design = parseFloat(window.getComputedStyle(el).fontSize);
   if (!design) return;
   var floor = Math.max(design * KEEP_WORDS_MIN, Math.min(design, KEEP_WORDS_FLOOR_PX));
-  for (var pass = 0; pass < 4; pass++) {
+  for (var pass = 0; pass < 8; pass++) {
     var over = keptWordOverflow(el);
     if (over <= 1) break;                       // every word on one row
     var current = parseFloat(window.getComputedStyle(el).fontSize);

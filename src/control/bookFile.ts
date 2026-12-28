@@ -18,13 +18,15 @@ export interface BookColumn {
 export type BookSheet =
   /** An Excel table: its heading row, then `rows`. `off` holds the cells that are not read, as "row:column". */
   | { kind: 'table'; name: string; columns: readonly BookColumn[]; rows: readonly (readonly string[])[]; off: ReadonlySet<string> }
+  /** Cells as they are, the first row as names. It can have a name twice, or none, which an Excel table cannot. */
+  | { kind: 'grid'; name: string; rows: readonly (readonly string[])[] }
   /** Text down one column, the first line as its title. */
   | { kind: 'text'; name: string; lines: readonly string[] }
   /** What only NoaCG reads. */
   | { kind: 'hidden'; name: string; rows: readonly (readonly string[])[] }
   /** Cells laid out one by one, all of them locked but the ones to type in (`type`). */
   | {
-      kind: 'grid';
+      kind: 'form';
       name: string;
       hidden?: boolean;
       /** Each column's width; 0 hides it. */
@@ -132,6 +134,12 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
       return;
     }
     if (sheet.kind === 'grid') {
+      const { rows } = sheet;
+      const widths = Array.from({ length: Math.max(1, ...rows.map((r) => r.length)) }, (_, at) => Math.min(60, Math.max(12, ...rows.map((r) => (r[at] ?? '').length + 2))));
+      zip.file(`xl/worksheets/${part}`, `${open}<cols>${widths.map((width, at) => col(at, width, STYLE.text)).join('')}</cols><sheetData>${rows.map((cells, r) => line(r, cells.map((c, at) => cell(r, at, c, r === 0 ? STYLE.head : STYLE.text)).join(''))).join('')}</sheetData></worksheet>`);
+      return;
+    }
+    if (sheet.kind === 'form') {
       const { widths, cells, menus = [] } = sheet;
       const width = Math.max(widths.length, ...cells.map((r) => r.length));
       const inCell = (r: number, at: number, c: GridCell) => {
@@ -185,8 +193,8 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
   });
 
   zip.file('xl/sharedStrings.xml', `${HEAD}<sst xmlns="${NS}/spreadsheetml/2006/main" count="${uses}" uniqueCount="${shared.size}">${[...shared.keys()].map((text) => `<si><t xml:space="preserve">${xml(text)}</t></si>`).join('')}</sst>`);
-  const grids = sheets.some((s) => s.kind === 'grid');
-  zip.file('xl/styles.xml', styles(grids ? NORMAL_TYPED : NORMAL));
+  const forms = sheets.some((s) => s.kind === 'form');
+  zip.file('xl/styles.xml', styles(forms ? NORMAL_TYPED : NORMAL));
   zip.file(
     '[Content_Types].xml',
     `${HEAD}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${TYPE}.sheet.main+xml"/>${overrides.join('')}<Override PartName="/xl/styles.xml" ContentType="${TYPE}.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${TYPE}.sharedStrings+xml"/></Types>`,
@@ -196,7 +204,7 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
   const first = Math.max(0, sheets.findIndex((s) => s.kind === 'table'));
   zip.file(
     'xl/workbook.xml',
-    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${first}"/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${attr(s.name)}" sheetId="${i + 1}"${s.kind === 'hidden' || (s.kind === 'grid' && s.hidden) ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets>${grids ? '<calcPr calcId="0" fullCalcOnLoad="1"/>' : ''}</workbook>`,
+    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${first}"/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${attr(s.name)}" sheetId="${i + 1}"${s.kind === 'hidden' || (s.kind === 'form' && s.hidden) ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets>${forms ? '<calcPr calcId="0" fullCalcOnLoad="1"/>' : ''}</workbook>`,
   );
   zip.file(
     'xl/_rels/workbook.xml.rels',

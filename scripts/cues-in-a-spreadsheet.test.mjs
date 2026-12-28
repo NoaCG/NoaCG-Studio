@@ -24,7 +24,8 @@ globalThis.addEventListener ??= () => {};
 globalThis.CustomEvent ??= class { constructor(type) { this.type = type; } };
 globalThis.dispatchEvent ??= () => true;
 
-const { agreedEdit, asCell, bookOf, bookView, declinedOf, EMPTY_ROWS, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember } = await import('../src/control/cueBook.ts');
+const { agreedEdit, bookOf, bookView, declinedOf, EMPTY_ROWS, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember } = await import('../src/control/cueBook.ts');
+const { asCell } = await import('../src/control/cellWords.ts');
 const { bookFile } = await import('../src/control/bookFile.ts');
 const { parseWorkbook } = await import('../src/control/fileSource.ts');
 const { loadShows, updateShowCue, upsertShow, writeCueBook, removeShowCue } = await import('../src/model/shows.ts');

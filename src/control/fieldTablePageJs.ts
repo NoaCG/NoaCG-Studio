@@ -5,6 +5,7 @@
 //
 // Written in the page's own language: no backticks and no template syntax inside.
 
+import { LIST_LINES_PAGE_JS } from './listShapes';
 import { LIST_EDITS_PAGE_JS } from './listTable';
 import { LIST_ORDER_PAGE_JS } from './listOrder';
 
@@ -48,8 +49,9 @@ export const FIELD_TABLE_PAGE_CSS = `
 
 export const FIELD_TABLE_PAGE_JS = `
 ${LIST_EDITS_PAGE_JS}
+${LIST_LINES_PAGE_JS}
 ${LIST_ORDER_PAGE_JS}
-var ordering = listOrdering();
+var ordering = listOrdering(), plainOrdering = listOrdering(true);
 function tableElement(tag, text, attrs) {
   var e = document.createElement(tag);
   if (text) e.textContent = text;
@@ -62,14 +64,75 @@ function clearBar(clear, undo) {
   bar.appendChild(tableElement('button', '${FIELD_TABLE_CLEAR}', { type: 'button', title: '${FIELD_TABLE_CLEAR_HINT}', 'data-testid': 'field-table-clear' })).onclick = clear;
   return bar;
 }
-// What Clear all makes of a list box, and what Undo makes of it.
+// A list whose columns another field names (listShapes.ts linkedFields): draw() makes its box, for the
+// columns in c.list.columns or, with none, as text. follow() makes it again once headings() names others.
+function headedBox(c, headings, draw) {
+  // The next cue's box shares c, so the export's own rule is kept beside the one these columns allow.
+  if (!c.list.ruled) c.list.ruled = { by: c.list.order };
+  var host = tableElement('div'), order = c.list.ruled.by;
+  function make() {
+    c.list.columns = headedColumns(String(headings() == null ? '' : headings()));
+    var here = c.list.columns.map(function (name) { return name.toLowerCase(); }), named = [];
+    if (order) {
+      order.by.forEach(function (key) { named = named.concat(key.column === undefined ? Object.keys(key.sum) : key.column); });
+      for (var name in order.count || {}) named = named.concat(name, Object.keys(order.count[name]));
+      if (order.place !== undefined) named.push(order.place);
+    }
+    c.list.order = named.every(function (name) { return here.indexOf(name.trim().toLowerCase()) >= 0; }) ? order : undefined;
+    host.textContent = '';
+    host.appendChild(draw());
+  }
+  // The box is told while the focus is on its way, often into this very table, and the table is made again
+  // once it is there and no button is pressed nor row filled in. The focus stays in its cell, for without
+  // one letters are verbs. Where that cell is gone, or holds something else now, the box takes none.
+  function follow() {
+    setTimeout(function () {
+      if (!host.isConnected || headedColumns(String(headings() == null ? '' : headings())).join('|') === c.list.columns.join('|')) return;
+      var list = host.querySelector('.flist');
+      if (pointerDown || (list && list.filling())) { setTimeout(follow, 50); return; }
+      var was = host.contains(document.activeElement) ? document.activeElement : null;
+      var cell = was && was.getAttribute('data-cell'), from = was && was.selectionStart, to = was && was.selectionEnd;
+      make();
+      if (!was) return;
+      var now = cell && host.querySelector('[data-cell="' + cell + '"]');
+      var box = now || host.querySelector('tbody input, textarea');
+      box.focus();
+      if (!now || was.readOnly || box.value !== was.value) hushBox(box);
+      else if (box.tagName === 'INPUT') box.setSelectionRange(from, to);
+    }, 0);
+  }
+  make();
+  return { element: host, follow: follow };
+}
+// The box of a field that may name such columns: the table follows once it is left, or painted by the page.
+function tellFollower(box, key, repaint, followers) {
+  var tell = function () { if (followers[key]) followers[key](); }, own = repaint[key];
+  box.addEventListener('change', tell);
+  if (own) repaint[key] = function (value) { own(value); tell(); };
+}
+// What Clear all makes of a list box, and what Undo makes of it (listShapes.ts listClearing).
+function clearedText(c, text) {
+  var edits = listEdits(c.list.columns.length, !!c.list.reading);
+  if (!c.list.reading) return edits.emptied(text);
+  var lines = listLines(c.list.columns.length, c.list.reading);
+  return lines.out(edits.emptied(lines.into(text)), text);
+}
 function emptiedList(c, text) {
   var empty = {};
-  empty[c.key] = listEdits(c.list.columns.length).emptied(String(text == null ? '' : text));
+  empty[c.key] = clearedText(c, String(text == null ? '' : text));
   return empty;
 }
-function takenList(c, was, now) { return listEdits(c.list.columns.length).taken(was, String(now == null ? '' : now)); }
-function restoredList(c, was, now) { return listEdits(c.list.columns.length).restored(was, String(now == null ? '' : now)); }
+function takenList(c, was, now) {
+  var stands = String(now == null ? '' : now);
+  return stands === clearedText(c, was) ? was : stands;
+}
+function restoredList(c, was, now) {
+  var edits = listEdits(c.list.columns.length, !!c.list.reading), stands = String(now == null ? '' : now);
+  if (!c.list.reading) return edits.restored(was, stands);
+  if (stands === clearedText(c, was)) return was;
+  var lines = listLines(c.list.columns.length, c.list.reading);
+  return lines.out(edits.restored(lines.into(was), lines.into(stands)), was + '\\n' + stands);
+}
 // The lists whose order someone fixed by hand, kept in this browser and followed by its other tabs. Where
 // the browser stores nothing, for as long as this page. start: what the export said, until someone here
 // chose. A tick is kept too, as '0', so that a newer export does not overrule it.
@@ -116,7 +179,7 @@ window.addEventListener('pointerdown', function () { clearTimeout(pointerGone); 
 var outOfOrder = {};
 // The box takes no more letters until it is entered again, and keeps the focus: without one, letters are verbs.
 function hushBox(box) {
-  if (box.tagName !== 'INPUT') { box.blur(); return; }
+  if (box.tagName === 'BUTTON') { box.blur(); return; }
   function free(e) {
     if (e.type === 'blur' && !document.hasFocus()) return;
     box.readOnly = false;
@@ -129,7 +192,8 @@ function hushBox(box) {
 }
 // A list box as rows and columns (listTable.ts), ordered by the rule its graphic declares (listOrder.ts), as
 // the studio draws it (components/fields/useListRows.ts and ListTable.tsx). of holds:
-//   columns, text; order and orderKey: the rule, and the name the choice to order by hand is kept under;
+//   columns, text; reading: how a list of our own designs parts its lines (listShapes.ts);
+//   order and orderKey: the rule, and the name the choice to order by hand is kept under;
 //   byHand: what that choice is until somebody makes it here;
 //   changed(text, waits): takes each edit. waits says a row of a ranking is still being filled in;
 //   left(): such a row was left, or another window came in front;
@@ -137,8 +201,12 @@ function hushBox(box) {
 // The answer is its element and paint(text), which shows a text the page moved itself. The rows hold still
 // while one is filled in, and a box being typed in is never replaced, so it keeps its focus.
 function listTable(of) {
-  var columns = of.columns, order = of.order || null, key = of.orderKey, start = !!of.byHand, text = of.text;
-  var edits = listEdits(columns.length);
+  var columns = of.columns, order = of.order || null, key = of.orderKey, start = !!of.byHand;
+  // A list of our own designs is here the plain lines of its table, and stored is the graphic's text of it.
+  var lines = of.reading ? listLines(columns.length, of.reading) : null;
+  var stored = of.text, text = lines ? lines.into(stored) : stored;
+  var rank = lines ? plainOrdering : ordering;
+  var edits = listEdits(columns.length, !!lines);
   // While a row is filled in: the list as typed, what it held before, the cells typed in, and whether what was
   // handed on for it is in the rule's order: then the rows go there, whatever another tab chose since.
   var held = null;
@@ -164,11 +232,11 @@ function listTable(of) {
     tick.onclick = function () { orderItself(tick.checked); };
   }
 
-  function auto() { return !!order && !isFixedOrder(key, start) && outOfOrder[key] !== text && ordering.ordered(text, columns, order) === text; }
-  function shown(now) { return ordering.countedRows(now.was, now.typed, columns, order, function (row, col) { return now.cells[row + '-' + col] === true; }); }
+  function auto() { return !!order && !isFixedOrder(key, start) && outOfOrder[key] !== text && rank.ordered(text, columns, order) === text; }
+  function shown(now) { return rank.countedRows(now.was, now.typed, columns, order, function (row, col) { return now.cells[row + '-' + col] === true; }); }
   function drawnText() { return held ? shown(held) : text; }
   function trimmed(value) { return value.replace(/\\n[|\\s]*$/, ''); }
-  function hand(next, waits) { text = next; of.changed(next, waits); }
+  function hand(next, waits) { text = next; stored = lines ? lines.out(next, stored) : next; of.changed(stored, waits); }
   // edit gives the new text of the list as typed so far, into the cells it writes.
   function type(row, into, edit) {
     if (!order) { hand(edit(text), false); draw(); return; }
@@ -179,7 +247,7 @@ function listTable(of) {
     held = { row: row, was: now.was, typed: edit(now.typed), cells: cells, orders: orders };
     var next = shown(held);
     if (orders) {
-      next = trimmed(ordering.ordered(next, columns, order));
+      next = trimmed(rank.ordered(next, columns, order));
       delete outOfOrder[key];
     } else outOfOrder[key] = next;
     hand(next, orders);
@@ -189,7 +257,7 @@ function listTable(of) {
   function change(next, byHand) {
     var orders = !byHand && auto();
     held = null;
-    next = trimmed(orders ? ordering.ordered(next, columns, order) : next);
+    next = trimmed(orders ? rank.ordered(next, columns, order) : next);
     if (order && byHand) keepOrder(key, '1');
     else if (order && !orders) outOfOrder[key] = next;
     hand(next, false);
@@ -199,7 +267,7 @@ function listTable(of) {
     var next = drawnText();
     held = null;
     delete outOfOrder[key];
-    if (on) hand(trimmed(ordering.ordered(next, columns, order)), false);
+    if (on) hand(trimmed(rank.ordered(next, columns, order)), false);
     keepOrder(key, on ? '0' : '1');
     draw();
     drop();
@@ -214,7 +282,7 @@ function listTable(of) {
   }
   function move(row, step, byKey) {
     var last = edits.rows(drawnText()).length - 1, to = row + step;
-    change(ordering.movedRow(drawnText(), row, step, columns, order), true);
+    change(rank.movedRow(drawnText(), row, step, columns, order), true);
     if (byKey) goTo(to, to === 0 ? 'down' : to === last ? 'up' : step < 0 ? 'up' : 'down');
     else drop();
   }
@@ -234,7 +302,7 @@ function listTable(of) {
       if (order) keepOrder(key, again.kept);
     } else {
       var before = again ? again.before : now, top = again ? 'low' : 'high';
-      var after = ordering.sortedBy(before, columns, col, top, order);
+      var after = rank.sortedBy(before, columns, col, top, order);
       sorted = { column: col, top: top, before: before, after: after, kept: again ? again.kept : keptOrder(key) };
       change(after, true);
     }
@@ -247,6 +315,7 @@ function listTable(of) {
       box.oninput = function () { type(row, [row + '-' + col], function (typed) { return edits.set(typed, row, col, box.value); }); };
       box.onpaste = function (e) {
         var pasted = e.clipboardData.getData('text');
+        if (lines) pasted = lines.pasted(pasted, col);
         if (box.readOnly || edits.paste(drawnText(), row, col, pasted) === null) return;
         e.preventDefault();
         var into = [];
@@ -300,12 +369,13 @@ function listTable(of) {
     var orders = auto();
     tick.checked = orders;
     // Where the row being filled in will go, when that is elsewhere.
-    var to = held && held.orders ? ordering.orderOf(now, columns, order).indexOf(held.row) : -1;
+    var to = held && held.orders ? rank.orderOf(now, columns, order).indexOf(held.row) : -1;
     going.textContent = to >= 0 && to !== held.row ? (rows[held.row][0] || 'This row') + ' goes to row ' + (to + 1) : '';
   }
   function left() { if (of.left) of.left(); }
   wrap.redraw = draw;
   wrap.sendRow = left;
+  wrap.filling = function () { return !!held; };
   wrap.addEventListener('keydown', function () { keyed = true; }, true);
   wrap.addEventListener('mousedown', function (e) {
     keyed = false;
@@ -319,7 +389,7 @@ function listTable(of) {
     var cell = e.target.closest('[data-cell]');
     var into = cell ? cell.getAttribute('data-cell').split('-') : null;
     if (into && Number(into[0]) === held.row) return;
-    var to = into && held.orders ? ordering.orderOf(drawnText(), columns, order).indexOf(Number(into[0])) : -1;
+    var to = into && held.orders ? rank.orderOf(drawnText(), columns, order).indexOf(Number(into[0])) : -1;
     held = null;
     draw();
     if (to >= 0 && to !== Number(into[0])) {
@@ -337,6 +407,9 @@ function listTable(of) {
   // A list that changed from outside: the box being typed in goes with its row, or takes no more letters, so
   // none lands on the row that took its place.
   function paint(next) {
+    if (next === stored) return;
+    stored = next;
+    if (lines) next = lines.into(next);
     if (next === text) return;
     var before = drawnText();
     var typing = active();
@@ -347,7 +420,7 @@ function listTable(of) {
     draw();
     if (!typing || stopped) return;
     var from = typing.getAttribute('data-cell').split('-');
-    var to = ordering.rowIn(before, next, Number(from[0]), columns, order);
+    var to = rank.rowIn(before, next, Number(from[0]), columns, order);
     if (to < 0) hushBox(typing);
     else if (to !== Number(from[0])) { goTo(to, from[1]); draw(); }
   }

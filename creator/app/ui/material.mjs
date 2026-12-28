@@ -1,5 +1,6 @@
 // What a person brings: files beside the message, templates, tables for the fields, and
 // projects from earlier test versions.
+import { dress, load, picture } from './basics.mjs';
 import { creator } from './bridge.mjs';
 import { above, by, fresh, icon, make } from './dom.mjs';
 
@@ -20,9 +21,10 @@ const ways = () => [
 ];
 
 function drawGiven() {
-  const { given, ask, dropped, brand, newer } = view;
-  if (!fresh('given', view.project.id, given, ask, dropped, brand, newer)) return;
-  by('given').hidden = !given.length && !ask && !dropped && brand === null && !newer;
+  const { given, ask, dropped, brand, newer, book } = view;
+  const asks = book?.asks;
+  if (!fresh('given', view.project.id, given, ask, dropped, brand, newer, asks)) return;
+  by('given').hidden = !given.length && !ask && !dropped && brand === null && !newer && !asks;
   const away = (what, onclick) => make('button', { type: 'button', ariaLabel: `Take ${what} out of the message`, onclick }, '×');
   // What the person opened to read stays open when something else in the message changes.
   const open = by('given').querySelector('details')?.open ?? false;
@@ -36,6 +38,7 @@ function drawGiven() {
     ...(newer ? [make('span', { class: 'still' },
       ...newer.instead.flatMap(({ id, name, graphics }) => [`${graphics === 1 ? '1 graphic still follows' : `${graphics} graphics still follow`} ${name}.`, make('button', { type: 'button', onclick: () => act('newer', newer.id, id) }, `Use ${newer.name} instead`)]),
       make('button', { type: 'button', class: 'quiet', onclick: () => act('newer', newer.id, null) }, 'Keep the old one'))] : []),
+    ...(asks ? [make('span', { class: 'still' }, asks.text, ...asks.answers.map(([answer, label], i) => make('button', { type: 'button', class: i ? 'quiet' : '', onclick: () => act('show', answer) }, label)))] : []),
     ...(brand === null ? [] : [make('details', { class: 'still', open }, make('summary', {}, 'This folder has its own brand file'), make('pre', {}, brand), make('button', { type: 'button', onclick: () => act('brand', brand) }, 'Follow it'))]),
   );
 }
@@ -49,10 +52,10 @@ let shown = null;
 
 async function drawData(graphic) {
   shown = graphic;
-  const { tables, links, sheets } = view;
+  const { tables, links, sheets, book } = view;
   const data = by('data');
   data.hidden = !graphic;
-  if (data.hidden || !fresh('data', view.project.id, graphic.name, graphic.stamp, tables, links, sheets, turns)) return;
+  if (data.hidden || !fresh('data', view.project.id, graphic.name, graphic.stamp, tables, links, sheets, book?.label, book?.fills, view.graphics.length, turns)) return;
   const name = graphic.name;
   const now = await creator.do('rows', name).catch(() => null);
   if (by('fields').dataset.of !== name) return;
@@ -69,6 +72,8 @@ async function drawData(graphic) {
   const own = now?.sheet
     ? [make('span', { title: now.sheet.label }, now.sheet.label), quiet('Open', fill(false)), quiet('Refresh', () => choose('refreshfrom', name), icon(REFRESH)), now.sheet.old && quiet('New spreadsheet', fill(true))]
     : [now?.many && quiet('Fill in a spreadsheet', fill(false))];
+  // One file for all graphics. One that came later is not in it, and one alone needs none.
+  if (book?.label ? !now?.table && !book.fills.includes(name) : view.graphics.length > 1) own.push(book.label && make('span', {}, `Not in ${book.label}`), quiet(book.label ? 'New spreadsheet for the show' : 'Spreadsheet for the show', () => choose('show')));
   data.replaceChildren(...[table, row, open, again, ...own].filter(Boolean));
   data.hidden = !data.childElementCount;
 }
@@ -87,6 +92,14 @@ async function show(designs, times = 3) {
 const cover = (design) => { const image = make('img', { alt: '', hidden: true }); image.dataset.design = design; return make('i', {}, image); };
 /** A set of NoaCG's own has one picture for all its graphics. */
 const faceOf = (kit) => kit.set ?? kit.graphics[0].design;
+/** The studio in soft focus, as in Tune. */
+const ground = () => view.grounds.find(({ id }) => id === 'video').css;
+/** Some of a set that the page draws itself, as one picture. */
+const drawn = (within, kit, ...names) => {
+  dress(within, kit.looks[0]);
+  void load(act, kit.typefaces.find(({ name }) => name === kit.looks[0].typeface));
+  return names.map((name) => picture(kit.graphics.find((one) => one.name === name), ground()));
+};
 const shut = () => make('button', { type: 'button', class: 'quiet', onclick: () => by('kits').close() }, 'Close');
 
 async function openKits() {
@@ -94,30 +107,67 @@ async function openKits() {
   if (!kits) return;
   by('kits').replaceChildren(
     make('div', { class: 'row' }, make('h2', {}, 'Templates'), make('span', { class: 'space' }), shut()),
-    make('div', { class: 'grid' }, kits.map((kit) => make('button', { type: 'button', onclick: () => openKit(kit) }, cover(faceOf(kit)), make('span', {}, kit.name)))),
+    make('div', { class: 'grid' }, kits.map((kit) => make('button', { type: 'button', onclick: () => openKit(kit) }, kit.looks ? make('i', { class: 'four' }, drawn(by('kits'), kit, 'Title', 'Name', 'List', 'Starting soon')) : cover(faceOf(kit)), make('span', {}, kit.name)))),
   );
   if (!by('kits').open) by('kits').showModal();
-  void show(kits.map(faceOf));
+  void show(kits.filter((kit) => !kit.looks).map(faceOf));
+}
+
+/** One color and one typeface for the whole set, chosen before it is made. */
+function lookOf(kit) {
+  let look = { ...kit.looks[0] };
+  let chosen = false; // the typeface, by hand
+  const wear = (change) => {
+    look = { ...look, ...change };
+    typeface.value = look.typeface;
+    dress(by('kits'), look);
+    void load(act, kit.typefaces.find(({ name }) => name === look.typeface));
+  };
+  const typeface = make('select', { ariaLabel: 'Typeface', onchange: () => { chosen = true; wear({ typeface: typeface.value }); } }, kit.typefaces.map(({ name }) => make('option', { value: name }, name)));
+  const dots = kit.looks.map(({ name, ...one }, i) => {
+    const dot = make('input', { type: 'radio', name: 'look', ariaLabel: name, title: name, checked: !i, onchange: () => wear({ ...one, ...(chosen && { typeface: look.typeface }) }) });
+    dot.style.background = one.accent;
+    return dot;
+  });
+  const own = make('input', { type: 'color', ariaLabel: 'Your own color', title: 'Your own color', value: look.accent, oninput: () => { for (const dot of dots) dot.checked = false; own.classList.add('own'); wear({ accent: own.value }); } });
+  for (const dot of dots) dot.addEventListener('change', () => own.classList.remove('own'));
+  wear({});
+  return { row: make('div', { class: 'look' }, dots, own, typeface), get: () => { const { accent, panel, ink, typeface: face } = look; return { accent, panel, ink, typeface: face }; } };
 }
 
 function openKit(kit) {
+  const look = kit.looks && lookOf(kit);
   const choice = (one, ...before) => make('label', {}, ...before, make('span', {}, make('input', { type: 'checkbox', value: one.design, checked: Boolean(one.starter) }), one.name));
   const add = make('button', { class: 'first' });
   const form = make('form', { onsubmit: (event) => {
     event.preventDefault();
     by('kits').close();
-    void act('start', kit.id, chosen());
+    void act('start', kit.id, chosen(), look?.get());
   } },
   make('div', { class: 'row' }, make('button', { type: 'button', class: 'quiet', onclick: openKits }, 'All templates'), make('h2', {}, kit.name), make('span', { class: 'space' }), shut(), add),
+  look?.row,
   kit.set
     ? make('div', { class: 'set' }, cover(kit.set), make('div', {}, make('p', {}, kit.description), kit.graphics.map((one) => choice(one)), kit.note && make('small', {}, kit.note)))
-    : make('div', { class: 'grid' }, kit.graphics.map((one) => choice(one, cover(one.design)))));
-  const chosen = () => [...form.querySelectorAll('input:checked')].map((input) => input.value);
+    : make('div', { class: 'grid' }, kit.graphics.map((one) => choice(one, look ? make('i', { class: 'drawing' }, picture(one, ground())) : cover(one.design)))));
+  const chosen = () => [...form.querySelectorAll('[type=checkbox]:checked')].map((input) => input.value);
   const count = () => { add.textContent = `Add ${chosen().length}`; add.disabled = !chosen().length; };
   form.addEventListener('change', count);
   count();
   by('kits').replaceChildren(form);
-  void show(kit.set ? [kit.set] : kit.graphics.map((one) => one.design));
+  if (!by('kits').open) by('kits').showModal();
+  if (!look) void show(kit.set ? [kit.set] : kit.graphics.map((one) => one.design));
+}
+
+/** On the canvas of a project without graphics. */
+async function drawBasics() {
+  const card = by('basics');
+  card.hidden = view.state !== 'idle' || Boolean(view.busy) || view.opening || view.graphics.length > 0 || view.cannot.length > 0;
+  if (card.hidden) return;
+  kits ??= await act('kits');
+  const kit = kits?.find(({ looks }) => looks);
+  if (!kit || !fresh('basics')) return;
+  card.append(make('i', {}, drawn(card, kit, 'Name', 'Topic', 'Title', 'Starting soon')), kit.name);
+  card.addEventListener('click', () => openKit(kit));
 }
 
 // ── What ui.mjs calls ──
@@ -165,5 +215,6 @@ export function drawMaterial(next, graphic) {
   }
   by('fields').dataset.of = graphic?.name ?? '';
   drawGiven();
+  void drawBasics();
   void drawData(graphic);
 }

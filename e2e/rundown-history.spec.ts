@@ -11,6 +11,7 @@ import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
+import { fillList, listRows } from './_list';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 import { makeFile, typeInFile } from './_cueBook';
 import { setCasparSwitch } from './_publish';
@@ -41,7 +42,9 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
   let revision = 0;
   const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null,
     /** Who saved last, and whether a save that lands is left without its answer. */
-    by: owner, silent: false };
+    by: owner, silent: false,
+    /** Every document a save landed, in order. */
+    landed: [] as Show[] };
   const advance = () => { state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++revision).toISOString(); };
   const answer = async (route: Route) => {
     const request = route.request(), url = new URL(request.url());
@@ -61,7 +64,7 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
       if (state.fail) return respond({ message: 'Injected team save failure', code: 'XX000' }, 503);
       const body = request.postDataJSON();
       if (body.p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: state.by, doc: state.doc });
-      state.doc = structuredClone(body.p_doc); state.by = owner; advance();
+      state.doc = structuredClone(body.p_doc); state.by = owner; advance(); state.landed.push(state.doc!);
       if (state.silent) return;
       return respond({ saved: true, updated_at: state.token, updated_by: owner, doc: state.doc });
     }
@@ -167,6 +170,32 @@ test('typing across idle saves is one step, native text undo owns focus, and no 
   await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
   await key(page, 'Control+z'); await expectSlice(page, ids.show, initial);
   await page.reload(); await expect(row(page, 'Alpha')).toBeVisible(); await expectSlice(page, ids.show, initial);
+});
+
+test('text typed without a pause is stored while the typing goes on, the caret stays, and it is one step (#4629)', async ({ page }) => {
+  const ids = await seed(page), before = await snapshot(page, ids.show);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+  // What a crash would leave: the stored record itself, read past the page.
+  const stored = () => page.evaluate(({ show, cue }) => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open('noacg-studio');
+    open.onerror = () => reject(open.error as Error);
+    open.onsuccess = () => {
+      const get = open.result.transaction('kv').objectStore('kv').get(`spx-gfx-shows/${show}`);
+      get.onsuccess = () => { open.result.close(); resolve((JSON.parse(get.result as string).v as Show).cues!.find(c => c.id === cue)!.label); };
+    };
+  }), { show: ids.show, cue: ids.cues[0] });
+  await select(page, 'Alpha'); const input = page.getByTestId('cue-label');
+  await input.press('Home'); await input.press('ArrowRight'); await input.press('ArrowRight');
+  // Eight seconds of letters, 100 ms apart: never the 300 ms pause that saves.
+  let typing = true;
+  const text = 'typing on and '.repeat(6).slice(0, 80);
+  const typed = input.pressSequentially(text, { delay: 100 }).then(() => { typing = false; });
+  await expect.poll(stored, { timeout: 7500, intervals: [100] }).toMatch(/^Altyping on/);
+  expect(typing, 'stored before the typing ended').toBe(true);
+  await typed;
+  await expect(input).toHaveValue(`Al${text}pha`);
+  await expect.poll(stored).toBe(`Al${text}pha`);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
 });
 
 test('failed forward edits preserve redo and a failed inverse remains retryable', async ({ page }) => {
@@ -642,7 +671,7 @@ for (const scenario of [
     await page.reload();
     await select(page, 'Words');
     const field = page.getByTestId('cue-field-f2');
-    await expect(field).toHaveValue('keep | 1');
+    await expect.poll(() => listRows(field)).toEqual([['keep', '1']]);
     await page.evaluate(async ({ id, scenario, cueId, otherId }) => {
       const { durable } = await __noacgImport('/src/model/durableStore.ts');
       const shows = await __noacgImport('/src/model/shows.ts');
@@ -735,7 +764,7 @@ for (const scenario of [
         return original.call(this, key);
       };
     }, { id: ids.show, scenario, cueId, otherId: ids.cues[1] });
-    await field.fill('keep | 1\napple | 1\nnew | 1');
+    await fillList(field, 'keep | 1\napple | 1\nnew | 1');
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush')));
     const savedText = async () => {
       const saved = JSON.parse(await snapshot(page, ids.show)) as Pick<Show, 'cues'>;
@@ -820,7 +849,7 @@ for (const scenario of [
         JSON.parse(localStorage.getItem('spx-gfx-owed-cue-edits') ?? '{}').shows?.[id] ?? null, ids.show)).toBeNull();
       await expect(row(reopened, 'Kept typing')).toHaveCount(0);
     }
-    await expect(reopened.getByTestId('cue-field-f2')).toHaveValue(words);
+    await expect.poll(() => listRows(reopened.getByTestId('cue-field-f2'))).toEqual(words.split('\n').map((line) => line.split(' | ')));
     if (scenario === 'page close with a competing cue edit') await expect(row(reopened, 'Kept typing')).toHaveCount(0);
     if (scenario === 'a separate optimistic write') await expect(row(reopened, 'Other tab-local edit')).toBeVisible();
   });
@@ -986,7 +1015,9 @@ test('ordinary cue writes back to the sent draft text revoke draft-only merge au
     const team = await __noacgImport('/src/backend/teamProductions.ts');
     return team.getTeamState().saving[id] ?? null;
   }, ids.show)).toBeNull();
-  expect(state.doc?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', entryId: 'entry-2' });
+  // The merge's own save. The refused text stays typed in the box, and an account sync that starts before
+  // this line rightly saves it as a new edit over their cue.
+  expect(state.landed[0]?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', entryId: 'entry-2' });
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 

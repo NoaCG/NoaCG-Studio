@@ -41,7 +41,9 @@ export const NEVER_DEPLOYED_DIRS = [
   '.vscode/',
   'benchmarks/', // measurement harnesses, never imported by src/
   'cli/', // the NoaCG CLI, released by release-cli.yml on its own, but for DEPLOYED_BRIDGE_FILES
+  'companion-module/', // the Bitfocus Companion module, released by its own workflow
   'contracts/', // the rule store; compiled into .claude/rules, not into the bundle
+  'creator/', // NoaCG Creator, the desktop app: it reads src/, and nothing in the site reads it
   'docs/',
   'e2e/', // Playwright specs
   'supabase/', // migrations and config; generated types land in src/ and are caught there

@@ -165,9 +165,9 @@ export const ROSTER_FIELDS: TypeField[] = [
     value: 'NAF | RIFLER\nELIGE | ENTRY\nTWISTX | SUPPORT\nSKULLZ | AWP\nJKS | IGL',
     role: 'data',
   },
-  // 1, not 0: the Focus row press lights a row the first time it is pressed (#2200). A number
-  // past either end of the line-up lights the row at that end (`spotlitRow`).
-  { key: 'spotlight', label: 'Spotlit player', kind: 'number', value: '1', role: 'data' },
+  // The player's name or place (`litRowJs`). 1, not 0: the Focus row press lights a row the first
+  // time it is pressed (#2200).
+  { key: 'spotlight', label: 'Spotlit player (name or number)', kind: 'text', value: '1', role: 'data' },
   { key: 'crest', label: 'Team logo', kind: 'image', value: '', role: 'data' },
 ];
 
@@ -223,43 +223,26 @@ function compRebuild() {
   });
   host.innerHTML = html;
   fitBoardRows();                  // a long line-up takes smaller rows, never the picture's edge
-  // The rebuild replaced the lit row too. An update while a row is spotlit (a new note, a new
-  // number) lights the row the field names now, without moving it again.
+  // The rebuild replaced the lit row too: an update while a row is spotlit lights it again,
+  // without moving it.
   var root = document.querySelector('.${P}');
-  var lit = root && root.classList.contains('${P}-spotlit') ? spotlitRow() : null;
-  if (lit) lit.classList.add('${P}-row-on');
+  if (root && root.classList.contains('${P}-spotlit')) lightRow();
 }
 
 ${BOARD_ROWS_FIT_JS}
 
-// spotlitRow(): the row the spotlight field names, held to the line-up - the first row below
-// it, the last above it - so Focus row never presses into nothing. Null only with no rows.
-function spotlitRow() {
-  var rows = document.querySelectorAll('.${P}-row');
-  if (rows.length === 0) return null;
-  var at = parseInt((document.getElementById('f3') || { textContent: '' }).textContent, 10);
-  return rows[Math.min(Math.max(isNaN(at) ? 1 : at, 1), rows.length) - 1];
-}
+${litRowJs('f3', 'spotlight')}
 
 // clearSpotlight(): the whole line-up back at one level.
 function clearSpotlight() {
-  var root = document.querySelector('.${P}');
-  if (root) root.classList.remove('${P}-spotlit');
-  var rows = document.querySelectorAll('.${P}-row');
-  for (var i = 0; i < rows.length; i++) rows[i].classList.remove('${P}-row-on');
+  levelRows();
 }
 
 // applySpotlight(): lift the row the event's payload named. One state carries any row —
 // re-entering it moves the spotlight, which is why a ten-player roster needs no ten states.
 function applySpotlight() {
-  clearSpotlight();
-  // The line-up is in focus even with no rows yet (the CSS dims rows only), so the rows an
-  // update brings in next light the named one through compRebuild (#2271).
-  var root = document.querySelector('.${P}');
-  if (root) root.classList.add('${P}-spotlit');
-  var row = spotlitRow();
-  if (!row) return;                // no rows: nothing to lift yet
-  row.classList.add('${P}-row-on');
+  var row = spotlightRow();
+  if (!row) return;                // no such row: nothing to lift yet
   gsap.fromTo(row, { x: -12 }, { x: 0, duration: 0.38 / motionSpeed(), ease: 'back.out(1.7)' });
 }
 
@@ -270,7 +253,7 @@ function compClearMarks() {
 
 ${READY_GUARD_JS}`;
 
-// ── Whose row is lit (standings and timing towers) ───────────────────────────
+// ── Whose row is lit (line-ups, standings and timing towers) ───────────────────────────
 
 /**
  * The lit row of a list that changes its order on air: `source` is the field that names it, `event`
@@ -314,6 +297,13 @@ function litRow() {
   };
   // A name comes first, but it takes no light from the competitor a number has found.
   if (!(litPick && !litPick.named) && names.indexOf(text) !== -1) return take(names.indexOf(text), true);
+  // Of rows with one name, "GOBLIN (2)" is the second, or the last one there is. "GOBLIN (0)" is
+  // one that left the list, and nobody is lit.
+  var numbered = /^(.*\\S) \\((\\d+)\\)$/.exec(text);
+  if (numbered) {
+    var alike = rows.filter(function (row, i) { return names[i] === numbered[1]; });
+    if (alike.length > 0) return alike[Math.min(Number(numbered[2]), alike.length) - 1] || null;
+  }
   if (!number) return null;
   if (litPick) {
     var is = function (name) { return name === litPick.name; };
@@ -586,6 +576,12 @@ ${hiddenSource('f3', BRACKET_FIELDS[3].value, 'The champion (f3) — named by th
  */
 export const BRACKET_RUNTIME_JS = `${ESCAPE_HTML_JS}
 
+// keepScore(): a side as safe HTML, its score held to the last word of the name. When a long name
+// wraps, the score goes to the second row with it instead of standing there alone.
+function keepScore(side) {
+  return escapeHtml(side).replace(/ +(?=(?:\\d+|[\\u2013\\u2014-])$)/, '\\u00a0');
+}
+
 // compRebuild(): parse the hidden #f1 source and rebuild the round columns. Ties are grouped
 // by their round name IN THE ORDER THE ROUNDS FIRST APPEAR — so quarter-finals stay left of
 // semi-finals without the operator declaring a structure anywhere.
@@ -610,8 +606,8 @@ function compRebuild() {
   order.forEach(function (round) {
     var ties = byRound[round].map(function (tie) {
       return '<div class="${P}-tie">'
-           +   '<span class="${P}-tie-side">' + escapeHtml(tie.a) + '</span>'
-           +   '<span class="${P}-tie-side">' + escapeHtml(tie.b) + '</span>'
+           +   '<span class="${P}-tie-side">' + keepScore(tie.a) + '</span>'
+           +   '<span class="${P}-tie-side">' + keepScore(tie.b) + '</span>'
            + '</div>';
     }).join('');
     html += '<div class="${P}-round" data-round="' + escapeHtml(round).toUpperCase() + '">'

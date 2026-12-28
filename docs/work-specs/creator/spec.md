@@ -551,7 +551,9 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   writes only into the graphic. Any other download is still a question.
 - **The model has a name.** An agent's "Default" stands in the list under the name of the model behind it, with what
   the agent says about it, and the button under the message shows the model in use. When an agent does not tell what
-  is behind its default, its own word stays.
+  is behind its default, its own word stays. A new project begins with the model that the agent recommends, also when
+  the agent's own conversations begin with another one, and with that one when the agent recommends none. From the
+  first message on the project stays with it until the person chooses another.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
 - **No bare templates.** A new graphic comes on the picture when the agent has looked at its own version, or when its
@@ -647,4 +649,8 @@ Three versions and upright video worked. The repairs after it:
 - **Add to Studio** names the graphics whose picture shows words that were only typed below it, because the files go
   along and those words do not. Creator has a sign-in to NoaCG Studio of its own. It keeps what Studio calls each graphic,
   to find it again later.
+- **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
+  only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
+  first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole
+  set before it is added, and Tune changes a color in every graphic that has the same one, as one step of Undo.
 - **What must land first:** #4528 (on main), #4034 and #4043.

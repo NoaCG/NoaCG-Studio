@@ -69,7 +69,7 @@ const decoded = (text: string) =>
 
 /** The attributes of each element of an HTML text, in turn. What stands in a comment, or as text in a
  *  script or a style, is no element. */
-function* elementsOf(html: string): Generator<Record<string, string>> {
+export function* elementsOf(html: string): Generator<Record<string, string>> {
   const tag = /<([a-z][\w-]*)((?:\s+[^\s"'=<>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/iy;
   const lower = html.toLowerCase();
   for (let i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i)) {
@@ -146,7 +146,7 @@ function unread(text: string, columns: string[]): string {
 
 /** All that orders and counts, in one function that reads nothing outside its body and uses no syntax the
  *  build lowers into a shared helper (no `?.`, no `??`): the two exported operator pages carry its source. */
-export function listOrdering() {
+export function listOrdering(words = false) {
   const at = (columns: readonly string[], name: string) => columns.findIndex((c) => c.toLowerCase() === name.trim().toLowerCase());
 
   /** "12", "1 204", "-3", "+5", "2,5", "45 %" and "1:02.3" as a number, a clock as its seconds; else null.
@@ -181,7 +181,8 @@ export function listOrdering() {
     return cells.join('|');
   };
 
-  const isHeading = (line: string) => /^\s*#/.test(line);
+  // In a list of our own designs "#" starts a word (./listShapes.ts).
+  const isHeading = (line: string) => !words && /^\s*#/.test(line);
 
   /** The list's line numbers, each part of it in the order `each` gives its rows. Headings stay where they
    *  are, and empty lines end their part, so also a row left with nothing but its place. */
@@ -333,7 +334,7 @@ export function listOrdering() {
   function sortedBy(value: string, columns: readonly string[], column: number, top: 'high' | 'low', rule?: OrderRule | null): string {
     const key = rule && rule.by.find((one) => one.column !== undefined && at(columns, one.column) === column);
     const lines = linesOf(value);
-    return parted(lines, columns.length, (rows) => {
+    const order = parted(lines, columns.length, (rows) => {
       const texts = rows.map((row) => row[column] || '');
       const values = key ? worth(rows, columns, key) : texts.map((text) => valueOf(text, texts));
       const words = values.every((v) => v === null);
@@ -342,7 +343,12 @@ export function listOrdering() {
         if (texts[a] === '' || texts[b] === '') return Number(texts[a] === '') - Number(texts[b] === '') || a - b;
         return texts[a].localeCompare(texts[b]) * (top === 'high' ? 1 : -1) || a - b;
       });
-    }).map((i) => lines[i]).join('\n');
+    });
+    if (!words) return order.map((i) => lines[i]).join('\n');
+    // In a list of our own designs an empty line stays where it is: a standings table counts it as a place.
+    const empty = lines.map((line) => /^[|\s]*$/.test(line));
+    const rest = order.filter((i) => !empty[i]);
+    return lines.map((line, i) => (empty[i] ? line : lines[rest.shift()!])).join('\n');
   }
 
   /** One row a step up or down. A column of places keeps its numbers where they stand. */
@@ -363,7 +369,11 @@ export function listOrdering() {
   return { at, valueOf, orderOf, ordered, counted, countedRows, rowIn, unplaced, sortedBy, movedRow };
 }
 
-const { at, valueOf, orderOf, ordered, counted, countedRows, rowIn, unplaced, sortedBy, movedRow } = listOrdering();
+const titled = listOrdering();
+const own = listOrdering(true);
+/** The ordering of a list whose title names its columns, or of one of our own designs. */
+export const orderingOf = (shape: unknown) => (shape ? own : titled);
+const { at, valueOf, orderOf, ordered, counted, countedRows, rowIn, unplaced, sortedBy, movedRow } = titled;
 export { valueOf, orderOf, ordered, counted, countedRows, rowIn, unplaced, sortedBy, movedRow };
 
 /** `listOrdering` as a page's script declares it: the exported operator pages' copy. */

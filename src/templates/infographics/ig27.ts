@@ -100,8 +100,9 @@ export const ig27: TemplateVariant = defineInfographicVariant(
   letter-spacing: var(--label-tracking);  /* the family's wide label tracking */
   text-transform: uppercase;       /* a sport bar runs in caps throughout */
   color: color-mix(in srgb, var(--accent-ink) 75%, transparent);  /* the ink, stepped back */
-  white-space: nowrap;             /* "WEEK 12" stays on one line */
-  text-wrap: nowrap;               /* the longhand that beats the assembler's \`balance\` */
+  max-width: 60%;                  /* past this it wraps, so the heading keeps a column */
+  white-space: normal;             /* "WEEK 12" still stays on one line */
+  text-align: right;               /* wrapped rows keep to the panel's right edge */
 }
 
 /* No separate rule: the accent bar IS the header's edge. */

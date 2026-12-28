@@ -81,21 +81,24 @@ test('a panel presses the live graphic\'s own controls through the one dispatche
   test.setTimeout(120_000);
   const { deck, anna, ben, program } = await scoreWithDeck(page, 'Panel actions');
 
-  // AC-1: the offer is the live block, control for control, by id, label and order.
+  // AC-1: the offer is the graphic's card, control for control, by id and label. The card stands a team's
+  // controls on the team's own line, so the two are compared by id and not by place.
   const offer = await deck.actions((a) => graphicOf(a)?.live === anna, 'House Score offered with Anna live');
   expect(offer).toMatchObject({ av: 2, relay: true });
   expect('v' in offer, 'an actions event carries no `v`, so an older module ignores it').toBe(false);
   const caps = graphicOf(offer)!.caps;
-  // With nothing pinned the page draws one block, the selected graphic's: House Score's.
+  // With nothing pinned the page draws one card, the selected graphic's: House Score's.
   const drawnEvents = await page.locator('.pd-action[data-testid^="cue-action-"]:not(.pd-pick-option)').evaluateAll((els) =>
-    els.map((el) => [el.getAttribute('data-testid')!.replace('cue-action-', 'event:'), (el.textContent ?? '').replace(/^⚡\s*/, '').trim()]),
+    els.map((el) => [el.getAttribute('data-testid')!.replace('cue-action-', 'event:'), el.getAttribute('aria-label')!]),
   );
-  const drawnNumbers = await page.locator('.pd-live-number').evaluateAll((els) =>
-    els.map((el) => [el.getAttribute('data-testid')!.replace('live-number-', 'step:'), el.querySelector('.pd-live-number-label')!.textContent]),
+  const drawnNumbers = await page.locator('.pd-card-figure').evaluateAll((els) =>
+    // Its plus is named by the team, where it has one, and then the figure: "Reds, Score 1 +1".
+    els.map((el) => [el.getAttribute('data-testid')!.replace('live-number-', 'step:'), el.querySelector('button')!.getAttribute('aria-label')!.replace(/^.*, /, '').replace(/ −1$/, '')]),
   );
   expect(drawnEvents.length, 'House Score draws ⚡ controls').toBeGreaterThan(0);
-  expect(caps.filter((c) => c.kind === 'event' && !c.args).map((c) => [c.id, c.label])).toEqual(drawnEvents);
-  expect(caps.filter((c) => c.kind === 'step').map((c) => [c.id, c.label])).toEqual(drawnNumbers);
+  const byId = (list: (string | null)[][]) => [...list].sort((a, b) => a[0]!.localeCompare(b[0]!));
+  expect(byId(caps.filter((c) => c.kind === 'event' && !c.args).map((c) => [c.id, c.label]))).toEqual(byId(drawnEvents));
+  expect(byId(caps.filter((c) => c.kind === 'step').map((c) => [c.id, c.label]))).toEqual(byId(drawnNumbers));
   expect(caps.find((c) => c.id === 'event:goalA')?.allowed).toBe(true);
 
   // AC-2: one press, one effect, on Anna (live), not Ben (selected).
@@ -289,7 +292,7 @@ test('a panel press on a renamed control of a reimported score board reaches the
   await page.getByTestId('arrange-name-score1').press('Enter');
   await page.getByTestId('arrange-hide-newGame').click();
   await page.getByTestId('cue-actions-arrange').click();
-  await expect(page.getByTestId('cue-action-score1')).toHaveText('⚡ Reds score');
+  await expect(page.getByTestId('cue-action-score1')).toHaveText('Reds score');
 
   /** The saved graphic and the production's copy of it: their fields, the Score 1 field, and
    *  what Team 1's point moves in each. */
@@ -322,7 +325,7 @@ test('a panel press on a renamed control of a reimported score board reaches the
   await settleDurableWrites(page);
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('cue-action-score1')).toHaveText('⚡ Reds score');
+  await expect(page.getByTestId('cue-action-score1')).toHaveText('Reds score');
   const file = join(mkdtempSync(join(tmpdir(), 'panel-reimport-')), 'board.svg');
   writeFileSync(file, readFileSync(SCORE_SVG, 'utf8').replace(/<svg([^>]*)>/, '<svg$1><text x="20" y="30" font-size="20" id="badge">LIVE</text>'));
   await page.goto('/app');

@@ -1,0 +1,38 @@
+{
+  "name": "Boundary",
+  "description": "A whole cricket match: opening, toss, line-ups, score with a button for every ball, fours and sixes, wickets, a player, the innings, runs by over, result, league table and commentators.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 14 },
+    { "slug": "names", "name": "Commentators", "type": "lower-third", "layer": 14 },
+    { "slug": "message", "name": "Toss or message", "type": "lower-third", "layer": 14 },
+    { "slug": "elevens", "name": "Line-ups", "type": "matchup", "layer": 14 },
+    { "slug": "score", "name": "Score", "type": "scoreboard", "layer": 12 },
+    { "slug": "four", "name": "Four or six", "type": "lower-third", "layer": 14 },
+    { "slug": "wicket", "name": "Wicket", "type": "lower-third", "layer": 14 },
+    { "slug": "player", "name": "Player", "type": "lower-third", "layer": 14 },
+    { "slug": "innings", "name": "Innings", "type": "infographic", "layer": 14 },
+    { "slug": "overs", "name": "Runs by over", "type": "infographic", "layer": 14 },
+    { "slug": "result", "name": "Result", "type": "scoreboard", "layer": 14 },
+    { "slug": "table", "name": "League table", "type": "infographic", "layer": 14 }
+  ],
+  "cues": [
+    { "graphic": "Opening", "label": "Opening" },
+    { "graphic": "Commentators", "label": "Commentators" },
+    { "graphic": "Toss or message", "label": "Toss" },
+    { "graphic": "Line-ups", "label": "Line-ups" },
+    { "graphic": "Score", "label": "Score", "note": "Every ball is a button. The rates and what the chase needs are worked out." },
+    { "graphic": "Four or six", "label": "Four! Team 1", "values": { "f0": "4", "f1": "Four!", "f2": "", "f3": "1" }, "duration": 3 },
+    { "graphic": "Four or six", "label": "Six! Team 1", "values": { "f0": "6", "f1": "Six!", "f2": "", "f3": "1" }, "duration": 3 },
+    { "graphic": "Four or six", "label": "Four! Team 2", "values": { "f0": "4", "f1": "Four!", "f2": "", "f3": "2" }, "duration": 3 },
+    { "graphic": "Four or six", "label": "Six! Team 2", "values": { "f0": "6", "f1": "Six!", "f2": "", "f3": "2" }, "duration": 3 },
+    { "graphic": "Wicket", "label": "Wicket" },
+    { "graphic": "Player", "label": "Player" },
+    { "graphic": "Innings", "label": "Innings" },
+    { "graphic": "Runs by over", "label": "Runs by over" },
+    { "graphic": "Result", "label": "Result" },
+    { "graphic": "League table", "label": "League table" }
+  ],
+  "pins": [{ "graphic": "Score" }, { "cue": "Four! Team 1" }, { "cue": "Six! Team 1" }, { "cue": "Four! Team 2" }, { "cue": "Six! Team 2" }],
+  "publish": ["boundary-sheet-empty.xlsx", "boundary-sheet-example.xlsx", "HOW-TO.md"]
+}

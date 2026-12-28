@@ -959,7 +959,7 @@ test('Focus competitor and Spotlight light a row on their first press on every t
   }
 });
 
-test('the lit row stays with its competitor when the order changes, on every standings and tower (#4753)', async ({ page }) => {
+test('the lit row stays with its competitor when the order changes, on every line-up, standings and tower (#4753, #4759)', async ({ page }) => {
   // The field holds a name or a number. A number used to light its place again at every change, so
   // an overtake moved the light to somebody else. Read as text, so a wrong row names itself.
   test.setTimeout(120_000);
@@ -969,11 +969,13 @@ test('the lit row stays with its competitor when the order changes, on every sta
     const boards = [
       ...['st01', 'st02', 'st03', 'st04'].map((id) => ({ id, event: 'highlight', state: 'highlighted', field: 'f4', cell: ' | 3 | 1' })),
       ...['tt01', 'tt02', 'tt03', 'tt04'].map((id) => ({ id, event: 'focus', state: 'focused', field: 'f3', cell: ' | +1.0' })),
+      ...['rs01', 'rs02', 'rs03', 'rs04', 'rs05'].map((id) => ({ id, event: 'spotlight', state: 'spotlight', field: 'f3', cell: ' | NOTE' })),
     ];
+    const { litNaming, litNamesOf } = await __noacgImport('/src/control/litNames.ts');
     const out = {};
     for (const b of boards) out[b.id] = null;          // reported in this order, whatever ends first
     await pool(boards.map((b) => async () => {
-      let { win, doc } = await boot(b.id);
+      let { win, doc, tpl } = await boot(b.id);
       const list = (...names) => names.map((name) => name + b.cell).join('\\n');
       const send = (names, text) => win.update(JSON.stringify({ ...(names && { f2: list(...names) }), ...(text !== undefined && { [b.field]: text }) }));
       const press = async (text) => { win.noacgDispatch(b.event, text === undefined ? undefined : { [b.field]: text }); await beat(); };
@@ -994,7 +996,7 @@ test('the lit row stays with its competitor when the order changes, on every sta
 
       // The first press as the design ships, on somebody's own list, and an overtake after it.
       send(three);
-      await press();
+      await press(b.id.startsWith('rs') ? '1' : undefined);
       r.first = lit();
       send(['BEN', 'ANNA', 'CARA']);
       r.overtaken = lit();
@@ -1085,6 +1087,36 @@ test('the lit row stays with its competitor when the order changes, on every sta
       await start(three, '2');
       send(['ANNA', 'BEN', '2', 'CARA']);
       r.numberJoins = lit();
+      // Rows with one name are told by their count, and "(0)" is one that left.
+      r.counted = [];
+      const goblins = ['GOBLIN', 'ANNA', 'GOBLIN'];
+      for (const text of ['GOBLIN (1)', 'goblin (2)', 'GOBLIN (3)', 'GOBLIN (0)', 'GOBLIN', 'ANNA (2)', 'BEN (1)']) {
+        await start(goblins, text);
+        r.counted.push(rows().findIndex((row) => row.classList.contains('results-board-row-on')) + 1);
+      }
+      // THE BOX OF NAMES READS THE LIST AS THE GRAPHIC DOES (control/litNames.ts): the names it offers
+      // are the rows drawn, and each value it writes lights that row.
+      const own = litNamesOf(tpl.js);
+      const naming = litNaming();
+      const drawn = () => rows().map((row) => row.querySelector('.results-board-row-name').textContent);
+      r.box = own.key + ' ' + own.names.list;
+      r.agree = true;
+      for (const text of [
+        'ANNA | 1\\nBEN | 2\\n\\n | 3\\nCARA', 'ANNA +1.0\\nVAN DER BEN | +2.0 | PIT\\nCARA  +3.1 ', ' Ben|x|y\\nBEN\\n7 | a\\nben (2) | b\\n3 | c\\n | d\\n\\n',
+      ]) {
+        win.update(JSON.stringify({ f2: text }));
+        const names = drawn();
+        const offers = naming.offers(text, own.names.reading);
+        const values = [...offers, ...names, '', '0', '1', '2', '3', '4', '5', '6', '9', 'NOBODY', 'BEN (0)', 'BEN (9)'];
+        for (const [i, value] of values.entries()) {
+          win.noacgSnap({ main: 'enter' });
+          win.update(JSON.stringify({ [b.field]: value }));
+          win.noacgDispatch(b.event);
+          win.noacgSnap({ main: b.state });
+          const on = rows().findIndex((row) => row.classList.contains('results-board-row-on'));
+          if (offers.length !== names.length || on !== naming.at(text, value, own.names.reading) || (i < offers.length && on !== i)) r.agree = [text, value, on, offers, names];
+        }
+      }
       // Back to the first step levels it, and an update to a level board lights nobody.
       win.noacgSnap({ main: 'enter' });
       await beat();
@@ -1105,7 +1137,7 @@ test('the lit row stays with its competitor when the order changes, on every sta
         win.update(JSON.stringify({ f2: 'MAX VERSTAPPEN +0.0\\nNORRIS +1.2' }));
         await press('max verstappen');
         r.shorthand = lit();
-      } else {
+      } else if (b.event === 'highlight') {
         // A place without a team in it lights nobody.
         win.update(JSON.stringify({ f2: 'ANNA | 3\\n| 2\\nCARA | 1' }));
         await press('2');
@@ -1115,7 +1147,7 @@ test('the lit row stays with its competitor when the order changes, on every sta
     return out;
   })()`) as Record<string, Record<string, unknown>>;
 
-  expect(Object.keys(run)).toEqual(['st01', 'st02', 'st03', 'st04', 'tt01', 'tt02', 'tt03', 'tt04']);
+  expect(Object.keys(run)).toEqual(['st01', 'st02', 'st03', 'st04', 'tt01', 'tt02', 'tt03', 'tt04', 'rs01', 'rs02', 'rs03', 'rs04', 'rs05']);
   for (const [id, board] of Object.entries(run)) {
     expect(board, id).toEqual({
       first: 'ANNA', overtaken: 'ANNA', settled: 'ANNA', again: 'BEN', instant: 'BEN', sameFrame: ['BEN', 'BEN'], changed: 'CARA',
@@ -1123,7 +1155,8 @@ test('the lit row stays with its competitor when the order changes, on every sta
       refilled: 'BEN', arriving: 'ANNA, level', arrived: 'BEN', pressedFirst: 'GUS', ends: ['CARA', 'ANNA', 'ANNA'], twins: ['TBD', 3],
       named: 'BEN', namedMoved: 'Ben', namedLeft: 'nobody, level', namedBack: 'BEN', unknown: 'nobody, level',
       accents: 'POGAČAR', numberName: ['1', 'nobody, level', '1'], numberJoins: 'BEN', levelled: 'nobody, level', loaded: ['ANNA', 'BEN'],
-      ...(id.startsWith('tt') ? { shorthand: 'MAX VERSTAPPEN' } : { gap: 'nobody, level' }),
+      counted: [1, 3, 3, 0, 1, 2, 0], agree: true, box: id.startsWith('st') ? 'f4 f2' : 'f3 f2',
+      ...(id.startsWith('tt') ? { shorthand: 'MAX VERSTAPPEN' } : id.startsWith('st') ? { gap: 'nobody, level' } : {}),
     });
   }
 });

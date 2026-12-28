@@ -16,7 +16,8 @@ import { sourcePrefix, type OfferedValue } from '../model/productionData';
 import { mappedCueIds } from '../model/resultCues';
 import type { Show } from '../model/shows';
 import { bookFile, type BookSheet, type GridCell } from './bookFile';
-import { asCell, headingOf, oneEach, tabNames } from './cueBook';
+import { asCell, oneEach, tabNamesOf } from './cellWords';
+import { headingOf } from './cueBook';
 import { quizBoard } from './cueTyping';
 import { fieldTable } from './fieldTable';
 import { FILE_MAX_BYTES, parseXlsx } from './fileSource';
@@ -360,7 +361,7 @@ function layOut(g: LiveGraphic, tab: string, choices: Choices): Laid | string {
   };
   const widths = Array.from({ length: shown }, (_, c) => width(c));
   if (lists.size > 0) widths.push(4, 32, ...Array.from({ length: MAX_PARTS + 3 }, () => 0));
-  return { sheet: { kind: 'grid', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), menus }, values };
+  return { sheet: { kind: 'form', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), menus }, values };
 }
 
 const README = [
@@ -388,7 +389,7 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
   const left: LiveBook['left'] = [];
   for (let graphics = view.can.filter((g) => chosen(g.name)); ; ) {
     const choices = new Choices();
-    const tabs = tabNames(graphics, [LIVE_TAB, START, CHOICES]);
+    const tabs = tabNamesOf(graphics.map((g) => g.name), [LIVE_TAB, START, CHOICES, 'History']);
     const laid = graphics.flatMap((g, i) => {
       const made = layOut(g, tabs[i], choices);
       if (typeof made !== 'string') return [{ g, ...made }];
@@ -399,7 +400,7 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
     const all = laid.flatMap(({ g, values }) => g.fields.map((d) => ({ g, d, value: values.get(d.key)! })));
     const names = oneEach(all.map(({ g, d }) => asCell(`${g.name}: ${g.titles[d.key]}`).replace(/[.\s]+/g, ' ').trim()), [], (at, end) => at + end);
     const rows = all.map(({ g, d }, i): LiveRow => ({ graphic: g.name, field: d.key, kind: d.kind, name: names[i] }));
-    const grid = (tab: string, widths: number[], cells: GridCell[][], hidden = false): BookSheet => ({ kind: 'grid', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), hidden });
+    const grid = (tab: string, widths: number[], cells: GridCell[][], hidden = false): BookSheet => ({ kind: 'form', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), hidden });
     const bytes = await bookFile([
       grid(START, [100], [[{ text: asCell(name) || 'Live file', look: 'title' }], ...README.map((text): GridCell[] => [{ text, look: 'words' }])]),
       ...laid.map((l) => l.sheet),

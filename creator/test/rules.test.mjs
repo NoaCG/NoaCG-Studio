@@ -72,6 +72,8 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     { kind: 'search', rawInput: { path: '.', pattern: '../../**' } },
     codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') }),
     codex({ command: 'something-new' }),
+    // Codex asks for one of several steps that wait, and does not say which: it can be any of them.
+    { kind: 'execute', title: 'MCP tool call approval', rawInput: { serverName: 'noacg', description: 'x', schema: {} } },
     claude({ command: 'fonts', font: 'Space Mono', path: elsewhere }),
     { kind: 'execute', rawInput: { command: 'curl -o x/fonts/a.woff2 https://fonts.gstatic.com/a.woff2' } },
     antigravity({ command: 'validate', path: elsewhere }),

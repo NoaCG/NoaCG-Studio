@@ -1,0 +1,10 @@
+/* ── The hall ── */
+.@-hall { left: 64px; top: 70px; transform-origin: 50% 0; }
+.@-above { top: calc(704px - var(--over)); }
+.@-free { fill: none; stroke: currentColor; opacity: 0.35; }
+.@-pair { position: relative; }
+.@-pair .@-num, .@-need { font-variant-numeric: normal; }
+.@-pair .@-diff { position: absolute; left: 100%; bottom: 0.12em; margin-left: 0.25em; padding: 0; }
+.@-middle { position: absolute; left: 464px; top: 452px; transform-origin: 50% -382px; width: 400px; text-align: center; }
+.@-need { font-size: Z(120); line-height: 1; }
+.@-need-words { padding-top: 0.1em; font-size: Z(28); font-weight: 700; line-height: 1.2; }

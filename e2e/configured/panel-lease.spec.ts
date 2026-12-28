@@ -41,6 +41,7 @@
 
 import { test, expect, type Browser, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { bootstrapGraphic } from '../_create';
+import { takeSettled } from '../_takeSettled';
 import { armFirstPaint, firstPaintMs } from '../_dock';
 import { publishProduction } from '../_publish';
 import { clearPublishedShows, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD, haveCreds, haveTeammateCreds, openProductionTab, readyOf, signIn, signInAs, SUPABASE_URL, type ReadyWindow } from './_helpers';
@@ -438,6 +439,7 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await op.getByTestId('cue-list').locator('.pd-cue').first().click();
   await expect(op.getByTestId('verb-take')).toContainText('TAKE');
   await expect(op.getByTestId('verb-take')).not.toContainText('OFF');
+  await takeSettled(op); // the dock's Out turned it, and a held press is no part of the race
   await op.getByTestId('verb-take').click();
   await Promise.all([row.getByTestId('dock-take').click({ force: true }), deck.press('take-cue', cueId, off.ver as number)]);
   let rows = await quiet(from, 'the race wrote its commands');
@@ -669,7 +671,8 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     const switchRow = dock.getByTestId('dock-switch');
     /** Press Switch production from closed: the step it lands on. */
     const trySwitch = async () => {
-      if ((await switchRow.getAttribute('data-step')) !== 'closed') await switchRow.getByTestId('dock-switch-open').click();
+      // Twice when a refusal on show was over: that press asks again rather than closing.
+      for (let i = 0; i < 3 && (await switchRow.getAttribute('data-step')) !== 'closed'; i++) await switchRow.getByTestId('dock-switch-open').click();
       await switchRow.getByTestId('dock-switch-open').click();
       return switchRow.getAttribute('data-step');
     };
@@ -708,7 +711,8 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     await obs.setOffline(true);
     for (const ws of sockets.splice(0)) await ws.close();
     expect(await trySwitch()).toBe('refused');
-    await expect(switchRow.getByTestId('dock-switch-refused')).toContainText(/has not been read|cannot be heard/);
+    // Asked again until it settles: the reason can change between the press and the look.
+    await expect.poll(switchOutcome, { timeout: 30_000, intervals: [1_000] }).toMatch(/^refused: .*(has not been read|cannot be heard)/);
     cut = false;
     await obs.setOffline(false);
     await expect.poll(switchOutcome, { timeout: 90_000, intervals: [2_000], message: 'allowed once air and Presence are back' }).toBe('list');
