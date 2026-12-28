@@ -55,7 +55,7 @@ interface Common {
 }
 export type PsdNode =
   | (Omit<Common, 'report'> & { kind: 'group'; children: PsdNode[] })
-  | (Common & { kind: 'text'; text: PsdText; box: Box })
+  | (Common & { kind: 'text'; text: PsdText; box: Box; /** Where the SVG draws it. */ drawn?: Box })
   | (Common & PsdOutline & { kind: 'shape'; fill: string; stroke?: PsdStroke; box: Box })
   | (Common & { kind: 'picture'; blob: Blob; box: Box });
 
@@ -72,6 +72,8 @@ export interface PsdRead extends PsdStructure {
   artboard?: string;
   nodes: PsdNode[];
   report: PsdLayerReport[];
+  /** Where layers show in Photoshop that are not kept. */
+  lost: Array<{ report: number; box: Box }>;
   /** The finished picture Photoshop stored, cropped to the artboard. */
   stored: Blob | null;
   /** Whether that picture covers its whole ground: over video it would stand in a box. */

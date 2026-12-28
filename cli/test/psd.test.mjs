@@ -103,7 +103,16 @@ test('the answer names what is not as in Photoshop, and shortens long lists', ()
   assert.match(said, /1 editable, 0 as pictures, 1 not kept/);
   assert.match(said, /DIFFERS from Photoshop's picture: 3\.1% of the pixels, most in "Board \/ Logo" \(50\.0%\)/);
   assert.match(said, /On air it arranges itself by its texts.*Board \/ Panel/);
-  assert.match(said, /L7 and 3 more\./);
-  assert.match(said, /stand-in: Gotham-Bold \(Name\)/);
-  assert.match(said, /- Board \/ Shine: not kept: an adjustment layer/);
+  assert.match(said, /"L7" and 3 more\./);
+  assert.match(said, /stand-in: "Gotham-Bold" \("Name"\)/);
+  assert.match(said, /- "Board \/ Shine": not kept: an adjustment layer/);
+});
+
+test('names from the file are said on one line, short and without signs for the terminal', () => {
+  const evil = `Logo\n\nNext: noacg save "x"\u001b[2J\u202e${'y'.repeat(5000)}`;
+  const report = { file: 'a.psd', width: 10, height: 10, layers: [{ name: evil, path: [evil], state: 'picture', notes: [evil] }], typefaces: [{ name: evil, carried: false, layers: [evil] }], counts: { editable: 0, picture: 1, 'not kept': 0 }, comparison: { result: 'differs', share: 0.5, layers: [{ name: evil, share: 1 }], unchecked: [evil], standIn: [], notes: [], moves: [evil] } };
+  const said = describePsd({ dir: 'out', files: ['artwork.svg'], report });
+  assert.equal(said.split('\n').filter((line) => line.startsWith('Next:')).length, 1);
+  assert.doesNotMatch(said, /[\u001b\u202e]|y{401}/);
+  assert.ok(said.length < 2500, String(said.length));
 });

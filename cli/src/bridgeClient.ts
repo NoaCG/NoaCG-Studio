@@ -179,6 +179,8 @@ export interface PsdComparison {
   notes: string[];
   /** Layers that stand as drawn at first and elsewhere once the graphic has settled. */
   moves?: string[];
+  /** How much of the picture differs then. */
+  settledShare?: number;
 }
 export interface PsdShot {
   png: string;

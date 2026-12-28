@@ -20,6 +20,9 @@ export const PSD_LIMITS = {
 /** A refusal worded for the person who has the file. */
 export class PsdRefusal extends Error {}
 
+/** A name from the file, for a sentence: on one line, without control or direction characters, and short. */
+export const plainName = (name: string) => [...name.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').trim()].slice(0, 80).join('');
+
 const mb = (bytes: number) => `${Math.ceil(bytes / 1024 / 1024)} MB`;
 
 /** What one bitmap takes in memory: four values a pixel, in the file's depth, and the print colours
@@ -30,7 +33,7 @@ export function openedBytes(size: { width: number; height: number }, bits: numbe
 
 export function judgeBitmap(name: string, what: string, bytes: number): void {
   if (bytes > PSD_LIMITS.bitmapBytes) {
-    throw new PsdRefusal(`The ${what} "${name}" needs ${mb(bytes)} of memory when opened; the limit is ${mb(PSD_LIMITS.bitmapBytes)}. Make it smaller in Photoshop and save again.`);
+    throw new PsdRefusal(`The ${what} "${plainName(name)}" needs ${mb(bytes)} of memory when opened; the limit is ${mb(PSD_LIMITS.bitmapBytes)}. Make it smaller in Photoshop and save again.`);
   }
 }
 
