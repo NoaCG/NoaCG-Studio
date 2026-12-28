@@ -216,10 +216,10 @@ test('changing a priority in GOALS moves the item on the roadmap, with nothing c
 });
 
 test('the build fails when GOALS drops a priority the wording still places an item in', () => {
-  const noNext = GOALS.replace(/^(### 6\. .*?) \([^)]*\)$/m, '$1 (now)');
+  const noNext = GOALS.replace(/^(### 2\. .*?) \([^)]*\)$/m, '$1 (now)');
   assert.notEqual(noNext, GOALS);
   const { problems } = buildRoadmap(noNext, WORDING);
-  assert.ok(problems.some((p) => /marked next, but GOALS gives outcome 6 only now/.test(p)), problems.join('\n'));
+  assert.ok(problems.some((p) => /marked next, but GOALS gives outcome 2 only now/.test(p)), problems.join('\n'));
   assert.throws(() => renderRoadmapHtml(buildRoadmap(noNext, WORDING)), /out of step/);
   assert.throws(() => renderRoadmapMarkdown(buildRoadmap(noNext, WORDING)), /out of step/);
 });
