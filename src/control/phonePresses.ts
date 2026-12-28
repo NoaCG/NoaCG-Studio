@@ -27,6 +27,8 @@ export interface PhonePress {
   graphic: string | null;
   /** The cue a Play puts up. */
   cueId?: string;
+  /** The graphics on a Play's layer, its own included: it replaces what is there. */
+  layer?: readonly string[];
   /** The cue that an Out or All out takes off, by graphic. The page drops it from what is up as the
    *  press leaves, before anybody has answered. */
   up?: Readonly<Record<string, string>>;
@@ -55,8 +57,9 @@ export interface PhonePresses {
   lock: () => void;
   /** Start something: false when the tap does nothing. `button` tells one card's buttons apart. */
   start: (press: PhonePress, button: string, run: (limit: AbortSignal) => Promise<PhoneResult>) => boolean;
-  /** Take something off: false when the tap does nothing. */
-  stop: (press: PhonePress, run: () => Promise<PhoneResult>) => boolean;
+  /** Take something off: false when the tap does nothing. `slept` says that the phone stopped the page
+   *  since, so what the run came to says nothing about air. */
+  stop: (press: PhonePress, run: (slept: () => boolean) => Promise<PhoneResult>) => boolean;
   /** Read the clock now, before an attempt leaves and as the page comes back. */
   check: () => void;
   /** What is on air, as heard: a press not confirmed is over once air shows what it did. */
@@ -77,6 +80,15 @@ interface Out {
   at: number;
   /** Null for what stops something. */
   limit: AbortController | null;
+  /** The phone stopped the page while it was out, and its sending was ended with every other. */
+  slept?: boolean;
+}
+
+/** A press without the graphics that `keep` lets go, or null when it has none left to take off. */
+function narrowed(mark: PhoneMark, keep: (graphic: string, cueId: string) => boolean): PhoneMark | null {
+  const all = Object.entries(mark.up ?? {});
+  const left = all.filter(([graphic, cueId]) => keep(graphic, cueId));
+  return left.length === 0 ? null : left.length === all.length ? mark : { ...mark, up: Object.fromEntries(left) };
 }
 
 export function createPhonePresses(io: PhonePressIo): PhonePresses {
@@ -106,6 +118,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
     const asleep = out.length > 0 && now - lastBeat > ASLEEP_MS;
     lastBeat = now;
     if (asleep) {
+      for (const o of out) o.slept = true;
       giveUp(() => true);
       io.stopSending();
       return;
@@ -124,7 +137,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
 
   const press = (o: Out, run: () => Promise<PhoneResult>) => {
     // A new press on the graphic replaces what an older one left unsaid; one on All out replaces all.
-    unsure = unsure.filter((m) => o.mark.kind !== 'all' && m.graphic !== o.mark.graphic);
+    unsure = o.mark.kind === 'all' ? [] : unsure.flatMap((m) => (m.graphic === o.mark.graphic ? [] : m.kind === 'all' ? (narrowed(m, (g) => g !== o.mark.graphic) ?? []) : m));
     if (out.length === 0) lastBeat = io.now();
     out = [...out, o];
     say();
@@ -133,7 +146,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
       if (out.includes(o)) {
         if (result === 'unknown') return giveUp((x) => x === o);
         out = out.filter((x) => x !== o);
-      } else if (result === 'settled') {
+      } else if (result === 'settled' && !o.slept) {
         // Its answer came after all.
         unsure = unsure.filter((m) => m !== o.mark);
       }
@@ -158,6 +171,9 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
       if (mark.kind === 'play') {
         // Each Play waits for its own answer.
         if (out.some((o) => o.mark.kind === 'play' && o.mark.graphic === mark.graphic)) return false;
+        // The sender drops an Out that a Play replaces, and the Play is over in ten seconds: with both gone
+        // the graphic would stay up. So the Out is answered first.
+        if (phoneStopOf(out.map((o) => o.mark), mark.layer ?? [mark.graphic!])) return false;
       } else {
         const last = tapped.get(key);
         if (last !== undefined && now - last < PHONE_TAP_MS) return false;
@@ -175,17 +191,18 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
       const replaced = out.filter((o) => o.limit && (mark.kind === 'all' || o.mark.graphic === mark.graphic));
       out = out.filter((o) => !replaced.includes(o));
       for (const o of replaced) o.limit!.abort();
-      press({ mark: { ...mark, state: 'sending' }, at: io.now(), limit: null }, run);
+      const o: Out = { mark: { ...mark, state: 'sending' }, at: io.now(), limit: null };
+      press(o, () => run(() => !!o.slept));
       return true;
     },
     check,
     reconcile(live) {
-      const left = unsure.filter((m) => {
-        if (m.kind === 'all') return Object.values(live).some((cue) => !!cue);
-        if (m.kind === 'out') return !!live[m.graphic!];
-        return m.kind !== 'play' || live[m.graphic!] !== m.cueId;
+      const left = unsure.flatMap((m) => {
+        if (m.kind === 'all' || m.kind === 'out') return narrowed(m, (graphic, cueId) => live[graphic] === cueId) ?? [];
+        // A card's press is over with its graphic.
+        return (m.kind === 'play' ? live[m.graphic!] !== m.cueId : !!live[m.graphic!]) ? m : [];
       });
-      if (left.length === unsure.length) return;
+      if (left.length === unsure.length && left.every((m, i) => m === unsure[i])) return;
       unsure = left;
       say();
     },
@@ -200,8 +217,10 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
   };
 }
 
-/** The Out or All out that is taking a graphic off, while it has no answer or was not confirmed. */
-export const phoneStopOf = (marks: readonly PhoneMark[], graphic: string): PhoneMark | undefined => marks.find((m) => m.up?.[graphic] !== undefined);
+/** The Out or All out that is taking one of these graphics off, while it has no answer or was not confirmed. */
+export function phoneStopOf(marks: readonly PhoneMark[], graphics: readonly string[]): PhoneMark | undefined {
+  return marks.find((m) => graphics.some((graphic) => m.up?.[graphic] !== undefined));
+}
 
 /** What the page's one line says about its presses, or null. The newest one not confirmed is named. */
 export function phonePressLine(marks: readonly PhoneMark[]): string | null {

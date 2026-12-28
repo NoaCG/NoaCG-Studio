@@ -372,14 +372,14 @@ interface SendDebts {
   replacedSince(items: readonly { graphic: string; msg?: unknown }[], order: number): boolean;
 }
 
-/** commandRoads.ts `oidOf`, restated because this file imports nothing. */
+/** commandRoads.ts `oidOf`, restated so that this file does not import the roads. */
 const oidIn = (msg: unknown): string | null => {
   const oid = (msg as { oid?: unknown } | null | undefined)?.oid;
   return typeof oid === 'string' && oid.length > 0 ? oid : null;
 };
 
 /** Whether this command replaces its graphic's state rather than modifying it (#2655 R7): a Take's
- *  `play` or an Out's `stop`. Restated from seqSend.ts `REPLACING`, because this file imports nothing. */
+ *  `play` or an Out's `stop`. Restated from seqSend.ts `REPLACING`, so that this file does not import the sender. */
 const replacing = (msg: unknown): boolean => {
   const t = (msg as { t?: unknown } | null | undefined)?.t;
   return t === 'play' || t === 'stop';

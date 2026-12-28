@@ -145,10 +145,16 @@ Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a 
   and the row then said "Off air" with nothing answered.
 - A Take replaces what is on its layer, so a pending Play also carries the Out of the graphic it replaces. An
   Out pressed on that graphic ends such a Play at once: the row says "Not confirmed".
+- Play waits, greyed, for an Out on its layer that has no answer. Otherwise it would replace that Out, end after ten
+  seconds itself, and leave the first graphic up with nothing being sent.
+- Coming back to the page, the air it knew is "Last heard" until the log is read again.
+- A cue with a live candidate says "Use the computer" too: the page that plays it keeps it up to date.
 - Two operators adding to a figure that is not connected to production data at the same moment: the server
   refuses one, and that screen says so. On a connected figure both count.
 - All out clears graphics. It does not stop clips or OBS items that the computer started, because the phone
   holds no Bridge connection.
+- The built-in Reset clock is not marked destructive, so it still goes on a tap: AC-4 holds for All out, and for
+  a button that declares it, until that separate change.
 - After a page slept during an Out, a score card on air can show no names or figures until the next press of
   it or a reload.
 - The production record keeps the figure a press leaves on air, from the phone as from any other page.

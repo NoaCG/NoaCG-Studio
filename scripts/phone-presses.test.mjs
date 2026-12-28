@@ -51,8 +51,9 @@ function page() {
 }
 const play = { kind: 'play', graphic: 'Bug', cueId: 'c1', label: 'Bug' };
 const goal = { kind: 'card', graphic: 'Bug', label: 'Goal' };
-const out = { kind: 'out', graphic: 'Bug', label: 'Bug' };
-const all = { kind: 'all', graphic: null, label: '' };
+const out = { kind: 'out', graphic: 'Bug', up: { Bug: 'c1' }, label: 'Bug' };
+const strapOut = { ...out, graphic: 'Strap', up: { Strap: 'c2' } };
+const all = { kind: 'all', graphic: null, up: { Bug: 'c1', Strap: 'c2' }, label: '' };
 const states = (phone) => phone.get().marks.map((m) => `${m.kind} ${m.state}`);
 
 test('it opens locked, and locked nothing runs', async () => {
@@ -98,7 +99,7 @@ test('a press that starts something ends ten seconds after the tap, and ends no 
   const waiting = open();
   phone.start(goal, 'goal', (l) => { limit = l; return waiting.answer; });
   await time.tick(1_000);
-  phone.stop({ ...out, graphic: 'Strap' }, () => open().answer);
+  phone.stop(strapOut, () => open().answer);
   await time.tick(PHONE_PRESS_MS - 1_001);
   assert.equal(limit.aborted, false);
   await time.tick(1_001);
@@ -118,7 +119,7 @@ test('locking ends what was started at once, and leaves an Out going', async () 
   phone.unlock();
   let limit;
   phone.start(play, '', (l) => { limit = l; return open().answer; });
-  phone.stop({ ...out, graphic: 'Strap' }, () => open().answer);
+  phone.stop(strapOut, () => open().answer);
   phone.lock();
   assert.equal(limit.aborted, true);
   assert.equal(phone.get().locked, true);
@@ -140,7 +141,7 @@ test('a phone that slept sends nothing it was still sending, an Out included', a
   phone.unlock();
   let limit;
   phone.start(goal, 'goal', (l) => { limit = l; return open().answer; });
-  phone.stop({ ...out, graphic: 'Strap' }, () => open().answer);
+  phone.stop(strapOut, () => open().answer);
   time.sleep(ASLEEP_MS + 1_001);
   phone.check();
   assert.equal(limit.aborted, true);
@@ -150,6 +151,41 @@ test('a phone that slept sends nothing it was still sending, an Out included', a
   assert.deepEqual(states(phone).sort(), ['card unconfirmed', 'out unconfirmed'], 'still up, so still not confirmed');
   phone.reconcile({ Bug: 'c1', Strap: null });
   assert.deepEqual(states(phone), ['card unconfirmed']);
+  phone.reconcile({ Bug: null, Strap: null });
+  assert.deepEqual(states(phone), [], 'a card press is over with its graphic');
+});
+
+test('a Play waits for the Out on its layer, which it would replace and then leave unsent', async () => {
+  const { phone, time, open } = page();
+  phone.unlock();
+  const first = open();
+  phone.stop(strapOut, () => first.answer);
+  const name2 = { ...play, graphic: 'Strap', cueId: 'c3', layer: ['Strap', 'Lower'] };
+  assert.equal(phone.start(name2, '', () => open().answer), false);
+  assert.equal(phone.start({ ...name2, graphic: 'Lower' }, '', () => open().answer), false, 'another graphic of the layer too');
+  assert.equal(phone.start({ ...play, layer: ['Bug'] }, '', () => open().answer), true, 'another layer does not wait');
+  first.done('settled');
+  await time.tick(0);
+  assert.equal(phone.start(name2, '', () => open().answer), true);
+});
+
+test('an All out that slept stays not confirmed when its ended sending comes back, until air shows it', async () => {
+  const { phone, time, open } = page();
+  phone.unlock();
+  const run = open();
+  let slept;
+  phone.stop(all, (s) => { slept = s; return run.answer; });
+  assert.equal(slept(), false);
+  time.sleep(ASLEEP_MS + 1_001);
+  phone.check();
+  assert.equal(slept(), true);
+  run.done('settled');
+  await time.tick(0);
+  assert.deepEqual(states(phone), ['all unconfirmed']);
+  phone.reconcile({ Bug: 'c1', Strap: 'c9' });
+  assert.deepEqual(phone.get().marks[0].up, { Bug: 'c1' }, 'another cue on the strap is not what it was taking off');
+  phone.reconcile({ Bug: 'c7', Strap: 'c9' });
+  assert.deepEqual(states(phone), []);
 });
 
 test('the clock is read before an attempt leaves: a resend that wakes first is not sent', async () => {

@@ -1494,6 +1494,12 @@ const seqSessions = new Map<string, SeqSession>();
  *  what overtook it at once, and only then can the press be made again (seqSend.ts `settleAnswer`). */
 const followReads = new WeakMap<SeqSession, () => void>();
 
+/** Read the log's tail now, on the numbered road. The id road reads at its next poll. */
+export function readLogNow(slug: string): void {
+  const session = seqSessions.get(slug);
+  if (session) followReads.get(session)?.();
+}
+
 /** Whether this page's sends for `slug` go in order per graphic (protocol 2: each press numbered,
  *  an older one skipped once a later one applied). Not before the first resolve, and never on a
  *  page on protocol 1 (`seqRoadVerdict`): there a send that commits late can air over a later one,

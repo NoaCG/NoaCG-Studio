@@ -19,11 +19,14 @@ test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 const SCORE = 'Score and clock';
 const PHONE = devices['iPhone 13'];
 /** Whatever can change air or the show: a press, a figure, a publish, a save, the panel, a source.
- *  The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
-const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source|control_panel|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
+ *  Also the end of a timed cue. The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
+const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source|control_panel|control_cue_arm\b|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
 
-/** Home Ice published from the computer. Its score card and four cues are pinned as it comes. `bound`
- *  connects the first team's score to the production's data before it is published. */
+const SHEETS = 'https://docs.google.com/**';
+
+/** Home Ice published from the computer. Its score card and four cues are pinned as it comes. The second
+ *  celebration ends by itself and a graphic follows a Google Sheet, so a phone that ended or read anything
+ *  would show it. `bound` connects the first team's score to the production's data. */
 async function publishHomeIce(page: Page, bound = false) {
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -36,16 +39,22 @@ async function publishHomeIce(page: Page, bound = false) {
   await page.locator('.wz-kit-card', { hasText: 'Home Ice' }).click();
   await page.getByTestId('create-home-ice-go').click();
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(13, { timeout: 20_000 });
-  if (bound) {
-    await page.evaluate(async (graphic) => {
-      const m = await __noacgImport('/src/model/shows.ts');
-      const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
-      m.setFieldBindings(id, [{ graphic, fieldId: 'f1', path: 'match.home.score' }]);
-      const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
-      if (failure) throw new Error(failure);
-    }, SCORE);
-  }
+  await page.route(SHEETS, (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\n' }));
+  const sheetRead = page.waitForRequest(SHEETS, { timeout: 60_000 });
+  await page.evaluate(async ({ graphic, bound }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
+    if (bound) m.setFieldBindings(id, [{ graphic, fieldId: 'f1', path: 'match.home.score' }]);
+    const show = m.loadShows().find((s) => s.id === id)!;
+    const source = { id: 's1', kind: 'sheet' as const, label: 'Guests', config: { sheetId: 'sheet-1', gid: null, shape: 'values' as const } };
+    const { error, refused } = m.connectShowSource(id, source, [{ graphic: 'Player', fieldId: 'f0', path: 'sheet.s1.values.Name' }]);
+    if (error || refused.length) throw new Error(error ?? 'the sheet was refused');
+    m.setCueAuto(id, show.cues!.find((c) => c.label === 'Goal! Team 2')!.id, { after: 2, then: 'out' });
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, { graphic: SCORE, bound });
   await publishProduction(page);
+  await sheetRead;
   await shutStatusPanel(page);
   return page.evaluate(async () => {
     const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
@@ -67,6 +76,7 @@ async function openLink(browser: Browser, id: string) {
   await installDoor(context);
   const phone = await context.newPage();
   const sent: string[] = [];
+  phone.on('request', (r) => { if (r.url().startsWith('https://docs.google.com/')) sent.push('sheet'); });
   phone.on('request', (r) => { if (r.method() !== 'GET' && WRITES.test(r.url())) sent.push(r.url().replace(/.*\/v1\//, '')); });
   await phone.goto(`/app#/phone/${encodeURIComponent(id)}`);
   await expect(phone.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible({ timeout: 60_000 });
@@ -172,6 +182,13 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await expect(onAir(page)).toContainText('nothing on air');
   expect(commands()).toBe(2);
 
+  // A cue that ends by itself, played from the phone, is ended by the computer.
+  await row(phone, 'Goal! Team 2').getByTestId('phone-play').click();
+  await expect(row(phone, 'Goal! Team 2').getByTestId('phone-row-state')).toHaveText('On air');
+  await expect(onAir(page)).toContainText('nothing on air', { timeout: 15_000 });
+  await expect(row(phone, 'Goal! Team 2').getByTestId('phone-row-state')).toHaveText('Off air');
+  expect(sent.filter((url) => !url.startsWith('rpc/control_send'))).toEqual([]);
+
   // AC-6: a goal from each side at once: both count, or the one that lost says so and counts when
   // pressed again.
   await card(phone).getByTestId('live-block-play').click();
@@ -226,7 +243,7 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await hide(phone, false);
   await locked(phone);
   before = commands();
-  await row(phone, 'Goal').getByTestId('phone-play').click({ force: true });
+  await expect(row(phone, 'Goal').getByTestId('phone-play')).toBeDisabled();
   await unlock(phone);
   await phone.reload();
   await locked(phone);
@@ -258,7 +275,8 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output.');
   await goal.click();
   await row(phone, 'Penalty').getByTestId('phone-out').click();
-  // Out has moved nothing yet, and the page does not say that it has.
+  // Out has moved nothing yet, and the page does not say that it has. A Play on its layer would replace it.
+  await expect(row(phone, 'Goal').getByTestId('phone-play')).toBeDisabled();
   await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('Sending');
   await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal NPI. Look at the output.', { timeout: 15_000 });
   await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('Sending');
@@ -266,8 +284,15 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await phone.unrouteAll({ behavior: 'ignoreErrors' });
   await expect(onAir(page)).not.toContainText('Penalty', { timeout: 15_000 });
   await expect(onAir(page)).toContainText(SCORE);
+  // Hidden with a Play on its way: that is over, and the page says so when it is back.
+  await phone.route('**/rest/v1/rpc/control_send*', (route) => route.abort());
+  await row(phone, 'Goal').getByTestId('phone-play').click();
+  await expect(row(phone, 'Goal').getByTestId('phone-row-state')).toHaveText('Sending');
   await hide(phone, true);
   await hide(phone, false);
+  await locked(phone);
+  await expect(row(phone, 'Goal').getByTestId('phone-row-state')).toHaveText('Not confirmed');
+  await phone.unrouteAll({ behavior: 'ignoreErrors' });
 
   // Offline: every button is off.
   await phone.context().setOffline(true);

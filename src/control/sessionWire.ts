@@ -223,6 +223,8 @@ export interface SessionWirePage {
   unresolved?: () => void;
   /** The seed is done: what air holds is known here, and each graphic's reported machine state. */
   recovered: (resolved: ResolvedControlShow) => void;
+  /** A read of the log reached its end. */
+  level?: () => void;
   /** The rundown's cues, for a live layer no renderer has reported. */
   cues: () => readonly { id: string; values: Record<string, string> }[];
   /** The clocks the production's graphics carry. */
@@ -542,6 +544,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onLevel: () => {
         walked = true;
         if (!rejoining) levelSinceJoin = true;
+        if (live()) page().level?.();
         if (live()) level();
         handOver();
       },
