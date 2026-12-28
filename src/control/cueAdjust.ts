@@ -62,6 +62,15 @@ export interface FontDeclaration {
   unicodeRange?: string;
 }
 
+/** THE LOOK'S LOGO ON A GRAPHIC (control/productionLook.ts): the field its design keeps for the
+ *  organisation's own logo, and the picture by path, named by its content. Never the bytes, and never
+ *  a value: the document draws it only where the field holds the design's own picture
+ *  (preview/composeDocument.ts), so a cue's or a feed's own picture is always the one shown. */
+export interface LogoSlot {
+  field: string;
+  src: string;
+}
+
 /** What travels on `update.appearance` and what is restored: the frame transform (phase 1) and the
  *  style, `:root` variables by name without dashes plus the faces they name (phase 2). Every member
  *  absent is the identity. A receiver that predates a member ignores it. */
@@ -70,6 +79,8 @@ export interface AppliedAppearance {
   frame?: AppearanceFrame;
   vars?: Record<string, string>;
   fonts?: FontDeclaration[];
+  /** The production look's logo in the graphic's own logo slot (`LogoSlot`). */
+  logo?: LogoSlot;
   /** What `frame` was resolved from, on a Take's or an Update's appearance whose preset or size is
    *  tied to the graphic's box (`withSource`). An output that restarts on a newer design of the
    *  graphic resolves it again against that design's box (output/main.ts); otherwise it moves
@@ -95,6 +106,8 @@ export interface EffectiveAdjust {
   vars?: Record<string, string>;
   /** The heading face, or 'designed'. */
   font?: FontRef | 'designed';
+  /** The production look's logo; no scope of a graphic or cue sets one. */
+  logo?: LogoSlot;
   keepStyle?: true;
   /** Which members the cue itself sets (any `vars` key counts as `vars`). */
   own: (keyof Omit<AdjustRecord, 'v'>)[];
@@ -109,7 +122,7 @@ const MEMBERS = ['place', 'x', 'y', 'scale', 'anchor', 'font', 'keepStyle'] as c
 /** The production look's style as the fold's widest scope (phase 3, control/productionLook.ts
  *  `lookLayerFor`): the variables and the face an activated look sets on this graphic, already
  *  limited to what its stylesheet paints with. */
-export type LookLayer = Pick<AdjustRecord, 'vars' | 'font'>;
+export type LookLayer = Pick<AdjustRecord, 'vars' | 'font'> & { logo?: LogoSlot };
 
 /** Fold the cue's exception over the graphic's default, member by member, over the production
  *  look's style when one is on (`look`). `keepStyle` at either scope keeps the look out; the
@@ -142,6 +155,7 @@ export function effectiveAdjust(graphicRaw: unknown, cueRaw: unknown, look?: Loo
     if (cv) out.own.push('vars');
   }
   if (lookOn && out.font === undefined && look!.font !== undefined) out.font = look!.font;
+  if (lookOn && look!.logo) out.logo = look!.logo;
   out.any = graphicRaw !== undefined || cueRaw !== undefined;
   return out;
 }
@@ -267,14 +281,15 @@ export function resolveFrame(eff: EffectiveAdjust, m: Measurement | null, frame:
 }
 
 /** The style half of an appearance. */
-export type AppearanceStyle = Pick<AppliedAppearance, 'vars' | 'fonts'>;
+export type AppearanceStyle = Pick<AppliedAppearance, 'vars' | 'fonts' | 'logo'>;
 
 /** The applied appearance of a resolved frame and style. */
 export function appearanceOf(frame: AppearanceFrame | null, style?: AppearanceStyle | null): AppliedAppearance {
   const vars = style?.vars && Object.keys(style.vars).length > 0 ? style.vars : undefined;
   const fonts = style?.fonts && style.fonts.length > 0 ? style.fonts : undefined;
-  if (!frame && !vars && !fonts) return IDENTITY;
-  return { v: 1, ...(frame ? { frame } : {}), ...(vars ? { vars } : {}), ...(fonts ? { fonts } : {}) };
+  const logo = style?.logo;
+  if (!frame && !vars && !fonts && !logo) return IDENTITY;
+  return { v: 1, ...(frame ? { frame } : {}), ...(vars ? { vars } : {}), ...(fonts ? { fonts } : {}), ...(logo ? { logo } : {}) };
 }
 
 /** The names an appearance may set on `:root`: the record's, plus the two the face derives. */
@@ -321,16 +336,37 @@ function readFontsOf(raw: unknown): FontDeclaration[] | undefined | null {
   return out.length > 0 ? out : undefined;
 }
 
+/** Where the look's own files travel: each under its own folder, never at a pool graphic's path, and
+ *  named by its bytes. Import paths come from the file name (model/fonts.ts `fontAssetPath`), so a
+ *  brand's font and a different pool font, or two brands' fonts, can share one; at one path a stage
+ *  keeps the first bytes it read, and the other font would stand in. */
+export const LOOK_FONT_DIR = 'fonts/look/';
+export const LOOK_LOGO_DIR = 'images/look/';
+export const isLookFile = (path: string): boolean => path.startsWith(LOOK_FONT_DIR) || path.startsWith(LOOK_LOGO_DIR);
+/** A path an appearance may name a logo by (`readLogoOf`). */
+export const isLogoSrc = (src: unknown): src is string => typeof src === 'string' && src.length <= 300 && LOGO_SRC.test(src) && !src.includes('..');
+const LOGO_SRC = /^images\/look\/[\w./-]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
+
+/** An appearance's logo, checked: one this build cannot read is dropped and the rest applies, so the
+ *  design's own logo shows, which is what an output that does not know the member draws. */
+function readLogoOf(raw: unknown): LogoSlot | undefined {
+  const l = raw as { field?: unknown; src?: unknown } | null | undefined;
+  if (!l || typeof l !== 'object') return undefined;
+  if (typeof l.field !== 'string' || !/^\w{1,40}$/.test(l.field) || l.field === '__proto__') return undefined;
+  if (!isLogoSrc(l.src)) return undefined;
+  return { field: l.field, src: l.src };
+}
+
 /** A received appearance, checked: null for anything this build cannot apply (a later `v`, a
  *  malformed frame), which a receiver then ignores (rule 1 holds what was applied). */
 export function readAppearance(raw: unknown): AppliedAppearance | null {
   if (!raw || typeof raw !== 'object') return null;
-  const a = raw as { v?: unknown; frame?: unknown; vars?: unknown; fonts?: unknown; from?: unknown };
+  const a = raw as { v?: unknown; frame?: unknown; vars?: unknown; fonts?: unknown; logo?: unknown; from?: unknown };
   if (a.v !== 1) return null;
   const vars = readVarsOf(a.vars);
   const fonts = readFontsOf(a.fonts);
   if (vars === null || fonts === null) return null;
-  const style = { vars, fonts };
+  const style = { vars, fonts, logo: readLogoOf(a.logo) };
   // One this build cannot read is dropped, as any member it does not know.
   const from = a.from === undefined ? null : readPlaceHint(a.from);
   if (a.frame === undefined) return withSource(appearanceOf(null, style), from);
@@ -423,25 +459,25 @@ export function placedAppearance(sent: AppliedAppearance | null, hint: PlaceHint
 }
 
 export function isIdentity(a: AppliedAppearance | null | undefined): boolean {
-  return !a || (!a.frame && !a.vars && !a.fonts);
+  return !a || (!a.frame && !a.vars && !a.fonts && !a.logo);
 }
 
 /** The style an appearance applies, as one comparable string ('' for none). */
 export function styleKey(a: AppliedAppearance | null | undefined): string {
-  if (!a?.vars && !a?.fonts) return '';
+  if (!a?.vars && !a?.fonts && !a?.logo) return '';
   const vars = Object.entries(a.vars ?? {}).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
-  return JSON.stringify([vars, (a.fonts ?? []).map((f) => [f.family, f.src, f.weight, f.style ?? '', f.unicodeRange ?? ''])]);
+  return JSON.stringify([vars, (a.fonts ?? []).map((f) => [f.family, f.src, f.weight, f.style ?? '', f.unicodeRange ?? '']), ...(a.logo ? [[a.logo.field, a.logo.src]] : [])]);
 }
 
 /** The colour roles: they paint and never move text. */
 const PAINT_ONLY = new Set(['accent', 'text-color', 'text-dim', 'panel-bg']);
 
 /** The part of a style a measured box depends on: the faces and every variable that can move
- *  text, never a colour. A box measured in one accent holds for another, so a colour pick never
+ *  text, never a colour. The logo counts: its picture has a width of its own. A box measured in one accent holds for another, so a colour pick never
  *  holds a Take for a new measurement. */
 export function measureStyleKey(a: AppliedAppearance | null | undefined): string {
   const vars = Object.fromEntries(Object.entries(a?.vars ?? {}).filter(([k]) => !PAINT_ONLY.has(k)));
-  return styleKey({ v: 1, ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(a?.fonts ? { fonts: a.fonts } : {}) });
+  return styleKey({ v: 1, ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(a?.fonts ? { fonts: a.fonts } : {}), ...(a?.logo ? { logo: a.logo } : {}) });
 }
 
 /** Two appearances apply the same transform (to a hundredth of a px) and the same style. */

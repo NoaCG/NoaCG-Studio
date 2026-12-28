@@ -631,3 +631,146 @@ test('a stage finds an imported face its payload does not hold through its face 
   await expect.poll(() => doc.locator('html').evaluate(() => document.getElementById('noacg-appearance-faces')?.textContent ?? '')).toContain('Brand Look');
   expect(await doc.locator('html').evaluate(() => document.getElementById('noacg-appearance-faces')?.textContent ?? '')).toContain('data:font/woff2');
 });
+
+/**
+ * THE BRAND'S LOGO ON AIR (#4758). It stands in for the design's own picture in its logo slot, as a
+ * layer over the values: any other picture, whoever sent it, is the one shown, and the design's own
+ * picture coming back brings the logo back.
+ */
+const PIXEL = {
+  own: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+  guest: 'data:image/gif;base64,R0lGODlhAQABAIAAAP8AAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+  brand: 'data:image/gif;base64,R0lGODlhAQABAIAAAAD/AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+};
+
+test('the brand logo stands in for the design\'s own picture only, and arrives with the publish that brings its file', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app#/home');
+  const field = await page.evaluate(async (pixel) => {
+    const { createOutputStage } = await __noacgImport('/src/output/stage.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { withBrandLogo, brandSlotField } = await __noacgImport('/src/model/packets.ts');
+    const t = withBrandLogo(variantById('bug01')!.create({}), { path: 'images/own.gif', data: pixel.own });
+    document.body.innerHTML = '';
+    const root = document.createElement('div');
+    root.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+    document.body.appendChild(root);
+    const RES = { width: 1920, height: 1080, label: '1080p' };
+    const assets = [{ path: 'images/own.gif', data: pixel.own }, { path: 'images/guest.gif', data: pixel.guest }];
+    const spec = { key: 'L3', html: t.html, css: t.css, js: t.js, assets, resolution: RES, fps: 50, layer: 20 };
+    const w = window as unknown as Record<string, unknown>;
+    const held = (w.__files = new Map<string, string>()) as Map<string, string>;
+    w.__stage = createOutputStage(root, { v: 1, resolution: RES, graphics: [spec], cues: [] }, { fit: () => ({ width: 1920, height: 1080 }), faceAsset: (src) => held.get(src) ?? null });
+    const iframe = root.querySelector('iframe[title="L3"]') as HTMLIFrameElement;
+    for (let i = 0; i < 100 && iframe.style.visibility !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
+    return brandSlotField(t)!.field;
+  }, PIXEL);
+  const logo = { v: 1, logo: { field, src: 'images/look/a/mark.gif' } };
+  const send = (...msgs: object[]) => page.evaluate((all) => {
+    for (const m of all) (window as unknown as { __stage: { apply: (g: string, m: unknown) => void } }).__stage.apply('L3', m);
+  }, msgs);
+  const doc = page.frameLocator('iframe[title="L3"]');
+  const img = doc.locator(`#${field}`);
+  const shows = async (what: keyof typeof PIXEL, why: string) => {
+    await expect(img, why).toHaveAttribute('src', PIXEL[what]);
+    await expect(img, why).toBeVisible();
+  };
+
+  // Taken before the publish that carries the file: the design's own, and no empty place.
+  await send({ t: 'update', data: { [field]: 'images/own.gif' }, appearance: logo }, { t: 'play' });
+  await shows('own', 'the file is not here yet');
+  // The publish brings it: the graphic on air is completed, with nothing sent.
+  await page.evaluate(([src, data]) => {
+    const w = window as unknown as { __files: Map<string, string>; __stage: { restyle: () => void } };
+    w.__files.set(src, data);
+    w.__stage.restyle();
+  }, [logo.logo.src, PIXEL.brand] as const);
+  await shows('brand', 'completed by the publish');
+
+  // Another picture from an edit, then an event, is the one shown; the design's own brings it back.
+  await send({ t: 'update', data: { [field]: 'images/guest.gif' } });
+  await shows('guest', 'an edit');
+  await send({ t: 'update', data: { [field]: './images/own.gif' } });
+  await shows('brand', 'the design\'s own picture again');
+  const event = (value: string) => doc.locator('html').evaluate((_, payload) => (window as unknown as { noacgApplyPayload: (p: Record<string, string>) => void }).noacgApplyPayload(payload), { [field]: value });
+  await event('images/guest.gif');
+  await shows('guest', 'an event');
+  await event('images/own.gif');
+  await shows('brand', 'and its way back');
+  // An emptied slot is the operator's choice.
+  await send({ t: 'update', data: { [field]: '' } });
+  await expect(img).toBeHidden();
+  // A second Take restates the values as they were given, the logo over them.
+  await send({ t: 'update', data: { [field]: 'images/own.gif' }, appearance: logo }, { t: 'play' });
+  await shows('brand', 'taken again');
+  // A report from before the design was replaced can name a field that is gone, or a text now: neither
+  // is written, and the design's own picture is back.
+  const caption = doc.locator('#f0');
+  await send({ t: 'update', data: { f0: '' } });
+  for (const gone of ['f99', 'f0']) {
+    await send({ t: 'update', data: {}, appearance: { v: 1, logo: { field: gone, src: logo.logo.src } } });
+    await shows('own', gone);
+    await expect(caption).toHaveText('');
+    await send({ t: 'update', data: {}, appearance: logo });
+    await shows('brand', 'and the right one again');
+  }
+  await send({ t: 'update', data: {}, appearance: { v: 1 } });
+  await shows('own', 'off');
+});
+
+for (const link of ['', '&scene=scA']) test(`a reloaded /output shows the logo that was on air, though another graphic carries its file and it was turned off since${link ? ' (an OBS scene link)' : ''}`, async ({ page }) => {
+  // Published after Off and before Send: the file still travels, the report still names it.
+  const src = 'images/look/a/mark.gif';
+  const row = production({ Strap: { data: { f1: '' }, state: { groups: { main: 'in' }, appearance: { v: 1, logo: { field: 'f1', src } } }, event: 0 } });
+  const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); }; window.noacgMachineState = function () { return { groups: { main: "in" } }; };';
+  row.output.graphics = row.output.graphics.map((g) => ({ ...g, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: 'Logo', value: '' }] })};</script><img id="f1" class="x-logo">`, js, assets: g.key === 'Bug' ? [{ path: src, data: PIXEL.brand }] : [] })) as never;
+  await standInBackend(page, row);
+  const reports: { p_graphic?: string; p_data?: unknown; p_state?: { appearance?: unknown } }[] = [];
+  page.on('request', (r) => { if (/\/rpc\/control_output_report(_seq)?$/.test(r.url())) reports.push(r.postDataJSON()); });
+  (row.output as { scenes?: unknown }).scenes = [{ id: 'scA', name: 'A', graphics: ['Strap'] }];
+  await page.goto(`/output?production=adjust-probe${link}`);
+  await expect(page.frameLocator('iframe[title="Strap"]').locator('#f1')).toHaveAttribute('src', PIXEL.brand, { timeout: 20_000 });
+  // The logo is never a value: the output reports the cue's own beside the look that draws it.
+  const reported = () => reports.filter((r) => r.p_graphic === 'Strap').map((r) => [r.p_data, r.p_state?.appearance]);
+  await expect.poll(() => reported().length).toBeGreaterThan(0);
+  expect(reported().at(-1)).toEqual([{ f1: '' }, { v: 1, logo: { field: 'f1', src } }]);
+});
+
+test('a restored look never draws the logo in a portrait or a sponsor slot of the design that replaced its own', async ({ page }) => {
+  const src = 'images/look/a/mark.gif';
+  const live = Object.fromEntries(['Strap', 'Bug'].map((key) => [key, { data: { f1: '' }, state: { groups: { main: 'in' }, appearance: { v: 1, vars: { accent: '#00a3ff' }, logo: { field: 'f1', src } } }, event: 0 }]));
+  const row = production(live);
+  const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); };';
+  const titles: Record<string, string> = { Strap: 'Photo', Bug: 'Sponsor 1' };
+  row.output.graphics = row.output.graphics.map((g) => ({ ...g, js, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: titles[g.key], value: '' }] })};</script><img id="f1" class="x-logo">`, assets: [{ path: src, data: PIXEL.brand }] })) as never;
+  await standInBackend(page, row);
+  await page.goto('/output?production=adjust-probe');
+  for (const key of ['Strap', 'Bug']) {
+    const doc = page.frameLocator(`iframe[title="${key}"]`);
+    // The rest of the look is in, so the logo was read and passed over.
+    await expect.poll(() => doc.locator('html').evaluate((el) => el.style.getPropertyValue('--accent')).catch(() => null), { timeout: 20_000 }).toBe('#00a3ff');
+    await expect(doc.locator('#f1')).toHaveAttribute('src', '');
+  }
+});
+
+test('a graphic is measured with the look\'s logo as with the same logo built in', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/app#/home');
+  const m = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { measureCue } = await __noacgImport('/src/components/home/measureCue.ts');
+    const { seedValues } = await __noacgImport('/src/model/shows.ts');
+    const { withBrandLogo, brandSlotField } = await __noacgImport('/src/model/packets.ts');
+    const wide = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="#0f0"/></svg>')}`;
+    const plain = variantById('bug04')!.create({});
+    const built = withBrandLogo(plain, { path: 'images/mark.svg', data: wide });
+    const field = brandSlotField(plain)!.field;
+    return {
+      none: await measureCue(plain, seedValues(plain.fields)),
+      look: await measureCue(plain, seedValues(plain.fields), { id: 'x', vars: null, faces: '', logo: { field, data: wide } }),
+      built: await measureCue(built, seedValues(built.fields)),
+    };
+  });
+  expect(m.look).toEqual(m.built);
+  expect(m.look, 'the picture takes its own room').not.toEqual(m.none);
+});

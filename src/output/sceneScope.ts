@@ -10,6 +10,7 @@
 import type { OutputPayload } from '../control/hostedControl';
 import { SCENE_ID } from '../model/obsScenes.ts';
 import { isFontAsset } from '../assets/assetUtils.ts';
+import { isLookFile } from '../control/cueAdjust.ts';
 import { SCENE_SEEN_MAX } from '../control/livePath.ts';
 
 /** The scene a link names: absent (null, the ordinary link), or the id as written. A malformed id
@@ -22,7 +23,7 @@ export function sceneParam(search: string): string | null {
 /**
  * The payload a scene link builds, whether the payload knows its scene, and the font files of the
  * graphics it leaves out (`faces`): a production holds an imported face once, with one graphic
- * (control/productionLook.ts `withLookFaceIn`), and a style may name it for any graphic, so the
+ * (control/productionLook.ts `withLookFileIn`), and a style may name it for any graphic, so the
  * stage must still find it when that graphic is in another scene.
  */
 export function scopePayload(
@@ -46,6 +47,28 @@ export function scopePayload(
     keys,
     known: !!found,
   };
+}
+
+/** How many of the look's files an output remembers: a graphic on air may wear one that a later
+ *  publish replaced. */
+const LOOK_FILES_KEPT = 8;
+
+/**
+ * THE PRODUCTION LOOK'S FILES A PAYLOAD BRINGS, added to `held`. They ride with one graphic
+ * (control/productionLook.ts `withLookFileIn`) and any graphic's style may name them, while the
+ * graphic that carries them keeps its old frame for as long as it is on air, or is not in this
+ * link's scene. So they are read off the payload itself, the whole one.
+ */
+export function keepLookFiles(held: Map<string, string>, payload: Pick<OutputPayload, 'graphics'>): void {
+  for (const g of payload.graphics) {
+    if (g.ograf) continue;
+    for (const a of g.assets) {
+      if (!isLookFile(a.path)) continue;
+      held.delete(a.path);
+      held.set(a.path, a.data);
+    }
+  }
+  for (const path of Array.from(held.keys()).slice(0, Math.max(0, held.size - LOOK_FILES_KEPT))) held.delete(path);
 }
 
 /** Where OBS has the browser source, from its own events (docs/OBS_ON_A_REAL_HOST.md §3, §5):
