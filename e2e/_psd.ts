@@ -1,0 +1,78 @@
+// Photoshop files for the tests, written by ag-psd, the package that also reads them (src/assets/psd).
+// Their pixels, the finished picture too, are drawn by the test's browser, apart from the code under
+// test, so that what the converter gets wrong shows as a difference.
+
+import type { Page } from '@playwright/test';
+import { initializeCanvas, writePsdUint8Array, type Layer, type PixelData, type Psd } from 'ag-psd';
+
+export const PSD_SIZE = { width: 960, height: 540 };
+
+initializeCanvas(
+  () => { throw new Error('no canvas in Node'); },
+  (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData,
+);
+
+/** One thing on the canvas: an outline (`out` cuts it), or a line of text in Inter. */
+export type Ink =
+  | { d: string; fill?: string; rule?: 'nonzero' | 'evenodd'; alpha?: number; out?: boolean }
+  | { text: string; x: number; y: number; size: number; weight?: number; fill?: string; align?: 'left' | 'center' | 'right' };
+
+type Placed = { left: number; top: number; right: number; bottom: number; imageData: PixelData };
+
+/** The pixels of `ink`, cut to what is drawn; `whole` leaves the canvas as it is. */
+export async function paint(page: Page, ink: Ink[], { whole = false, size = PSD_SIZE } = {}): Promise<Placed> {
+  const got = await page.evaluate(async ({ ink, whole, size }) => {
+    const face = new FontFace('Inter', 'url(/fonts/inter.woff2)', { weight: '100 900' });
+    if (!document.fonts.check('700 20px Inter') || ![...document.fonts].some((f) => f.family === 'Inter')) document.fonts.add(await face.load());
+    const canvas = Object.assign(document.createElement('canvas'), size);
+    const pen = canvas.getContext('2d')!;
+    for (const one of ink) {
+      pen.fillStyle = one.fill ?? '#ffffff';
+      if ('text' in one) {
+        pen.font = `${one.weight ?? 700} ${one.size}px Inter`;
+        pen.textAlign = one.align ?? 'left';
+        pen.fillText(one.text, one.x, one.y);
+        continue;
+      }
+      pen.globalAlpha = one.alpha ?? 1;
+      pen.globalCompositeOperation = one.out ? 'destination-out' : 'source-over';
+      pen.fill(new Path2D(one.d), one.rule ?? 'nonzero');
+      pen.globalAlpha = 1;
+      pen.globalCompositeOperation = 'source-over';
+    }
+    const all = pen.getImageData(0, 0, size.width, size.height).data;
+    let [left, top, right, bottom] = whole ? [0, 0, size.width, size.height] : [size.width, size.height, 0, 0];
+    if (!whole) for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+      if (!all[(y * size.width + x) * 4 + 3]) continue;
+      left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = y + 1;
+    }
+    const cut = pen.getImageData(left, top, Math.max(1, right - left), Math.max(1, bottom - top)).data;
+    let text = '';
+    for (let i = 0; i < cut.length; i += 32768) text += String.fromCharCode(...cut.subarray(i, i + 32768));
+    return { left, top, right, bottom, pixels: btoa(text) };
+  }, { ink, whole, size });
+  const { pixels, ...box } = got;
+  return { ...box, imageData: { width: box.right - box.left, height: box.bottom - box.top, data: new Uint8ClampedArray(Buffer.from(pixels, 'base64')) } };
+}
+
+const rgb = (hex: string) => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) });
+
+/** One straight-sided outline: its corners, what it does to those before it, or nothing when it goes on
+ *  with the one before. */
+export interface Outline { at: Array<[number, number]>; does?: 'combine' | 'subtract' | 'intersect' | 'exclude' }
+export const box = (x: number, y: number, w: number, h: number): Array<[number, number]> => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+export const outlineOf = (at: Array<[number, number]>) => `M${at.map((p) => p.join(' ')).join('L')}Z`;
+
+export const shape = (name: string, fill: string, outlines: Outline[], pixels: Partial<Placed>, more: Partial<Layer> = {}): Layer => ({
+  name, ...pixels, ...more,
+  vectorFill: { type: 'color', color: rgb(fill) },
+  vectorMask: { paths: outlines.map(({ at, does }) => ({ open: false, fillRule: 'even-odd', ...(does ? { operation: does } : {}), knots: at.map(([x, y]) => ({ linked: true, points: [x, y, x, y, x, y] })) }) as never) },
+});
+
+export const text = (name: string, said: string, at: { x: number; y: number; size: number; fill: string; font?: string; align?: 'left' | 'center' | 'right' }, pixels: Partial<Placed>, more: Partial<Layer> = {}, style: object = {}): Layer => ({
+  name, ...pixels, ...more,
+  text: { text: said, transform: [1, 0, 0, 1, at.x, at.y], style: { font: { name: at.font ?? 'Inter-Bold' }, fontSize: at.size, fillColor: rgb(at.fill), autoLeading: true, ...style }, paragraphStyle: { justification: at.align ?? 'left' } },
+});
+
+export const psd = (children: Layer[], finished: Placed | null, more: Partial<Psd> = {}): Uint8Array =>
+  writePsdUint8Array({ ...PSD_SIZE, children, ...(finished ? { imageData: finished.imageData } : {}), ...more }, { invalidateTextLayers: false });
