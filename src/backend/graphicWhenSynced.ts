@@ -26,13 +26,15 @@ import { isBackendConfigured } from './config';
 import { getAccessToken } from './auth';
 import { syncNow } from './syncController';
 import { refreshTeams } from './teamProductions';
+import { backoffDelay } from './pacing';
 import { graphicById, type GraphicDoc } from '../model/library';
 import { loadShows, type Show } from '../model/shows';
 
 export type RecordLookup<T> =
   | { status: 'found'; doc: T }
-  /** Looked everywhere this reader has: the id is deleted, or it belongs to another account. */
-  | { status: 'unknown' }
+  /** Looked everywhere this reader has: the id is deleted, or it belongs to another account.
+   *  `quiet`: the cloud never answered, and the wait for it ran out. */
+  | { status: 'unknown'; quiet?: boolean }
   /** A configured build with no session. The record may exist perfectly well in the account
    *  nobody has signed into here, so the LINK is still good and must not be thrown away. */
   | { status: 'needs-sign-in' };
@@ -69,6 +71,47 @@ export function productionWhenSynced(id: string, timeoutMs = CLOUD_ANSWER_MS): P
   return recordWhenSynced(() => loadShows().find((s) => s.id === id) ?? null, timeoutMs, refreshTeams);
 }
 
+/** The waits between the questions `followProduction` asks after a "no": about 3, 6, 12, 24, 48 and
+ *  60 s. The browser that made the production saves it 2.5 s after its last change
+ *  (syncController.ts), and tries again about 2 min later at most when the cloud did not answer it. A
+ *  page left open on a deleted production stops asking; a window coming back into focus still looks. */
+const ASK_AGAIN_MS = 3_000;
+const MAX_ASK_AGAIN_MS = 60_000;
+const ASK_AGAIN_TIMES = 6;
+
+/** What a page that opens a production by its link knows of it. `checked`: the "unknown" is not to be
+ *  asked again first, so the page may say that there is no such production. */
+export interface ProductionLookup {
+  status: 'looking' | RecordLookup<Show>['status'];
+  checked: boolean;
+}
+
+/**
+ * The production for `id`, asked AGAIN after a "no" (#4840). A link can be opened before the browser
+ * that made the production has saved it, and a page that took the first "no" as final went on saying
+ * "Production not found" after it was saved. `say` hears each answer; the returned function ends the
+ * asking. A cloud that did not answer is not asked again here: the sync retries it at its own slower
+ * pace, one tab per browser, and a page hears the record that brings.
+ */
+export function followProduction(id: string, say: (answer: ProductionLookup) => void): () => void {
+  let live = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const ask = (noes: number): void => {
+    void productionWhenSynced(id).then((found) => {
+      if (!live) return;
+      const no = found.status === 'unknown' && !found.quiet;
+      say({ status: found.status, checked: !no || noes > 0 });
+      if (!no || noes >= ASK_AGAIN_TIMES) return;
+      timer = setTimeout(() => ask(noes + 1), backoffDelay(noes + 1, ASK_AGAIN_MS, MAX_ASK_AGAIN_MS));
+    });
+  };
+  ask(0);
+  return () => {
+    live = false;
+    clearTimeout(timer);
+  };
+}
+
 async function recordWhenSynced<T>(find: () => T | null, timeoutMs: number, alsoAsk?: () => Promise<void>): Promise<RecordLookup<T>> {
   const local = find();
   if (local) return { status: 'found', doc: local };
@@ -76,6 +119,7 @@ async function recordWhenSynced<T>(find: () => T | null, timeoutMs: number, also
   if (!isBackendConfigured()) return { status: 'unknown' };
   if (!(await getAccessToken().catch(() => null))) return { status: 'needs-sign-in' };
   const pulled = await cloudAnswer(find, timeoutMs, alsoAsk);
+  if (pulled === 'quiet') return { status: 'unknown', quiet: true };
   return pulled ? { status: 'found', doc: pulled } : { status: 'unknown' };
 }
 
@@ -92,10 +136,10 @@ async function recordWhenSynced<T>(find: () => T | null, timeoutMs: number, also
  * The timeout is the backstop for neither of those happening (a pass wedged on a request that
  * never settles), so the caller is never left with a surface that waits forever.
  */
-function cloudAnswer<T>(find: () => T | null, timeoutMs: number, alsoAsk?: () => Promise<void>): Promise<T | null> {
+function cloudAnswer<T>(find: () => T | null, timeoutMs: number, alsoAsk?: () => Promise<void>): Promise<T | null | 'quiet'> {
   return new Promise((resolve) => {
     let settled = false;
-    const settle = (doc: T | null): void => {
+    const settle = (doc: T | null | 'quiet'): void => {
       if (settled) return;
       settled = true;
       window.removeEventListener('spx-data-changed', onData);
@@ -107,7 +151,7 @@ function cloudAnswer<T>(find: () => T | null, timeoutMs: number, alsoAsk?: () =>
       if (doc) settle(doc);
     };
     window.addEventListener('spx-data-changed', onData);
-    const timer = setTimeout(() => settle(find()), timeoutMs);
+    const timer = setTimeout(() => settle(find() ?? 'quiet'), timeoutMs);
     const asked = alsoAsk?.().catch(() => undefined);
     // syncNow resolves when a pass that could SEE this record has completed - see the `waiting`
     // list in syncController.ts, which is the half of this fix that lives over there.
