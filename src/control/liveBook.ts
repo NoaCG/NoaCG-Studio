@@ -143,14 +143,14 @@ interface List {
   needed: number[];
 }
 
-/** Which parts a line must have, as far as the lines tell. Where some part may stay empty, as an assist or the
- *  score of a later match, only the design's own lines show which. Otherwise it is only what a line starts with. */
+/** Which parts a line must have: all of them, where no line now and none of the design's own leaves one empty.
+ *  Otherwise some may stay empty, as an assist or a player who is not known yet, and it is only what a line starts
+ *  with, if they all start with something. Lines of a single part ("# Crew") are no rows of a table. */
 export function neededParts(parts: number, now: string[][], own: string[][]): number[] {
-  if (parts === 1 || now.length === 0) return [];
-  const always = (lines: string[][]) => Array.from({ length: parts }, (_, c) => c).filter((c) => lines.every((l) => (l[c] ?? '') !== ''));
-  const like = own.length > 0 && Math.max(...own.map((l) => l.length)) === parts ? own : [];
-  const both = always([...now, ...like]);
-  return both.length === parts || always(like).length < parts ? both : both.filter((c) => c === 0);
+  const like = own.length > 0 && Math.max(...own.map((l) => l.length)) === parts ? [...now, ...own] : now;
+  if (parts === 1 || now.length === 0 || like.some((l) => l.length === 1 || l[0] === '')) return [];
+  const full = like.every((l) => l.length === parts && l.every((c) => c !== ''));
+  return Array.from({ length: full ? parts : 1 }, (_, c) => c);
 }
 
 function listOf(d: FieldDescriptor, value: string): List | string {
@@ -215,14 +215,15 @@ function putList(put: (row: number, col: number, cell: GridCell) => void, heads:
     }
     // An empty row between two filled ones is an empty line.
     if (even) line = { formula: `IF(${any},${line.formula},"")`, text: made.some((m) => m.text !== '') ? line.text : '' };
-    if (needed.length > 0) line.formula = `IF(AND(${any},OR(${needed.map((c) => `${names[c]}=""`).join(',')})),NA(),${line.formula})`;
+    const unfinished = `AND(${any},OR(${needed.map((c) => `${names[c]}=""`).join(',')}))`;
+    if (needed.length > 0) line.formula = `IF(${unfinished},NA(),${line.formula})`;
     const text = i > lines.length ? '' : (i > 1 ? '\n' : '') + line.text;
     put(at, lineAt, { text, formula: `IF(${i}>${ref(filledAt, head)},"",${i > 1 ? 'CHAR(10)&' : ''}${line.formula})`, look: 'worked' });
     if (needed.length > 0) {
       // The first one that is missing, short enough for its column.
       const lacks = needed.map((c) => ({ name: names[c], said: quoted([...heads.columns[c]].length > 14 ? `${[...heads.columns[c]].slice(0, 13).join('')}…` : heads.columns[c]) }));
       const which = lacks.slice(0, -1).reduceRight((rest, l) => `IF(${l.name}="",${l.said},${rest})`, lacks[lacks.length - 1].said);
-      put(at, parts + 1, { text: '', formula: `IF(ISERROR(${ref(lineAt, at)}),"Fill "&${which}&", or type -","")`, look: 'wrong' });
+      put(at, parts + 1, { text: '', formula: `IF(ISERROR(${names.join('&')}),"This row has an error",IF(${unfinished},"Fill "&${which}&", or type -",""))`, look: 'wrong' });
     }
     texts.push(text);
   }

@@ -119,13 +119,17 @@ test('a list is a grid: rows added, removed, left open, and the "|" a person typ
   // The first goal had an assist; the design shows one without.
   const goals = showOf([graphic('Card', [field('f0', 'textarea', 'Rows', '16:20|Aho||\n18:02|Virtanen|Koivu|')])], [['Card', { f0: '04:12|Virtanen|Koivu|' }]]);
   assert.equal((await shows(goals, { 'Card!A6': '05:00', 'Card!B6': 'Aho' })).f0, '04:12|Virtanen|Koivu|\n05:00|Aho||');
-  // `defaultValue` is what the design came with: a later match has no score there.
+  // A bracket whose final names one player only, and credits with a second name under a role.
   const { neededParts } = await import('../src/control/liveBook.ts');
   const lines = (text) => text.split('\n').map((l) => l.split('|'));
-  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('16:00|A|2\n18:00|B|')), [0, 1]);
-  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('16:00|A|1')), [0, 1, 2]);
-  assert.deepEqual(neededParts(3, lines('16:00|A|'), lines('16:00|A|1')), [0]);
+  assert.deepEqual(neededParts(4, lines('SF|1|Kessa|Aho\nF|Final|Kessa|'), []), [0]);
+  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('16:00|A|2\n18:00|B|')), [0]);
   assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('x|y')), [0, 1, 2]);
+  assert.deepEqual(neededParts(2, lines('# Crew\nCamera|Anna'), []), []);
+  assert.deepEqual(neededParts(2, lines('Camera|Anna\n|Ben'), []), []);
+  // An error is said in its own row only, and one that is not finished in its own.
+  const wrong = { 'Card!C5': BROKEN };
+  assert.deepEqual([await note(table, wrong, 5), await note(table, wrong, 6)], ['This row has an error', '']);
 
   // Lines with as many "|", some parts open: a new one gets them all. Others end at their last filled part.
   assert.equal((await shows(list('a | b |\nc |  | d'), { 'Card!A7': 'e' })).f0, 'a|b|\nc||d\ne||');

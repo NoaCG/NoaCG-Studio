@@ -538,8 +538,9 @@ or more graphics can go into a file. A production with a kit's workbook keeps th
    - Where every line has as many "|" when the file is made, each row gets them all, also after its last filled part. In any other list empty parts at the end of a line are
      dropped with their "|"; one with a line that really ends in "|" does not come back, so rule 1 leaves its graphic out.
    - A row that lacks a part it needs is not finished: the list gives an error, so the graphic keeps what it had, corrections in other rows too. The row says beside it which part is missing first.
-     Where every line had all its parts when the file was made, and the design's own lines do not leave one empty, a row needs them all. Where some part may stay empty, as an assist or the score of a later match,
-     it needs the parts that all its lines and all the design's own lines have, if the design shows an empty one; else only its first part, if every line had that. So a team's name that was cut and pasted elsewhere does not leave its numbers on air without it. A part that is to stay open gets a "-", which the graphic shows as it is.
+     - All parts, where no line had an empty one when the file was made and none of the design's own has.
+     - Else only its first part, as some may stay empty: an assist, a player who is not known yet. So a team's name that was cut and pasted elsewhere does not leave its numbers on air without it.
+     - None, where some line starts empty or is a single part ("# Crew"), as in credits. A part that is to stay open gets a "-", which the graphic shows as it is.
    - A list is joined on its own tab by a locked helper cell for each row. One formula for a whole list is too long for Excel (8,192 characters). No TEXTJOIN: older Excel does not have it.
 7. **What a formula gives is what NoaCG wrote.** The file is read before any spreadsheet program has opened it, so NoaCG writes each formula's result itself.
    When Excel, Google Sheets or LibreOffice calculates it, the result must be the same text. A difference would go on air at the first save, with nothing typed.
