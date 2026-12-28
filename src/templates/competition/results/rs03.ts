@@ -126,18 +126,18 @@ export function cleanRosterDesign(o: ResolvedOptions, fields: TypeField[] = ROST
 
 /* ── The spotlight (applied by the machine's state, never by a data update). ── */
 
-.${P}-spotlit .${P}-row {
+.${P}-lit .${P}-row {
   opacity: 0.4;
 }
 
 /* The spotlit row keeps its light and takes an accent rule under it. */
-.${P}-spotlit .${P}-row-on {
+.${P}-lit .${P}-row-on {
   opacity: 1;
   border-bottom-color: var(--accent);
 }
 
-.${P}-spotlit .${P}-row-on .${P}-row-index,
-.${P}-spotlit .${P}-row-on .${P}-row-note {
+.${P}-lit .${P}-row-on .${P}-row-index,
+.${P}-lit .${P}-row-on .${P}-row-note {
   color: var(--accent);
 }`,
   };
