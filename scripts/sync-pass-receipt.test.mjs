@@ -457,6 +457,7 @@ function lookup() {
   const api = load('graphicWhenSynced', {
     './config': { isBackendConfigured: () => true }, './auth': { getAccessToken: async () => 'session' },
     './syncController': { syncNow: () => sync.promise, getSyncState: () => ({ phase: 'syncing' }) },
+    './pacing': { backoffDelay: (failures, base, max) => Math.min(max, base * 2 ** (failures - 1)) },
     './teamProductions': { refreshTeams: () => { teamReads += 1; return teams.promise; } },
     '../model/library': { graphicById: () => doc }, '../model/shows': { loadShows: () => doc ? [doc] : [] },
   }, window, timers);
@@ -486,6 +487,48 @@ test('a production is called absent only after the teams were asked again (#4126
   await tick(); graphic.sync.resolve({ completed: true });
   assert.equal((await gone).status, 'unknown');
   assert.equal(graphic.teamReads(), 0);
+});
+
+/** The question a "no" left for later: the timer that is neither fired nor cleared (a lookup
+ *  that has answered cleared its own 60 s backstop). */
+const againOf = (h) => h.timers.filter((t) => !t.fired && !t.cleared);
+
+test('a page asks again after a "no", opens the production once it is saved, and stops asking (#4840)', async () => {
+  const h = lookup(), heard = [];
+  h.sync.resolve({ completed: true }); h.teams.resolve();
+  const stop = h.api.followProduction('wanted', (answer) => heard.push(`${answer.status} ${answer.checked}`));
+  await tick(); await tick();
+  assert.deepEqual(heard, ['unknown false'], 'the first "no" is not yet one to say');
+  againOf(h)[0]();
+  await tick(); await tick();
+  assert.deepEqual(heard, ['unknown false', 'unknown true']);
+  h.arrive(); againOf(h)[0]();
+  await tick(); await tick();
+  assert.deepEqual(heard.slice(2), ['found true']);
+  assert.deepEqual(againOf(h), [], 'found: nothing more is asked');
+  stop();
+});
+
+test('the asking ends for a production that never comes, and when the page is left', async () => {
+  const h = lookup(), heard = [], waits = [];
+  h.sync.resolve({ completed: true }); h.teams.resolve();
+  h.api.followProduction('gone', (answer) => heard.push(answer.status));
+  for (let i = 0; i < 20; i++) {
+    await tick(); await tick();
+    const [next] = againOf(h);
+    if (!next) break;
+    waits.push(next.ms); next();
+  }
+  assert.deepEqual(waits, [3_000, 6_000, 12_000, 24_000, 48_000, 60_000]);
+  assert.equal(heard.length, 7);
+
+  const left = lookup();
+  left.sync.resolve({ completed: true }); left.teams.resolve();
+  const stop = left.api.followProduction('gone', () => undefined);
+  await tick(); await tick();
+  assert.equal(againOf(left).length, 1);
+  stop();
+  assert.equal(againOf(left).length, 0);
 });
 
 for (const outcome of ['skipped', 'thrown']) test(`a ${outcome} pass keeps listening instead of declaring absence`, async () => {

@@ -26,6 +26,7 @@ import { isBackendConfigured } from './config';
 import { getAccessToken } from './auth';
 import { syncNow } from './syncController';
 import { refreshTeams } from './teamProductions';
+import { backoffDelay } from './pacing';
 import { graphicById, type GraphicDoc } from '../model/library';
 import { loadShows, type Show } from '../model/shows';
 
@@ -67,6 +68,45 @@ export function graphicWhenSynced(id: string, timeoutMs = CLOUD_ANSWER_MS): Prom
  *  pass and a team read, both asked now. */
 export function productionWhenSynced(id: string, timeoutMs = CLOUD_ANSWER_MS): Promise<RecordLookup<Show>> {
   return recordWhenSynced(() => loadShows().find((s) => s.id === id) ?? null, timeoutMs, refreshTeams);
+}
+
+/** The waits between the questions `followProduction` asks after a "no": about 3, 6, 12, 24, 48 and
+ *  60 s. The browser that made the production saves it 2.5 s after its last change
+ *  (syncController.ts), and tries again up to 2 min later when the cloud did not answer it. A page
+ *  left open on a deleted production stops asking; a window coming back into focus still looks. */
+const ASK_AGAIN_MS = 3_000;
+const MAX_ASK_AGAIN_MS = 60_000;
+const ASK_AGAIN_TIMES = 6;
+
+/** What a page that opens a production by its link knows of it. `checked`: the "unknown" was asked a
+ *  second time, so the page may say that there is no such production. */
+export interface ProductionLookup {
+  status: 'looking' | RecordLookup<Show>['status'];
+  checked: boolean;
+}
+
+/**
+ * The production for `id`, asked AGAIN after a "no" (#4840). A link can be opened before the browser
+ * that made the production has saved it, and a page that took the first "no" as final said
+ * "Production not found" about a production that was in the cloud a second later. `say` hears each
+ * answer; the returned function ends the asking.
+ */
+export function followProduction(id: string, say: (answer: ProductionLookup) => void): () => void {
+  let live = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const ask = (noes: number): void => {
+    void productionWhenSynced(id).then(({ status }) => {
+      if (!live) return;
+      say({ status, checked: noes > 0 });
+      if (status !== 'unknown' || noes >= ASK_AGAIN_TIMES) return;
+      timer = setTimeout(() => ask(noes + 1), backoffDelay(noes + 1, ASK_AGAIN_MS, MAX_ASK_AGAIN_MS));
+    });
+  };
+  ask(0);
+  return () => {
+    live = false;
+    clearTimeout(timer);
+  };
 }
 
 async function recordWhenSynced<T>(find: () => T | null, timeoutMs: number, alsoAsk?: () => Promise<void>): Promise<RecordLookup<T>> {

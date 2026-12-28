@@ -1,5 +1,5 @@
 // A graphic or production link opened cold asks the cloud through this one lookup.
-// covers: src/backend/graphicWhenSynced.ts, src/backend/syncController.ts
+// covers: src/backend/graphicWhenSynced.ts, src/backend/syncController.ts, src/components/home/useProductionLookup.ts
 
 import { test, expect } from '@playwright/test';
 import { dismissWizard, E2E_EMAIL, E2E_PASSWORD, haveCreds, settleSync, signIn, wipeMyGraphics } from './_helpers';
@@ -75,6 +75,70 @@ test.describe('deep-link boot', () => {
     await expect(prompt).toContainText('Sign in to open this production', { timeout: 30_000 });
     await expect(page.getByTestId('production-missing')).toHaveCount(0);
     expect(await page.evaluate(() => location.hash)).toBe(`#/production/${ABSENT_ID}`);
+  });
+
+  test('a production link opened before its maker has saved it opens by itself (#4840)', async ({ browser, page }) => {
+    test.skip(!haveCreds, 'needs E2E_EMAIL/E2E_PASSWORD');
+    test.setTimeout(180_000);
+    const name = `Early link E2E ${Date.now()}`;
+    const elsewhere = await browser.newContext();
+    const other = await elsewhere.newPage();
+    try {
+      await signIn(other);
+      await dismissWizard(other);
+      await settleSync(other);
+      await signIn(page);
+      await dismissWizard(page);
+      await settleSync(page);
+      // The maker's saves are held: a slow connection, or simply a link opened at once.
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await other.route(/\/rest\/v1\/documents(?:\?|$)/, async (route) => {
+        if (route.request().method() !== 'GET') await held;
+        await route.continue().catch(() => undefined);
+      });
+      const id = await other.evaluate(async (n) => {
+        const { createShowNamedChecked } = await __noacgImport('/src/model/shows.ts');
+        const { show, error } = createShowNamedChecked(n);
+        if (error) throw new Error(error);
+        return show.id;
+      }, name);
+
+      // Watched from the first frame: the first "no" is never said, only the second.
+      await page.evaluate(() => {
+        const at = window as { __saidMissing?: number; __asked?: number };
+        new MutationObserver(() => {
+          if (at.__saidMissing === undefined && document.querySelector('[data-testid="production-missing"]')) at.__saidMissing = Date.now();
+        }).observe(document.body, { childList: true, subtree: true });
+        at.__asked = Date.now();
+      });
+      await page.evaluate((to) => { window.location.hash = `#/production/${to}`; }, id);
+      await expect(page.getByTestId('production-loading')).toBeVisible();
+      await expect(page.getByTestId('production-missing')).toBeVisible({ timeout: 30_000 });
+      const saidAfter = await page.evaluate(() => {
+        const at = window as { __saidMissing?: number; __asked?: number };
+        return at.__saidMissing! - at.__asked!;
+      });
+      expect(saidAfter, 'said only after it was asked a second time').toBeGreaterThan(2_000);
+
+      // Saved now. Nobody reloads, clicks or leaves the page.
+      release();
+      await expect(page.locator('.pd-name')).toHaveText(name, { timeout: 60_000 });
+      await expect(page.getByTestId('production-missing')).toHaveCount(0);
+    } finally {
+      await other.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => undefined);
+      await other
+        .evaluate(async (n) => {
+          const { deleteShow, loadShows } = await __noacgImport('/src/model/shows.ts');
+          const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+          await syncNow();
+          const show = loadShows().find((s) => s.name === n);
+          if (show) deleteShow(show.id);
+          await syncNow();
+        }, name)
+        .catch(() => undefined);
+      await elsewhere.close();
+    }
   });
 
   test('a production link opens once signed in from it, and an absent one names only the account', async ({ browser, page }) => {
