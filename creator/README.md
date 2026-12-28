@@ -64,7 +64,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/serve.mjs` | Serves its files as they are |
 | `app/outside.mjs` | The same in the window: its fields and buttons, and a try out of sight |
 | `src/dictate.mjs` | Starts the computer's own dictation |
-| `src/shared/` | Studio's spreadsheet readers, kits and rundown checks, made by `node scripts/build-shared.mjs`. Not edited by hand |
+| `src/shared/` | Studio's spreadsheet readers, kits, rundown checks and the code that plays an animation, made by `node scripts/build-shared.mjs`. Not edited by hand |
 
 Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
 validate` after it are one turn, so they are one step. A change by another program becomes a step of
@@ -92,8 +92,8 @@ starts dictation on macOS. Windows does this with Microsoft's own online service
 ## Basics
 
 Eight plain graphics with invented names. Each one has a page and styles of its own in `src/basics`, and
-`graphics.mjs` holds its fields and movement. `shared.css`, `shared.js`, `player.js` and `animation.js` go
-into every one of them. After a change, make the set in its three looks and run `noacg validate` on it.
+`graphics.mjs` holds its fields and movement. `shared.css`, `shared.js` and `player.js` go into every one
+of them. What plays an animation, and the countdown, are NoaCG's own (`src/shared`). After a change, make the set in its three looks and run `noacg validate` on it.
 
 The very first start opens it as a finished show, `My first show`. Later it stands first under Templates
 and on the canvas of an empty project. In Tune a color changes in every graphic that has the same color

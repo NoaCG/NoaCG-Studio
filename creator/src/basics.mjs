@@ -71,11 +71,11 @@ function js(one) {
   };
   return [
     `// ${one.name}, from NoaCG's Basics. SPX calls update(), play(), stop(), next().`,
-    ...(one.clock ? [text('clock.js')] : []),
+    ...(one.clock ? [text('../shared/clock.js')] : []),
     text('player.js'),
     `var BASICS_ROOT = '.${rootOf(one)}';\n${text('shared.js')}`,
     ...(one.id === 'list' ? [text('list.js')] : []),
-    text('animation.js').replace('/* ANIMATION DATA */', () => `var NOACG_ANIM = ${JSON.stringify(animation, null, 2)};\n`),
+    text('../shared/animation.js').replace('/* ANIMATION DATA */', () => `var NOACG_ANIM = ${JSON.stringify(animation, null, 2)};`),
   ].join('\n\n') + '\n';
 }
 

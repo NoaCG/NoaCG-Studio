@@ -15,6 +15,7 @@
 // walk driven by play/next/stop. The timeline UI reads and writes this block — and so can
 // you: edit a number and press play.
 /* ANIMATION DATA */
+
 // ---- The interpreter (the same in every template — edit the DATA above instead) ----
 // Steps play on the operator's cues: steps[0] on play(), each middle step on one next()
 // press, the last step on stop(). Keyframe times sit on the step's local clock and are
