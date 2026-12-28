@@ -44,7 +44,7 @@ function noteUnanswered(items) {
   });
 }
 function noteHeard(asked) {
-  for (var g in unanswered) if (asked > unanswered[g]) delete unanswered[g];
+  for (var g in unanswered) if (asked > unanswered[g]) { delete unanswered[g]; cardsMoved(); }
 }
 // In words, the first that holds. "Off air" only when the page knows it.
 function airWords(g) {

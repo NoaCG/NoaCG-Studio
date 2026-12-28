@@ -971,7 +971,7 @@ function readAirStates() {
     if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
   }
   if (cleared) paint();
-  else if (moved) paintButtons();
+  else if (moved) paintStack();
 }
 setInterval(readAirStates, 100);
 // controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
@@ -1685,15 +1685,16 @@ var cardsDue = false;
 function cardsMoved() {
   if (cardsDue) return;
   cardsDue = true;
-  setTimeout(function () { cardsDue = false; paintStack(); paintPins(); }, 0);
+  setTimeout(function () { cardsDue = false; paintCards(); paintPins(); }, 0);
 }
-function paintStack() {
+function paintCards() {
   cards.forEach(function (card) {
     try { card.paint(); } catch (e) { console.error(e); }
   });
-  paintButtons();
 }
-// The editor's ⚡ controls, from what the layers hold now. The cards paint their own.
+// Every ⚡ control on the page, the cards' and the editor's.
+function paintStack() { paintCards(); paintButtons(); }
+// The editor's, from what the layers hold now.
 function paintButtons() {
   buttonPaints.forEach(function (repaint) { repaint(); });
 }
@@ -1931,6 +1932,7 @@ function applyRow(row) {
   if (!bootLog && typedBack.length) { judgeTyped({ pgm: pgmLive }, row); dropReplaced(); }
   followClock(row);
   if (m.t !== 'cue') {
+    if (m.t === 'update' || m.t === 'event') paintButtons();
     cardsMoved();
     return;
   }
@@ -2066,7 +2068,6 @@ function poll() {
       noteRelay(!!(data && data.rows));
       if (!data || !data.rows) return;
       noteHeard(read.at);
-      cardsMoved();
       var log = data.log || 0;
       var changed = (logId && log !== logId) || data.head < cursor;
       if (log !== logId) nameLog(log);
