@@ -15,6 +15,7 @@ export default function PinStrip({
   onOut,
   onUnpin,
   stateOf,
+  warnings,
 }: {
   chips: readonly PinChip[];
   onPlay: (chip: PinChip) => void;
@@ -23,6 +24,8 @@ export default function PinStrip({
   onUnpin: (chip: PinChip) => void;
   /** What a chip says of its target in words; null for a gone one. */
   stateOf: (chip: PinChip) => PinState | null;
+  /** What a cue would go on air without (#4831), by the cue's id. Its Play stays offered. */
+  warnings: Readonly<Record<string, string>>;
 }) {
   if (chips.length === 0) return null;
   return (
@@ -45,6 +48,11 @@ export default function PinStrip({
             </span>
           )}
           <span className="pd-pin-name">{c.name}</span>
+          {c.kind === 'cue' && warnings[c.id] && (
+            <span className="status-warn" role="img" aria-label={warnings[c.id]} title={warnings[c.id]} data-testid="pin-empty">
+              ⚠
+            </span>
+          )}
           {c.gone ? (
             <>
               {/* Greyed, never redirected (D3): Play is drawn and sends nothing. */}
