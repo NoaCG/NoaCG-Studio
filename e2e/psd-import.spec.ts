@@ -28,24 +28,24 @@ async function ask<T>(page: Page, file: Uint8Array, name: 'psdConvert' | 'psdStr
 }
 const convert = (page: Page, file: Uint8Array, artboard: string | null = null) => ask<Converted>(page, file, 'psdConvert', artboard, PATIENCE);
 
-/** The graphic made of the SVG, settled, beside the finished picture. */
-async function compare(page: Page, { svg, width, height }: Converted): Promise<Comparison> {
-  const html = await page.evaluate(async (svg) => {
+/** The graphic made of the SVG beside the finished picture: as drawn, or `settled` on air. */
+async function compare(page: Page, { svg, width, height }: Converted, settled = false): Promise<Comparison> {
+  const html = await page.evaluate(async ({ svg, settled }) => {
     const bridge = window.noacgBridge as unknown as Bridge;
     const { template } = (await bridge.scaffold({ svg, fileName: 'artwork.svg' })) as { template: { css: string } };
-    return bridge.compose({ ...template, css: `${template.css}\n.imported-design { left: 0; top: 0; right: auto; bottom: auto; transform: none; }\n` }, 'onair') as Promise<string>;
-  }, svg);
+    return bridge.compose({ ...template, ...(settled ? {} : { js: '' }), css: `${template.css}\n.imported-design { left: 0; top: 0; right: auto; bottom: auto; transform: none;${settled ? '' : ' opacity: 1;'} }\n` }, 'onair') as Promise<string>;
+  }, { svg, settled });
   const view = await page.context().newPage();
   await view.setViewportSize({ width: 1920, height: 1080 });
   await view.goto('/bridge');
   await view.setContent(html);
-  await view.waitForTimeout(2_500); // the entrance: a settled frame is what is compared
+  await view.evaluate(() => document.fonts.ready);
+  if (settled) await view.waitForTimeout(2_000); // the entrance
   const shots: Record<string, unknown> = {};
   for (const ground of ['black', 'white']) {
     await view.addStyleTag({ content: `html, body { background: ${ground} !important; }` });
     shots[ground] = { png: (await view.screenshot()).toString('base64'), box: { x: 0, y: 0, width, height } };
   }
-  if (process.env.PSD_DEBUG) { const fs = await import('node:fs'); fs.writeFileSync(`${process.env.PSD_DEBUG}/shot.png`, Buffer.from((shots.white as { png: string }).png, 'base64')); }
   await view.close();
   return page.evaluate((shots) => (window.noacgBridge as unknown as Bridge).psdCompare(shots), shots) as Promise<Comparison>;
 }
@@ -110,10 +110,11 @@ test('layers come through in order, editable where they can be, and the graphic 
     };
   }, made.svg);
   expect(drawn).toEqual({ ids: ['Photo', 'Board', 'Panel', 'Badge', 'Mark', 'Text', 'Name', 'Role', 'Sponsor'], role: ['Marine biologist', 'Aalto'], hidden: 'none', newer: false });
-  if (process.env.PSD_DEBUG) { const p = await page.evaluate(() => (window.noacgBridge as unknown as { psdPicturePart(a: number, b: number): Promise<string> }).psdPicturePart(0, 9e9)); (await import('node:fs')).writeFileSync(`${process.env.PSD_DEBUG}/stored.png`, Buffer.from(p, 'base64')); }
   const seen = await compare(page, made);
   expect(seen).toMatchObject({ result: 'agrees', layers: [], unchecked: ['Text / Sponsor'], standIn: [], notes: [] });
   expect(seen.share).toBeLessThan(0.002);
+  // On air the panel follows its texts, as in every imported drawing.
+  expect((await compare(page, made, true)).layers.map((l) => l.name)).toContain('Board / Panel');
   // The fields of the graphic: every text that shows, and not the hidden one.
   const fields = await page.evaluate(async (svg) => ((await (window.noacgBridge as unknown as Bridge).scaffold({ svg, fileName: 'a.svg' })) as { template: { fields: Array<{ title?: string; value?: string }> } }).template.fields.map((f) => f.value), made.svg);
   expect(fields).toContain('Anna Virtanen');

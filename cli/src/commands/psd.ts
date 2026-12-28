@@ -81,19 +81,25 @@ export async function convertPsd(file: string, dir: string, opts: { artboard?: s
     const parts: Buffer[] = [];
     for (let at = 0; at < pictureBytes; at += PART) parts.push(Buffer.from(await page.picturePart(at, at + PART), 'base64'));
 
-    // The graphic itself is judged, not only the drawing: the importer has its own say.
+    // The graphic is judged, not the SVG: the importer has its own say. Twice: as it is drawn, with
+    // nothing running, and as it settles on air, where panels follow their texts.
     // In the corner of a frame that holds all of it: centred it could stand on half a pixel, and the
     // importer makes a wide drawing fit but lets a tall one run over.
     const resolution = { width: 1920, height: Math.max(1080, Math.ceil(read.height * Math.min(1, 1920 / read.width))) };
     const { template } = await bridge.scaffold({ svg, fileName: 'artwork.svg', style: { resolution } });
-    const html = await bridge.compose({ ...template, css: `${template.css}\n.imported-design { left: 0; top: 0; right: auto; bottom: auto; transform: none; }\n` }, 'onair');
-    const frame = async (background: string): Promise<PsdShot> => {
+    const corner = '.imported-design { left: 0; top: 0; right: auto; bottom: auto; transform: none; }';
+    const played = await bridge.compose({ ...template, css: `${template.css}\n${corner}\n` }, 'onair');
+    const drawn = await bridge.compose({ ...template, js: '', css: `${template.css}\n${corner}\n.imported-design { opacity: 1; }\n` }, 'onair');
+    const frame = async (html: string, background: string): Promise<PsdShot> => {
       let box: PsdShot['box'] | null | undefined;
       const png = await shoot(bridge.bench, bridge.origin, html, undefined, { ...resolution, background, atRest: async (p) => { box = await p.evaluate(drawingBox, { width: read.width, height: read.height }); } });
       if (!box) throw new Error('The graphic made of this Photoshop file shows no drawing.');
       return { png: Buffer.from(png).toString('base64'), box };
     };
-    const comparison: PsdComparison = await page.compare({ black: await frame('#000'), white: await frame('#fff') });
+    const [black, white, blackPlayed, whitePlayed] = await Promise.all([frame(drawn, '#000'), frame(drawn, '#fff'), frame(played, '#000'), frame(played, '#fff')]);
+    const as = await page.compare({ black, white });
+    const settled = await page.compare({ black: blackPlayed, white: whitePlayed });
+    const comparison: PsdComparison = { ...as, moves: settled.layers.map((l) => l.name).filter((name) => !as.layers.some((l) => l.name === name)) };
     return { svg, picture: pictureBytes ? Buffer.concat(parts) : null, read, comparison };
   });
 
@@ -129,6 +135,7 @@ export function describePsd({ dir, files, report }: PsdResult, next = 'noacg sca
       : c.result === 'differs'
         ? `The graphic DIFFERS from Photoshop's picture: ${percent(c.share ?? 0)} of the pixels${c.layers.length ? `, most in ${c.layers.slice(0, 5).map((l) => `"${l.name}" (${percent(l.share)})`).join(', ')}` : ''}. Compare with picture.png, or use picture.png as one picture instead.`
         : 'The graphic was NOT compared with a finished picture.',
+    ...(c.moves?.length ? [`On air it arranges itself by its texts, so these stand differently than in Photoshop: ${some(c.moves)}. Look at a screenshot of the graphic.`] : []),
     ...c.notes,
     ...(c.unchecked.length ? [`Not checked, because hidden or covered: ${some(c.unchecked)}.`] : []),
     ...(missing.length ? [`Typefaces NoaCG does not carry, drawn in a stand-in: ${missing.map((t) => `${t.name} (${some(t.layers)})`).join('; ')}.`] : []),

@@ -175,6 +175,8 @@ export interface PsdComparison {
   unchecked: string[];
   standIn: string[];
   notes: string[];
+  /** Layers that stand as drawn at first and elsewhere once the graphic has settled. */
+  moves?: string[];
 }
 export interface PsdShot {
   png: string;
