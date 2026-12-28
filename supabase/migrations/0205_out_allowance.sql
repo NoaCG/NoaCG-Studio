@@ -206,7 +206,7 @@ begin
     end if;
   end if;
 
-  -- 7. The burst cap (0207): 50 rows in 5 s, and 100 more that are Outs, each kind judged against its
+  -- 7. The burst cap (0205): 50 rows in 5 s, and 100 more that are Outs, each kind judged against its
   --    own number, so Takes never hold an Out back nor Outs a Take. An Out's rows are its `stop` and
   --    its `cue` of nothing; the row says so, never the sender. A kind this press does not hold
   --    cannot refuse it. Read over at most the last 151 COMMAND rows (the (show_id, id) index), so it
@@ -436,7 +436,7 @@ begin
 
   -- 5. The row every follower sees, numbered under the lock as control_send_seq numbers its own.
   --    The burst cap is that function's 50, so hold and resume pressed over and over cannot flood the
-  --    log any more than presses can. An Out's rows are not in it (0207): counted, an All out beside
+  --    log any more than presses can. An Out's rows are not in it (0205): counted, an All out beside
   --    many Takes could refuse a timed cue's fire until it was marked missed.
   if v_mark is not null then
     select count(*) filter (where not t.is_out) into v_recent
@@ -487,7 +487,7 @@ declare
   v_other uuid := gen_random_uuid();
   v_slug  text;
   v_slug2 text;
-  v_s     text := '00000000-0207-4000-8000-00000000000a';
+  v_s     text := '00000000-0205-4000-8000-00000000000a';
   v_press int := 0;
   v_ans   jsonb;
   v_case  jsonb;
@@ -499,21 +499,21 @@ begin
      or not has_function_privilege('authenticated', 'public.control_send_seq(text,jsonb,jsonb)', 'execute')
      or not has_function_privilege('anon', 'public.control_cue_arm(text,text,text,text,text)', 'execute')
      or not has_function_privilege('authenticated', 'public.control_cue_arm(text,text,text,text,text)', 'execute') then
-    raise exception '0207 self-check failed: the grants moved';
+    raise exception '0205 self-check failed: the grants moved';
   end if;
   select u.id into v_owner from auth.users u
    where not exists (select 1 from public.user_accounts a where a.user_id = u.id and a.state = 'suspended')
    order by u.created_at limit 1;
   if v_owner is null then
-    raise notice '0207 self-check skipped the live half: no account that may save on this instance';
+    raise notice '0205 self-check skipped the live half: no account that may save on this instance';
     return;
   end if;
   begin
     insert into public.control_shows (id, owner_id, title, output)
-      values (v_show, v_owner, '0207 self-check', '{"v":1,"graphics":[{"key":"G"}],"cues":[]}'::jsonb)
+      values (v_show, v_owner, '0205 self-check', '{"v":1,"graphics":[{"key":"G"}],"cues":[]}'::jsonb)
       returning slug into v_slug;
     insert into public.control_shows (id, owner_id, title, output)
-      values (v_other, v_owner, '0207 self-check', '{"v":1,"graphics":[{"key":"G"}],"cues":[]}'::jsonb)
+      values (v_other, v_owner, '0205 self-check', '{"v":1,"graphics":[{"key":"G"}],"cues":[]}'::jsonb)
       returning slug into v_slug2;
     set local role anon;
     -- Each case: the production, a press sent `times` times on graphics of its own, and whether its
@@ -546,25 +546,25 @@ begin
           v_said := sqlerrm;
         end;
         if (v_said is null and v_ans->>'ok' = 'true') is distinct from (v_case->>'ok')::boolean then
-          raise exception '0207 self-check failed: copy % of % answered % %', v_i, v_case, v_said, v_ans;
+          raise exception '0205 self-check failed: copy % of % answered % %', v_i, v_case, v_said, v_ans;
         end if;
       end loop;
     end loop;
     v_ans := public.control_cue_arm(v_slug2, 'T', 'c', 'hold', null);
     if v_ans->>'op' is distinct from 'hold' then
-      raise exception '0207 self-check failed: Outs held back a timed cue (%)', v_ans;
+      raise exception '0205 self-check failed: Outs held back a timed cue (%)', v_ans;
     end if;
     execute format('set local role %I', v_role);
     if (select count(*) from public.control_events e where e.show_id = v_show) <> 150
        or (select count(*) from public.control_events e where e.show_id = v_other) <> 103 then
-      raise exception '0207 self-check failed: a refused press wrote something';
+      raise exception '0205 self-check failed: a refused press wrote something';
     end if;
-    raise exception '0207 self-check passed';
+    raise exception '0205 self-check passed';
   exception when others then
     execute format('set local role %I', v_role);
     if sqlerrm = 'hosted control is switched off for this page' then
-      raise notice '0207 self-check skipped the live half: %', sqlerrm;
-    elsif sqlerrm <> '0207 self-check passed' then
+      raise notice '0205 self-check skipped the live half: %', sqlerrm;
+    elsif sqlerrm <> '0205 self-check passed' then
       raise;
     end if;
   end;

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 const { allOutTargets, allOutWaves, ALL_OUT_ROWS_PER_WINDOW } = await import('../src/control/allOut.ts');
 
 const heads = (entries) => new Map(Object.entries(entries));
-/** The rows a database without migration 0207 takes in 5 s, Outs among them: an All out still fits it. */
+/** The rows a database without migration 0205 takes in 5 s, Outs among them: an All out still fits it. */
 const BURST_CAP = 50;
 /** clearCueItems: a stop and a cue row per graphic, four graphics to a batch (clearAllCueBatches). */
 const batchRows = (graphics) => Array.from({ length: Math.ceil(graphics / 4) }, (_, i) => 2 * Math.min(4, graphics - i * 4));

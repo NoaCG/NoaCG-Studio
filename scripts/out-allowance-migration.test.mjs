@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0207_out_allowance.sql
+// guards: supabase/migrations/0205_out_allowance.sql
 //
 // EARLIER TAKES DO NOT HOLD BACK AN OUT (#4912; docs/work-specs/live-publishing/evidence/fix-4912.md).
 // Read off the migration's text, as scripts/all-out-once-migration.test.mjs reads 0130: both functions

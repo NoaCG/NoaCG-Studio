@@ -1,4 +1,4 @@
-// covers: supabase/migrations/0207_out_allowance.sql, src/control/allOut.ts
+// covers: supabase/migrations/0205_out_allowance.sql, src/control/allOut.ts
 //
 // ISSUE #4912: a production may write 50 command rows in 5 s, and an Out used to count toward the
 // same 50 as the Takes before it, so All out right after a big folder left graphics on air for up to
