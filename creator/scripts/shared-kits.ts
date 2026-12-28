@@ -7,6 +7,7 @@ import homeIce from '../../public/packs/home-ice.noacgpack.json';
 import newsroom from '../../public/packs/newsroom.noacgpack.json';
 import squadCup from '../../public/packs/squad-cup.noacgpack.json';
 import toonCup from '../../public/packs/toon-cup.noacgpack.json';
+import eveningTalk from '../../public/packs/evening-talk.noacgpack.json';
 import { paletteById } from '../../src/model/wizard';
 import { PACKS, resolvePack } from '../../src/templates/packs';
 import { emitAnimRegion } from '../../src/templates/shared/animRuntime';
@@ -23,6 +24,7 @@ const SETS = [
   { set: 'newsroom', pack: newsroom },
   { set: 'duel-cup', pack: duelCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
   { set: 'toon-cup', pack: toonCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
+  { set: 'evening-talk', pack: eveningTalk },
   { set: 'squad-cup', pack: squadCup, sheet: 'squad-cup/squad-sheet', note: notConnected('Valve') },
   { set: 'home-ground', pack: homeGround, sheet: 'home-ground/home-ground-sheet' },
   { set: 'home-ice', pack: homeIce, sheet: 'home-ice/home-ice-sheet' },

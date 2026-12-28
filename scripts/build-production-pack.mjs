@@ -14,6 +14,7 @@
 //   packs/election-rehearsal     -> public/packs/election-rehearsal.noacgpack.json and its
 //                                   instructions and starter files in public/packs/election-rehearsal/
 //                                   (docs/work-specs/playout-election-package/spec.md, E7.2a);
+//   packs/evening-talk           -> the talk show set that NoaCG Creator offers;
 //   packs/duel-cup, packs/toon-cup -> the two cup sets the wizard's kit step offers, and the sheet
 //                                   that fills both in public/packs/duel-cup/;
 //   packs/squad-cup              -> the kit step's Counter-Strike set, and its sheet in
@@ -259,6 +260,7 @@ if (process.argv[2]) {
   buildOne(join(repo, 'packs', 'newsroom'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'election-rehearsal'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'duel-cup'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'evening-talk'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'toon-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'squad-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ice'), join(repo, 'public', 'packs'));

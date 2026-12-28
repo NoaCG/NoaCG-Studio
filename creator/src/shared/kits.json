@@ -411,6 +411,74 @@
   ]
  },
  {
+  "id": "evening-talk",
+  "name": "Evening Talk",
+  "description": "A talk show behind a stage curtain: opening, names, topic, guest card, a question from a viewer, a quote, what is still to come, the break and a corner mark.",
+  "set": "evening-talk",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "evening-talk/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "bug",
+    "design": "evening-talk/Corner",
+    "name": "Corner",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "evening-talk/Name",
+    "name": "Name",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "evening-talk/Two names",
+    "name": "Two names",
+    "starter": true
+   },
+   {
+    "type": "info-card",
+    "design": "evening-talk/Topic",
+    "name": "Topic",
+    "starter": true
+   },
+   {
+    "type": "info-card",
+    "design": "evening-talk/Guest card",
+    "name": "Guest card",
+    "starter": true
+   },
+   {
+    "type": "audience",
+    "design": "evening-talk/Question",
+    "name": "Question",
+    "starter": true
+   },
+   {
+    "type": "info-card",
+    "design": "evening-talk/Quote",
+    "name": "Quote",
+    "starter": true
+   },
+   {
+    "type": "info-box",
+    "design": "evening-talk/Coming up",
+    "name": "Coming up",
+    "starter": true
+   },
+   {
+    "type": "starting-soon",
+    "design": "evening-talk/Break",
+    "name": "Break",
+    "starter": true
+   }
+  ]
+ },
+ {
   "id": "squad-cup",
   "name": "Squad Cup",
   "description": "Around the games of your own Counter-Strike event: opening, schedule, line-ups, map picks and results, bracket, player of the match, casters and champion. One sheet fills all eight.",
