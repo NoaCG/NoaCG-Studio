@@ -178,6 +178,7 @@ export default function CueRundown({
   onPin,
   onePin,
   takeValues,
+  emptyOf,
   typedSummaryOf,
   accentPreview,
   onAccentPreview,
@@ -262,6 +263,8 @@ export default function CueRundown({
   /** The values a Take of a cue would air, given its own: its row and the find read those, so a
    *  connected field or a live candidate (E7.1) never shows the cue's prepared text (#4123). */
   takeValues: (cue: ShowCue, own: Record<string, string>) => Record<string, string>;
+  /** What a Take of a cue would air its graphic without (#4831), by its values as typed. */
+  emptyOf: (cue: ShowCue, own: Record<string, string>) => string | null;
   /** A cue with typed OGraf data names itself from those values (E2.1, control/ografForm.ts
    *  `typedSummary`, which leaves out what the schema marks `hidden`); null for any other cue. */
   typedSummaryOf?: (cue: ShowCue) => string | null;
@@ -1283,6 +1286,7 @@ export default function CueRundown({
           const timedAuto = cueArms && cueGraphic && cue.auto ? readAuto(cue) : null;
           const armingArm = !cueIsLive ? armedBy?.get(cue.id) : undefined;
           const adjusted = adjustedSays(poolEntry?.adjust, cue.adjust);
+          const empty = emptyOf(cue, view.values);
           const rowMenuId = row.id;
           const inFolder = !!row.folderId;
           const ownFolder = row.folderId ? rundown.folders.get(row.folderId) : undefined;
@@ -1394,6 +1398,11 @@ export default function CueRundown({
                     title={`Data problem: ${dataProblems.get(cueGraphic)!.join(', ')}`}
                     data-testid="cue-data-mark"
                   >
+                    ⚠
+                  </span>
+                )}
+                {empty && (
+                  <span className="pd-cue-mark status-warn" role="img" aria-label={empty} title={empty} data-testid="cue-empty-mark">
                     ⚠
                   </span>
                 )}

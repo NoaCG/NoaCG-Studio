@@ -41,7 +41,9 @@ import { isForeignGraphic, productionStage, verifyForeignPackage } from '../mode
 import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsHave, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
-import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, droppedError, headBusyError, isDropped, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
+import { watchLatePress, type LatePressIo } from './latePress';
+import { backendReachable } from '../backend/reachable';
 import { noteSend, withSender, type ScenePosition } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
@@ -55,7 +57,7 @@ import {
   createGraphicFifo,
   createPressBook,
   createSeqSession,
-  heldPress,
+  heldPress, onlyOuts,
   isStale,
   learnHead,
   replacesGraphic,
@@ -1972,10 +1974,30 @@ export function subscribeStillSending(listener: () => void): () => void {
 
 /** Per production slug and graphic, the presses of this page on the numbered road still out (sent
  *  or waiting in their lane), each with what ends it: a later press that REPLACES the graphic ends
- *  every earlier one there (#2655 R7, newest wins). Ending one stops further attempts and ends a
+ *  every earlier one there (#2655 R7, newest wins), but a Play that may be dropped ends no press made
+ *  only of Outs (`outs`, #4830 L7). Ending one stops further attempts and ends a
  *  wait in its lane; an attempt already on its way gets its answer, as before. All out is never
  *  in here: no later press ends the panic control. */
-const laneEnders = new Map<string, Set<() => void>>();
+const laneEnders = new Map<string, Map<() => void, { outs: boolean }>>();
+
+/** What a late press asks (./latePress.ts), in a browser. */
+const browserOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+const latePressIo: LatePressIo = {
+  now: Date.now,
+  timer: (ms, run) => {
+    const id = setTimeout(run, ms);
+    return () => clearTimeout(id);
+  },
+  reachable: backendReachable,
+  offline: browserOffline,
+  onOffline: (run) => {
+    globalThis.addEventListener?.('offline', run);
+    return () => globalThis.removeEventListener?.('offline', run);
+  },
+};
+/** How often the browser got its network back: an attempt that spans one may have been sent. */
+let timesOnline = 0;
+globalThis.addEventListener?.('online', () => (timesOnline += 1));
 
 /** A press ended before it left (stopped, or replaced by a later press while it waited in its lane):
  *  nothing of it can land, so it is not owed. */
@@ -2057,6 +2079,9 @@ async function sendControlVerbOnce(opts: {
   /** The caller's own stop alone (`stop` above, before it was combined with the page's): an All
    *  out sent until it lands sends no further copy once it ends (#2656). */
   ownStop?: AbortSignal;
+  /** An operator's Play or Take (#4830): late, with the server out of reach, it is dropped, not sent
+   *  on. `all`: its batches of only Outs too, which are part of one press (a folder's step, a Ready). */
+  dropLate?: 'play' | 'all';
   /** Called if this batch, sent until it lands, is still being sent as the old 4 s window ends. */
   stillSending?: () => void;
 }): Promise<VerbSent> {
@@ -2167,6 +2192,13 @@ async function sendControlVerbOnce(opts: {
   const graphicOf = (key: string) => key.slice(opts.slug.length + 1);
   const replacing = !!sender && keys.every((key) => replacesGraphic(opts.items, graphicOf(key)));
   const replaced = new Set(replacing ? keys : []);
+  // A PLAY OR TAKE IS DROPPED once it is late and the server cannot be reached (#4830). Only the batch
+  // that plays: a later one holds only Outs, which are sent until they land, unless they are part
+  // of a folder's step or a Ready. A later Take ends those (`spared`).
+  const watched = held && (opts.dropLate === 'all' || (!!opts.dropLate && opts.items.some((item) => item.msg.t === 'play')));
+  const spared = onlyOuts(opts.items) && !watched;
+  const dropped = new AbortController();
+  const goNow = new AbortController();
   // `landedRow`: its own row was heard (R3); `laneEnd`: a later replacing press ended it while it
   // still waited in its lane. `superseded`: no further attempt once that happened.
   const landedRow = new AbortController();
@@ -2177,10 +2209,15 @@ async function sendControlVerbOnce(opts: {
     laneEnd.abort(notSentError('a later press replaced it'));
   };
   if (sender && !opts.allOut) {
-    for (const key of replaced) for (const earlier of laneEnders.get(key) ?? []) earlier();
-    for (const key of keys) laneEnders.set(key, (laneEnders.get(key) ?? new Set()).add(end));
+    // One that may be dropped ends no Out: the Out must land if this press does not (#4830 L7).
+    for (const key of replaced) for (const [earlier, { outs }] of [...(laneEnders.get(key) ?? [])]) if (!(watched && outs)) earlier();
+    for (const key of keys) laneEnders.set(key, (laneEnders.get(key) ?? new Map()).set(end, { outs: spared }));
   }
-  const laneStop = eitherSignal(stop, landedRow.signal, laneEnd.signal);
+  const pressStop = eitherSignal(stop, dropped.signal);
+  const laneStop = eitherSignal(pressStop.signal, landedRow.signal, laneEnd.signal);
+  const late = watched
+    ? watchLatePress({ pressedAt: now, lateAfterMs: RESEND_WINDOW_MS, drop: () => dropped.abort(droppedError(false)), goNow: () => goNow.abort() }, latePressIo)
+    : null;
   const slow = {};
   // Its own row heard back lands it (R3): the press stops being sent at once.
   const oids = held ? wire.map((item) => oidOf(item.msg)).filter((oid): oid is string => !!oid) : [];
@@ -2209,7 +2246,9 @@ async function sendControlVerbOnce(opts: {
         held,
         replaces: (key) => replaced.has(key),
         laneStop: opts.allOut ? landedRow.signal : laneStop.signal,
-        stop: heldAllOut ? ownAllOutStop : opts.allOut ? new AbortController().signal : stop,
+        stop: heldAllOut ? ownAllOutStop : opts.allOut ? new AbortController().signal : pressStop.signal,
+        outs: spared,
+        ...(late ? { late: { ready: late.ready, goNow: goNow.signal } } : {}),
         // Ended by a later replacing press: no further attempt, and a wait between two ends now.
         // An attempt already on its way still gets its answer (up to 8 s); if the later press lands
         // first, the record finds this one already paid (failedSends.ts `wouldOwe`). An All out
@@ -2283,7 +2322,9 @@ async function sendControlVerbOnce(opts: {
       enders?.delete(end);
       if (enders?.size === 0) laneEnders.delete(key);
     }
+    late?.done();
     laneStop.done();
+    pressStop.done();
     if (slowTimer) clearTimeout(slowTimer);
     clearTimeout(closeTimer);
     ownStop?.removeEventListener('abort', onClose);
@@ -2490,7 +2531,7 @@ async function sendSeqVerb(
   sender: SenderBody,
   resend: { deadline: number; stillNewest: () => boolean },
   allOut: boolean,
-  lane: { held: boolean; replaces: (key: string) => boolean; laneStop: AbortSignal; stop: AbortSignal; settled: AbortSignal },
+  lane: { held: boolean; replaces: (key: string) => boolean; laneStop: AbortSignal; stop: AbortSignal; settled: AbortSignal; outs: boolean; late?: { ready: () => Promise<void>; goNow: AbortSignal } },
 ): Promise<{ skipped: string[]; superseded: boolean }> {
   const graphics = Object.keys(sender.base);
   const keys = graphics.map((graphic) => `${slug}:${graphic}`);
@@ -2500,6 +2541,10 @@ async function sendSeqVerb(
   // gateway's 429, a held resend code, no client). Any other attempt that ended without landing, cut at
   // its deadline among them, may have written a copy that landed or may still land (R6a, #2673).
   const rolledBack = new Set<number>();
+  // Those that failed without ever leaving a browser that had no network: none of them landed either,
+  // which only a dropped press asks (#4830 L8). `tried`: how many attempts were made.
+  const noNetwork = new Set<number>();
+  let tried = 0;
   const mayHaveLanded = (before: number) => Array.from({ length: before }, (_, i) => i).some((i) => !rolledBack.has(i));
   const send = ({ waitedBehindHeld }: { waitedBehindHeld: boolean }) => {
     // A press that waited behind a held one gets its window from when it leaves (R7b); any other
@@ -2509,6 +2554,7 @@ async function sendSeqVerb(
     if (!held && deadline - Date.now() < MIN_ATTEMPT_MS) return Promise.reject(unansweredError());
     return sendWithResend(
       async (signal, attempt) => {
+        tried = attempt + 1;
         // An earlier attempt not proven rolled back: a copy of it may have landed (R6a). Read at
         // the answer, so a proof that arrived meanwhile counts.
         const uncertain = () => held && mayHaveLanded(attempt);
@@ -2527,6 +2573,7 @@ async function sendSeqVerb(
           if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
         } catch (e) {
           if (isWroteNothing(e)) rolledBack.add(attempt);
+          if ((e as { noNetwork?: unknown }).noNetwork === true) noNetwork.add(attempt);
           // A held All out refused across a republish is no exception (#3001): its first, unmarked
           // copy may still commit on the new head (0130 step 4 refuses held copies only).
           // The stale sentence says "air did not change", so its reason is put plainly instead.
@@ -2537,7 +2584,7 @@ async function sendSeqVerb(
       },
       // Newest wins by ending the earlier press (`laneEnders`): a later press that only modifies the
       // graphic never ends this one (R7).
-      { deadline, stillNewest: resend.stillNewest, held, stop, settled: lane.settled, pressedAt: resend.deadline - RESEND_WINDOW_MS },
+      { deadline, stillNewest: resend.stillNewest, held, stop, settled: lane.settled, ...lane.late, pressedAt: resend.deadline - RESEND_WINDOW_MS },
     );
   };
   // Ended while it still waited in its lanes (Stop sending, All out, a replacing press, its own
@@ -2548,8 +2595,9 @@ async function sendSeqVerb(
     return send(laneState);
   };
   try {
-    await (allOut ? leave({ waitedBehindHeld: false }) : seqQueue.run(keys, leave, { held, replaces: lane.replaces, stop: lane.laneStop }));
+    await (allOut ? leave({ waitedBehindHeld: false }) : seqQueue.run(keys, leave, { held, replaces: lane.replaces, stop: lane.laneStop, outs: lane.outs, keepsOuts: !!lane.late }));
   } catch (e) {
+    if (isDropped(e)) throw droppedError(Array.from({ length: tried }, (_, i) => i).every((i) => rolledBack.has(i) || noNetwork.has(i)));
     if (!left) throw notSentError((e as Error).message);
     throw e;
   }
@@ -2569,6 +2617,7 @@ async function sendSeqVerb(
 async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody, signal: AbortSignal, held = false): Promise<SendAnswer | null> {
   const sb = await getSupabase();
   if (!sb) throw wroteNothingError();
+  const offlineSince = browserOffline() ? timesOnline : null;
   const { data, error, status } = await sb
     .rpc('control_send_seq', { p_slug: slug, p_items: items, p_sender: sender })
     .abortSignal(signal);
@@ -2584,7 +2633,10 @@ async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody,
       console.warn(`[control] control_send_seq: ${status} 55P03 ${error.message.slice(0, 160)}`);
       throw headBusyError();
     }
-    throw rpcFailure('control_send_seq', error, status);
+    const failure = rpcFailure('control_send_seq', error, status);
+    // It ended by itself with no network from its start to its end: it never left the browser.
+    const noNetwork = status === 0 && !signal.aborted && offlineSince === timesOnline && browserOffline();
+    throw noNetwork ? Object.assign(failure, { noNetwork }) : failure;
   }
   const answer = readSendAnswer(data);
   // Every answer says it, so a server that stops saying it (0130 reverted) is believed at once.

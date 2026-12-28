@@ -52,7 +52,7 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
       say();
       const done = () => over((t) => t === take);
       void sent.then((answer) => {
-        if (!answer?.uncertain || !takes.includes(take)) return done();
+        if (answer?.ok || !answer?.uncertain || !takes.includes(take)) return done();
         take.state = 'unanswered';
         take.timer = io.setTimeout(done, UNCONFIRMED_MS);
         say();
