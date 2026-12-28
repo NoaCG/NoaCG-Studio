@@ -44,7 +44,13 @@ export async function isUnknown({ broken }, about, link) {
   const tried = (read) => (rows) => { try { return read(rows); } catch (error) { return { error: error.message }; } };
   // A row is read only when all rows can be: a menu refuses the word that is tried in the row of another graphic.
   // So the other rows count only for what comes from the whole table.
-  const whole = link.lists || link.cells || graphicListFormat(about);
+  const format = graphicListFormat(about);
+  const whole = link.lists || link.cells || format;
+  // The name that is looked for can be under the error itself, and no word that is tried brings it back.
+  const { column, cells: marked } = link.row ?? {};
+  const key = broken.rows[0].findIndex((name) => norm(name) === norm(column));
+  const hides = ({ row, col }) => row === 0 || link.cells || format || (marked ? marked.every((cell, at) => broken.cells.some((one) => one.row === row && one.col === at) || cell === (broken.rows[row][at] ?? '')) : col === key);
+  if (broken.cells.some(hides)) try { valuesFrom(broken.rows, about, link); } catch { return true; }
   const found = await Promise.all([
     unknownIn({ ...broken, cells: broken.cells.filter(own) }, tried((rows) => valuesFrom(rows, about, link))),
     whole ? unknownIn({ ...broken, cells: broken.cells.filter((cell) => !own(cell)) }, tried((rows) => fill(rows, about, link).values)) : [],

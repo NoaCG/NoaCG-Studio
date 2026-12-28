@@ -261,3 +261,19 @@ test('a cell with an error in the row of another graphic is no reason to stop, u
   assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Team}' } }), true);
   assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Points}' } }), false);
 });
+
+test('a name that a graphic looks for can be under the error', async () => {
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Aino' }, { field: 'f1', ftype: 'number', title: 'Score', value: '3' }] };
+  const link = { columns: { f1: 'Score' }, row: { column: 'Name', value: 'Aino' } };
+  const unknown = (rows, at, more) => isUnknown({ broken: { rows, cells: at.map(([row, col]) => ({ row, col })) } }, about, { ...link, ...more });
+  const table = [['Name', 'Score', 'Average'], ['', '9', '1'], ['', '10', '2']];
+  assert.equal(await unknown(table, [[1, 0]]), true);
+  assert.equal(await unknown(table, [[1, 0], [2, 0]]), true);
+  assert.equal(await unknown([['Name', '', 'Average'], ['Aino', '9', '1']], [[0, 1]]), true);
+  assert.equal(await unknown([['', 'Score', 'Average'], ['Aino', '9', '1']], [[0, 0]]), true);
+  assert.equal(await unknown(table, [[1, 0]], { row: { cells: ['Aino', '9', '1'] } }), true);
+  assert.equal(await unknown([['', '3'], ['Score', '4']], [[0, 0]], { columns: undefined, row: undefined, cells: { f0: 'Title', f1: 'Score' } }), true);
+  // Aino's row was taken out long ago, or is there: the error is somewhere else.
+  assert.equal(await unknown([['Name', 'Score', 'Average'], ['Lee', '9', '']], [[1, 2]]), false);
+  assert.equal(await unknown([['Name', 'Score', 'Average'], ['Aino', '9', '1'], ['', '10', '2']], [[2, 0]]), false);
+});
