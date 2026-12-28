@@ -535,3 +535,30 @@ test('the slow pace, with one missed call, stays inside every 10-minute window t
   assert.equal(line(PARKED_BEAT_MS - 1_000), '● output connected');
   assert.equal(line(OUTPUT_FRESH_MS + 1_000), '○ output not answering');
 });
+
+test('an output off the live channel answers by its check-ins, and a closed one does not (#4740)', async () => {
+  const { LEFT_MARGIN_MS, OFF_CHANNEL_FRESH_MS, checksInOffChannel } = await import('../src/control/livePath.ts');
+  const { SEEN_EVERY_MS } = await import('../src/control/sessionWire.ts');
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const answers = (over = {}) => {
+    const { seen = now - 30_000, ...rest } = over;
+    return checksInOffChannel({ presence: 'joined', peers: [], outputLeftAt: now - 90_000, now, seenAt: seen === null ? null : new Date(seen).toISOString(), ...rest });
+  };
+  const peer = (kind) => ({ kind, id: 'abcdefabcdef', engine: 'OBS', build: '1a2b3c4', proto: 2, surface: 'output', log: true, cmd: true, at: now });
+  assert.equal(answers(), true, 'a check-in after it left');
+  assert.equal(answers({ peers: [peer('operator')] }), true, 'other operators are not outputs');
+  // One missed beat, read on this page's own interval, does not make the marks flip.
+  assert.ok(OFF_CHANNEL_FRESH_MS >= NORMAL_BEAT_MS + BEAT_CAP_MS + NORMAL_BEAT_MS + SEEN_EVERY_MS);
+  // Closed: its last check-in is from before it left, or so close to it that the clocks may differ.
+  assert.equal(answers({ seen: now - 95_000 }), false);
+  assert.equal(answers({ seen: now - 90_000 + LEFT_MARGIN_MS }), false);
+  // Closed later, off the channel: the last check-in runs out.
+  const longAgo = { outputLeftAt: now - 3_600_000 };
+  assert.equal(answers({ ...longAgo, seen: now - OFF_CHANNEL_FRESH_MS }), true);
+  assert.equal(answers({ ...longAgo, seen: now - OFF_CHANNEL_FRESH_MS - 1 }), false);
+  assert.equal(answers({ seen: null }), false);
+  // The channel answers for itself where it can, and a page that saw no output leave asks nothing here.
+  assert.equal(answers({ peers: [peer('output')] }), false);
+  assert.equal(answers({ outputLeftAt: null }), false);
+  for (const presence of ['off', 'joining', 'down']) assert.equal(answers({ presence }), false);
+});
