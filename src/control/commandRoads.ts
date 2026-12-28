@@ -126,10 +126,10 @@ export const SEQ_HEAD_EVENT = 'head';
  *
  * It has to outlive the slow road's slow mode and it has to be bounded, because a long show is
  * thousands of commands. 400 is the arithmetic rather than a round number: the log caps a
- * production at 50 commands per 5 seconds (migration 0029), so 400 commands cannot be written in
- * under 40 SECONDS however hard the production is driven - and the gap this set has to bridge is
- * the fan-out's slow mode, measured at about 650 ms. Two orders of magnitude of headroom, in a
- * set that costs a few kilobytes at its ceiling.
+ * production at 50 commands per 5 seconds and 100 more that are Outs (migration 0207), so 400
+ * commands cannot be written in under 10 SECONDS however hard the production is driven - and the
+ * gap this set has to bridge is the fan-out's slow mode, measured at about 650 ms. An order of
+ * magnitude of headroom, in a set that costs a few kilobytes at its ceiling.
  */
 const REMEMBERED = 400;
 

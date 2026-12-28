@@ -438,7 +438,7 @@ Three layers, all answering `429` with a `Retry-After` header - honour it:
 | --- | --- | --- |
 | Per client IP | 300 requests / 60 s | The function, from a hammering client (a fast pre-filter in front of the database) |
 | Per production (ingest budget) | 25 updates / 5 s | **Operator headroom**: the log itself allows 50 commands / 5 s per production, shared with the operator - ingest may spend at most half. Enforced **in the database** (feed rows are marked and counted there), so a runaway feed cannot lock the person driving the show out of their own production no matter how many server instances it hits |
-| The log's own cap | 50 commands / 5 s | The production, from everything combined |
+| The log's own cap | 50 commands / 5 s | The production, from everything combined. For the operator's own presses, taking graphics off counts apart, up to 100 rows, so it never waits behind Takes |
 
 A scorebug clock at one update per second uses a fifth of the ingest budget. If you need more
 than ~4 updates per second sustained, batch values into fewer requests - one request carrying
