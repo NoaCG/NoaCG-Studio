@@ -82,7 +82,7 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 - Answered: the state is the air's. Refused, dropped or replaced: the reason for 6 seconds, on the button and the status line.
 - Never answered: "No reply" for up to 30 s (`UNCONFIRMED_MS`), then the air's state, with dockPress's own sentence.
 - **It ends sooner, for good,** when an Out of the graphic or an All out from this page lands that was pressed after it, or when another cue is heard on the graphic. The Takes
-  an Out ends are noted at the Out's press (`takesOut.ending()` returns what to call when it lands, with the graphics taken off), so its answer never ends a Take pressed after it. Another cue heard
+  an Out ends are noted at the Out's press (`takesOut.off(graphic, press)`, called when it lands), so its answer never ends a Take pressed after it. Another cue heard
   counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard after the Take had left the page (not while it waited for its save), once that is given up. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
 
 ## R5. Out
