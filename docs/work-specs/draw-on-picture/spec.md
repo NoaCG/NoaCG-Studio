@@ -58,7 +58,8 @@ Derived choices, all reversible.
 
 - R7. It is a small page of its own, `#/draw/picture`, opened apart from the drawing page (`noopener`),
   so a crash of the drawing page does not take it along. The two talk only inside the browser, over a
-  BroadcastChannel. It holds the clean still, the finished still and the time of the Take.
+  BroadcastChannel. It holds the still, its marks and the time of the Take,
+  and draws the marks itself.
 - R8. What it shows changes on exactly two presses: Take (this frozen picture with these marks) and
   Marks off (the picture it already holds, without its marks). Freeze, drawing, Undo, Clear, a new or
   ended source, Trim, opening it again, and closing, reloading or crashing the drawing page never change
@@ -80,7 +81,11 @@ Derived choices, all reversible.
   without the app shell. When the still is not 16:9 the rest is black. Outside full screen
   a mixer may also capture the title and address bar, so the drawing page says while that is so: "Not in
   full screen. Double-click the picture window, or crop it in your mixer."
-- R13. Take and Marks off are shut while no picture window answers.
+- R13. Take and Marks off are shut while no picture window answers, and while the one that answers says it
+  is not visible (`visibilityState`): "The picture window is covered. Leave a part of it showing." Chrome
+  stops painting a window that is completely covered or minimised, so the mixer would keep the old
+  picture and get the new one at a later moment that nobody pressed. A picture that is put up while the
+  window is being covered is said to be uncertain, not done.
 - R14. The drawing page shows a small copy of what the window says it holds, with the time of the Take,
   headed "In the picture window". It never says "On air": the page cannot see the mixer.
 - R15. The picture window keeps the screen awake while it is visible, and asks again when it comes back.
@@ -105,7 +110,7 @@ Derived choices, all reversible.
 | The picture window is reloaded with no drawing page | black | "The picture window is empty" |
 | The picture window is closed | the mixer loses its source | the window is closed, Take is shut |
 | Escape in full screen | the title bar shows on that screen | the picture window is not in full screen |
-| The window is covered or minimised | decided by the try on Windows and Mac | see AC-7 |
+| The window is completely covered or minimised | the mixer keeps the old picture (minimised: black) | that it is covered; Take is shut |
 | The source is the programme picture | an old drawing can be frozen again | the guide says to use a clean feed |
 | A sleeping screen | kept awake while the browser allows it | nothing |
 
@@ -132,6 +137,10 @@ Browser test with a simulated camera, and Trim across a size change.
 Browser test: after loading, no request of a whole round of use carries picture or marks, by its body and address.
 
 ### AC-7: Real mixers receive it
+Seen on 28 December 2026 with OBS 32.0.4 and Chrome 159 on Windows Server 2025: 8 of 8 Takes arrived within
+110 ms with the window in front or in full screen, and 12 of 12 with as little as 10 pixels of it showing
+beside another window; 0 of 16 when it was completely covered or minimised, while the window itself
+reported "hidden". OBS's older BitBlt method showed black.
 On Windows and on a Mac, with OBS: Take arrives with the picture window in front, covered, on another
 desktop and in full screen on a second display. What does not work is said on the page or in the guide.
 A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with
