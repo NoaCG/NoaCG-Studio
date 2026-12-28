@@ -301,6 +301,9 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
 //
 // Measured unplayed, like the first test, and several designs side by side, so the whole catalog
 // takes about half a minute.
+//
+// Proven against the source from before the repairs: it fails there on br01, br03, bug31, card68, ls04,
+// lt59, lt60, mr03, sb12 and sb21.
 
 /** Real long values by what the field is for: a person gets a long name, a side a long club name, a
  *  kicker a long kicker. A value nobody would type there is not a fault. */
@@ -356,6 +359,8 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
           }).join(' | ')).join('\n');
           continue;
         }
+        // A field that asks for a short name ("NAVI" on a map's row) gets one.
+        if (/short/i.test(f.title)) continue;
         // Figures, times, codes ("PTS") and texts with a placeholder ("{n} SHORT") are what they are.
         if (f.ftype !== 'textfield' || /\d/.test(sample) || sample.replace(/[^\p{L}]/gu, '').length < 4 || sample.includes('{')) continue;
         const kind = sample.length > 24 ? 'phrase'
