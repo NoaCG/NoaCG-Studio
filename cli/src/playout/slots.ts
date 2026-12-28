@@ -128,6 +128,10 @@ interface SlotMemory {
    *  only once the file is open, so it may still air. Not this Bridge's clip until a reading shows
    *  it there; `startedAt` is when the wait ran out. */
   pending?: Instance;
+  /** The last playback this Bridge started there, with every file of its run, until the next Take, Out
+   *  or Clear is accepted. Kept when a reading shows somebody else's clip, unlike `instance`: an Out
+   *  that names this one must then be told apart (`outMeansAnother`). */
+  last?: { id: string; startedAt: number; entries: { item: ItemRef; cueId?: string }[] };
   follower?: Follower;
   sequence?: SequenceRun;
   /** The tail of the slot's serial queue. */
@@ -228,6 +232,8 @@ export class SlotMemoryBank {
   readonly session: string;
   private count = 0;
   private readonly slots = new Map<string, SlotMemory>();
+  /** Per target, until when an Out is not judged by a fresh reading. */
+  private readonly slowUntil = new Map<string, number>();
 
   /** The Bridge's clock in ms, injectable so a test moves time itself (plan §10). */
   private readonly now: () => number;
@@ -300,6 +306,7 @@ export class SlotMemoryBank {
     const id = `${this.session}.${++this.count}`;
     const m = this.memory(target, slot);
     m.instance = { id, item, startedAt: this.now(), ...(cueId ? { cueId } : {}), ...(slot.adapter === 'obs' && item.kind === 'url' ? { page: item.name } : {}) };
+    m.last = { id, startedAt: m.instance.startedAt, entries: [{ item, ...(cueId ? { cueId } : {}) }] };
     delete m.pending;
     return id;
   }
@@ -316,6 +323,7 @@ export class SlotMemoryBank {
    *  again after the last. */
   sequenceStarted(target: Target, slot: Slot, entries: RunEntry[], queuedNext: boolean, loop = false): void {
     const m = this.memory(target, slot);
+    if (m.last) m.last.entries = entries;
     m.sequence = { generation: m.generation, entries, index: 0, ...(queuedNext ? { queued: 1 } : {}), ...(loop ? { loop: true as const } : {}) };
   }
 
@@ -324,6 +332,7 @@ export class SlotMemoryBank {
     const m = this.memory(target, slot);
     forget(m);
     delete m.pending;
+    delete m.last;
   }
 
   /**
@@ -402,6 +411,46 @@ export class SlotMemoryBank {
     return inst ? inst.id !== expected : action.verb !== 'out';
   }
 
+  /**
+   * Whether an Out that names its playback on a CasparCG slot means another than what is there now
+   * (docs/work-specs/live-publishing/evidence/fix-4863.md C3 to C7). Only what is known holds an Out
+   * back; `'read'`: ask again with a fresh reading of the layer. It changes nothing here, since the Out
+   * itself is in flight and a reading taken now judges nothing (`observe`).
+   */
+  outMeansAnother(target: Target, slot: Slot, { expectedInstance, expectedCue }: { expectedInstance?: string; expectedCue?: string }, reading?: SlotReading | null): boolean | 'read' {
+    const m = this.memory(target, slot);
+    // An id from before a restart, or from another computer's Bridge, says nothing here.
+    if (expectedInstance && !expectedInstance.startsWith(`${this.session}.`)) return false;
+    const { last } = m;
+    const sameCue = !!expectedCue && !!last?.entries.some((e) => e.cueId === expectedCue);
+    const meant = last && (last.id === expectedInstance || sameCue) ? last : undefined;
+    const shows = (run: { entries: { item: ItemRef }[] }) => !!reading?.file && run.entries.some((e) => playsItem(e.item, reading.file));
+    if (m.pending && this.takeUnanswered(target, slot)) {
+      if (!expectedCue || !m.pending.cueId || m.pending.cueId === expectedCue) return false;
+      // Another cue's Take has no answer: the named clip goes only while the layer is read to show it.
+      // Without a reading the server is still busy with that Take, and an Out would reach it.
+      if (!meant) return true;
+      return reading === undefined ? 'read' : !shows(meant);
+    }
+    if (!last) return false;
+    if (!meant) return !!expectedInstance || last.entries.every((e) => e.cueId);
+    // Its own playback. Just taken, the layer may still show what it held before.
+    if (this.now() - last.startedAt < LOADING_GRACE_MS) return false;
+    if (reading === undefined) return this.now() < (this.slowUntil.get(targetKey(target)) ?? 0) ? false : 'read';
+    return !!reading?.file && reading.producer !== 'empty' && reading.producer !== 'colour' && !shows(last);
+  }
+
+  /** Whether a Take there has no answer yet and may still land. */
+  takeUnanswered(target: Target, slot: Slot): boolean {
+    const { pending } = this.memory(target, slot);
+    return !!pending && this.now() - pending.startedAt < PENDING_MS;
+  }
+
+  /** A reading before an Out was slow: for `ms` the next ones are not judged by one. */
+  readSlowly(target: Target, ms: number): void {
+    this.slowUntil.set(targetKey(target), this.now() + ms);
+  }
+
   /** Whether the slot still plays the item this Bridge last started there, as far as its readings
    *  say: an ending may be changed only on a clip this Bridge put on air. */
   plays(target: Target, slot: Slot, item: ItemRef): boolean {
@@ -468,6 +517,7 @@ export class SlotMemoryBank {
       if (holds && playsItem(p.item, r.file) && fresh) {
         // Counted from when it went on air; a PLAY of a file left nothing behind it.
         m.instance = { ...p, startedAt: this.now() - (r.position ?? 0) * 1000, ...(r.position !== undefined ? { lastPosition: r.position } : {}) };
+        m.last = { id: p.id, startedAt: m.instance.startedAt, entries: [{ item: p.item, ...(p.cueId ? { cueId: p.cueId } : {}) }] };
         delete m.pending;
         delete m.sequence;
         delete m.follower;

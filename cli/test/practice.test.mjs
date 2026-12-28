@@ -167,6 +167,16 @@ test('a sequence follows on, loops, and stops at Out', async (t) => {
   await wait(12_000, 'play next, set while it runs');
 });
 
+test('an Out that names its clip leaves another person\'s clip on', async (t) => {
+  const { act, wait } = await both(t);
+  await act({ verb: 'take', item: clip('OPENER'), cueId: 'c1' });
+  await act({ verb: 'take', item: clip('LOGO'), cueId: 'c2' });
+  await wait(2_000);
+  const named = await act({ verb: 'out', item: clip('OPENER'), expectedCue: 'c1' });
+  assert.deepEqual([named.reply.error.code, named.sent], ['replaced', []]);
+  assert.equal((await act({ verb: 'out', item: clip('LOGO'), expectedCue: 'c2' })).reply.ok, true);
+});
+
 test('a template and a web page', async (t) => {
   const { act, wait } = await both(t);
   const template = { kind: 'template', name: 'HOUSE_STRAP/HOUSE_STRAP' };

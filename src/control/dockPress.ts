@@ -32,6 +32,8 @@ export interface DockOutcome {
   uncertain?: true;
   /** Late, with the server out of reach: not sent on (#4830). */
   dropped?: true;
+  /** An Out not sent, and no failure: the id of the other cue that is up there (#4864). */
+  leftOn?: string;
 }
 
 /** One cue's press, while it says something its air state does not. */

@@ -571,6 +571,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       if (t?.ok) fp.noteStep(c);
     },
     isUp: (graphic) => !!liveCue[graphic],
+    judgeOut: async (graphic, cueId) => (liveCue[graphic] && liveCue[graphic] !== cueId ? { goes: false, up: liveCue[graphic] } : { goes: true }),
     stepOuts: () => (batches, label) => call('step', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
     send: (batches, label) =>
       call('send', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
@@ -894,6 +895,31 @@ test('Out on a folder with a vMix clip ends with what else of it did not go off,
   }
 });
 
+test('the late Out of a folder leaves a graphic another cue holds by then, and says so (#4864)', async () => {
+  const run = async (holds) => {
+    const r = folderRig({ folders: [MANUAL], cues: manualCues });
+    r.hold();
+    const step = r.fp.step(MANUAL);
+    await settle();
+    const out = r.fp.out(MANUAL);
+    await settle();
+    r.page.judgeOut = async (graphic, cueId) => {
+      assert.deepEqual([graphic, cueId], ['One', 'g1']);
+      return holds === 'g1' ? { goes: true } : { goes: false, up: holds };
+    };
+    r.answer('graphic g1');
+    await settle();
+    const sent = r.log.filter((l) => l.startsWith('send Out')).length;
+    if (sent) r.answer('send Out');
+    await Promise.all([step, out]);
+    return { sent, note: r.notes.at(-1) };
+  };
+  assert.equal((await run('g1')).sent, 1);
+  const left = await run('g2');
+  assert.equal(left.sent, 0);
+  assert.match(left.note, /G2/);
+});
+
 test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {
   // CasparCG answers PLAY once the file is open, so a Take not answered in time may still air.
   // Nothing marks it ON AIR, yet the Out pressed meanwhile is owed: the server runs it after the
@@ -946,6 +972,20 @@ test('Out while a server Take the server did not answer in time is on its way: i
   assert.ok(!r.log.some((l) => l.startsWith('server out')), r.log.join('\n'));
 });
 
+test('a step off a clip somebody else has replaced goes on to the next cue; one that failed does not (#4863)', async () => {
+  const step = async (answer) => {
+    const r = folderRig({ folders: [MANUAL], cues: manualCues });
+    r.up('vt', 'vt');
+    r.hold();
+    const off = r.fp.off([manualCues[2]]);
+    await settle();
+    r.answer('out vt', answer);
+    return { went: await off, notes: r.notes };
+  };
+  assert.deepEqual(await step({ ok: false, unheld: true, gone: true, note: 'another clip is there', accepted: [] }), { went: true, notes: [] });
+  assert.deepEqual(await step({ ok: false, note: 'refused', accepted: [] }), { went: false, notes: ['refused'] });
+});
+
 test('Out takes every server cue of the folder off, one after another, then its graphics in one send, and moves liveCue only after the answer', async () => {
   const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
   r.up('vt', 'vt');
@@ -981,6 +1021,17 @@ test('Out takes every server cue of the folder off, one after another, then its 
   await failed.fp.out(TOGETHER);
   assert.deepEqual(failed.liveCue(), { Bug: 'bug' });
   assert.deepEqual(failed.notes, ['Out: Opening did not take all of it off. Not sent: offline.']);
+});
+
+test('Out of a folder whose clip somebody else replaced is done, not failed (#4863)', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  r.up('vt', 'vt');
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  await settle();
+  r.answer('out vt', { ok: false, note: 'another clip is there', accepted: [], unheld: true, gone: true });
+  await done;
+  assert.deepEqual(r.notes, ['✓ Out: Opening']);
 });
 
 const MANUAL = { id: 'M', name: 'Steps', mode: 'manual' };

@@ -39,6 +39,9 @@ export interface ServerPlayoutStore {
   /** Move both parts at once with one of ./serverState's folds. Each part's listeners hear only
    *  its own change, so a reading that moved only the clock reaches only the clock. */
   apply: (fold: (parts: ServerParts) => ServerParts) => void;
+  /** A CasparCG channel was read, at `now` on this page's clock, and when it last was. */
+  noteRead: (channel: number, now: number) => void;
+  readAt: (channel: number) => number | undefined;
   bindVmix: (binding: string | null) => void;
   vmixBinding: () => { key: string } | null;
   /** Admission is checked when the reply is ready to fold, using the turn that sent the action. */
@@ -54,6 +57,7 @@ export function createServerPlayoutStore(): ServerPlayoutStore {
   const timing = storePart<ServerTiming>({});
   let binding: { key: string } | null = null;
   let bridgeSession: string | undefined;
+  const reads = new Map<number, number>();
   const retired = new Set<string>();
   const observed = new Map<VmixPlayer, { generation: number; at: number }>();
   const turns = new Map<VmixPlayer, Promise<void>>();
@@ -82,6 +86,8 @@ export function createServerPlayoutStore(): ServerPlayoutStore {
     ownership,
     timing,
     apply,
+    noteRead: (channel, now) => void reads.set(channel, now),
+    readAt: (channel) => reads.get(channel),
     bindVmix: (next) => {
       if (next === (binding?.key ?? null)) return;
       binding = next === null ? null : { key: next };

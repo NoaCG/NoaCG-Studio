@@ -60,7 +60,7 @@ function harness({ states = [], flush, settings = () => SETTINGS, values = () =>
       log.push(`act ${action.verb} ${action.slot.channel}-${action.slot.layer}`);
       sent.push({ settings: s, action });
       const state = states.shift() ?? 'ok';
-      if (state !== 'ok') return { state, detail: `refused (${state})` };
+      if (state !== 'ok') return { state, detail: `refused (${state})`, ...(state === 'replaced' ? { state: 'server', replaced: true } : {}) };
       generation += 1;
       return { state, detail: 'connected', generation, session: 's1', ...(action.verb === 'take' || action.verb === 'sequence' ? { instance: `s1.${generation}` } : {}) };
     },
@@ -211,7 +211,7 @@ test('a folder moved while it plays: its clip on the old slot is cut first and f
   const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[1], 'take', { label: 'Take of Opening' }));
   assert.equal(outcome.ok, true);
   assert.deepEqual(h.log, ['settings', 'act out 3-10', 'fold', 'now', 'view b', 'act take 2-10', 'fold', 'now', 'wake', 'flush']);
-  assert.deepEqual(h.sent[0].action, { verb: 'out', slot: slot(3, 10), item: { kind: 'media', name: 'A' } }, 'a cut: no fade out');
+  assert.deepEqual(h.sent[0].action, { verb: 'out', slot: slot(3, 10), item: { kind: 'media', name: 'A' }, expectedCue: 'a' }, 'a cut: no fade out');
   assert.deepEqual(h.store.ownership.get().onAir, { b: { cueId: 'b', slot: slot(2, 10), instance: 's1.2', takenAt: 1002, end: 'hold' } });
 });
 
@@ -222,6 +222,89 @@ test('the move-off refused: the run does not go, and the sentence is the Out\'s'
   assert.deepEqual(outcome, { ok: false, note: 'Take of Opening failed: refused (server)', accepted: [] });
   assert.equal(h.sent.length, 1);
   assert.equal(h.log.includes('wake'), false);
+});
+
+const upA = (at = slot(2, 10)) => ({ a: { cueId: 'a', slot: at, instance: 's1.0' } });
+const plain = () => rundownOf([cue('a', 'a', { playback: { fadeOut: 'long' } }), cue('b', 'b')], [vt('a'), vt('b')]);
+
+test('an Out on CasparCG names the playback it means, and All out names nothing (#4863)', async () => {
+  const r = plain();
+  const named = harness({ onAir: upA() });
+  await runAndRecord(named.recorded, named.io, intentOf(r, r.cues[0], 'out'));
+  assert.deepEqual([named.sent[0].action.expectedInstance, named.sent[0].action.expectedCue], ['s1.0', 'a']);
+  // A Take that was not answered left no mark: the cue goes alone.
+  const unanswered = harness();
+  await runAndRecord(unanswered.recorded, unanswered.io, intentOf(r, r.cues[0], 'out', { options: { at: slot(2, 10) } }));
+  assert.deepEqual([unanswered.sent[0].action.expectedInstance, unanswered.sent[0].action.expectedCue], [undefined, 'a']);
+  const cut = harness({ onAir: upA() });
+  await runAndRecord(cut.recorded, cut.io, intentOf(r, r.cues[0], 'out', { options: { cut: true } }));
+  assert.deepEqual(Object.keys(cut.sent[0].action).sort(), ['item', 'slot', 'verb']);
+});
+
+test('an Out the Bridge did not send, because another clip is there, drops the mark and says so (#4863)', async () => {
+  const r = plain();
+  const h = harness({ states: ['replaced'], onAir: upA() });
+  const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out of A' }));
+  assert.deepEqual(outcome, { ok: false, note: 'Out of A was not sent. refused (replaced)', accepted: [], unheld: true, gone: true });
+  assert.deepEqual(h.store.ownership.get().onAir, {});
+  assert.ok(h.log.includes('wake'), 'the server is read at once');
+});
+
+test('a mark that moved while the Out was on its way stands (#4863)', async () => {
+  const r = plain();
+  const h = harness({ states: ['replaced'], onAir: upA() });
+  const send = h.io.act;
+  h.io.act = async (...args) => {
+    const answer = await send(...args);
+    h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, onAir: { a: { cueId: 'a', slot: slot(2, 10), instance: 's1.9' } } } }));
+    return answer;
+  };
+  assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out'))).gone, true);
+  assert.equal(h.store.ownership.get().onAir.a.instance, 's1.9');
+});
+
+test('what an Out makes way for goes on when its clip was already gone (#4863)', async () => {
+  // A Re-take after the cue moved to another layer.
+  const r = plain();
+  const moved = harness({ states: ['replaced'], onAir: upA(slot(3, 10)) });
+  assert.equal((await runAndRecord(moved.recorded, moved.io, intentOf(r, r.cues[0], 'take'))).ok, true);
+  assert.deepEqual(moved.sent.map((s) => [s.action.verb, s.action.slot.channel]), [['out', 3], ['take', 2]]);
+  assert.deepEqual(moved.store.ownership.get().onAir.a.slot, slot(2, 10));
+  // The Take that follows fails: nothing of the clip is on air any more.
+  const failed = harness({ states: ['replaced', 'server'], onAir: upA(slot(3, 10)) });
+  assert.equal((await runAndRecord(failed.recorded, failed.io, intentOf(r, r.cues[0], 'take'))).ok, false);
+  assert.deepEqual(failed.store.ownership.get().onAir, {});
+  // A Play-through folder that moved while it played.
+  const f = folderRundown();
+  const folder = harness({ states: ['replaced'], onAir: { a: { cueId: 'a', slot: slot(3, 10) } } });
+  assert.equal((await runAndRecord(folder.recorded, folder.io, intentOf(f, f.cues[1], 'take'))).ok, true);
+  assert.deepEqual(folder.sent.map((s) => s.action.verb), ['out', 'take']);
+  assert.deepEqual(Object.keys(folder.store.ownership.get().onAir), ['b']);
+});
+
+test('an Out whose clip a fresh reading shows gone is not sent; whatever is not known sends it (#4863)', async () => {
+  const r = plain();
+  const b = { b: { cueId: 'b', slot: slot(2, 10), instance: 's1.0' } };
+  const run = async ({ onAir = b, readAt = 1000, unidentified = [], own = {}, ...extra } = {}) => {
+    const h = harness({ onAir });
+    h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, unidentified, ...own } }));
+    if (readAt !== null) h.store.noteRead(2, readAt);
+    const outcome = await runAndRecord({ ...h.recorded, readAt: h.store.readAt }, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out', ...extra }));
+    return { sent: h.sent.length, outcome };
+  };
+  const gone = await run();
+  assert.deepEqual(gone, { sent: 0, outcome: { ok: false, note: 'Out was not sent: A is no longer on 2-10.', accepted: [], unheld: true, gone: true } });
+  assert.equal((await run({ onAir: upA() })).sent, 1, 'the page has it on air');
+  assert.equal((await run({ readAt: null })).sent, 1, 'no reading');
+  assert.equal((await run({ readAt: -7000 })).sent, 1, 'an old reading');
+  assert.equal((await run({ readable: false })).sent, 1, 'a server that cannot be read');
+  assert.equal((await run({ mayBeOn: () => true })).sent, 1, 'a Take that may still land');
+  assert.equal((await run({ options: { at: slot(2, 10) } })).sent, 1, 'the Out was given a place');
+  assert.equal((await run({ options: { cut: true } })).sent, 1, 'All out');
+  const theirs = (file) => ({ replaced: { a: { cueId: 'a', slot: slot(2, 10), file } } });
+  assert.equal((await run({ own: theirs('A') })).sent, 1, 'another computer plays its file there');
+  assert.equal((await run({ own: theirs('OTHER') })).sent, 0);
+  assert.equal((await run({ unidentified: [{ slot: slot(2, 10), file: 'A' }] })).sent, 1, 'its file plays, and the Bridge restarted');
 });
 
 test('no move-off for a clip already on the folder\'s slot, one up by another cue, or a direct trigger', async () => {
