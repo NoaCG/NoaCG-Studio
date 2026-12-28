@@ -843,6 +843,9 @@ Readings, departures and limits:
   leaves this account while open (deleted, or its team left) is different: the production page
   would only say "not found", so it tells the dock (`DockSwitchHost.lost`), which reads the list
   again and names the pick as lost with the list (found by the Codex review of PR #3376).
+  A record that never arrived since the page opened is not called deleted (#4774): the server lists
+  the production, so it stays in the list and picking it again asks once more. Only a record that
+  was open here, or that this library knows as deleted and that has no team, is left out.
 - A production that the account's published list no longer holds (deleted on another device, or
   swept, while the dock was open) can be left once nothing is pending: its air and Presence cannot
   be read any more, and nothing can be sent through it, so refusing would only hold the operator in
