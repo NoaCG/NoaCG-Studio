@@ -516,9 +516,11 @@ export function askedPlace(a: AppliedAppearance | null | undefined): string {
 }
 
 /** Whether a look asks for another place, size or style than `applied`: more than the same preset
- *  fitted again to a longer text. */
+ *  fitted again to a longer text. One that comes out where the graphic stands asks for nothing, also a
+ *  preset that moves nothing, which air holds as no look at all (`lookAfter`). */
 export function asksOtherwise(own: AppliedAppearance, applied: AppliedAppearance | null | undefined): boolean {
-  return askedPlace(own) !== askedPlace(applied) || styleKey(own) !== styleKey(applied);
+  if (styleKey(own) !== styleKey(applied)) return true;
+  return askedPlace(own) !== askedPlace(applied) && !appearanceEquals({ v: 1, frame: own.frame }, { v: 1, frame: applied?.frame });
 }
 
 /** Whether two appearances put a graphic at the same place and size, resolved from the same thing. */

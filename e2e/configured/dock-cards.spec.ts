@@ -167,6 +167,20 @@ test('Update in the dock sends the text saved on the production page to the cue 
   const press = dock.getByTestId('dock-update-press');
   await expect(says).toHaveText('No changed text to send');
   await expect(press).toBeDisabled();
+  // Placed by a preset and made smaller before its Take: the same place asked for again stops no text.
+  await page.evaluate(async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows().find((s) => s.id === id)!;
+    const graphic = show.graphics.find((g) => g.name === 'Score and clock')!;
+    const { error } = m.setCueAdjust(id, show.cues!.find((c) => c.sourceId === graphic.id)!.id, { place: 'tr', scale: 0.8 });
+    if (error) throw new Error(error);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, id);
+  await expect.poll(() => dock.evaluate(async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)?.cues?.some((c) => c.adjust?.scale === 0.8), id), { timeout: 60_000 }).toBe(true);
+  // Loaded again, so the page that takes it draws from that place.
+  await dock.reload();
+  await expect(scoreRow(dock)).toBeVisible({ timeout: 60_000 });
   await scoreRow(dock).getByTestId('dock-take').click();
   await expect(goalOf(dock)).toBeEnabled({ timeout: 30_000 });
 
