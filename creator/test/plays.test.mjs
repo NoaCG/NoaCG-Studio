@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import vm from 'node:vm';
 import { hear } from '../src/listen.mjs';
 import { fits, mayName, ografPlayer, ografControls, pageControls, pageServer, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
-import { mayAsk } from '../app/frames.mjs';
+import { mayAsk, only } from '../app/frames.mjs';
 import { STUCK, Templates } from '../app/outside.mjs';
 import { aboutTemplate, addressOf, besideItself, LISTENS, serveTemplate } from '../src/serve.mjs';
 
@@ -482,6 +482,30 @@ test('an OGraf graphic gets a player around it, and keeps its own files', async 
   put('ograf/g.ograf.json', '{');
   await assert.rejects(aboutTemplate(path.join(root, 'ograf'), note), /manifest cannot be read/);
   assert.equal(addressOf('a/#1 ?.html'), '/a/%231%20%3F.html');
+});
+
+test('a graphic is named before the first request to it goes out, and nothing else on this computer is', async () => {
+  const rules = [];
+  let ask; let ready; let answer;
+  let graphics = ['http://127.0.0.1:1'];
+  only({ setProxy: ({ proxyBypassRules }) => { rules.push(proxyBypassRules); return new Promise((done) => { ready = done; }); }, webRequest: { onHeadersReceived: (_which, hear) => hear({ responseHeaders: { a: ['b'] } }, (said) => { answer = said.responseHeaders; }), onBeforeRequest: (hear) => { ask = hear; } } }, () => graphics);
+  assert.deepEqual(rules, ['<-loopback>']);
+  assert.deepEqual(answer, { a: ['b'], 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] });
+  const answers = [];
+  const load = (url) => ask({ url, resourceType: 'subFrame', frame: { url: '', parent: { url: 'noacg-creator://app/index.html', parent: null } } }, ({ cancel }) => answers.push(cancel));
+  load('noacg-creator://app/style.css');
+  load('http://127.0.0.1:3/');
+  assert.deepEqual([answers, rules.length], [[false, true], 1]);
+  load('http://127.0.0.1:1/');
+  load('http://127.0.0.1:1/a.js');
+  await new Promise((done) => { setImmediate(done); });
+  assert.deepEqual([answers.length, rules.slice(1)], [2, ['<-loopback>;127.0.0.1:1']]);
+  ready();
+  await new Promise((done) => { setImmediate(done); });
+  assert.deepEqual(answers.slice(2), [false, false]);
+  graphics = [...graphics, 'http://127.0.0.1:2'];
+  load('http://127.0.0.1:2/');
+  assert.deepEqual(rules.slice(2), ['<-loopback>;127.0.0.1:1;127.0.0.1:2']);
 });
 
 // ── Pages for CasparCG, or for any browser ──

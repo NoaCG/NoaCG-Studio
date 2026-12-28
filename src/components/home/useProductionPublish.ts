@@ -47,6 +47,8 @@ import { productionStage } from '../../model/foreignPackage';
 import { outputEmbedFileName, outputEmbedHtml } from '../../export/outputEmbed';
 import { loadGraphics, templateForSavedGraphic } from '../../model/library';
 import type { SavedGraphic } from '../../model/packets';
+import type { AssetFile } from '../../model/types';
+import { lookFiles } from '../../control/productionLook';
 import { hasLiveData } from '../../control/liveData';
 import { claimJoinName, outputPageUrl, publishControlShow, PublishBehind, type CuePublished, type LiveCueMap, type PublishedCapabilities } from '../../control/hostedControl';
 import { fastEventGraphics } from '../../control/matchClockWire';
@@ -193,7 +195,7 @@ interface PublishActionsIo {
    *  while a published tree is unread. */
   shownData: () => JsonObject | undefined;
   /** A publish landed: the page takes the graphics it put in an OBS scene (obs-scenes #2489). */
-  onPublished: (published: PublishedCapabilities) => void;
+  onPublished: (published: PublishedCapabilities & { lookFiles: AssetFile[] }) => void;
   prepareFlow: Pick<PrepareFlow, 'run'>;
   /** Each cue's appearance and adjust records for the published payload, measured for the
    *  production as it will be published (playout adjustments): what the hosted page's Take
@@ -522,7 +524,9 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
               if (confirmed && 'wait' in confirmed) throw new Error('Your latest change is still saving. Publish again in a moment.');
             }
             const rev = confirmed && 'rev' in confirmed ? confirmed.rev : undefined;
-            return await publishControlShow(record, await io.appearanceFor?.(record), rev, io.shownData);
+            const answer = await publishControlShow(record, await io.appearanceFor?.(record), rev, io.shownData);
+            // Of the record published, not the one that stands by now: a logo chosen meanwhile is not out.
+            return answer && { ...answer, lookFiles: lookFiles(record) };
           } catch (e) {
             if (!(e instanceof PublishBehind) || attempt > 0) throw e;
           }

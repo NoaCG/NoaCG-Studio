@@ -10,9 +10,10 @@ on:
   workflow_call:
   push:
     branches-ignore: [main, 'gh-readonly-queue/**']
-    # The window stands on the preview and starts the command line. Its tables and kits are made from
-    # Studio's own source (creator/scripts/shared*.ts), so a change there is tried in Creator. The
-    # same list is in ci.yml, and creator/scripts/build-shared.mjs compares both with what it reads.
+    # What Creator uses, and nothing else: ci.yml reads this very list ("Does this change touch
+    # Creator?"). The window stands on the preview and starts the command line. Its tables, kits and the
+    # delivery test are made from Studio's own source, file by file: creator/scripts/listed.mjs stops
+    # a file that is read and does not stand here.
     paths:
       - 'creator/**'
       - '.github/workflows/creator.yml'
@@ -20,13 +21,70 @@ on:
       - '!cli/src/playout/**'
       - 'cli/package.json'
       - 'cli/package-lock.json'
-      - 'src/control/**'
-      - 'src/model/**'
+      - 'api/_lib/me/**'
+      - 'api/_lib/adminAuth.ts'
+      - 'api/_lib/agentAccessStore.ts'
+      - 'api/_lib/aiLiteProfile.ts'
+      - 'api/_lib/aiModelCatalog.ts'
+      - 'api/_lib/auth.ts'
+      - 'api/_lib/connectorAuth.ts'
+      - 'api/_lib/connectorDiscovery.ts'
+      - 'api/_lib/connectorStore.ts'
+      - 'api/_lib/entitlements.ts'
+      - 'api/_lib/env.ts'
+      - 'api/_lib/http.ts'
+      - 'api/_lib/principal.ts'
+      - 'api/_lib/rateLimit.ts'
+      - 'api/_lib/systemSettings.ts'
       - 'src/templates/packs.ts'
       - 'src/templates/types/**'
-      - 'src/blocks/behaviourData.ts'
+      - 'src/ai/lite/contract.ts'
       - 'src/assets/assetUtils.ts'
       - 'src/assets/paletteExtract.ts'
+      - 'src/blocks/behaviourData.ts'
+      - 'src/control/actionButtons.ts'
+      - 'src/control/adjustedValue.ts'
+      - 'src/control/contentFormats.ts'
+      - 'src/control/controlModel.ts'
+      - 'src/control/controlWords.ts'
+      - 'src/control/cueAuto.ts'
+      - 'src/control/cuePlayback.ts'
+      - 'src/control/cueSheet.ts'
+      - 'src/control/dataSheet.ts'
+      - 'src/control/deliveredSheets.ts'
+      - 'src/control/externalSource.ts'
+      - 'src/control/fieldTable.ts'
+      - 'src/control/fileSource.ts'
+      - 'src/control/quizSheet.ts'
+      - 'src/control/serverState.ts'
+      - 'src/control/sheetCues.ts'
+      - 'src/control/sheetSource.ts'
+      - 'src/control/sheetTable.ts'
+      - 'src/control/sourceMapping.ts'
+      - 'src/control/xlsxFile.ts'
+      - 'src/entitlements/contract.ts'
+      - 'src/entitlements/permissions.ts'
+      - 'src/model/accountScope.ts'
+      - 'src/model/animLoopClock.ts'
+      - 'src/model/controlCue.ts'
+      - 'src/model/csv.ts'
+      - 'src/model/cueLength.ts'
+      - 'src/model/decodeText.ts'
+      - 'src/model/deliveredCues.ts'
+      - 'src/model/deliveredData.ts'
+      - 'src/model/deliveryPlan.ts'
+      - 'src/model/graphicDoc.ts'
+      - 'src/model/htmlText.ts'
+      - 'src/model/liveDataMark.ts'
+      - 'src/model/ografItem.ts'
+      - 'src/model/productionData.ts'
+      - 'src/model/productionDelivery.ts'
+      - 'src/model/productionHandover.ts'
+      - 'src/model/profile.ts'
+      - 'src/model/projectFormat.ts'
+      - 'src/model/types.ts'
+      - 'src/model/wizard.ts'
+      - 'src/render/limits.ts'
 
 concurrency:
   # A run of a branch cannot cancel the one that CI requires for landing.
@@ -35,6 +93,11 @@ concurrency:
 
 permissions:
   contents: read
+
+# Give up on a code download that has stopped, so that actions/checkout tries again (reviewed.yml has why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
 
 jobs:
   # 'true' only when CI has a run of this very commit. GitHub starts none for a pull request that
@@ -134,6 +197,16 @@ jobs:
         # On macOS this walk has not proven itself yet, and CI's run decides about the pull requests of others.
         # Until it went through twenty times in a row, only the run of a pushed branch has it.
         os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || needs.pull-request.outputs.covered == 'true' && '["macos-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        # The long walk alone, and everything else, so that a second try fits into the time as well.
+        part: [window, rest]
+        exclude:
+          - { os: macos-latest, part: rest }
+    outputs:
+      Linux-window: ${{ steps.walk.outputs.Linux-window }}
+      Linux-rest: ${{ steps.walk.outputs.Linux-rest }}
+      Windows-window: ${{ steps.walk.outputs.Windows-window }}
+      Windows-rest: ${{ steps.walk.outputs.Windows-rest }}
+      macOS-window: ${{ steps.walk.outputs.macOS-window }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -153,31 +226,25 @@ jobs:
       - name: The parts from Studio, made from this very source
         run: node scripts/build-shared.mjs
       - name: Walk through the window
-        if: ${{ runner.os == 'Linux' }}
+        id: walk
+        env:
+          PART: ${{ matrix.part }}
+          WALKS: ${{ matrix.part == 'window' && 'window' || runner.os == 'Linux' && 'window-show window-import window-speak window-building' || 'window-speak' }}
         run: |
           # Electron's own protection needs this on Ubuntu.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-import.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-speak.mjs "$RUNNER_TEMP/pictures"
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-building.mjs "$RUNNER_TEMP/pictures/building"
+          [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node test/walks.mjs "$RUNNER_TEMP/pictures" $WALKS
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
-        if: ${{ runner.os == 'Linux' }}
+        if: ${{ runner.os == 'Linux' && matrix.part == 'rest' }}
         run: node test/delivery.mjs
-      - name: Walk through the window
-        if: ${{ runner.os != 'Linux' }}
-        run: |
-          node test/window.mjs "$RUNNER_TEMP/pictures"
-          [ "$RUNNER_OS" = macOS ] || node test/window-speak.mjs "$RUNNER_TEMP/pictures"
       - name: The folder for Windows opens
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'rest' }}
         run: |
           node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" --without-page
           node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
           node test/on-screen.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
       - name: The trial with a signed-in agent starts, also without Node, and says that there is none here
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'rest' }}
         run: |
           export ELECTRON_RUN_AS_NODE=1
           "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/NoaCG Creator/try/window-agents.mjs" "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/trial" codex || true
@@ -186,7 +253,30 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
-          name: window-${{ matrix.os }}
+          name: window-${{ matrix.os }}-${{ matrix.part }}
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
           retention-days: 7
+
+  # A second try lets a landing go on, so each one is written down as an issue. That this cannot be
+  # done, as for a pull request from a fork, stops nobody.
+  second-try:
+    name: A second try was needed
+    needs: window
+    if: >-
+      ${{ !cancelled() && (needs.window.outputs.Linux-window || needs.window.outputs.Linux-rest || needs.window.outputs.Windows-window
+      || needs.window.outputs.Windows-rest || needs.window.outputs.macOS-window) }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TOLD: ${{ toJSON(needs.window.outputs) }}
+        run: node scripts/creator-second-try.mjs

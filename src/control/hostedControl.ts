@@ -48,7 +48,7 @@ import { noteSend, withSender, type ScenePosition } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
-import { readPublishedKeys } from './publishedRead';
+import { readPublishedKeys, readPublishedOutput } from './publishedRead';
 import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
 import { graphicDigest, olderDesigns, readPayloadVersion, stampPayload, type PayloadVersion } from './payloadVersion';
 import { createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
@@ -877,6 +877,15 @@ export async function publishedScenesNow(id: string): Promise<{ ver: PayloadVers
   const row = await readPublishedWhole(sb, id, null).catch(() => null);
   const ver = readPayloadVersion(row?.ver);
   return ver ? { ver, scenes: readObsScenes(row?.scenes) ?? [] } : null;
+}
+
+/** The files the publication carries, as stored now: what a page reads when another page published
+ *  and the look has a logo (#4824). Null: not published, or the read failed. */
+export async function publishedAssetsNow(id: string): Promise<OutputGraphicSpec['assets'] | null> {
+  const sb = await getSupabase().catch(() => null);
+  if (!sb) return null;
+  const row = await readPublishedOutput(sb, id).catch(() => null);
+  return readOutputPayload(row?.data?.output)?.graphics.flatMap((g) => g.assets) ?? null;
 }
 
 /** What a press's publish does once its write landed, whole or in parts: the prune, the slugs read

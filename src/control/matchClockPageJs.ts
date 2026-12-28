@@ -91,6 +91,10 @@ function clockRunsFor(seconds, down, stopsAt) {
   return down ? seconds : stopsAt === undefined ? Infinity : Math.max(0, stopsAt - seconds);
 }
 function clockEndsItself(clock) { return clock.countsDown || clock.stopsAt !== undefined; }
+// clockStandsAtEnd(): does a clock given this time have nothing left to run (matchClockWire.ts standsAtEnd)?
+function clockStandsAtEnd(time, clock) {
+  return !(clock.events && clock.countsDown) && !noClockValue(time) && clockRunsFor(clockSeconds(time), clock.countsDown, clock.stopsAt) === 0;
+}
 
 // clockValueAt(): what a clock value reads at that instant — a held value as it stands, a
 // stamped one plus (or minus) the seconds since its origin, no further than where it ends.
@@ -302,9 +306,10 @@ function clockSlottedStep(clock, msg, from, at) {
     var mark = read ? /^0(?:z(\\d+))?$/.exec(read.slot) : null;
     if (!mark) return null;
     // A clock that had ended has stopped: the time typed waits for Start (#4175). One typed at or past
-    // a clock's stop ends it there and then, and the clocks that stop with it (#4737).
+    // a clock's stop (#4737), or 0:00 in a countdown (#4743), ends it there and then, and the clocks
+    // that stop with it.
     var over = clockEndsItself(clock) && !!mark[1] && at >= Number(mark[1]);
-    var ends = !over && clock.stopsAt !== undefined && clockSeconds(time) >= clock.stopsAt;
+    var ends = !over && clockStandsAtEnd(time, clock);
     if (over || ends) {
       var held = { value: clockSlotValue(time, '', length, sent), when: 'after', press: events.stop };
       if (ends) held.ends = true;

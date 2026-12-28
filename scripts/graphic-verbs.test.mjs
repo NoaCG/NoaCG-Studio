@@ -5214,6 +5214,12 @@ test('a place, size or style another page just corrected stays on air, until it 
   marked.look = { v: 1, logo: { field: 'f1', src: 'images/look/a/mark.png' } };
   marked.verbs.looksEdited([marked.cue]);
   assert.deepEqual((await pressSent(marked, () => marked.update())).appearance.logo, marked.look.logo);
+  // An output's own word for the logo it stands in with is never sent (#4824).
+  const waiting = looked();
+  waiting.look = { v: 1, vars: { accent: '#f00' }, logo: marked.look.logo };
+  waiting.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Older', f1: 'Host' }, appearance: { ...theirs, logo: { ...marked.look.logo, was: 'images/look/b/mark.png' } } } }]);
+  const kept = (await pressSent(waiting, () => waiting.update())).appearance;
+  assert.deepEqual(kept.logo, marked.look.logo);
   const exception = looked();
   const record = (x) => ({ cues: [{ ...exception.cue, adjust: { v: 1, x: 5 } }], graphics: [{ id: 'g-Strap', adjust: { v: 1, x } }] });
   exception.verbs.cuesEdited(record(1), record(2));

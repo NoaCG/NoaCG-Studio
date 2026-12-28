@@ -37,6 +37,31 @@ test('a folder that cannot be shown is named with the reason, until it can', asy
   assert.deepEqual([stage.graphics.length, stage.failed], [1, []]);
 });
 
+test('a page that is only being written gives its graphic no other name', async (t) => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stage-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  const page = path.join(project, 'back-soon', 'back-soon.html');
+  fs.mkdirSync(path.dirname(page));
+  fs.writeFileSync(page, '');
+  const titles = new Set();
+  const stage = new Stage({ project, embedIn: 'http://127.0.0.1:1', state: path.join(project, '.state'), onChange: () => { for (const { title } of stage.graphics) titles.add(title); } });
+  t.after(() => stage.close());
+  await stage.follow(['back-soon']);
+  assert.deepEqual([stage.graphics, stage.failed.map(({ name }) => name)], [[], ['back-soon']]);
+  fs.writeFileSync(page, '<title>Back soon</title>');
+  await stage.follow(['back-soon']);
+  // Written anew: empty for a moment, and it keeps its name.
+  fs.writeFileSync(page, '');
+  await stage.follow(['back-soon']);
+  fs.writeFileSync(page, '<title>Back soon</title><p>');
+  await stage.follow(['back-soon']);
+  assert.deepEqual([[...titles], stage.failed], [['Back soon'], []]);
+  // One that never says its name goes by its folder.
+  fs.writeFileSync(page, '<p>');
+  await stage.follow(['back-soon']);
+  assert.equal(stage.graphics[0].title, 'back-soon');
+});
+
 test('a port that the system keeps for itself is not the end of a graphic', async (t) => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stage-'));
   t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
