@@ -21,7 +21,7 @@ import { unreachableFields } from './fieldPaint';
 import { markLegibilityFindings, markLegibilityMessage } from './markLegibility';
 import { designRulesWarnings, LEGIBILITY_UNMEASURED } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
-import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN, paintsInFrontOf } from './occlusion';
+import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN, lettersStandOn } from './occlusion';
 import { alphaOf, frostsBackdrop, paintsSurface } from './surface';
 import { benchValues, leadStressData } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
@@ -788,7 +788,7 @@ function standsOnPicture(a: Element, b: Element, ra: DOMRect, rb: DOMRect, win: 
   const [picture, text, box, line] = fillsItsPlace(a, win) ? [a, b, ra, rb] : [b, a, rb, ra];
   if (!fillsItsPlace(picture, win) || text.tagName === 'IMG') return false;
   const shown = paintedPart(picture, box, win.document.body, win);
-  return !!shown && holds(shown, line) && paintsInFrontOf(win, text, picture, line);
+  return !!shown && holds(shown, line) && lettersStandOn(win, text, picture, shown);
 }
 
 /** Pairwise overlap among leaves (ancestor/descendant pairs excluded - text on its own
@@ -1182,8 +1182,9 @@ function overflowIssues(
 
     // (b) Canvas escape: a meaningful fraction of the element renders off the canvas.
     const canvasRect = new DOMRect(0, 0, canvas.width, canvas.height);
-    const onCanvas = intersection(rect, canvasRect);
-    if (1 - onCanvas / area > 0.05) {
+    // Of a picture, only what its place lets show can be off the canvas.
+    const seen = (picture && paintedPart(el, rect, win.document.body, win)) || rect;
+    if (1 - intersection(seen, canvasRect) / (seen.width * seen.height) > 0.05) {
       errors.push(
         issue(
           'bench-overflow',
@@ -1196,8 +1197,8 @@ function overflowIssues(
 
     // (c) Title-safe: fully on canvas but outside the 3.5% broadcast-safe margin. A picture that runs
     // to the edge loses only a strip of itself.
-    if (picture && (rect.left <= 1 || rect.top <= 1 || rect.right >= canvas.width - 1 || rect.bottom >= canvas.height - 1)) continue;
-    if (rect.left < safe.left - 1 || rect.top < safe.top - 1 || rect.right > safe.right + 1 || rect.bottom > safe.bottom + 1) {
+    if (picture && (seen.left <= 1 || seen.top <= 1 || seen.right >= canvas.width - 1 || seen.bottom >= canvas.height - 1)) continue;
+    if (seen.left < safe.left - 1 || seen.top < safe.top - 1 || seen.right > safe.right + 1 || seen.bottom > safe.bottom + 1) {
       warnings.push(
         issue(
           'bench-overflow',
