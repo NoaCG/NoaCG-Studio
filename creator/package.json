@@ -18,6 +18,7 @@
     "test:window": "node test/window.mjs",
     "test:show": "node test/window-show.mjs",
     "test:import": "node test/window-import.mjs",
+    "test:speak": "node test/window-speak.mjs",
     "test:delivery": "node test/delivery.mjs",
     "window": "electron ."
   },

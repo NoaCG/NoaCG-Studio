@@ -16,5 +16,6 @@ contextBridge.exposeInMainWorld('creator', {
   }))),
   onView: (show) => { ipcRenderer.on('view', (_event, view) => show(view)); },
   onNews: (show) => { ipcRenderer.on('news', (_event, news) => show(news)); },
+  onSpeech: (hear) => { ipcRenderer.on('speech', (_event, what) => hear(what)); },
   onSound: (play) => { ipcRenderer.on('sound', (_event, kind) => play(kind)); },
 });

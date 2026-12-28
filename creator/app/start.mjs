@@ -17,6 +17,7 @@ import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, within } from './frames.mjs';
+import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
@@ -117,6 +118,7 @@ export async function start(options = {}) {
   const tell = () => {
     // An answer arrives word by word, so the page hears of it a few times a second. One look after another:
     // an older one that took longer would come last, and stay on the screen.
+    dictation.follow();
     planned ??= setTimeout(() => {
       last = last.then(async () => {
         planned = null;
@@ -179,7 +181,7 @@ export async function start(options = {}) {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
     return {
-      ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
+      ...now, version, release, ...material.also(now), ...dictation.also(), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
       graphics: shown.map(({ missing, ...one }) => ({ ...one, thumbnail: thumbnails.of(one), ...(one.elsewhere && { elsewhere: templates.of({ ...one, missing }) }) })),
       cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: STUCK }))],
     };
@@ -210,8 +212,13 @@ export async function start(options = {}) {
     copy: (text) => clipboard.writeText(text),
     ...options.studio,
   });
+  const dictation = dictationActions({
+    window, session: own, origin: ORIGIN, folder: path.join(data, 'speech'), fetch, project: () => bench.project?.id, system: material.also({}).dictation,
+    choice: { get: () => bench.dictates, set: (how) => bench.setDictates(how) }, onChange: tell, ...options.dictation,
+  });
   const actions = {
     ...material.actions,
+    ...dictation.actions,
     ...studio.actions,
     view,
     create: (name) => bench.create(String(name)),
@@ -245,8 +252,8 @@ export async function start(options = {}) {
     /** A link in an answer or in the page, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: async (text, points = [], versions = false, { fresh = false, on = null } = {}) => {
-      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) });
+    send: async (text, points = [], versions = false, { fresh = false, on = null } = {}, project) => {
+      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project));
       return true;
     },
     back: (id) => bench.takeBack(String(id)),
@@ -322,6 +329,7 @@ export async function start(options = {}) {
     if (closing) return;
     event.preventDefault();
     closing = true;
+    dictation.close();
     window.hide();
     notices.close();
     thumbnails.close();
