@@ -38,8 +38,8 @@
 // AN EMPTIED FIELD (issue #4935). SPX leaves an empty value out of what it sends for a rundown item
 // (`if (item.value)` in its /gc/playout), so the page kept the graphic's example text and aired it;
 // on a CasparCG server the same field arrives as the text `undefined`. SPX adds the item's id,
-// `epochID`, to every rundown item and to nothing else it sends, so with that id present a field an
-// operator can empty (`emptiableFields`) that is missing, or is `undefined`, is handed over empty.
+// `epochID`, to the data of a rundown item it plays, so with that id present a field an operator
+// can empty (`emptiableFields`) that is missing, or is `undefined`, is handed over empty.
 // Without it the data is a partial update, or from another sender, and a field it does not name
 // keeps what it shows. A colour, checkbox or fixed choice cannot be emptied in SPX, so it keeps its
 // default. Only in a template with the contract's writer: an imported one keeps SPX's behaviour.
