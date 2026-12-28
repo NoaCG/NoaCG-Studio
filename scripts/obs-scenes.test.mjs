@@ -232,7 +232,7 @@ function obsRig() {
       return true;
     });
     const obs = (...events) => events.forEach((e) => report.heard(e));
-    return { sent, obs, said: () => sent.at(-1)?.obs };
+    return { sent, obs, said: () => sent.at(-1)?.obs, seen: () => report.where().seen };
   };
   return { link, advance, now: () => clock };
 }
@@ -294,6 +294,34 @@ test('#3364: Studio Mode preview, alone, still reads Preview, and a cut storm ne
   advance(40_000);
   for (const first of game.sent) assert.ok(game.sent.filter((c) => c.at >= first.at && c.at < first.at + 30_000).length <= 3);
   assert.equal(game.said(), 'hidden');
+});
+
+test('#4761: the page ticks the scene a stinger arrives in a second after it ends, on its own timers', () => {
+  for (const length of [2_100, 4_200]) {
+    const { link, advance } = obsRig();
+    const desk = link();
+    desk.obs({ type: 'scene', name: 'Gameplay' });
+    advance(60_000);
+    desk.obs({ type: 'visible', on: true }, { type: 'active', on: true });
+    advance(length);
+    desk.obs({ type: 'scene', name: 'Desk' });
+    advance(900);
+    assert.equal(desk.seen(), undefined, `${length} ms: not before the source has stayed`);
+    advance(200);
+    assert.deepEqual(desk.seen(), ['Desk'], `${length} ms`);
+  }
+});
+
+test('#4761: a source shown inside the scene on program is ticked there once no name can follow', () => {
+  const { link, advance } = obsRig();
+  const logo = link();
+  logo.obs({ type: 'scene', name: 'Break' });
+  advance(60_000);
+  logo.obs({ type: 'visible', on: true }, { type: 'active', on: true });
+  advance(4_900);
+  assert.equal(logo.seen(), undefined);
+  advance(200);
+  assert.deepEqual(logo.seen(), ['Break']);
 });
 
 /** A page showing the marks and scene links in one OBS, each with its own gate and road: what the

@@ -47,7 +47,7 @@ import { settleOgrafCues } from './ografItem.ts';
 import { settleFolders } from './showFolders.ts';
 import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
-import { withRenamedGraphics } from './profile.ts';
+import { mergeProfiles, profileIsEmpty, withRenamedGraphics } from './profile.ts';
 import { scrubAudienceCues } from './quizCues.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
@@ -508,13 +508,14 @@ const GRAPHIC_STAMPS = new Set(['savedAt', 'designAt', 'updatedAt']);
  *  without the member counts as empty, as the merge reads it. `stamps`: members that never count. */
 function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown, stamps?: ReadonlySet<string>): boolean {
   if (same(ours, base) || same(result, theirs)) return false;
-  if (ours === undefined || result === undefined) return ours === result;
+  if (result === undefined) return ours === undefined;
+  if (ours === undefined && (result === null || typeof result !== 'object')) return false;
   const sides = [base, ours, theirs, result];
   const held = sides.filter((side) => side !== undefined);
   if (held.every(isItemList)) {
     const lists = sides.map((side) => (side ?? []) as Item[]);
     const [b, o, t, r] = lists.map((list) => new Map(list.map((item) => [item.id, item])));
-    return [...new Set([...b.keys(), ...o.keys()])].some((id) => tookOurs(b.get(id), o.get(id), t.get(id), r.get(id), stamps)) || tookOrder(lists);
+    return [...new Set([...b.keys(), ...o.keys()])].some((id) => tookItem(b.get(id), o.get(id), t.get(id), r.get(id), stamps)) || tookOrder(lists);
   }
   if (held.every((side) => side !== null && typeof side === 'object' && !Array.isArray(side))) {
     const [b, o, t, r] = sides.map((side) => (side ?? {}) as Record<string, unknown>);
@@ -526,6 +527,12 @@ function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown
   const only = (from: unknown, kept: unknown, others: unknown[]) =>
     Array.isArray(from) && from.some((entry) => has(kept, entry) && !others.some((side) => has(side, entry)));
   return only(ours, result, [base, theirs]) || only(base, theirs, [ours, result]);
+}
+
+/** The same of one item of a list. One we took out is ours only where it is gone: kept, it is their edit,
+ *  whatever the merge tidied on it. */
+function tookItem(base: unknown, ours: unknown, theirs: unknown, result: unknown, stamps?: ReadonlySet<string>): boolean {
+  return ours === undefined ? theirs !== undefined && result === undefined : tookOurs(base, ours, theirs, result, stamps);
 }
 
 /** Whether the merged list stands in an order our side gave it. */
@@ -546,7 +553,7 @@ export function putOver(base: Show, ours: Show, theirs: Show, result: Show): str
   const cues: LostCue[] = [];
   for (const id of new Set([...was.keys(), ...mine.keys()])) {
     const [bc, oc, tc, rc] = [was.get(id), mine.get(id), stored.get(id), merged.get(id)];
-    if (!tookOurs(bc, oc, tc, rc)) continue;
+    if (!tookItem(bc, oc, tc, rc)) continue;
     if (!bc || !oc || !tc || !rc) {
       cues.push({ cue: (oc ?? bc)!, parts: [] });
       continue;
@@ -629,6 +636,14 @@ export function mergeTeamShow(
       // Only we changed it (or we both made the same change).
       if (o[key] === undefined) delete doc[key];
       else doc[key] = o[key];
+      continue;
+    }
+    // Pins, and the buttons arranged graphic by graphic: two people pinning at once keep both pins.
+    const profiles = key === 'profile' ? mergeProfiles(b[key], o[key], t[key]) : null;
+    if (profiles) {
+      if (profileIsEmpty(profiles.profile)) delete doc[key];
+      else doc[key] = profiles.profile;
+      if (profiles.lost) lost.push(FIELD_LABEL[key]);
       continue;
     }
     const items = mergeItems(b[key], o[key], t[key], key === 'graphics' ? mergeGraphic : key === 'cues' ? mergeOneCue : undefined);

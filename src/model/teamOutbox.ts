@@ -9,6 +9,9 @@ export interface PendingTeamEdit {
   teamId: string;
   updatedBy: string | null;
   cueDrafts?: TeamCueDraftText[];
+  /** The edit times of earlier records sent from `token` that got no answer when this was written:
+   *  the server may hold one of them (#4674). */
+  sent?: string[];
   /** The tab that wrote it (#3092). While that tab is open the edit is its own to send; another
    *  tab restores it only once it has gone. Empty on an edit a build that named no tab wrote. */
   tab?: string;
@@ -147,7 +150,7 @@ function giveBack(owner: string, id: string, edit: PendingTeamEdit, where: 'tabs
 function keep(owner: string, id: string, edit: PendingTeamEdit): Promise<'tabs' | 'slot' | null> {
   const from = edit.tab;
   const mine = { ...edit, tab: TAB };
-  const kept = mine.cueDrafts?.length ? mine : { ...mine, cueDrafts: undefined };
+  const kept = { ...mine, cueDrafts: mine.cueDrafts?.length ? mine.cueDrafts : undefined, sent: mine.sent?.length ? mine.sent : undefined };
   let seen: boolean | undefined;
   let held: 'tabs' | 'slot' | null = 'tabs';
   const settled = change(owner, (box) => {
