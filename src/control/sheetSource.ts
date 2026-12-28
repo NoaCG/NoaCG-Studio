@@ -844,10 +844,13 @@ export function readStatus(
   source: Parameters<typeof missingWords>[1],
 ): { status: SheetStatus; fingerprint: string } {
   const fingerprint = JSON.stringify(content.leaves);
+  const missing = missingWords(writes.missing.filter((leaf) => !content.held?.includes(leaf)).map((leaf) => leaf.replace(/^values\./, '')), source);
+  // The page shows the first few, so what says the most comes first.
   const problems = [
-    ...content.problems,
+    ...(missing.length === 1 ? missing : []),
     ...writes.unfit.map((leaf) => `${leaf.replace(/^values\./, '')} holds “${content.leaves[leaf]}”, which not every field connected to it can show, so it keeps its value`),
-    ...missingWords(writes.missing.filter((leaf) => !content.held?.includes(leaf)).map((leaf) => leaf.replace(/^values\./, '')), source),
+    ...content.problems,
+    ...(missing.length === 1 ? [] : missing),
   ];
   const status: SheetStatus = {
     ...initialStatus(reader),
