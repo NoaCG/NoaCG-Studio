@@ -110,7 +110,9 @@ function settleArrival(next: ObsWhere, now: number, window: number): void {
  * first, then visible and active false. So the name that follows an activation is the scene the
  * source went on program in. A stinger or a long fade names it only when it ends: a first name after
  * OBS_ARRIVAL_MS counts once the source has stayed on program for OBS_ARRIVAL_MS more; if it leaves
- * before that, the name was a cut away from the scene OBS had named before. Activated with no name
+ * before that, the name was a cut away from the scene OBS had named before. (A shared source shown
+ * less than OBS_SHARED_MS before a cut to another scene that holds it looks the same as a stinger: only
+ * the second scene is ticked. A missing tick misleads less than a wrong one.) Activated with no name
  * following within OBS_SHARED_MS (shown inside the scene already on program), the scene OBS last
  * named is the one; `last` takes it at once, as before, and `seen` once the window has passed (a
  * `tick`), so the scene a cut or a transition of up to OBS_SHARED_MS leaves is never ticked.
@@ -126,7 +128,7 @@ export function obsEvent(
   now: number,
 ): ObsWhere {
   const next: ObsWhere = { ...where };
-  // A source that goes off program with no name heard was shown and hidden inside one scene.
+  // Off program with no name heard: most likely shown and hidden inside one scene.
   settleArrival(next, now, event.type === 'active' && !event.on ? OBS_ARRIVAL_MS : OBS_SHARED_MS);
   if (event.type === 'visible') next.visible = event.on;
   else if (event.type === 'active') {
