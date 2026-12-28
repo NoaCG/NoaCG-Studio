@@ -52,6 +52,8 @@ export interface PinMember {
   up: boolean;
   /** What says so is heard now: the show's log for a graphic, NoaCG Bridge for a server cue. */
   known: boolean;
+  /** Not known, and no answer is on its way: no NoaCG Bridge answers this page. */
+  unheard?: boolean;
   /** Up and yet not on air: on this page only, in an OBS scene that is not on program, or not confirmed. */
   held?: 'local' | 'offProgram' | 'unsure';
   /** Its Take from this page has no answer yet. */
@@ -82,6 +84,7 @@ export function pinState(chip: PinChip, members: readonly PinMember[]): PinState
   // A folder's Take on its way is `live` before any of its cues is up.
   if (chip.live || members.some((m) => m.taking === 'sending')) return { kind: 'up', short: 'Sending', words: 'Sending' };
   if (members.some((m) => m.taking)) return { kind: 'up', short: 'No reply', words: 'Not answered yet' };
+  if (members.some((m) => m.unheard)) return { kind: 'off', short: 'Unknown', words: 'Not known here: NoaCG Bridge is not connected' };
   if (members.some((m) => !m.known)) return { kind: 'off', short: 'Checking', words: 'Checking what is on air' };
   return { kind: 'off', short: 'Off air', words: 'Off air' };
 }

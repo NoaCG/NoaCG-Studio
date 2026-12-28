@@ -140,6 +140,8 @@ test('a chip says what is known: on air only for what surely airs, off air only 
   assert.equal(state([m()]), 'Off air');
   assert.equal(state([m({ up: true, known: false })]), 'Last heard on air');
   assert.equal(state([m(), m({ known: false })]), 'Checking what is on air');
+  // A page with no Bridge cannot say of a clip that another computer may be playing.
+  assert.equal(state([m(), m({ known: false, unheard: true })]), 'Not known here: NoaCG Bridge is not connected');
   // Up, and no viewer sees it for certain.
   assert.equal(state([m({ up: true, held: 'local' })]), 'Up, not live');
   assert.equal(state([m({ up: true, held: 'offProgram' })]), 'Scene not on program');

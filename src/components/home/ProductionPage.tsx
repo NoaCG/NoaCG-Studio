@@ -6398,7 +6398,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const up = cueOnAirNow(c);
     if (isGraphicCue(c)) return { up, known: airKnown.current, held: started ? undefined : 'local', taking: takesOut.of(c.id) };
     const on = serverOnAir[c.sourceId];
-    return { up, known: !playoutIsConfigured || bridgeOk || (bridgeAnswers && answersForItself(c, playoutItemFor)), held: on?.offProgram ? 'offProgram' : ografSure(on) ? undefined : 'unsure' };
+    const known = bridgeOk || (bridgeAnswers && answersForItself(c, playoutItemFor));
+    return { up, known, unheard: !known && (!!bridgeStatus || !playoutIsConfigured), held: on?.offProgram ? 'offProgram' : ografSure(on) ? undefined : 'unsure' };
   };
   const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (
