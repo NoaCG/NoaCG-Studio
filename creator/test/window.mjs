@@ -131,8 +131,23 @@ async function another() {
   await window.waitForSelector('#strip [aria-current]:has-text("New graphic")');
   await until(() => window.locator('#strip img').count(), 2);
   assert.equal(await window.isVisible('#room'), false);
+  const both = await view();
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 1);
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.isVisible('#picture iframe'), true);
+  // The same when it is opened in the moment between the start of the work and the entry of its message.
+  const one = await view();
+  await draw({ ...one, state: 'starting', asked: null });
+  await window.waitForSelector('#state.now');
+  await window.click('#another');
+  const said = { id: 'next', type: 'person', text: 'The results of the evening', fresh: true };
+  await draw({ ...one, state: 'working', asked: said.id, entries: [...one.entries, said] });
+  await window.waitForSelector('#talk .person:nth-last-child(1 of .person):has-text("New graphic")');
+  await draw({ ...both, state: 'working', asked: said.id, entries: [...one.entries, said] });
+  await until(() => window.locator('#strip img').count(), 2);
+  assert.equal(await window.locator('#strip [aria-current]:has-text("New graphic")').count(), 1);
+  await draw(await view());
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
 }

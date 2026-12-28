@@ -142,6 +142,8 @@ export class Workbench {
       later: project?.later ?? [],
       style: open && styleFrom(project.style),
       state,
+      // The message that the agent works on. Work begins a moment before its entry is there.
+      asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
@@ -777,6 +779,7 @@ export class Workbench {
     open.notice = null;
     // Said at once, so that a second message in this moment waits behind it.
     open.sending = true;
+    talk.asked = null;
     open.halted = false;
     if (fresh || versions || !open.stage.graphics.length) this.#nextLook(open);
     try {

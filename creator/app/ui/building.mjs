@@ -41,7 +41,7 @@ export function drawBuilding(view, graphic, { holds, good }) {
   const wide = graphic && !graphic.elsewhere && Math.abs(graphic.width / graphic.height - 16 / 9) < 0.01;
   const name = !view.project || graphic === undefined || !view.building || view.opening || (graphic && !wide) ? null : graphic?.name ?? '';
   const message = view.entries.findLast(({ type }) => type === 'person');
-  const works = view.state !== 'idle' && Boolean(view.state);
+  const works = Boolean(view.state) && view.state !== 'idle' && Boolean(view.asked);
   const key = `${view.project?.id} ${message?.id}`;
   if (now && (name === null || now.key !== key || (!works && !name) || (now.name && !name) || (now.arrives && now.name !== name))) drop();
   if (name === null || (!works && !now)) return;
