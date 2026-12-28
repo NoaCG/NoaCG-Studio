@@ -569,6 +569,17 @@ function drawnBoxOf(el) {
   return null;
 }
 
+// Whether the line draws its own tile, or is the only thing drawn in one. Read off the elements and
+// never off the texts: a name whose neighbours are empty today is still a name among others. The
+// panel itself is no tile.
+function stageAlone(el, cs) {
+  if (stagePaints(cs)) return true;
+  var tile = drawnBoxOf(el);
+  if (!tile || stageFitBoxes().indexOf(tile) >= 0) return false;
+  for (var p = el.parentNode; p.children.length === 1; p = p.parentNode) if (p === tile) return true;
+  return false;
+}
+
 // Whether an element draws a box of its own: a ground, a picture or a border.
 function stagePaints(cs) {
   var bg = cs.backgroundColor;
@@ -839,13 +850,7 @@ function fitOneStagedLine(el) {
   // alone in one (sb18's event word on its orange), and only once it actually occupies more rows
   // than the design gave it - a single row, and a name among others however it wraps, keep the
   // alignment their designer chose.
-  // Decided once, on the design's own sample: a name whose neighbours are empty today is still a name
-  // among others. The panel itself is never a tile.
-  if (el.stageAlone === undefined) {
-    var tile = stagePaints(cs) ? el : drawnBoxOf(el);
-    el.stageAlone = tile === el || (!!tile && stageFitBoxes().indexOf(tile) < 0 && tile.textContent.trim() === el.textContent.trim());
-  }
-  if (box && el.stageAlone) {
+  if (box && stageAlone(el, cs)) {
     var lh = stageLineHeight(el, window.getComputedStyle(el), design);
     if (lh > 0 && el.scrollHeight > lh * 1.5) el.style.textAlign = 'center';
   }

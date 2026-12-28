@@ -480,7 +480,7 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
             if (!side || cs.textAlign === side) continue;
             const ownTile = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
             const ground = paintedAncestor(el, w) as Element | null;
-            const tile = ground && !(w.stageFitBoxes?.() ?? []).includes(ground) && ground.textContent?.trim() === el.textContent?.trim();
+            const tile = ground && !(w.stageFitBoxes?.() ?? []).includes(ground) && [...ground.querySelectorAll('*')].filter((n) => !n.children.length).length === 1;
             if (!ownTile && !tile) faults.push(`${variant.id} ${el.id ? `#${el.id}` : `.${el.className}`}: jumps from ${side} to ${cs.textAlign} when it wraps${when}`);
           }
         };
