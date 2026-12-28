@@ -5865,14 +5865,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   const marksOf = (graphic: string | null) => (graphic ? { part: pressMarks.part, graphic } : undefined);
 
-  /** Fire a machine event on the live graphic, or snap it straight to a state (control/graphicVerbs.ts
-   *  `event`, `snap`): payload values ride from the ON-AIR cue, and a press moving a bound field
-   *  waits for the one before it on its graphic. */
-  /** The same from a button on this page, under its operator's own hand. */
+  /** `pressMarked` from a button on this page, under its operator's own hand. */
   const pressHere = (sel: VerbSelection, button: ControlButton) => {
     if (sel.selectedGraphic) notePressEnds(sel.selectedGraphic, button.event);
     return pressMarked(sel, button);
   };
+  /** Fire a machine event on the live graphic, or snap it straight to a state (control/graphicVerbs.ts
+   *  `event`, `snap`): payload values ride from the ON-AIR cue, and a press moving a bound field
+   *  waits for the one before it on its graphic. */
   const fireEvent = (button: ControlButton) => pressHere(view, button);
   const snap = (assignments: Record<string, string> | null) => verbs.snap(view, assignments);
   /** Where « Back would take the selected layer (controlModel `backTarget`): the state before the
