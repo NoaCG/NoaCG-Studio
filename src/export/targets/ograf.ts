@@ -1464,7 +1464,8 @@ const substitute = (whole, ref) => {
 };
 
 const withPackageUrls = {
-  css: (css) => css.replace(/url\\(\\s*(['"]?)([^'")]+)\\1\\s*\\)/gi, (whole, _q, ref) => substitute(whole, ref)),
+  // A quoted address is read whole: an SVG written into one has url() of its own.
+  css: (css) => css.replace(/url\\(\\s*(?:"([^"]+)"|'([^']+)'|([^'")]+))\\s*\\)/gi, (whole, a, b, c) => substitute(whole, a || b || c)),
   html: (html) => html.replace(/\\b(?:src|href|poster|data)\\s*=\\s*(['"])([^'"]+)\\1/gi, (whole, _q, ref) => substitute(whole, ref)),
 };
 

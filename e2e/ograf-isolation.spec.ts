@@ -609,13 +609,16 @@ test("a design's own faces and registered properties apply, for exactly as long 
 test("a file that the markup's own CSS names is found in the package", async ({ page }) => {
   // An imported page keeps its CSS in the markup, and a save takes a large picture out of it as a file.
   await page.goto('/app');
+  // A drawing written into the CSS, with a url() of its own that names no file.
+  const drawing = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect fill='url(%23n)'/%3E%3C/svg%3E";
   const probe = await packageOf(page, {
     kind: 'probe',
     name: 'Markup Files Probe',
     html: '<style>.probe-sheet { background-image: url("images/dot.gif"); }</style><div class="probe-sheet"></div>'
       + '<div class="probe-attribute" style="background-image: url(&quot;images/dot.gif&quot;); width: 9px"></div>'
-      + '<div class="probe-inline" style="background-image: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=)"></div>',
-    css: '',
+      + '<div class="probe-inline" style="background-image: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=)"></div>'
+      + `<div class="probe-drawing" style="background-image: url(&quot;${drawing}&quot;)"></div><div class="probe-pane"></div>`,
+    css: `.probe-pane { background-image: url("${drawing}"); }`,
     assets: [{ path: 'images/dot.gif', data: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }],
   });
   await serveRenderer(page, { probe });
@@ -627,12 +630,14 @@ test("a file that the markup's own CSS names is found in the package", async ({ 
       const at = /url\("(.*)"\)/.exec(style.backgroundImage)![1];
       return { at: at.slice(0, 5) === 'data:' ? 'data:' : new URL(at).pathname, bytes: (await (await fetch(at)).arrayBuffer()).byteLength, width: style.width };
     };
-    return { sheet: await file('.probe-sheet'), attribute: await file('.probe-attribute'), inline: await file('.probe-inline') };
+    const drawn = ['.probe-drawing', '.probe-pane'].map((name) => getComputedStyle(body.querySelector(name)!).backgroundImage);
+    return { drawn, sheet: await file('.probe-sheet'), attribute: await file('.probe-attribute'), inline: await file('.probe-inline') };
   });
   expect(read.sheet.at).toMatch(/images\/dot\.gif$/);
   expect(read.sheet.bytes).toBe(42);
   expect(read.attribute).toEqual({ ...read.sheet, width: '9px' });
   expect(read.inline.at).toBe('data:');
+  expect(read.drawn).toEqual([`url("${drawing}")`, `url("${drawing}")`]);
 });
 
 test("a template's own `<style>` in `document.head` styles the template", async ({ page }) => {
