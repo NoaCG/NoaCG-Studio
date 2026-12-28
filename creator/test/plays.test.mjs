@@ -220,6 +220,15 @@ test('a graphic that is empty with its own texts is not called so after the pers
   assert.equal(templates.of(graphic).empty, true);
   templates.type(graphic, 'f0', 'Lee');
   assert.equal(templates.of(graphic).empty, false);
+  // One that only comes in late is not empty.
+  const late = { ...graphic, origin: 'http://b' };
+  await templates.loaded(late);
+  let looks = 0;
+  blank.toBitmap = () => Buffer.alloc(4, (looks += 1) > 2 ? 1 : 0);
+  done = false;
+  void templates.tryOut(late).then(() => { done = true; });
+  for (let i = 0; i < 100 && !done; i += 1) { t.mock.timers.tick(500); await new Promise((resolve) => { setImmediate(resolve); }); }
+  assert.deepEqual([done, looks, templates.of(late).empty], [true, 3, false]);
 });
 
 test('a frame in a template asks for what that template may ask for', () => {
@@ -372,7 +381,7 @@ test('an OGraf graphic that refused its texts plays once they are right', async 
 test('a graphic that fails after nobody waits for it any more is told of too, and once', async () => {
   const graphic = { load: async () => {}, updateAction: async () => {}, stopAction: async () => {}, playAction: () => new Promise((_, reject) => { setTimeout(reject, 1300, new Error('Its film is broken')); }) };
   const run = ografPage(graphic);
-  const templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => (/readyState/.test(script) ? Number(/creatorBegun = (\d+)/.exec(script)[1]) : structuredClone(await run(script))) }), window() {}, folder: '', onChange() {} });
+  const templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => structuredClone(await run(/readyState/.test(script) ? /creatorBegun = \d+/.exec(script)[0] : script)) }), window() {}, folder: '', onChange() {} });
   const about = { name: 'a', origin: 'http://a', changes: 0, elsewhere: { format: 'ograf', came: 'a.zip', out: [], manifest: {} }, missing: () => [] };
   await templates.loaded(about);
   assert.deepEqual(templates.of(about).faults, []);
@@ -381,6 +390,56 @@ test('a graphic that fails after nobody waits for it any more is told of too, an
   await templates.press(about, 'Play');
   await new Promise((resolve) => { setTimeout(resolve, 700); });
   assert.deepEqual(templates.of(about).faults, ['Its film is broken']);
+});
+
+test('a press that ends another one makes no fault of it, and a Stop is the last word', async () => {
+  const rest = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  const calls = [];
+  let cancel;
+  let out = 0;
+  const graphic = {
+    load: async () => {}, updateAction: async () => { calls.push('update'); },
+    stopAction: async () => { calls.push('stop'); cancel?.(new Error('Cancelled')); await rest(out); calls.push('out'); },
+    playAction: () => { calls.push('play'); return new Promise((_, reject) => { cancel = reject; }); },
+  };
+  const run = ografPage(graphic);
+  await run(presses('play', {}));
+  await run(presses('stop', {}));
+  assert.deepEqual(structuredClone(await run(says())).faults, []);
+  await run(presses('play', {}));
+  // The next one waits for the way out, and a Stop comes in between.
+  out = 800;
+  void run(presses('play', {}));
+  await rest(300);
+  await run(presses('stop', {}));
+  await rest(700);
+  assert.deepEqual(calls, ['play', 'stop', 'out', 'update', 'play', 'stop', 'stop', 'out', 'out']);
+  // One that needs its time to go is not brought in before it has gone.
+  calls.length = 0;
+  await run(presses('play', {}));
+  await run(presses('play', {}));
+  assert.deepEqual(calls, ['update', 'play', 'stop', 'out', 'update', 'play']);
+  assert.deepEqual(structuredClone(await run(says())).faults, []);
+});
+
+test('an SPX template that breaks long after its press is told of, and what is no fault is not', async () => {
+  const kept = {};
+  const one = page('window.SPXGCTemplateDefinition = { DataFields: [] }; function play() {}', { document: { readyState: 'complete' }, addEventListener: (kind, work) => { (kept[kind] ??= []).push(work); } });
+  const templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => structuredClone(await one.run(script)) }), window() {}, folder: '', onChange() {} });
+  const about = { name: 'a', origin: 'http://a', changes: 0, elsewhere: { format: 'spx', came: 'a.zip', out: [] }, missing: () => [] };
+  await templates.loaded(about);
+  const say = (kind, event) => { for (const work of kept[kind]) work(event); };
+  const rest = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  await rest(1700);
+  say('error', { message: 'ResizeObserver loop completed with undelivered notifications.' });
+  say('unhandledrejection', { reason: Object.assign(new Error('The user aborted a request.'), { name: 'AbortError' }) });
+  say('error', { message: 'x is not defined' });
+  await rest(50);
+  assert.deepEqual(templates.of(about).faults, ['x is not defined']);
+  // And of the next one, that comes right after it.
+  say('error', { message: 'y is not defined' });
+  await rest(600);
+  assert.deepEqual(templates.of(about).faults, ['x is not defined', 'y is not defined']);
 });
 
 test('Play begins an OGraf graphic at its first step, also after a Stop, and Continue goes on from there', async () => {
@@ -395,8 +454,8 @@ test('Play begins an OGraf graphic at its first step, also after a Stop, and Con
   for (const stopAction of [async () => ({ statusCode: 409, statusMessage: 'Nothing is on' }), () => { throw new Error('no'); }, () => new Promise(() => {})]) {
     let plays = 0;
     const page = ografPage({ load: async () => {}, updateAction: async () => {}, stopAction, playAction: async () => { plays += 1; } });
-    for (let i = 0; i < 3; i += 1) await page(presses('play', {}));
-    assert.equal(plays, 3);
+    // A Play waits two seconds at most for the way out before it.
+    for (let i = 1; i <= 3; i += 1) { await page(presses('play', {})); for (let left = 20; plays < i && left; left -= 1) await new Promise((resolve) => { setTimeout(resolve, 100); }); assert.equal(plays, i); }
     assert.deepEqual(structuredClone(await page(says())).faults, []);
   }
 });
