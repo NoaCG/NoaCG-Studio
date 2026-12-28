@@ -137,11 +137,11 @@ async function listen({ at, has, inForm, send }, form, guess, past, most, long) 
     for (const [name, one] of texts) if (one.text.includes?.('9041')) note(one.text, names.get(name).start);
     return seen.size > 0;
   };
-  /** Some write their texts only while they come in. */
+  /** Some write their texts, or a part of them, only while they come in. */
+  const allSeen = () => look() && [...read].every((name) => seen.has(name));
   for (const work of [() => send(sent), () => answer.has.play && (0, eval)('play()')]) {
     try { await Promise.race([work(), later(300)]); } catch { /* a fault that the person hears of when it plays */ }
-    for (let left = 6; left && !look(); left -= 1) await later(50);
-    if (seen.size) break;
+    for (let left = 6; left && !allSeen(); left -= 1) await later(50);
   }
   await later(50);
   look();
