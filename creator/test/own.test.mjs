@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
+import { fault } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { workbook } from './workbook.mjs';
@@ -53,7 +54,7 @@ const CSV = 'Nr,Name,Role\n1,Aino,Coach\n2,Lee,Forward\n3,Kim,Goalkeeper\n';
 const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
 /** Two graphics from a kit, without the network. */
 async function graphics() {
-  const [kit] = bench.own.kits();
+  const kit = bench.own.kits().find(({ looks }) => !looks);
   await bench.own.start(kit.id, kit.graphics.slice(0, 2).map((one) => one.design));
   await bench.settled();
   return bench.graphics.map((one) => one.name);
@@ -132,7 +133,7 @@ test('graphics from a kit come as one step', async () => {
   assert.deepEqual(bench.graphics, []);
   await bench.redo();
   assert.equal(bench.graphics.length, 2);
-  await assert.rejects(bench.own.start(bench.own.kits()[0].id, ['no such design']), /Choose a graphic/);
+  await assert.rejects(bench.own.start(bench.own.kits()[1].id, ['no such design']), /Choose a graphic/);
 });
 
 test('a table fills a graphic, and a refresh finds the row again', async () => {
@@ -1706,6 +1707,70 @@ test('what is beside a message that was not sent waits in its project', async ()
   await bench.open(id);
   ({ given, ask } = await bench.view());
   assert.deepEqual([given.map(({ name }) => name), ask], [['Logo.png'], true]);
+});
+
+/** Basics with its real page and styles, which the exporter would only wrap. */
+const styled = () => { bench.own.make = async () => ({ files: async ({ html, css, js }) => new Map([['index.html', Buffer.from(html)], ['js/template.js', Buffer.from(js)], ['css/template.css', Buffer.from(css)]]), close: () => {} }); };
+const accents = () => Object.fromEntries(bench.graphics.map(({ name }) => [name, /--accent: (#\w+)/.exec(fs.readFileSync(path.join(project, name, 'css', 'template.css'), 'utf8'))[1]]));
+
+test('Basics comes in the colors that were chosen, and one change reaches all graphics with the same color as one step', async () => {
+  styled();
+  // The picture is no matter here.
+  const shape = bench.stage;
+  bench.stage = () => ({ ...shape(), async follow(names) { this.graphics = names.map((name) => ({ name, title: name, entry: 'index.html', width: 1920, height: 1080 })); }, shownAlready: (_, work) => work() });
+  await bench.close();
+  await bench.open((await bench.view()).projects[0].id);
+  const look = { accent: '#7b2cbf', panel: '#ffffff', ink: '#111111', typeface: 'Sora' };
+  await assert.rejects(bench.own.start('basics', ['basics/name'], { ...look, accent: 'red' }), /cannot take this/);
+  await bench.own.start('basics', ['basics/name', 'basics/topic', 'basics/corner', 'basics/title'], look);
+  await bench.settled();
+  assert.deepEqual(accents(), { corner: '#7b2cbf', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  assert.equal((await bench.view()).undo, 'Added 4 graphics from Basics');
+
+  // One of them alone, and then it is not taken along any more.
+  await bench.tune('corner', { name: 'accent', value: '#00aa00' });
+  await bench.settled();
+  assert.deepEqual((await bench.tuned('name')).shared.accent, ['title', 'topic']);
+  assert.deepEqual((await bench.tuned('corner')).shared.accent, []);
+  await bench.tune('name', { name: 'accent', value: '#ff6600' }, true);
+  await bench.settled();
+  assert.deepEqual(accents(), { corner: '#00aa00', name: '#ff6600', title: '#ff6600', topic: '#ff6600' });
+  assert.match((await bench.view()).undo, /#ff6600 in 3 graphics$/);
+  await bench.undo();
+  assert.deepEqual(accents(), { corner: '#00aa00', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  // One whose styles cannot be read keeps nobody from the others.
+  fs.rmSync(path.join(project, 'topic', 'css'), { recursive: true });
+  assert.deepEqual((await bench.tuned('name')).shared.accent, ['title']);
+});
+
+test('the very first start opens a finished show in its order, and only that one', async () => {
+  // Somebody had a project here already.
+  await bench.close();
+  assert.equal((await bench.view()).begins, false);
+  await bench.own.begin();
+  assert.equal(bench.project, null);
+  await bench.removeProject((await bench.view()).projects[0].id);
+  assert.equal((await bench.view()).begins, false);
+
+  fs.rmSync(path.join(root, 'data'), { recursive: true });
+  assert.equal((await bench.view()).begins, true);
+  // One that cannot be made leaves nothing behind, and the next start tries again.
+  const { make } = bench.own;
+  bench.own.make = () => Promise.reject(new Error('Not now'));
+  await assert.rejects(bench.own.begin(), /Not now/);
+  assert.equal((await bench.view()).begins, true);
+  bench.own.make = make;
+  await assert.rejects(bench.projects.create('My first show', path.join(bench.projects.documents, 'not there')));
+  assert.deepEqual([fs.existsSync(path.join(bench.projects.documents, 'My first show')), (await bench.view()).begins], [false, true]);
+  await bench.own.begin();
+  await bench.settled();
+  const now = await bench.view();
+  assert.deepEqual([now.project.name, now.graphics.length], ['My first show', 8]);
+  const { cues } = JSON.parse(fs.readFileSync(path.join(root, 'documents', 'My first show', 'rundown.json'), 'utf8'));
+  assert.deepEqual([cues.length, cues[0].graphic, cues.at(-1).graphic], [8, 'Starting soon', 'Thank you']);
+  assert.equal(fault({ cues }, ['Starting soon', 'Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']), null);
+  await bench.close();
+  assert.equal((await bench.view()).begins, false);
 });
 
 const SETS = KITS.filter((kit) => kit.set);
