@@ -335,7 +335,8 @@ async function answer(sessionId, prompt) {
     await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
   } else if (/^Write after the stop/.test(text)) {
     return new Promise((resolve) => {
-      stop = () => { setTimeout(write('lower-third/index.html', '<b>LATE</b>'), 300); resolve('cancelled'); };
+      // Well inside the 400 ms in which Creator looks again, also when the computer has much to do.
+      stop = () => { setTimeout(write('lower-third/index.html', '<b>LATE</b>'), 100); resolve('cancelled'); };
     });
   } else if (/^Where is it from/.test(text)) {
     talk('From [the museum](https://example.org/a_(b)) and **https://example.org/c**. See [index.html](/C:/x/index.html).');
