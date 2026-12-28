@@ -63,7 +63,8 @@ import { useBlankGraphic } from '../editorFoundation/startBlankGraphic';
 import { openNewEditor } from '../editorFoundation/openNewEditor';
 import { walkLibrary } from './shell/walkLibrary';
 import { graphicNameIndex, type LibraryNameEntry } from '../../model/library';
-import WizardConfirm, { wizardConfirmOpen } from './WizardConfirm';
+import { wizardConfirmOpen } from './WizardConfirm';
+import ResumeConfirm from './shell/ResumeConfirm';
 import { recordLiteOutcome } from '../../ai/lite/client';
 import { DEFAULT_VIDEO_FORMAT, formatProjectSummary } from '../../model/projectFormat';
 import { trackEvent } from '../../backend/events';
@@ -1385,37 +1386,7 @@ export default function CreationWizard() {
       <KitConfirms kit={kitOps} draft={draft} variant={variant} />
 
       {resumeAsk && (
-        <WizardConfirm
-          title="Back to the wizard?"
-          confirmLabel="Back to the wizard"
-          cancelLabel="Leave it as it is"
-          onConfirm={() => setResumeAsk(null)}
-          onCancel={leaveResume}
-          testid="wz-resume-confirm"
-        >
-          <p className="wz-confirm-lead">
-            You are stepping back into the walk that made{' '}
-            <strong>{resumeAsk.made?.name ?? 'this graphic'}</strong>.
-          </p>
-          {/* WHAT RE-ENTERING RESETS, named rather than discovered afterwards (owner, 2026-09-02:
-              "there could just be a pop-up window that warns you that if you go back to the
-              wizard, these things will be reset"). The wizard REGENERATES from its own answers,
-              so it cannot carry hand-written code forward - the honest answer is to say so,
-              never a silent overwrite and never a refusal. */}
-          <div className="wz-confirm-warn">
-            Finishing again rebuilds the graphic from the wizard’s answers, so it writes over
-            the one that exists now.
-            {workingDirty && ' Anything changed since then, on the canvas or in the code, goes with it.'}
-          </div>
-          <ul>
-            <li>Your answers are all still here. Change what you came back for and finish again.</li>
-            {resumeAsk.made?.production ? (
-              <li>The copy in “{resumeAsk.made.production}” is replaced. Its cues stay as they are.</li>
-            ) : (
-              <li>The graphic keeps its place in your library rather than becoming a second copy.</li>
-            )}
-          </ul>
-        </WizardConfirm>
+        <ResumeConfirm made={resumeAsk.made} workingDirty={workingDirty} onConfirm={() => setResumeAsk(null)} onCancel={leaveResume} />
       )}
     </div>
   );
