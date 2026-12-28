@@ -1,5 +1,5 @@
-// covers: src/control/{fieldTable,fieldTablePageJs,listTable,listOrder,controlPanelHtml,productionControllerHtml}.ts
-// covers: src/components/fields/{FieldControl,FieldTable,ListTable}.tsx, src/components/home/{CueEditor,OperateText,GraphicControlPage}.tsx
+// covers: src/control/{litNames,litNamesPageJs,fieldTable,fieldTablePageJs,listTable,listOrder,controlPanelHtml,productionControllerHtml}.ts
+// covers: src/components/fields/{FieldControl,FieldTable,ListTable,NameBox}.tsx, src/components/home/{CueEditor,OperateText,GraphicControlPage}.tsx
 // covers: src/templates/**
 // focus
 //
@@ -1491,4 +1491,176 @@ test('a timing tower and a match list (#4765): the short lines they always took,
   expect(await typed()).toBe('THU | Norway | 31-28 | Denmark\nFRI | France | Sweden');
   await matches.getByLabel('Result, row 2').fill('30-30');
   expect(await typed()).toBe('THU | Norway | 31-28 | Denmark\nFRI | France | 30-30 | Sweden');
+});
+
+test('who is lit, by name (#4759): a round in the initiative order in the cue editor and in the exported controller', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await bootstrapGraphic(page, { name: 'Initiative Order' });
+  await openProductionWithCurrent(page, 'Dungeon Night');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  // One round of presses on any of the three: its box, its list, its Focus row and Update, and who is lit.
+  type Surface = { at: Page; box: Locator; list: Locator; step: (name: 'Next name' | 'Previous name') => Locator; focus: () => Promise<void>; update: () => Promise<void>; lit: () => Promise<string> };
+  const offers = (s: Surface) => s.at.getByRole('listbox').getByRole('option');
+  const round = async (s: Surface) => {
+    const { box, list } = s;
+    const drop = async (name: string) => {
+      const rows = await listRows(list);
+      await list.getByRole('button', { name: `Remove row ${rows.findIndex((r) => r[0] === name) + 1}`, exact: true }).click();
+    };
+    await expect(box).toHaveValue('CAPTAIN ALDRIC VON STURM'); // a "2", shown by its name
+    await s.focus();
+    await expect.poll(s.lit).toBe('CAPTAIN ALDRIC VON STURM');
+    // Somebody above falls: the box takes the name, and the light stays.
+    await drop('SERAPHINA MOONWHISPER');
+    await expect(box).toHaveValue('CAPTAIN ALDRIC VON STURM');
+    await s.update();
+    await expect.poll(s.lit).toBe('CAPTAIN ALDRIC VON STURM');
+    // Plus only changes the box, and Focus row moves the light.
+    await s.step('Next name').click();
+    await expect(box).toHaveValue('ANCIENT CRIMSON OWLBEAR');
+    await s.focus();
+    await expect.poll(s.lit).toBe('ANCIENT CRIMSON OWLBEAR');
+    // The one whose turn it is falls: nobody is lit, and plus goes to the next one.
+    await drop('ANCIENT CRIMSON OWLBEAR');
+    await s.update();
+    await expect.poll(s.lit).toBe('');
+    await expect(box).toHaveValue('ANCIENT CRIMSON OWLBEAR');
+    await s.step('Next name').click();
+    await expect(box).toHaveValue('THANE IRONHEART');
+    await s.focus();
+    await expect.poll(s.lit).toBe('THANE IRONHEART');
+    // The lit name is corrected, letter by letter and through an empty cell.
+    await list.getByLabel('Name, row 2').press('End');
+    for (let i = 0; i < 'THANE IRONHEART'.length; i++) await s.at.keyboard.press('Backspace');
+    await s.at.keyboard.type('THANE');
+    await expect(box).toHaveValue('THANE');
+    await s.update();
+    await expect.poll(s.lit).toBe('THANE');
+
+    // A press offers every name, and a word typed narrows them; nothing of it is the value yet.
+    await box.click();
+    await expect(offers(s)).toHaveText(['CAPTAIN ALDRIC VON STURM', 'THANE']);
+    await expect(s.at.getByRole('listbox').getByRole('option', { selected: true })).toHaveText('THANE');
+    await s.at.keyboard.type('ald');
+    await expect(offers(s)).toHaveText(['CAPTAIN ALDRIC VON STURM']);
+    await s.at.keyboard.press('Escape');
+    await expect(offers(s)).toHaveCount(0);
+    await expect(box).toHaveValue('THANE');
+    await expect.poll(s.lit).toBe('THANE');
+    // By the mouse, by the keys, by a number, and a word that is no name is taken back.
+    await box.click();
+    await offers(s).first().click();
+    await expect(box).toHaveValue('CAPTAIN ALDRIC VON STURM');
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    await box.press('Enter');
+    await expect(box).toHaveValue('THANE');
+    await box.fill('1');
+    await box.press('Enter');
+    await expect(box).toHaveValue('CAPTAIN ALDRIC VON STURM');
+    await s.step('Previous name').click();
+    await expect(box).toHaveValue('THANE');
+    await box.fill('nobody we know');
+    await box.press('Tab');
+    await expect(box).toHaveValue('THANE');
+    // Typed whole and pressed at once: the press takes it along.
+    await box.fill('captain aldric von sturm');
+    await s.focus();
+    await expect(box).toHaveValue('CAPTAIN ALDRIC VON STURM');
+    await expect.poll(s.lit).toBe('CAPTAIN ALDRIC VON STURM');
+  };
+
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Initiative Order"]');
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('verb-update')).toBeEnabled();
+  await round({
+    at: page,
+    box: page.getByTestId('cue-field-f3'),
+    list: page.getByTestId('cue-field-f2'),
+    step: (name) => page.getByTitle(name),
+    focus: () => page.getByRole('button', { name: 'Focus row' }).click(),
+    update: () => page.getByTestId('verb-update').click(),
+    lit: async () => (await air.locator('.results-board-row-on .results-board-row-name').allTextContents()).join('+'),
+  });
+
+  const files = await page.evaluate(async () => {
+    const { loadShows, updateShowCueChecked } = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { renderControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const template = variantById('rs04')!.create({});
+    const show = loadShows()[0];
+    const shipped = Object.fromEntries(template.fields.filter((f) => ['f2', 'f3'].includes(f.field)).map((f) => [f.field, f.value]));
+    updateShowCueChecked(show.id, show.cues![0].id, { values: { ...show.cues![0].values, ...shipped } });
+    const zip = await buildShowZipFor(loadShows()[0], 'html-overlay');
+    const out: Record<string, string> = { 'panel.html': renderControlPanelHtml(template, null, {}) };
+    for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    return out;
+  });
+  const { serve } = relayServe(new Map(Object.entries(files)));
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, 'http://dungeon-host.local', serve);
+  await ctl.goto('http://dungeon-host.local/controller.html', { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#editor')).toHaveClass(/live/);
+  const program = ctl.frameLocator('#stage-pgm iframe');
+  const field = ctl.locator('.field', { hasText: 'F3 ·' }).first();
+  await round({
+    at: ctl,
+    box: field.locator('input'),
+    list: ctl.locator('.flist'),
+    step: (name) => field.getByTitle(name),
+    focus: () => ctl.getByRole('button', { name: 'Focus row' }).click(),
+    update: () => ctl.locator('#v-update').click(),
+    lit: async () => (await program.locator('.results-board-row-on .results-board-row-name').allTextContents()).join('+'),
+  });
+});
+
+test('the exported panel with Live on (#4759): a name half typed reaches nobody', async ({ page, context }) => {
+  await bootstrapGraphic(page, { name: 'Initiative Order' });
+  const html = await page.evaluate(async () => {
+    const { renderControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    return renderControlPanelHtml(variantById('rs04')!.create({}), null, {});
+  });
+  const panel = await context.newPage();
+  await panel.addInitScript(() => {
+    const sent: unknown[] = ((window as unknown as Record<string, unknown>).__sent = []);
+    const post = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (m) {
+      if ((m as { t: string }).t !== 'hello') sent.push(structuredClone(m));
+      return post.call(this, m);
+    };
+  });
+  const origin = 'http://names-panel.local';
+  await panel.route(`${origin}/**`, (r) => r.fulfill(r.request().url() === `${origin}/` ? { contentType: 'text/html', body: html } : { status: 404, body: '' }));
+  await panel.goto(`${origin}/`);
+  // Who each send names, and how many are on its list.
+  const sent = () => panel.evaluate(() => (window as unknown as { __sent: { t: string; event?: string; data?: Record<string, string>; payload?: Record<string, string> }[] }).__sent
+    .map((m) => [m.event ?? m.t, (m.data ?? m.payload)?.f3, m.data?.f2.split('\n').length].filter((part) => part !== undefined).join(' ')));
+  const field = panel.locator('.field[data-key="f3"]');
+  const box = field.locator('input');
+  await expect(panel.locator('#live')).toBeChecked();
+  await panel.getByRole('button', { name: 'Play' }).click();
+  await panel.getByRole('button', { name: 'Focus row' }).click();
+  const before = (await sent()).length;
+  await box.click();
+  await panel.keyboard.type('than');
+  await expect(panel.getByRole('listbox').getByRole('option')).toHaveText(['THANE IRONHEART']);
+  expect((await sent()).length).toBe(before);
+  await box.press('Enter');
+  expect((await sent()).slice(before)).toEqual(['update THANE IRONHEART 4']);
+  await field.getByTitle('Next name').click();
+  await field.getByTitle('Next name').click();
+  // A row taken out: its list and the box go out together, once.
+  await panel.locator('.flist').getByRole('button', { name: 'Remove row 1', exact: true }).click();
+  await expect(box).toHaveValue('CAPTAIN ALDRIC VON STURM');
+  await panel.locator('.flist').getByRole('button', { name: 'Remove row 1', exact: true }).click();
+  await expect(box).toHaveValue('CAPTAIN ALDRIC VON STURM');
+  await field.getByTitle('Next name').click();
+  expect((await sent()).slice(before + 1)).toEqual([
+    'update SERAPHINA MOONWHISPER 4', 'update CAPTAIN ALDRIC VON STURM 4',
+    'update CAPTAIN ALDRIC VON STURM 3', 'update CAPTAIN ALDRIC VON STURM 2', 'update ANCIENT CRIMSON OWLBEAR 2',
+  ]);
 });

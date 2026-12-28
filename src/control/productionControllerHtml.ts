@@ -36,6 +36,7 @@ import {
 } from './controlModel';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
+import { NAME_BOX_PAGE_CSS, NAME_BOX_PAGE_JS } from './litNamesPageJs';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { RELAY_FOLLOW_PAGE_JS } from './relayFollow';
@@ -308,7 +309,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
      moment a cue went live would shove the field beside it sideways at the worst possible
      time. */
   .numrow .step:disabled { opacity:.4; cursor:default; }
-${FIELD_TABLE_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "act on air", as the production page's
+${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "act on air", as the production page's
      block kicker says it). Red, because that is the word for air on this page. */
   .field .airmark { color:var(--air); font-weight:700; letter-spacing:.06em; margin-left:6px; }
   .seg { display:inline-flex; }
@@ -658,7 +659,7 @@ ${RELAY_FOLLOW_PAGE_JS}
 // 45:00 goes on air with the next Stop. Judged from the log, never from the PROGRAM monitor, which lags.
 var refusals = relayFollowers(PAYLOAD.graphics);
 ${ADJUSTED_VALUE_PAGE_JS}
-${FIELD_TABLE_PAGE_JS}
+${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 // A graphic's clock on this field, the native one or a declared one (#769), whose box shows the plain
 // time of the value it holds.
@@ -2209,15 +2210,29 @@ function paintSteppers(onAir) {
   }
 }
 
+// An edit of a list takes the box that names a row of it along (litNames.ts).
+function withNames(cue, values) {
+  var g = graphicByName(cue.graphic), out = Object.assign({}, values), held = cueValues(cue);
+  var text = function (value) { return String(value === undefined || value === null ? '' : value); };
+  (g ? g.controls : []).forEach(function (c) {
+    if (!c.names || !has(values, c.names.list) || has(values, c.key)) return;
+    var next = litBoxes.follow(cue.id + ':' + c.key, text(held[c.names.list]), text(values[c.names.list]), text(held[c.key]), c.names.reading, pgmLive[cue.graphic] === cue.id);
+    if (next !== text(held[c.key])) out[c.key] = next;
+  });
+  return out;
+}
 // What is typed into a cue's boxes, or emptied by Clear all: staged, on every value it holds at once.
 function stageValues(cue, values) {
   if (!drafts[cue.id]) drafts[cue.id] = {};
+  var typed = values;
+  values = withNames(cue, typed);
   for (var key in values) {
     noteTyped(cue, key, values[key], cueValues(cue)[key]);
     if (undoClears[cue.id] && !listOf(cue, key)) delete undoClears[cue.id][key];
     drafts[cue.id][key] = values[key];
     (typedHere[cue.id] || (typedHere[cue.id] = {}))[key] = true;
     keepTyped(cue.id, key);
+    if (!has(typed, key) && editorCueId === cue.id && repaint[key]) repaint[key](values[key]);
   }
   // Live-edit the PREVIEW: editing refreshes the PVW monitor without touching air. A cue
   // that is on both streams (the usual case after a Take) shows the staged version on PVW
@@ -2396,6 +2411,14 @@ function paintEditor() {
     }
     if (c.list) {
       box.appendChild(drawTable());
+      fields.appendChild(box);
+      return;
+    }
+    if (c.names) {
+      var textNow = function (key) { var now = cueValues(cue)[key]; return String(now === undefined || now === null ? '' : now); };
+      var names = nameBox(c, cue.id + ':' + c.key, function () { return textNow(c.names.list); }, function () { return textNow(c.key); }, stage);
+      repaint[c.key] = names.paint;
+      box.appendChild(names.element);
       fields.appendChild(box);
       return;
     }

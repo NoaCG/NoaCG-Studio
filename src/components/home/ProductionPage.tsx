@@ -174,6 +174,7 @@ import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoun
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
 import { orderRuleOf } from '../../control/listOrder';
 import { withListShapes } from '../../control/listShapes';
+import { withLitName } from '../../control/litNames';
 import { pageLocal, pageName, pageSession, practised } from '../../model/practicePage';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -4741,8 +4742,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Type into the edited cue (control/cueDraft.ts `edit`). */
   const editDraft = (patch: CueEdit) => {
     if (!editingCue) return;
-    cueDraft.edit(editingCue, patch);
-    clearedCues.wrote(editingCue.id, Object.keys(patch.values ?? {}));
+    const cueId = editingCue.id;
+    const values = patch.values && withLitName(descriptors, patch.values, {
+      box: (key) => `${cueId}:${key}`,
+      valueOf: (key) => String(cueDraft.view(editingCue).values[key] ?? descriptors.find((d) => d.key === key)?.defaultValue ?? ''),
+      onAir: editingIsLive,
+      fixed: (key) => !!(selectedGraphic && boundFields(selectedGraphic)[key]) || candidateFields(editingCue).includes(key),
+    });
+    cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
+    clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
   editingCueIdRef.current = editingCue?.id ?? null;
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
