@@ -1243,7 +1243,7 @@ const IMAGE_ROUNDTRIP = `(async () => {
     if (field) break;
   }
   if (!field) return { skipped: true };
-  tpl.assets = [...(tpl.assets ?? []), { path: 'images/acme-logo.png', data: PNG }, { path: 'images/other.svg', data: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>') }];
+  tpl.assets = [...(tpl.assets ?? []), { path: 'images/acme-logo.png', data: PNG }, { path: 'images/other.svg', data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>') }];
   field.value = 'images/acme-logo.png';
   const sampleData = {};
   for (const f of tpl.fields) sampleData[f.field] = f.value ?? '';
@@ -1266,6 +1266,7 @@ const IMAGE_ROUNDTRIP = `(async () => {
     // The script that knows the pictures by name is the one place that holds the path.
     rawPaths: (html.replace(/<script id="noacg-named-pictures">[\\s\\S]*?<\\/script>/, '').match(/images\\/acme-logo\\.png/g) || []).length,
     field: field.field,
+    brought: (await __noacgImport('/src/model/importTemplate.ts')).importHtmlTemplate('hairline.html', html).template.assets.map((a) => a.path),
     images,
   };
 })()`;
@@ -1279,9 +1280,11 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
     html: string;
     rawPaths: number;
     field: string;
+    brought: string[];
     images: { value: string; label: string; src: string }[];
   };
   test.skip(built.skipped, 'no catalog variant produces an image field');
+  expect(built.brought, 'the file brought back into the studio lost a picture').toEqual(['images/acme-logo.png', 'images/other.svg']);
 
   expect(built.rawPaths, 'a raw images/ path survived into the single-file export').toBe(0);
 
@@ -1297,7 +1300,7 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
     'the panel would paint a thumbnail from a path that is not in the package',
   ).toEqual([]);
   // The operator still reads the asset's real name, not a 20 KB data URL.
-  expect(built.images.every((i) => i.label === 'images/acme-logo.png')).toBe(true);
+  expect([...new Set(built.images.map((i) => i.label))]).toEqual(['images/acme-logo.png', 'images/other.svg']);
 
   const dir = testInfo.outputPath('overlay-lone');
   mkdirSync(dir, { recursive: true });

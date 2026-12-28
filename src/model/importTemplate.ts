@@ -7,6 +7,7 @@
 // import is just the normal Export tab.
 
 import JSZip from 'jszip';
+import { namedPicturesIn } from '../assets/namedPictures';
 import { titleText } from './htmlText';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
@@ -155,6 +156,7 @@ export function importHtmlTemplate(
 ): ImportedTemplateResult {
   const styles: string[] = [];
   const scripts: string[] = [];
+  const pictures: AssetFile[] = [];
 
   // Inline <style> blocks move to the CSS pane.
   let html = raw.replace(/[ \t]*<style\b[^>]*>([\s\S]*?)<\/style>\s*/gi, (_m, body: string) => {
@@ -175,8 +177,11 @@ export function importHtmlTemplate(
     if (/noacg-flex-gap/.test(attrs)) return '';
     // And the SPX package's Continue guard (export/targets/spxStarter.ts spxStepGuardScript).
     if (/noacg-spx-steps/.test(attrs)) return '';
-    // And a single file's pictures by name (assets/namedPictures.ts).
-    if (/noacg-named-pictures/.test(attrs)) return '';
+    // And a single file's pictures by name (assets/namedPictures.ts), which become its assets again.
+    if (/noacg-named-pictures/.test(attrs)) {
+      pictures.push(...namedPicturesIn(body));
+      return '';
+    }
     // And its text script (export/spxText.ts), which the CasparCG single file carries too.
     if (/noacg-spx-text/.test(attrs)) return '';
     // And what a single-file target runs after the template's JS (export/selfContained.ts
@@ -225,7 +230,7 @@ export function importHtmlTemplate(
       js: [extra?.js, ...scripts].filter(Boolean).join('\n\n'),
       fields: parsed?.fields ?? [],
       settings: parsed?.settings ?? { ...DEFAULT_SETTINGS, description: name },
-      assets: extra?.assets ?? [],
+      assets: [...(extra?.assets ?? []), ...pictures],
       layers: [],
     },
     detection,

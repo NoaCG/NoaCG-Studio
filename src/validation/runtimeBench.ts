@@ -21,7 +21,7 @@ import { unreachableFields } from './fieldPaint';
 import { markLegibilityFindings, markLegibilityMessage } from './markLegibility';
 import { designRulesWarnings, LEGIBILITY_UNMEASURED } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
-import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
+import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN, paintsInFrontOf } from './occlusion';
 import { alphaOf, frostsBackdrop, paintsSurface } from './surface';
 import { benchValues, leadStressData } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
@@ -782,10 +782,13 @@ const fillsItsPlace = (el: Element, win: Window) => el.tagName === 'IMG' && win.
 const holds = (outer: DOMRect, inner: { left: number; top: number; right: number; bottom: number }) =>
   outer.left <= inner.left + 1 && outer.top <= inner.top + 1 && outer.right >= inner.right - 1 && outer.bottom >= inner.bottom - 1;
 
-/** A line that stands on a picture with all of its letters is a caption, not a collision. One that
- *  runs over the picture's edge still is, and one UNDER the picture is `occlusionIssues`' own. */
+/** A line in front of a picture, with all of its letters on the part that shows, is a caption and
+ *  not a collision. One that runs over the picture's edge still is, and so is one under it. */
 function standsOnPicture(a: Element, b: Element, ra: DOMRect, rb: DOMRect, win: Window): boolean {
-  return (fillsItsPlace(a, win) && b.tagName !== 'IMG' && holds(ra, rb)) || (fillsItsPlace(b, win) && a.tagName !== 'IMG' && holds(rb, ra));
+  const [picture, text, box, line] = fillsItsPlace(a, win) ? [a, b, ra, rb] : [b, a, rb, ra];
+  if (!fillsItsPlace(picture, win) || text.tagName === 'IMG') return false;
+  const shown = paintedPart(picture, box, win.document.body, win);
+  return !!shown && holds(shown, line) && paintsInFrontOf(win, text, picture, line);
 }
 
 /** Pairwise overlap among leaves (ancestor/descendant pairs excluded - text on its own

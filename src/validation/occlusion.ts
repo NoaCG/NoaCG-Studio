@@ -178,6 +178,22 @@ export function hitEverything(doc: Document): () => void {
   return () => hitAll.remove();
 }
 
+/** Whether `text` is painted in front of `picture`, however see-through the picture is. Read along
+ *  the middle of `box`, where the text is: an SVG text answers a hit test with its letters only. */
+export function paintsInFrontOf(win: Window, text: Element, picture: Element, box: DOMRect): boolean {
+  const release = hitEverything(win.document);
+  try {
+    const y = (box.top + box.bottom) / 2;
+    for (let x = box.left + SAMPLE_STEP_PX / 2; x < box.right; x += SAMPLE_STEP_PX) {
+      const first = win.document.elementsFromPoint(x, y).find((hit) => hit === picture || hit === text || text.contains(hit));
+      if (first && first !== picture) return true;
+    }
+    return false;
+  } finally {
+    release();
+  }
+}
+
 /**
  * Measure every text-owning element in the frame for text painted over by something else.
  *

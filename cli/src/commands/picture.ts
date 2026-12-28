@@ -25,8 +25,10 @@ const MOST = Math.floor((PACKAGE_LIMITS.mediaBytes * 3) / 4);
 const READS = 60_000_000;
 /** A picture below this stays as it is, to the byte. */
 const LARGE = 500_000;
-/** The longest side that a graphic can use: a 4K program. */
-const LONGEST = 3840;
+/** The shorter side of a 4K program. The longer one may be longer: a strip that scrolls is. */
+const SHORTER = 2160;
+/** An agent's program ends a call after 60 s. A picture that takes longer than this goes in as it is. */
+const PATIENCE_MS = 20_000;
 /** The first keeps a smooth sky smooth, which shows bands at 0.9. A picture with so much detail that it
  *  stays above FITS takes the second, where nobody sees them. */
 const QUALITIES = [0.98, 0.9];
@@ -80,19 +82,19 @@ export function pictureType(b: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
 }
 
 /** The same picture as WebP, transparency kept, or null when it cannot be made or saves nothing. */
-async function asWebp(bytes: Buffer, type: string): Promise<Buffer | null> {
+async function asWebp(bytes: Buffer, type: string): Promise<{ webp: Buffer; scaledTo?: string } | null> {
   // An animated PNG would keep only its first frame.
   if (!['png', 'jpg'].includes(type) || (type === 'png' && bytes.includes('acTL'))) return null;
   const context = await launchBrowser().then((b) => b.newContext({ offline: true, serviceWorkers: 'block' })).catch(() => null);
   if (!context) return null;
   try {
-    const made = await withTimeout((async () => {
+    const { made, scaledTo } = await withTimeout((async () => {
       const page = await context.newPage();
-      return page.evaluate(async ({ src, longest, qualities, fits }) => {
+      return page.evaluate(async ({ src, shorter, qualities, fits, size }) => {
         const img = new Image();
         img.src = src;
         await img.decode();
-        const scale = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight));
+        const scale = Math.min(1, shorter / Math.min(img.naturalWidth, img.naturalHeight));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -100,13 +102,13 @@ async function asWebp(bytes: Buffer, type: string): Promise<Buffer | null> {
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         let made = '';
-        for (const quality of qualities) if (!made || (made.length * 3) / 4 > fits) made = canvas.toDataURL('image/webp', quality);
-        return made;
-      }, { src: `data:image/${type === 'jpg' ? 'jpeg' : type};base64,${bytes.toString('base64')}`, longest: LONGEST, qualities: QUALITIES, fits: FITS });
-    })(), 60_000, 'Making the picture smaller');
+        for (const quality of qualities) if (!made || (made.length * 3) / 4 > Math.min(fits, size)) made = canvas.toDataURL('image/webp', quality);
+        return { made, scaledTo: scale < 1 ? `${canvas.width} x ${canvas.height}` : undefined };
+      }, { src: `data:image/${type === 'jpg' ? 'jpeg' : type};base64,${bytes.toString('base64')}`, shorter: SHORTER, qualities: QUALITIES, fits: FITS, size: bytes.length });
+    })(), PATIENCE_MS, 'Making the picture smaller');
     // A browser that cannot write WebP answers with a PNG.
     const webp = made.startsWith('data:image/webp;base64,') ? Buffer.from(made.slice(made.indexOf(',') + 1), 'base64') : null;
-    return webp && webp.length < bytes.length && pictureType(webp) ? webp : null;
+    return webp && webp.length < bytes.length && pictureType(webp) ? { webp, scaledTo } : null;
   } catch {
     return null;
   } finally {
@@ -154,6 +156,8 @@ export interface AddedPicture {
   bytes: number;
   /** What the file held, when the graphic got it smaller. */
   madeFrom?: number;
+  /** Its size in pixels, when it had more of them than a program can show. */
+  scaledTo?: string;
   /** All files under `images/` now: they all count and are all saved, used or not. */
   imagesBytes: number;
   imagesFiles: number;
@@ -171,7 +175,7 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
   const kind = pictureType(original);
   if (!kind) throw new UsageError(`${file} is not a whole PNG, JPEG, WebP or GIF picture.`);
   const smaller = original.length > LARGE ? await asWebp(original, kind) : null;
-  const bytes = smaller ?? original;
+  const bytes = smaller?.webp ?? original;
   if (bytes.length > MOST) throw tooLarge();
 
   const images = path.join(dir, 'images');
@@ -180,14 +184,14 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
   const name = await writeUnderFreeName(images, safeStem(file), smaller ? 'webp' : kind, bytes);
   const sizes = await Promise.all((await fs.readdir(images, { recursive: true })).map(async (f) => fs.lstat(path.join(images, f)).then((s) => (s.isFile() ? [s.size] : []))));
   const all = sizes.flat();
-  return { path: `images/${name}`, bytes: bytes.length, ...(smaller && { madeFrom: original.length }), imagesBytes: all.reduce((a, b) => a + b, 0), imagesFiles: all.length };
+  return { path: `images/${name}`, bytes: bytes.length, ...(smaller && { madeFrom: original.length }), ...(smaller?.scaledTo && { scaledTo: smaller.scaledTo }), imagesBytes: all.reduce((a, b) => a + b, 0), imagesFiles: all.length };
 }
 
 export function describePicture(p: AddedPicture): string {
   return [
     `${p.path} (from css/template.css: ../${p.path})`,
     `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. The pictures, fonts and video of one graphic may come to ${mb(MOST)}, in ${PACKAGE_LIMITS.files} files.`,
-    ...(p.madeFrom ? [`Written as WebP, which looks the same: the file was ${mb(p.madeFrom)}. In a picture field, "extension": "" lets SPX offer it.`] : []),
+    ...(p.madeFrom ? [`Written as WebP: the file was ${mb(p.madeFrom)}.${p.scaledTo ? ` It is ${p.scaledTo} pixels now.` : ''} In a picture field, "extension": "" lets SPX offer it.`] : []),
     ...(p.imagesBytes > MOST ? ['Too large as it is: every file in images/ counts, used or not, and validate refuses the graphic. Add a smaller picture and delete the one it replaces.'] : []),
     ...(p.imagesFiles > PACKAGE_LIMITS.files ? [`Too many files as it is: images/ alone holds ${p.imagesFiles}, and validate refuses the graphic. Delete the ones it does not use.`] : []),
   ].join('\n');

@@ -129,7 +129,7 @@ test('a large picture goes in as WebP: smaller, as many pixels, still see-throug
   const added = await addPicture(await put('stage.png', bytes), pkg);
   assert.deepEqual([added.path, added.madeFrom, pictureType(await fs.readFile(path.join(pkg, added.path)))], ['images/stage.webp', bytes.length, 'webp']);
   assert.ok(added.bytes < bytes.length / 4, `${added.bytes} of ${bytes.length}`);
-  assert.match(describePicture(added), /Written as WebP, which looks the same: the file was \d\.\d MB\./);
+  assert.match(describePicture(added), /Written as WebP: the file was \d\.\d MB\. In a/);
   const page = await (await launchBrowser()).newPage();
   const seen = await page.evaluate(async (src) => {
     const img = new Image();
@@ -159,14 +159,27 @@ test('what moves, what is WebP and what cannot be drawn go in as they are', asyn
   }
 });
 
-test('one that was too large for a graphic goes in smaller', async () => {
-  const bytes = painted(4400, 1100);
+test('pictures added at the same moment share one browser, and a strip keeps its length', async () => {
+  await closeBrowser();
+  const [one, two] = await Promise.all([launchBrowser(), launchBrowser()]);
+  assert.equal(one, two);
+  const files = await Promise.all([0, 1, 2].map((n) => put(`strip-${n}.png`, painted(400 + n, 4400))));
+  for (const added of await Promise.all(files.map((file) => addPicture(file, pkg)))) {
+    const made = await fs.readFile(path.join(pkg, added.path));
+    assert.deepEqual([made.readUIntLE(27, 3) + 1, added.scaledTo], [4400, undefined]);
+    assert.ok(added.madeFrom > 500_000);
+  }
+});
+
+test('one that was too large for a graphic goes in smaller, and the answer says its new size', async () => {
+  const bytes = painted(2400, 2400);
   assert.ok(bytes.length > 9_437_184, String(bytes.length));
   const added = await addPicture(await put('wall.png', bytes), pkg);
   assert.equal(added.path, 'images/wall.webp');
   // VP8X, the kind with transparency, holds its size less one.
   const made = await fs.readFile(path.join(pkg, added.path));
-  assert.deepEqual([made.readUIntLE(24, 3) + 1, made.readUIntLE(27, 3) + 1], [3840, 960]);
+  assert.deepEqual([made.readUIntLE(24, 3) + 1, made.readUIntLE(27, 3) + 1], [2160, 2160]);
+  assert.match(describePicture(added), /It is 2160 x 2160 pixels now\./);
 });
 
 test('the limits are the ones validate checks', async () => {

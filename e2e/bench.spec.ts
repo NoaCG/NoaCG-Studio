@@ -572,6 +572,8 @@ test.describe('runtime bench detection fixtures', () => {
     // What stays wrong.
     expect((await run(text + photo(full))).errors, 'over the text').toContain('bench-occluded');
     expect((await run(photo('left:260px;top:500px;width:900px;height:500px') + text)).errors, 'the text runs over its edge').toContain('bench-overlap');
+    expect((await run(text + photo(`${full};opacity:.5`))).errors, 'over the text, see-through').toContain('bench-overlap');
+    expect((await run(card(photo('left:0;top:0;width:1200px;height:500px')) + line('f0', 'left:1000px;top:700px', 'Alpha'))).errors, 'the text runs over the edge that shows').toContain('bench-overlap');
     expect((await run(photo('left:190px;top:790px;width:300px;height:80px', 'object-fit:contain') + text)).errors, 'a logo in the way').toContain('bench-overlap');
     expect((await run(card(photo('left:-300px;top:20px;width:600px;height:300px')) + text)).errors, 'cut by its place').toContain('bench-overflow');
   });

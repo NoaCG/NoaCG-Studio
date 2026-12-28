@@ -5,7 +5,7 @@
 // Inlining turns the paths that stand in the markup into data: URLs, but a path that arrives at
 // runtime, with Take or Update, names a file that is not there: on air, a broken picture.
 
-import { isDataUrl } from './assetUtils';
+import { isDataUrl, isImageAsset } from './assetUtils';
 import type { AssetFile } from '../model/types';
 
 /** A script that swaps a known path for the picture's own bytes the moment it is written into an
@@ -37,4 +37,17 @@ export function namedPicturesTag(id: string, assets: AssetFile[]): string {
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'href'] });
 })();
 </script>\n`;
+}
+
+/** The pictures that such a script carries, for the import of a single file: nothing else in that file
+ *  holds the ones that are not on show. A file from anywhere can say it is one, so only pictures count. */
+export function namedPicturesIn(script: string): AssetFile[] {
+  const json = /^\s*var MAP = (\{.*\});$/m.exec(script)?.[1];
+  if (!json) return [];
+  try {
+    return Object.entries(JSON.parse(json) as Record<string, unknown>).flatMap(([path, data]) =>
+      typeof data === 'string' && /^images\/(?!.*\.\.)/.test(path) && isImageAsset(path) && isDataUrl(data) && data.startsWith('data:image/') ? [{ path, data }] : []);
+  } catch {
+    return [];
+  }
 }
