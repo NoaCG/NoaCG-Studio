@@ -9,6 +9,11 @@ const HIDDEN = 'NoaCG';
 const MARK = 'NoaCG Creator show';
 const VERSION = '1';
 const HEADS = ['What', 'Text', 'Shown in', 'NoaCG number'];
+/** The last row of a sheet that several graphics take their table from. */
+const FOR = 'Shown in';
+const names = (all) => new Intl.ListFormat('en').format(all);
+/** The first of many. */
+const some = (all) => names(all.length > 4 ? [...all.slice(0, 3), `${all.length - 3} more`] : all);
 
 const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const now = (about, key) => String(about.fields.find(({ field }) => field === key)?.value ?? '');
@@ -20,7 +25,7 @@ const what = (field) => {
 };
 
 /** What a person types in a graphic: no picture, no color, and nothing that a button of the graphic changes. */
-function typedIn(about) {
+export function typedIn(about) {
   const pressed = pressedFields(about.template.js);
   return sheetFields(about).filter(({ key, kind }) => kind !== 'image' && kind !== 'color' && !pressed.has(key));
 }
@@ -40,51 +45,140 @@ function tableIn(about, typed, away) {
   return carried.length && carried.every((key) => keys.includes(key)) ? { rows: rows.map((row) => row.map(asCell)), carried } : null;
 }
 
+/** The fields of a graphic that stand in its table, and not under it, by their titles. None for a list that Studio knows. */
+function cellsIn({ about, typed }) {
+  const table = graphicListFormat(about) ? null : tableIn(about, typed, []);
+  if (!table) return new Map();
+  const under = table.rows.findIndex(([first]) => norm(first) === 'noacg values');
+  const loose = under < 0 ? [] : table.rows.slice(under + 1).map(([first]) => norm(first));
+  return byTitle(about, typed.filter(({ key, label }) => table.carried.includes(key) && !loose.includes(norm(label))));
+}
+const byTitle = (about, fields) => new Map(fields.map((field) => [norm(field.label), { field, word: wordIn(about, field), like: JSON.stringify([field.kind, field.options?.map(({ value }) => value)]) }]));
+
+/** How two graphics hold one table: which titles both have, how many different names are the same in both, and what differs. */
+function alike(one, other) {
+  const both = [...one].filter(([title]) => other.has(title)).map(([title, cell]) => [cell, other.get(title)]);
+  const equal = ([a, b]) => a.like === b.like && a.word === b.word;
+  const texts = new Set(both.filter((pair) => equal(pair) && pair[0].field.kind === 'text' && /\p{L}/u.test(pair[0].word) && !pair[0].word.includes('\n')).map(([{ word }]) => norm(word)));
+  return { same: texts.size > 2, differs: both.filter((pair) => !equal(pair)).map(([, { field }]) => field.label) };
+}
+
+/** Graphics that hold the same table take it from one sheet: a result that is typed once for each of them is old in one.
+ *  A graphic joins only when it agrees with each that is there, so making the file changes nothing.
+ *  @returns {Promise<{ tables: { of: object[], rows: string[][], carried: Map<string, string[]> }[], apart: { of: object[], near: object, differs: string[] }[] }>} */
+async function tablesOfSeveral(all) {
+  const groups = [];
+  for (const one of all) {
+    const cells = cellsIn(one);
+    if (!cells.size) continue;
+    const fits = groups.find(({ of }) => of.every((other) => { const { same, differs } = alike(other.cells, cells); return same && !differs.length; }));
+    if (fits) fits.of.push({ ...one, cells }); else groups.push({ of: [{ ...one, cells }] });
+  }
+  // One with only the names of a table has no table of its own.
+  for (const one of all.filter((each) => !graphicListFormat(each.about) && !groups.some(({ of }) => of.some(({ name }) => name === each.name)))) {
+    const once = byTitle(one.about, one.typed.filter(({ key, label }) => !one.typed.some((other) => other.key !== key && norm(other.label) === norm(label))));
+    for (const { of } of groups) {
+      const cells = new Map([...once].filter(([title]) => of.some((other) => other.cells.has(title))));
+      if (!of.every((other) => { const { same, differs } = alike(other.cells, cells); return same && !differs.length; })) continue;
+      of.push({ ...one, cells });
+      break;
+    }
+  }
+  const tables = [];
+  for (const { of } of groups.filter(({ of }) => of.length > 1)) {
+    const union = new Map(of.toReversed().flatMap(({ about, cells }) => [...cells].map(([title, { field }]) => [title, about.fields.find((one) => one.field === field.key)])));
+    // In the order of the first graphic, then what only others have.
+    const titles = [...new Set(of.flatMap(({ cells }) => [...cells.keys()]))];
+    const { rows, follows } = graphicDataSheet({ type: of[0].about.type, fields: titles.map((title, i) => ({ ...union.get(title), field: `f${i}` })), js: '' });
+    // Each has to find in it what it holds. Otherwise they keep sheets of their own.
+    const reads = async ({ about, cells }) => {
+      try {
+        const { values } = await sheetValues(about, { name: '', rows });
+        return [...cells.values()].every(({ field, word }) => values[field.key] !== undefined && sameWord(field, wordOf(field, values[field.key]), word));
+      } catch { return false; }
+    };
+    if (follows.length === titles.length && /^NoaCG table$/i.test(rows[0]?.[0] ?? '') && (await Promise.all(of.map(reads))).every(Boolean)) {
+      tables.push({ of, rows: rows.map((row) => row.map(asCell)), carried: new Map(of.map(({ name, cells }) => [name, [...cells.values()].map(({ field }) => field.key)])) });
+    }
+  }
+  // What nearly was one table. The person has to know that it is typed in two places.
+  const apart = groups.flatMap(({ of }, i) => {
+    const near = groups.slice(0, i).flatMap((group) => group.of).map((one) => ({ one, ...alike(one.cells, of[0].cells) })).find(({ same, differs }) => same && differs.length);
+    return near ? [{ of, near: near.one, differs: near.differs }] : [];
+  });
+  return { tables, apart };
+}
+
 /**
  * The file for a project, with what its graphics hold now.
  * @param {{ id: string, graphics: { name: string, title: string, about: object }[] }} show
- * @returns {Promise<{ bytes: Uint8Array, fills: string[] }>} `fills` names the folders of the graphics with a word in it
+ * @returns {Promise<{ bytes: Uint8Array, fills: string[], said: string[] }>} `fills` names the folders of the graphics with a word in it
  */
 export async function makeShowBook({ id, graphics }) {
   const all = graphics.map((one) => ({ ...one, typed: typedIn(one.about) }));
-  // Texts of one line with one title and one text are typed once.
-  const joint = (field, word) => (field.kind === 'text' && word.trim() && !word.includes('\n') ? JSON.stringify([norm(field.label), word]) : null);
+  const { tables, apart } = await tablesOfSeveral(all);
+  const tableOf = (name) => tables.findIndex(({ carried }) => carried.has(name));
+  // Texts of one line with one title and one text are typed once. So are numbers and menus of graphics that share a table.
+  const joint = ({ name }, field, word) => {
+    if (!word.trim()) return null;
+    if (field.kind === 'text' && !word.includes('\n')) return JSON.stringify([norm(field.label), word]);
+    const at = tableOf(name);
+    return at < 0 || !['number', 'select', 'toggle'].includes(field.kind) ? null : JSON.stringify([at, norm(field.label), word, field.kind, field.options?.map(({ value }) => value)]);
+  };
   const places = new Map();
-  const tabled = new Map(all.map((one) => [one.name, tableIn(one.about, one.typed, [])]));
-  for (const { name, about, typed } of all) {
-    for (const field of typed) {
-      const key = joint(field, wordIn(about, field));
-      if (key) places.set(key, [...places.get(key) ?? [], { name, loose: !tabled.get(name)?.carried.includes(field.key) }]);
+  const tabled = new Map(all.map((one) => [one.name, tables[tableOf(one.name)]?.carried.get(one.name) ?? tableIn(one.about, one.typed, [])?.carried ?? []]));
+  for (const one of all) {
+    for (const field of one.typed) {
+      const key = joint(one, field, wordIn(one.about, field));
+      if (key) places.set(key, [...places.get(key) ?? [], { name: one.name, loose: !tabled.get(one.name).includes(field.key) }]);
     }
   }
-  const shared = (field, word) => { const at = places.get(joint(field, word)) ?? []; return new Set(at.map(({ name }) => name)).size > 1 && at.some(({ loose }) => loose); };
+  const shared = (one, field) => { const at = places.get(joint(one, field, wordIn(one.about, field))) ?? []; return new Set(at.map(({ name }) => name)).size > 1 && at.some(({ loose }) => loose); };
 
   const texts = [];
   const lists = [];
   for (const one of all) {
-    const { about, typed } = one;
-    const list = graphicListFormat(about);
-    const table = tableIn(about, typed, list ? [] : typed.filter((field) => shared(field, wordIn(about, field))).map(({ key }) => key));
-    if (table) lists.push({ ...one, ...table });
+    const { about, typed, name } = one;
+    const several = tables[tableOf(name)];
+    const table = several ? { carried: several.carried.get(name) } : tableIn(about, typed, graphicListFormat(about) ? [] : typed.filter((field) => shared(one, field)).map(({ key }) => key));
+    if (several && several.of[0].name === name) {
+      const { of } = several;
+      lists.push({ title: `${of[0].title} and ${of.length - 1} more`, rows: [...several.rows, [], [FOR, of.map(({ title }) => asCell(title)).join(', ')]], of: of.map((other) => ({ ...other, carried: several.carried.get(other.name) })) });
+    } else if (table && !several) lists.push({ title: one.title, rows: table.rows, of: [{ ...one, carried: table.carried }] });
     const mine = new Map();
     for (const field of typed.filter(({ key }) => !table?.carried.includes(key))) {
       const word = wordIn(about, field);
-      const key = joint(field, word);
+      const key = joint(one, field, word);
       const same = key && !mine.has(key) && texts.find((row) => row.key === key);
       if (same) { same.uses.push({ ...one, field }); mine.set(key, same); continue; }
       const row = { key: key && !mine.has(key) ? key : null, what: what(field), word, uses: [{ ...one, field }] };
       if (key) mine.set(key, row);
       // One name under two titles stands in neighbouring rows.
-      const near = key ? texts.findLastIndex((other) => other.key && norm(other.word) === norm(word)) : -1;
+      const near = key && field.kind === 'text' ? texts.findLastIndex((other) => other.key && norm(other.word) === norm(word)) : -1;
       texts.splice(near < 0 ? texts.length : near + 1, 0, row);
     }
   }
   const tabs = tabNamesOf(lists.map(({ title }) => title), [TEXTS, HIDDEN, 'History']);
+  const tabWith = (name) => tabs[lists.findIndex(({ of }) => of.some((one) => one.name === name))];
   const hidden = [
     [MARK, VERSION, id],
-    ...texts.flatMap((row, i) => row.uses.map(({ name, field }) => ['text', String(i + 1), row.what, name, field.key, field.label, field.kind])),
-    ...lists.flatMap(({ name, carried, typed }, i) => carried.map((key) => { const field = typed.find((one) => one.key === key); return ['list', tabs[i], '', name, key, field.label, field.kind]; })),
+    ...texts.flatMap((row, i) => row.uses.map(({ name, title, field }) => ['text', String(i + 1), row.what, name, field.key, field.label, field.kind, title])),
+    ...lists.flatMap(({ of }, i) => of.flatMap(({ name, title, carried, typed }) => carried.map((key) => { const field = typed.find((one) => one.key === key); return ['list', tabs[i], '', name, key, field.label, field.kind, title]; }))),
   ];
+  const said = lists.filter(({ of }) => of.length > 1).map(({ of }, i) => `${i ? 'One more table is' : 'One table is'} typed once for ${names(of.map(({ title }) => title))}.`);
+  for (const { of, near, differs } of apart) {
+    for (const { name, title } of of) hidden.push(['apart', tabWith(near.name), '', name, '', '', '', title]);
+    said.push(`${names(of.map(({ title }) => title))} ${of.length === 1 ? 'has' : 'have'} ${differs.length === 1 ? 'another value' : `${differs.length} other values`} than ${near.title} (${some(differs)}), so ${of.length === 1 ? 'it has' : 'they have'} another sheet.`);
+  }
+  // A button of one graphic changes what is a cell for the others.
+  for (const { of } of lists.filter((one) => one.of.length > 1)) {
+    const cells = new Set(of.flatMap(({ typed, carried }) => typed.filter(({ key }) => carried.includes(key)).map(({ label }) => norm(label))));
+    for (const { title, about } of all) {
+      const pressed = pressedFields(about.template.js);
+      const left = sheetFields(about).filter(({ key, label }) => pressed.has(key) && cells.has(norm(label)));
+      if (left.length) said.push(`${title} changes ${some(left.map(({ label }) => label))} with a button, so the spreadsheet does not fill that there.`);
+    }
+  }
   const bytes = await bookFile([
     ...(texts.length ? [{
       kind: 'table', name: TEXTS, off: new Set(),
@@ -94,15 +188,16 @@ export async function makeShowBook({ id, graphics }) {
     ...lists.map(({ rows }, i) => ({ kind: 'grid', name: tabs[i], rows })),
     { kind: 'hidden', name: HIDDEN, rows: hidden },
   ]);
-  return { bytes, fills: [...new Set(hidden.slice(1).map(([, , , name]) => name))] };
+  return { bytes, fills: [...new Set(hidden.slice(1).map(([, , , name]) => name))], said };
 }
 
 const cellName = (row, col) => `${String.fromCharCode(65 + col)}${row + 1}`;
 
 /**
  * Reads such a file.
- * @returns {Promise<null | { id: string, uses: object[], texts: object[] | null, lists: Map<string, object>, said: string[] }>} null for any other file.
- *   `uses`: which field of which graphic each number and each sheet stands for
+ * @returns {Promise<null | { id: string, uses: object[], apart: { at: string, graphic: string }[], texts: object[] | null, lists: Map<string, object>, said: string[] }>} null for any other file.
+ *   `uses`: which field of which graphic each number and each sheet stands for. `apart`: graphics with a sheet of their
+ *   own whose table was nearly the one of another sheet
  */
 export async function readShowBook(bytes) {
   const book = await parseWorkbook(bytes);
@@ -111,7 +206,8 @@ export async function readShowBook(bytes) {
   if (!about) return null;
   const [[, version, id], ...lines] = about.rows;
   if (version !== VERSION) throw new Error('This spreadsheet is from another version of Creator. Make a new one.');
-  const uses = lines.filter(([kind]) => kind === 'text' || kind === 'list').map(([kind, at, title, graphic, key, label = '', type]) => ({ kind, at, what: title, graphic, key, label, type }));
+  const uses = lines.filter(([kind]) => kind === 'text' || kind === 'list').map(([kind, at, said, graphic, key, label = '', type, title = graphic]) => ({ kind, at, what: said, graphic, key, label, type, title }));
+  const apart = lines.filter(([kind]) => kind === 'apart').map(([, at, , graphic]) => ({ at, graphic }));
   const said = [];
   const sheet = book.sheets.find(({ name, hidden }) => !hidden && name === TEXTS) ?? book.sheets.find(({ hidden, rows }) => !hidden && HEADS.every((head) => rows[0]?.some((one) => norm(one) === norm(head))));
   const at = HEADS.map((head) => sheet?.rows[0]?.findIndex((one) => norm(one) === norm(head)) ?? -1);
@@ -140,11 +236,12 @@ export async function readShowBook(bytes) {
   const lists = new Map();
   for (const tab of new Set(uses.filter(({ kind }) => kind === 'list').map((one) => one.at))) {
     const read = book.sheets.find(({ name, hidden }) => !hidden && name === tab);
-    if (!read) { said.push(`The sheet “${tab}” is not there any more, so its graphic stays.`); continue; }
-    if (read.noValue.length) { said.push(`The sheet “${tab}” has an error in ${cellName(read.noValue[0].row, read.noValue[0].col)}, so its graphic stays.`); continue; }
-    lists.set(tab, { rows: read.rows.filter((row) => row.some((cell) => cell.trim())) });
+    if (!read) { said.push(`The sheet “${tab}” is not there any more, so what it fills stays.`); continue; }
+    if (read.noValue.length) { said.push(`The sheet “${tab}” has an error in ${cellName(read.noValue[0].row, read.noValue[0].col)}, so what it fills stays.`); continue; }
+    const several = new Set(uses.filter(({ kind, at: one }) => kind === 'list' && one === tab).map(({ graphic }) => graphic)).size > 1;
+    lists.set(tab, { rows: read.rows.filter((row) => row.some((cell) => cell.trim()) && !(several && norm(row[0]) === norm(FOR))) });
   }
-  return { id, uses, texts, lists, said };
+  return { id, uses, apart, texts, lists, said };
 }
 
 /**
@@ -179,6 +276,8 @@ export async function planShowBook(book, graphics) {
       const is = wordIn(about, field);
       if (!shown.has(number)) { shown.set(number, is); moved.push({ number, word, is }); }
       const value = valueOf(field, word);
+      // It may have held what its menu does not offer.
+      if (value === null && word === is) continue;
       if (value === null) { said.push(`${title}: “${field.label}” cannot be “${word}” (${place}), so it stays.`); continue; }
       // An empty choice says nothing.
       if (value === undefined) continue;
@@ -189,20 +288,30 @@ export async function planShowBook(book, graphics) {
   const went = moved.filter(({ word, is }) => word.trim() && word !== is);
   const sorted = went.filter(({ number, word }) => went.some((one) => one.number !== number && one.is === word)).length > 2;
 
-  for (const [tab, mine] of Map.groupBy(uses.filter(({ kind }) => kind === 'list'), ({ at }) => at)) {
-    const { graphic } = mine[0];
-    const { about, title } = all.get(graphic);
+  for (const [tab, those] of Map.groupBy(uses.filter(({ kind }) => kind === 'list'), ({ at }) => at)) {
     const list = book.lists.get(tab);
-    if (!list || mine.some(({ field }) => !field)) continue;
-    let read;
-    try { read = await sheetValues(about, { name: `The sheet “${tab}”`, rows: list.rows }); } catch (error) { said.push(`${title} stays as it was. ${error.message}`); continue; }
-    const got = Object.entries(read.values).filter(([key]) => mine.some((use) => use.key === key));
-    if (!got.some(([, value]) => value.trim()) && mine.some(({ key }) => now(about, key).trim())) { said.push(`The sheet “${tab}” is empty, so ${title} stays as it was.`); continue; }
-    said.push(...read.problems.map((one) => `${title}: ${one}.`));
-    for (const [key, value] of got) {
-      held.get(graphic)[key] = value;
-      if (value !== now(about, key) && !sameWord(mine.find((use) => use.key === key).field, wordOf(mine.find((use) => use.key === key).field, value), wordIn(about, mine.find((use) => use.key === key).field))) values.get(graphic)[key] = value;
+    if (!list) continue;
+    // What is wrong in a sheet of several graphics is said once.
+    const wrong = new Map();
+    const lost = new Set();
+    for (const [graphic, mine] of Map.groupBy(those, (use) => use.graphic)) {
+      const { about, title } = all.get(graphic);
+      if (mine.some(({ field }) => !field)) continue;
+      let read;
+      try { read = await sheetValues(about, { name: `The sheet “${tab}”`, rows: list.rows }); } catch (error) { said.push(`${title} stays as it was. ${error.message}`); continue; }
+      const fields = new Map(mine.map(({ key, field }) => [key, field]));
+      const got = Object.entries(read.values).filter(([key]) => fields.has(key));
+      if (graphicListFormat(about) && !got.some(([, value]) => value.trim()) && mine.some(({ key }) => now(about, key).trim())) { said.push(`The sheet “${tab}” is empty, so ${title} stays as it was.`); continue; }
+      for (const one of read.problems) wrong.set(one, [...wrong.get(one) ?? [], title]);
+      for (const { key, field } of mine) if (read.missing.includes(field.label) && !Object.hasOwn(read.values, key)) lost.add(field.label);
+      for (const [key, value] of got) {
+        const field = fields.get(key);
+        held.get(graphic)[key] = value;
+        if (value !== now(about, key) && !sameWord(field, wordOf(field, value), wordIn(about, field))) values.get(graphic)[key] = value;
+      }
     }
+    for (const [text, titles] of wrong) said.push(`${names(titles)}: ${text}.`);
+    if (lost.size) said.push(`Not found in the sheet “${tab}”: ${some([...lost])}. What it filled stays.`);
   }
   for (const name of other) said.push(`${all.get(name).title} has other fields now than in the spreadsheet. What it cannot find stays.`);
   return { values, held, said, sorted, lacks: [...new Set([...other, ...lacks])] };

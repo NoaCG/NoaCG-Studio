@@ -1138,12 +1138,14 @@ export class Workbench {
   step(label, work) {
     this.#stopCheck();
     return this.#next(async (open) => {
+      const { sheets } = this.project;
       const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, async () => {
         const made = await work(open);
         // Before the step is there to be undone, the picture knows of it.
         await this.#follow(open);
         return made;
       });
+      if (step) await this.own.recorded(step, sheets, open.history.steps);
       if (step) for (const name of graphics) open.why.delete(name);
       if (step) await open.talk.touched(graphics, step);
       if (step && graphics.some((name) => !open.owed.has(name))) {

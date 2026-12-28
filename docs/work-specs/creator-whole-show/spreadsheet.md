@@ -23,17 +23,24 @@ that is offered by itself, a grid for texts with "|", Studio's "Make my sheet", 
   menus, switches and empty texts never share. Rows with the same text stand together. To part two graphics, one is changed by hand and a new file is made.
 - **S4. A list has a sheet of its own**, named after the graphic: a graphic of a kind whose list Studio knows, and one whose titles make a table, as in "Fill in a
   spreadsheet" today. Any other long text is one cell with line breaks.
+- **S4a. A table that several graphics hold is typed once**, on one sheet named "Bracket and 6 more". They hold the same table when every table field that both have, by title, has the same kind, the
+  same choices and the same value, numbers and empty cells included, and at least three different texts are among them. A graphic joins a sheet only if it agrees with every graphic in it. One with only
+  some of the cells, such as the names, joins too. The last row of the sheet and the message name the graphics. Fields outside the table go to "Texts". There, numbers, menus and switches of these graphics
+  share a row where title, kind, choices and value are the same; empty ones never do. If the joined table does not read back every value, each graphic keeps a sheet of its own.
+  A graphic with another value in one of the cells gets another sheet. The message says which value, and a Refresh that changed the shared sheet but not that graphic names it again. A score that a
+  button changes in one graphic is named as not filled there. Two line-ups with the same sample names share a sheet until one of them is changed and a new file is made.
 - **S5. Left out:** pictures, colors, buttons, and what a button of the graphic changes, such as a score or a clock. Which these are is told by the rule that Studio has for
   cue files, shared with Creator, never guessed from a title.
-- **S6. A hidden sheet says what each number and each sheet stands for:** the graphic's folder, the field, its title and kind, and the words at the time of making. It holds the
-  project's id. If the field has another title or kind now, or the graphic is gone, it is left out and named. A graphic's name may change.
+- **S6. A hidden sheet says what each number and each sheet stands for:** the graphic's folder, the field, its title and kind, and the graphic's name. It holds the
+  project's id. If the field has another title or kind now, or the graphic is gone, it is left out and named. A graphic's name may change. A chosen version keeps the folder by which the
+  file knows it, so that it takes its own words and not those of the original.
 - **S7. Which graphics the file fills is kept with each graphic**, where "Fill in a spreadsheet" keeps it, so that removing a graphic, Undo and choosing a version work as today.
 
 ## Refresh
 
-- **S8. Refresh compares the file with what each graphic shows now.** No last reading is kept. So after Undo, a second Refresh brings the change again.
+- **S8. Refresh compares the file with what each graphic shows now.** So after Undo, a second Refresh brings the change again.
 - **S9. A text changed by hand in Creator stays while its cell is as it was, and is named.** When the cell changes, the cell wins. That is the rule of "Fill in a spreadsheet" today,
-  for each graphic of a shared row by itself.
+  for each graphic of a shared row by itself. What each cell said last is kept for that, and a cell that cannot be read counts as unchanged.
 - **S10. A row is known by its number, never by its place.** Left out and named: a number on two rows, a text without a number, and a row whose "What" is not the one it was made
   with. If three or more rows hold the words that the graphics of the others show now, nothing changes and the message asks whether the rows were sorted without their
   numbers. "Use them as they are" goes on.
@@ -41,7 +48,8 @@ that is offered by itself, a grid for texts with "|", Studio's "Make my sheet", 
   of a project has another id: it offers "New spreadsheet".
 - **S12. A broken cell is told apart from an empty one:** an error, a formula without a result, a word that a menu does not have. It keeps what the graphic had and is named by
   its cell. A list with a broken cell stays whole.
-- **S13. An emptied text cell empties the text** in the graphics of its row. An emptied list sheet, and a row or sheet that is gone, change nothing and are named.
+- **S13. An emptied text cell empties the text** in the graphics of its row. So do the cells of a table whose rows still have their names, which is
+  how sample results are cleared in one place. An emptied list sheet, and a row or sheet that is gone, change nothing and are named.
 - **S14. The only cue of a graphic follows** where it had the old words, in the same step. Every other cue that still has a replaced text is named. So is a graphic that offers it in a menu.
 - **S15. The message** says which graphics changed, then what stayed and why, then which graphics still show a replaced text. If a changed graphic was
   added to Studio before, it says that Studio still has the old words.
@@ -55,7 +63,7 @@ that is offered by itself, a grid for texts with "|", Studio's "Make my sheet", 
   that a Refresh would bring in, the button asks for a Refresh first. What a Refresh keeps and names does not count. If the file cannot be read or belongs to another project, the message says so, and a
   second press makes the new one. The old file stays where it is.
 - **S18. The person may bring a copy with another name** by adding it. It takes the place of the file before, in one step with one Undo, and the message lists what changed, because an old copy
-  brings old words back.
+  brings old words back. It fills the graphics that the file before filled. Undo gives that file back too.
 - **S19. The agent hears of it** as of every change of the project, is told which graphics the file fills, and does not write into it.
 
 ## Unchanged
@@ -78,4 +86,6 @@ that is offered by itself, a grid for texts with "|", Studio's "Make my sheet", 
 11. The real files of the hockey rehearsal and of the election practice. Count before building how many places of the visitor's name share a row.
 12. Sorted and saved in desktop Excel, on Windows and in Finnish.
 13. Three guests are typed in another order on purpose: the question comes once, and "Use them as they are" goes on.
-14. "New spreadsheet" with the present file deleted, of another project, and with only a text that was kept by hand.
+14. Four graphics with one table; one with another score; one with only the names; "TBD" in every cell; a title that is a number here and a text there; two that contradict each other while a third
+    agrees with both; the real StarCraft II evening, whose sample results are cleared on one sheet.
+15. "New spreadsheet" with the present file deleted, of another project, and with only a text that was kept by hand.
