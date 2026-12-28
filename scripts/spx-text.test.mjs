@@ -8,9 +8,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const { SPX_TEXT_JS, SPX_TYPED_JS, spxTextJs, spxTextScript, keepsNoFileWord, SPX_TEXT_SCRIPT_ID } = await import('../src/export/spxText.ts');
+/** The source of NoaCG's animation code, which stands in the graphic between its two marks. */
+const ANIM_SOURCE = readFileSync(new URL('../src/templates/shared/animRuntime.ts', import.meta.url), 'utf8').replace(/\/\* == [A-Z ]*ANIMATION/g, '');
 
 /** SPX 1.4.1's cleanUpString (utils/spx_server_functions.js), verbatim, minus its log line. */
 function cleanUpString(str) {
@@ -254,6 +257,13 @@ test('the Picture graphic, which has no setFieldValue, hides on no file', () => 
   assert.deepEqual([img.attributes.src, img.style.display], [undefined, 'none']);
 });
 
+test('NoaCG\'s own animation code in a graphic is not the graphic reading the word', () => {
+  const region = `/* == ANIMATION == (edit between these markers) */\n${ANIM_SOURCE}\n/* == END ANIMATION == */`;
+  assert.match(region, /[=!]= 'none'/);
+  assert.equal(keepsNoFileWord({ html: '', js: `${PICTURE_JS}\n${region}` }), false);
+  assert.equal(keepsNoFileWord({ html: '', js: `${region}\nif (v === 'none') hide();` }), true);
+});
+
 test('an imported SPX template still gets the word its own code compares with', () => {
   // SPX's INFO_LEFT.html (template pack 1.4.0) hides its icon on 'none' and loads anything else.
   const templateJs = `var icon; function update(data) { icon = JSON.parse(data).f1 == 'none' ? 'no icon' : 'load'; }`;
@@ -264,8 +274,9 @@ test('an imported SPX template still gets the word its own code compares with', 
 
 test('reading the word none is told from hiding an element', () => {
   const reads = (js) => keepsNoFileWord({ html: '', js });
-  for (const js of [`if (e('f1').innerText=='none') {`, `v !== "none"`, `'none' === v`, `switch (v) { case 'none': }`, `['none', ''].includes(v)`, `v.indexOf('none')`]) assert.equal(reads(js), true, js);
-  for (const js of [`img.style.display = 'none';`, `getComputedStyle(img).display === 'none'`, `show ? 'block' : 'none'`, `{ display: 'none' }`]) assert.equal(reads(js), false, js);
+  for (const js of [`if (e('f1').innerText=='none') {`, `v !== "none"`, `'none' === v`, `switch (v) { case 'none': }`, `['none', ''].includes(v)`, `v.indexOf('none')`, `fields['f1'] == 'none'`, `img.style.display === 'none' || v === 'none'`]) assert.equal(reads(js), true, js);
+  for (const js of [`img.style.display = 'none';`, `getComputedStyle(img).display === 'none'`, `show ? 'block' : 'none'`, `{ display: 'none' }`,
+    `'none' === img.style.display`, `cs['display'] == 'none'`, `getComputedStyle(img).getPropertyValue('display') !== 'none'`]) assert.equal(reads(js), false, js);
   assert.equal(keepsNoFileWord({ html: `<script>if (v == 'none') hide();</script>`, js: '' }), true);
 });
 

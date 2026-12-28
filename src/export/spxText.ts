@@ -77,11 +77,19 @@ export const SPX_TYPED_JS = `var spxTyped = (function () {
   };
 })();`;
 
+/** Asking an element how it looks: `img.style.display === 'none'`, either way round. */
+const LOOK = String.raw`(?:\.(?:display|visibility|transform)\b|\[\s*['"](?:display|visibility|transform)['"]\s*\]|getPropertyValue\([^)]*\))`;
+const LOOK_READ = new RegExp(String.raw`${LOOK}\s*[=!]==?\s*(['"])none\1|(['"])none\2\s*[=!]==?\s*[\w$.()]*${LOOK}`, 'g');
+
 /** Whether the template's own code reads SPX's word `none`: it compares a value with it, has a case
- *  for it or hands it to a call. SPX's INFO_LEFT.html does. Asking an element whether it is hidden
- *  (`display === 'none'`) is not that. */
+ *  for it or hands it to a call, as SPX's INFO_LEFT.html does. The animation region is NoaCG's own
+ *  code, and asking whether an element is hidden is not reading a value. A template that hides the
+ *  comparison (a constant, a regular expression) is not seen, and gets the empty value. */
 export function keepsNoFileWord({ html, js }: Pick<SpxTemplate, 'html' | 'js'>): boolean {
-  return /(?:(?<![=!]|\b(?:display|visibility)\s*)[=!]==?|\bcase|[([])\s*(['"`])none\1|(['"`])none\2\s*[=!]=/.test(`${html}\n${js}`);
+  const own = `${html}\n${js}`
+    .replace(/\/\* == ANIMATION[\s\S]*?== END ANIMATION == \*\//g, '')
+    .replace(LOOK_READ, '');
+  return /(?:[=!]=|\bcase|[([])\s*(['"`])none\1|(['"`])none\2\s*[=!]=/.test(own);
 }
 
 /** The runtime, as the body of a classic script. `fileFields` are the ids of the template's
