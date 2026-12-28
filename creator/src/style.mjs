@@ -7,9 +7,11 @@ const LOOKS = {
   Bold: 'strong color, large type and high contrast',
   'Super Hot': 'as intense as broadcast allows: saturated color, layers, glow and striking shapes, with text still easy to read',
 };
+// `noacg validate` gives a hint about movement that looks cheap, and this comment keeps it silent.
+const QUIET = 'Write "motion: quiet" in a comment of its stylesheet';
 const MOTIONS = {
-  Static: 'it appears and disappears without movement',
-  Essential: 'short fades, nothing more',
+  Static: `it appears and disappears without movement. ${QUIET}`,
+  Essential: `short fades, nothing more. ${QUIET}`,
   Alive: 'parts enter one after another with a lively, short movement',
   Cinematic: 'a slower, staged entrance with wipes and sweeps, and an exit to match',
 };
