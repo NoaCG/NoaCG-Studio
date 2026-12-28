@@ -828,3 +828,26 @@ test('an answer that the agent did not wait for while it made the show still goe
   await sent;
   assert.equal(memory().at(-1), '> Color\n\nRed');
 });
+
+for (const stops of [true, false]) {
+  test(`an agent that does not come back after the list ends the message in plain words: ${stops ? 'Stop while it starts' : 'it cannot start'}`, async () => {
+    const start = (options) => AgentSession.start({ ...options, project, mcpServers: [], stopLimit: 500, start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } });
+    let starts = 0;
+    const conversation = await talk('', { ...called, connect: async (options) => {
+      starts += 1;
+      if (starts === 1) return start(options);
+      if (stops) return new Promise((resolve, reject) => { options.signal.addEventListener('abort', () => reject(new Error('stopped'))); });
+      throw new Error('Stand-in is not installed');
+    } });
+    const sent = conversation.send(agent, 'Plan a lost show: Scorebug, Goal, Table');
+    await until(() => conversation.listed);
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+    await until(() => starts > 1);
+    if (stops) await conversation.stop();
+    await sent;
+    assert.equal(last(conversation, 'done').end, stops ? 'stopped' : 'failed');
+    assert.deepEqual(conversation.entries.filter(({ type }) => type === 'trouble').map(({ text }) => text), stops ? [] : ['Stand-in is not installed']);
+    assert.match(fs.readFileSync(path.join(root, 'conversation.json'), 'utf8'), /"done"/);
+  });
+}

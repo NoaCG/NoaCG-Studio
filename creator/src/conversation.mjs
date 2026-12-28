@@ -369,7 +369,7 @@ export class Conversation {
     }
     try {
       // Each of several agents hears with its next message what the others made.
-      if (this.#sent && !makers) await this.#remember(agent);
+      if (this.#sent && !makers && this.#session) await this.#remember(agent);
       await this.#save();
     } catch (error) {
       // The next message keeps it. Said once, and the message is not to be sent again for it.
