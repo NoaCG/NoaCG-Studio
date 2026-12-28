@@ -56,17 +56,18 @@ cloud and has to be read before release). The engine is Apache 2.0. Both allow t
 
 ### The microphone
 7. It is open only between a press and the end of listening. The end is a second press, Escape while no list or dialog is
-   open, Send, leaving the project, a window that is hidden, minimised or closed (before it disappears), a locked or sleeping
+   open, Send, leaving the project, a window that is hidden, minimised or closed (before it disappears),
+   a press into another program (a click into a graphic in Creator does not count, nor the system's own question), a locked or sleeping
    computer, a minute without speech, five minutes in any case, or an engine that ended. The page and the program both keep
    these times, never the engine.
 8. Each press has a number. A microphone that opens for an older one, because the question of the system took long, is closed
    at once.
-9. As long as it is open, a sign outside the message says so, in words and color. While it starts it says that too, and what
-   is said from the press on is kept.
+9. As long as it is open, a sign outside the message says so, in words and color. Until it is open the sign says
+   "Starting". What is said from then on is kept, also before the engine is ready.
 10. Only the page of Creator's own window can open it, for sound alone, once after each press. The rule that every graphic,
     control panel and hidden window gets a no for everything stays as it is. The narrower rule stands beside it.
-11. The sound stays in memory and goes when it is written down. No sound and no text of it is in a file, a log, a problem
-    report or a request.
+11. The sound stays in memory and goes when it is written down. No sound of it is in a file, a log, a problem
+    report or a request, and no text of it either until the person sends the message.
 
 ### The engine
 12. It runs in a process of its own that gets sound and gives text. It needs no microphone, no network and no settings of the
@@ -80,11 +81,12 @@ cloud and has to be read before release). The engine is Apache 2.0. Both allow t
 15. The words go only into the message, at its cursor, with a space where one is needed. They replace nothing, take the
     cursor from no other field, and wait while a dialog is open, a word is being typed or an input method is composing.
 16. While it listens or writes, Ctrl+Z never reaches the project. Otherwise a person who takes back words would change a
-    graphic.
-17. **Send while it listens only ends listening** and writes the last words. The person reads them and presses Send again.
+    graphic. After that it stays with the message until it is sent or the cursor has left it, however often it is pressed.
+17. **Send while it listens only ends listening** and writes the last words. Until they stand there, or are said to be lost, Send does
+    nothing and shows that it still writes. The person reads them and presses Send again.
     Nothing is ever sent by itself, also not later.
 18. Leaving the project ends listening. What is not written yet is dropped, and the window says so. Words never come into
-    another project.
+    another project, and a sent message that is refused goes back to the draft of its own project (#4718).
 
 ### When it does not work
 19. Each has a sentence of its own with what to do: no microphone; the system refuses it, with a button to that page of the
@@ -110,7 +112,7 @@ after a no counts only after a new start, and the window says that. The text tha
 | The engine ends, hangs or is slow; five minutes; a changed engine file | Node tests with a stand-in engine |
 | A graphic, a control panel and the hidden window ask for it, before, during and after | window walk, with Chromium's pretend microphone, without its switch that says yes to everything |
 | A late microphone after a second press, after leaving, after closing | window walk with a delayed one |
-| Press, speak, words at the cursor, typing meanwhile, an open dialog, Ctrl+Z, leaving, Send | window walk, with a stand-in engine |
+| Press, speak, words at the cursor, typing meanwhile, an open dialog, two times Ctrl+Z after the last words, leaving, two quick presses on Send, a refused message after a change of project | window walk, with a stand-in engine |
 | The real engine inside Electron, from the real address, on Windows and Linux: Finnish, Swedish, English | started by hand on GitHub, since the download is large |
 | A real microphone, real voices, an ordinary laptop, Windows' own switch for the microphone | a person's own computer |
 
@@ -118,13 +120,14 @@ after a no counts only after a new start, and the window says that. The text tha
 
 - AC-1: on a fresh installation on Windows one press and one yes lead to dictated Finnish in the message, also with the
   network off after the download.
-- AC-2: dictation causes no request, no sound of it is in a file, and no text of it is anywhere but in the message.
+- AC-2: dictation causes no request, no sound of it is in a file, and no text of it is anywhere but in the message
+  until that is sent.
 - AC-3: a graphic, a control panel and a hidden window that ask for the microphone get a no at every moment.
 - AC-4: nothing is sent without a press on Send after the last words stood there.
 - AC-5: a sentence of five seconds stands there within two seconds on an ordinary laptop of the last five years.
 - AC-6: of 30 Finnish and Swedish sentences read by at least two people, 24 need no more than one word corrected.
 - AC-7: the privacy page in Creator and the Privacy Policy say what is downloaded, from which hosts, and that the voice stays.
-- AC-8: there is no way to have the microphone open while no sign of it is on the screen.
+- AC-8: listening ends whenever Creator's window is not the one in use, so the sign is there as long as the microphone is open.
 
 ## Risk
 
