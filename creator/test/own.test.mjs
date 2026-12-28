@@ -489,8 +489,8 @@ test('a newer file with another name changes nothing until the person says so, a
   await bench.undo();
   assert.deepEqual([await values(one), await values(two)], before);
   assert.equal(linked()[two].table, 'results-20-15 People.csv');
-  // The question is there again, and a logo that is added does not take it away.
-  await bench.own.add([file('Logo.png', 'a')]);
+  // The question is there again, and what fits nothing does not take it away.
+  await bench.own.add([file('Logo.png', 'a'), file('other.xlsx', await workbook({ Guests: GUESTS })), file('odd.xlsx', await workbook({ Parties: GUESTS, People: GUESTS }))]);
   ({ newer: again } = await bench.view());
   await bench.own.takeNewer(again.id, again.instead[0].id);
   assert.equal((await values(two)).f1, '90');

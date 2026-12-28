@@ -591,9 +591,14 @@ export class Own {
     const names = goes.map(({ name }) => name).filter(Boolean);
     const links = Object.values(await this.#links(project));
     if (names.length && !links.some(({ table }) => names.includes(table))) {
-      batch.push({ tables: names, before: (await this.#tables(project)).map(({ name }) => name).filter((name) => !names.includes(name)) });
-      await this.bench.rememberFor(project.id, { newer: [...batch] });
-      for (const { name, instead } of await this.#matches(project, [batch.at(-1)])) for (const old of instead) if (old.differs.length) said.push(`The graphics still follow ${old.name}. In ${name} these sheets are missing or have other columns: ${list(old.differs)}.`);
+      const mine = { tables: names, before: (await this.#tables(project)).map(({ name }) => name).filter((name) => !names.includes(name)) };
+      const olds = (await this.#matches(project, [mine])).flatMap(({ name, instead }) => instead.map((old) => ({ ...old, by: name })));
+      // One that fits nothing leaves the question about another file open.
+      if (olds.some(({ differs }) => !differs.length)) {
+        batch.push(mine);
+        await this.bench.rememberFor(project.id, { newer: [...batch] });
+      }
+      for (const { name, by, differs } of olds) if (differs.length) said.push(`The graphics still follow ${name}. In ${by} these sheets are missing or have other columns: ${list(differs)}.`);
     }
     for (const { name, label, read } of goes) if (name) this.#give({ name, label, kind: 'table', columns: read.rows[0].filter((one) => one.trim()), rows: read.rows.length - 1 });
     if (said.length) this.bench.say(said.join(' '));
