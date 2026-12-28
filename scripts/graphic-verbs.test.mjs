@@ -1969,7 +1969,7 @@ test('the dock\'s Update that waits behind an unanswered goal sends nothing afte
     for (let i = 0; i < 5; i++) await settle();
     const texts = r.sends.flatMap((x) => x.batches.flat()).filter(({ msg }) => msg.data?.name === 'Anna Berg');
     assert.deepEqual(texts, [], what);
-    assert.ok(r.sends.length > 1 || what === 'All out', `${what} was sent`);
+    assert.ok(r.sends.length > 1, `${what} was sent`);
     const done = await update;
     assert.equal(done.outcome, 'refused', what);
     assert.ok(done.note, what);
