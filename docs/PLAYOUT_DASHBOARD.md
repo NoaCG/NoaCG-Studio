@@ -572,6 +572,12 @@ about the mode is written twice. Both modes are pinned
 on the in-app page and the exported controller in `e2e/production-controls.spec.ts`, the storage
 contract in `e2e/hosted-control.spec.ts`.
 
+**A button that something else turned** (#4835, `src/control/takeTurned.ts`). Another screen, a panel, a
+timed step or a graphic that clears itself can turn TAKE into TAKE OFF, or back, under an operator's
+finger. A click or SPACE made before that, or within 0.7 s after the page drew it, does nothing, and the
+note says why. What the operator's own press asked for never holds the next one, also a Clear or Next
+that ends a card. A panel's key is never held, and Out and All out always go.
+
 ### 2g. The clip clock and the server's word (built 2026-09-28)
 
 `docs/CLIP_PLAYBACK_PLAN.md` §6.3, §6.4 and §6.7, phase 2. The operator counts the director out of

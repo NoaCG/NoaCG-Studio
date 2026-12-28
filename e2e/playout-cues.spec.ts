@@ -47,6 +47,7 @@ import { settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
 import { parkFocusOffControls } from './_keys';
 import { fakeBridge as slotBridge, fakeVmix } from './_fakeBridge';
+import { takeSettled } from './_takeSettled';
 
 // Cues over the PLAYOUT SERVER'S OWN LIBRARY (docs/BRIDGE.md §5): a template or a clip that
 // already lives on the CasparCG box, listed through NoaCG Bridge, added to the rundown beside
@@ -1411,6 +1412,7 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
     }
     await route.fallback();
   });
+  await takeSettled(page); // hidden in OBS, it turned the button
   await page.getByTestId('verb-take').click();
   await taken.promise;
   await page.getByTestId('verb-out-all').click();
@@ -1853,6 +1855,7 @@ for (const size of [{ width: 1600, height: 900 }, { width: 1100, height: 800 }])
     await page.mouse.move(0, 0);
 
     await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('1');
+    await takeSettled(page); // the refused Re-take turned the button
     await page.getByTestId('verb-take').click();
     await expect(note).toHaveText('✓ Take: HOUSE_STRAP/HOUSE_STRAP on 1-21');
     expect(await where(), 'the error replaced moves nothing').toEqual(rest);

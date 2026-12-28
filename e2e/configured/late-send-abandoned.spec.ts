@@ -32,6 +32,7 @@ import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, lastAppliedRow, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
+import { takeSettled } from '../_takeSettled';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -223,7 +224,8 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await pinned.getByTestId('pin-play').click();
   await expect(noteOf('was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
   await expect(chip).toContainText('nothing on air');
-  // Take in the rundown the same way.
+  // Take in the rundown the same way, once the button that the dropped Play turned back has settled.
+  await takeSettled(op);
   await op.getByTestId('verb-take').click();
   await expect(noteOf('Take was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
   await expect(chip).toContainText('nothing on air');
