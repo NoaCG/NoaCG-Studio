@@ -28,6 +28,8 @@ export function bridgeFileHandle(ref: BridgeFileRef, name: string, ask: AskBridg
       const answer = await ask('read', ref, held ? { size: held.size, modified: held.lastModified } : {});
       if ('refused' in answer) throw new FileRefusal(answer.refused);
       const { problem, file, bytes } = answer.body;
+      // What comes back may be another file, whatever its size and time say. A slow look says nothing of the file.
+      if (problem && problem.code !== 'slow') held = null;
       switch (problem?.code) {
         case undefined:
           break;

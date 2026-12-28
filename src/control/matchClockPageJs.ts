@@ -58,15 +58,15 @@ function clockOrigin(raw) {
 
 // clockPartAt(): the ms already run of the second the clock shows at "at", from a running value's
 // origin or what a held one keeps in its place ("1:05@p700/0:00/0:00"), so a stop
-// loses no time (#4112). None once a countdown has reached zero.
-function clockPartAt(raw, down, at) {
+// loses no time (#4112). None once the clock has ended by itself.
+function clockPartAt(raw, down, at, stopsAt) {
   var origin = clockOrigin(raw);
   if (origin === null) {
     var part = /@p(\\d{1,3})(\\/|$)/.exec(String(raw == null ? '' : raw));
     return part ? parseInt(part[1], 10) : 0;
   }
   var ran = Math.max(0, at - origin);
-  return down && ran >= clockSeconds(raw) * 1000 ? 0 : ran % 1000;
+  return ran >= clockRunsFor(clockSeconds(raw), down, stopsAt) * 1000 ? 0 : ran % 1000;
 }
 
 // clockSeconds(): "45:00" -> 2700 - "90" -> 90. The runtime's own parser, kept identical.
@@ -85,15 +85,23 @@ function clockFormat(total) {
   return Math.floor(total / 60) + ':' + (s < 10 ? '0' + s : s);
 }
 
+// clockRunsFor(): how many seconds a clock standing at "seconds" runs before it ends by itself: a
+// countdown at 0:00, one that counts up at its data-stop-at (#4737), any other never.
+function clockRunsFor(seconds, down, stopsAt) {
+  return down ? seconds : stopsAt === undefined ? Infinity : Math.max(0, stopsAt - seconds);
+}
+function clockEndsItself(clock) { return clock.countsDown || clock.stopsAt !== undefined; }
+
 // clockValueAt(): what a clock value reads at that instant — a held value as it stands, a
-// stamped one plus (or minus) the seconds since its origin.
-function clockValueAt(raw, down, now) {
+// stamped one plus (or minus) the seconds since its origin, no further than where it ends.
+function clockValueAt(raw, down, now, stopsAt) {
   var origin = clockOrigin(raw);
   var base = clockSeconds(raw);
   if (origin === null) return clockFormat(base);
   var elapsed = Math.floor((now - origin) / 1000);
   if (elapsed < 0) elapsed = 0;                        // a clock stamped in the future holds
-  return clockFormat(down ? Math.max(0, base - elapsed) : base + elapsed);
+  var ran = Math.min(elapsed, clockRunsFor(base, down, stopsAt));
+  return clockFormat(down ? base - ran : base + ran);
 }
 
 // ---- The wire's clock DECISION (control/matchClockWire.ts clockValueAfterUpdate, clockRowEffect) ----
@@ -121,8 +129,8 @@ function clockSlotValue(time, origin, length, sent) {
 }
 
 // clockAfterUpdate(): the clock field's value after an Update carrying "incoming". A resend never
-// erases an origin; a correction while it runs is marked "0z<when it would reach zero>" for its row.
-function clockAfterUpdate(held, incoming) {
+// erases an origin; a correction while it runs is marked "0z<when it would have ended>" for its row.
+function clockAfterUpdate(held, incoming, stopsAt) {
   if (clockOrigin(incoming) !== null) return incoming;
   if (clockSlots(incoming)) return incoming;
   var read = clockSlots(held);
@@ -131,7 +139,7 @@ function clockAfterUpdate(held, incoming) {
     if (read.slot === 'out') return clockSlotValue(time, 'out', time, time);
     if (time === read.sent) return held;
     if (time === read.time && clockOrigin(held) === null) return clockSlotValue(read.time, read.slot, read.length, time);
-    return clockSlotValue(time, clockOrigin(held) === null ? '' : '0z' + (clockOrigin(held) + clockSeconds(held) * 1000), read.length, time);
+    return clockSlotValue(time, clockOrigin(held) === null ? '' : '0z' + (clockOrigin(held) + clockRunsFor(clockSeconds(held), stopsAt === undefined, stopsAt) * 1000), read.length, time);
   }
   if (held == null || clockOrigin(held) === null) return incoming;
   return clockPlain(held) === clockPlain(incoming) ? held : incoming;
@@ -161,11 +169,11 @@ function clockRowStep(clock, msg, held, at) {
 // clockTyped(): the clock after a page sends the time in its box or cue. That is the clock's own time
 // once a press has moved it, so the same time moves nothing, as the graphic reads it
 // (matchClockUpdate), and any other is a correction, the time once last sent included (#4406).
-function clockTyped(held, incoming) {
+function clockTyped(held, incoming, stopsAt) {
   var read = clockSlots(held);
-  if (!read || clockSlots(incoming)) return clockAfterUpdate(held, incoming);
+  if (!read || clockSlots(incoming)) return clockAfterUpdate(held, incoming, stopsAt);
   if (clockPlain(incoming) === read.time) return held;
-  return clockAfterUpdate(clockSlotValue(read.time, read.slot, read.length, ''), incoming);
+  return clockAfterUpdate(clockSlotValue(read.time, read.slot, read.length, ''), incoming, stopsAt);
 }
 
 // clocksInFields(): a graphic's clocks whose wire value a page keeps in the field itself: a native
@@ -180,7 +188,7 @@ function clocksInFields(g) {
 // value last sent. One the event itself carries is a new time, and stands.
 function clocksAtZero(match, clocks, msg, wireOf, at) {
   var stopped = {};
-  var zero = match ? clockZero(wireOf(match.field)) : null;
+  var zero = match ? clockZero(match, wireOf(match.field)) : null;
   if (zero === null || at < zero || (msg.t !== 'update' && msg.t !== 'event')) return stopped;
   clocks.forEach(function (clock) {
     var held = wireOf(clock.field);
@@ -191,10 +199,10 @@ function clocksAtZero(match, clocks, msg, wireOf, at) {
   return stopped;
 }
 function clockStopsWith(match, clock) { return !!(match && clock.on && clock.on.stop.indexOf(CLOCK_NATIVE_EVENTS.stop) !== -1); }
-// When a running countdown reaches 0:00, or null for one that is held or stands there already.
-function clockZero(held) {
-  var origin = clockOrigin(held), seconds = clockSeconds(held);
-  return origin === null || seconds === 0 ? null : origin + seconds * 1000;
+// When a running clock ends by itself, or null for one that is held or stands there already.
+function clockZero(match, held) {
+  var origin = clockOrigin(held), left = clockRunsFor(clockSeconds(held), match.countsDown, match.stopsAt);
+  return origin === null || left === 0 || left === Infinity ? null : origin + left * 1000;
 }
 
 // clockVerbRows(): one row with what it does to those clocks: rows, the messages to send in order,
@@ -208,11 +216,11 @@ function clockZero(held) {
 function clockVerbRows(clocks, msg, valueOf, at, wireOf) {
   wireOf = wireOf || valueOf;
   var values = {}, before = {}, after = {}, press = null;
-  var match = clocks.filter(function (c) { return !c.on && c.countsDown; })[0];
+  var match = clocks.filter(function (c) { return !c.on && clockEndsItself(c); })[0];
   var matchHeld = match && valueOf(match.field);
   if (match && msg.payload && msg.payload[match.field] !== undefined) matchHeld = msg.payload[match.field];
   if (match && matchHeld == null) matchHeld = match.seed;
-  var zero = match ? clockZero(wireOf(match.field)) : null;
+  var zero = match ? clockZero(match, wireOf(match.field)) : null;
   var stopped = clocksAtZero(match, clocks, msg, wireOf, at);
   // Where a verb finds each clock: a time typed and not sent yet, as always, else the time at the zero.
   var stands = {};
@@ -225,9 +233,9 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf) {
     clocks.forEach(function (clock) {
       if (data[clock.field] === undefined) return;
       // A resend is one of the time the clock had before the zero held it.
-      var folded = clockTyped(valueOf(clock.field), data[clock.field]);
+      var folded = clockTyped(valueOf(clock.field), data[clock.field], clock.stopsAt);
       var atZero = stopped[clock.field];
-      if (atZero !== undefined) folded = folded === valueOf(clock.field) ? atZero : clockTyped(atZero, data[clock.field]);
+      if (atZero !== undefined) folded = folded === valueOf(clock.field) ? atZero : clockTyped(atZero, data[clock.field], clock.stopsAt);
       stands[clock.field] = folded;
       if (folded !== data[clock.field]) data[clock.field] = values[clock.field] = folded;
     });
@@ -240,9 +248,9 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf) {
     var held = stands[clock.field] !== undefined ? stands[clock.field] : valueOf(clock.field);
     var linked = clockStopsWith(match, clock);
     var effect = clockRowStep(clock, row, held, at);
-    // The match clock's Start at 0:00 starts nothing, so no clock that stops with it
+    // The match clock's Start at 0:00 or at its stop starts nothing, so no clock that stops with it
     // (matchClockWire.ts declaredClocksEffect).
-    if (linked && row.t === 'event' && row.event === CLOCK_NATIVE_EVENTS.start && clock.on.start.indexOf(row.event) !== -1 && clockSeconds(clockValueAt(matchHeld, true, at)) === 0) {
+    if (linked && row.t === 'event' && row.event === CLOCK_NATIVE_EVENTS.start && clock.on.start.indexOf(row.event) !== -1 && clockRunsFor(clockSeconds(clockValueAt(matchHeld, match.countsDown, at, match.stopsAt)), match.countsDown, match.stopsAt) === 0) {
       if (held != null && clockOrigin(held) !== null) return;
       effect = { value: clockSlottedStep(clock, { t: 'event', event: CLOCK_NATIVE_EVENTS.stop }, held == null ? clock.seed : held, at).value, when: 'after' };
     }
@@ -254,7 +262,7 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf) {
     }
     values[clock.field] = stands[clock.field] = effect.value;
     (effect.when === 'before' ? before : after)[clock.field] = effect.value;
-    if (effect.press && !(msg.t === 'update' && heard(effect.press))) press = effect.press;
+    if (effect.press && (effect.ends || !(msg.t === 'update' && heard(effect.press)))) press = effect.press;
   };
   clocks.forEach(function (clock) {
     step(clock, msg);
@@ -293,20 +301,27 @@ function clockSlottedStep(clock, msg, from, at) {
   if (msg.t === 'update') {
     var mark = read ? /^0(?:z(\\d+))?$/.exec(read.slot) : null;
     if (!mark) return null;
-    // A countdown that had run out has stopped: the time typed waits for Start (#4175).
-    if (clock.countsDown && mark[1] && at >= Number(mark[1])) return { value: clockSlotValue(time, '', length, sent), when: 'after', press: events.stop };
+    // A clock that had ended has stopped: the time typed waits for Start (#4175). One typed at or past
+    // a clock's stop ends it there and then, and the clocks that stop with it (#4737).
+    var over = clockEndsItself(clock) && !!mark[1] && at >= Number(mark[1]);
+    var ends = !over && clock.stopsAt !== undefined && clockSeconds(time) >= clock.stopsAt;
+    if (over || ends) {
+      var held = { value: clockSlotValue(time, '', length, sent), when: 'after', press: events.stop };
+      if (ends) held.ends = true;
+      return held;
+    }
     var corrected = { value: clockSlotValue(time, at, length, sent), when: 'after' };
     // This output may have seen it run out before the row came, and would refuse the next Stop.
-    if (clock.countsDown) corrected.press = events.start;
+    if (clockEndsItself(clock)) corrected.press = events.start;
     return corrected;
   }
   // The second it stands in is kept through the stop and runs on at the start (#4112).
-  var part = clockPartAt(from, clock.countsDown, at);
-  if (msg.event === events.start) return { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), at - part, length, sent), when: 'before' };
+  var part = clockPartAt(from, clock.countsDown, at, clock.stopsAt);
+  if (msg.event === events.start) return { value: clockSlotValue(clockValueAt(from, clock.countsDown, at, clock.stopsAt), at - part, length, sent), when: 'before' };
   // Interval or Full time holds a running clock exactly as Stop does, and moves no other (#4114).
   var holds = !!clock.holds && clock.holds.indexOf(msg.event) !== -1 && clockOrigin(from) !== null;
   if (msg.event === events.stop || holds) {
-    var stopped = { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), offAir ? 'out' : part ? 'p' + part : '', length, sent), when: 'after' };
+    var stopped = { value: clockSlotValue(clockValueAt(from, clock.countsDown, at, clock.stopsAt), offAir ? 'out' : part ? 'p' + part : '', length, sent), when: 'after' };
     // The graphic's own Stop, sent between the row and the value: it may have dropped the press.
     if (holds) stopped.press = events.stop;
     return stopped;

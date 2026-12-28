@@ -45,10 +45,11 @@ export function registryUrl(): string | null {
   if (process.env.NOACG_E2E_ON_BUILD !== '1') return (checked = null);
   type Chunk = { file: string; isEntry?: boolean; imports?: string[] };
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const manifest = JSON.parse(readFileSync(join(root, 'dist-e2e/.vite/manifest.json'), 'utf8')) as Record<string, Chunk>;
+  const dist = process.env.NOACG_E2E_DIST || 'dist-e2e';
+  const manifest = JSON.parse(readFileSync(join(root, dist, '.vite/manifest.json'), 'utf8')) as Record<string, Chunk>;
   const entry = manifest['src/e2eRegistry.ts'];
   if (entry?.file !== E2E_REGISTRY_URL.slice(1)) {
-    throw new Error(`dist-e2e has no registry at ${E2E_REGISTRY_URL} (found ${entry?.file ?? 'none'}): run \`npm run build:e2e\``);
+    throw new Error(`${dist} has no registry at ${E2E_REGISTRY_URL} (found ${entry?.file ?? 'none'}): run \`npm run build:e2e\``);
   }
   const seen = new Set<string>();
   const walk = (key: string): void => {

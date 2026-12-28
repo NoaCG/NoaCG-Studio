@@ -25,6 +25,9 @@ const CLOCKS = {
   // A clock that declares its own events (#769), one of them shared with the match clock.
   declared: { field: 'f7', countsDown: true, seed: '0:24', resetTo: '0:24', on: { start: ['shotStart', 'shotNew'], stop: ['shotStop', 'clockStop'], reset: ['shotReset', 'shotNew'] } },
   nativeDown: { field: 'f5', countsDown: true, seed: '45:00', resetTo: '45:00' },
+  // Clocks that count up and stop by themselves (#4737), the match clock and a further one.
+  nativeStops: { field: 'f5', countsDown: false, stopsAt: 1200, seed: '0:00', resetTo: '0:00', holds: ['final', 'interval'] },
+  declaredStops: { field: 'f7', countsDown: false, stopsAt: 27, seed: '0:00', resetTo: '0:00', on: { start: ['shotStart', 'shotNew'], stop: ['shotStop', 'clockStop'], reset: ['shotReset', 'shotNew'] } },
   importedUp: { field: 'f2', countsDown: false, seed: '0:00', resetTo: '0:00', events: IMPORTED, startsOnTake: false },
   duration: { field: 'f2', countsDown: true, seed: '0:30', resetTo: '0:30', events: IMPORTED, startsOnTake: true },
   target: { field: 'f2', countsDown: true, seed: '5:00@1800000000000', resetTo: '5:00@1800000000000', events: IMPORTED, fixedInstant: true },
@@ -41,7 +44,7 @@ const ROWS = [
   ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal', 'interval', 'final', 'nextPeriod', 'shotStart', 'shotStop', 'shotReset', 'shotNew'].map((event) => ({ t: 'event', event })),
   { t: 'event', event: 'nextPeriod', payload: { f5: '5:00' } }, { t: 'event', event: 'nextPeriod', payload: { f6: '2' } },
 ];
-const INCOMING = ['0:30', '0:25', '0:18', '1:10', '0:30@1800000005000', '0:20@/0:30/0:20'];
+const INCOMING = ['20:00', '25:00', '0:30', '0:25', '0:18', '1:10', '0:30@1800000005000', '0:20@/0:30/0:20'];
 
 test('an off-air duration Take counts the field even after the same value was an on-air correction (#1884)', () => {
   const held = '0:24@out/0:05/0:30';
@@ -72,18 +75,20 @@ test('the exported pages fold an Update into the clock exactly as the wire does'
   let cases = 0;
   for (const held of HELD) {
     for (const incoming of INCOMING) {
-      assert.equal(page.clockAfterUpdate(held, incoming), clockValueAfterUpdate(held, incoming), `${held} <- ${incoming}`);
-      cases += 1;
+      for (const stopsAt of [undefined, 27, 1200]) {
+        assert.equal(page.clockAfterUpdate(held, incoming, stopsAt), clockValueAfterUpdate(held, incoming, stopsAt), `${held} <- ${incoming}, stop ${stopsAt}`);
+        cases += 1;
+      }
     }
   }
-  assert.equal(cases, HELD.length * INCOMING.length);
+  assert.equal(cases, HELD.length * INCOMING.length * 3);
 });
 
 test('the exported pages read every row as the same clock move as the wire', () => {
   let moved = 0;
   for (const [name, clock] of Object.entries(CLOCKS)) {
     for (const held of HELD) {
-      const rows = [...ROWS, ...INCOMING.map((v) => ({ t: 'update', data: { [clock.field]: clockValueAfterUpdate(held, v) } }))];
+      const rows = [...ROWS, ...INCOMING.map((v) => ({ t: 'update', data: { [clock.field]: clockValueAfterUpdate(held, v, clock.stopsAt) } }))];
       for (const msg of rows) {
         // An update's effect reads the value it has just written, as the renderer's does.
         const wireHeld = msg.t === 'update' ? msg.data[clock.field] : held;

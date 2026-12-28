@@ -23,7 +23,7 @@ globalThis.addEventListener ??= () => {};
 globalThis.CustomEvent ??= class { constructor(type) { this.type = type; } };
 globalThis.dispatchEvent ??= () => true;
 
-const { agreedEdit, asCell, bookOf, bookView, declinedOf, EMPTY_ROWS, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember } = await import('../src/control/cueBook.ts');
+const { agreedEdit, asCell, bookOf, bookView, declinedOf, EMPTY_ROWS, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember } = await import('../src/control/cueBook.ts');
 const { bookFile } = await import('../src/control/bookFile.ts');
 const { parseWorkbook } = await import('../src/control/fileSource.ts');
 const { loadShows, updateShowCue, upsertShow, writeCueBook, removeShowCue } = await import('../src/model/shows.ts');
@@ -276,7 +276,8 @@ test('a chosen copy: agreement is no change that was read, and what copies broug
   updateShowCue('show', 'a', { values: { f0: 'Anna B' } });
   const seen = look(mixed, { chosen: true });
   assert.deepEqual(ticks(seen), { a: true, c: true });
-  assert.equal(press(mixed, seen), null);
+  assert.deepEqual(ticks(look(mixed, { chosen: true })), { a: true, c: true }, 'closed and chosen again');
+  assert.equal(press(mixed, look(mixed, { chosen: true })), null);
   // Two copies, a correction, and the first copy saved over the remembered file.
   file = await made();
   let from = copy('B2');
@@ -303,13 +304,33 @@ test('words that moved by one row are not ticked', async () => {
   const [empty] = empties(fresh);
   assert.deepEqual(moved((f) => move(f, 'c', empty)), [true, [[empty, false]]], 'dragged to an empty row');
   assert.deepEqual(moved((f) => { type(f, 'a', 'Title', 'Presenter'); type(f, 'b', 'Title', 'Host'); }), [false, [['a', true], ['b', true]]], 'a title handed over');
+  // A guest typed at the top, the others' words moved down: nobody's words are lost by the ticks as they stand.
+  const down = (cols) => (f) => { move(f, 'c', empty, cols); move(f, 'b', 'c', cols); move(f, 'a', 'b', cols); cols.forEach((c) => { rowOf(f, 'a')[c] = 'Nina'; }); };
+  const all = ['a', 'b', 'c', empty].map((id) => [id, false]);
+  assert.deepEqual(moved(down([0, 1, 2])), [true, all], 'a guest typed at the top');
+  assert.deepEqual(moved(down([1])), [true, all], 'the same in one column');
+  assert.deepEqual(moved((f) => { move(f, 'b', 'c'); move(f, 'a', 'b'); type(f, 'a', 'Name', 'Nina'); }), [true, all.slice(0, 3)], 'over the last one');
+  assert.deepEqual(moved((f) => { move(f, 'c', empty); type(f, 'c', 'Cue', 'Nina'); type(f, 'c', 'Name', 'Nina'); type(f, 'c', 'Title', 'Poet'); }), [true, all.slice(2)], 'one guest moved, and a new one in the old place');
+  // A fourth Guest who stays one: only the corrected name.
+  updateShowCue('show', 'a', { values: { f1: 'Guest' } });
+  updateShowCue('show', 'b', { values: { f1: 'Host' } });
+  updateShowCue('show', 'c', { values: { f1: 'Baker' } });
+  const [four] = empties(await made());
+  upsertShow({ ...show(), cues: [...show().cues, cue(four, 'g1', 'Dora', { f0: 'Dora', f1: 'Guest' })] });
+  const guests = await made();
+  type(guests, 'b', 'Title', 'Guest');
+  type(guests, 'c', 'Title', 'Host');
+  type(guests, four, 'Name', 'Dora K');
+  assert.deepEqual(ticks(look(guests)), { b: false, c: false, [four]: true }, 'a title that stays with its cue too');
+  store.clear();
+  upsertShow(showOf());
   // One column sorted alone, most of it empty.
   updateShowCue('show', 'b', { values: { f1: '' } });
   updateShowCue('show', 'c', { values: { f1: '' } });
   const file = await made();
   move(file, 'a', 'c', [2]);
   const { list } = look(file);
-  assert.deepEqual([list.moved, ticks({ list })], [true, { a: false, c: false }]);
+  assert.deepEqual([list.moved, ticks({ list }), list.lines.map((l) => l.moved)], [true, { a: false, c: false }, [true, true]]);
 });
 
 test('a teammate’s change that came during the save is seen, and names compare without their spaces', async () => {
@@ -424,6 +445,36 @@ test('a file that is not this production’s is not read', async () => {
   const kit = await parseWorkbook(readFileSync(new URL('../public/packs/home-ice/home-ice-sheet-example.xlsx', import.meta.url)));
   assert.match(readBook(kit.sheets).error, /Import cues/);
   assert.equal((await parseWorkbook(new Uint8Array([1, 2, 3]))).ok, false);
+});
+
+test('a new cue’s name with a line break is stored as one line, and its row is seen to have landed', async () => {
+  const file = await made();
+  const [row] = empties(file);
+  type(file, row, 'Cue', 'Dora\nHolm');
+  assert.equal(press(file, look(file)), null);
+  assert.equal(words(row)[0], 'Dora Holm');
+  const { lines, differs } = look(file).list;
+  assert.deepEqual([lines, differs], [[], []]);
+});
+
+test('a list made again: a cue on air keeps the tick a person gave it only while its line is the same', async () => {
+  const file = await made();
+  type(file, 'a', 'Title', 'B');
+  type(file, 'b', 'Title', 'Cook');
+  const air = { cues: new Set(['a']), folders: new Set() };
+  const { list } = look(file, { air });
+  const was = { list, ticked: new Set(['a', 'b']) };
+  assert.deepEqual([...keptTicks(was, look(file, { air }).list)], ['a', 'b']);
+  assert.deepEqual([...keptTicks(was, look(file, { air: { cues: new Set(['a', 'b']), folders: new Set() } }).list)], ['a'], 'gone on air since');
+  updateShowCue('show', 'a', { values: { f1: 'Mine' } });
+  assert.deepEqual([...keptTicks(was, look(file, { air }).list)], ['b'], 'changed in NoaCG since');
+  // On air before, and now its words have moved too, or it seems so.
+  assert.deepEqual([...keptTicks({ list, ticked: new Set(['a']) }, { ...list, lines: list.lines.map((l) => ({ ...l, moved: true })) })], []);
+  type(file, 'b', 'Title', 'B');
+  // In doubt before for another reason.
+  const both = look(file).list;
+  const kept = (now) => [...keptTicks({ list: both, ticked: new Set(['a']) }, look(file, { air: now }).list)];
+  assert.deepEqual([kept(AIR), kept(air), kept({ cues: null, folders: new Set() })], [['a'], [], []]);
 });
 
 test('a filled empty row is one new cue, once, made like the last one', async () => {

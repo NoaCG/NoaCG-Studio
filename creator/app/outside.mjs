@@ -2,10 +2,12 @@
 // calls come from here, never from the page of the window, and nobody waits long for an answer.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { hears, line as oneLine, ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
+import { hear, listens } from '../src/listen.mjs';
+import { fits, hears, line as oneLine, ografControls, pageControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
 
 const PATIENCE = 3000;
 const LOADING = 15_000;
+const HEARING = 4000;
 const SETTLED = 2500; // after this the graphic has come in
 const LONGEST = 45_000; // for all of a try. A page can end its answers at any moment of it
 const LATER = 1500; // a font or a picture can be missed a moment after the press
@@ -21,11 +23,11 @@ const within = (ms, work) => Promise.race([work, later(ms)]);
 /** Runs code in the page of a graphic. @returns {Promise<unknown>} undefined when it did not answer, null when that failed */
 const ask = (page, code) => within(PATIENCE, (async () => await page.executeJavaScript(code) ?? null)().catch(() => null));
 
-/** The controls of a graphic, or null when its page did not answer. */
-async function controlsOf(page, { format, manifest }) {
-  if (format === 'ograf') return ografControls(manifest);
-  const said = await ask(page, reads());
-  return said === undefined ? null : spxControls(said);
+/** Closes a window that nobody sees. One whose page never answers does not end by a kind word. */
+async function away(window) {
+  if (window.isDestroyed()) return;
+  if (await within(PATIENCE, window.webContents.executeJavaScript('1').catch(() => 1)) === undefined) window.webContents.forcefullyCrashRenderer();
+  window.destroy();
 }
 
 export class Templates {
@@ -37,14 +39,60 @@ export class Templates {
   #here = [];
   #marks = 0;
 
-  /** @param {{ frame: (name: string) => object|undefined, window: () => object, folder: string, onChange: () => void }} options
-   *   `window` opens one out of sight, `folder` is where a picture for an agent lies */
+  /** By the same address: what was heard in a page that does not say which fields it has. */
+  #heard = new Map();
+  #listening = Promise.resolve();
+
+  /** @param {{ frame: (name: string) => object|undefined, window: () => object, ear: () => Promise<object>, folder: string, onChange: () => void }} options
+   *   `window` opens one out of sight, `ear` one that is only listened to, `folder` is where a picture for an agent lies */
   constructor(options) { Object.assign(this, options); }
 
   follow(graphics) {
     this.#here = graphics;
     for (const [origin, { leaving }] of this.#all) if (!graphics.some((one) => one.origin === origin)) clearTimeout(leaving);
-    for (const all of [this.#all, this.#tries]) for (const origin of all.keys()) if (!graphics.some((one) => one.origin === origin)) all.delete(origin);
+    for (const { origin, elsewhere } of graphics) {
+      const one = this.#all.get(origin);
+      const fields = elsewhere?.fields;
+      if (elsewhere?.format !== 'html' || !one?.controls || JSON.stringify(one.fields) === JSON.stringify(fields)) continue;
+      // The person named a field, or took one away.
+      one.fields = fields;
+      void this.#heard.get(origin)?.done.then((said) => { one.controls = pageControls(said, fields); this.onChange(); }).catch(() => {});
+    }
+    for (const all of [this.#all, this.#tries, this.#heard]) for (const origin of all.keys()) if (!graphics.some((one) => one.origin === origin)) all.delete(origin);
+  }
+
+  /** The controls of a graphic, or null when its page did not answer. Throws when it is the computer's fault. */
+  async #controlsOf(page, { origin, changes, address, width, height, elsewhere: { format, manifest, fields } }) {
+    if (format === 'ograf') return ografControls(manifest);
+    if (format === 'html') {
+      if (this.#heard.get(origin)?.changes !== changes) {
+        // A computer that was busy for once is no fault of the page.
+        const done = this.#listening.then(async () => await this.#listen(address, width, height) ?? await this.#listen(address, width, height));
+        const one = { changes, done };
+        this.#listening = done.catch(() => { if (this.#heard.get(origin) === one) this.#heard.delete(origin); });
+        this.#heard.set(origin, one);
+      }
+      return pageControls(await this.#heard.get(origin).done, fields);
+    }
+    const said = await ask(page, reads());
+    return said === undefined ? null : spxControls(said);
+  }
+
+  /** Each attempt has a page that has just loaded, in a window of its own. */
+  #listen(address, width, height) {
+    return hear(async (...how) => {
+      const window = await this.ear(width, height);
+      try {
+        if (!await within(LOADING, window.loadURL(address).then(() => true, () => false))) return null;
+        return await within(HEARING, window.webContents.executeJavaScript(listens(...how)).catch(() => null)) ?? null;
+      } finally { await away(window); }
+    }, fits);
+  }
+
+  /** Plays one once, for its small picture. */
+  async playOnce(page, graphic) {
+    const controls = await this.#controlsOf(page, graphic);
+    if (controls) await ask(page, presses('play', valuesFor(graphic.elsewhere, controls, {})));
   }
 
   /** What the page of the window shows, all of it plain. */
@@ -53,7 +101,8 @@ export class Templates {
     const tried = this.#tries.get(origin);
     const gone = missing().map((address) => { try { return oneLine(decodeURIComponent(address).replace(/^\/+/, '')); } catch { return address; } });
     return {
-      format, came, controls, typed, asked, faults,
+      format, came, typed, asked, faults,
+      controls: controls && Object.fromEntries(Object.entries(controls).filter(([name]) => !['starts', 'schema'].includes(name))),
       // One without steps goes away by itself.
       on: on && controls?.steps !== 0,
       left: gone.filter((name) => out.includes(name)), missing: gone.filter((name) => !out.includes(name)),
@@ -68,13 +117,20 @@ export class Templates {
   }
 
   /** The frame of a graphic has loaded, for the first time or because its files changed. What was on comes back. */
-  async loaded({ name, origin, elsewhere }) {
+  async loaded(graphic) {
+    const { name, origin, elsewhere } = graphic;
     const frame = this.frame(name);
     if (!frame) return;
     const mark = this.#marks += 1;
     const begun = await ask(frame, `document.readyState === 'complete' && !globalThis.creatorBegun && (globalThis.creatorBegun = ${mark})`);
     if (begun !== mark && begun !== undefined) return;
-    const controls = begun === undefined ? null : await controlsOf(frame, elsewhere);
+    let controls = begun === undefined ? null : await this.#controlsOf(frame, graphic).catch(() => null);
+    if (controls && elsewhere.format === 'html') {
+      // Listening takes a while, and the page can have loaded again since. Without an answer it is only busy.
+      const still = await ask(frame, `globalThis.creatorBegun === ${mark}`);
+      if (still === undefined) controls = null;
+      else if (still !== true) return;
+    }
     if (!controls) {
       // A page that was busy for once is asked again, as long as it is there. One that has loaded since has a mark of its own.
       await later(LATER);
@@ -84,8 +140,8 @@ export class Templates {
       return;
     }
     const one = this.#about(origin);
-    Object.assign(one, { controls, format: elsewhere.format });
-    void this.#listen(frame, one, mark).catch(() => { /* it is gone */ });
+    Object.assign(one, { controls, format: elsewhere.format, fields: elsewhere.fields });
+    void this.#follow(frame, one, mark).catch(() => { /* it is gone */ });
     if (one.on) await this.#press(frame, one, 'play', valuesFor(elsewhere, controls, one.typed));
     else await this.#hear(frame, one);
   }
@@ -130,7 +186,7 @@ export class Templates {
   }
 
   /** Hears of every later fault too: an animation can break at its end, and a picture can be missed then. */
-  async #listen(frame, one, mark) {
+  async #follow(frame, one, mark) {
     for (let seen = 0; ;) {
       seen = await frame.executeJavaScript(hears(mark, seen));
       if (!Number.isInteger(seen)) return;
@@ -161,22 +217,21 @@ export class Templates {
   }
 
   async #try(graphic, one) {
+    // Others can be before it, and that is no time of its own.
+    if (graphic.elsewhere.format === 'html') await this.#controlsOf(null, graphic);
     const window = this.window(graphic.width, graphic.height);
-    const { webContents: page } = window;
     try {
       return await within(LONGEST, this.#play(window, graphic, one)) ?? bad(STUCK);
-    } finally {
-      // One that never answers does not end by a kind word either.
-      if (!window.isDestroyed()) { if (await within(PATIENCE, page.executeJavaScript('1').catch(() => 1)) === undefined) page.forcefullyCrashRenderer(); window.destroy(); }
-    }
+    } finally { await away(window); }
   }
 
-  async #play(window, { address, width, elsewhere }, one) {
+  async #play(window, graphic, one) {
+    const { address, width, elsewhere } = graphic;
     const { webContents: page } = window;
     const loaded = await within(LOADING, window.loadURL(address).then(() => true, () => false));
     if (loaded === undefined) return bad(STUCK);
     if (!loaded) return bad('Its page cannot be loaded.');
-    const controls = await controlsOf(page, elsewhere);
+    const controls = await this.#controlsOf(page, graphic);
     if (!controls) return bad(STUCK);
     if (controls.wrong) return bad(`${controls.wrong}.`);
     if (await ask(page, presses('play', valuesFor(elsewhere, controls, {}))) === undefined) return bad(STUCK);
@@ -210,10 +265,4 @@ export class Templates {
     await fs.writeFile(file, picture);
     return { bytes: picture, file };
   }
-}
-
-/** Plays one once, for its small picture. */
-export async function playOnce(page, { elsewhere }) {
-  const controls = await controlsOf(page, elsewhere);
-  if (controls) await ask(page, presses('play', valuesFor(elsewhere, controls, {})));
 }

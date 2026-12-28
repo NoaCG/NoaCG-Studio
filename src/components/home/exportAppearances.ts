@@ -8,17 +8,19 @@
 import { adjustedGraphics, exportAppearances, needsBox, type ExportAppearances } from '../../control/exportAppearance';
 import { appearanceOf, effectiveAdjust, measureStyleKey, type Measurement } from '../../control/cueAdjust';
 import { activeEntryValues, CONTROLLER_TARGET, type settledLoads } from '../../export/showExport';
+import { withLookLogoBaked } from '../../export/lookLogo';
 import { loadGraphics, templateForSavedGraphic } from '../../model/library';
 import type { Show } from '../../model/shows';
 import { measureCue, type PreviewStyle } from './measureCue';
-import { assetDataIn, facesCss, resolveStyle } from '../../control/cueStyle';
+import { assetDataIn, documentStyle, resolveStyle } from '../../control/cueStyle';
 import { lookForOf, lookStyleContext, withLookAssets } from '../../control/productionLook';
 import { isGraphicCue } from '../../model/controlCue.ts';
 
 /** `settled`: what each settled scene file loads with, instead of the graphic's own sample. */
-export async function measureExportAppearances(show: Show, targetId: string, settled?: ReturnType<typeof settledLoads>): Promise<ExportAppearances | undefined> {
+export async function measureExportAppearances(from: Show, targetId: string, settled?: ReturnType<typeof settledLoads>): Promise<ExportAppearances | undefined> {
+  // The look's logo as the package holds it: the design's own picture.
+  const { show, library: lib } = withLookLogoBaked(from, loadGraphics());
   const cues = show.cues ?? [];
-  const lib = loadGraphics();
   const pool = show.graphics.map((g) => templateForSavedGraphic(g, lib));
   // The production look, as on air: each graphic takes what its stylesheet paints with.
   const lookFor = lookForOf(show, pool);
@@ -31,7 +33,7 @@ export async function measureExportAppearances(show: Show, targetId: string, set
   // style goes into the hidden document and into the key (a colour does neither).
   const styleOf = (graphicId: string, graphicAdjust: unknown, cueAdjust?: unknown): PreviewStyle | null => {
     const style = resolveStyle(effectiveAdjust(graphicAdjust, cueAdjust, lookFor?.(graphicId)), imported);
-    return style ? { id: measureStyleKey(appearanceOf(null, style)), vars: style.vars ?? null, faces: facesCss(style.fonts, assetData) } : null;
+    return style ? { id: measureStyleKey(appearanceOf(null, style)), ...documentStyle(style, assetData) } : null;
   };
   const seen = new Map<string, Promise<Measurement | null>>();
   const measure = (graphicId: string, values: Record<string, string>, style: PreviewStyle | null) => {
