@@ -24,6 +24,7 @@ const REHEARSAL = { air: false, limit: new AbortController().signal };
 
 function rig(over = {}) {
   const calls = [];
+  const given = [];
   const on = new Set();
   let at;
   const list = createPracticeList(() => Date.UTC(2026, 11, 25, 12));
@@ -43,6 +44,8 @@ function rig(over = {}) {
     keeps: () => false,
     stepAt: () => at, missed: () => undefined, said: () => '',
     list,
+    fixed: () => ['f8'],
+    give: (id, values) => { given.push([id, values]); page.cues = page.cues.map((c) => (c.id === id ? { ...c, values: { ...c.values, ...values } } : c)); },
     open: () => ({ locked: ['c4'], files: ['c2'], devices: [{ name: 'Desk', cueId: 'c4' }], outputs: [] }),
     ...over,
   };
@@ -51,7 +54,7 @@ function rig(over = {}) {
     graphicOf: (c) => (c.sourceId === 'g1' ? 'Name' : null), typing: () => false,
     offer: { list: () => ({ graphics: [] }), act: async () => ({ outcome: 'accepted' }) },
     allOutKeeps: new Set(),
-    verbs: { takeGraphic: async (c) => { calls.push(['graphic', c.id]); return { ok: true, note: '' }; } },
+    verbs: { takeGraphic: async (c) => { calls.push(['graphic', c.id, c.values.f0]); return { ok: true, note: '' }; } },
     practice: { ...ways, proof: {} },
   };
   const read = () => agentState(page);
@@ -60,7 +63,7 @@ function rig(over = {}) {
     const rev = [...state.cues, ...(state.practice?.folders ?? [])].find((c) => c.id === target)?.rev;
     return runAgentPress({ n: 1, verb, target, rev, practice: true, ...extra }, () => page, REHEARSAL);
   };
-  return { page, press, read, calls, on, list };
+  return { page, press, read, calls, on, list, given };
 }
 
 test('Q16: every cue and folder runs by the page\'s own ways, and a graphic as in any rehearsal', async () => {
@@ -183,4 +186,91 @@ test('a long list stays inside what the database takes, the newest rows first', 
   const { practice } = read();
   assert.ok(practice.rows.length > 5 && practice.rows.at(-1).notes[0] === '79');
   assert.ok(new TextEncoder().encode(JSON.stringify(practice)).length < 50_000);
+});
+
+// ── Q19: values with a press ─────────────────────────────────────────────────────────────────────
+
+const FIELDS = [
+  { key: 'f0', label: 'Name', kind: 'text' }, { key: 'f1', label: 'Points', kind: 'number' }, { key: 'f2', label: 'Out', kind: 'toggle' },
+  { key: 'f3', label: 'Side', kind: 'select', options: [{ value: 'home' }, { value: 'away' }] }, { key: 'f4', label: 'Logo', kind: 'image' }, { key: 'f5', label: 'Shade', kind: 'color' }, { key: 'f8', label: 'Score', kind: 'number' },
+];
+const giving = (over) => {
+  const r = rig(over);
+  r.page.fieldsOf = () => FIELDS;
+  return r;
+};
+
+test('Q19: a value given with a take is in the cue before the graphic goes up, and the state says that the page takes them', async () => {
+  const { press, given, calls, read } = giving();
+  assert.equal(read().practice.values, true);
+  assert.deepEqual(await press('take', 'c1', { values: { f0: 'Nalle', f1: '38,42', f3: 'home', f5: '#0b6e6e' } }), { n: 1, outcome: 'ran', note: '', label: 'Anna' });
+  assert.deepEqual(given, [['c1', { f0: 'Nalle', f1: '38.42', f3: 'home', f5: '#0b6e6e' }]]);
+  assert.deepEqual(calls, [['graphic', 'c1', 'Nalle']]);
+});
+
+test('Q19: what cannot be given is refused before anything is written, and no refusal quotes a value', async () => {
+  const { page, press, given, calls } = giving();
+  for (const [values, why] of [
+    [{ f0: 'SECRET', f9: 'SECRET' }, /no such field.*f0, f1/], [{ f0: 'SECRET', f8: '1' }, /f8 comes from/], [{ f1: 'SECRET' }, /number/], [{ f2: 'SECRET' }, /switch/],
+    [{ f3: 'SECRET' }, /home, away/], [{ f4: 'SECRET' }, /picture/], [{ f5: 'SECRET' }, /colour/], [{ f0: 7 }, /cannot hold/], [{}, /not ones/], ['SECRET', /not ones/], [null, /not ones/],
+  ]) {
+    const r = await press('take', 'c1', { values });
+    assert.equal(r.outcome, 'refused');
+    assert.match(r.note, why);
+    assert.doesNotMatch(r.note, /SECRET/);
+  }
+  const values = { f0: 'Nalle' };
+  for (const [verb, target] of [['next', 'c1'], ['out', 'c1'], ['all-out', ''], ['action', 'Name'], ['take', 'f1'], ['take', 'c2'], ['take', 'c4']]) assert.equal((await press(verb, target, { values })).outcome, 'refused', `${verb} ${target}`);
+  assert.match((await press('take', 'c1', { values, rev: 'old' })).note, /edited since/);
+  assert.match((await press('update', 'c1', { values })).note, /not on/);
+  page.typing = () => true;
+  assert.match((await press('take', 'c1', { values })).note, /typing/);
+  assert.deepEqual([given, calls], [[], []]);
+});
+
+test('Q19: only a practice takes values, from a press made for one, and never a page on air', async () => {
+  const { page, press, given, calls } = giving();
+  const values = { f0: 'Nalle' };
+  assert.match((await press('take', 'c1', { values, practice: undefined })).note, /only in a practice/);
+  const { practice } = page;
+  delete page.practice;
+  assert.match((await press('take', 'c1', { values })).note, /only in a practice/);
+  page.practice = practice;
+  page.published = true;
+  const onAir = await runAgentPress({ n: 1, verb: 'take', target: 'c1', values, practice: true }, () => page, { ...REHEARSAL, air: true });
+  assert.match(onAir.note, /only in a practice/);
+  assert.deepEqual([given, calls], [[], []]);
+});
+
+test('Q19: a Stop, typing or an edit while the page draws the values wins over the press', async () => {
+  const meanwhile = async (change) => {
+    const stop = new AbortController();
+    const r = giving({ give: (id, values) => { setTimeout(() => {
+      r.page.cues = r.page.cues.map((c) => (c.id === id ? { ...c, values: { ...c.values, ...values } } : c));
+      change(r.page, stop);
+    }, 30); } });
+    const rev = r.read().cues[0].rev;
+    const done = await runAgentPress({ n: 1, verb: 'take', target: 'c1', rev, values: { f0: 'Nalle' }, practice: true }, () => r.page, { air: false, limit: stop.signal });
+    return [done.outcome, done.note, r.calls];
+  };
+  const said = 'The values stay in the cue until the practice ends.';
+  assert.deepEqual(await meanwhile(() => {}), ['ran', '', [['graphic', 'c1', 'Nalle']]]);
+  assert.deepEqual(await meanwhile((_, stop) => stop.abort()), ['refused', `It was stopped before it was pressed. ${said}`, []]);
+  assert.deepEqual(await meanwhile((page) => { page.typing = () => true; }), ['refused', `Somebody is typing in this cue. ${said}`, []]);
+  assert.deepEqual(await meanwhile((page) => { page.cues = page.cues.map((c) => ({ ...c, values: { ...c.values, f1: '9' } })); }), ['refused', `The cue was edited since you read it. Read it again. ${said}`, []]);
+  assert.deepEqual(await meanwhile((page) => { delete page.practice; }), ['refused', 'The practice has ended.', []]);
+});
+
+test('Q19: a page that never shows the values is not pressed, and one drawn late in a covered window is', async () => {
+  const never = giving({ give: () => {} });
+  const r = await never.press('take', 'c1', { values: { f0: 'Nalle' } });
+  assert.match(r.note, /did not show the values in time/);
+  assert.deepEqual(never.calls, []);
+  // One timer that comes long after the limit finds the cue drawn.
+  const late = giving({ give: (id, values) => {
+    const real = Date.now;
+    setTimeout(() => { late.page.cues = late.page.cues.map((c) => (c.id === id ? { ...c, values: { ...c.values, ...values } } : c)); const at = real() + 5_000; Date.now = () => at; }, 1);
+    setTimeout(() => { Date.now = real; }, 200);
+  } });
+  assert.equal((await late.press('take', 'c1', { values: { f0: 'Nalle' } })).outcome, 'ran');
 });

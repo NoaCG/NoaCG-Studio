@@ -105,8 +105,9 @@ export const ig26: TemplateVariant = defineInfographicVariant(
   font-weight: 500;                /* matches the heading's weight */
   letter-spacing: var(--label-tracking);  /* the house's wide label tracking */
   color: var(--text-dim);          /* dimmed — never full accent twice in one header */
-  white-space: nowrap;             /* "Matchday 24" stays on one line */
-  text-wrap: nowrap;               /* the longhand that beats the assembler's \`balance\` */
+  max-width: 60%;                  /* past this it wraps, so the heading keeps a column */
+  white-space: normal;             /* "Matchday 24" still stays on one line */
+  text-align: right;               /* wrapped rows keep to the panel's right edge */
 }
 
 /* The rule — a thin dim keyline under the header. */

@@ -69,11 +69,11 @@ export type InsertResult = { template: SpxTemplate; selector: string } | { error
 // so they are not in the host's list: its long names wrap as they did before #3108, which is no
 // regression, and refusing the insert over it would be one.
 const SCAFFOLD_FUNCTIONS = new Set([
-  'keptWordOverflow', 'fitOneKeptLine', 'keptWordsChanged', 'fitKeptWords',
+  'keptWordOverflow', 'drawnMark', 'fitOneKeptLine', 'keptWordsChanged', 'fitKeptWords',
   'setFieldValue', 'pictureAddress', 'update', 'play', 'stop', 'next', 'motionSpeed',
   'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageOneRow', 'stageTurn', 'stageRectWidth', 'stageTextWidth',
   'stageContentWidth', 'stageLayoutHeight', 'fitStagedText', 'fitOneStagedLine', 'stageUnpin',
-  'holdStageHeight', 'holdStageStrips', 'holdOneStageBox', 'drawnBoxOf', 'stagePaints', 'stageIsFigure', 'stageRowCount', 'stageForgetLateFaces',
+  'holdStageHeight', 'holdStageStrips', 'holdOneStageBox', 'drawnBoxOf', 'stagePaints', 'stageIsFigure', 'stageRowCount', 'stageOutgrown', 'stageDesignSize', 'stageAlone', 'stageBrokenWord', 'stageForgetLateFaces',
   'stageOnPage', 'stageCalibrate', 'stageContentOf', 'stageSwapContent', 'stageHoldForPage', 'stageStillHeld',
 ]);
 

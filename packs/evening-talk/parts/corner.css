@@ -1,0 +1,11 @@
+.corner { position: absolute; right: 96px; top: 56px; opacity: 0; }
+.corner-box { display: flex; align-items: stretch; }
+.corner-panel { display: flex; align-items: center; padding: S(8) S(24) S(10); }
+.corner-valance { flex: none; display: flex; }
+.corner-strip { display: flex; align-items: center; padding: S(8) S(22) S(6); }
+.corner-hem { height: S(13); }
+.corner-show { max-width: 760px; font-size: Z(32); font-weight: 800; line-height: 1.2; }
+.corner-word { max-width: 420px; font-size: Z(30); font-weight: 700; line-height: 1.2; }
+.corner-logo { flex: none; }
+.corner-logo img { max-width: S(200); max-height: S(40); }
+.corner-logo.has-image + .corner-show:not(.is-empty) { margin-left: S(18); }

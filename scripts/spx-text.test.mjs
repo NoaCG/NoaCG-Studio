@@ -247,7 +247,8 @@ test('a file that is named none is a file', () => {
 
 /** The package's own script for a graphic with one file list field. */
 const packaged = (templateJs, field) =>
-  spxTextScript({ fields: [{ field, ftype: 'filelist' }], html: '', js: templateJs }).replace(/<\/?script[^>]*>/g, '');
+  inTag(spxTextScript({ fields: [{ field, ftype: 'filelist' }], html: '', js: templateJs }));
+const inTag = (tag) => tag.slice(tag.indexOf('>') + 1, tag.lastIndexOf('</script>'));
 
 test('the Picture graphic, which has no setFieldValue, hides on no file', () => {
   const { el, spxUpdate } = page({ script: packaged(PICTURE_JS, 'f0'), templateJs: PICTURE_JS });
