@@ -20,6 +20,10 @@ internal names.
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
 
+- **The browser that checks a graphic has the network limits of NoaCG Creator's window.** While `validate`,
+  `screenshot`, `inspect` and `stinger` look at a graphic, their browser connects to NoaCG's own page and to nothing
+  else. On a network with a proxy the browser finds that page as before.
+
 ## 0.24.0 - 2026-12-27
 
 This version turns a transition graphic into the file a mixer plays, and makes tables that put themselves in order.
