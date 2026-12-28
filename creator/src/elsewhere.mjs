@@ -74,7 +74,9 @@ export const lettersOf = (bytes) => /<meta\b[^<>]*\bcharset\s*=\s*["']?([\w-]{1,
 export function inLetters(bytes, letters = lettersOf(bytes)) {
   const marked = { fffe: 'utf-16le', feff: 'utf-16be' }[bytes.toString('hex', 0, 2)];
   const today = !marked && !letters && new TextDecoder().decode(bytes);
-  if (today && /[^\p{ASCII}\ufffd]/u.test(today)) return today;
+  const many = (signs) => today.match(signs)?.length ?? 0;
+  // Two old letters can look like one of today by chance.
+  if (today && many(/[^\p{ASCII}\ufffd]/gu) > many(/\ufffd/g)) return today;
   for (const [one, fatal] of [[marked ?? 'utf-8', !marked], [letters ?? 'windows-1252', false]]) try { return new TextDecoder(one, { fatal }).decode(bytes); } catch { /* not in these */ }
   return new TextDecoder('windows-1252').decode(bytes);
 }

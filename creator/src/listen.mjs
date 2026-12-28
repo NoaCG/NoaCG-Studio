@@ -56,7 +56,21 @@ async function listen({ at, has, inForm, send }, form, guess, past, most, long) 
 
   const all = () => [...document.querySelectorAll('body *')].filter((one) => !/^(script|style|template|noscript)$/i.test(one.tagName)).slice(0, 5000);
   const words = (one) => [...one.childNodes].filter(({ nodeType, nodeName }) => (nodeType === 1 && !/^(script|style)$/i.test(nodeName)) || nodeType === 3).map((node) => (node.nodeName === 'BR' ? '\n' : node.textContent.replace(/\s+/g, ' '))).join('').replace(/ *\n */g, '\n').trim();
-  const before = new Map(all().map((one) => [one, { text: words(one), styled: one.children.length > 0, attributes: Object.fromEntries([...one.attributes].map(({ name, value }) => [name, value])) }]));
+  /** Where each element is in the page: which child it is, from the outside in. */
+  const placesOf = (elements) => {
+    const [places, children] = [new Map(), new Map()];
+    for (const one of elements) {
+      const above = one.parentElement;
+      children.set(above, (children.get(above) ?? 0) + 1);
+      places.set(one, `${places.get(above) ?? ''}/${one.tagName}${children.get(above)}`);
+    }
+    return places;
+  };
+  const before = new Map();
+  for (const [one, place] of placesOf(all())) {
+    const was = { text: words(one), styled: one.children.length > 0, attributes: Object.fromEntries([...one.attributes].map(({ name, value }) => [name, value])) };
+    before.set(one, was).set(place, was);
+  }
   /** Names to try, each with what stands there now. Some are fields also when the page takes no notice of them. */
   const names = new Map();
   const add = (name, start, sure = false, styled = false) => { if (name && name.length <= 200 && (names.size < most || names.has(name))) { const known = names.get(name); names.set(name, { start: known?.start ?? start, sure: known?.sure || sure, styled: known?.styled || styled }); } };
@@ -65,7 +79,7 @@ async function listen({ at, has, inForm, send }, form, guess, past, most, long) 
   try { answer.examples = JSON.stringify(example); } catch { /* it cannot be sent */ }
   if (answer.examples?.length > 1e6) delete answer.examples;
   for (const [name, value] of Object.entries(example)) if (!value || typeof value !== 'object' || typeof value.text === 'string') add(name, String(value?.text ?? value ?? ''), true);
-  for (const [one, { text, styled }] of before) if (one.id && (NUMBERED.test(one.id) || (text && [...one.children].every(({ tagName }) => tagName === 'BR')))) add(one.id, text, NUMBERED.test(one.id), styled);
+  for (const [one, { text, styled }] of before) if (typeof one !== 'string' && one.id && (NUMBERED.test(one.id) || (text && [...one.children].every(({ tagName }) => tagName === 'BR')))) add(one.id, text, NUMBERED.test(one.id), styled);
   /** The texts of a page by Adobe Animate are no elements. */
   const drawn = (root, depth = 0) => (depth < 4 && plain(root) ? Object.entries(root).flatMap(([name, one]) => (name === 'parent' || !plain(one) ? [] : typeof one.text === 'string' ? [[name, one]] : one.children ? drawn(one, depth + 1) : [])) : []);
   const texts = drawn(at('exportRoot'));
@@ -106,18 +120,19 @@ async function listen({ at, has, inForm, send }, form, guess, past, most, long) 
   /** What stood where the mark stands now. */
   const startOf = (was, now, mark) => {
     const [head, tail] = [now.slice(0, now.indexOf(mark)), now.slice(now.indexOf(mark) + mark.length)];
-    return was !== undefined && was.length >= head.length + tail.length && was.startsWith(head) && was.endsWith(tail) ? was.slice(head.length, was.length - tail.length) : '';
+    return was.length >= head.length + tail.length && was.startsWith(head) && was.endsWith(tail) ? was.slice(head.length, was.length - tail.length) : null;
   };
   const look = () => {
-    const note = (now, was, styled = false) => { for (const [mark, number] of now.matchAll(/9041(\d{4})7/g)) { const name = marks[number - 1000]; if (name !== undefined && !seen.has(name)) seen.set(name, { start: startOf(was, now, mark), styled }); } };
+    const note = (now, was, styled = false) => { for (const [mark, number] of now.matchAll(/9041(\d{4})7/g)) { const name = marks[number - 1000]; if (name !== undefined && !seen.has(name)) seen.set(name, { start: was === undefined ? null : startOf(was, now, mark), styled }); } };
+    let places;
+    // A page can make its elements anew. Then the one that stood there tells what it was.
+    const wasOf = (one) => before.get(one) ?? before.get((places ??= placesOf(all())).get(one));
     for (const one of all()) {
       if (one.textContent.includes('9041') && ![...one.children].some((child) => child.textContent.includes('9041'))) {
-        // The page can have put new elements there.
-        let place = one;
-        while (place && !before.has(place)) place = place.parentElement;
-        note(words(one), before.get(place)?.text, before.get(place)?.styled);
+        const was = wasOf(one);
+        note(words(one), was?.text, was?.styled);
       }
-      for (const { name, value } of one.attributes) if (value.includes('9041')) note(value, before.get(one)?.attributes[name]);
+      for (const { name, value } of one.attributes) if (value.includes('9041')) { const was = wasOf(one); note(value, was && (was.attributes[name] ?? '')); }
     }
     for (const [name, one] of texts) if (one.text.includes?.('9041')) note(one.text, names.get(name).start);
     return seen.size > 0;

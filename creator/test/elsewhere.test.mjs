@@ -222,6 +222,7 @@ test('a page is read in the letters that it has', () => {
   assert.equal(inLetters(old, 'windows-1252'), words);
   assert.equal(inLetters(old, 'no such letters'), words);
   assert.equal(inLetters(Buffer.concat([Buffer.from(words), Buffer.from([0xe4])])), `${words}\ufffd`, 'one broken letter does not change the others');
+  for (const text of ['“HYVÄ” päivää Jyväskylä', '«CAFÉ» à Orléans, été']) assert.equal(inLetters(Buffer.from([...text].map((sign) => ({ '“': 0x93, '”': 0x94 })[sign] ?? sign.charCodeAt(0)))), text, 'two old letters that look like one of today');
   assert.equal(inLetters(Buffer.concat([Buffer.from('<meta charset="iso-8859-5">'), Buffer.from([0xb4])])).at(-1), 'Д');
   assert.equal(inLetters(Buffer.alloc(0)), '');
 });
