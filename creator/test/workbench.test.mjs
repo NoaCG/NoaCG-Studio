@@ -603,6 +603,45 @@ test('a model is chosen for a project, and the agent keeps its own elsewhere', a
   assert.equal((await bench.view()).model, 'small');
 });
 
+test('the model of a project never changes by itself, also when the agent begins to take another one', async () => {
+  const usual = (now) => fs.writeFileSync(path.join(root, 'memory.json.usual'), JSON.stringify(now));
+  const said = async () => { await bench.send('Which model'); const view = await bench.view(); return [view.model, view.entries.findLast(({ type }) => type === 'agent').text]; };
+  const id = await open();
+  // Nobody chose one: it is the agent's own, from the first message on.
+  assert.deepEqual(await said(), ['large', 'large']);
+  // The agent takes another one by itself now. A new conversation is told at once.
+  usual({ own: 'small' });
+  await bench.newConversation();
+  assert.deepEqual(await said(), ['large', 'large']);
+  await bench.close();
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  assert.equal((await bench.view()).model, 'large');
+  assert.deepEqual(await said(), ['large', 'large']);
+  // Its row "Default" leads to another model. The project stays with the one that it had, under its own row.
+  usual({ behind: 'Small' });
+  await bench.newConversation();
+  await bench.send('Which model');
+  assert.deepEqual(await said(), ['large-3', 'large-3']);
+  // Another project begins with what the agent takes by itself, and that is said beside its name.
+  usual({ own: 'small' });
+  await bench.create('Second');
+  await bench.send('Hello');
+  const { model, models } = await bench.view();
+  assert.deepEqual([model, models.find(({ value }) => value === model).usual], ['small', 'default']);
+});
+
+test('what is written and not sent is there after the next start', async () => {
+  const id = await open();
+  bench.keepDraft(id, 'Half a');
+  bench.keepDraft(id, 'Half a message');
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).draft, 'Half a message');
+});
+
 test('a graphic is renamed, colored and removed by hand, and undo brings all of it back', async () => {
   await open();
   const page = PAGE.replace('<head>', '<head><title>Strap</title>').replace('{"DataFields"', '{"description":"Strap","DataFields"');

@@ -66,6 +66,9 @@ export class Workbench {
   startsWithin = 4000;
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
+  /** Messages that are being written, by their project, until they are on the disk. */
+  #drafts = new Map();
+  #drafting = null;
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
@@ -138,7 +141,7 @@ export class Workbench {
       runs,
       project: open && { id: project.id, name: project.name },
       // An agent without a row for its own choice: the one it takes by itself.
-      models: models?.choices.map((one) => (one.value === models.own && !models.choices.some(({ usual }) => usual) ? { ...one, usual: 'default' } : one)) ?? null,
+      models: models?.choices.map((one) => (one.value === models.own && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
       model: this.#model() ?? null,
       later: project?.later ?? [],
       draft: project?.draft ?? '',
@@ -388,8 +391,24 @@ export class Workbench {
   #model(open = this.#open, agent = this.#agent) {
     const { own, choices = [] } = this.#models[agent] ?? {};
     const chosen = open?.project.models?.[agent];
+    const name = open?.project.modelNames?.[agent];
+    // The row "Default" keeps its value when it begins to lead to another model, so the name counts first.
+    const same = choices.find((one) => one.value === chosen && one.name === name) ?? choices.find((one) => name && one.name === name);
     // An update of the agent can take a model away, its default too.
-    return [chosen, own].find((one) => choices.some(({ value }) => value === one));
+    return same?.value ?? [chosen, own].find((one) => choices.some(({ value }) => value === one));
+  }
+
+  /** From its first message on, a project stays with the model that the button showed. The agent's own default can
+   *  change at any time, by its settings or for another project. */
+  async #stayWith(open, agent) {
+    const { project } = open;
+    const model = this.#model(open, agent.id);
+    if (!model) return;
+    const { name } = this.#models[agent.id].choices.find(({ value }) => value === model);
+    const was = project.modelNames?.[agent.id];
+    if (project.models?.[agent.id] === model && was === name) return;
+    await this.rememberFor(project.id, { models: { ...project.models, [agent.id]: model }, modelNames: { ...project.modelNames, [agent.id]: name } }).catch(() => { /* the same again with the next message */ });
+    if (was && was !== name) open.notice = `${agent.name} does not offer ${was} any more. It goes on with ${name}.`;
   }
 
   async #hearModels(agent, { value, choices }, fresh) {
@@ -479,7 +498,8 @@ export class Workbench {
   /** Back to the list. An agent that works goes on. */
   close() { return this.#through(() => this.#leave()); }
   /** Ends everything, before the window closes. What agents changed is kept. */
-  end() {
+  async end() {
+    await this.#writeDrafts();
     return this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
@@ -601,7 +621,8 @@ export class Workbench {
 
   async pickModel(value) {
     const { project } = this.#need();
-    await this.remember({ models: { ...project.models, [this.#agent]: value } });
+    const name = this.#models[this.#agent]?.choices.find((one) => one.value === value)?.name;
+    await this.remember({ models: { ...project.models, [this.#agent]: value }, modelNames: { ...project.modelNames, [this.#agent]: name } });
     this.onChange();
   }
 
@@ -731,6 +752,22 @@ export class Workbench {
     });
   }
 
+  /** Keeps a message that is not sent yet, for the next start. It comes with every key, and goes to the disk a moment later. */
+  keepDraft(id, draft) {
+    const project = this.#alive.get(id)?.project;
+    if (project) project.draft = draft;
+    this.#drafts.set(id, draft);
+    this.#drafting ??= setTimeout(() => void this.#writeDrafts(), 400);
+  }
+
+  async #writeDrafts() {
+    clearTimeout(this.#drafting);
+    this.#drafting = null;
+    const all = [...this.#drafts];
+    this.#drafts.clear();
+    await Promise.allSettled(all.map(([id, draft]) => this.projects.update(id, { draft })));
+  }
+
   /** Takes a waiting message back.
    *  @returns {Promise<string>} its text */
   async takeBack(id) {
@@ -792,10 +829,13 @@ export class Workbench {
       if (open.leaving) return void (waited || await this.#keep(open, message));
       if (waited) await this.rememberFor(project.id, { later: project.later.filter((one) => one !== message) });
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
+      await this.#stayWith(open, agent);
       const brand = await this.own.brand(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
       await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
+      // The first time the agent only now said which models it has.
+      await this.#stayWith(open, agent);
       const said = talk.entries.slice(Math.max(0, talk.entries.findLastIndex(({ type }) => type === 'person')));
       for (const { agent: by, end, kind } of said) {
         // An answer is the best proof. Antigravity's program does not tell it in another way.

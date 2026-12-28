@@ -1151,7 +1151,6 @@ try {
   fs.mkdirSync(path.dirname(signedIn), { recursive: true });
   fs.writeFileSync(signedIn, '{}');
   await window.fill('#message', 'Not sent yet');
-  await window.waitForTimeout(1000);
   await app.close();
   await open();
   await window.waitForSelector('#list button:has-text("Evening news")');

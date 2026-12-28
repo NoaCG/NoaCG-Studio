@@ -1035,13 +1035,12 @@ let project = null;
 let left = null;
 /** What is written and not sent yet, for each project. The program keeps it too, for the next start. */
 const drafts = new Map();
-let keeping;
 const keepDraft = (id, text) => {
   if ((drafts.get(id) ?? '') === text) return;
   drafts.set(id, text);
   void creator.do('draft', id, text).catch(() => { /* it is still here until Creator closes */ });
 };
-by('message').addEventListener('input', () => { clearTimeout(keeping); keeping = setTimeout(() => { if (project) keepDraft(project, by('message').value); }, 400); });
+by('message').addEventListener('input', () => { if (project) keepDraft(project, by('message').value); });
 /** Puts a text back into the message of a project that is not on the screen any more. */
 const keepFor = (id, text) => keepDraft(id, [text, drafts.get(id)].filter(Boolean).join('\n'));
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
