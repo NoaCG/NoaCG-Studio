@@ -173,7 +173,7 @@ export const within = (box) => `(${inBox})(${box.map(Number).join(', ')})`;
 /** The size, typeface and color of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);
-  if (!element) return null;
+  if (!element) return {};
   const style = getComputedStyle(element);
   const root = getComputedStyle(document.documentElement);
   const factor = ['--scale', '--type-scale'].map((name) => Number.parseFloat(root.getPropertyValue(name)) || 1).reduce((a, b) => a * b);

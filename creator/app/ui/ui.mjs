@@ -693,14 +693,17 @@ function nameSelected() {
 }
 
 let chosen = null; // the size that somebody chose, until the graphic shows it
+let reads = 0;
 async function readAbout() {
-  const at = selected;
+  const [at, mine] = [selected, reads += 1];
   let now = await creator.do('about', at.graphic, at.selector).catch(() => null);
-  if (!same(selected, at)) return;
+  if (!same(selected, at) || mine !== reads) return;
+  // The graphic loads again, and is asked anew once it is there. What is known of it stays until then.
+  if (!now && about) return;
   // Measured before the graphic had the size that was chosen just now, or while it loads: the next press goes on
   // from the chosen one.
   const holds = chosen && same(chosen, at) && (chosen.saving || Date.now() < chosen.until || view.undo === `Size: ${chosen.size}`);
-  if (holds && now?.size !== chosen.size && (now || about)) now = { ...(now?.size ? now : about ?? now), size: chosen.size };
+  if (now && holds && now.size !== chosen.size) now = { ...(now.size ? now : about ?? now), size: chosen.size };
   else chosen = null;
   about = now;
   if (now) {
