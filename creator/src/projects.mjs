@@ -70,7 +70,7 @@ export class Projects {
 
   /** Makes a project with a folder of its own.
    *  @param {string} name
-   *  @param {string} [from] a folder with what it begins with. When that cannot be copied, nothing is left of the project. */
+   *  @param {string} [from] a folder with what it begins with. When that fails, the folder goes too. */
   async create(name, from) {
     await fs.mkdir(this.documents, { recursive: true });
     const wanted = folderName(name);
@@ -84,15 +84,14 @@ export class Projects {
         if (error.code === 'EEXIST') continue;
         throw error;
       }
-      if (from) {
-        try {
-          await fs.cp(from, folder, { recursive: true });
-        } catch (error) {
-          await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-          throw error;
-        }
+      if (!from) return this.#add(name.trim() || wanted, await fs.realpath(folder));
+      try {
+        await fs.cp(from, folder, { recursive: true });
+        return await this.#add(name.trim() || wanted, await fs.realpath(folder));
+      } catch (error) {
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+        throw error;
       }
-      return this.#add(name.trim() || wanted, await fs.realpath(folder));
     }
   }
 
