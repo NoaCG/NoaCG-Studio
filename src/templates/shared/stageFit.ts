@@ -839,8 +839,13 @@ function fitOneStagedLine(el) {
   // alone in one (sb18's event word on its orange), and only once it actually occupies more rows
   // than the design gave it - a single row, and a name among others however it wraps, keep the
   // alignment their designer chose.
-  var tile = box && !stagePaints(cs) ? drawnBoxOf(el) : box;
-  if (tile && (tile === el || tile.textContent.trim() === el.textContent.trim())) {
+  // Decided once, on the design's own sample: a name whose neighbours are empty today is still a name
+  // among others. The panel itself is never a tile.
+  if (el.stageAlone === undefined) {
+    var tile = stagePaints(cs) ? el : drawnBoxOf(el);
+    el.stageAlone = tile === el || (!!tile && stageFitBoxes().indexOf(tile) < 0 && tile.textContent.trim() === el.textContent.trim());
+  }
+  if (box && el.stageAlone) {
     var lh = stageLineHeight(el, window.getComputedStyle(el), design);
     if (lh > 0 && el.scrollHeight > lh * 1.5) el.style.textAlign = 'center';
   }

@@ -452,7 +452,7 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
       for (let variant = queue.shift(); variant; variant = queue.shift()) {
         const template = variant.create({});
         await new Promise((resolve) => { frame.onload = resolve; frame.srcdoc = composeDocument(template); });
-        const w = frame.contentWindow as Window & { update?: (json: string) => void };
+        const w = frame.contentWindow as Window & { update?: (json: string) => void; stageFitBoxes?: () => Element[] };
         // Every face now, not when a line first asks for it: the fit must not run on a stand-in face.
         await Promise.all([...w.document.fonts].map((face) => face.load().catch(() => null)));
         await w.document.fonts.ready;
@@ -461,20 +461,30 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         // again for the update: a shown list glides to its new rows, and is measured half-way there.
         const show = (opacity: string) => { for (const root of w.document.body.children) (root as HTMLElement).style.opacity = opacity; };
         show('1');
-        const sides = new Map((collectLeaves(w) as HTMLElement[]).map((el) => [el, w.getComputedStyle(el).textAlign]));
+        // By element, and by class for the rows a list builds anew.
+        const sides = new Map<Element | string, string>();
+        for (const el of collectLeaves(w) as HTMLElement[]) {
+          const side = w.getComputedStyle(el).textAlign;
+          sides.set(el, side);
+          if (!el.id) sides.set(el.className, side);
+        }
         show('');
         w.update?.(JSON.stringify(longData(template.fields)));
         await new Promise((resolve) => setTimeout(resolve, 60));
         show('1');
         // A wrapped name stays on its side of the panel. Only a label alone in its coloured tile is centred.
-        for (const [el, side] of sides) {
-          const cs = w.getComputedStyle(el);
-          if (!el.isConnected || cs.textAlign === side) continue;
-          const ownTile = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
-          const ground = paintedAncestor(el, w) as Element | null;
-          if (ownTile || ground?.textContent?.trim() === el.textContent?.trim()) continue;
-          faults.push(`${variant.id} ${el.id ? `#${el.id}` : `.${el.className}`}: jumps from ${side} to ${cs.textAlign} when it wraps`);
-        }
+        const jumps = (when: string) => {
+          for (const el of collectLeaves(w) as HTMLElement[]) {
+            const cs = w.getComputedStyle(el);
+            const side = sides.get(el) ?? sides.get(el.className);
+            if (!side || cs.textAlign === side) continue;
+            const ownTile = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
+            const ground = paintedAncestor(el, w) as Element | null;
+            const tile = ground && !(w.stageFitBoxes?.() ?? []).includes(ground) && ground.textContent?.trim() === el.textContent?.trim();
+            if (!ownTile && !tile) faults.push(`${variant.id} ${el.id ? `#${el.id}` : `.${el.className}`}: jumps from ${side} to ${cs.textAlign} when it wraps${when}`);
+          }
+        };
+        jumps('');
         measure(variant.id, template, w);
         // The same texts once more change nothing: a second Update must not resize a line on air.
         const sizes = () => (collectLeaves(w) as HTMLElement[]).map((el) => ({ name: el.id ? `#${el.id}` : `.${el.className}`, size: [parseFloat(w.getComputedStyle(el).fontSize), el.offsetWidth, el.offsetHeight] }));
@@ -487,6 +497,14 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
           const now = second[i]?.size ?? line.size;
           if (now.some((n, k) => Math.abs(n - line.size[k]) > 0.5)) faults.push(`${variant.id} ${line.name}: a second identical Update resizes it from ${line.size.join('/')} to ${now.join('/')}`);
         });
+        // A name that is the only text left stands on the panel, not in a tile of its own.
+        if (['sb17', 'sb19', 'ig03'].includes(variant.id)) {
+          const texts = template.fields.filter((f) => f.ftype === 'textfield');
+          for (const alone of texts) {
+            w.update?.(JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f === alone ? values.person[0] : '']))));
+            jumps(', the only text');
+          }
+        }
         checked.push(variant.id);
       }
       frame.remove();
