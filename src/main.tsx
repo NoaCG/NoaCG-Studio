@@ -9,8 +9,7 @@ import { hydrateDurableStore, settleLibraryFormat } from './model/durableStore';
 import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
-import { loadedToDraw } from './app/drawHash';
-import { settleWork } from './app/settleWork';
+import { settleWork } from './store/settleWork';
 import { installTabSuggest } from './components/tabSuggest';
 import { leavingPractice, practised } from './model/practicePage';
 
@@ -67,7 +66,7 @@ async function boot(): Promise<void> {
   await hydrateDurableStore();
   // Followed before the first sync pass: its tombstone purge announces the productions whose
   // delete became final once, and what this browser kept for their audience goes with them.
-  const [{ startAutoSync }, { followProductionsGone }] = await Promise.all([import('./backend/syncController'), import('./audience/localAudience')]);
+  const [{ startAutoSync }, { followProductionsGone }, { loadedToDraw }] = await Promise.all([import('./backend/syncController'), import('./audience/localAudience'), import('./app/drawHash')]);
   followProductionsGone();
   // The library reloads every page it is open in when the account changes; a picture on its way to a mixer
   // must not go with it (docs/work-specs/draw-on-picture/spec.md R8).

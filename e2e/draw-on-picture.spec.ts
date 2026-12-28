@@ -1,4 +1,4 @@
-// covers: src/components/draw/**, src/app/{drawHash,settleWork}.ts
+// covers: src/components/draw/**, src/app/drawHash.ts, src/store/settleWork.ts
 // DRAW ON A PICTURE (docs/work-specs/draw-on-picture/spec.md AC-1, AC-2, AC-3, AC-5, AC-6): the picture
 // window, which a video mixer shows to viewers, changes on Take and Marks off and on nothing else.
 // The strokes and the line between the two pages have their own Node test, scripts/draw-on-picture.test.mjs.
@@ -243,6 +243,15 @@ test('one drawing page sends, and a second one takes over only by its button', a
 });
 
 test('an open studio page changes to drawing only after its question and its save', async ({ context }) => {
+  // Any spelling the router reads as drawing is one page load, not one after the other.
+  const short = await context.newPage();
+  let loads = 0;
+  short.on('load', () => { loads += 1; });
+  await short.goto('/app#draw');
+  await expect(button(short, 'Camera')).toBeVisible();
+  expect(loads).toBe(1);
+  await short.close();
+
   const studio = await context.newPage();
   await studio.goto('/app#/home');
   await expect(studio.locator('.topbar').first()).toBeVisible();

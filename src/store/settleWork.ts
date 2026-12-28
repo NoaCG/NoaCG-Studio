@@ -10,6 +10,6 @@ export async function settleWork(): Promise<boolean> {
   if (failed) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: failed } }));
   // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it), or the
   // open video. Both stores are loaded by the time anything can fail, so this fetches nothing.
-  const [{ useTemplateStore }, { videoAutosaveKept }] = await Promise.all([import('../store/templateStore'), import('../store/videoProjectStore')]);
+  const [{ useTemplateStore }, { videoAutosaveKept }] = await Promise.all([import('./templateStore'), import('./videoProjectStore')]);
   return !failed && useTemplateStore.getState().saved.status !== 'failed' && videoAutosaveKept();
 }
