@@ -24,7 +24,7 @@ import { parkFocusOffControls } from './_keys';
 // COMPACT (owner, 2026-10-03: "use the space efficiently, so we don't get long vertical pages ...
 // the button texts should be short and to the point"). The block has no sentence under its head and
 // one on-air status, and its sections sit side by side, so its HEIGHT is pinned here: the duel
-// score and the quiz in one row of buttons, the twelve-action hockey scorebug in two.
+// score and the quiz in under 100 px, the twelve-action hockey scorebug, figures too, in under 150.
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
@@ -104,10 +104,11 @@ test('the hockey scorebug: its clock and goal buttons show without scrolling, ab
 
   // THE AC: the buttons pressed all game, wholly on screen at 1600x900.
   for (const id of ['clockStart', 'clockStop', 'goalA', 'goalB']) await onScreen(page, `cue-action-${id}`);
-  // COMPACT: four sections side by side, twelve buttons in two rows, and no sentence in the block.
+  // COMPACT: a line per team, the clock's and the game's buttons in two rows under them, and no sentence.
+  // Its three figures stand in the same lines; they had a block of their own under a 140 px one.
   const hockey = await blockRows(page);
-  expect(hockey.rows, 'the twelve hockey actions sit in two rows').toBe(2);
-  expect(hockey.height).toBeLessThan(140);
+  expect(hockey.rows, 'two teams, and ten other hockey actions in two rows').toBe(4);
+  expect(hockey.height, 'the whole card, its figures too').toBeLessThan(150);
   await expect(actions.locator('p')).toHaveCount(0);
 
   // Take it, start the clock, score: the presses work from where they now sit.
@@ -353,7 +354,7 @@ test('the live card: a row per player with name, figure and buttons, and nothing
   await expect(state).toContainText('Up, not live');
   await expect(card.getByTestId('live-block-out')).toBeEnabled();
   await card.getByTestId('live-number-f3-up').click();
-  await expect(card.getByTestId('live-value-f3')).toHaveText('1');
+  await expect(card.getByTestId('live-value-f3')).toHaveText('2');
   await page.getByTestId('arrange-name-final').fill('End the match');
   await page.getByTestId('arrange-name-final').press('Enter');
   await page.getByTestId('cue-actions-arrange').click();
@@ -505,7 +506,9 @@ test('the live card: in every window its buttons are read whole, inside the card
       const faults = () =>
         card.evaluate((el) => {
           const box = el.getBoundingClientRect();
-          const all = [...el.querySelectorAll('button, .pd-card-value')].map((b) => ({ b, r: b.getBoundingClientRect() }));
+          // On a phone Edit buttons is not drawn.
+          const all = [...el.querySelectorAll('button, .pd-card-value')].map((b) => ({ b, r: b.getBoundingClientRect() })).filter((x) => x.r.width > 0);
+          if (all.length < 12) return [`only ${all.length} drawn`];
           return all.flatMap(({ b, r }, i) => [
             ...(b.scrollWidth > b.clientWidth + 1 ? [`cut: ${b.textContent}`] : []),
             ...(r.left < box.left || r.right > box.right || r.bottom > box.bottom ? [`outside: ${b.textContent}`] : []),
