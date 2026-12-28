@@ -321,7 +321,7 @@ export function updateGraphic(
  * holds that one (`replacedAt`). Stamped after the record's own time even on a slow clock, or the
  * sync would lose it and a production would not see a newer design. The design stamp of the agent's
  * delivery stays off it: the person chose this design, so an agent's `--update` meets it as edited, and
- * the next agent save keeps it (without the stamp, migration 0205 does not count it as an agent's).
+ * the next agent save keeps it (without the stamp, migration 0206 does not count it as an agent's).
  */
 export function restoreGraphicVersion(id: string, version: PreviousVersion): { doc: GraphicDoc | null; error: string | null } {
   const own = (g: GraphicDoc) => g.id === id && !g.deleted;

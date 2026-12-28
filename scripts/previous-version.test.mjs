@@ -3,7 +3,7 @@
 // THE VERSION AN AGENT REPLACED (#4849): one copy on the record, put back by a swap. What a mistake
 // here costs is saved work, so these are the ways it could be lost: a second press, a record that
 // moved, a slow clock, a copy handed on by Duplicate, a kept picture that cannot be fetched or
-// stored. The database's half is migration 0205's self-check and api/_lib/me/graphicReplace.test.ts;
+// stored. The database's half is migration 0206's self-check and api/_lib/me/graphicReplace.test.ts;
 // the row, the drafts and the productions are e2e/library-productions.spec.ts.
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';

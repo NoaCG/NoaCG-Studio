@@ -16,7 +16,7 @@
 // covers: api/_lib/{principal,agentAccessStore}.ts, api/me/?...path?.ts, scripts/meDevPlugin.mjs
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
 // covers: api/_lib/me/{deliveryPlan,designStamp,media,mediaStore}.ts, cli/src/media.ts, src/model/{deliveryPlan,deliveredData}.ts
-// covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql, supabase/migrations/0203_agent_replace_graphic_seen.sql, supabase/migrations/0205_agent_replace_keeps_previous.sql
+// covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql, supabase/migrations/0203_agent_replace_graphic_seen.sql, supabase/migrations/0206_agent_replace_keeps_previous.sql
 // covers: supabase/migrations/0094_agent_production_delivery.sql, supabase/migrations/0144_agent_add_to_production.sql, src/model/productionDelivery.ts
 // covers: supabase/migrations/0146_agent_add_to_team_production.sql, supabase/migrations/0147_agent_add_to_split_team_production.sql
 // covers: cli/src/commands/docs.ts, cli/src/commands/status.ts, cli/src/commands/save.ts, cli/src/commands/pack.ts, cli/src/commands/login.ts, cli/src/receipt.ts, cli/src/operations.ts, cli/src/auth.ts

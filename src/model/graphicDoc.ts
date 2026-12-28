@@ -86,7 +86,7 @@ export interface GraphicDocBase<TSpec = unknown, TThread = unknown, TLegibility 
   fromPack?: PackStamp | null;
   /**
    * The version an agent's save wrote over, ONE only (docs/SAVED_CONTENT_MODEL.md): the database
-   * keeps it here as it replaces the design (migration 0205), and Restore swaps the two. Its files
+   * keeps it here as it replaces the design (migration 0206), and Restore swaps the two. Its files
    * may be references to stored ones, fetched when it is restored (backend/assets.ts). Additive
    * optional (rule 6).
    */
@@ -100,7 +100,7 @@ export interface PreviousVersion {
   origin?: GraphicOrigin | null;
   /** The stamp of the last write that left this copy here: an agent's save, one more in a row, or a
    *  Restore. It names the copy for a Restore, and equal to the record's `updatedAt` it tells the
-   *  database that nobody touched the graphic since (migration 0205). */
+   *  database that nobody touched the graphic since (migration 0206). */
   replacedAt: string;
 }
 

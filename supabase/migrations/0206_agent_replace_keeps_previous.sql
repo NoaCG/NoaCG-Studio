@@ -207,7 +207,7 @@ begin
      or not has_function_privilege('authenticated', 'public.review_share(uuid, text, text)', 'execute')
      or has_function_privilege('authenticated', 'public.agent_review_item(uuid, uuid)', 'execute')
      or not has_function_privilege('service_role', 'public.agent_review_item(uuid, uuid)', 'execute') then
-    raise exception '0205: the wrong role may execute a function of this file';
+    raise exception '0206: the wrong role may execute a function of this file';
   end if;
 end $$;
 
@@ -219,7 +219,7 @@ end $$;
 do $$
 declare
   v_owner  uuid;
-  v_g      uuid := '00000000-0205-4000-8000-00000000000a';
+  v_g      uuid := '00000000-0206-4000-8000-00000000000a';
   v_pic    text := 'data:image/png;base64,QUJD';
   v_v1     jsonb := jsonb_build_object('name', 'Strap', 'type', 'lowerthird', 'html', '<p>v1</p>');
   v_v2     jsonb;
@@ -232,7 +232,7 @@ begin
      and (select count(*) from public.agent_review_items i where i.user_id = u.id and i.shared is not null) < 50
    limit 1;
   if v_owner is null then
-    raise notice '0205 self-check skipped: no account on this instance';
+    raise notice '0206 self-check skipped: no account on this instance';
     return;
   end if;
   begin
@@ -244,23 +244,23 @@ begin
       'origin', jsonb_build_object('tool', 'noacg-cli', 'design', jsonb_build_object('code', 'c', 'files',
         jsonb_build_array(jsonb_build_array('a.png', encode(sha256(convert_to(v_pic, 'UTF8')), 'hex'), '0a1b2c3d')))));
 
-    v_answer := public.agent_replace_graphic_kept(v_owner, null, '00000000-0205-4000-8000-000000000001', v_hash, v_g, v_v2, '2026-12-01T11:00:00.000Z');
+    v_answer := public.agent_replace_graphic_kept(v_owner, null, '00000000-0206-4000-8000-000000000001', v_hash, v_g, v_v2, '2026-12-01T11:00:00.000Z');
     select d.body into v_body from public.documents d where d.id = v_g;
     if v_answer ->> 'outcome' is distinct from 'replaced' or v_body ->> 'updatedAt' is distinct from v_answer ->> 'updatedAt'
        or v_body -> 'template' ->> 'html' is distinct from '<p>v2</p>'
        or v_body -> 'previous' is distinct from jsonb_build_object('template', v_v1, 'baseline', v_v1, 'origin', jsonb_build_object('tool', 'hand'), 'replacedAt', v_answer ->> 'updatedAt') then
-      raise exception '0205: the version replaced was not kept: %', v_body;
+      raise exception '0206: the version replaced was not kept: %', v_body;
     end if;
 
     -- Replayed, refused, and the same design with its picture under either stored name: the copy stays.
-    v_answer := public.agent_replace_graphic_kept(v_owner, null, '00000000-0205-4000-8000-000000000001', v_hash, v_g, v_v2, '2026-12-01T12:00:00.000Z');
+    v_answer := public.agent_replace_graphic_kept(v_owner, null, '00000000-0206-4000-8000-000000000001', v_hash, v_g, v_v2, '2026-12-01T12:00:00.000Z');
     if v_answer ->> 'outcome' is distinct from 'replayed' or (select d.body from public.documents d where d.id = v_g) is distinct from v_body then
-      raise exception '0205: a replay wrote something: %', v_answer;
+      raise exception '0206: a replay wrote something: %', v_answer;
     end if;
     begin
-      perform public.agent_replace_graphic_kept(v_owner, null, '00000000-0205-4000-8000-000000000002', v_hash, v_g,
+      perform public.agent_replace_graphic_kept(v_owner, null, '00000000-0206-4000-8000-000000000002', v_hash, v_g,
         jsonb_build_object('template', jsonb_build_object('type', 'fullscreen')), '2026-12-01T12:00:00.000Z');
-      raise exception '0205: another type was accepted';
+      raise exception '0206: another type was accepted';
     exception when sqlstate 'NC422' then null;
     end;
     for v_n in 3..5 loop
@@ -268,20 +268,20 @@ begin
         when 3 then 'spx-storage:' || v_owner || '/0a1b2c3d'
         when 4 then 'spx-storage:' || v_owner || '/s256-' || encode(sha256(convert_to(v_pic, 'UTF8')), 'hex')
         else v_pic end)) where d.id = v_g;
-      v_answer := public.agent_replace_graphic_kept(v_owner, null, ('00000000-0205-4000-8000-00000000000' || v_n)::uuid, v_hash, v_g, v_v2, '2026-12-01T13:00:00.000Z');
+      v_answer := public.agent_replace_graphic_kept(v_owner, null, ('00000000-0206-4000-8000-00000000000' || v_n)::uuid, v_hash, v_g, v_v2, '2026-12-01T13:00:00.000Z');
       if v_answer ->> 'outcome' is distinct from 'replaced' or (select d.body -> 'previous' from public.documents d where d.id = v_g) is distinct from v_body -> 'previous' then
-        raise exception '0205: the same design again took the slot (%)', v_n;
+        raise exception '0206: the same design again took the slot (%)', v_n;
       end if;
     end loop;
 
     -- Only the fields changed: another design, so the one before takes the slot. With the look, as 0203.
     select d.body into v_body from public.documents d where d.id = v_g;
-    v_answer := public.agent_replace_graphic_kept(v_owner, null, '00000000-0205-4000-8000-000000000006', v_hash, v_g,
+    v_answer := public.agent_replace_graphic_kept(v_owner, null, '00000000-0206-4000-8000-000000000006', v_hash, v_g,
       jsonb_set(v_v2, '{template,fields}', '[{"field":"new"}]'::jsonb), '2026-12-01T14:00:00.000Z',
       jsonb_build_object('graphic', v_body -> 'updatedAt', 'productions', '{}'::jsonb));
     if v_answer ->> 'outcome' is distinct from 'replaced' or (select d.body -> 'previous' -> 'template' from public.documents d where d.id = v_g) is distinct from v_body -> 'template'
        or (select d.body -> 'previous' ? 'baseline' from public.documents d where d.id = v_g) then
-      raise exception '0205: a changed field did not keep the design before it';
+      raise exception '0206: a changed field did not keep the design before it';
     end if;
 
     -- Saves in a row (7 to 9, the same design again as 8) leave the slot. After an hour (10), once
@@ -294,24 +294,24 @@ begin
       elsif v_n = 12 then
         update public.documents d set body = d.body #- '{origin,design}' where d.id = v_g;
       end if;
-      v_answer := public.agent_replace_graphic_kept(v_owner, null, ('00000000-0205-4000-8000-0000000001' || lpad(v_n::text, 2, '0'))::uuid, v_hash, v_g,
+      v_answer := public.agent_replace_graphic_kept(v_owner, null, ('00000000-0206-4000-8000-0000000001' || lpad(v_n::text, 2, '0'))::uuid, v_hash, v_g,
         jsonb_set(v_v2, '{template,html}', to_jsonb('row ' || case v_n when 8 then 7 else v_n end)),
         (array['2026-12-01T14:40:00.000Z', '2026-12-01T15:20:00.000Z', '2026-12-01T16:00:00.000Z', '2026-12-01T17:00:00.000Z', '2026-12-01T17:10:00.000Z', '2026-12-01T17:20:00.000Z'])[v_n - 6]);
       if exists (select 1 from public.documents d where d.id = v_g and case when v_n < 10
            then d.body -> 'previous' is distinct from v_body || jsonb_build_object('replacedAt', v_answer -> 'updatedAt')
            else d.body -> 'previous' -> 'template' ->> 'html' is distinct from 'row ' || (v_n - 1) end) then
-        raise exception '0205: a save in a row, or after one, kept the wrong version (%)', v_n;
+        raise exception '0206: a save in a row, or after one, kept the wrong version (%)', v_n;
       end if;
     end loop;
 
     perform set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
     perform public.review_share(v_g, v_answer ->> 'updatedAt', '');
     if (select i.shared ? 'previous' or not i.shared ? 'template' from public.agent_review_items i where i.user_id = v_owner and i.operation_id = v_g) is distinct from false then
-      raise exception '0205: the version before was shared, or the graphic was not';
+      raise exception '0206: the version before was shared, or the graphic was not';
     end if;
-    raise exception '0205 self-check rollback';
+    raise exception '0206 self-check rollback';
   exception when raise_exception then
-    if sqlerrm is distinct from '0205 self-check rollback' then raise; end if;
+    if sqlerrm is distinct from '0206 self-check rollback' then raise; end if;
   end;
 end $$;
 

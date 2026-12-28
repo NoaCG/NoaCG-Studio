@@ -603,7 +603,7 @@ under `x-noacg-operation`. It needs `graphics:create` and `graphics:update` (the
 - **Every personal copy** takes the new version, as the studio's Update would write each one
   (Update also replaces a copy's own script change, such as Connect data's own-reader removal).
 
-**The version before is kept** (#4849). `agent_replace_graphic_kept` (0205) runs the same replace and,
+**The version before is kept** (#4849). `agent_replace_graphic_kept` (0206) runs the same replace and,
 in its transaction, puts the design it wrote over in the record's `previous`: `{ template, baseline?,
 origin?, replacedAt }`. One copy: a later replace takes the slot, and a replay, a refusal or the same
 design sent again leaves it. So do saves in a row: while the design written over is an agent's own
@@ -625,7 +625,7 @@ offers its own Update there. Its own path, not a member of the set door's body, 
 without it answers 404 and a CLI never has a replace read as a save that makes a copy.
 
 **Rollback.** Revert the code: the route answers 404, which a CLI reports as `no-replace` with
-nothing saved. 0145 is one function; left in place it costs nothing. Without 0205 the API saves
+nothing saved. 0145 is one function; left in place it costs nothing. Without 0206 the API saves
 through 0145 and 0203 and keeps no version. New versions already saved
 stay as ordinary library records and copies.
 

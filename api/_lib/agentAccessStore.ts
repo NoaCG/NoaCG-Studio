@@ -836,7 +836,7 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
         p_design: r.design,
         p_at: r.at,
       };
-      // Migration 0205 also keeps the version written over. Deployed before it is applied: saved as before it.
+      // Migration 0206 also keeps the version written over. Deployed before it is applied: saved as before it.
       let { data, error } = await db.rpc('agent_replace_graphic_kept', { ...sent, p_seen: r.seen ?? null });
       if (error?.code === 'PGRST202') {
         console.warn('[agent-replace] agent_replace_graphic_kept is not there yet: the version before is not kept', error.message);
@@ -1273,7 +1273,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const doc = record.doc;
       const kept = new Set(r.design.template.fields.map((f) => f.field));
       const dropped = [...new Set(doc.template.fields.map((f) => f.field).filter((f) => !kept.has(f)))].sort();
-      // 0205: the version written over is kept, unless this is that same design, or one more agent
+      // 0206: the version written over is kept, unless this is that same design, or one more agent
       // save in a row. The database also knows a file under its stored name; here it is only inline.
       const design = (t: SpxTemplate) => JSON.stringify({ ...t, name: '' });
       const inRow = doc.previous && doc.origin?.design && doc.updatedAt === doc.previous.replacedAt && Date.parse(at) - Date.parse(doc.updatedAt) < 3_600_000;

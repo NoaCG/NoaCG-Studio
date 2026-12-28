@@ -331,7 +331,7 @@ test('the version replaced is kept, one only; a replay, a refusal and the same d
   assert.doesNotMatch(JSON.stringify(store.productions), /"previous"/);
 });
 
-test('a database without migration 0205 saves as before it, keeping no version', async (t) => {
+test('a database without migration 0206 saves as before it, keeping no version', async (t) => {
   process.env.SUPABASE_URL = 'https://db.noacg.test';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service';
   for (const unedited of [false, true]) {
