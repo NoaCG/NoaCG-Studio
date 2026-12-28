@@ -39,6 +39,12 @@ const editing = (page: Page, allowed: boolean) =>
     setAccountAuthoringEnabled(allowed);
   }, allowed);
 
+/** A press on the PROGRAM picture. The picture is inert (#4813), so `locator.click` waits for ever; a person's press lands there all the same. */
+const pressOnMonitor = async (page: Page) => {
+  const at = (await page.getByTestId('program-stage').boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+};
+
 const focusOn = (page: Page) => page.evaluate(() => document.activeElement?.tagName);
 
 test('typing on after editing pauses reaches no key, until its person leaves', async ({ page }) => {
@@ -244,7 +250,7 @@ test('a box that goes away under its typing keeps the next letters from the keys
   await page.keyboard.press('Escape');
   await value.focus();
   await page.evaluate(() => window.addEventListener('mousedown', (e) => e.preventDefault(), { once: true }));
-  await page.getByTestId('program-stage').click();
+  await pressOnMonitor(page);
   await page.keyboard.type('x');
   await elsewhere(page, 'connect');
   await held();
@@ -335,7 +341,7 @@ test('a box that its own person takes away leaves them the keys', async ({ page 
   await value.click();
   await page.keyboard.type('x');
   await page.evaluate(() => window.addEventListener('mousedown', (e) => e.preventDefault(), { once: true }));
-  await page.getByTestId('program-stage').click();
+  await pressOnMonitor(page);
   expect(await focusOn(page)).not.toBe('BODY');
   await elsewhere(page, 'connect');
   await toggles('off');
