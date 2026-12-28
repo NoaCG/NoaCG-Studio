@@ -1,4 +1,4 @@
-// guards: src/model/library.ts, src/backend/assets.ts, src/backend/previousVersion.ts
+// guards: src/model/library.ts, src/model/project.ts, src/backend/assets.ts, src/backend/previousVersion.ts
 //
 // THE VERSION AN AGENT REPLACED (#4849): one copy on the record, put back by a swap. What a mistake
 // here costs is saved work, so these are the ways it could be lost: a second press, a record that
@@ -20,6 +20,7 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 
 const kept = new Map();
 globalThis.window = new EventTarget();
+delete globalThis.BroadcastChannel; // an open channel would keep this process alive
 globalThis.localStorage = {
   getItem: (k) => kept.get(k) ?? null,
   setItem: (k, v) => kept.set(k, String(v)),
@@ -31,7 +32,7 @@ globalThis.localStorage = {
 const cloud = globalThis.previousVersionCloud = { syncNow: async () => {}, withStoredFiles: async (v) => v };
 const entry = path.join(dir, 'entry.ts');
 const from = (file) => JSON.stringify(path.join(root, 'src', file).replaceAll('\\', '/'));
-writeFileSync(entry, `export * as library from ${from('model/library.ts')};\nexport * as assets from ${from('backend/assets.ts')};\nexport * as previous from ${from('backend/previousVersion.ts')};`);
+writeFileSync(entry, `export * as library from ${from('model/library.ts')};\nexport * as assets from ${from('backend/assets.ts')};\nexport * as previous from ${from('backend/previousVersion.ts')};\nexport * as project from ${from('model/project.ts')};`);
 const controller = {
   name: 'sync-controller',
   resolveId: (id) => (id === './syncController' ? '\0sync' : null),
@@ -41,7 +42,7 @@ const bundle = await rolldown({ input: entry, platform: 'node', plugins: [contro
 const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
 await bundle.close();
 writeFileSync(path.join(dir, 'model.mjs'), output[0].code);
-const { library, assets, previous } = await import(pathToFileURL(path.join(dir, 'model.mjs')).href);
+const { library, assets, previous, project } = await import(pathToFileURL(path.join(dir, 'model.mjs')).href);
 
 const LATER = '2030-01-01T00:00:00.000Z';
 const template = (html, extra = {}) => ({ name: 'Strap', type: 'lower-third', html, css: '', js: '', assets: [], fields: [], layers: [], resolution: { width: 1920, height: 1080 }, fps: 50, ...extra });
@@ -50,7 +51,7 @@ function replaced(more = {}) {
   const { doc } = library.createGraphic(template('v1'), { name: 'Strap' });
   const agent = {
     ...doc, folder: 'Shows', entries: [{ id: 'e', label: 'Guest', values: { f0: 'Anna' }, updatedAt: LATER }],
-    template: template('v2'), baseline: template('v2'), origin: { tool: 'noacg-cli' }, updatedAt: LATER,
+    template: template('v2'), baseline: template('v2'), origin: { tool: 'noacg-cli', design: { code: 'v2', files: [] } }, updatedAt: LATER,
     previous: { template: template('v1'), replacedAt: LATER }, ...more,
   };
   library.upsertGraphic(agent);
@@ -72,6 +73,7 @@ test('restoring swaps the two designs, and restoring again undoes it', () => {
   assert.equal(doc.previous.replacedAt, doc.updatedAt);
   const back = library.restoreGraphicVersion(g.id, doc.previous).doc;
   assert.deepEqual([back.template.html, back.baseline.html, back.origin.tool, back.previous.template.html], ['v2', 'v2', 'noacg-cli', 'v1']);
+  assert.equal(back.origin.design, undefined, 'a person chose it: an agent\'s --update meets it as edited');
   assert.equal('previous' in back.previous, false, 'one copy, never a chain');
 });
 
@@ -118,12 +120,13 @@ test('the kept version\'s files are stored too, and stay references when read', 
   assert.deepEqual(again, row);
 });
 
-test('a kept file the storage refuses stays inside, and the graphic is still stored', async () => {
+test('a kept file the storage refuses stays inside, one it did not answer for is tried again', async () => {
   const body = withFiles();
-  const row = await assets.externalizeAssets(body, 'user', async (key, data) => { if (data === OLD) throw new Error('over quota'); }, false, true);
+  const row = await assets.externalizeAssets(body, 'user', async (key, data) => { if (data === OLD) throw new assets.AssetRefused('over quota'); }, false, true);
   assert.match(row.template.assets[0].data, /^spx-storage:/);
   assert.deepEqual(row.previous, body.previous);
-  await assert.rejects(assets.externalizeAssets(body, 'user', async (key, data) => { if (data === PIC) throw new Error('over quota'); }, false, true), 'its own file still counts');
+  await assert.rejects(assets.externalizeAssets(body, 'user', async (key, data) => { if (data === PIC) throw new assets.AssetRefused('over quota'); }, false, true), 'its own file still counts');
+  await assert.rejects(assets.externalizeAssets(body, 'user', async (key, data) => { if (data === OLD) throw new Error('no answer'); }, false, true));
 });
 
 const REF = 'spx-storage:user/0a1b2c3d';
@@ -131,6 +134,8 @@ test('a restore waits for the kept files, and is refused without one of them', a
   const g = replaced({ previous: { template: template('v1', { assets: file(REF) }), replacedAt: LATER } });
   cloud.withStoredFiles = async (v) => ({ ...v, template: { ...v.template, assets: file(OLD) } });
   assert.equal((await previous.readyPreviousVersion(g.id, LATER)).version.template.assets[0].data, OLD);
+  cloud.syncNow = async () => { throw new Error('offline'); };
+  assert.ok((await previous.readyPreviousVersion(g.id, LATER)).version, 'a pass that fails does not stop it');
   cloud.withStoredFiles = async () => { throw new Error('gone'); };
   assert.match((await previous.readyPreviousVersion(g.id, LATER)).error, /could not be fetched/);
   const emptied = replaced({ previous: { template: template('v1', { assets: file('') }), replacedAt: LATER } });
@@ -141,4 +146,13 @@ test('a version another save took the place of during the sync is not restored',
   const g = replaced();
   cloud.syncNow = async () => library.upsertGraphic({ ...g, previous: { template: template('v2'), replacedAt: '2030-01-02T00:00:00.000Z' } });
   assert.match((await previous.readyPreviousVersion(g.id, LATER)).error, /changed meanwhile/);
+});
+
+test('a restore detaches the drafts of its graphic, not those of an earlier conflicted copy', () => {
+  const heard = [];
+  project.onGraphicSuperseded((lost) => heard.push(lost));
+  project.graphicSuperseded('graphic', { id: 'copy', template: template('v1') });
+  project.graphicSuperseded('graphic', null, true);
+  project.graphicSuperseded('graphic');
+  assert.deepEqual(heard, [['graphic'], ['graphic'], ['graphic', 'copy']]);
 });

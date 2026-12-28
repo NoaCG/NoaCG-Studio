@@ -607,7 +607,8 @@ under `x-noacg-operation`. It needs `graphics:create` and `graphics:update` (the
 in its transaction, puts the design it wrote over in the record's `previous`: `{ template, baseline?,
 origin?, replacedAt }`. One copy: the next replace takes the slot, and a replay, a refusal or the same
 design sent again leaves it. Home's "Restore previous version" swaps the two, in the library only. An
-`unedited` update after a Restore is refused as edited in the studio; `--replace` works. A reviewer of
+`unedited` update after a Restore is refused as edited in the studio (the restored design carries no
+design stamp); `--replace` works. A reviewer of
 a shared or delivered graphic never sees `previous`. Known limits: three replaces in a row leave the
 second one's design in the slot, a production's copy that differed from the library's is not kept, and
 the record grows by the size of the kept design (its pictures are references to stored files).

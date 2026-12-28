@@ -23,7 +23,7 @@ import { NOT_ANSWERED, getSupabase, isNotAnswered } from './supabase';
 import { bodyUpdatedAt, isSingleton, markPutDeferred, markPutDenied, markPutStale, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { diff, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
-import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal, StoredKeys } from './assets';
+import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal, AssetRefused, StoredKeys } from './assets';
 import { deterministicUuid } from '../model/id';
 
 const TABLE = 'documents';
@@ -412,7 +412,7 @@ export class SupabaseProvider implements StorageProvider {
     // A file the cloud has already refused for its SIZE is refused for the same reason every pass,
     // and the key is a content hash - so the same bytes are never sent up the wire twice.
     const known = this.refused.get(key);
-    if (known) throw new Error(`${known} - it stays on this device`);
+    if (known) throw new AssetRefused(`${known} - it stays on this device`);
     // EACH IMAGE ONCE (live-publishing G4 section 3, R7): the key names the content, so an object
     // Storage already holds is never sent again, whichever page load stored it.
     if (key.includes('/s256-') || this.uploaded.seen(key)) {
@@ -428,7 +428,7 @@ export class SupabaseProvider implements StorageProvider {
       const refusal = classifyAssetRefusal(error);
       if (refusal) {
         if (refusal.permanent) this.refused.set(key, refusal.reason);
-        throw new Error(`${refusal.reason} - it stays on this device`);
+        throw new AssetRefused(`${refusal.reason} - it stays on this device`);
       }
       throw new Error(`asset upload failed: ${error.message}`);
     }

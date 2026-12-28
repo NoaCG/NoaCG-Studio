@@ -401,7 +401,7 @@ export function restorePreviousVersion(id: string, version: PreviousVersion): Pr
     if (failure || !doc) return failure;
     const reopen = before.saved.graphicId === id && !before.saved.dirty && !replacedSince(before) && !changedSince(before);
     const { kind } = useDocKindStore.getState();
-    graphicSuperseded(id);
+    graphicSuperseded(id, null, true);
     if (reopen) {
       openGraphicDoc(doc, { keepGalleryOpen: true });
       useDocKindStore.getState().setKind(kind);

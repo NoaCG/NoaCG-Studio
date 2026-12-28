@@ -9,8 +9,8 @@
 // The LOCAL store always keeps the real data-URLs — sentinels only ever exist in a cloud row — so
 // the offline preview/export path is completely unchanged. One exception: the version kept behind a
 // graphic (`previous`, model/graphicDoc.ts) keeps its references, because nothing shows it. Its files
-// are fetched when it is restored (previousVersion.ts), and neither reading nor storing one of them
-// may ever hold up the graphic itself.
+// are fetched when it is restored (previousVersion.ts), and one that is gone or
+// refused never holds up the graphic itself.
 
 /** asset.data === `${SENTINEL}${storageKey}` means "the bytes live in Storage under storageKey". */
 import { sha256Hex } from './unitPatch';
@@ -87,6 +87,9 @@ function withoutPrevious(body: unknown): { graphic: Record<string, unknown>; pre
   return previous && typeof previous === 'object' && 'template' in previous && 'template' in graphic ? { graphic, previous } : null;
 }
 
+/** The cloud will not take a file: too large, or the account is full (`classifyAssetRefusal`). */
+export class AssetRefused extends Error {}
+
 export type Uploader = (key: string, dataUrl: string) => Promise<void>;
 export type Downloader = (key: string) => Promise<string | null>;
 
@@ -106,8 +109,11 @@ export async function externalizeAssets(body: unknown, uid: string, upload: Uplo
   const apart = withoutPrevious(body);
   if (apart) {
     const graphic = await externalizeAssets(apart.graphic, uid, upload, soundsOnly, strongKeys) as object;
-    // Refused, its files stay inside it.
-    const previous = await externalizeAssets(apart.previous, uid, upload, soundsOnly, strongKeys).catch(() => apart.previous);
+    // A refused file is refused again on every pass, so then they stay inside it. No answer is retried.
+    const previous = await externalizeAssets(apart.previous, uid, upload, soundsOnly, strongKeys).catch((error) => {
+      if (error instanceof AssetRefused) return apart.previous;
+      throw error;
+    });
     return { ...graphic, previous };
   }
   const clone = JSON.parse(JSON.stringify(body ?? null));

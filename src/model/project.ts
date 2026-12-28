@@ -402,9 +402,9 @@ export function isConflictCopy(id: string): boolean {
 }
 /** The links that stand for the record `graphicId` that lost: itself, and the copy an earlier
  *  loss of it went to. A Save written after a pass listed the library is copied only by the next
- *  pass, and the draft already moved to the first copy then. */
-function lostLinks(graphicId: string): string[] {
-  const earlier = conflictCopies.get(graphicId);
+ *  pass, and the draft already moved to the first copy then. `only`: the record alone. */
+function lostLinks(graphicId: string, only: boolean): string[] {
+  const earlier = only ? undefined : conflictCopies.get(graphicId);
   return earlier ? [graphicId, earlier.id] : [graphicId];
 }
 
@@ -414,8 +414,8 @@ const supersededListeners = new Set<(lost: string[], copy: ConflictCopy | null) 
 export function onGraphicSuperseded(listener: (lost: string[], copy: ConflictCopy | null) => void): void {
   supersededListeners.add(listener);
 }
-function forgetSuperseded(graphicId: string, copy: ConflictCopy | null): void {
-  const lost = lostLinks(graphicId);
+function forgetSuperseded(graphicId: string, copy: ConflictCopy | null, only = false): void {
+  const lost = lostLinks(graphicId, only);
   if (copy) conflictCopies.set(graphicId, copy);
   if (reservation?.id === graphicId) reservation = null;
   supersededListeners.forEach((listener) => listener(lost, copy));
@@ -426,8 +426,8 @@ function forgetSuperseded(graphicId: string, copy: ConflictCopy | null): void {
 const supersededChannel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
   ? new BroadcastChannel('noacg-graphic-superseded') : null;
 if (supersededChannel) {
-  supersededChannel.onmessage = (event: MessageEvent<{ graphicId?: unknown; copy?: ConflictCopy | null }>) => {
-    if (typeof event.data?.graphicId === 'string') forgetSuperseded(event.data.graphicId, event.data.copy ?? null);
+  supersededChannel.onmessage = (event: MessageEvent<{ graphicId?: unknown; copy?: ConflictCopy | null; only?: boolean }>) => {
+    if (typeof event.data?.graphicId === 'string') forgetSuperseded(event.data.graphicId, event.data.copy ?? null, event.data.only);
   };
 }
 // A tab of an older build (open across a deploy) tells only through the list, with no copy: the
@@ -451,8 +451,9 @@ export function isGraphicSuperseded(graphicId: string): boolean {
  *  work (#1466). A draft that named the record only as its reservation (a first Save whose link
  *  write was refused) links there when it is that save's draft; the reservation is dropped either
  *  way. The slot's time moves, so the next pass shares the rewritten draft. Answers whether the
- *  slot was rewritten. */
-export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null = null): boolean {
+ *  slot was rewritten. A restored version (store/saveActions.ts) detaches the same way, with `only`:
+ *  the copy of an earlier conflict is another graphic, and its drafts keep their link. */
+export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null = null, only = false): boolean {
   rememberDeviceId(SUPERSEDED_KEY, graphicId);
   if (workspaceRefusal()) return false;
   const p = loadProject();
@@ -460,7 +461,7 @@ export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null =
   let workspaceChanged = false;
   if (workspace && readableWorkspace(workspace)) {
     const documents = workspace.documents.map(d => {
-      const linked = !!d.saved.graphicId && lostLinks(graphicId).includes(d.saved.graphicId);
+      const linked = !!d.saved.graphicId && lostLinks(graphicId, only).includes(d.saved.graphicId);
       if (!linked && d.reservedGraphicId !== graphicId) return d;
       workspaceChanged = true;
       const next = { ...d, saved: linked ? linkAfterLoss(d, copy) : d.saved };
@@ -470,7 +471,7 @@ export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null =
     });
     if (workspaceChanged) stageAuthoringWorkspace({ ...workspace, documents });
   }
-  const linked = !!p?.graphicId && lostLinks(graphicId).includes(p.graphicId);
+  const linked = !!p?.graphicId && lostLinks(graphicId, only).includes(p.graphicId);
   let rewritten = false;
   if (p && (linked || p.reservedGraphicId === graphicId)) {
     const rec: SavedProject = { ...p, ...(authoringWorkspace() ? { workspace: authoringWorkspace() } : {}), updatedAt: new Date().toISOString() };
@@ -492,9 +493,9 @@ export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null =
   if (!rewritten && workspaceChanged && authoringWorkspace() && p) {
     try { writeAuthoringWorkspace(authoringWorkspace()!); rewritten = true; } catch { /* next autosave retains the repair */ }
   }
-  forgetSuperseded(graphicId, copy);
+  forgetSuperseded(graphicId, copy, only);
   try {
-    supersededChannel?.postMessage({ graphicId, copy });
+    supersededChannel?.postMessage({ graphicId, copy, only });
   } catch {
     // A copy that cannot be cloned: the other tabs hear the list, and unlink.
   }
