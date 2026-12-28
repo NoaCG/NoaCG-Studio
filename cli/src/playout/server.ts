@@ -71,7 +71,7 @@ export { readTarget } from './readings.js';
 export const DEFAULT_BRIDGE_PORT = 8899;
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
-export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion'];
+export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion', 'out-guard'];
 
 /** Scan once: a rejected Origin may contain a long slash run before a non-slash. */
 function withoutTrailingSlashes(value: string): string {
