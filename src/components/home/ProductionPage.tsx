@@ -6459,10 +6459,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         press: async (cue, action, retake) => {
           const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake);
           if ('refused' in judged) return { ok: false, note: judged.refused };
-          if ('ignored' in judged) return { ok: false, note: 'a press of it is still being sent' };
-          return { ok: !!outcome?.ok, note: outcome?.note ?? null };
+          if ('ignored' in judged) return { ok: false, note: 'an earlier press of it has no answer yet' };
+          return outcome ?? { ok: false, note: null };
         },
         live: () => pageLiveRef.current,
+        stops: sendStopGeneration,
       },
       scene,
       key,

@@ -774,6 +774,27 @@ test('Ready: one press puts a scene in its ready look, Program asks for a confir
   await dock.unrouteAll({ behavior: 'ignoreErrors' });
   base = await counts();
 
+  // ── No network at all (#4830): the first command is dropped, the rest of the list is never sent, and
+  //    nothing of it airs when the network is back. Pressed again, the list goes out once. ──
+  if (landed === 1) {
+    await cue(ids.Desk, 'House Scorebug').getByTestId('dock-out').click();
+    await expectCounts('Out House Scorebug before the network goes', { desk: [0, 1], whole: [0, 1] });
+  }
+  await cue(ids.Desk, 'Hairline').getByTestId('dock-take').click();
+  await expectCounts('Take Hairline before the network goes', { desk: [1, 0], whole: [1, 0] });
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1');
+  await dock.context().setOffline(true);
+  await press(ids.Desk).click();
+  await expect(dock.getByTestId('production-note')).toContainText('Ready in Desk: Take House Scorebug (Take was not sent: the connection was down. Press Ready again if you still want it.). The rest was not sent: Out Hairline.', { timeout: 30_000 });
+  await dock.context().setOffline(false);
+  await dock.waitForTimeout(15_000);
+  await expectCounts('a Ready pressed without a network airs nothing later', {});
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1', { timeout: 60_000 });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-confirm', 'false', { timeout: 60_000 });
+  await press(ids.Desk).click();
+  await expectCounts('Ready pressed again', { desk: [1, 1], whole: [1, 1] });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+
   // ── All out on its own: it clears the graphic in no scene, on the whole-production link only,
   //    and leaves every scene graphic as it is. ──
   await page.getByTestId('cue-list').locator('.pd-cue:not(.in-folder)').getByTestId('select-cue').click();

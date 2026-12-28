@@ -344,8 +344,18 @@ test('an operator\'s Play or Take asks to be dropped when late and says what bec
   assert.equal(typeof step.sends[0].pressedAt, 'number');
   step.sends[0].answer.reject(drop());
   assert.equal((await outs).note, 'The step to GOAL was not sent: the connection was down. Take it again if you still want it.');
-  // A timed end's Take, a joining scene, a scene's Ready, and an Out.
-  for (const go of [(v) => v.takeGraphic(cue, 'Next: GOAL', false, Promise.resolve(true)), (v) => v.joinGraphic(cue), (v) => v.press(cue, 'take', 'ready'), (v) => v.outGraphic('Strap')]) {
+  // A scene's Ready: its Takes, and its Outs, which are part of one press.
+  for (const [action, as] of [['take', 'play'], ['out', 'outs']]) {
+    const ready = rig();
+    const pressing = ready.verbs.press(cue, action, 'ready');
+    await settle();
+    assert.equal(ready.sends[0].dropLate, as);
+    ready.sends[0].answer.reject(drop());
+    const word = action === 'take' ? 'Take' : 'Out';
+    assert.deepEqual(await pressing, { ok: false, note: `${word} was not sent: the connection was down. Press Ready again if you still want it.`, dropped: true });
+  }
+  // A timed end's Take, a joining scene, and an operator's Out.
+  for (const go of [(v) => v.takeGraphic(cue, 'Next: GOAL', false, Promise.resolve(true)), (v) => v.joinGraphic(cue), (v) => v.outGraphic('Strap'), (v) => v.press(cue, 'out', 'button')]) {
     const r = rig();
     void go(r.verbs);
     await settle();

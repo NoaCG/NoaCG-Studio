@@ -146,30 +146,48 @@ export function readyGraphics(saved: { id: string; graphics: readonly string[] }
   return saved.graphics.filter((g) => carried.has(g));
 }
 
+/** What one command of a Ready came to. `dropped`: late with the server out of reach, so it is not
+ *  sent on (#4830); `uncertain`: it may have reached air all the same. */
+export interface ReadySent {
+  ok: boolean;
+  note: string | null;
+  dropped?: true;
+  uncertain?: true;
+}
+
 export interface ReadyIo {
   /** One command, the dock's bound press of it: whether it landed, and why not. Never retried here. */
-  send: (step: ReadyStep) => Promise<{ ok: boolean; note: string | null }>;
+  send: (step: ReadyStep) => Promise<ReadySent>;
   /** False once the page has gone. */
   live: () => boolean;
+  /** Stop sending or All out was pressed since the Ready. */
+  stopped: () => boolean;
+}
+
+/** What a Ready came to: the commands that failed, each with why, and those never sent because the
+ *  list ended before them (#4830 L11). */
+export interface ReadyResult {
+  failed: { step: ReadyStep; note: string }[];
+  rest: ReadyStep[];
 }
 
 /**
- * Send a Ready's commands, one after another, each reporting on its own. A refused or lost command
- * stops nothing else and is not sent again: the scene then reads Not ready with what remains, and
- * the operator presses again. Answers the commands that did not land, each with why.
+ * Send a Ready's commands, one after another, each reporting on its own. A refused command stops
+ * nothing else and is not sent again: the scene then reads Not ready with what remains, and the
+ * operator presses again. One that nobody answered, or that was dropped because the server could not be
+ * reached, ends the list, as Stop sending and All out do: nothing of a late Ready follows by itself
+ * (#4830 L11).
  */
-export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promise<{ step: ReadyStep; note: string }[]> {
-  const failed: { step: ReadyStep; note: string }[] = [];
-  for (const step of steps) {
-    if (!io.live()) break;
-    try {
-      const done = await io.send(step);
-      if (!done.ok) failed.push({ step, note: done.note ?? 'not sent' });
-    } catch (e) {
-      failed.push({ step, note: e instanceof Error ? e.message : String(e) });
-    }
+export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promise<ReadyResult> {
+  const failed: ReadyResult['failed'] = [];
+  for (const [i, step] of steps.entries()) {
+    if (!io.live() || io.stopped()) return { failed, rest: steps.slice(i) };
+    const done = await io.send(step).catch((e: unknown): ReadySent => ({ ok: false, uncertain: true, note: e instanceof Error ? e.message : String(e) }));
+    if (done.ok) continue;
+    failed.push({ step, note: done.note ?? 'not sent' });
+    if (done.dropped || done.uncertain) return { failed, rest: steps.slice(i + 1) };
   }
-  return failed;
+  return { failed, rest: [] };
 }
 
 /**
@@ -238,8 +256,10 @@ export interface SceneReadyIo {
   cueOnAir: (graphic: string) => ShowCue | null;
   /** The dock's bound press of a cue (control/dockPress.ts): whether it landed, and why not.
    *  `retake`: a Take of a graphic already on air, meant (`ReadyStep.retake`). */
-  press: (cue: ShowCue, action: 'take' | 'out', retake: boolean) => Promise<{ ok: boolean; note: string | null }>;
+  press: (cue: ShowCue, action: 'take' | 'out', retake: boolean) => Promise<ReadySent>;
   live: () => boolean;
+  /** How often Stop sending or All out was pressed (hostedControl.ts `sendStopGeneration`). */
+  stops: () => number;
 }
 
 /**
@@ -251,9 +271,11 @@ export async function sendSceneReady(io: SceneReadyIo, scene: { id: string; name
   const now = io.view();
   if (!now) return null;
   if (now.key !== key) return `Ready in ${scene.name} was not sent: the scene changed. Check the new list and press again.`;
-  const failed = await sendReady(
+  const stops = io.stops();
+  const { failed, rest } = await sendReady(
     {
       live: io.live,
+      stopped: () => io.stops() !== stops,
       send: async (step) => {
         const record = step.action === 'take' ? io.record() : undefined;
         const cue = step.action === 'take' ? (record ? sceneCuesOf(record, [{ scene: scene.id, graphic: step.graphic }])[0] : null) : io.cueOnAir(step.graphic);
@@ -265,6 +287,9 @@ export async function sendSceneReady(io: SceneReadyIo, scene: { id: string; name
     },
     now.steps,
   );
-  if (failed.length === 0) return null;
-  return `Ready in ${scene.name}: ${failed.map((f) => `${f.step.action === 'take' ? 'Take' : 'Out'} ${f.step.graphic} (${f.note})`).join(', ')}`;
+  // Stop sending or All out: the command it ended has said what became of it, and All out speaks for itself.
+  if (failed.length === 0 || io.stops() !== stops) return null;
+  const words = (step: ReadyStep) => `${step.action === 'take' ? 'Take' : 'Out'} ${step.graphic}`;
+  const said = `Ready in ${scene.name}: ${failed.map((f) => `${words(f.step)} (${f.note})`).join(', ')}`;
+  return rest.length ? `${said}. The rest was not sent: ${rest.map(words).join(', ')}.` : said;
 }

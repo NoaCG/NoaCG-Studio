@@ -108,10 +108,12 @@ interface GraphicTake {
   unconfirmed?: true;
   /** No answer came: it may still commit, and its row heard later lands it (`heard`). */
   uncertain?: true;
+  /** Not sent on: late, with the server out of reach (#4830), or with what is on air still unread. */
+  dropped?: true;
 }
 
 /** A press that did not land, with its sentence; `uncertain`: no answer came, so it may still commit. */
-const notLanded = (note: string, uncertain?: boolean): DockOutcome => ({ ok: false, note, ...(uncertain ? { uncertain: true as const } : {}) });
+const notLanded = (note: string, { uncertain, dropped }: { uncertain?: true; dropped?: true } = {}): DockOutcome => ({ ok: false, note, ...(uncertain ? { uncertain } : {}), ...(dropped ? { dropped } : {}) });
 
 /** The selection a verb acts on, as the render that handled the press drew it (./verbView.ts). */
 export interface VerbSelection {
@@ -1083,7 +1085,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       }
       const partly = landed > 0 ? { landed, ...(skipped.length > 0 ? { skipped } : {}) } : {};
       if (replacedSince) return { ok: false, note: REPLACED_NOTE, replaced: true, ...partly };
-      return { ok: false, note, ...partly, ...(stale ? { stale: true as const } : uncertain ? { uncertain: true as const } : {}) };
+      return { ok: false, note, ...partly, ...(stale ? { stale: true as const } : uncertain ? { uncertain: true as const } : {}), ...(isDropped(e) ? { dropped: true as const } : {}) };
     } finally {
       p.sending(-1);
     }
@@ -1302,7 +1304,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const outs = outsSent.get(graphic);
     if (waited) s.sending(1);
     const heard = waited ? await boot.finally(() => s.sending(-1)) : boot;
-    if (heard === false) return { ok: false, note: `${cue.label}: this page is still reading what is on air, so the Take was not sent. Take it again.` };
+    if (heard === false) return { ok: false, note: `${cue.label}: this page is still reading what is on air, so the Take was not sent. Take it again.`, dropped: true };
     const layer = replaces(waited ? page() : p);
     // An Out of it pressed while it waited has gone: the Take, pressed before it, must not follow.
     if (outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
@@ -1348,7 +1350,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         return { ok: true, note: left };
       }
       for (const { c } of captured) c.undo(sent);
-      return { ok: false, note: sent.note, ...(sent.replaced ? { replaced: true as const } : {}), ...(sent.uncertain ? { uncertain: true as const } : {}) };
+      return { ok: false, note: sent.note, ...(sent.replaced ? { replaced: true as const } : {}), ...(sent.uncertain ? { uncertain: true as const } : {}), ...(sent.dropped ? { dropped: true as const } : {}) };
     }
     // A capture lands only with its press on the output; a later press that overtook it stands.
     for (const { g, c } of captured) if (reachedOutput(sent, g)) c.landed(); else c.undo();
@@ -1662,7 +1664,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!sent.ok) {
       s.note(sent.note);
       captured.undo(sent);
-      return notLanded(sent.note, sent.uncertain);
+      return notLanded(sent.note, sent);
     }
     if (reachedOutput(sent, graphic)) captured.landed();
     else captured.undo();
@@ -1673,7 +1675,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * A BOUND PRESS (obs-scene-operations AC-2, ./dockPress.ts judges it first): the Take or the Out
    * its button showed, on one graphic cue, never a toggle, and what it came to. A Take is the cue's
    * own Take (`take`), an Out its graphic's Out (`out`), with their notes. `by` 'ready': one command of a
-   * scene's Ready (./sceneReady.ts), whose Take is sent until it lands.
+   * scene's Ready (./sceneReady.ts), whose Out is dropped when late as its Take is (#4830 L11).
    */
   const press = async (cue: ShowCue, action: 'take' | 'out', by: 'button' | 'ready'): Promise<DockOutcome> => {
     const s = sender();
@@ -1681,15 +1683,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const gone = notLanded(`${cue.label}: its graphic is no longer in this production`);
     const graphic = isGraphicCue(cue) ? p.graphicOf(cue) : null;
     if (!graphic) return gone;
-    if (action === 'out') return clearOne(s, graphic);
-    const taken = await takeGraphicWith(by === 'ready' ? s : { ...s, dropLate: TAKE_AGAIN }, p, cue, 'Take');
+    const again = by === 'ready' ? 'press Ready again' : TAKE_AGAIN.again;
+    if (action === 'out') return clearOne(by === 'ready' ? { ...s, dropLate: { as: 'outs', again } } : s, graphic);
+    const taken = await takeGraphicWith({ ...s, dropLate: { as: 'play', again } }, p, cue, 'Take');
     if (!taken) return gone;
     if (taken.ok) {
       p.noteStep(cue);
       return { ok: true, note: taken.note };
     }
     s.note(taken.note);
-    return notLanded(taken.note, taken.uncertain);
+    return notLanded(taken.note, taken);
   };
 
   const out = async (sel: VerbSelection) => {
