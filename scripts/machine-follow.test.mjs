@@ -281,6 +281,7 @@ test('a version with another start time is followed by its own clock', () => {
 test('the shipped packs with a clock have their presses judged', () => {
   assert.deepEqual(packs, [
     ['baseline-basketball: Baseline Scorebug', true],
+    ['full-court: Score and clock', true],
     ['home-ground: Score and clock', true],
     ['home-ice: Score and clock', true],
     ['home-ice: Score and clock, counting up', true],

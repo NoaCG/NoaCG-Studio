@@ -5,6 +5,7 @@ import { drawBuilding, leave as leaveBuilding, startBuilding } from './building.
 import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
+import { drawHouse, openHouse, startHouse } from './house.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
 import { busy as speaking, drawSpeaking, keepsUndo, leave as leaveSpeech, sent as spokenSent, startSpeaking, stop as stopListening } from './speak.mjs';
@@ -223,12 +224,16 @@ function done(entry, open, last) {
   if (changed.length) lines.push(did(PEN, `Changed ${named(changed)}.${untouched.length ? ` Untouched: ${named(untouched)}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${named(gone)}.`));
   for (const row of rows) lines.push(did(PEN, row));
+  const { added = [], removed = [] } = entry.house ?? {};
+  for (const rule of added) lines.push(did(PEN, `House rule: ${rule}`));
+  for (const rule of removed) lines.push(did(PEN, `No house rule any more: ${rule}`));
+  if (added.length && newest(entry)) lines.push(make('button', { onclick: openHouse }, 'House rules'));
   if (lost) lines.push(did(WARN, lost === 'deleted' ? 'The running order was deleted.' : 'The running order cannot be read.', true));
   if (missing.length) lines.push(did(WARN, `Not made yet: ${listOf(missing)}.`, true));
   // One line for all when they fare alike, and else one for each kind.
   const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
-  // And those of the message before, looked at in this one.
-  for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name)) looks.push([name, look]);
+  // And those of the message before, looked at in this one. One that was only written again as it was needs no look.
+  for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name) && look === 'after') looks.push([name, look]);
   for (const [kind, text, bad] of LOOKED) {
     const those = looks.filter(([, look]) => look === kind).map(([name]) => titleOf(name));
     if (those.length) lines.push(did(EYE, those.length === changed.length && looks.length === changed.length ? text : `${listOf(those)}: ${text[0].toLowerCase()}${text.slice(1)}`, bad));
@@ -263,9 +268,18 @@ function buttonsOf(entry) {
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
 
+/** The list of a whole show, before the first graphic of it is made. Another answer is written as any message. */
+function listed({ id, list, questions, answer, given }, open) {
+  return make('div', { class: open ? 'question open' : 'question' }, open && make('strong', {}, 'Waiting for your answer'),
+    make('div', {}, `${list.length} graphics to make. ${questions[0].text}`), make('ol', { class: 'list' }, list.map((title) => make('li', {}, title))),
+    open ? make('div', { class: 'row' }, make('button', { class: 'first', onclick: () => act('reply', id, { go: { picks: [0] } }) }, questions[0].choices[0].name), make('button', { onclick: () => by('message').focus() }, 'Change the list'))
+      : make('div', { class: 'did' }, [answer?.[0]?.answer ?? 'Not answered', ...given ?? []].join(', ')));
+}
+
 /** The agent's own question. A click on the only list of choices is the answer. */
 function asked(entry, open) {
   const { questions, answer } = entry;
+  if (entry.list) return listed(entry, open);
   const card = (...parts) => make('div', { class: open ? 'question open' : 'question' }, open && make('strong', {}, 'Waiting for your answer'), make('div', {}, entry.text || `${agentName(entry.agent)} has a question`), ...parts);
   if (!open) {
     const asks = questions.map(({ text }) => text || entry.text);
@@ -554,7 +568,7 @@ function drawPicture() {
   by('versions').hidden = Boolean(graphic?.elsewhere);
   if (by('versions').hidden && versions) wantVersions(false);
   by('another').ariaPressed = String(blank === 'new');
-  by('message').placeholder = blank === 'new' ? 'Describe the new graphic' : 'Describe a graphic or a change';
+  by('message').placeholder = view.entries.some(({ id, list }) => list && view.waiting.includes(id)) ? 'What should change in the list?' : blank === 'new' ? 'Describe the new graphic' : 'Describe a graphic or a change';
   const { cannot, show } = view;
   const places = show?.tiles ?? [];
   by('strip').hidden = !graphic && !cannot.length && !places.length;
@@ -829,15 +843,16 @@ by('color').addEventListener('change', () => edit('color', by('color').value));
 
 const NAMES = { look: 'Look', motion: 'Motion' };
 function drawStyle() {
-  if (!fresh('style', view.project.id, view.style)) return;
-  const set = Object.values(view.style).filter((value) => value !== 'Auto').join(' · ');
+  const { rules, strange } = view.house;
+  if (!fresh('style', view.project.id, view.style, rules.length, strange === null)) return;
+  const set = [...Object.values(view.style).filter((value) => value !== 'Auto'), strange !== null && 'New rules', rules.length && `${rules.length} rule${rules.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
   by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), make('span', {}, set || 'Style'));
-  by('style').ariaLabel = `Look and motion: ${set || 'Auto'}`;
-  if (by('styles').childElementCount) {
-    for (const input of by('styles').querySelectorAll('input')) input.checked = view.style[input.name] === input.value;
+  by('style').ariaLabel = `Look, motion and house rules: ${set || 'Auto'}`;
+  if (by('styles').childElementCount > 1) {
+    for (const input of by('styles').querySelectorAll('input[type=radio]')) input.checked = view.style[input.name] === input.value;
     return;
   }
-  by('styles').append(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
+  by('styles').prepend(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
     values.map((value) => make('label', {}, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
 }
 above(by('style'), by('styles'));
@@ -1030,6 +1045,7 @@ function draw() {
   drawPicture();
   drawState();
   drawStyle();
+  drawHouse(view);
   const graphic = !together && view.graphics.find((one) => one.name === shown);
   by('which').hidden = !graphic;
   by('which').disabled = state !== 'idle';
@@ -1227,6 +1243,7 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('focus', () => { if (view?.agents.length && !signing && (!view.agent || (first === 'agents' && view.agents.some((one) => one.problem)))) void act('agents'); });
 
 startBuilding((name) => frames.get(name));
+startHouse(act);
 startMaterial(act, (files) => told(() => creator.add(files)));
 startSpeaking(act, say);
 startStudio(act);

@@ -8,9 +8,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const { SPX_TEXT_JS, SPX_TYPED_JS, spxTextJs, spxTextScript, SPX_TEXT_SCRIPT_ID } = await import('../src/export/spxText.ts');
+const { SPX_TEXT_JS, SPX_TYPED_JS, spxTextJs, spxTextScript, keepsNoFileWord, SPX_TEXT_SCRIPT_ID } = await import('../src/export/spxText.ts');
+/** The source of NoaCG's animation code, which stands in the graphic between its two marks. */
+const ANIM_SOURCE = readFileSync(new URL('../src/templates/shared/animRuntime.ts', import.meta.url), 'utf8').replace(/\/\* == [A-Z ]*ANIMATION/g, '');
 
 /** SPX 1.4.1's cleanUpString (utils/spx_server_functions.js), verbatim, minus its log line. */
 function cleanUpString(str) {
@@ -193,28 +196,94 @@ test('the package names the template\'s filelist fields to the script', () => {
     { field: 'f1', ftype: 'textfield' },
     { field: 'f2', ftype: 'filelist' },
   ];
-  assert.match(spxTextScript({ fields }), /var FILES = \["f0","f2"\];/);
-  assert.match(spxTextScript({ fields: [] }), /var FILES = \[\];/);
+  assert.match(spxTextScript({ fields, html: '', js: '' }), /var FILES = \["f0","f2"\];/);
+  assert.match(spxTextScript({ fields: [], html: '', js: '' }), /var FILES = \[\];/);
   assert.match(spxTextJs(['</script>']), /var FILES = \["\\u003c\/script>"\];/);
 });
 
 test('the script tag carries the id the import door strips it by', () => {
   assert.equal(SPX_TEXT_SCRIPT_ID, 'noacg-spx-text');
-  assert.match(spxTextScript({ fields: [] }), /^<script id="noacg-spx-text">\n[\s\S]*\n<\/script>$/);
+  assert.match(spxTextScript({ fields: [], html: '', js: '' }), /^<script id="noacg-spx-text">\n[\s\S]*\n<\/script>$/);
   // ES5 for CasparCG 2.3.x's Chromium 71: no arrows, let/const, template strings or optional chaining.
   assert.doesNotMatch(spxTextJs(['f0']), /=>|\blet\b|\bconst\b|`|\?\./);
 });
 
 /** The rule as the OGraf wrapper runs it (issue #1047): spxTyped(fields, asText, files) on the
  *  data SPX 1.4 hands load() and updateAction(), already parsed. */
-function spxTyped(fields, asText, files) {
+function spxTyped(fields, asText, files, keepsWord) {
   const context = {};
   vm.createContext(context);
   vm.runInContext(SPX_TYPED_JS, context);
-  return context.spxTyped(fields, asText, files);
+  return context.spxTyped(fields, asText, files, keepsWord);
 }
 
 test('an OGraf payload SPX escaped comes back as typed, once only', () => {
   const typed = { f0: "Anna O'Brien & Sons <live> \"C:\\news\"\nline two", f1: 'AT&amp;T &lt;br&gt; &#039;', f2: './images/Q&A.png' };
   assert.deepEqual({ ...spxTyped(escaped(typed), true, ['f2']) }, typed);
+});
+
+// NO FILE (issue #4904): SPX's file list says `none` for its entry "-", and a CasparCG server that
+// SPX drives gets the text `undefined` for a field nobody filled.
+
+test('no file chosen in SPX is no picture, and the words stay words in a text field', () => {
+  const { el, spxUpdate } = page({ script: spxTextJs(['f0']) });
+  const logo = el('f0', 'IMG');
+  const text = el('f1');
+  for (const word of ['none', 'undefined']) {
+    spxUpdate({ f0: './images/logo.png', f1: 'Ada' });
+    assert.equal(logo.src, './images/logo.png');
+    spxUpdate({ f0: word, f1: word });
+    assert.equal(logo.src, '');
+    assert.equal(text.textContent, word);
+  }
+});
+
+test('a file that is named none is a file', () => {
+  const { el, spxUpdate } = page({ script: spxTextJs(['f0']) });
+  const logo = el('f0', 'IMG');
+  spxUpdate({ f0: './images/none.png' });
+  assert.equal(logo.src, './images/none.png');
+});
+
+/** The package's own script for a graphic with one file list field. */
+const packaged = (templateJs, field) =>
+  inTag(spxTextScript({ fields: [{ field, ftype: 'filelist' }], html: '', js: templateJs }));
+const inTag = (tag) => tag.slice(tag.indexOf('>') + 1, tag.lastIndexOf('</script>'));
+
+test('the Picture graphic, which has no setFieldValue, hides on no file', () => {
+  const { el, spxUpdate } = page({ script: packaged(PICTURE_JS, 'f0'), templateJs: PICTURE_JS });
+  const img = el('f0', 'IMG');
+  spxUpdate({ f0: 'images/a.jpg' });
+  spxUpdate({ f0: 'none' });
+  assert.deepEqual([img.attributes.src, img.style.display], [undefined, 'none']);
+});
+
+test('NoaCG\'s own animation code in a graphic is not the graphic reading the word', () => {
+  const region = `/* == ANIMATION == (edit between these markers) */\n${ANIM_SOURCE}\n/* == END ANIMATION == */`;
+  assert.match(region, /[=!]= 'none'/);
+  assert.equal(keepsNoFileWord({ html: '', js: `${PICTURE_JS}\n${region}` }), false);
+  assert.equal(keepsNoFileWord({ html: '', js: `${region}\nif (v === 'none') hide();` }), true);
+});
+
+test('an imported SPX template still gets the word its own code compares with', () => {
+  // SPX's INFO_LEFT.html (template pack 1.4.0) hides its icon on 'none' and loads anything else.
+  const templateJs = `var icon; function update(data) { icon = JSON.parse(data).f1 == 'none' ? 'no icon' : 'load'; }`;
+  const { context, spxUpdate } = page({ script: packaged(templateJs, 'f1'), templateJs });
+  spxUpdate({ f1: 'none' });
+  assert.equal(context.icon, 'no icon');
+});
+
+test('reading the word none is told from hiding an element', () => {
+  const reads = (js) => keepsNoFileWord({ html: '', js });
+  for (const js of [`if (e('f1').innerText=='none') {`, `v !== "none"`, `'none' === v`, `switch (v) { case 'none': }`, `['none', ''].includes(v)`, `v.indexOf('none')`, `fields['f1'] == 'none'`, `img.style.display === 'none' || v === 'none'`]) assert.equal(reads(js), true, js);
+  for (const js of [`img.style.display = 'none';`, `getComputedStyle(img).display === 'none'`, `show ? 'block' : 'none'`, `{ display: 'none' }`,
+    `'none' === img.style.display`, `cs['display'] == 'none'`, `getComputedStyle(img).getPropertyValue('display') !== 'none'`]) assert.equal(reads(js), false, js);
+  assert.equal(keepsNoFileWord({ html: `<script>if (v == 'none') hide();</script>`, js: '' }), true);
+});
+
+test('the OGraf rule reads no file the same way', () => {
+  const sent = { f0: 'none', f1: 'none' };
+  assert.deepEqual({ ...spxTyped(sent, true, ['f1']) }, { f0: 'none', f1: '' });
+  assert.deepEqual({ ...spxTyped(sent, false, ['f1'], false) }, { f0: 'none', f1: '' });
+  assert.deepEqual({ ...spxTyped(sent, false, ['f1'], true) }, sent);
 });

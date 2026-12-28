@@ -1,0 +1,9 @@
+.breaking { position: absolute; left: 0; bottom: 118px; margin-bottom: calc(64px * var(--scale) - 64px); width: 1920px; opacity: 0; }
+.breaking-box { position: relative; }
+.breaking-rule { height: S(11); background: var(--panel-bg); border-top: S(3) solid var(--alert); }
+.breaking-band { display: flex; align-items: stretch; height: S(88); }
+.breaking-word { flex: none; display: flex; align-items: center; padding: 0 S(36) 0 96px; background: var(--text-color); color: var(--panel-bg); }
+.breaking-word .desk-line { max-width: 460px; font-family: var(--font-numeric); font-size: Z(38); font-weight: 700; line-height: 1.1; }
+.breaking-news { flex: 1 1 auto; min-width: 0; overflow: hidden; display: flex; align-items: center; padding: 0 96px 0 S(36); background: var(--alert); color: var(--on-alert, var(--panel-bg)); }
+.breaking-word.is-empty + .breaking-news { padding-left: 96px; }
+.breaking-text { font-size: Z(50); font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }

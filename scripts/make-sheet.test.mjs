@@ -33,7 +33,17 @@ const planOf = async (show, kit = kitSheetFor(show)) => planSheet(sheetView(show
 const cueOf = (show, graphic) => show.cues.find((c) => c.sourceId === `id ${graphic}`);
 const why = (plan, graphic) => plan.left.find((l) => l.graphic === graphic)?.why;
 
-const PACKS = [['home-ice', 'Home Ice'], ['home-ground', 'Home Ground'], ['squad-cup', 'Squad Cup'], ['duel-cup', 'Duel Cup'], ['toon-cup', 'Duel Cup']];
+// Each pack, its workbook, and its graphics that are filled in only while the show runs, so that no row has them.
+const PACKS = [
+  ['home-ice', 'Home Ice'],
+  ['boundary', 'Boundary', ['Four or six']],
+  ['home-ground', 'Home Ground'],
+  ['full-court', 'Full Court', ['Big play']],
+  ['squad-cup', 'Squad Cup'],
+  ['election-night', 'Election Night'],
+  ['duel-cup', 'Duel Cup'],
+  ['toon-cup', 'Duel Cup'],
+];
 
 test('the listed names are the rows of each workbook, and both of its files have them', async () => {
   for (const kit of KIT_SHEETS) {
@@ -49,16 +59,16 @@ test('each kit finds its own workbook, which fills every graphic and changes onl
     'home-ice': [], 'home-ground': [],
     'squad-cup': ['Champion: Champion', 'Champion: Champion colour', 'Champion: Champion players', 'Champion: Champion result'],
   };
-  for (const [id, name] of PACKS) {
+  for (const [id, name, live = []] of PACKS) {
     const show = production(id);
     assert.equal(kitSheetFor(show)?.name, name, id);
     const plan = await planOf(show);
-    assert.deepEqual(plan.left, [], id);
-    assert.equal(plan.fills.length, show.graphics.length, id);
+    assert.deepEqual(plan.left.map((l) => l.graphic), live, id);
+    assert.equal(plan.fills.length, show.graphics.length - live.length, id);
     const label = (c) => `${c.graphic}: ${fieldDescriptors(show.graphics.find((g) => g.name === c.graphic).template.fields).find((d) => d.key === c.fieldId).label}`;
     const changed = plan.changes.map(label).sort();
-    if (known[id]) assert.deepEqual(changed, known[id], id);
-    else assert.deepEqual([...new Set(changed.map((c) => c.split(':')[0]))], ['Champion', 'Groups', 'Match'], id);
+    if (id === 'duel-cup' || id === 'toon-cup') assert.deepEqual([...new Set(changed.map((c) => c.split(':')[0]))], ['Champion', 'Groups', 'Match'], id);
+    else assert.deepEqual(changed, known[id] ?? [], id);
   }
 });
 

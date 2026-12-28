@@ -1,0 +1,71 @@
+/* ── The look: three colours and a typeface. Edit freely: this file is yours. ── */
+:root {
+  --accent: #b3123f;           /* the curtain */
+  --panel-bg: #ffe3dc;         /* the card behind the words */
+  --text-color: #2a0714;       /* letters on the card */
+  --text-dim: var(--text-color);  /* smaller letters: the same, unless you choose another */
+  --font-heading: "Playfair Display", Georgia, serif;  /* the typeface */
+  --font-numeric: var(--font-heading);  /* numbers */
+  --scale: 1;                  /* size of the graphic */
+  --type-scale: 1;             /* size of the text */
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("fonts/playfair-display.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Playfair Display";
+  src: url("fonts/playfair-display-latin-ext.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Reset and a transparent canvas. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--font-heading);
+  font-variant-numeric: lining-nums;
+}
+
+/* ── What the whole set shares: a stage curtain ── */
+/* A curtain is a row of folds. Hanging beside a card it is gathered to a narrow strip; when the
+   graphic comes and goes it is drawn over the whole card (P-cover). */
+.P-folds { display: flex; align-items: stretch; }
+.P-folds i {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-right: -1px;              /* no hairline between two folds */
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0) 38%, rgba(255, 255, 255, 0.1) 56%, rgba(0, 0, 0, 0.06) 72%, rgba(0, 0, 0, 0.34)), var(--accent);
+  border-radius: 0 0 50% 50% / 0 0 S(14) S(14);  /* the hem */
+}
+.P-folds i:last-child { margin-right: 0; }
+.P-cover { position: absolute; z-index: 2; transform: scaleX(0); transform-origin: 0 50%; }
+.P-panel { background: var(--panel-bg); color: var(--text-color); }
+/* A valance is the short curtain across the top of a card. It carries the small line. */
+.P-valance { position: relative; z-index: 3; }
+.P-strip { background: var(--accent); color: var(--on-accent, var(--panel-bg)); }  /* chosen in the code so that it reads */
+.P-hem { position: absolute; left: 0; right: 0; top: 100%; height: S(22); margin-top: -1px; }
+/* Flat, so that the hem and the strip above it are one piece of cloth. */
+.P-hem i { background: var(--accent); border-radius: 0 0 50% 50% / 0 0 100% 100%; }
+.P-line { display: block; overflow-wrap: anywhere; text-wrap: balance; }
+.P-line.is-empty, .is-gone { display: none !important; }
+.P-ink {                           /* never seen: the code reads the three colours here */
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  background: var(--accent);
+  border: 0 solid var(--panel-bg);
+  outline-color: var(--text-color);
+}
+.P-logo { display: none; }
+.P-logo.has-image { display: block; }
+.P-logo img { display: block; width: auto; height: auto; }
+.noacg-data-source { display: none; }  /* read by the code, never drawn */
+
+/* ── This graphic ── */
