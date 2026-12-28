@@ -210,7 +210,7 @@ test('an output says who it is and how commands reach it, and both operator page
       )
       .toBe('ready');
     hold.ms = 0;
-    expect([...said].filter((line) => /live channel|late/.test(line)), [...said].join('\n')).toEqual([]);
+    expect([...said].filter((line) => /live channel|late|not answering/.test(line)), [...said].join('\n')).toEqual([]);
     expect([...said].some((line) => line.includes('output connected')), [...said].join('\n')).toBe(true);
   }
   await page.screenshot({ path: shot('desk'), clip: { x: 0, y: 0, width: 1280, height: 90 } });
