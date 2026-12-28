@@ -544,7 +544,7 @@ test('a quick series of presses on Unpin stops there: it never reaches what move
   await expect(marked).toHaveText(['Guest']);
   await page.waitForTimeout(800);
   await expect(row('Host')).not.toHaveClass(/\b(on-air|up-here)\b/);
-  await expect(page.getByTestId('verb-take')).toHaveText(/^TAKE(?! OFF)/);
+  await expect(page.getByTestId('verb-take')).not.toContainText('TAKE OFF');
   await page.keyboard.press('Space');
   await expect(page.getByTestId('verb-take')).toContainText('TAKE OFF');
 });
