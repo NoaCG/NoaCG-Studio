@@ -167,6 +167,8 @@ export interface PsdConverted extends Omit<PsdStructure, 'layers'> {
   layers: PsdLayer[];
   typefaces: Array<{ name: string; family: string; weight: number; carried: boolean; layers: string[] }>;
   pictureBytes: number;
+  /** The finished picture is see-through nowhere: over video it stands in a box. */
+  pictureOpaque?: boolean;
 }
 export interface PsdComparison {
   result: 'agrees' | 'differs' | 'not compared';

@@ -12,6 +12,8 @@ export interface PsdConverted extends Omit<PsdStructure, 'layers'> {
   typefaces: PsdTypeface[];
   /** The size of the finished picture inside the file, as PNG; 0 without one. */
   pictureBytes: number;
+  /** That picture is see-through nowhere. */
+  pictureOpaque?: boolean;
 }
 
 let input: HTMLInputElement | null = null;
@@ -48,7 +50,7 @@ export async function convert(artboard: string | undefined, timeoutMs: number): 
   const { svg, typefaces } = await psdToSvg(read);
   last = { read, standIns: new Set(typefaces.filter((t) => !t.carried).map((t) => t.name)) };
   const { width, height, mode, bits, artboards } = read;
-  return { width, height, mode, bits, artboards, ...(read.artboard ? { artboard: read.artboard } : {}), svg, layers: read.report, typefaces, pictureBytes: read.stored?.size ?? 0 };
+  return { width, height, mode, bits, artboards, ...(read.artboard ? { artboard: read.artboard } : {}), svg, layers: read.report, typefaces, pictureBytes: read.stored?.size ?? 0, ...(read.storedOpaque === undefined ? {} : { pictureOpaque: read.storedOpaque }) };
 }
 
 const base64 = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {

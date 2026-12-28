@@ -526,7 +526,9 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
 
 const isSrgb = (profile: Uint8Array) => /sRGB/.test(String.fromCharCode(...profile.subarray(0, 4096)).replace(/\0/g, ''));
 
-async function storedPicture(psd: Psd, structure: PsdStructure, area: Area): Promise<{ stored: Blob | null; storedNote?: string }> {
+const opaque = ({ data }: Pixels) => { for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return false; return true; };
+
+async function storedPicture(psd: Psd, structure: PsdStructure, area: Area): Promise<{ stored: Blob | null; storedOpaque?: boolean; storedNote?: string }> {
   const none = (storedNote: string) => ({ stored: null, storedNote });
   if ((psd.imageResources as { versionInfo?: { hasRealMergedData?: boolean } } | undefined)?.versionInfo?.hasRealMergedData === false) {
     return none('The file was saved without its finished picture, so nothing could be compared. In Photoshop, switch on "Maximize PSD and PSB File Compatibility" and save again.');
@@ -535,7 +537,7 @@ async function storedPicture(psd: Psd, structure: PsdStructure, area: Area): Pro
   try {
     const image = getCompositeImageData(psd);
     const cut = image && crop(to8(image), { left: 0, top: 0 }, area);
-    return cut ? { stored: await encode(cut.pixels, 'image/png') } : none('The file holds no finished picture, so nothing could be compared.');
+    return cut ? { stored: await encode(cut.pixels, 'image/png'), storedOpaque: opaque(cut.pixels) } : none('The file holds no finished picture, so nothing could be compared.');
   } catch {
     return none('The finished picture in the file is broken, so nothing could be compared.');
   }

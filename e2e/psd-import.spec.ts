@@ -274,6 +274,7 @@ test('an artboard is drawn alone, and a file with several asks which one', async
   const card = await convert(page, psd([{ ...white, artboard: { ...white.artboard!, backgroundType: 1 } }, { name: 'Logo on top', ...logo }], await paint(page, [{ d: outlineOf(box(0, 0, 400, 200)), fill: '#ffffff' }, inks[0]], { whole: true })));
   expect(card.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join()}`).sort()).toEqual(['Artboard background: editable: it covers the whole picture; delete it when the graphic goes over video', 'Logo on top: not kept: it stands outside the artboards', 'Panel: editable: ']);
   expect(await compare(page, card)).toMatchObject({ result: 'agrees' });
+  expect([made, card]).toMatchObject([{ pictureOpaque: false }, { pictureOpaque: true }]);
   const gone = await convert(page, psd([{ ...white, hidden: true }], await paint(page, [], { whole: true })));
   expect(gone).toMatchObject({ pictureBytes: 0, layers: [{ name: 'Panel', state: 'editable' }] });
 });

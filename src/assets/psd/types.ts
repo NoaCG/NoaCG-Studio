@@ -74,6 +74,8 @@ export interface PsdRead extends PsdStructure {
   report: PsdLayerReport[];
   /** The finished picture Photoshop stored, cropped to the artboard. */
   stored: Blob | null;
+  /** Whether that picture covers its whole ground: over video it would stand in a box. */
+  storedOpaque?: boolean;
   /** Why there is nothing to compare with, or why the colours were not checked. */
   storedNote?: string;
   colourNote?: string;
