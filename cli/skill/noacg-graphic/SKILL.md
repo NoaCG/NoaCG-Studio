@@ -113,6 +113,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      again, or add `--fill` and check each `(filled: ...)` reason against the artwork. Then step 3:
      validate with screenshots and look. Do not edit the drawing in the sources; to change the
      drawing, change the SVG. Layer names: https://noacg.studio/docs#svg-layers.
+     **Their Photoshop file** (.psd, .psb) goes through `noacg psd their.psd --out ./art` first: then
+     import `art/artwork.svg`, compare with `art/picture.png`, and tell them what the report says differs.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them. A picture you

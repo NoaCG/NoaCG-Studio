@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- **Your Photoshop file becomes a graphic with its layers.** `noacg psd design.psd --out design` writes an SVG with the
+  same layers, names and groups, ready for `noacg scaffold --svg`. Texts in one style stay text, so they become fields;
+  shapes in one colour stay shapes; everything else is a picture. The report says what each layer became, names what is
+  not as it was in Photoshop (clipping, drawn masks, shadows and other effects are not kept yet) and compares the
+  graphic with the finished picture inside the file. PSD and PSB, up to 200 MB and 300 layers. The file is read on your
+  computer and is not sent anywhere. An agent on an MCP server started with `--root` has it as `psd`.
 - **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
   block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in
   `--json`, and in the MCP server's answer). It is a hint for the agent that makes the graphic: no error, no warning,

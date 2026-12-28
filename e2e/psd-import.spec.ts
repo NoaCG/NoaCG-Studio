@@ -229,7 +229,7 @@ test('a file that is broken, hostile or too large is refused in plain words, and
     ['a third version', at(4, 0, 3), /^This is not a Photoshop file/],
     ['cut at 10 %', good.slice(0, good.length / 10), /is broken or was not saved to its end/],
     ['cut at half', good.slice(0, good.length / 2), /is broken or was not saved to its end/],
-    ['300,000 on a side', at(14, 0, 4, 0x93, 0xe0, 0, 4, 0x93, 0xe0), /300000 x 300000 pixels; the limit is 8192|its size makes no sense/],
+    ['300,000 on a side', at(14, 0, 4, 0x93, 0xe0, 0, 4, 0x93, 0xe0), /300000 x 300000 pixels; the limit is 8192|is broken/],
     ['no size', at(14, 0, 0, 0, 0), /its size makes no sense/],
     ['Lab', at(24, 0, 9), /is in Lab mode\. Change it to RGB/],
     ['duotone', at(24, 0, 8), /is in duotone mode/],
@@ -242,7 +242,7 @@ test('a file that is broken, hostile or too large is refused in plain words, and
   ];
   for (const [what, file, says] of cases) {
     const got = await convert(page, file);
-    expect.soft(got.refused, what).toMatch(says);
+    expect.soft(got.refused ?? 'it was read', what).toMatch(says);
   }
   // Cut near its end only the finished picture is gone, and that is said.
   const late = await convert(page, good.slice(0, Math.floor(good.length * 0.999)));

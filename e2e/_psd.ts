@@ -22,14 +22,14 @@ type Placed = { left: number; top: number; right: number; bottom: number; imageD
 /** The pixels of `ink`, cut to what is drawn; `whole` leaves the canvas as it is. */
 export async function paint(page: Page, ink: Ink[], { whole = false, size = PSD_SIZE } = {}): Promise<Placed> {
   const got = await page.evaluate(async ({ ink, whole, size }) => {
-    const face = new FontFace('Inter', 'url(/fonts/inter.woff2)', { weight: '100 900' });
-    if (!document.fonts.check('700 20px Inter') || ![...document.fonts].some((f) => f.family === 'Inter')) document.fonts.add(await face.load());
+    const face = new FontFace('PsdInter', 'url(/fonts/inter.woff2)', { weight: '100 900' });
+    if (![...document.fonts].some((f) => f.family === 'PsdInter')) document.fonts.add(await face.load());
     const canvas = Object.assign(document.createElement('canvas'), size);
     const pen = canvas.getContext('2d')!;
     for (const one of ink) {
       pen.fillStyle = one.fill ?? '#ffffff';
       if ('text' in one) {
-        pen.font = `${one.weight ?? 700} ${one.size}px Inter`;
+        pen.font = `${one.weight ?? 700} ${one.size}px PsdInter`;
         pen.textAlign = one.align ?? 'left';
         pen.fillText(one.text, one.x, one.y);
         continue;
