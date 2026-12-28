@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { nowShown } from '../app/frames.mjs';
+import { nowShown, panelLook } from '../app/frames.mjs';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
 import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
@@ -228,10 +228,32 @@ test('what is typed after Clear all goes along to Studio, as the panel tells it,
   // One name typed, and a cell that was only cleared.
   Object.assign(it.on, now(() => ({ f0: 'Cy', f1: '' })));
   assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Cy', f1: '' } });
-  assert.deepEqual(it.on.data, log.data);
+  const run = [];
+  await studioActions({ ...rest, shown: async () => it.on, where: async (name) => path.join(root, name), studio: { onCopy: (project, names, work) => work(names) }, command: async (args) => { run.push(args); return { ok: true, output: '' }; } }).actions.still('strap');
+  assert.ok(run.at(-1).includes('f0=Bo') && run.at(-1).includes('f1=3'));
   // It has nothing to tell after Update.
   Object.assign(it.on, now(() => ({})));
   assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Bo' } });
+});
+
+test('a panel tells what is typed in it before another graphic takes its place, and an older one what its log kept', () => {
+  const tells = (typedNow) => {
+    const store = { 'noacg-log-strap': JSON.stringify({ data: { f0: 'Bo' }, typed: { f0: 'Row' } }), 'creator-strap': JSON.stringify({ f0: 'Anna' }) };
+    const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: () => {} };
+    const [heard, said] = [{}, []];
+    const page = {
+      document: { head: { append: () => {} }, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
+      window: { addEventListener: (kind, run) => { heard[kind] = run; } }, localStorage: storage, sessionStorage: storage,
+      GRAPHICS: [{ channel: 'strap', controls: [{ key: 'f0', defaultValue: 'Anna' }], typedNow }],
+      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: (message) => said.push(message.creatorValues) },
+    };
+    new Function(...Object.keys(page), panelLook({ f0: 'Anna' }))(...Object.values(page));
+    heard.click();
+    return said.map(({ data }) => data);
+  };
+  assert.deepEqual(tells(() => ({ f0: 'Cy' })), [{ f0: 'Cy' }]);
+  assert.deepEqual(tells(() => ({})), [{ f0: 'Bo' }]);
+  assert.deepEqual(tells(undefined), [{ f0: 'Row' }]);
 });
 
 test('a panel that is still loading says nothing, and makes no fault in its page', () => {
