@@ -20,6 +20,7 @@
 // Pure and `.ts` imports only: scripts/as-run.test.mjs drives it. It reads and writes nothing.
 
 import type { ControlEventRow } from './hostedControl';
+import { readEnds } from './folderEnds.ts';
 import { END_WORDS, readWireArm } from './cueAuto.ts';
 import { ografStepWords, readOgrafStep } from './ografSteps.ts';
 import { readVoteMark } from './voteMark.ts';
@@ -73,6 +74,11 @@ const SOURCE: Record<string, string> = { api: 'Data feed', sheet: 'Sheet or feed
 
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '');
 
+const pressOf = (msg: unknown, graphic: string): string | null => {
+  const { snd } = msg as { snd?: { i?: unknown; at?: unknown } };
+  return snd && typeof snd === 'object' ? `${snd.i}|${snd.at}|${graphic}` : null;
+};
+
 /** The list, oldest first, from rows in `seq` order. */
 export function asRunLines(rows: readonly ControlEventRow[], names: AsRunNames): string[][] {
   const lines: Line[] = [];
@@ -91,9 +97,11 @@ export function asRunLines(rows: readonly ControlEventRow[], names: AsRunNames):
   for (const row of rows) {
     const { graphic, msg } = row;
     if ((AS_RUN_SKIPS as readonly string[]).includes(msg.t)) continue;
+    // An ending press also takes off what a folder could still send (./folderEnds.ts): no line for a
+    // graphic that was off.
+    if (readEnds(msg)?.idle && !onAir.get(graphic) && !presses.has(pressOf(msg, graphic) ?? '')) continue;
     const src = (msg as { src?: unknown }).src;
-    const snd = (msg as { snd?: { i?: unknown; at?: unknown } }).snd;
-    const press = snd && typeof snd === 'object' ? `${snd.i}|${snd.at}|${graphic}` : null;
+    const press = pressOf(msg, graphic);
 
     // The server's correction of the update right before it.
     if (last && msg.t === 'update' && src === 'operator' && !press && last.row.graphic === graphic && last.row.msg.t === 'update' && last.line.press) {

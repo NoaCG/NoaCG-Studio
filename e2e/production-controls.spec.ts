@@ -18,6 +18,7 @@ import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent, openExportWindow, openWorkingGraphicInEditor } from './_create';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { takeSettled } from './_takeSettled';
 import { quietRpcBody } from './_quietLog';
 import { relayServe, routeOrigin } from './_relay';
 import { letPass, playFor } from './_clock';
@@ -106,6 +107,7 @@ test('an event card that clears itself reads off air, and one Take shows the nex
   await expect(onAir).toContainText('House Event Card');
   await playFor(page, 3_000);
   await expect(onAir).toContainText('nothing on air', { timeout: 3_000 });
+  await takeSettled(page);
   await page.getByTestId('verb-take').click();
   await expect(stage).toHaveAttribute('data-plays', '2');
   await expect(onAir).toContainText('House Event Card');

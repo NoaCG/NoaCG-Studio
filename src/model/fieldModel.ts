@@ -72,8 +72,11 @@ export interface FieldDescriptor {
   typed?: true;
   /** `lines` only: how a list of one of our own designs, whose title names no columns, makes a table
    *  (control/listShapes.ts). `headings`: the field that names the columns after the first; until
-   *  `underHeadings` has read it there are none, and the list is a text box. */
+   *  `linkedFields` has read it there are none, and the list is a text box. */
   list?: { columns: string[]; reading: ListReading; headings?: string };
+  /** `text` only: a box that holds a name from a list of the same graphic, who is lit in it
+   *  (control/litNames.ts). `text` is that list's, once `linkedFields` has read it. */
+  names?: { list: string; reading: 'rows' | 'places' | 'spaced'; text: string };
 }
 
 /** How a list of our own designs parts a line (control/listShapes.ts `listLines`). */

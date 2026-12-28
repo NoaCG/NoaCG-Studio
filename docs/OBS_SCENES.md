@@ -205,8 +205,7 @@ pictures](#take-and-out-inside-obs).
 - **Live controls**, above the cues, are the controls pinned on the production page: the score with its
   minus and plus, and the graphic's buttons. They work while the graphic is on air. Click the heading
   to fold them; this dock remembers it. A double click counts
-  once. A button marked **Hold** throws something away and needs a hold of one second. Scoreboards added
-  before this have a Reset clock without the mark: it reacts to one click.
+  once. A button marked **Hold** throws something away and needs a hold of one second.
 - **Update** sends the text saved on the production page to the cue on air. The line beside it names the
   cue and the text, once nobody has changed it for three seconds. It sends that text and nothing else.
   When only a figure differs, or the graphic has got another place, size or style, it says so: send that

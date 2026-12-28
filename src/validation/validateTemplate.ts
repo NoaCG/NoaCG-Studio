@@ -33,7 +33,7 @@ import {
 import { deriveMachine } from '../blocks/animMachine';
 import { hasBehaviourRuntime } from '../templates/importedDesign/behaviourRuntime';
 import { behaviourReadsVerdict } from '../templates/importedDesign/behaviourReads';
-import { missingLiveControls } from './liveControlsCheck';
+import { clearedButNeverStarted, missingLiveControls, teamNamesOnButtons } from './liveControlsCheck';
 import { dataFileProblems } from '../model/dataFile';
 
 export interface ValidationIssue {
@@ -407,7 +407,13 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
       for (const message of machineVerdict.errors) errors.push({ rule: 'machine', message });
       for (const message of machineVerdict.warnings) warnings.push({ rule: 'machine', message });
       // A declared live operation left unmet (liveControlsCheck.ts) - advice, never a block.
-      if (data.machine) warnings.push(...missingLiveControls(data.machine, new Set(template.fields.map((f) => f.field))));
+      if (data.machine) {
+        warnings.push(
+          ...missingLiveControls(data.machine, new Set(template.fields.map((f) => f.field))),
+          ...teamNamesOnButtons(data.machine, template.fields),
+          ...clearedButNeverStarted(data.machine, template.fields),
+        );
+      }
 
       // Machine data under an interpreter that predates the machine engine would parse but
       // never run — the frozen-interpreter pairing rule (templates/shared/animRuntime.ts).

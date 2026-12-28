@@ -12,6 +12,7 @@
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { takeSettled } from '../_takeSettled';
 import { publishProduction } from '../_publish';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, settleSync, signIn, SUPABASE_URL } from './_helpers';
 import { shutStatusPanel } from './_panel';
@@ -239,6 +240,7 @@ test('a Re-take, and an Update after a nudge or a fresh Take on another page, ke
   await page.getByTestId('verb-out').click();
   await expect(other.getByTestId('verb-retake')).toBeDisabled({ timeout: 15_000 });
   await other.getByTestId('cue-field-f0').fill('Name At The Take');
+  await takeSettled(other); // this page's Out turned the other's button
   expect((await pair('verb-take', 'verb-update', 'Name At The Take')).map((s) => s.name)).toEqual(['Name At The Take', 'Name At The Take']);
   // The saves reach this page at once, the place included, so nothing is held for long.
   letSaves();

@@ -41,6 +41,7 @@
 
 import { test, expect, type Browser, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { bootstrapGraphic } from '../_create';
+import { takeSettled } from '../_takeSettled';
 import { armFirstPaint, firstPaintMs } from '../_dock';
 import { publishProduction } from '../_publish';
 import { clearPublishedShows, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD, haveCreds, haveTeammateCreds, openProductionTab, readyOf, signIn, signInAs, SUPABASE_URL, type ReadyWindow } from './_helpers';
@@ -438,6 +439,7 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await op.getByTestId('cue-list').locator('.pd-cue').first().click();
   await expect(op.getByTestId('verb-take')).toContainText('TAKE');
   await expect(op.getByTestId('verb-take')).not.toContainText('OFF');
+  await takeSettled(op); // the dock's Out turned it, and a held press is no part of the race
   await op.getByTestId('verb-take').click();
   await Promise.all([row.getByTestId('dock-take').click({ force: true }), deck.press('take-cue', cueId, off.ver as number)]);
   let rows = await quiet(from, 'the race wrote its commands');

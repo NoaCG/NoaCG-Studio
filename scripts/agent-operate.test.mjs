@@ -311,6 +311,26 @@ test('AC-9: All out of many graphics leaves in the page\'s own waves', async (t)
   assert.equal(calls.length, 26);
 });
 
+test('#4862: All out ends the folders of every page in one press with what is up, also with nothing up', async () => {
+  const { page, press, calls, now, giveUp } = onAir();
+  const ending = { graphics: ['Late'], ends: { of: 'all', id: 'p1' }, missed() {} };
+  const asked = [];
+  page.air.endFolders = (up) => (asked.push([...up]), ending);
+  page.verbs.outAll = async (up, made) => (calls.push([[...up], made === ending]), { ok: true, note: '' });
+  assert.deepEqual(await press('all-out').then((r) => [r.outcome, r.note]), ['ran', 'No graphic was up.']);
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual(calls, [[[], true], [['Name'], true]]);
+  assert.deepEqual(asked, [[], ['Name']]);
+  page.verbs.outAll = async () => ({ ok: false, note: 'offline' });
+  assert.equal((await press('all-out')).outcome, 'failed', 'a message that did not go is not a press that ran');
+  page.verbs.outAll = () => new Promise(() => {});
+  const waiting = press('all-out');
+  await new Promise(setImmediate);
+  giveUp();
+  assert.equal((await waiting).outcome, 'unknown', 'it goes on being sent, and the agent is answered');
+});
+
 test('AC-9: a press given up is not known, and one given up before it was judged never leaves', async () => {
   const { page, press, calls, giveUp } = onAir();
   page.verbs.takeGraphic = async () => { giveUp(); return { ok: false, note: 'stopped' }; };
