@@ -44,4 +44,17 @@ the owner's library:
   come from that dropped write: on `main` it also happened to refresh a tab that heard no announcements, or to cancel an
   undo in another production.
 
-Not measured: other browsers, and the real production page (AC-10 is judged in step 3).
+## A press on air that changes a number (28 December)
+
+Goal, or plus and minus, on the production page of a built app in Chromium, with six productions stored
+(13.6 million characters), press to next paint, median of 10 to 20 presses:
+
+| Library stored as | Before this change | With it |
+|---|---|---|
+| Text, as everyone's is today | 150 ms | 151 ms |
+| By record | 20 ms | 20 ms |
+
+The time goes into writing all productions as one text, so storing the library by record is what repairs it. This
+change matters for libraries larger than that one.
+
+Not measured: other browsers, and a Take while edits are saved (AC-10 is judged in step 3).
