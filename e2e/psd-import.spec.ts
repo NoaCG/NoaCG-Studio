@@ -378,6 +378,9 @@ test('a list stays one name to a line on air, and a tight title stays tight', as
     return template.fields.map((f) => f.value);
   }, made.svg);
   expect(values).toEqual(['MATCH\nNIGHT', names.join('\n')]);
+  // Both stand where they were drawn, and the list keeps its first line where it is.
+  const js = await page.evaluate(async (svg) => ((await (window.noacgBridge as unknown as Bridge).scaffold({ svg, fileName: 'a.svg' })) as { template: { js: string } }).template.js, made.svg);
+  expect(js.slice(js.indexOf('NOACG_LAYOUT = '))).toMatch(/f0[^}]*nudge: 'file'[^]*f1[^}]*top[^}]*nudge: 'file'/);
 });
 
 test('names and words from the file stay names and words', async ({ page }) => {

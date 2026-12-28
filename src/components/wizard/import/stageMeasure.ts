@@ -1308,7 +1308,7 @@ export function lineCanWrap(stage: HTMLElement, lineId: string, fit: LineFit | u
   const line = first instanceof SVGGraphicsElement && first.hasAttribute(SVG_WRAPPED_LINE_ATTR) ? first : node;
   // Use the line's own units and its drawn leading, as the runtime's `svgLineHeight` does.
   const leading = drawnStep(node) / fit.type;
-  const step = leading >= 0.8 && leading <= 3 ? leading : SVG_LINE_HEIGHT;
+  const step = leading >= 0.6 && leading <= 3 ? leading : SVG_LINE_HEIGHT;
   return WRAP_REPORT_FLOOR * (fit.type * step + line.getBBox().height) <= fit.room.height + 0.5;
 }
 

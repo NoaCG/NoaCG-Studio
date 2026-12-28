@@ -287,8 +287,11 @@ function svgSqueeze(el, budget) {
     }
     svgFitLines[el.id] = lines;
     // The FIRST step, not an average: a designer who set one leading set it for every line, and
-    // a block whose steps differ is doing something this rule has no reading of.
-    if (steps.length) svgFitStep[el.id] = steps[0];
+    // a block whose steps differ is doing something this rule has no reading of. Lines that stay
+    // lines share the height they were drawn in, so an uneven list ends where it was drawn to.
+    var sum = 0;
+    for (var s = 0; s < steps.length; s++) sum += steps[s];
+    if (steps.length) svgFitStep[el.id] = lines.breaks ? sum / steps.length : steps[0];
   }
 })();
 
@@ -1041,6 +1044,10 @@ function svgAlignOf(el, panelEl) {
     // author declared - which is what tells a measurement apart from a statement when somebody
     // is reading the sweep's table (scripts/svg-import-sweep.mjs).
     align.derived = !stated && !saidH;
+    // Kept where it was drawn on both axes, and set from the top though it was not drawn there:
+    // what is above it is no margin.
+    align.kept = keepNudge;
+    align.hung = keepNudge && align.v === 'top' && placedV !== 'top';
     // Set from the left but standing near the middle: the gap on its left is where the column
     // starts, not a margin, so a longer value fills the box to half its type (measureSvgRoom).
     align.open = shared && !stated && align.h === 'start';
@@ -1785,6 +1792,14 @@ function svgRoomHeight(p, spans, nodes, pending) {
     // could not see, so a design the mirror already served keeps exactly what it had.
     if (symmetric > room.height && !room.held) room.height = symmetric;
   }
+  // A LIST KEPT WHERE IT WAS DRAWN, below the top of its box, has the box down to half a line from
+  // its edge, or from what is drawn in its way: mirroring the space above it left no room for one
+  // name more.
+  if (band && align.hung && !band.textBelow && !svgFitPlaced(el)) {
+    var step = (svgFitStep[el.id] || (svgFitSizes[el.id] || 0) * SVG_LINE_HEIGHT) / 2;
+    var stop = svgRunBand(el, panelEl, band, p.run).bottom;
+    room.height = Math.max(room.height, (stop != null ? Math.min(stop, band.bottom) : band.bottom) - step - room.top);
+  }
 }
 
 /** THE RUN EACH LINE'S BLOCK MAY FILL, on the screen: from the anchor it grows from, its whole
@@ -2508,7 +2523,7 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
     // AND THE FIRST LINE ALSO CARRIES THE SNAP - how far the whole block drops to sit on its
     // box's middle (svgSnapY). The rise keeps a growing block where it was composed; the snap
     // says where "composed" is, and the two are one number by the time they reach the dy.
-    var rise = i === 0 ? svgSnapY(room) - svgRise(room, lines.length) * size * lh : size * lh;
+    var rise = i === 0 ? svgSnapY(room) - svgRise(room, lines.length, svgFitLines[el.id]) * size * lh : size * lh;
     t.setAttribute('dy', (rise + (i === 0 ? svgOwnDy(el) : 0)).toFixed(2));
     // MARKED AS OURS, so svgFitValue can read the value back with its spaces intact - and with
     // an operator's breaks, on the lines that start at one.
@@ -2539,12 +2554,14 @@ function svgOwnDy(el) {
 /** HOW FAR A BLOCK OF n LINES HAS TO RISE to stay where it was composed. A block grows downward
  *  from its first baseline, so text drawn in the middle of its box slides down half a step per
  *  gained line and text sitting on the bottom slides a whole step. Top-aligned text was already
- *  composed downward and never moves. */
-function svgRise(room, lines) {
+ *  composed downward and never moves. A block whose drawn place is kept rises by what it gained over
+ *  the lines it was DRAWN on (`drawn`), so a title on two lines at the bottom stands as drawn. */
+function svgRise(room, lines, drawn) {
   var v = room && room.align ? room.align.v : 'top';
   // A block held under another line of its stack grows downward, as a top line does (#3641).
   if (lines < 2 || v === 'top' || (room && room.held)) return 0;
-  return v === 'middle' ? (lines - 1) / 2 : lines - 1;
+  if (v === 'middle') return (lines - 1) / 2;
+  return drawn && room.align.kept ? Math.max(0, lines - drawn.length) : lines - 1;
 }
 
 /** PUT A CENTRED BLOCK BACK ON ITS BOX'S MIDDLE, once, after the ladder has settled.

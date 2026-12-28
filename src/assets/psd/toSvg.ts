@@ -2,6 +2,7 @@
 // importer (../svgImport.ts). Runs in the page, because text is measured here: Photoshop says where a
 // text's letters are drawn, and an SVG wants the line they stand on.
 
+import { SVG_PLACE_ATTR } from '../svgImport';
 import { FONTS, type BundledFont } from '../../model/fonts';
 import { plainName } from './limits';
 import type { PsdNode, PsdRead, PsdStroke, PsdText } from './types';
@@ -115,7 +116,7 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const stored = node.box.right - node.box.left;
     if (face.bundled && stored > 0 && Math.abs(drawn / stored - 1) > 0.04) notes.push(`${Math.round(Math.abs(drawn / stored - 1) * 100)}% ${drawn > stored ? 'wider' : 'narrower'} than in Photoshop`);
     if (!face.bundled) notes.push(`drawn in a stand-in for ${plainName(t.font)}, which NoaCG does not carry`);
-    const style = `font-family="${face.bundled ? esc(face.family) : `'${face.family}', Arial, sans-serif`}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}"${lines.some(({ line }) => /^\s|\s\s/.test(line)) ? ' xml:space="preserve"' : ''}`;
+    const style = `font-family="${face.bundled ? esc(face.family) : `'${face.family}', Arial, sans-serif`}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}" ${SVG_PLACE_ATTR}="${lines.filter((l) => l.typed && l.line.trim()).length > 2 ? 'top' : 'drawn'}"${lines.some(({ line }) => /^\s|\s\s/.test(line)) ? ' xml:space="preserve"' : ''}`;
     if (placed.length === 1) return `<text${attrs} ${style} x="${f(t.x)}" y="${f(baseline)}">${esc(first.line)}</text>`;
     // A typed Return stays one; where a box broke the line the graphic may break it elsewhere.
     const drawnLines = placed.filter((l) => l.line.trim());
