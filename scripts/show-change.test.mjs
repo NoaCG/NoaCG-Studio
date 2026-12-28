@@ -394,6 +394,15 @@ test('a folder with something on air is not moved without a tick, also when nobo
   }
 });
 
+test('while the server plays something nobody can name, no file is changed or moved without a tick', () => {
+  const record = showOf([clip('one', 'One', { folderId: 'F' }), card('open', 'Opening'), clip('two', 'Two'), card('score', 'Score')], { folders: [{ id: 'F', name: 'Clips', mode: 'manual' }], playoutItems: [item('one'), item('two')] });
+  const s = asked(start(record), (file, at) => { at('two').name = 'Second'; at('open').note = 'Long'; moveRow(file, 'one', 'score'); });
+  assert.deepEqual(said(listSuggestion(show(), s, how())), ['+ change Opening', '+ change Two', '+ folder Clips']);
+  const list = listSuggestion(show(), s, how({ unidentifiedServer: true }));
+  assert.deepEqual(said(list), ['+ change Opening', '- change Two', '- folder Clips']);
+  for (const id of ['two', 'F']) assert.deepEqual(line(list, id).why, ['Something plays on the server that this page cannot name.']);
+});
+
 // ── Case 5 ────────────────────────────────────────────────────────────────────
 
 const device = (id, name, more = {}) => cue(id, '', name, {}, { source: 'control', control: { v: 1, kind: 'http', method: 'GET', url: 'http://10.0.0.9/secret-word', headers: [], body: '' }, ...more });

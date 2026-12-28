@@ -348,6 +348,7 @@ function takeProblems(show: Show, addressOf: ChangeHow['addressOf']): Map<string
 
 const LAST = 'It is the last row of its graphic, which goes with it.';
 const RUNNING = 'Its folder is running.';
+const UNNAMED = 'Something plays on the server that this page cannot name.';
 
 /**
  * THE LIST for a show as it is now, with what is ticked: `ticked` are the person's, and without them the ones
@@ -371,6 +372,9 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
   };
   const label = (id: string) => cues.get(id)?.label ?? s.adds.find((a) => a.id === id)?.name ?? '';
   const upBySource = (cue: ShowCue) => air.sources.has(cue.sourceId) && !(show.cues ?? []).some((c) => c.sourceId === cue.sourceId && air.cues?.has(c.id));
+
+  /** A file's cue, while the server plays something that may be it. */
+  const mayPlay = (cue: ShowCue) => air.unidentifiedServer && cueKind(cue) === 'server';
 
   // ── Each line by itself: what it says, what it is held by, and whether it may be ticked at all.
   const lines: ChangeLine[] = [];
@@ -422,7 +426,7 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
       if (line.onAir) lock(line, 'It is on air.');
       else if (next) lock(line, 'It goes on air by itself next.');
       else if (air.owesOut?.has(id)) lock(line, 'Its Out is still to be sent.');
-      else if (air.unidentifiedServer && cueKind(cue) === 'server') lock(line, 'Something plays on the server that this page cannot name.');
+      else if (mayPlay(cue)) lock(line, UNNAMED);
       else if (!air.cues) lock(line, 'This page cannot tell whether it is on air.');
       line.print = cuePrint(cue);
       if (line.print !== remove.print) line.why.push('Changed in Studio since.');
@@ -455,6 +459,7 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
     if (!line.parts.length && !line.move) continue;
     if (line.onAir) line.why.push('On air now.');
     if (next) line.why.push('Goes on air by itself next.');
+    if (!line.onAir && mayPlay(cue)) line.why.push(UNNAMED);
     lines.push(line);
   }
   for (const key of moving) {
@@ -465,6 +470,7 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
     if (air.folders.has(id)) lock(line, RUNNING);
     if (since.has(key)) line.why.push('Moved in Studio since.');
     if (now.some(([row, f]) => f === id && (air.cues?.has(row) || air.next.has(row) || upBySource(cues.get(row)!)))) line.why.push('Something in it is on air, or next.');
+    else if (now.some(([row, f]) => f === id && mayPlay(cues.get(row)!))) line.why.push(UNNAMED);
     lines.push(line);
   }
 
