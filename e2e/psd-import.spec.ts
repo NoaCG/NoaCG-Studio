@@ -45,6 +45,7 @@ async function compare(page: Page, { svg, width, height }: Converted): Promise<C
     await view.addStyleTag({ content: `html, body { background: ${ground} !important; }` });
     shots[ground] = { png: (await view.screenshot()).toString('base64'), box: { x: 0, y: 0, width, height } };
   }
+  if (process.env.PSD_DEBUG) { const fs = await import('node:fs'); fs.writeFileSync(`${process.env.PSD_DEBUG}/shot.png`, Buffer.from((shots.white as { png: string }).png, 'base64')); }
   await view.close();
   return page.evaluate((shots) => (window.noacgBridge as unknown as Bridge).psdCompare(shots), shots) as Promise<Comparison>;
 }
@@ -109,6 +110,7 @@ test('layers come through in order, editable where they can be, and the graphic 
     };
   }, made.svg);
   expect(drawn).toEqual({ ids: ['Photo', 'Board', 'Panel', 'Badge', 'Mark', 'Text', 'Name', 'Role', 'Sponsor'], role: ['Marine biologist', 'Aalto'], hidden: 'none', newer: false });
+  if (process.env.PSD_DEBUG) { const p = await page.evaluate(() => (window.noacgBridge as unknown as { psdPicturePart(a: number, b: number): Promise<string> }).psdPicturePart(0, 9e9)); (await import('node:fs')).writeFileSync(`${process.env.PSD_DEBUG}/stored.png`, Buffer.from(p, 'base64')); }
   const seen = await compare(page, made);
   expect(seen).toMatchObject({ result: 'agrees', layers: [], unchecked: ['Text / Sponsor'], standIn: [], notes: [] });
   expect(seen.share).toBeLessThan(0.002);
@@ -211,6 +213,13 @@ test('a file that is broken, hostile or too large is refused in plain words, and
   /** The good file with other bytes at one place. */
   const at = (where: number, ...bytes: number[]) => { const copy = good.slice(); copy.set(bytes, where); return copy; };
   const deep = (n: number): Layer => (n ? { name: `G${n}`, children: [deep(n - 1)] } : { name: 'In', ...red });
+  /** Its layer section taken out, as Photoshop writes a file with a background alone. */
+  const flat = (file: Uint8Array) => {
+    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+    let from = 26;
+    for (let i = 0; i < 2; i++) from += 4 + view.getUint32(from);
+    return new Uint8Array(Buffer.concat([file.subarray(0, from), new Uint8Array(4), file.subarray(from + 4 + view.getUint32(from))]));
+  };
   /** One layer that says it is `side` pixels wide and high. The numbers are changed after it is written. */
   const claims = (bits: 'layer' | 'mask', side: number) => {
     const file = psd([{ name: 'Huge', left: 11, top: 12, right: 13, bottom: 14, imageData: { width: 2, height: 2, data: new Uint8ClampedArray(16) }, ...(bits === 'mask' ? { mask: { left: 21, top: 22, right: 23, bottom: 24, defaultColor: 0, imageData: { width: 2, height: 2, data: new Uint8ClampedArray(16) } } } : {}) }], finished);
@@ -238,7 +247,7 @@ test('a file that is broken, hostile or too large is refused in plain words, and
     ['a mask that claims it', claims('mask', 100_000), /The mask of the layer "Huge" needs \d+ MB|is broken/],
     ['301 layers', psd(Array.from({ length: 301 }, (_, i) => ({ name: `L${i}` })), finished), /has 301 layers; the limit is 300/],
     ['31 levels', psd([deep(31)], finished), /more than 30 deep/],
-    ['no layers', psd([], finished), /holds one flat picture and no layers/],
+    ['no layers', flat(good), /holds one flat picture and no layers/],
   ];
   for (const [what, file, says] of cases) {
     const got = await convert(page, file);
