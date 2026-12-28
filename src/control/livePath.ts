@@ -877,7 +877,7 @@ export const OFF_CHANNEL_FRESH_MS = 180_000;
  * say which of them it was, so the red "lost" line of each stays as it is.
  *
  * The check-in's time is the server's and the leaving is this page's. A page clock that is slow can
- * take a closed output's last check-in for a new one, so its age is counted from when this page
+ * take a closed output's last check-in for a new one, so its age is also counted from when this page
  * first read it (`readAt`), on one clock: the mistake ends after `OFF_CHANNEL_FRESH_MS`.
  */
 export function checksInOffChannel(input: {
@@ -891,7 +891,7 @@ export function checksInOffChannel(input: {
 }): boolean {
   if (input.presence !== 'joined' || input.outputLeftAt === null || input.peers.some((p) => p.kind === 'output')) return false;
   const seen = input.seenAt ? Date.parse(input.seenAt) : NaN;
-  return seen > input.outputLeftAt + LEFT_MARGIN_MS && input.now - input.readAt <= OFF_CHANNEL_FRESH_MS;
+  return seen > input.outputLeftAt + LEFT_MARGIN_MS && Math.max(input.now - seen, input.now - input.readAt) <= OFF_CHANNEL_FRESH_MS;
 }
 
 /**

@@ -553,9 +553,11 @@ test('an output off the live channel answers by its check-ins, and a closed one 
   assert.equal(answers({ seen: now - 95_000 }), false);
   assert.equal(answers({ seen: now - 90_000 + LEFT_MARGIN_MS }), false);
   // Closed later, off the channel: the last check-in runs out.
-  const longAgo = { outputLeftAt: now - 3_600_000, seen: now - 200_000 };
+  const longAgo = { outputLeftAt: now - 3_600_000, seen: now - OFF_CHANNEL_FRESH_MS };
   assert.equal(answers({ ...longAgo, readAt: now - OFF_CHANNEL_FRESH_MS }), true);
   assert.equal(answers({ ...longAgo, readAt: now - OFF_CHANNEL_FRESH_MS - 1 }), false);
+  // An old check-in this page could only read now, after an hour without the server, is old.
+  assert.equal(answers({ ...longAgo, seen: now - OFF_CHANNEL_FRESH_MS - 1 }), false);
   // A page clock 10 minutes slow takes the last check-in for a new one, and that ends just the same.
   assert.equal(answers({ seen: now + 510_000, readAt: now - OFF_CHANNEL_FRESH_MS - 1 }), false);
   assert.equal(answers({ seen: null }), false);
