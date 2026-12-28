@@ -341,6 +341,59 @@ export function withPins(profile: ShowProfile | undefined, pins: { cues: readonl
   );
 }
 
+/** One pin list of two people: theirs, less what we took out and plus what we pinned, at the end where
+ *  every new pin goes. */
+function mergePins<T>(base: readonly T[], ours: readonly T[], theirs: readonly T[], idOf: (pin: T) => string): T[] {
+  const has = (list: readonly T[], pin: T) => list.some((p) => idOf(p) === idOf(pin));
+  return [
+    ...theirs.filter((p) => has(ours, p) || !has(base, p)),
+    ...ours.filter((p) => !has(base, p) && !has(theirs, p)),
+  ];
+}
+
+/**
+ * TWO PEOPLE CHANGED ONE PRODUCTION'S PROFILE from the same `base` (#4685): every pin and unpin of both
+ * stands, and so do both arrangements where they are of different graphics. One graphic's buttons
+ * arranged by both are one choice, so `theirs` stands there and `lost` says so.
+ *
+ * Null where a side is a profile this build does not read whole, one of a newer build or holding
+ * anything it would drop, however deep: the caller then keeps one side's bytes as they are.
+ */
+export function mergeProfiles(base: unknown, ours: unknown, theirs: unknown): { profile: ShowProfile; lost: boolean } | null {
+  // Read apart from key order, which the database does not keep. A removed `combine` list is no loss.
+  const text = (value: unknown) => JSON.stringify(value, (_key, v) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => (a < z ? -1 : 1))) : v));
+  const read = (value: unknown): ShowProfile | null => {
+    if (value === undefined) return emptyProfile();
+    const r = readShowProfile(value);
+    if (r.status !== 'ok') return null;
+    const { combine: _combine, ...kept } = value as Record<string, unknown>;
+    const whole = serializeShowProfile(r.profile);
+    return text(kept) === text(whole) ? whole : null;
+  };
+  const [b, o, t] = [read(base), read(ours), read(theirs)];
+  if (!b || !o || !t) return null;
+  const arrange: ProfileArrange = {};
+  let lost = false;
+  for (const graphic of new Set([...Object.keys(t.arrange), ...Object.keys(o.arrange)])) {
+    const [was, mine, stored] = [b, o, t].map((side) => own(side.arrange, graphic));
+    const bytes = (entries: Record<string, ArrangeEntry> | undefined) => JSON.stringify(entries ? orderArrange({ [graphic]: entries }) : null);
+    const changed = bytes(mine) !== bytes(was);
+    const free = bytes(stored) === bytes(was);
+    if (changed && !free && bytes(mine) !== bytes(stored)) lost = true;
+    const entries = changed && free ? mine : stored;
+    if (entries) put(arrange, graphic, entries);
+  }
+  return {
+    profile: serializeShowProfile({
+      v: PROFILE_VERSION,
+      arrange,
+      pinnedGraphics: mergePins(b.pinnedGraphics ?? [], o.pinnedGraphics ?? [], t.pinnedGraphics ?? [], (name) => name),
+      pinnedItems: mergePins(b.pinnedItems ?? [], o.pinnedItems ?? [], t.pinnedItems ?? [], (p) => `${p.kind} ${p.id}`),
+    }),
+    lost,
+  };
+}
+
 /**
  * THE BYTES A PUBLISH PINS (`control_shows.profile`) for whatever the record holds: the canonical
  * form when this build reads it, so a removed `combine` list never reaches the column; the raw

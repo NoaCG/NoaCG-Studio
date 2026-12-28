@@ -56,8 +56,9 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
 | `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
 | `src/zip.mjs` | Reads a ZIP from outside within limits, before anything of it is written |
-| `src/elsewhere.mjs` | SPX and OGraf templates that were not made with NoaCG: how they are found, what stays out, and how they go out again |
-| `src/plays.mjs` | Plays such a template the way an SPX server or an OGraf player does, and reads its fields |
+| `src/elsewhere.mjs` | Templates for SPX and CasparCG, OGraf graphics and HTML pages that were not made with NoaCG: how they are found, what stays out, and how they go out again |
+| `src/plays.mjs` | Plays such a template the way an SPX server, an OGraf player or CasparCG does, and reads its fields |
+| `src/listen.mjs` | Finds the fields of a page that does not name them: sends values and hears what becomes of them |
 | `src/serve.mjs` | Serves its files as they are |
 | `app/outside.mjs` | The same in the window: its fields and buttons, and a try out of sight |
 | `src/dictate.mjs` | Starts the computer's own dictation |
@@ -81,8 +82,10 @@ A refresh changes the fields whose cells changed. A row is found by a column tha
 When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
 changed by hand stays.
 
-Transcribe presses the Windows key and H, or starts dictation on macOS. The computer types the words
-where the cursor is, and sends nothing. Windows does this with Microsoft's own online service.
+Transcribe writes what is said into the message, and sends nothing. On Windows and Linux Creator does it
+itself, after a download of about 480 MB that the person asks for (`src/speech.json`). The other way is
+the computer's own dictation, and the only one on macOS: Transcribe presses the Windows key and H, or
+starts dictation on macOS. Windows does this with Microsoft's own online service.
 
 ## Traps
 

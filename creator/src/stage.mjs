@@ -89,11 +89,12 @@ export class Stage {
     for (const [name, one] of [...this.#shown]) await this.#end(name, one);
   }
 
-  /** A template from elsewhere can get another name without a change of its files. */
+  /** A template from elsewhere can get another name, or a field by hand, without a change of its files. */
   #name(one, note) {
-    if (!note || note.title === one.about.title) return;
+    if (!note || (note.title === one.about.title && JSON.stringify(note.fields) === JSON.stringify(one.note.fields))) return;
     one.note = note;
     one.about.title = note.title;
+    one.about.elsewhere = { ...one.about.elsewhere, fields: note.fields };
     this.onChange();
   }
 
@@ -117,7 +118,7 @@ export class Stage {
     const preview = await begin(5);
     const { hostname, port } = new URL(preview.contentUrl);
     const known = new Map();
-    const about = await this.#read(dir);
+    const about = await this.#read(dir).catch(async (error) => { await preview.close(); throw error; });
     const origin = `http://${hostname}:${port}`;
     const one = { preview, folder, stop: new AbortController(), known, seen: marks(dir, known), about: { ...about, origin, address: `${origin}${addressOf(about.entry)}`, stamp: 0, panelStamp: 0, changes: 0 } };
     this.#shown.set(name, one);
@@ -132,15 +133,22 @@ export class Stage {
   }
 
   async #read(dir) {
-    const { entry, name: title, width, height } = await readPreviewPackage(dir);
+    let found = await readPreviewPackage(dir);
+    // A page that says no title goes by its folder's name. So does one that is only being written, and that one is
+    // empty until it is whole: it would stand beside its own place in the show for a moment.
+    if (found.name === path.basename(found.root)) {
+      if (!fs.statSync(path.join(found.root, found.entry)).size) throw new Error(`"${found.entry}" is empty.`);
+      found = await readPreviewPackage(dir);
+    }
+    const { entry, name: title, width, height } = found;
     return {
       title: words(title), width, height, entry,
       panel: fs.existsSync(path.join(dir, 'controlpanel.html')),
     };
   }
 
-  #asTemplate({ format, top = '', out = [], zip }, { title, width, height, manifest }) {
-    return { title, width, height, entry: null, panel: false, elsewhere: { format, manifest, out: out.map((name) => (name.startsWith(top) ? name.slice(top.length) : name)), came: Boolean(zip) } };
+  #asTemplate({ format, top = '', out = [], zip, fields }, { title, width, height, manifest }) {
+    return { title, width, height, entry: null, panel: false, elsewhere: { format, manifest, fields, out: out.map((name) => (name.startsWith(top) ? name.slice(top.length) : name)), came: Boolean(zip) } };
   }
 
   /** The preview tells its page of every change. Here the window is that page. */

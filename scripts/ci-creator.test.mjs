@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
+const creator = readFileSync(new URL('../.github/workflows/creator.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const body = workflow.match(/ {6}- name: Does this change touch Creator\?\n[\s\S]*? {8}run: \|\n((?: {10}[^\n]*\n|\n)*)/)?.[1];
 assert.ok(body, 'the Creator selector must be present in the plan job');
@@ -60,21 +61,28 @@ test('the change that brings Creator runs its test, and so does each path that c
   const before = git('rev-parse', 'HEAD');
   commit('creator/package.json', '{}');
   assert.equal(decide('merge_group', { MERGE_GROUP_BASE: before }), 'run=true');
+  const noList = git('rev-parse', 'HEAD');
+  commit('docs/w.md', 'no list yet');
+  assert.equal(decide('merge_group', { MERGE_GROUP_BASE: noList }), 'run=true', 'without a list every change counts');
+  commit('.github/workflows/creator.yml', creator);
   for (const path of [
-    'creator/src/session.mjs', 'creator/package-lock.json', '.github/workflows/creator.yml',
+    'creator/src/session.mjs', 'creator/package-lock.json',
     'cli/src/index.ts', 'cli/src/preview/server.ts', 'cli/package.json', 'cli/package-lock.json',
-    'src/control/deep/x.ts', 'src/model/csv.ts', 'src/templates/packs.ts', 'src/templates/types/registry.ts',
+    'api/_lib/me/deliveries.ts', 'src/control/sheetSource.ts', 'src/model/csv.ts', 'src/templates/packs.ts', 'src/templates/types/registry.ts',
     'src/blocks/behaviourData.ts', 'src/assets/assetUtils.ts', 'src/assets/paletteExtract.ts',
   ]) {
     const base = git('rev-parse', 'HEAD');
     commit(path, `fixture for ${path}`);
     assert.equal(decide('workflow_dispatch', { DISPATCH_BASE: base }), 'run=true', path);
   }
-  for (const path of ['docs/x.md', 'cli/src/playout/bridge.ts', 'src/components/App.tsx', 'src/templates/lowerThirds/lt01.ts', 'e2e/x.spec.ts']) {
+  for (const path of ['docs/x.md', 'cli/src/playout/bridge.ts', 'src/control/livePath.ts', 'src/model/shows.ts', 'src/components/App.tsx', 'src/templates/lowerThirds/lt01.ts', 'e2e/x.spec.ts']) {
     const base = git('rev-parse', 'HEAD');
     commit(path, `fixture for ${path}`);
     assert.equal(decide('workflow_dispatch', { DISPATCH_BASE: base }), 'run=false', path);
   }
+  const listed = git('rev-parse', 'HEAD');
+  commit('.github/workflows/creator.yml', `${creator}# another line\n`);
+  assert.equal(decide('workflow_dispatch', { DISPATCH_BASE: listed }), 'run=true', 'the list itself');
   assert.equal(decide('workflow_dispatch'), 'run=true', 'a dispatch with no diff base');
   assert.equal(decide('merge_group', { MERGE_GROUP_BASE: 'deadbeef'.repeat(5) }), 'run=true', 'a base not in the clone');
   assert.equal(decide('push'), 'run=false', 'the landing already ran it');
@@ -96,4 +104,28 @@ test('a pull request diffs its actual merge base and a merge group its entire gr
   git('switch', 'main');
   git('merge', '--no-ff', '-qm', 'new test merge', 'feature');
   assert.equal(decide('pull_request'), 'run=true', 'consider more than the last branch commit');
+});
+
+test('the run of a push leaves out only what CI runs for an open pull request', () => {
+  const ask = creator.match(/ {6}- id: ask\n[\s\S]*? {8}run: \|\n((?: {10}[^\n]*\n)*)/)?.[1];
+  assert.ok(ask, 'creator.yml asks whether the branch has a pull request');
+  // `gh` stands in as a shell function: it answers for the pull requests and for CI's runs in turn.
+  const covered = (pulls, runs) => {
+    writeFileSync(output, '');
+    const gh = `gh() { case "$*" in *head_sha=abc*) ${runs} ;; *actions*) return 1 ;; *) ${pulls} ;; esac; }; sleep() { :; }`;
+    const run = spawnSync(bash, ['--noprofile', '--norc', '-e', '-s'], {
+      input: `${gh}\n${ask.replace(/^ {10}/gm, '')}`, encoding: 'utf8', timeout: 10_000, windowsHide: true,
+      env: { ...process.env, GITHUB_REPOSITORY: 'NoaCG/NoaCG-Studio', GITHUB_REPOSITORY_OWNER: 'NoaCG', BRANCH: 'topic', GITHUB_SHA: 'abc', GITHUB_OUTPUT: output },
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    return readFileSync(output, 'utf8').trim();
+  };
+  const refused = 'echo "{\\"message\\":1}"; return 1';
+  assert.equal(covered('echo 1', 'echo 1'), 'covered=true');
+  assert.equal(covered('echo 0', 'echo 1'), 'covered=false', 'no pull request');
+  assert.equal(covered('echo 1', 'echo 0'), 'covered=false', 'CI has no run, as for a pull request with a conflict');
+  assert.equal(covered(refused, 'echo 1'), 'covered=false', 'no answer runs everything');
+  assert.equal(covered('echo 1', refused), 'covered=false', 'nor does an error with a body');
+  // The walk that CI leaves out runs either way.
+  assert.match(creator, /pull-request\.outputs\.covered == 'true' && '\["macos-latest"\]'/);
 });

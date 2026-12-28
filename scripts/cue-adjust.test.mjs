@@ -1281,6 +1281,9 @@ describe('type and colour in a package (phase 2)', () => {
       assert.equal(apply({ v: 1, vars: { accent: 'red; } body { display: none' } }), false);
       assert.equal(apply({ v: 1, vars: { 'panel-bg': 'image-set("https://x/y.png" 1x)' } }), false, 'a value that fetches');
       assert.deepEqual(Object.fromEntries(props), { '--text-color': '#fff' }, 'kept what it had');
+      // The look's logo is for a document that holds its file: here it is passed over, the rest applies.
+      assert.equal(apply({ v: 1, vars: { accent: '#fff' }, logo: { field: 'f1', src: 'images/look/a/mark.png' } }), true);
+      assert.deepEqual(Object.fromEntries(props), { '--accent': '#fff' });
       apply({ v: 1 });
       assert.equal(props.size, 0, 'the identity puts the design back');
     } finally {

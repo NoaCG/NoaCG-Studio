@@ -41,6 +41,9 @@ export interface ClockSpec {
   field: string;
   /** `data-count="down"` — a design decision, never an operator one. */
   countsDown: boolean;
+  /** `data-stop-at="20:00"`, in seconds: where a clock that counts UP stops by itself, as a countdown
+   *  does at 0:00 (#4737). Absent: it runs on, as added time in soccer must. */
+  stopsAt?: number;
   /** The clock's value before the wire has said anything: `data-start`, else the element's own
    *  initial text. Mirrors the runtime's `initMatchClock`. */
   seed: string;
@@ -125,6 +128,7 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   const spec: ClockSpec = {
     field: el.id,
     countsDown,
+    ...stopOf(el),
     seed: dataStart || (el.textContent ?? '').trim(),
     resetTo: dataStart || '0',
   };
@@ -135,6 +139,26 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   if (clockOriginOf(dataStart) !== null) return { ...spec, events: IMPORTED_CLOCK_EVENTS, fixedInstant: true };
   return withHolds({ ...spec, events: IMPORTED_CLOCK_EVENTS, startsOnTake: countsDown }, js);
 }
+
+/** Where the element says its clock stops. Only on a clock that counts up, only a plain "20:00", and
+ *  only one later than its start: anything else is no stop, since a clock on air must never stand
+ *  because of a word nobody understood. The runtime's `matchClockStopAt` reads it the same way. */
+function stopOf(el: Element): Pick<ClockSpec, 'stopsAt'> {
+  const text = (el.getAttribute('data-stop-at') ?? '').trim();
+  if (el.getAttribute('data-count') === 'down' || !/^\d+:[0-5]\d$/.test(text)) return {};
+  const stopsAt = clockSeconds(text);
+  return stopsAt > clockSeconds(el.getAttribute('data-start')) ? { stopsAt } : {};
+}
+
+/** Which way a clock counts and where it ends by itself: what every reading of a value needs. */
+type ClockEnd = Pick<ClockSpec, 'countsDown' | 'stopsAt'>;
+
+/** Does the clock end by itself? */
+const endsItself = (clock: ClockEnd): boolean => clock.countsDown || clock.stopsAt !== undefined;
+
+/** How many seconds a clock standing at `seconds` runs before it ends by itself. */
+const runsFor = (seconds: number, { countsDown, stopsAt }: ClockEnd): number =>
+  countsDown ? seconds : stopsAt === undefined ? Infinity : Math.max(0, stopsAt - seconds);
 
 const DECLARED_CLOCK = '[data-start-on], [data-stop-on], [data-reset-on]';
 
@@ -160,6 +184,7 @@ export function declaredClocksFromHtml(html: string): ClockSpec[] {
     return {
       field: el.id,
       countsDown: el.getAttribute('data-count') === 'down',
+      ...stopOf(el),
       seed: dataStart || (el.textContent ?? '').trim(),
       resetTo: dataStart || '0',
       on: { start: names('start'), stop: names('stop'), reset: names('reset') },
@@ -312,10 +337,11 @@ export function formatClock(total: number): string {
  *  which every parser reads as no origin, so for that moment it reads as the corrected time, held. */
 const CORRECTED_ORIGIN = '0';
 
-/** That mark carries the instant the clock would have counted down to zero (`"5:00@0z1755600006000/…"`):
+/** That mark carries the instant the clock would have ended by itself (`"5:00@0z1755600006000/…"`):
  *  the row's effect, which knows the direction and the row's time, starts no clock that had run out
  *  (#4175). Every parser still reads the 0. */
-const correctedSlot = (held: string): string => `${CORRECTED_ORIGIN}z${clockOriginOf(held)! + clockSeconds(held) * 1000}`;
+const correctedSlot = (held: string, stopsAt: number | undefined): string =>
+  `${CORRECTED_ORIGIN}z${clockOriginOf(held)! + runsFor(clockSeconds(held), { countsDown: stopsAt === undefined, stopsAt }) * 1000}`;
 const isCorrected = (slot: string | undefined): boolean => !!slot && /^0(z\d+)?$/.test(slot);
 const ranOutAt = (slot: string): number => (slot.length > 2 ? Number(slot.slice(2)) : Infinity);
 const NEAR_ZERO_MS = 10_000;
@@ -380,8 +406,10 @@ function durationValue(time: string, origin: number | string | null, length: str
  * old `time@origin` value): an operator cannot re-apply the time the clock already started from (a
  * clock whose value says what the cue last sent can while it runs, #1890). No control surface can express that anyway (the field holds
  * that text, so there is no edit to send), and returning to a known value is `clockReset`'s job.
+ *
+ * `stopsAt` is the clock's own (`ClockSpec.stopsAt`): a correction is marked with when it ended.
  */
-export function clockValueAfterUpdate(held: string | undefined, incoming: string): string {
+export function clockValueAfterUpdate(held: string | undefined, incoming: string, stopsAt?: number): string {
   if (clockOriginOf(incoming) !== null) return incoming;         // a stamped value always wins
   if (durationOf(incoming)) return incoming;                     // …and so does any wire value
   const read = durationOf(held);
@@ -399,28 +427,30 @@ export function clockValueAfterUpdate(held: string | undefined, incoming: string
     // Held only: a running value's time is the time it STARTED from, not the one on screen, so
     // typing it while it runs sets the clock back to it (#1890).
     if (time === read.time && clockOriginOf(held) === null) return durationValue(read.time, read.slot, read.length, time);
-    return durationValue(time, clockOriginOf(held) === null ? '' : correctedSlot(held!), read.length, time);
+    return durationValue(time, clockOriginOf(held) === null ? '' : correctedSlot(held!, stopsAt), read.length, time);
   }
   if (held === undefined || clockOriginOf(held) === null) return incoming;
   return plainClockValue(held) === plainClockValue(incoming) ? held : incoming;
 }
 
-/** What a clock reads at `now`: the held value, or the origin value plus the seconds since. */
-export function clockValueAt(raw: string | undefined | null, countsDown: boolean, now: number): string {
+/** What a clock reads at `now`: the held value, or the origin value plus the seconds since, no further
+ *  than `stopsAt`. A time typed past the stop stands as typed. */
+export function clockValueAt(raw: string | undefined | null, countsDown: boolean, now: number, stopsAt?: number): string {
   const origin = clockOriginOf(raw);
   const base = clockSeconds(raw);
   if (origin === null) return formatClock(base);
   const elapsed = Math.max(0, Math.floor((now - origin) / 1000));
-  return formatClock(countsDown ? Math.max(0, base - elapsed) : base + elapsed);
+  const ran = Math.min(elapsed, runsFor(base, { countsDown, stopsAt }));
+  return formatClock(countsDown ? base - ran : base + ran);
 }
 
 /** The ms already run of the second the clock shows at `now`: a stop keeps it, and the next start runs
- *  on from it, so stoppages cost no time. None once a countdown has reached zero. */
-function clockPartAt(raw: string, countsDown: boolean, now: number): number {
+ *  on from it, so stoppages cost no time. None once the clock has ended by itself. */
+function clockPartAt(raw: string, clock: ClockEnd, now: number): number {
   const origin = clockOriginOf(raw);
   if (origin === null) return clockPartOf(raw);
   const ran = Math.max(0, now - origin);
-  return countsDown && ran >= clockSeconds(raw) * 1000 ? 0 : ran % 1000;
+  return ran >= runsFor(clockSeconds(raw), clock) * 1000 ? 0 : ran % 1000;
 }
 
 /** Start the clock from where it stands: the value it reads at `at`, stamped with `at`. */
@@ -465,6 +495,9 @@ export interface ClockEffect {
    * before the row arrived (#4175); left stopped, it would refuse the next Stop.
    */
   press?: string;
+  /** This row itself ended the clock: a time typed at or past its stop while it ran (#4737). The Stop
+   *  sent with it is then a real one, for the clocks that stop with it too (`pressBeside`). */
+  ends?: boolean;
 }
 
 /**
@@ -523,13 +556,14 @@ function declaredRowEffect(
  */
 export function pressBeside(msg: ControlEventRow['msg'], effect: ClockEffect | null, declared: readonly ClockSpec[] | undefined): string | undefined {
   const press = effect?.press;
-  if (press === undefined || msg.t !== 'update') return press;
+  if (press === undefined || msg.t !== 'update' || effect?.ends) return press;
   const moves = declared?.some(({ on }) => on && [...on.start, ...on.stop, ...on.reset].includes(press));
   return moves ? undefined : press;
 }
 
 /**
- * THE MATCH CLOCK ENDS BY ITSELF (#4535). A countdown that reaches 0:00 stops with no row in the log,
+ * THE MATCH CLOCK ENDS BY ITSELF (#4535). A countdown that reaches 0:00, or a clock counting up that
+ * reaches its `data-stop-at` (#4737; "zero" below is either), stops with no row in the log,
  * and a declared clock that stops with it (a penalty, naming `clockStop`) stopped then too. The wire
  * counted such a clock through the break, and the next press put that time on air. So the instant of
  * the zero is read off the match clock's own value, the same on every output, and the first event or
@@ -537,19 +571,19 @@ export function pressBeside(msg: ControlEventRow['msg'], effect: ClockEffect | n
  * An imported clock's zero moves no other clock, and a match clock started at 0:00 has none.
  */
 const stopsWith = (match: ClockSpec | null | undefined, clock: ClockSpec): match is ClockSpec =>
-  !!match && !match.events && match.countsDown && !!clock.on?.stop.includes(NATIVE_CLOCK_EVENTS.stop);
+  !!match && !match.events && endsItself(match) && !!clock.on?.stop.includes(NATIVE_CLOCK_EVENTS.stop);
 
-/** When a running countdown reaches 0:00, or null for one that is held or stands there already. */
-function zeroOf(held: string | undefined): number | null {
+/** When a running clock ends by itself, or null for one that is held or stands there already. */
+function zeroOf(match: ClockEnd, held: string | undefined): number | null {
   const origin = clockOriginOf(held);
-  const seconds = clockSeconds(held);
-  return origin === null || seconds === 0 ? null : origin + seconds * 1000;
+  const left = runsFor(clockSeconds(held), match);
+  return origin === null || left === 0 || left === Infinity ? null : origin + left * 1000;
 }
 
 /** Does this message type a new time for the clock, rather than resend what it was last sent? */
 const typesTime = (msg: ControlEventRow['msg'], clock: ClockSpec, held: string | undefined): boolean => {
   const incoming = msg.t === 'update' ? msg.data?.[clock.field] : undefined;
-  return incoming !== undefined && clockValueAfterUpdate(held, incoming) !== held;
+  return incoming !== undefined && clockValueAfterUpdate(held, incoming, clock.stopsAt) !== held;
 };
 
 /**
@@ -571,7 +605,7 @@ export function stoppedAtZero(
   const { msg } = row;
   if (!match || (msg.t !== 'event' && msg.t !== 'update')) return null;
   const linked = declared.filter((clock) => stopsWith(match, clock));
-  const zero = linked.length > 0 ? zeroOf(held?.[match.field]) : null;
+  const zero = linked.length > 0 ? zeroOf(match, held?.[match.field]) : null;
   const at = rowInstant(row.created_at, now);
   if (zero === null || at < zero) return null;
   if (msg.t === 'update' && !row.created_at && at - zero < NEAR_ZERO_MS &&
@@ -584,6 +618,12 @@ export function stoppedAtZero(
   }
   return Object.keys(stopped).length > 0 ? stopped : null;
 }
+
+/** Does a clock that is given this time stand at its end, with nothing left to run: a countdown at 0:00,
+ *  or one that counts up at or past its stop? An imported countdown keeps its own reading of 0:00, as
+ *  no other clock stops with it. */
+const standsAtEnd = (time: string, clock: ClockSpec): boolean =>
+  !(clock.events && clock.countsDown) && !noClockValue(time) && runsFor(clockSeconds(time), clock) === 0;
 
 /** A native or declared clock's value as a Stop at `at` leaves it. */
 const heldNow = (clock: ClockSpec, value: string, at: number): string =>
@@ -600,7 +640,7 @@ export function needsServerInstantAtZero(
   now = Date.now(),
 ): boolean {
   if (!stopsWith(match, clock) || !typesTime(msg, clock, held)) return false;
-  const zero = zeroOf(matchHeld);
+  const zero = zeroOf(match, matchHeld);
   return zero !== null && Math.abs(now - zero) <= NEAR_ZERO_MS;
 }
 
@@ -610,7 +650,7 @@ export function needsServerInstantAtZero(
  * event the graphic hears like any other, so a declared clock that listens to it moves too.
  *
  * `match` is the graphic's match clock, its value in `held` as it stood before the row. While it reads
- * 0:00 its Start starts nothing, so it starts no clock that stops with it: that clock's value goes
+ * 0:00, or its stop, its Start starts nothing, so it starts no clock that stops with it: that clock's value goes
  * after the press, for a graphic that started it all the same. And a start after the zero is stamped
  * no earlier than the zero, or the part of a second it was held in would read as one from before it.
  */
@@ -626,10 +666,10 @@ export function declaredClocksEffect(
   const after: Record<string, string> = {};
   const at = rowInstant(row.created_at, now);
   const matchHeld = match ? held?.[match.field] ?? match.seed : undefined;
-  const zero = zeroOf(matchHeld);
+  const zero = match ? zeroOf(match, matchHeld) : null;
   for (const clock of clocks) {
     const linked = stopsWith(match, clock);
-    if (linked && startsWith(row.msg, clock) && clockSeconds(clockValueAt(matchHeld, true, at)) === 0) {
+    if (linked && startsWith(row.msg, clock) && runsFor(clockSeconds(clockValueAt(matchHeld, match.countsDown, at, match.stopsAt)), match) === 0) {
       const value = held?.[clock.field] ?? clock.seed;
       if (clockOriginOf(value) === null) after[clock.field] = heldNow(clock, value, at);
       continue;
@@ -700,27 +740,29 @@ function slottedRowEffect(
   }
   // A time typed while it runs counts from the update row's server time, on every output and in
   // every replay. AFTER the row, which has already handed the graphic the time to count from.
-  // A countdown that had already reached zero has stopped: the time is the next period's, and it waits
-  // for Start (#4175). The graphic gets its Stop too, as it may not have painted its zero yet.
+  // A clock that had already ended by itself has stopped: the time is the next period's, and it waits
+  // for Start (#4175). A time typed at or past a clock's stop, or 0:00 in a countdown (#4743), ends it there and
+  // then. The graphic gets its Stop too, as it may not have painted its zero yet.
   const events = clock.events ?? NATIVE_CLOCK_EVENTS;
   if (msg.t === 'update') {
     if (!read || !isCorrected(read.slot)) return null;
-    return clock.countsDown && at >= ranOutAt(read.slot)
-      ? { value: durationValue(time, null, length, sent), when: 'after', press: events.stop }
-      : { value: durationValue(time, at, length, sent), when: 'after', ...(clock.countsDown ? { press: events.start } : {}) };
+    const over = endsItself(clock) && at >= ranOutAt(read.slot);
+    const ends = !over && standsAtEnd(time, clock);
+    if (over || ends) return { value: durationValue(time, null, length, sent), when: 'after', press: events.stop, ...(ends ? { ends } : {}) };
+    return { value: durationValue(time, at, length, sent), when: 'after', ...(endsItself(clock) ? { press: events.start } : {}) };
   }
   // Interval or Full time holds a running clock exactly as Stop does, and moves no other (#4114).
   const holds = clock.holds?.includes(msg.event) && clockOriginOf(from) !== null;
   // The second it stands in is kept through the stop and runs on at the start (#4112).
-  const part = clockPartAt(from, clock.countsDown, at);
+  const part = clockPartAt(from, clock, at);
   // A time the event itself carries changes nothing: the graphic takes it, then resets over it.
   const resets = clock.resets?.includes(msg.event);
   switch (holds ? events.stop : resets ? events.reset : msg.event) {
     case events.start:
-      return { value: durationValue(clockValueAt(from, clock.countsDown, at), at - part, length, sent), when: 'before' };
+      return { value: durationValue(clockValueAt(from, clock.countsDown, at, clock.stopsAt), at - part, length, sent), when: 'before' };
     case events.stop:
       return {
-        value: durationValue(clockValueAt(from, clock.countsDown, at), offAir ? OFF_AIR : part ? `p${part}` : '', length, sent),
+        value: durationValue(clockValueAt(from, clock.countsDown, at, clock.stopsAt), offAir ? OFF_AIR : part ? `p${part}` : '', length, sent),
         when: 'after',
         ...(holds ? { press: events.stop } : {}),
       };
@@ -1088,9 +1130,10 @@ export function fastEventGraphics(graphics: { key: string; html: string; js: str
  * differs from it counts as a correction: a held clock's edit then waits the half second too, and a
  * resend of the same time never does.
  *
- * A NATIVE CLOCK'S CORRECTION STAYS FAST, but for a countdown within ten seconds of zero: there the
- * instant decides whether the time typed runs on or waits for Start (#4175), and two outputs must not
- * decide it apart. Ten seconds covers the sender's own clock being a little off.
+ * A NATIVE CLOCK'S CORRECTION STAYS FAST, but for one within ten seconds of where the clock ends by
+ * itself: there the instant decides whether the time typed runs on or waits for Start (#4175), and two
+ * outputs must not decide it apart. So does a time typed at or past a clock's stop, or 0:00 in a countdown, whose instant is
+ * the one the clocks beside it stop at (#4737). Ten seconds covers the sender's own clock being a little off.
  *
  * AN OUT STAYS FAST, a known and safe limit: it banks a running duration off air at each output's
  * arrival, so two outputs can bank it up to a second apart, but nothing shows that time on air (the
@@ -1100,9 +1143,9 @@ export function fastEventGraphics(graphics: { key: string; html: string; js: str
 export function needsServerInstant(clock: ClockSpec | undefined, msg: ControlEventRow['msg'], held: string | undefined, now = Date.now()): boolean {
   if (!clock || clock.fixedInstant) return false;
   if (!clock.events) {
-    if (msg.t !== 'update' || !clock.countsDown || msg.data?.[clock.field] === undefined) return false;
-    const slot = durationOf(clockValueAfterUpdate(held, msg.data[clock.field]))?.slot;
-    return isCorrected(slot) && Math.abs(now - ranOutAt(slot!)) <= NEAR_ZERO_MS;
+    if (msg.t !== 'update' || !endsItself(clock) || msg.data?.[clock.field] === undefined) return false;
+    const slot = durationOf(clockValueAfterUpdate(held, msg.data[clock.field], clock.stopsAt))?.slot;
+    return isCorrected(slot) && (standsAtEnd(msg.data[clock.field], clock) || Math.abs(now - ranOutAt(slot!)) <= NEAR_ZERO_MS);
   }
   if (msg.t === 'play') return !!clock.startsOnTake;
   if (msg.t !== 'update') return false;

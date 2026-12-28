@@ -270,6 +270,122 @@ function compClearMarks() {
 
 ${READY_GUARD_JS}`;
 
+// ── Whose row is lit (standings and timing towers) ───────────────────────────
+
+/**
+ * The lit row of a list that changes its order on air: `source` is the field that names it, `event`
+ * the press that lights it.
+ *
+ * The light belongs to a competitor, never to a place in the list (#4753). A NAME in the field is
+ * read from the values alone, so every output shows the same. A NUMBER is a place at the moment it
+ * is asked, and the runtime then keeps who stood there: an output loaded later asks it again.
+ */
+function litRowJs(source: string, event: string): string {
+  return `// ---- Whose row is lit ----
+// The field holds a NAME or a NUMBER. A name is lit wherever it stands, and nobody is when it is
+// not in the list. A number lights the row at that place when it is asked: at the press, or when
+// the field changes. From then on the light follows that competitor through the list.
+var litPick = null;                // who a number found: { text, name, same, place, named }
+var litNames = [];                 // the names as they stood before this change
+
+// litRow(): the row to light now, or null.
+function litRow() {
+  var host = document.getElementById('${P}-rows');
+  var rows = host ? Array.prototype.slice.call(host.querySelectorAll('.${P}-row')) : [];
+  var names = rows.map(function (row) { return row.querySelector('.${P}-row-name').textContent.toLowerCase(); });
+  var before = litNames;
+  litNames = names;
+  var text = (document.getElementById('${source}') || { textContent: '' }).textContent.trim().toLowerCase();
+  if (rows.length === 0 || (litPick && litPick.text !== text)) litPick = null;
+  if (rows.length === 0) return null;
+  var number = text === '' || /^[+-]?\\d+([.,]\\d+)?$/.test(text);
+  // Light rows[at], and with a number remember who that is. "44" may be a name too (named).
+  var take = function (at, named) {
+    if (number) {
+      litPick = {
+        text: text, name: names[at], place: rows[at].getAttribute('data-row'), named: named === true,
+        same: names.slice(0, at).filter(function (name) { return name === names[at]; }).length
+      };
+    }
+    return rows[at];
+  };
+  var placed = function (place) {
+    return rows.map(function (row) { return row.getAttribute('data-row'); }).indexOf(String(place));
+  };
+  // A name comes first, but it takes no light from the competitor a number has found.
+  if (!(litPick && !litPick.named) && names.indexOf(text) !== -1) return take(names.indexOf(text), true);
+  if (!number) return null;
+  if (litPick) {
+    var is = function (name) { return name === litPick.name; };
+    var now = names.filter(is).length;
+    // The name went in this change, and a name new to the list stands in its place: it was
+    // corrected, or the whole list was replaced. The light stays at that place.
+    var at = placed(litPick.place);
+    if (!litPick.named && now < before.filter(is).length && at !== -1 && before.indexOf(names[at]) === -1) return take(at);
+    if (now === 0) return null;    // it left: never light another one
+    // Of two rows with one name, the same one as before.
+    for (var i = 0, left = Math.min(litPick.same, now - 1); ; i++) if (is(names[i]) && left-- === 0) return take(i);
+  }
+  // Held to both ends of the list. A place without a name in it lights nobody, and a number past
+  // an end is nobody's place, so it is asked again at every change.
+  var asked = text === '' ? 1 : parseInt(text, 10);
+  var last = Number(host.getAttribute('data-positions')) || rows.length;
+  var found = placed(Math.min(Math.max(asked, 1), last));
+  if (found === -1) return null;
+  return asked >= 1 && asked <= last ? take(found) : rows[found];
+}
+
+// lightRow(): put the light on. The rows are dimmed only while one of them is lit.
+function lightRow() {
+  var root = document.querySelector('.${P}');
+  var row = litRow();
+  if (root) root.classList.toggle('${P}-lit', !!row);
+  if (row) row.classList.add('${P}-row-on');
+  return row;
+}
+
+// levelRows(): every row back at one level.
+function levelRows() {
+  var root = document.querySelector('.${P}');
+  if (root) root.classList.remove('${P}-spotlit', '${P}-lit');
+  var rows = document.querySelectorAll('.${P}-row-on');
+  for (var i = 0; i < rows.length; i++) rows[i].classList.remove('${P}-row-on');
+  litPick = null;
+  litPressed = false;
+}
+
+// spotlightRow(): the state's call. The light goes to whom the press found, and stays there at a snap
+// to the state the board is in (OGraf's skipAnimation settles that way). The board is in
+// focus even with nobody to light yet, so the rows an update brings in next light the one the field
+// names (#2271).
+function spotlightRow() {
+  var kept = litPressed ? null : litPick;
+  levelRows();
+  litPick = kept;
+  var root = document.querySelector('.${P}');
+  if (root) root.classList.add('${P}-spotlit');
+  return lightRow();
+}
+
+// That call comes with the next frame, and an update or a snap may come before it. So who a press
+// means is found at the press. True while that is still to be done.
+var litPressed = false;
+if (typeof noacgDispatch === 'function') {
+  var litDispatch = noacgDispatch;
+  noacgDispatch = function (event) {
+    if (event !== '${event}') return litDispatch.apply(this, arguments);
+    litPressed = true;
+    var taken = litDispatch.apply(this, arguments);
+    if (taken && litPressed) {
+      litPick = null;
+      litRow();
+    }
+    litPressed = false;
+    return taken;
+  };
+}`;
+}
+
 // ── The standings / result table ─────────────────────────────────────────────
 
 export const STANDINGS_FIELDS: TypeField[] = [
@@ -283,9 +399,9 @@ export const STANDINGS_FIELDS: TypeField[] = [
     role: 'data',
   },
   { key: 'columns', label: 'Column headers ("W | L | +/- | PTS")', kind: 'text', value: 'W | L | +/- | PTS', role: 'data' },
-  // 1, not 0: the Highlight row press lights a row the first time it is pressed (#2181). A
-  // number past either end of the table lights the row at that end (`highlightedRow`).
-  { key: 'highlight', label: 'Highlighted row', kind: 'number', value: '1', role: 'data' },
+  // A team's name or its place in the table (`litRowJs`). 1, not 0: the Highlight row press
+  // lights a row the first time it is pressed (#2181).
+  { key: 'highlight', label: 'Highlighted row (name or number)', kind: 'text', value: '1', role: 'data' },
 ];
 
 /** The table's one middle step: Next walks the whole table to the FINAL table, Back walks it
@@ -376,44 +492,25 @@ function compRebuild() {
     host.querySelectorAll('.${P}-cell').forEach(sizeColumn);
   }
   fitBoardRows();                  // a long table takes smaller rows, its columns where they were
-  // The rebuild replaced the lit row too. An update while a row is highlighted (a live ± on its
-  // number, the data half of a Back or a Reset) lights the row the field names now.
+  // The rebuild replaced the lit row too: an update while a row is highlighted lights it again.
   var root = document.querySelector('.${P}');
   if (root) root.classList.toggle('${P}-without-teams', !html);
-  var lit = root && root.classList.contains('${P}-spotlit') ? highlightedRow() : null;
-  if (lit) lit.classList.add('${P}-row-on');
+  if (root && root.classList.contains('${P}-spotlit')) lightRow();
 }
 
 ${BOARD_ROWS_FIT_JS}
 
-// Clamp outside the table, but never transfer a missing team's highlight to another team.
-function highlightedRow() {
-  var host = document.getElementById('${P}-rows');
-  if (!host) return null;
-  var at = parseInt((document.getElementById('f4') || { textContent: '' }).textContent, 10);
-  var last = Number(host.getAttribute('data-positions'));
-  var rank = Math.min(Math.max(isNaN(at) ? 1 : at, 1), last);
-  return host.querySelector('.${P}-row[data-row="' + rank + '"]');
-}
+${litRowJs('f4', 'highlight')}
 
 // clearHighlight(): every row back at one level.
 function clearHighlight() {
-  var root = document.querySelector('.${P}');
-  if (root) root.classList.remove('${P}-spotlit');
-  var rows = document.querySelectorAll('.${P}-row');
-  for (var i = 0; i < rows.length; i++) rows[i].classList.remove('${P}-row-on');
+  levelRows();
 }
 
 // applyHighlight(): lift the row the payload named — the one the caster is talking about.
 function applyHighlight() {
-  clearHighlight();
-  // The table is in focus even with no rows yet (the CSS dims rows only), so the rows an update
-  // brings in next light the named one through compRebuild (#2271).
-  var root = document.querySelector('.${P}');
-  if (root) root.classList.add('${P}-spotlit');
-  var row = highlightedRow();
-  if (!row) return;                // no rows: nothing to lift yet
-  row.classList.add('${P}-row-on');
+  var row = spotlightRow();
+  if (!row) return;                // no such row: nothing to lift yet
   gsap.fromTo(row, { x: -10 }, { x: 0, duration: 0.36 / motionSpeed(), ease: 'back.out(1.6)' });
 }
 
@@ -597,9 +694,9 @@ export const TIMING_FIELDS: TypeField[] = [
     value: 'VER | +0.000\nNOR | +1.284\nLEC | +3.902\nHAM | +5.117\nRUS | +8.640 | PIT',
     role: 'data',
   },
-  // 1, not 0: the Focus competitor press lights a row the first time it is pressed (#2268). A
-  // number past either end of the order lights the row at that end (`focusedRow`).
-  { key: 'focus', label: 'Competitor in focus', kind: 'number', value: '1', role: 'data' },
+  // The competitor's name or place (`litRowJs`). 1, not 0: the Focus competitor press lights a row
+  // the first time it is pressed (#2268).
+  { key: 'focus', label: 'Competitor in focus (name or number)', kind: 'text', value: '1', role: 'data' },
 ];
 
 /**
@@ -720,34 +817,18 @@ function compRebuild() {
 
 ${BOARD_ROWS_FIT_JS}
 
-// focusedRow(): the row the focus field names, held to the order - the first row below it, the
-// last above it - so Focus competitor never presses into nothing. Null only with no rows.
-function focusedRow() {
-  var rows = document.querySelectorAll('.${P}-row');
-  if (rows.length === 0) return null;
-  var at = parseInt((document.getElementById('f3') || { textContent: '' }).textContent, 10);
-  return rows[Math.min(Math.max(isNaN(at) ? 1 : at, 1), rows.length) - 1];
-}
+${litRowJs('f3', 'focus')}
 
 // clearFocus(): the whole field back at one level.
 function clearFocus() {
-  var root = document.querySelector('.${P}');
-  if (root) root.classList.remove('${P}-spotlit');
-  var rows = document.querySelectorAll('.${P}-row');
-  for (var i = 0; i < rows.length; i++) rows[i].classList.remove('${P}-row-on');
+  levelRows();
 }
 
 // applyFocus(): lift the row the event's payload named — the competitor being talked about.
 // One state carries any row, so a twenty-car field needs no twenty states.
 function applyFocus() {
-  clearFocus();
-  // The tower is in focus even with no rows yet (the CSS dims rows only), so the rows a timing
-  // update brings in next light the named one through compRepaint.
-  var root = document.querySelector('.${P}');
-  if (root) root.classList.add('${P}-spotlit');
-  var row = focusedRow();
-  if (!row) return;                // no rows: nothing to lift yet
-  row.classList.add('${P}-row-on');
+  var row = spotlightRow();
+  if (!row) return;                // no such row: nothing to lift yet
   gsap.fromTo(row, { x: -10 }, { x: 0, duration: 0.34 / motionSpeed(), ease: 'back.out(1.6)' });
 }
 
@@ -771,9 +852,7 @@ function clearFinal() {
 // focus the caster set two laps ago.
 function compRepaint() {
   var root = document.querySelector('.${P}');
-  if (!root || !root.classList.contains('${P}-spotlit')) return;
-  var row = focusedRow();
-  if (row) row.classList.add('${P}-row-on');
+  if (root && root.classList.contains('${P}-spotlit')) lightRow();
 }
 
 // compClearMarks(): play()'s visual reset — a level, running session on every replay.

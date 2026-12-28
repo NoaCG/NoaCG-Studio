@@ -25,6 +25,7 @@ test('a bin past the second runs alone, on the first stack, after the others', (
   assert.deepEqual(lanesOf(bins, 2, 2).map((l) => [l.lane, l.bin, l.alone]), [[1, 2, false], [2, 4, false]]);
   const [first, , last] = lanesOf(bins, 1, 2).map((l) => laneEnv(l, stack(l.lane), {}));
   assert.equal(last.VITE_SUPABASE_URL, first.VITE_SUPABASE_URL);
+  assert.equal(last.NOACG_E2E_DIST, first.NOACG_E2E_DIST, 'it serves the build made for that stack');
   assert.notEqual(last.PLAYWRIGHT_BLOB_OUTPUT_DIR, first.PLAYWRIGHT_BLOB_OUTPUT_DIR);
 });
 
@@ -46,12 +47,14 @@ test('a runner with no files is refused, never run as the whole suite', () => {
 
 test('two lanes share no stack, port, cache or report folder', () => {
   const [a, b] = lanesOf([['a.spec.ts'], ['b.spec.ts']], 1, 1).map((l) => laneEnv(l, stack(l.lane), { ...stack(9), PATH: '/bin' }));
-  for (const key of [...STACK_ENV, ...KEY_VARS, 'DEV_PORT', 'NOACG_VITE_CACHE_DIR', 'PLAYWRIGHT_BLOB_OUTPUT_DIR', 'NOACG_E2E_EXPECTED_SPECS']) {
+  for (const key of [...STACK_ENV, ...KEY_VARS, 'DEV_PORT', 'NOACG_VITE_CACHE_DIR', 'NOACG_E2E_DIST', 'PLAYWRIGHT_BLOB_OUTPUT_DIR', 'NOACG_E2E_EXPECTED_SPECS']) {
     assert.ok(a[key] && b[key], key);
     assert.notEqual(a[key], b[key], key);
   }
   assert.equal(b.VITE_SUPABASE_URL, urlOf(2));
   assert.equal(b.PATH, '/bin');
+  // The built app, never the dev server: the slowest runners could not drive the five-person walk on it.
+  assert.equal(a.NOACG_E2E_ON_BUILD, '1');
 });
 
 test('a stack that was not saved whole, or is not local, is refused', () => {

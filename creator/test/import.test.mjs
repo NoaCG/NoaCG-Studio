@@ -337,3 +337,60 @@ test('a set is refreshed also when a template from elsewhere has the name of one
   assert.match(fs.readFileSync(page, 'utf8'), /Lee/);
   assert.equal(fs.readFileSync(path.join(project, 'name-strap', 'strap.html'), 'utf8'), before);
 });
+
+const CASPAR = '<!doctype html><html><head><title>Harbour bug</title></head><body><b id="f0">Kotka</b><script>function update(text) { f0.textContent = JSON.parse(text).f0; } function play() {}</script></body></html>';
+
+test('a single page comes in and goes out as that page, and an older Creator does not open its project', async () => {
+  const file = path.join(root, 'bug.htm');
+  fs.writeFileSync(file, CASPAR);
+  await bench.own.add([file]);
+  await bench.settled();
+  const about = () => bench.graphics.filter(({ elsewhere }) => elsewhere?.format === 'html').map(({ name, title, elsewhere }) => [name, title, elsewhere.format, elsewhere.fields]);
+  assert.deepEqual([about(), tried, validated, await notice()], [[['harbour-bug', 'Harbour bug', 'html', undefined]], ['harbour-bug'], [], null]);
+  assert.equal((await bench.view()).asks, true, 'no Auto');
+  const out = async () => { const { file: name, same, bytes } = await bench.goesOut('harbour-bug'); return [name, same, bytes.equals(fs.readFileSync(file))]; };
+  assert.deepEqual(await out(), ['bug.htm', true, true]);
+  // A field that the person names is a note, and stays through all of this.
+  await bench.nameField('harbour-bug', ' f7 ', true);
+  await bench.nameField('harbour-bug', 'constructor', true);
+  assert.match(await notice(), /cannot have this name/);
+  await bench.renameGraphic('harbour-bug', 'Quay');
+  await bench.undo(); await bench.undo(); await bench.redo(); await bench.redo();
+  // SPX beside it does not make the form of the notes lower.
+  own('clock');
+  await bench.own.add([await zip('strap.zip', PACK)]);
+  const { id } = bench.project;
+  await bench.end();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'data', 'projects', id, 'history', 'history.json'), 'utf8')).version, 3);
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  await bench.settled();
+  assert.deepEqual(about(), [['harbour-bug', 'Quay', 'html', ['f7']]]);
+  assert.deepEqual(await out(), ['bug.htm', true, true]);
+  await bench.nameField('harbour-bug', 'f7', false);
+  assert.deepEqual(about()[0].at(-1), []);
+  fs.writeFileSync(path.join(project, 'harbour-bug', 'a.css'), '');
+  assert.deepEqual((await bench.goesOut('harbour-bug')).file, 'Quay.zip');
+});
+
+test('a graphic that is NoaCG’s stays so when a page comes in after it, and a copy of the page does not become one', async () => {
+  await bench.own.add([await zip('strap.zip', PACK)]);
+  // An agent made this one by hand since.
+  fs.mkdirSync(path.join(project, 'hand'));
+  fs.writeFileSync(path.join(project, 'hand', 'a.html'), CASPAR);
+  await bench.send('Hello');
+  const file = path.join(root, 'bug.html');
+  fs.writeFileSync(file, CASPAR);
+  await bench.own.add([file]);
+  fs.cpSync(path.join(project, 'harbour-bug'), path.join(project, 'copy'), { recursive: true });
+  await bench.send('Hello');
+  const kinds = () => Object.fromEntries(bench.graphics.map(({ name, elsewhere }) => [name, elsewhere?.format]));
+  const all = { copy: 'html', hand: undefined, 'harbour-bug': 'html', 'name-strap': 'spx' };
+  assert.deepEqual(kinds(), all);
+  await bench.own.add([file]);
+  assert.deepEqual(kinds(), { ...all, 'harbour-bug-2': 'html' });
+  assert.equal(validated.includes('copy') || validated.includes('harbour-bug'), false);
+  await bench.send('Hello', [], false, { on: 'harbour-bug' });
+  assert.match(heard().join('\n'), /"harbour-bug" \(HTML\)[^]*calls the functions update, play, next and stop/);
+});

@@ -9,12 +9,13 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
-- Bring in an SPX template or an OGraf graphic that was made elsewhere, play it, change it, and save it in the format it came in.
+- Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan, and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
+- Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Or save it as OGraf, as a NoaCG package or as a picture.
-- Save a transition as a stinger for OBS or CasparCG, with the steps to set it up.
+- Save a transition as a stinger for OBS or CasparCG, with the sound the agent made for it and the steps to set it up.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
   "Add to Studio" need the internet.
 - Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.

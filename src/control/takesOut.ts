@@ -18,6 +18,8 @@ export interface TakesOut {
   /** By graphic: a new map after every change. */
   get: () => ReadonlyMap<string, TakeOut>;
   subscribe: (listener: () => void) => () => void;
+  /** The one of this cue, where its graphic may have several. */
+  of: (cueId: string) => TakeOut | undefined;
   /** Follow one Take until its answer; with none, for as long as its command may still be heard. */
   follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
   /** What is on air as the page has it: a Take never answered is over once its cue is up. */
@@ -43,6 +45,7 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
   return {
     get: part.get,
     subscribe: part.subscribe,
+    of: (cueId) => takes.filter((t) => t.cueId === cueId).pop()?.state,
     follow(graphic, cueId, sent) {
       const take: (typeof takes)[number] = { graphic, cueId, state: 'sending' };
       takes.push(take);

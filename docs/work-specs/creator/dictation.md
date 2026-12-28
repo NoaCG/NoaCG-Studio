@@ -1,8 +1,7 @@
 # Dictation in Creator, on the person's own computer
 
-Status, 28 December 2026: built for Windows and Linux, and switched off. `src/speech.json` has no address for the model yet, and
-as long as it has none the microphone button is what it was: the dictation of the computer. The address and the new privacy text
-come together, in one small change. The engine is NVIDIA's Parakeet v3, on the person's own computer.
+Status, 28 December 2026: built and switched on for Windows and Linux. `src/speech.json` names the address of the model;
+without one the microphone button is what it was: the dictation of the computer. The engine is NVIDIA's Parakeet v3, on the person's own computer.
 
 ## Problem
 
@@ -72,7 +71,8 @@ December 2026). The engine is Apache 2.0. Both allow this use. CC BY asks that N
 10. Only the page of Creator's own window can open it, for sound alone, once after each press. The rule that every graphic,
     control panel and hidden window gets a no for everything stays as it is. The narrower rule stands beside it.
 11. The sound stays in memory and goes when it is written down. No sound of it is in a file, a log, a problem
-    report or a request, and no text of it either until the person sends the message.
+    report or a request, and no text of it either until the person sends the message, but for one:
+    a message that is not sent yet is kept in the project's record on this computer, whether it was typed or said.
 
 ### The engine
 12. It runs in a process of its own that gets sound and gives text. It needs no microphone, no network and no settings of the
@@ -127,7 +127,7 @@ after a no counts only after a new start, and the window says that. The text tha
 - AC-1: on a fresh installation on Windows one press and one yes lead to dictated Finnish in the message, also with the
   network off after the download.
 - AC-2: dictation causes no request, no sound of it is in a file, and no text of it is anywhere but in the message
-  until that is sent.
+  until that is sent, and in the record that keeps this message for the next start.
 - AC-3: a graphic, a control panel and a hidden window that ask for the microphone get a no at every moment.
 - AC-4: nothing is sent without a press on Send after the last words stood there.
 - AC-5: a sentence of five seconds stands there within two seconds on an ordinary laptop of the last five years.
@@ -157,6 +157,7 @@ that is not there.
 
 1. **Where the download comes from.** Our own copy, agreed: a release named `creator-speech-<version>` in this repository, made
    by `release-creator-speech.yml` from the files of the makers, after a check against `creator/src/speech.json`. It names
-   NVIDIA, the licence and what was changed. Dictation is switched on once that release is there.
+   NVIDIA, the licence and what was changed. A new model is a new version, released first.
+   GitHub's Linux and Windows machines download from there and hear a recording (`creator-speech.yml`).
 2. **The new privacy text** is agreed and in Creator. The Privacy Policy of the site follows on release day.
 3. **The engine** comes from npm at a fixed version, with the checksum in Creator's own lock file, by the same press.

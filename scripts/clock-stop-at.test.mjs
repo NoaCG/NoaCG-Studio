@@ -1,0 +1,335 @@
+// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/templates/shared/matchClock.ts
+// needs: browser
+//
+// A CLOCK THAT COUNTS UP AND STOPS BY ITSELF (#4737). A 20-minute period stood at 20:00 in the picture
+// while the controls counted on, and the next Stop put 20:14 on air. The element now says where its
+// clock stops (data-stop-at), and every reader follows it. Each case runs on an output's fold (rows
+// stamped by the server) and on an exported page, or on a real graphic beside the controls.
+//
+//   node --test scripts/clock-stop-at.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { withBundledPage } from './catalog-emit.mjs';
+import { installDrivenPage } from './driven-clock.mjs';
+import { programItems } from '../src/control/airState.ts';
+import { NO_AIR } from '../src/control/playoutSession.ts';
+import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
+import { clockOriginOf, clockRowEffect, clockValueAfterUpdate, clockValueAt, needsServerInstant, needsServerInstantAtZero } from '../src/control/matchClockWire.ts';
+
+const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockVerbRows };`)();
+
+const T = 1_800_000_000_000;
+const G = 'bug';
+const STOPS = { field: 'f5', countsDown: false, stopsAt: 1200, seed: '0:00', resetTo: '0:00', resets: ['nextPeriod'], holds: ['final'] };
+const RUNS_ON = { ...STOPS, stopsAt: undefined };
+const PEN = { field: 'f6', countsDown: true, seed: '0:00', resetTo: '0:00', on: { start: ['clockStart'], stop: ['clockStop', 'nextPeriod'], reset: [] } };
+const SHOT = { field: 'f7', countsDown: false, stopsAt: 27, seed: '0:00', resetTo: '0:00', on: { start: ['shotStart'], stop: ['shotStop'], reset: ['shotReset'] } };
+const CUE = { f1: '0', f5: '19:50', f6: '1:00', f7: '0:00' };
+
+const clockOf = (value) => (clockOriginOf(value) === null ? 'held' : 'runs');
+const event = (name, payload) => ({ t: 'event', event: name, ...(payload ? { payload } : {}) });
+const update = (data) => ({ t: 'update', data });
+
+/** One graphic's clocks as an output and as an exported page keep them, through the same commands at
+ *  seconds from Start. The clock starts at 19:50, so it stops at 10 s. */
+function board({ match = STOPS, declared = [PEN, SHOT], cue = CUE } = {}) {
+  const specs = { clocks: new Map([[G, match]]), pairs: new Map(), declared: new Map([[G, declared]]) };
+  let air = NO_AIR;
+  const state = { ...cue };
+  let sent = { ...cue };
+  const b = {
+    send(msg, s) {
+      const now = T + s * 1000;
+      const done = programItems(air, [{ graphic: G, msg, created_at: new Date(now).toISOString() }], specs, now + 200);
+      air = done.air;
+      // A page's boxes hold the wire's values, so an Update carries those with what was typed, and a
+      // time a button carries is in its box before the press.
+      const typed = msg.t === 'update' ? Object.fromEntries(Object.entries(msg.data).map(([k, v]) => [k, v === cue[k] && s > 0 ? state[k] : v])) : null;
+      if (msg.payload) Object.assign(state, msg.payload);
+      const step = page.clockVerbRows([match, ...declared], typed ? update(typed) : msg, (field) => state[field], now, (field) => sent[field]);
+      Object.assign(state, typed, step.values);
+      sent = { ...state };
+      for (const { field } of [match, ...declared]) assert.equal(state[field], b.held(field), `the exported page's ${field} after ${JSON.stringify(msg)} at ${s}`);
+      return done.out.map((i) => i.msg.event ?? i.msg.data ?? i.msg.t);
+    },
+    held: (field) => (field === match.field ? air.clocks[G] : air.speaking[G]?.[field]),
+    reads: (s) => clockValueAt(b.held('f5'), false, T + s * 1000, match.stopsAt),
+  };
+  b.send(update(cue), -1);
+  b.send(event('clockStart'), 0);
+  return b;
+}
+
+test('the clock reads its stop from then on, and every press keeps it', () => {
+  const b = board();
+  assert.deepEqual([9, 9.9, 10, 24, 6000].map(b.reads), ['19:59', '19:59', '20:00', '20:00', '20:00']);
+  for (const name of ['clockStop', 'final']) {
+    for (const s of [10, 10.4, 24.3, 6000]) {
+      const c = board();
+      c.send(event(name), s);
+      assert.equal(c.held('f5'), '20:00@/0:00/19:50', `${name} at ${s}`);
+    }
+  }
+  const start = board();
+  start.send(event('clockStart'), 24.3);
+  assert.equal(start.reads(90), '20:00');
+  start.send(event('clockStop'), 90.7);
+  assert.equal(start.held('f5'), '20:00@/0:00/19:50');
+});
+
+test('before its stop the clock is the clock it was, stoppages and all', () => {
+  const [b, free] = [board(), board({ match: RUNS_ON })];
+  for (const [msg, s] of [[event('clockStop'), 3.7], [event('clockStart'), 8], [update({ ...CUE, f1: '1' }), 9], [event('clockStop'), 11.1]]) {
+    assert.deepEqual(b.send(msg, s), free.send(msg, s));
+    assert.equal(b.held('f5'), free.held('f5'));
+  }
+  assert.equal(b.held('f5'), '19:56@p800/0:00/19:50');
+});
+
+test('without a stop the clock runs on, as added time in soccer does', () => {
+  const b = board({ match: RUNS_ON });
+  assert.equal(b.reads(24.3), '20:14');
+  b.send(event('clockStop'), 24.3);
+  assert.equal(b.held('f5'), '20:14@p300/0:00/19:50');
+});
+
+test('a score after the stop moves nothing, and the next period starts from its start', () => {
+  const b = board();
+  b.send(update({ ...CUE, f1: '1' }), 24);
+  assert.equal(b.reads(30), '20:00');
+  b.send(event('nextPeriod'), 60);
+  assert.equal(b.held('f5'), '0:00@/0:00/19:50');
+  b.send(event('clockStart'), 100);
+  assert.equal(b.reads(107), '0:07');
+  const carried = board();
+  carried.send(event('clockStart', { f5: '0:00' }), 60);
+  assert.equal(carried.reads(65), '0:05', 'a Start that carries the new time runs from it');
+});
+
+test('a time typed before the stop runs on, after it waits for Start, at or past it stands', () => {
+  const before = board();
+  assert.deepEqual(before.send(update({ ...CUE, f5: '19:40' }), 5).filter((x) => typeof x === 'string'), [], 'its Start would move the penalty, so none is sent');
+  assert.equal(before.held('f5'), `19:40@${T + 5000}/0:00/19:40`);
+  const alone = board({ declared: [] });
+  assert.ok(alone.send(update({ f5: '19:40' }), 5).includes('clockStart'), 'the graphic may have seen its stop before the row came');
+  const after = board();
+  after.send(update({ ...CUE, f5: '5:00' }), 24);
+  assert.equal(after.held('f5'), '5:00@/0:00/5:00');
+  after.send(event('clockStart'), 30);
+  assert.equal(after.reads(33), '5:03');
+  for (const typed of ['20:00', '25:00']) {
+    for (const s of [5, 24]) {
+      const b = board();
+      b.send(update({ ...CUE, f5: typed }), s);
+      assert.equal(b.held('f5'), `${typed}@/0:00/${typed}`);
+      b.send(event('clockStart'), 60);
+      assert.equal(b.reads(90), typed);
+    }
+  }
+});
+
+test('a penalty beside the clock stops with it, also when a typed time ends the period', () => {
+  const b = board();
+  b.send(event('goal'), 24);
+  assert.equal(b.held('f6'), '0:50@/0:00/1:00');
+  b.send(event('clockStart'), 30);
+  assert.equal(b.held('f6'), '0:50@/0:00/1:00', 'Start at the stop starts none of them');
+  b.send(event('nextPeriod'), 60);
+  b.send(event('clockStart'), 100);
+  assert.equal(b.held('f6'), `0:50@${T + 100_000}/0:00/1:00`);
+  for (const typed of ['20:00', '25:00']) {
+    const early = board();
+    assert.ok(early.send(update({ ...CUE, f5: typed }), 4.2).includes('clockStop'));
+    assert.equal(early.held('f6'), '0:56@p200/0:00/1:00', typed);
+  }
+});
+
+// A countdown ended by typing 0:00 (#4743): the penalty beside it ran on, and 30 s were gone from it.
+const DOWN = { field: 'f5', countsDown: true, seed: '10:00', resetTo: '10:00', resets: ['nextPeriod'], holds: ['final'] };
+const DOWN_CUE = { f1: '0', f5: '0:20', f6: '1:00', f7: '0:00' };
+const down = (more) => board({ match: DOWN, cue: DOWN_CUE, ...more });
+
+test('0:00 typed into a running countdown stops the clocks that stop with it, at that instant', () => {
+  const b = down();
+  b.send(event('shotStart'), 1);
+  assert.ok(b.send(update({ ...DOWN_CUE, f5: '0:00' }), 4.2).includes('clockStop'), 'the graphic hears it as a Stop');
+  assert.deepEqual([b.held('f5'), b.held('f6')], ['0:00@/10:00/0:00', '0:56@p200/0:00/1:00'], 'held where it stood, for as long as it takes');
+  assert.equal(clockValueAt(b.held('f7'), false, T + 11_000), '0:10', 'a shot clock that does not name the Stop runs on');
+  for (const [name, s] of [['clockStop', 40], ['clockStart', 50], ['final', 60]]) {
+    const was = b.held('f6');
+    b.send(event(name), s);
+    assert.deepEqual([b.held('f5').split('@')[0], b.held('f6')], ['0:00', was], name);
+  }
+  b.send(update({ ...DOWN_CUE, f5: '5:00' }), 70);
+  assert.equal(clockValueAt(b.held('f5'), true, T + 90_000), '5:00', 'a time typed after it waits for Start');
+  b.send(event('clockStart'), 100);
+  assert.deepEqual([clockValueAt(b.held('f5'), true, T + 103_500), clockOf(b.held('f6'))], ['4:57', 'runs']);
+});
+
+test('0:00 typed at, after or twice in a countdown moves no clock that already stopped, and other times stop none', () => {
+  for (const s of [20, 24, 6000]) {
+    const b = down();
+    b.send(update({ ...DOWN_CUE, f5: '0:00' }), s);
+    assert.equal(b.held('f6'), '0:40@/0:00/1:00', `the penalty stopped at the countdown's own zero, typed at ${s}`);
+  }
+  const twice = down();
+  twice.send(update({ ...DOWN_CUE, f5: '0:00' }), 4);
+  twice.send(update({ ...DOWN_CUE, f5: '0:00' }), 9);
+  assert.equal(twice.held('f6'), '0:56@/0:00/1:00');
+  const other = down();
+  assert.deepEqual(other.send(update({ ...DOWN_CUE, f5: '0:01' }), 4).filter((x) => typeof x === 'string'), []);
+  assert.equal(clockOf(other.held('f6')), 'runs');
+  const both = down();
+  both.send(update({ ...DOWN_CUE, f5: '0:00', f6: '2:00' }), 4);
+  assert.equal(both.held('f6'), '2:00@/0:00/2:00', 'a new penalty typed with it stands, held');
+  const own = down();
+  own.send(update({ ...DOWN_CUE, f6: '0:00' }), 4);
+  assert.deepEqual([own.held('f6'), clockOf(own.held('f5'))], ['0:00@/0:00/0:00', 'runs'], 'a penalty typed to 0:00 ends alone');
+  const held = down();
+  held.send(event('clockStop'), 3);
+  held.send(event('clockStart'), 8);
+  held.send(event('clockStop'), 9);
+  const was = held.held('f6');
+  held.send(update({ ...DOWN_CUE, f5: '0:00' }), 12);
+  assert.equal(held.held('f6'), was, 'a countdown that is held');
+});
+
+test('0:00 is a stop only in a countdown, and a countdown alone gets its Stop too', () => {
+  const alone = down({ declared: [] });
+  assert.ok(alone.send(update({ f5: '0:00' }), 4).includes('clockStop'));
+  assert.equal(alone.held('f5'), '0:00@/10:00/0:00');
+  const up = board({ match: RUNS_ON });
+  up.send(update({ ...CUE, f5: '0:00' }), 4);
+  assert.deepEqual([up.held('f5'), clockOf(up.held('f6'))], [`0:00@${T + 4000}/0:00/0:00`, 'runs']);
+  const wordy = down();
+  wordy.send(update({ ...DOWN_CUE, f5: 'soon' }), 4);
+  assert.equal(clockOf(wordy.held('f6')), 'runs', 'a word is no time');
+  const running = `10:00@${T}/10:00/10:00`;
+  const slow = (f5, clock = DOWN, held = running) => needsServerInstant(clock, update({ f5 }), held, T + 60_000);
+  assert.deepEqual([slow('0:00'), slow('5:00'), slow('10:00'), slow('0:00', DOWN, `10:00@${T}/10:00/0:00`), slow('0:00', RUNS_ON)], [true, false, false, false, false]);
+  const imported = { ...DOWN, events: { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' } };
+  const typed = clockRowEffect({ msg: update({ f5: clockValueAfterUpdate(running, '0:00') }) }, imported, clockValueAfterUpdate(running, '0:00'), T + 4000);
+  assert.deepEqual(typed, { value: `0:00@${T + 4000}/10:00/0:00`, when: 'after', press: 'clock_start' }, 'an imported countdown keeps its own reading');
+});
+
+test('the 0:00 the cue was last sent with is a resend on an output, and a new time on an exported page', () => {
+  // A score sent later carries the same 0:00, so an output cannot tell the two apart. Known limit.
+  const held = `10:00@${T}/10:00/0:00`;
+  assert.equal(clockValueAfterUpdate(held, '0:00'), held);
+  const { values } = page.clockVerbRows([DOWN, PEN], update({ f5: '0:00' }), (f) => ({ f5: held, f6: `1:00@${T}/0:00/1:00` })[f], T + 4000);
+  assert.deepEqual(values, { f5: '0:00@/10:00/0:00', f6: '0:56@/0:00/1:00' });
+});
+
+test('a further clock with a stop of its own holds with the match clock when that stops first', () => {
+  const both = { ...SHOT, on: { ...SHOT.on, stop: ['shotStop', 'clockStop'] } };
+  for (const [from, reads] of [[2, '0:08'], [-20, '0:27']]) {
+    const b = board({ declared: [PEN, both] });
+    b.send(event('shotStart'), from);
+    b.send(event('goal'), 40);
+    assert.equal(b.held('f7'), `${reads}@/0:00/0:00`);
+  }
+});
+
+test('a further clock can stop by itself too, and moves no other', () => {
+  const b = board();
+  b.send(event('shotStart'), 1);
+  b.send(event('shotStop'), 60);
+  assert.equal(b.held('f7'), '0:27@/0:00/0:00');
+});
+
+test('an update whose instant decides something near the stop waits for the server, no other does', () => {
+  const held = `19:50@${T}/0:00/19:50`;
+  const slow = (data, s, clock = STOPS) => needsServerInstant(clock, update(data), held, T + s * 1000);
+  assert.deepEqual([-1, 1, 10, 19, 21].map((s) => slow({ f5: '5:00' }, s)), [false, true, true, true, false]);
+  assert.equal(slow({ f5: '25:00' }, -30), true, 'a typed end, whenever it comes');
+  assert.equal(slow({ f5: '19:50' }, 10), false, 'a resend');
+  assert.equal(slow({ f1: '1' }, 10), false);
+  assert.equal(slow({ f5: '25:00' }, 10, RUNS_ON), false);
+  const pen = (match) => needsServerInstantAtZero(match, PEN, update({ f6: '2:00' }), held, `1:00@${T}/0:00/1:00`, T + 10_000);
+  assert.deepEqual([pen(STOPS), pen(RUNS_ON)], [true, false]);
+});
+
+// ── A real graphic: what the picture shows against what the controls hold. ──
+
+const root = (rel) => fileURLToPath(new URL(`../${rel}`, import.meta.url));
+const SPECS = [
+  ['preview/composeDocument.ts', 'NOACG_COMPOSE'],
+  ['control/airState.ts', 'NOACG_AIR'],
+  ['control/matchClockWire.ts', 'NOACG_WIRE'],
+  ['control/playoutSession.ts', 'NOACG_SESSION'],
+].map(([rel, globalName]) => ({ entry: root(`src/${rel}`), globalName }));
+const HOME_GROUND = JSON.parse(readFileSync(root('public/packs/home-ground.noacgpack.json'), 'utf8')).graphics.find((g) => g.js.includes('"secondHalf"'));
+
+/** Runs in the browser: what each reading of an element makes of its attributes. */
+const READ = () => {
+  const W = window.NOACG_WIRE;
+  const stop = (attrs) => W.clockSpecFromHtml(`<b id="f5" class="x-clock" ${attrs}>0:00</b>`).stopsAt ?? null;
+  return {
+    clock: ['data-count="up" data-stop-at="20:00"', 'data-stop-at=" 5:30 "', 'data-start="45:00" data-stop-at="90:00"'].map(stop),
+    none: ['', 'data-stop-at=""', 'data-stop-at="20"', 'data-stop-at="1:00:00"', 'data-stop-at="0:75"', 'data-stop-at="soon"', 'data-stop-at="0:00"',
+      'data-start="45:00" data-stop-at="45:00"', 'data-count="down" data-start="10:00" data-stop-at="20:00"'].map(stop),
+    declared: W.declaredClocksFromHtml('<b id="f7" data-start-on="a" data-stop-at="0:27">0:00</b>')[0].stopsAt,
+    asBefore: 'stopsAt' in W.clockSpecFromHtml('<b id="f5" class="x-clock" data-count="up" data-start="0:00">0:00</b>'),
+  };
+};
+
+/** Runs in the browser: the board through these commands, read after each: the picture, and the controls. */
+const SIDE_BY_SIDE = async ({ graphic, script }) => {
+  const { NOACG_AIR: A, NOACG_WIRE: W, NOACG_SESSION: S } = window;
+  const template = { fields: [], ...graphic, html: `<head></head>${graphic.html}` };
+  const specs = A.clockSpecsFrom([{ key: 'g', html: template.html, js: template.js }]);
+  const clock = specs.clocks.get('g');
+  const w = await window.__mountDesign(template);
+  let air = S.NO_AIR;
+  const seen = [];
+  for (const step of script) {
+    if (typeof step === 'number') w.__advance(step);
+    else {
+      const run = A.programItems(air, [{ graphic: 'g', msg: step }], specs, w.Date.now());
+      air = { ...run.air, liveCue: { g: 'c' } };
+      for (const { msg } of run.out) {
+        if (msg.t === 'update') w.update(JSON.stringify(msg.data));
+        else if (msg.t === 'event') w.noacgDispatch(msg.event, msg.payload);
+        else w[msg.t]();
+      }
+      w.__advance(200);
+    }
+    seen.push([w.document.getElementById(clock.field).textContent, W.clockValueAt(air.clocks.g, clock.countsDown, w.Date.now(), clock.stopsAt), w.noacgMachineState().groups.clock]);
+  }
+  return seen;
+};
+
+const { read, beside, typedZero } = await withBundledPage(SPECS, async (browser) => {
+  await installDrivenPage(browser);
+  const graphic = { ...HOME_GROUND, html: HOME_GROUND.html.replace('data-count="up"', 'data-count="up" data-stop-at="20:00"') };
+  assert.notEqual(graphic.html, HOME_GROUND.html);
+  const script = [update({ f5: '19:50' }), { t: 'play' }, 2000, event('clockStart'), 5000, 19_000, event('clockStop'), 3000, event('clockStart'), 2000, { t: 'play' }, 1000,
+    update({ f5: '5:00' }), 2000, event('clockStart'), 3000, update({ f5: '25:00' }), 4000, event('clockReset'), 1000];
+  // The same board as a countdown that is ended by typing 0:00 (#4743).
+  const falls = { ...HOME_GROUND, html: HOME_GROUND.html.replace('data-count="up"', 'data-count="down"') };
+  const ended = [update({ f5: '10:00' }), { t: 'play' }, 2000, event('clockStart'), 5000, update({ f5: '0:00' }), 30_000, event('clockStop'), update({ f5: '5:00' }), 2000, event('clockStart'), 3000];
+  return {
+    read: await browser.evaluate(READ),
+    beside: await browser.evaluate(SIDE_BY_SIDE, { graphic, script }),
+    typedZero: await browser.evaluate(SIDE_BY_SIDE, { graphic: falls, script: ended }),
+  };
+});
+
+test('a stop is a plain time later than the start, on a clock that counts up, and nothing else', () => {
+  assert.deepEqual(read, { clock: [1200, 330, 5400], none: Array(9).fill(null), declared: 27, asBefore: false });
+});
+
+test('a real board and its controls read the same through the stop and everything after it', () => {
+  for (const [i, [picture, controls]] of beside.entries()) assert.equal(picture, controls, `step ${i}: ${JSON.stringify(beside)}`);
+  const at = (i) => [beside[i][0], beside[i][2]];
+  assert.deepEqual([4, 5, 7, 9, 11].map(at), [['19:55', 'running'], ['20:00', 'stopped'], ['20:00', 'stopped'], ['20:00', 'stopped'], ['20:00', 'stopped']]);
+  assert.deepEqual([13, 15, 17, 19].map((i) => at(i)[0]), ['5:00', '5:03', '25:00', '0:00']);
+});
+
+test('a real countdown ended by typing 0:00 stands there, in the picture and the controls', () => {
+  for (const [i, [picture, controls]] of typedZero.entries()) assert.equal(picture, controls, `step ${i}: ${JSON.stringify(typedZero)}`);
+  assert.deepEqual([4, 5, 6, 7, 9, 11].map((i) => [typedZero[i][0], typedZero[i][2]]),
+    [['9:55', 'running'], ['0:00', 'stopped'], ['0:00', 'stopped'], ['0:00', 'stopped'], ['5:00', 'stopped'], ['4:57', 'running']]);
+});

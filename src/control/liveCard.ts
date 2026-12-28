@@ -19,6 +19,8 @@ import { fieldTable } from './fieldTable.ts';
 export interface CardControl {
   control: ArrangedControl;
   words: string;
+  /** It raises its team's figure (a Goal, a +2): the press the row is for, drawn brighter than the ±. */
+  raises?: boolean;
 }
 
 /** A section's controls; `caption` is null where its buttons already say it ("Goals" over "Goal"). */
@@ -49,6 +51,9 @@ export interface CardLayout {
   lifted: ArrangedControl[];
   sections: CardSection[];
   teams: CardTeam[];
+  /** The headings over the teams' figures and button groups, where every team has the same ones in the
+   *  same order: they are then columns, each named once. Null where the teams differ. */
+  columns: (string | null)[] | null;
   /** Figures that belong to no team. */
   numbers: CardNumber[];
   /** Hidden behind More by the arrangement. */
@@ -126,6 +131,13 @@ function sectioned(entries: readonly { section: string; control: CardControl }[]
   return out;
 }
 
+/** The teams' shared headings, or null where two teams' rows are not made alike. */
+function teamColumns(teams: readonly CardTeam[]): (string | null)[] | null {
+  const made = (t: CardTeam) => JSON.stringify([t.numbers.map((n) => n.words), t.sections.map((s) => [s.section, s.caption, s.controls.length])]);
+  if (!teams.every((t) => made(t) === made(teams[0]))) return null;
+  return [...teams[0].numbers.map((n) => n.words), ...teams[0].sections.map((s) => s.caption)];
+}
+
 export function liveCardLayout(arranged: ArrangedControls, numbers: readonly FieldDescriptor[], fields: readonly FieldDescriptor[]): CardLayout {
   const labelOf = new Map(fields.map((f) => [f.key, f.label]));
   const isName = (key: string) => fields.some((f) => f.key === key && f.kind === 'text');
@@ -135,6 +147,7 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
     lifted: arranged.pinned,
     sections: sectioned(entries.map((e) => ({ section: e.section, control: whole(e.control) })), arranged.sections.length === 1),
     teams: [],
+    columns: null,
     numbers: numbers.map((field) => ({ field, words: field.label })),
     more: arranged.more,
   };
@@ -197,7 +210,7 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
       nameField: namedBy.has(band) || figures.length < 2 || band.keys.filter(isName).length < 2 ? (band.nameField ?? '') : '',
       title: band.title,
       numbers: figures.map((field) => ({ field, words: joined.has(field.key) ? field.label : figures.length > 1 ? band.wordOf(field.key) : null })),
-      sections: sectioned(controls.map((e) => ({ section: e.section, control: { control: e.control, words: e.team!.words } })), arranged.sections.length === 1),
+      sections: sectioned(controls.map((e) => ({ section: e.section, control: { control: e.control, words: e.team!.words, raises: figures.some((f) => (e.control.button.adjust?.[f.key] ?? 0) > 0) } })), arranged.sections.length === 1),
     }];
   });
   const enough = (t: CardTeam) => !!t.nameField && (t.numbers.length > 0 || t.sections.reduce((n, s) => n + s.controls.length, 0) >= 2);
@@ -206,6 +219,7 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
     ...flat,
     sections: sectioned(own.filter((e) => !e.team).map((e) => ({ section: e.section, control: whole(e.control) })), arranged.sections.length === 1),
     teams,
+    columns: teamColumns(teams),
     numbers: numbers.filter((n) => !bandOf.has(n.key)).map((field) => ({ field, words: field.label })),
   };
 }
@@ -217,6 +231,27 @@ export function cardTeamNames(teams: readonly Pick<CardTeam, 'nameField' | 'titl
   return teams.map((t, i) => {
     if (!own[i]) return t.title;
     return own.some((n, j) => j !== i && n.toLowerCase() === own[i].toLowerCase()) ? `${t.title}: ${own[i]}` : own[i];
+  });
+}
+
+/** Each name in two parts where another begins alike ("Northview Basketball Blue" beside "… Gold"): cut
+ *  short, the first part gives way and the part that tells them apart stays, from its word's start where
+ *  it has one ("Harbour-Red"). `end` is empty otherwise. */
+export function cardNameParts(names: readonly string[]): { start: string; end: string }[] {
+  const lower = names.map((n) => n.toLowerCase());
+  return names.map((name, i) => {
+    let alike = 0;
+    lower.forEach((other, j) => {
+      let n = 0;
+      while (j !== i && other !== lower[i] && n < name.length && other[n] === lower[i][n]) n++;
+      alike = Math.max(alike, n);
+    });
+    if (alike < 4) return { start: name, end: '' };
+    let cut = alike;
+    while (cut > 0 && name[cut] !== ' ' && !/\p{P}/u.test(name[cut - 1])) cut--;
+    // One long word: cut where they differ, never inside a character.
+    if (cut === 0) for (cut = alike; cut > 0 && /[\p{M}\uDC00-\uDFFF]/u.test(name[cut] ?? ''); ) cut--;
+    return cut > 0 ? { start: name.slice(0, cut), end: name.slice(cut) } : { start: name, end: '' };
   });
 }
 

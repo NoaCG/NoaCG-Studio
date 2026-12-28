@@ -285,7 +285,12 @@ test('the panel lease: taken when free, never taken from a live page, kept on re
   expect(Number(b.claim)).toBeGreaterThan(Number(a.claim));
   // The new page starts the panel's count after the press the old one took.
   expect(b.last_presses).toEqual(['lease1:1']);
-  expect((await heardByFirst.next('claim')).payload).toEqual({ v: 1, claim: b.claim, page: 'pagepagepage000b', where: 'control', label: 'Phone' });
+  // The first page's own claim may be heard here too: the database sends it on its own time, and this
+  // page can have joined by then. A page ignores that one (src/control/panelRelay.ts), so what is
+  // judged is every claim but its own: exactly one, the page that took over.
+  await expect
+    .poll(() => heardByFirst.got.filter((m) => m.event === 'claim' && m.payload.claim !== a.claim).map((m) => m.payload), { timeout: 5_000 })
+    .toEqual([{ v: 1, claim: b.claim, page: 'pagepagepage000b', where: 'control', label: 'Phone' }]);
   expect((await rpc(first, 'panel_list', { p_slug: slug })).answering).toMatchObject({ page: 'pagepagepage000b', where: 'control', label: 'Phone' });
   // The first page's renewal is refused: its claim moved on. The second's renews.
   expect(await rpc(first, 'panel_renew', { p_slug: slug, p_page: 'pagepagepage000a', p_claim: a.claim })).toMatchObject({ ok: false, refused: 'lost', answering: { label: 'Phone' } });
