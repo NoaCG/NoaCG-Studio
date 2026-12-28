@@ -4170,11 +4170,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   // THE PERMANENT DOCK (obs-scene-operations AC-9): a record that disappears while the dock is open
   // (deleted, or its team left) is told to the dock, which names it and shows the list, rather than
-  // stranding the operator on "not found" with no way to switch.
+  // stranding the operator on "not found" with no way to switch. A record that never arrived is told
+  // apart from one that was open here (#4774).
   const recordGone = !show && lookup === 'unknown' && teamShowsStatus() !== 'loading';
   const dockLost = dockSwitch?.lost;
+  const recordWasHeld = useRef(false);
+  if (show) recordWasHeld.current = true;
   useEffect(() => {
-    if (recordGone && dockLost) dockLost(id);
+    if (recordGone && dockLost) dockLost(id, recordWasHeld.current);
   }, [recordGone, dockLost, id]);
 
   const companionLooks = useCompanionLook(cues, linkSettings);

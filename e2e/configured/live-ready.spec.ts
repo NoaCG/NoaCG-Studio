@@ -611,6 +611,75 @@ test('a Live dock in its own browser follows a rundown edit saved on the product
   await unpublishForCleanup(page);
 });
 
+test('a permanent dock whose production has not reached its browser yet says so, keeps it in the list and opens it when picked again; one deleted while open is named as deleted (#4774)', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'House Scorebug' });
+  const title = `Dock early ${Date.now()}`;
+  const showId = await openProductionWithCurrent(page, title);
+  await publishProduction(page);
+
+  // The dock in OBS, in a browser of its own. The production is published, and its record is held
+  // back from this browser, as when it is still on its way from the one that published it.
+  const obsBrowser = await browser.newContext({ viewport: { width: 300, height: 800 } });
+  await installDoor(obsBrowser);
+  let hold = true;
+  let heldBack = 0;
+  await obsBrowser.route('**/rest/v1/documents?*', async (route) => {
+    if (!hold || route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const body: unknown = await response.json().catch(() => null);
+    if (!Array.isArray(body)) return route.fulfill({ response });
+    const rest = (body as { id?: string }[]).filter((row) => row.id !== showId);
+    heldBack += body.length - rest.length;
+    return route.fulfill({ response, json: rest });
+  });
+  const home = await obsBrowser.newPage();
+  await signIn(home);
+  const dock = await obsBrowser.newPage();
+  await dock.goto('/app#/dock');
+  await home.close();
+  const choice = dock.locator(`[data-testid="dock-home-choice"][data-id="${showId}"]`);
+  const gone = dock.getByTestId('dock-home-gone');
+  await choice.click({ timeout: 60_000 });
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+  await expect(gone).toHaveText(`${title} is published, but its rundown has not reached this browser yet. If it was published just now, pick it again in a moment.`);
+  await expect(choice).toBeVisible();
+  expect(heldBack, 'the record was held back').toBeGreaterThan(0);
+
+  // Picked again while it is still missing: asked once more, then the same line, and it stays there.
+  const asked = heldBack;
+  await choice.click();
+  await expect.poll(() => heldBack, { timeout: 60_000 }).toBeGreaterThan(asked);
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+  await dock.waitForTimeout(3_000);
+  await expect(gone).toHaveAttribute('data-why', 'not-here');
+  await expect(choice).toBeVisible();
+
+  // The dock loaded again with that stored pick says the same.
+  await dock.reload();
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+
+  // The record has arrived: picked again, the production opens.
+  hold = false;
+  await choice.click();
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
+  await expect(gone).toHaveCount(0);
+
+  // Deleted while open here: named as deleted, and left out of the list though it is still published.
+  await dock.evaluate(async (id) => {
+    (await __noacgImport('/src/model/shows.ts')).deleteShow(id);
+  }, showId);
+  await expect(gone).toHaveAttribute('data-why', 'deleted', { timeout: 60_000 });
+  await expect(choice).toHaveCount(0);
+
+  await obsBrowser.close();
+  await page.keyboard.press('Escape');
+  await unpublishForCleanup(page);
+});
+
 const SEND = '**/rest/v1/rpc/control_send_*';
 const carries = (route: Route, t: string) =>
   ((route.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null)?.p_items ?? []).some((item) => item.msg?.t === t);

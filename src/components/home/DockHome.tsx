@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { goneWords, LIST_LINE, readDockPick, resolveDockPick, writeDockPick, DOCK_PICK_KEY, type DockChoice, type DockPick } from '../../control/dockPick';
+import { dockRecordDeleted, goneWords, LIST_LINE, readDockPick, resolveDockPick, writeDockPick, DOCK_PICK_KEY, type DockChoice, type DockPick } from '../../control/dockPick';
 import { publishedProductions } from '../../control/hostedControl';
 import { panelReleasesSettled } from '../../control/panelRelay';
 import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { accountKey } from '../../model/accountScope';
-import { loadShows } from '../../model/shows';
+import { loadAllShows, loadShows } from '../../model/shows';
 import SignInPrompt from '../auth/SignInPrompt';
 import { useAuthState } from '../auth/useAuthState';
 import { useTeamState } from '../teams/useTeamState';
@@ -75,12 +75,17 @@ function storePick(pick: DockPick): void {
 function AccountDock({ account }: { account: string }) {
   const [pick, setPick] = useState<DockPick | null>(() => readStored(account));
   const [listed, setListed] = useState<DockChoice[] | null>(null);
+  const listedRef = useRef(listed);
+  listedRef.current = listed;
   const [listFailed, setListFailed] = useState(false);
   const team = useTeamState();
   const reads = useRef(0);
   /** Productions whose record went away while open here: left out of the list even if the server
    *  still names them, since a page for them has nothing to show. */
   const lostIds = useRef(new Set<string>());
+  /** The production whose record had not arrived when it was opened (#4774). It stays in the list,
+   *  and picking anything, itself too, clears this and opens what was picked. */
+  const [missing, setMissing] = useState<string | null>(null);
   const refresh = useCallback(() => {
     const read = ++reads.current;
     void publishedProductions().then((rows) => {
@@ -134,6 +139,7 @@ function AccountDock({ account }: { account: string }) {
     listed: heldKnown ? listed : null,
     teams,
     held: (id) => (teamPick ? !!teamHeld : held?.id === id && held.held),
+    missing,
   });
 
   // A pick resolves when the dock opens and at a switch only: once open, a later read of the list
@@ -169,11 +175,14 @@ function AccountDock({ account }: { account: string }) {
 
   const ownerOf = useCallback((teamId: string | null) => (teamId ? (team.teams.find((t) => t.id === teamId)?.name ?? 'Team') : 'Personal'), [team.teams]);
   const choices = useMemo(() => listed?.map((c) => ({ ...c, owner: ownerOf(c.teamId) })) ?? null, [listed, ownerOf]);
-  // A record gone while open: forget that it was open and read the list again, so the pick resolves
-  // afresh (named as lost, with the list) instead of reopening a page with nothing to show.
+  // No record for the open production: forget that it was open and read the list again, so the pick
+  // resolves afresh (named, with the list) instead of reopening a page with nothing to show.
   const lost = useCallback(
-    (id: string) => {
-      lostIds.current.add(id);
+    (id: string, wasHeld: boolean) => {
+      const teamId = listedRef.current?.find((c) => c.id === id)?.teamId ?? null;
+      const marked = loadAllShows().some((s) => s.id === id && !!s.deleted);
+      if (dockRecordDeleted({ wasHeld, teamId, marked })) lostIds.current.add(id);
+      else setMissing(id);
       setOpened((was) => (was === id ? null : was));
       setListed(null);
       refresh();
@@ -225,6 +234,7 @@ function AccountDock({ account }: { account: string }) {
               onClick={() => {
                 const next = { account, id: c.id, name: c.name, teamId: c.teamId };
                 storePick(next);
+                setMissing(null);
                 setPick(next);
               }}
               data-testid="dock-home-choice"
