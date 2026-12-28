@@ -1146,10 +1146,10 @@ export function createOutputStage(
         const alone = !!sent && !typedData && Object.keys(msg.data ?? {}).length === 0;
         const again = placedAgain.get(graphic);
         const asked = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
-        if (asked) {
+        const look = asked && withStandIn(graphic, asked);
+        if (look) {
           const before = sentLooks.get(graphic);
           const applied = appearances.get(graphic);
-          const look = withStandIn(graphic, asked);
           // A new style under the place it was sent before keeps where that place put it here (none
           // applied: the design it runs needed no move).
           const placed =
@@ -1164,7 +1164,7 @@ export function createOutputStage(
           paintStyle(frames.get(graphic)!, alone);
         }
         if (dataless) {
-          if (!asked) return 'skipped';
+          if (!look) return 'skipped';
           break;
         }
         post(graphic, { cmd: 'update', data: JSON.stringify(typedData ?? msg.data ?? {}) });
