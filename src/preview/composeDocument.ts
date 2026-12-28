@@ -5,6 +5,7 @@
 // references and inline the CSS, the bundled GSAP, and the template JS instead. The exported
 // package keeps the external references (the files are written to disk by the exporter).
 
+import { BRAND_SLOT_TITLES } from '../model/brandSlot';
 import { prepareOutRuntime, preparePlacedTextOutput } from '../blocks/animMigration';
 import { upgradeSoundRuntime } from '../assets/productionSounds';
 import { authoringCompositionCss } from '../model/compositionPlacement';
@@ -742,10 +743,21 @@ window.addEventListener('unhandledrejection', function (ev) {
      returns to may be from before the logo came or went. */
   var logo = null;
   var logoField = null;
-  function ownPicture(field) {
+  function fieldNamed(field) {
     var fields = (window.SPXGCTemplateDefinition && window.SPXGCTemplateDefinition.DataFields) || [];
-    for (var i = 0; i < fields.length; i++) if (fields[i] && fields[i].field === field) return fields[i].value;
-    return '';
+    for (var i = 0; i < fields.length; i++) if (fields[i] && fields[i].field === field) return fields[i];
+    return null;
+  }
+  function ownPicture(field) {
+    var known = fieldNamed(field);
+    return known ? known.value : '';
+  }
+  /* The design's own place for the organisation's logo, as model/brandSlot.ts 'logoFieldOf' reads it. */
+  function logoSlot(field) {
+    var known = fieldNamed(field);
+    var el = document.getElementById(field);
+    return !!known && known.ftype === 'filelist' && ${JSON.stringify(BRAND_SLOT_TITLES)}.indexOf(String(known.title || '').trim().toLowerCase()) >= 0 &&
+      !!el && el.tagName === 'IMG' && /-logo\\b/.test(el.getAttribute('class') || '');
   }
   /* A picture is named by its path in a value and stands inlined in the definition here
      (assets/namedPictures.ts): both read as the file itself. */
@@ -775,11 +787,10 @@ window.addEventListener('unhandledrejection', function (ev) {
   /* The values the graphic holds, to give it again. */
   function replayed() { return dress(lastData != null ? lastData : '{}', true); }
   /* The logo came, changed or went: the field alone is written again, with what it holds. A look
-     restored after the design was replaced can name a field that is now a text, or gone: it draws
-     nothing. */
+     restored after the design was replaced can name a field that is now a text, a portrait or gone:
+     it draws nothing. */
   function setLogo(next) {
-    var slot = next && document.getElementById(next.field);
-    if (!slot || slot.tagName !== 'IMG') next = null;
+    if (next && !logoSlot(next.field)) next = null;
     if ((logo ? logo.field + logo.data : '') === (next ? next.field + next.data : '')) return;
     var held = {};
     try { held = JSON.parse(lastData) || {}; } catch (e) {}

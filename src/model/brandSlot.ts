@@ -24,7 +24,7 @@ import type { SpxField, SpxTemplate } from './types';
  * somebody else's markup: a MISS costs the person one drag-and-drop, and a wrong WRITE costs
  * them a graphic they have to notice is wrong.
  */
-const BRAND_SLOT_TITLES = [
+export const BRAND_SLOT_TITLES = [
   'logo',
   'channel mark',
   'institution logo',

@@ -723,9 +723,26 @@ for (const link of ['', '&scene=scA']) test(`a reloaded /output shows the logo t
   const src = 'images/look/a/mark.gif';
   const row = production({ Strap: { data: { f1: '' }, state: { groups: { main: 'in' }, appearance: { v: 1, logo: { field: 'f1', src } } }, event: 0 } });
   const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); };';
-  row.output.graphics = row.output.graphics.map((g) => ({ ...g, html: '<img id="f1" class="x-logo">', js, assets: g.key === 'Bug' ? [{ path: src, data: PIXEL.brand }] : [] })) as never;
+  row.output.graphics = row.output.graphics.map((g) => ({ ...g, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: 'Logo', value: '' }] })};</script><img id="f1" class="x-logo">`, js, assets: g.key === 'Bug' ? [{ path: src, data: PIXEL.brand }] : [] })) as never;
   await standInBackend(page, row);
   (row.output as { scenes?: unknown }).scenes = [{ id: 'scA', name: 'A', graphics: ['Strap'] }];
   await page.goto(`/output?production=adjust-probe${link}`);
   await expect(page.frameLocator('iframe[title="Strap"]').locator('#f1')).toHaveAttribute('src', PIXEL.brand, { timeout: 20_000 });
+});
+
+test('a restored look never draws the logo in a portrait or a sponsor slot of the design that replaced its own', async ({ page }) => {
+  const src = 'images/look/a/mark.gif';
+  const live = Object.fromEntries(['Strap', 'Bug'].map((key) => [key, { data: { f1: '' }, state: { groups: { main: 'in' }, appearance: { v: 1, vars: { accent: '#00a3ff' }, logo: { field: 'f1', src } } }, event: 0 }]));
+  const row = production(live);
+  const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); };';
+  const titles: Record<string, string> = { Strap: 'Photo', Bug: 'Sponsor 1' };
+  row.output.graphics = row.output.graphics.map((g) => ({ ...g, js, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: titles[g.key], value: '' }] })};</script><img id="f1" class="x-logo">`, assets: [{ path: src, data: PIXEL.brand }] })) as never;
+  await standInBackend(page, row);
+  await page.goto('/output?production=adjust-probe');
+  for (const key of ['Strap', 'Bug']) {
+    const doc = page.frameLocator(`iframe[title="${key}"]`);
+    // The rest of the look is in, so the logo was read and passed over.
+    await expect.poll(() => doc.locator('html').evaluate((el) => el.style.getPropertyValue('--accent')).catch(() => null), { timeout: 20_000 }).toBe('#00a3ff');
+    await expect(doc.locator('#f1')).toHaveAttribute('src', '');
+  }
 });
