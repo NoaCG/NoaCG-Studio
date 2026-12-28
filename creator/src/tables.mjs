@@ -10,6 +10,35 @@ import { fieldsOf } from './handedit.mjs';
 const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const filled = (cells) => cells.some((cell) => cell.trim() !== '');
 
+const letters = (col) => (col < 26 ? '' : letters(Math.floor(col / 26) - 1)) + String.fromCharCode(65 + (col % 26));
+/** The name that a spreadsheet gives a cell: B3. */
+export const cellName = (row, col) => `${letters(col)}${row + 1}`;
+
+/** The rows with something in them. A cell with an error in it reads as empty, so `broken` tells where those are:
+ *  what depends on one is not known, and that is no reason to empty a graphic. */
+function usable({ rows, noValue = [] }) {
+  const all = rows.map((cells, row) => ({ cells, errors: noValue.filter((one) => one.row === row) })).filter(({ cells, errors }) => errors.length || filled(cells));
+  const cells = all.flatMap(({ errors }, row) => errors.map((one) => ({ row, col: one.col, at: cellName(one.row, one.col) })));
+  return { rows: rows.filter(filled), ...(cells.length && { broken: { rows: all.map((one) => one.cells), cells } }) };
+}
+
+/** Whether two readings differ when something else stands in the broken cells.
+ *  @param {{ rows: string[][], cells: { row: number, col: number }[] }} [broken]
+ *  @param {(rows: string[][]) => Promise<Record<string, unknown>>|Record<string, unknown>} read what the rows give, by name
+ *  @returns {Promise<string[]>} the names that depend on one of them */
+async function unknownIn(broken, read) {
+  if (!broken) return [];
+  const [one, ...others] = await Promise.all(['', '7', '8'].map((word) => read(broken.rows.map((cells, row) => {
+    const at = broken.cells.filter((cell) => cell.row === row).map(({ col }) => col);
+    return at.length ? Array.from({ length: Math.max(cells.length, ...at.map((col) => col + 1)) }, (_, col) => (at.includes(col) ? word : cells[col] ?? '')) : cells;
+  }))));
+  const names = new Set([one, ...others].flatMap((values) => Object.keys(values)));
+  return [...names].filter((name) => others.some((values) => JSON.stringify(values[name]) !== JSON.stringify(one[name])));
+}
+
+/** Whether what a graphic takes from a table depends on a cell with an error in it. */
+export const isUnknown = async ({ broken }, about, link) => (await unknownIn(broken, (rows) => { try { return valuesFrom(rows, about, link); } catch (error) { return { error: error.message }; } })).length > 0;
+
 export const isTable = (name) => ['csv', 'xlsx'].includes(fileFormatOf(name)) || /\.json$/i.test(name);
 
 /** @returns {{ sheetId: string, gid: string|null }|null} when the whole text is a link to a Google Sheet */
@@ -50,11 +79,11 @@ async function listedIn(bytes) {
  *  @returns {Promise<{ rows: string[][], tab?: string, only?: boolean }>} with the name that the sheet has now */
 async function sheetOf(name, bytes, { tab, only }) {
   const read = await parseXlsx(bytes, tab);
-  if (read.ok) return { rows: read.rows, tab, only: only && (await listedIn(bytes)).length === 1 };
+  if (read.ok) return { rows: read.rows, noValue: read.noValue, tab, only: only && (await listedIn(bytes)).length === 1 };
   if (tab !== undefined && /find the sheet/.test(read.error)) {
     if (only) {
       const now = await parseXlsx(bytes, null);
-      if (now.ok && (await listedIn(bytes)).length === 1) return { rows: now.rows, tab: now.workbook.sheet, only };
+      if (now.ok && (await listedIn(bytes)).length === 1) return { rows: now.rows, noValue: now.noValue, tab: now.workbook.sheet, only };
     }
     throw new Error(`${name} has no sheet "${tab}" any more. Give the sheet that name again, or add the file again.`);
   }
@@ -85,14 +114,15 @@ export async function readTables(file, wanted) {
   const book = fileFormatOf(name) === 'xlsx';
   // The Excel file of a set shows its own pages first. What NoaCG reads is on this one.
   const own = !wanted && book ? await parseXlsx(bytes, SET) : null;
-  if (own?.ok && isSetSheet(own.rows)) return [{ file: name, name, tab: SET, rows: own.rows.filter(filled) }];
+  if (own?.ok && isSetSheet(own.rows)) return [{ file: name, name, tab: SET, ...usable(own) }];
   const all = wanted ?? (book ? await sheetsIn(name, bytes) : [{ first: true }]);
   return Promise.all(all.map(async (one) => {
     const about = { ...one, file: name, name: one.tab === undefined || one.only ? name : `${name}, ${one.tab}` };
     try {
       const read = book ? await sheetOf(name, bytes, one) : { rows: plainRows(name, bytes) };
-      const rows = read.rows.filter(filled);
-      return rows.length < 2 ? { ...about, problem: noRows(about.name), blank: !rows.length } : { ...about, ...read, rows };
+      const { rows, broken } = usable(read);
+      const { noValue: _, ...sheet } = read;
+      return rows.length < 2 ? { ...about, problem: noRows(about.name), blank: !rows.length } : { ...about, ...sheet, rows, ...(broken && { broken }) };
     } catch (error) { return { ...about, problem: error.message }; }
   }));
 }
@@ -123,21 +153,21 @@ async function fromSheet(link, request) {
     } };
   }, link, AbortSignal.timeout(SHEET_TIMEOUT_MS));
   if (!read.ok) throw new Error(`Google Sheet: ${read.error}. ${read.fix}`);
-  return { name: name || 'Google Sheet', rows: read.rows };
+  return { name: name || 'Google Sheet', rows: read.rows, noValue: read.noValue };
 }
 
 /** @param {{ file: string, tab?: string, only?: boolean }|{ sheet: object }} source
- *  @returns {Promise<{ name: string, rows: string[][], tab?: string, only?: boolean }>} the first row names the columns */
+ *  @returns {Promise<{ name: string, rows: string[][], broken?: object, tab?: string, only?: boolean }>} the first row names the columns */
 export async function readTable(source, request = fetch) {
   if (!source.sheet) {
-    const [{ name, rows, problem, tab, only }] = await readTables(source.file, [{ tab: source.tab, only: source.only }]);
+    const [{ name, rows, broken, problem, tab, only }] = await readTables(source.file, [{ tab: source.tab, only: source.only }]);
     if (problem) throw new Error(problem);
-    return { name, rows, ...(tab !== undefined && { tab, only }) };
+    return { name, rows, ...(broken && { broken }), ...(tab !== undefined && { tab, only }) };
   }
-  const table = await fromSheet(source.sheet, request);
-  const rows = table.rows.filter(filled);
-  if (rows.length < 2) throw new Error(noRows(table.name));
-  return { ...table, rows };
+  const { name, ...read } = await fromSheet(source.sheet, request);
+  const { rows, broken } = usable(read);
+  if (rows.length < 2) throw new Error(noRows(name));
+  return { name, rows, ...(broken && { broken }) };
 }
 
 // ── One spreadsheet for all values of a graphic ──
@@ -164,13 +194,17 @@ export const isSetSheet = ([header]) => ['name', 'value'].every((one, at) => nor
 
 /** What every field takes from a spreadsheet that somebody filled in.
  *  @returns {Promise<{ values: Record<string, string>, missing: string[], problems: string[] }>} */
-export async function sheetValues(about, { name, rows }) {
-  const read = await checkGraphicSheet(templateOf(about), new File([toCsv(rows)], 'values.csv'));
+export async function sheetValues(about, { name, rows, broken }) {
+  const check = (rows) => checkGraphicSheet(templateOf(about), new File([toCsv(rows)], 'values.csv'));
+  const read = await check(rows);
   if (!read.ok) throw new Error(`${name}: ${read.error}`);
+  const unknown = await unknownIn(broken, async (rows) => Object.fromEntries(((await check(rows)).fields ?? []).map(({ field, value, problem }) => [field, [value, problem]])));
+  const known = read.fields.filter(({ field }) => !unknown.includes(field));
   return {
-    values: Object.fromEntries(read.fields.filter(({ value }) => value !== null).map(({ field, value }) => [field, value])),
+    values: Object.fromEntries(known.filter(({ value }) => value !== null).map(({ field, value }) => [field, value])),
+    unknown,
     missing: read.missing,
-    problems: [...read.problems, ...read.fields.filter(({ problem }) => problem).map(({ label, problem }) => `${label}: ${problem}`)],
+    problems: [...read.problems, ...known.filter(({ problem }) => problem).map(({ label, problem }) => `${label}: ${problem}`)],
   };
 }
 

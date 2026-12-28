@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setValues, valuesOf } from '../src/handedit.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, readTables, sheetLink, stillThere, toCsv, valuesFrom } from '../src/tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isTable, isUnknown, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, stillThere, toCsv, valueRows, valuesFrom } from '../src/tables.mjs';
 import { workbook } from './workbook.mjs';
 
 const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
@@ -225,4 +225,24 @@ test('a text that was replaced in one graphic is found in the others, and nothin
 
 test('a text file is no table', () => {
   assert.deepEqual(['notes.txt', 'a.csv', 'a.tsv', 'a.xlsx', 'a.json'].map((name) => isTable(name)), [false, true, true, true, true]);
+});
+
+test('what depends on a cell with an error in it is not known, for every kind of field', async () => {
+  const kinds = [['textfield', 'Title', 'Cup'], ['number', 'Score', '3'], ['dropdown', 'Team', 'red'], ['checkbox', 'Live', '1'], ['color', 'Shade', '#ff0000'], ['textarea', 'Note', 'Final'], ['textfield', 'Place', 'Oslo']];
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: kinds.map(([ftype, title, value], i) => ({ field: `f${i}`, ftype, title, value, ...(ftype === 'dropdown' && { items: [{ text: 'Red', value: 'red' }, { text: 'Blue', value: 'blue' }] }) })) };
+  const all = valueRows(about);
+  const without = (rows, row, col) => ({ rows: rows.map((cells, r) => cells.map((cell, c) => (r === row && c === col ? '' : cell))), cells: [{ row, col, at: 'X' }] });
+  const table = [kinds.map(([, title]) => title), kinds.map(([, , value]) => value)];
+  const columns = Object.fromEntries(kinds.map(([, title], i) => [`f${i}`, title]));
+  for (const [i, [, title, value]] of kinds.entries()) {
+    const row = all.findIndex((cells) => cells.includes(title));
+    const broken = without(all, row, all[row].lastIndexOf(value));
+    const read = await sheetValues(about, { name: 'one', rows: broken.rows, broken });
+    assert.deepEqual([read.unknown, Object.keys(read.values).length, read.values[`f${i}`]], [[`f${i}`], kinds.length - 1, undefined], title);
+    const mark = { column: i ? 'Title' : 'Place', value: i ? 'Cup' : 'Oslo' };
+    const cell = without(table, 1, i);
+    assert.equal(await isUnknown({ rows: cell.rows, broken: cell }, about, { columns, row: mark }), true, title);
+    const { [`f${i}`]: _, ...others } = columns;
+    if (i > 1) assert.equal(await isUnknown({ rows: cell.rows, broken: cell }, { ...about, fields: about.fields.filter((_, at) => at !== i) }, { columns: others, row: mark }), false, title);
+  }
 });
