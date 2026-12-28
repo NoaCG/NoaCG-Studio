@@ -283,6 +283,24 @@ test('a double-click on the Take button takes the cue once: the bounced click ne
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }), {}, { justTook })), { do: 'folder-out-and-stage', folderId: 'F' });
 });
 
+test("an operator's own press is noted only where the Take button answers to it (#4835)", async () => {
+  const { leadsButton } = await import('../src/control/takeTurned.ts');
+  const button = { cueId: 'c1', graphic: 'Strap' };
+  assert.equal(leadsButton(button, 'take', { cueId: 'c1', graphic: 'Strap' }), 'on');
+  assert.equal(leadsButton(button, 'out', { cueId: 'c1', graphic: 'Strap' }), 'off');
+  // Another cue of its graphic replaces it.
+  assert.equal(leadsButton(button, 'take', { cueId: 'c2', graphic: 'Strap' }), 'off');
+  assert.equal(leadsButton(button, 'out', { graphic: 'Strap' }), 'off');
+  // Something else explains nothing: another graphic, a server cue without one, a folder.
+  assert.equal(leadsButton(button, 'take', { cueId: 'c3', graphic: 'Bug' }), null);
+  assert.equal(leadsButton({ cueId: 'v1', graphic: null }, 'take', { cueId: 'v2', graphic: null }), null);
+  assert.equal(leadsButton(button, 'take', { folderId: 'F' }), null);
+  // A held folder answers to itself and its cues.
+  assert.equal(leadsButton({ folderId: 'F', cueId: 'c1' }, 'take', { cueId: 'c2', folderId: 'F' }), 'on');
+  assert.equal(leadsButton({ folderId: 'F' }, 'out', { folderId: 'F' }), 'off');
+  assert.equal(leadsButton({ folderId: 'F', cueId: 'c1' }, 'take', { cueId: 'c1', folderId: null }), null);
+});
+
 test('a press on a Take button that something else turned does nothing and says why (#4835)', async () => {
   const { takeTurned, takeMeaning, TURN_HOLD_MS, OWN_TURN_MS } = await import('../src/control/takeTurned.ts');
   const setup = (first = 'off', target = 'c1') => {

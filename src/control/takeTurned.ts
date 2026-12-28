@@ -26,6 +26,23 @@ export type TakeMeaning = string;
  *  saying NEXT and moves what it takes. */
 export const takeMeaning = (up: boolean, step: FolderStep | null): TakeMeaning => (step ? JSON.stringify(step) : up ? 'on' : 'off');
 
+/** What a press names, and what the button stands for: a held folder, or a cue on its graphic. */
+export interface TakeParty {
+  cueId?: string | null;
+  graphic?: string | null;
+  folderId?: string | null;
+}
+
+/** Where this page's own press on `pressed` leads the button, or null when it does not concern it: a
+ *  press on something else must not explain what another screen does to the button's cue. */
+export function leadsButton(button: TakeParty, action: 'take' | 'out', pressed: TakeParty): 'on' | 'off' | null {
+  const own = action === 'take' ? 'on' : 'off';
+  if (button.folderId) return pressed.folderId === button.folderId ? own : null;
+  if (pressed.cueId && pressed.cueId === button.cueId) return own;
+  // Another cue of the same graphic replaces the button's, and that graphic's Out takes it off.
+  return pressed.graphic && pressed.graphic === button.graphic ? 'off' : null;
+}
+
 export interface TakeTurned {
   /** The button as this render drew it, for the selected cue or held folder. */
   drew: (target: string | null, meaning: TakeMeaning) => void;
