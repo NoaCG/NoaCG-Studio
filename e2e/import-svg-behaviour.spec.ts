@@ -287,7 +287,7 @@ test('imported score board: four teams are proposed, and one press adds a point 
   // …and the SCORES ARE STILL ± STEPPERS beside them. That is the survey's second correction
   // road - typing the true score, for when the operator has lost track rather than fumbled - and
   // it exists here for free precisely because the behaviour did NOT take the fields over.
-  await expect(page.getByTestId('live-block')).toContainText('Score 1');
+  for (const n of [1, 2, 3, 4]) await expect(page.getByTestId('live-block').getByRole('button', { name: new RegExp(`Score ${n}\\b`) })).toHaveCount(2);
 
   await page.getByTestId('verb-take').click();
   await expect(page.getByTestId('action-log')).toContainText('Took');
