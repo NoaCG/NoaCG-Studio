@@ -1017,6 +1017,37 @@ test('a version made after the spreadsheet of a show takes no words of the origi
   assert.deepEqual([(await values('goal')).f0, (await values('bug')).f0], ['New look', 'Owls']);
 });
 
+test('a broken cell keeps what it said, for later versions and for what is typed meanwhile', async () => {
+  page('goal', [['f0', 'textfield', 'Head', 'Old look']]);
+  page('bug', [['f0', 'textfield', 'Home', 'Lynx']]);
+  await again();
+  const { file: at } = await bench.own.showSheet();
+  const broken = (cell) => `<c r="${cell}" t="e"><f>X</f><v>#REF!</v></c>`;
+  await type(at, 1, { B2: broken('B2'), B3: broken('B3') });
+  await bench.own.refreshShow();
+  page('goal-version-2', [['f0', 'textfield', 'Head', 'New look']]);
+  page('bug', [['f0', 'textfield', 'Home', 'By the agent']]);
+  await again();
+  await bench.keepVersion('goal-version-2');
+  await bench.setText({ graphic: 'bug', selector: '#f0', text: 'LYN' });
+  await type(at, 1, { B2: 'Lynx', B3: 'Old look' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('goal')).f0, (await values('bug')).f0], ['New look', 'LYN']);
+
+  // The same in a spreadsheet of one graphic, when a name is gone for a while.
+  const one = await bracket();
+  const { file: own } = await bench.own.sheetFor(one);
+  await bench.own.refreshFrom(one);
+  await type(own, 1, { A10: 'Heading' });
+  await bench.own.refreshFrom(one);
+  const html = path.join(project, one, 'index.html');
+  fs.writeFileSync(html, fs.readFileSync(html, 'utf8').replaceAll('Playoffs', 'By the agent'));
+  await bench.setText({ graphic: one, selector: '#f0', text: 'Cup' });
+  await type(own, 1, { A10: 'Title' });
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one)).f0, 'Cup');
+});
+
 test('what is typed after Undo of another file stays, also with a spreadsheet of one graphic', async () => {
   const at = await match();
   const copy = copyOf(at);

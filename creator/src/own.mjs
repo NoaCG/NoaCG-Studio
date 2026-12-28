@@ -477,7 +477,7 @@ export class Own {
     said.push(...problems.map((one) => `${one}.`));
     // One that was pasted has no place to read it from again. Then the one from before stays.
     const from = file ? { file, ...sheetIn(at), label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
-    if (from) await this.#keepSheet(graphic, { ...from, cells, ...(without && { without }), ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
+    if (from) await this.#keepSheet(graphic, { ...from, cells: { ...(samePlace(before, from) && before.cells), ...cells }, ...(without && { without }), ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
     return this.#put(graphic, values);
   }
 
@@ -519,13 +519,14 @@ export class Own {
     const gone = [...new Set(book.uses.filter(({ graphic }) => !now.has(graphic)).map(({ title }) => title))];
     if (gone.length) said.push(`${list(gone)} ${gone.length === 1 ? 'is' : 'are'} in the spreadsheet, but not in the project any more.`);
     for (const { name, title, about } of graphics) {
-      const { hand = {}, as } = project.sheets?.[name] ?? {};
+      const { hand = {}, as, ...before } = project.sheets?.[name] ?? {};
+      // What a cell said last is kept while it cannot be read.
       const cells = plan.held.get(name);
       const { kept, named } = byHandStill(hand, Object.fromEntries(about.fields.map(({ field, value }) => [field, value])), cells);
       const values = plan.values.get(name);
       for (const [field] of kept) delete values[field];
       if (named.length) said.push(`${title} keeps what was changed by hand: ${list(named.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
-      sheets[name] = { file, label, show: true, cells, ...(as && { as }), ...(plan.lacks.includes(name) && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) };
+      sheets[name] = { file, label, show: true, cells: { ...(before.file === file && before.cells), ...cells }, ...(as && { as }), ...(plan.lacks.includes(name) && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) };
     }
     /** Graphics that took a table from a sheet of their own, by those that share one. */
     const beside = book.apart.map(({ at, graphic }) => ({ name: now.get(graphic), like: uses.filter((use) => use.kind === 'list' && use.at === at).map((use) => use.graphic) })).filter(({ name }) => name);
