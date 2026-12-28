@@ -384,6 +384,16 @@ test('an old show with two rows of one id is left as it is', () => {
   assert.match(press(s).error, /^Two rows of this show have the same id/);
 });
 
+test('a folder with something on air is not moved without a tick, also when nobody knows which cue it is', () => {
+  const s = asked(start(FOLDERS()), (file) => { moveRow(file, 'anna', 'cleo'); moveRow(file, 'ben', 'anna'); });
+  assert.deepEqual(said(listSuggestion(show(), s, how())), ['+ folder Guests']);
+  for (const air of [{ cues: new Set(['ben']) }, { next: new Set(['ben']) }, { sources: new Set(['g1']) }]) {
+    const list = listSuggestion(show(), s, how(air));
+    assert.deepEqual(said(list), ['- folder Guests']);
+    assert.deepEqual(line(list, 'F').why, ['Something in it is on air, or next.']);
+  }
+});
+
 // ── Case 5 ────────────────────────────────────────────────────────────────────
 
 const device = (id, name, more = {}) => cue(id, '', name, {}, { source: 'control', control: { v: 1, kind: 'http', method: 'GET', url: 'http://10.0.0.9/secret-word', headers: [], body: '' }, ...more });
@@ -493,6 +503,12 @@ test('case 6: on air, next of a timer, in a running folder, and when air is not 
   assert.ok(list.airUnknown);
   // The graphic is up, and which of its cues it is nobody knows.
   assert.equal(line(listSuggestion(show(), s, how({ sources: new Set(['g1']) })), 'ben').locked, 'It is on air.');
+
+  // Once it cannot be told what is on air, no tick is kept.
+  const told = listSuggestion(show(), s, how());
+  assert.ok(told.ticked.length);
+  assert.deepEqual([...keptTicks(told, list)], []);
+  assert.ok(keptTicks(list = listSuggestion(show(), s, how({ cues: null }), only('cleo')(null, list)), list).has('row:cleo'), 'a tick made while it was so stays');
 
   // It goes on air between Look and the press; the write asks again.
   const shown = listSuggestion(show(), s, how());

@@ -464,7 +464,7 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
     line.move = { from: { ...standing(now, now.find(([, f]) => f === id)![0], label), folder: null }, to: { after: null, folder: null, plays: null } };
     if (air.folders.has(id)) lock(line, RUNNING);
     if (since.has(key)) line.why.push('Moved in Studio since.');
-    if (now.some(([row, f]) => f === id && (air.cues?.has(row) || air.next.has(row)))) line.why.push('Something in it is on air, or next.');
+    if (now.some(([row, f]) => f === id && (air.cues?.has(row) || air.next.has(row) || upBySource(cues.get(row)!)))) line.why.push('Something in it is on air, or next.');
     lines.push(line);
   }
 
@@ -598,8 +598,10 @@ function newProblems(a: Show, b: Show, addressOf: ChangeHow['addressOf']): strin
   return [...takeProblems(b, addressOf)].filter(([id, why]) => could.get(id) !== why).map(([id, why]) => `The folder “${folderOf(b, id)!.name}” could not be taken then: ${why}`);
 }
 
-/** The ticks for a list made again: what was taken away stays away, and nothing new is ticked. */
+/** The ticks for a list made again: what was taken away stays away, and nothing new is ticked. When the page
+ *  can no longer tell what is on air, nothing is (H4). */
 export function keptTicks(shown: ChangeList, next: ChangeList): Set<string> {
+  if (next.airUnknown && !shown.airUnknown) return new Set();
   const what = (l: ChangeLine) => canonical([l.parts, l.why, l.print]);
   const had = new Set(shown.ticked), was = new Map(shown.lines.map((l) => [l.key, what(l)]));
   return new Set(next.lines.filter((l) => had.has(l.key) && !l.locked && (l.tick || was.get(l.key) === what(l))).map((l) => l.key));
