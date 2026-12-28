@@ -236,19 +236,28 @@ function differingShifted(a: Buffer, b: Buffer): number {
   return Math.max(one(pa, pb), one(pb, pa));
 }
 
-/** Baked files against the same target's file framed by the stage, once landed: one mount of the
- *  framed file, compared with each baked one. */
-async function landedAll(page: Page, framed: string, rooted: string[], look: AppliedAppearance | null, start: Start) {
-  const ref = (await framesOf(page, framed, look, start, [4_000]))[0];
-  const aparts: number[] = [];
-  for (const file of rooted) aparts.push(differingShifted(ref, (await framesOf(page, file, null, start, [4_000]))[0]));
-  return { painted: painted(ref), aparts };
-}
-
-/** A baked file against the same target's file framed by the stage, once landed. */
-async function landed(page: Page, framed: string, rooted: string, look: AppliedAppearance | null, start: Start) {
-  const { painted: count, aparts } = await landedAll(page, framed, [rooted], look, start);
-  return { painted: count, apart: aparts[0] };
+/**
+ * A baked file against the same target's file framed by the stage, once landed; `other` is a file
+ * that must differ, read against the same frame.
+ *
+ * Newer Chromiums (seen on 159 and 161, not on 149) let a mount without any transform land in either raster state now and
+ * then (sb14: every line of text the same, its edges up to a pixel row apart, 238 to 1,099 px this
+ * way in 7 of 43 pairs). Both files do it, so a pair over the bound is mounted again, twice at
+ * most, and the baked file has to paint what SOME mount of the framed one paints. A file that
+ * paints something else does so on every mount.
+ */
+async function landedBoth(page: Page, framed: string, baked: string, other: string | null, look: AppliedAppearance | null, start: Start) {
+  const landing = async (file: string, by: AppliedAppearance | null) => (await framesOf(page, file, by, start, [4_000]))[0];
+  const refs = [await landing(framed, look)];
+  const roots = [await landing(baked, null)];
+  const against = other === null ? null : differingShifted(refs[0], await landing(other, null));
+  let apart = differingShifted(refs[0], roots[0]);
+  while (apart > RESIDUAL_BOUND && refs.length < 3) {
+    refs.push(await landing(framed, look));
+    roots.push(await landing(baked, null));
+    apart = Math.min(...refs.flatMap((ref) => roots.map((root) => differingShifted(ref, root))));
+  }
+  return { painted: painted(refs[0]), apart, against };
 }
 
 test('the sweep: every viewport-unit design paints the same with the transform on its root as in a transformed frame', async ({ page, browser }) => {
@@ -362,7 +371,7 @@ test('each target bakes the graphic\'s place and size into its files, painting w
       expect(served.files.get(`plain-${file!}`.replace(/__host\.html$/, 'graphic.mjs'))!.toString()).not.toMatch(bake);
       // Landed only: mid-entrance, two mounts of one file differ by when each started on the clock
       // (0 to 6,234 px across CI runs), which says nothing about the transform.
-      const r = await landed(renderer, `plain-${file!}`, file!, look, target === 'html-overlay' ? 'autoplay' : 'play');
+      const r = await landedBoth(renderer, `plain-${file!}`, file!, null, look, target === 'html-overlay' ? 'autoplay' : 'play');
       rows.push(`${target} ${g.name}: painted ${r.painted} apart ${r.apart}`);
       expect(r.painted, `${target} ${g.name} shows something`).toBeGreaterThan(1_000);
       expect(r.apart, `${target} ${g.name}:\n${rows.join('\n')}`).toBeLessThanOrEqual(RESIDUAL_BOUND);
@@ -421,7 +430,7 @@ test('an OGraf package fits the size its renderer states, and at its own size is
       expect(await tree(), `${name} told its own size`).toBe(unstated);
       // Smaller, and of another shape: 1280x720, and a 4:3 page the picture is centred on.
       for (const [w, h] of [[1280, 720], [1440, 1080]]) {
-        const r = await landed(renderer, host, `${host}?${w}x${h}`, fit(w, h), 'play');
+        const r = await landedBoth(renderer, host, `${host}?${w}x${h}`, null, fit(w, h), 'play');
         rows.push(`${name} ${w}x${h}: painted ${r.painted} apart ${r.apart}`);
       }
     }
@@ -567,12 +576,10 @@ test('each target bakes the graphic\'s type and colour, painting what the design
       const start = target === 'html-overlay' ? 'autoplay' : 'play';
       // One landed frame of the restyled file, against the baked one and, so the comparison can be
       // seen to see the style at all, against the unstyled one.
-      const both = await landedAll(renderer, restyled, [baked, plain], null, start);
-      const r = { painted: both.painted, apart: both.aparts[0] };
-      const unstyled = { apart: both.aparts[1] };
-      rows.push(`${target} ${g.name}: painted ${r.painted} apart ${r.apart} (unstyled ${unstyled.apart})`);
+      const r = await landedBoth(renderer, restyled, baked, plain, null, start);
+      rows.push(`${target} ${g.name}: painted ${r.painted} apart ${r.apart} (unstyled ${r.against})`);
       expect(r.painted, `${target} ${g.name} shows something`).toBeGreaterThan(1_000);
-      expect(unstyled.apart, `${target} ${g.name}: the style shows`).toBeGreaterThan(RESIDUAL_BOUND);
+      expect(r.against, `${target} ${g.name}: the style shows`).toBeGreaterThan(RESIDUAL_BOUND);
       expect(r.apart, `${target} ${g.name}:\n${rows.join('\n')}`).toBeLessThanOrEqual(RESIDUAL_BOUND);
     }
   }
