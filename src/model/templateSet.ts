@@ -6,6 +6,8 @@
 // literally the same claimed-write path — two copies would be two chances for one of them to
 // forget the durable-write claim (`components/surface-reports-save-only-once-storage`).
 
+import { captureDurableWrites } from './durableStore';
+import { heldReader } from './heldRecords.ts';
 import { keptWrite } from './keptWrite';
 import { buryGraphic, createGraphic, freeGraphicName, loadGraphics, type GraphicDoc } from './library';
 import type { GraphicOrigin } from './graphicDoc';
@@ -92,7 +94,7 @@ export async function saveTemplateSetToProduction(
   // deleted (another tab) falls back to a new one rather than dropping the work on the floor.
   const target = dest.kind === 'existing' ? loadShows().find((s) => s.id === dest.id) : undefined;
   let show = target;
-  const { kept } = keptWrite((): { error: string | null } => {
+  const { result: { kept }, receipts } = captureDurableWrites('spx-gfx-shows', () => keptWrite((): { error: string | null } => {
     try {
       if (!show) {
         const created = createShowNamedChecked(dest.kind === 'new' ? dest.name : fallbackName);
@@ -116,10 +118,17 @@ export async function saveTemplateSetToProduction(
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
-  });
-  const id = show!.id, until = loadShows().find((s) => s.id === id)?.updatedAt ?? show!.updatedAt;
+  }));
+  const id = show!.id, shown = loadShows().find((s) => s.id === id)?.updatedAt ?? show!.updatedAt;
   const failure = await kept;
-  if (failure) throw new Error(await takeBack(failure, made, { id, until: target ? null : until }));
+  if (failure) {
+    // Behind a refused write, a later one may be stored with a later time than it showed (`editTime`):
+    // a millisecond each at most. Anything later is another tab's edit that one of them was stored on.
+    const read = heldReader('spx-gfx-shows'), most = new Date(Date.parse(shown) + receipts.length).toISOString();
+    const times = receipts.map((r) => r.committedValue?.()).map((value) => (value ? read.find<Show>(value, (s) => s.id === id)?.updatedAt : undefined) ?? shown);
+    const until = times.reduce((last, at) => (at > last && at <= most ? at : last), shown);
+    throw new Error(await takeBack(failure, made, { id, until: target ? null : until }));
+  }
   return show!;
 }
 

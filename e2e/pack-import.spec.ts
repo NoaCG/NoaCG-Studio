@@ -119,6 +119,31 @@ test('a pack whose rundown storage refuses says so and leaves nothing of itself 
   expect(after.graphics).toEqual(after.pooled.flat().sort());
 });
 
+test('a set whose earlier write was refused is taken back, also when a later one was stored', async ({ page }) => {
+  await page.goto('/app#/home/productions');
+  await expect(page.getByTestId('import-pack-card')).toBeVisible();
+  const error = await page.evaluate(async () => {
+    const { saveTemplateSetToProduction } = await __noacgImport('/src/model/templateSet.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const S = await __noacgImport('/src/model/shows.ts');
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function refuseTarget(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (!String(value).includes('"loudnessTarget":-20')) return put.call(this, value, key);
+      throw new DOMException('The browser storage quota is exhausted.', 'QuotaExceededError');
+    };
+    // The second write is made again on what the database holds, so it is stored without the first.
+    const finish = (id: string) => {
+      S.setShowLoudnessTarget(id, -20);
+      S.setFieldBindings(id, [{ graphic: 'Strap', fieldId: 'f0', path: 'home.name' }]);
+    };
+    const set = [{ ...variantsFor('lower-third')[0].create({}), name: 'Strap' }];
+    return saveTemplateSetToProduction(set, 'Set', { kind: 'new', name: 'Evening' }, undefined, { finish }).then(() => null, (e: Error) => e.message);
+  });
+  expect(error).toMatch(/storage is full/i);
+  expect(error).not.toContain('still on Home');
+  expect(await kept(page)).toEqual({ graphics: [], pooled: [] });
+});
+
 test('a JSON file that is not a pack is refused with a reason', async ({ page }) => {
   await page.goto('/app#/home/productions');
   const card = page.getByTestId('import-pack-card');
