@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/control/productionLook.ts, src/control/cueAdjust.ts, src/control/adjustGeometry.ts, src/control/cueStyle.ts, src/audience/audienceBrand.ts, src/model/shows.ts, src/model/brandSlot.ts, src/export/lookLogo.ts
+// guards: src/control/productionLook.ts, src/control/publishedLogoFiles.ts, src/control/cueAdjust.ts, src/control/adjustGeometry.ts, src/control/cueStyle.ts, src/audience/audienceBrand.ts, src/model/shows.ts, src/model/brandSlot.ts, src/export/lookLogo.ts
 //
 // THE PRODUCTION LOOK AT PLAYOUT (docs/work-specs/playout-adjustments/spec.md, phase 3), in Node:
 // the look as the fold's widest scope and `keepStyle` keeping it out (AC-6), what it reaches per
@@ -24,6 +24,8 @@ const A = await import('../src/control/cueAdjust.ts');
 const G = await import('../src/control/adjustGeometry.ts');
 const St = await import('../src/control/cueStyle.ts');
 const L = await import('../src/control/productionLook.ts');
+const { createPublishedLogoFiles } = await import('../src/control/publishedLogoFiles.ts');
+const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { audienceBrandFor } = await import('../src/audience/audienceBrand.ts');
 const { fontById, fontStack } = await import('../src/model/fonts.ts');
 
@@ -597,4 +599,56 @@ test('a scene file saved for no network keeps the design\'s logo under a cue tha
   assert.equal(load(live, saved('images/own.png')), LOGO_PATH);
   assert.equal(load({}, [], { Bug: { f1: 'images/own.png' } }), LOGO_PATH);
   assert.equal(load({ values: { f1: 'images/guest.png' } }, saved('images/own.png')), 'images/guest.png');
+});
+
+describe('the logo files the outputs hold (#4824)', () => {
+  const file = (path) => ({ path, data: `data:${path}` });
+  const page = (reads, hasLogo = true) => {
+    const session = createPlayoutSession('p1');
+    const waits = [];
+    const files = createPublishedLogoFiles(session, {
+      hasLogo: () => hasLogo,
+      read: async () => { asked.n += 1; return reads.shift() ?? null; },
+      wait: (run) => waits.push(run),
+    });
+    const asked = { n: 0 };
+    const next = async () => { waits.shift()?.(); await new Promise((r) => setImmediate(r)); };
+    return { session, files, waits, asked, next, held: () => session.air.get().logos && [...session.air.get().logos.keys()] };
+  };
+  const [ONE, TWO] = ['images/look/logo-1.png', 'images/look/logo-2.png'];
+
+  test('a failed read keeps the known files, and a later try adds the new one', async () => {
+    const p = page([null, [file(TWO), file('fonts/a.woff2')]]);
+    p.files.carried([file(ONE)]);
+    await p.files.readAgain();
+    assert.deepEqual(p.held(), [ONE]);
+    await p.next();
+    assert.deepEqual(p.held(), [ONE, TWO]);
+    assert.equal(p.waits.length, 0);
+  });
+
+  test('it gives up after five reads', async () => {
+    const p = page([]);
+    p.files.carried([file(ONE)]);
+    await p.files.readAgain();
+    for (let i = 0; i < 8; i += 1) await p.next();
+    assert.equal(p.asked.n, 5);
+    assert.deepEqual(p.held(), [ONE]);
+  });
+
+  test('an ended session reads no more', async () => {
+    const p = page([null, [file(TWO)]]);
+    p.files.carried([file(ONE)]);
+    await p.files.readAgain();
+    p.session.dispose();
+    await p.next();
+    assert.equal(p.asked.n, 1);
+  });
+
+  test('without a logo anywhere nothing is read', async () => {
+    const p = page([[file(TWO)]], false);
+    await p.files.readAgain();
+    assert.equal(p.asked.n, 0);
+    assert.equal(p.held(), undefined);
+  });
 });

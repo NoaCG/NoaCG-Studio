@@ -223,7 +223,8 @@ import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
 import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
-import { brandIsNewer, lightPanel, lookExceptions, lookFiles, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, onAirLookFile, publishedLogos, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
+import { brandIsNewer, lightPanel, lookExceptions, lookFiles, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, onAirLookFile, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
+import { createPublishedLogoFiles } from '../../control/publishedLogoFiles';
 import { asDesignedPatch, assetDataIn, documentStyle, facePickPatch, hasStyle, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
 import { FONTS } from '../../model/fonts';
 import type { BookAir } from '../../control/cueBook';
@@ -1120,18 +1121,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  effect cancels it: StrictMode's extra cleanup in development (src/main.tsx) must not end the
    *  session, because effects that never restart (the log follower) keep the one they first saw. */
   const session = useMemo(() => createPlayoutSession(id), [id]);
-  /** The version now published carries these files; null: nobody here knows (`AirPart.logos`, #4824). */
-  const logosPublished = (files: readonly { path: string; data?: unknown }[] | null) =>
-    session.apply((parts) => ({ ...parts, air: { ...parts.air, logos: files ? publishedLogos(parts.air.logos, files) : undefined } }));
-  /** Another page's publish that changed what the outputs render (`h`): its files are read only while a
-   *  logo can differ. A failed read leaves those known, so PROGRAM never turns to a logo the outputs may
-   *  lack, and is tried again a few times. */
-  const readPublishedLogos = async (tries = 5) => {
-    if (!lookFiles(latestShow.current).some((f) => isLogoSrc(f.path)) && !session.air.get().logos?.size) return logosPublished(null);
-    const files = await publishedAssetsNow(id);
-    if (files) logosPublished(files);
-    else if (tries > 1) setTimeout(() => session.alive() && void readPublishedLogos(tries - 1), 5_000);
-  };
+  /** The logo files the outputs hold (control/publishedLogoFiles.ts, #4824). */
+  const logoFiles = createPublishedLogoFiles(session, {
+    hasLogo: () => lookFiles(latestShow.current).some((f) => isLogoSrc(f.path)),
+    read: () => publishedAssetsNow(id),
+    wait: setTimeout,
+  });
   const sessionEnd = useRef<{ session: PlayoutSession; timer: ReturnType<typeof setTimeout> } | null>(null);
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,
    *  so a page mounted again in its place keeps its own presses. */
@@ -1683,7 +1678,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // A publish of this page's own that landed meanwhile stands over an older read.
       if (stampAfterAdd(heldStamp.current.stamp, stored.ver, from) !== stored.ver) return true;
       // The same `h`, a publish of cue edits alone or this page's own, carries the same files.
-      if (heldStamp.current.stamp?.h !== stored.ver.h) void readPublishedLogos();
+      if (heldStamp.current.stamp?.h !== stored.ver.h) void logoFiles.readAgain();
       setPublishedStamp(stored.ver);
       setPublishedScenes(stored.scenes);
       return true;
@@ -1718,7 +1713,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     onPublished: ({ version: ver, scenes, record }) => {
       setPublishedStamp(ver);
       if (scenes) setPublishedScenes(scenes.after);
-      logosPublished(lookFiles(record));
+      logoFiles.carried(lookFiles(record));
       const facts = publishedFacts(record.graphics);
       fastEventGraphicsRef.current = facts.fast;
       setPublishedReaders(facts.readers);
@@ -1769,8 +1764,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Written or read, the stored scenes: the multiview draws them, and a scene move already
       // published elsewhere is not tried again.
       if (scenes) setPublishedScenes((cur) => (cur && JSON.stringify(cur) === JSON.stringify(scenes.after) ? cur : scenes.after));
-      if (!output) return from?.h === ver.h ? undefined : void readPublishedLogos();
-      logosPublished(output.graphics.flatMap((g) => g.assets));
+      if (!output) return from?.h === ver.h ? undefined : void logoFiles.readAgain();
+      logoFiles.carried(output.graphics.flatMap((g) => g.assets));
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
       if (record && at?.outputSlug) setShows(setShowOutputSlug(at.id, at.outputSlug, record));
@@ -3306,7 +3301,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (!resolved.seq) setUnordered(true);
       setOutputSeenAt(resolved.outputSeenAt);
       setPublishedStamp(resolved.output?.ver ?? null);
-      logosPublished(resolved.output ? resolved.output.graphics.flatMap((g) => g.assets) : null);
+      logoFiles.carried(resolved.output ? resolved.output.graphics.flatMap((g) => g.assets) : null);
       setPublishedScenes(resolved.output ? (resolved.output.scenes ?? []) : null);
       publishedSchemas.held(resolved.output?.ver ?? null, resolved.panel);
       fastEventGraphicsRef.current = fastEventGraphics(resolved.output?.graphics ?? []);
@@ -4364,7 +4359,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       onFirstPublish: endRehearsal,
       onPublished: (published) => {
         if (published.scenes) setPublishedScenes(published.scenes.after);
-        logosPublished(published.lookFiles);
+        logoFiles.carried(published.lookFiles);
         if (published.version && published.scenes) sceneJoinRef.current?.({ version: published.version, scenes: published.scenes });
       },
     },
