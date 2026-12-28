@@ -16,7 +16,7 @@ import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, within } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, shapesOf, within } from './frames.mjs';
 import { dictationActions } from './dictation.mjs';
 import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
@@ -274,6 +274,8 @@ export async function start(options = {}) {
     },
     /** The parts of these graphics that lie in a box. */
     within: async (names, box) => (await Promise.all(names.map(async (name) => (await answerOf(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
+    /** Where the parts of a graphic are, or nothing for one that was made elsewhere. */
+    shapes: (name) => (foreign(name) ? null : answerOf(frame(name), shapesOf())),
     more: (name) => answerOf(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
     press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : answerOf(panelOf(name), pressPanel(button))),
