@@ -22,8 +22,8 @@
 // wins); the Take's attempt in flight runs to its answer, reaches the server after the Out landed
 // and is skipped there. Its claims about air are unchanged; the proof is now the server's skip, read
 // from the answer, where it used to be the 1.5 s cut abandoning the request in the browser.
-// SINCE #4830 a Play on a pinned cue is not among those presses once the connection is down: the third
-// walk presses it offline, and against an Out the server gets before and after it.
+// SINCE #4830 a Play or Take is not among those presses once the connection is down: the third walk
+// presses a pinned cue's Play and the rundown's Take offline, and against an Out the server gets before and after it.
 // covers: src/control/latePress.ts, src/backend/reachable.ts, src/control/seqSend.ts
 // covers: src/control/failedSends.ts, src/control/markerSender.ts, src/components/home/ProductionPage.tsx
 
@@ -193,7 +193,7 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await expect(chip).toContainText('on air:');
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
 
-  // ── Play on a PINNED cue, pressed without a connection, does not air when it returns (#4830). ──
+  // ── Play on a pinned cue, and Take, pressed without a connection, do not air when it returns (#4830). ──
   await op.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('cue-menu').click();
   await op.getByTestId('cue-pin').click();
   const pinned = op.getByTestId('pin-chip');
@@ -215,6 +215,10 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await connected(false);
   await pinned.getByTestId('pin-play').click();
   await expect(noteOf('was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
+  await expect(chip).toContainText('nothing on air');
+  // Take in the rundown the same way.
+  await op.getByTestId('verb-take').click();
+  await expect(noteOf('Take was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
   await expect(chip).toContainText('nothing on air');
   await connected(true);
   // Longer than a waiting copy would take to leave (every 4 s), so silence is an answer.

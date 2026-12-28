@@ -2064,8 +2064,9 @@ async function sendControlVerbOnce(opts: {
   /** The caller's own stop alone (`stop` above, before it was combined with the page's): an All
    *  out sent until it lands sends no further copy once it ends (#2656). */
   ownStop?: AbortSignal;
-  /** A Play from a pin (#4830): late, with the server out of reach, it is dropped, not sent on. */
-  dropLate?: boolean;
+  /** An operator's Play or Take (#4830): late, with the server out of reach, it is dropped, not sent
+   *  on. `outs`: Outs that only make way for the Take after them (a folder's step), dropped as well. */
+  dropLate?: 'play' | 'outs';
   /** Called if this batch, sent until it lands, is still being sent as the old 4 s window ends. */
   stillSending?: () => void;
 }): Promise<VerbSent> {
@@ -2176,9 +2177,10 @@ async function sendControlVerbOnce(opts: {
   const graphicOf = (key: string) => key.slice(opts.slug.length + 1);
   const replacing = !!sender && keys.every((key) => replacesGraphic(opts.items, graphicOf(key)));
   const replaced = new Set(replacing ? keys : []);
-  // A PINNED PLAY IS DROPPED once it is late and the server cannot be reached (#4830). Only the batch
-  // that plays: a later one holds only Outs, which are sent until they land.
-  const watched = held && !!opts.dropLate && opts.items.some((item) => item.msg.t === 'play');
+  // A PLAY OR TAKE IS DROPPED once it is late and the server cannot be reached (#4830). Only the batch
+  // that plays: a later one holds only Outs, which are sent until they land, unless the press is a
+  // folder step's own Outs.
+  const watched = held && (opts.dropLate === 'outs' || (!!opts.dropLate && opts.items.some((item) => item.msg.t === 'play')));
   const dropped = new AbortController();
   const goNow = new AbortController();
   // `landedRow`: its own row was heard (R3); `laneEnd`: a later replacing press ended it while it

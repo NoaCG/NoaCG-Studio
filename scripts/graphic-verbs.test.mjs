@@ -309,29 +309,48 @@ test('a failed send says which failure it was, owes the failed batch and those a
   assert.equal((await plain).uncertain, undefined, 'a refusal is a definite failure');
 });
 
-test('Play on a pin asks to be dropped when late and says what became of it; the cue shortcut and Take do not (#4830)', async () => {
-  const r = rig();
-  const cue = graphicCue('goal', 'Strap');
+test('an operator\'s Play or Take asks to be dropped when late and says what became of it; a Take nobody pressed then does not (#4830)', async () => {
   const drop = (more = {}) => Object.assign(new Error('the connection was down'), { dropped: true, ...more });
-  const play = async (error) => {
-    const taken = r.verbs.playPinned(cue, 'Play now GOAL');
-    await settle();
-    r.sends.at(-1).answer.reject(error);
-    return (await taken).note;
-  };
-  assert.equal(await play(drop()), 'Play now GOAL was not sent: the connection was down. Press Play again if you still want it.');
-  assert.equal(r.sends[0].dropLate, true);
-  assert.equal(typeof r.sends[0].pressedAt, 'number', 'late counts from the press');
-  assert.ok(r.sends[0].batches.flat().some((i) => i.msg.t === 'cue' && i.msg.direct), 'a direct Take, as before');
-  assert.equal(await play(drop({ aired: true })), 'Play now GOAL was not sent: the connection was down. It is on this monitor only. Press Play again if you still want it.');
-  assert.equal(
-    await play(Object.assign(drop({ unanswered: true }), { message: 'the connection was lost' })),
-    'Play now GOAL may have reached air; not confirmed (the connection was lost). Check the output before you press Play again.',
-  );
-  void r.verbs.takeGraphic(cue, 'Play now GOAL', true);
-  void r.verbs.take(cue);
+  const cue = graphicCue('goal', 'Strap');
+  for (const [go, label, again] of [
+    [(v) => v.pressGraphic(cue, 'Play now GOAL', true), 'Play now GOAL', 'press Play again'],
+    [(v) => v.pressGraphic(cue, 'Take of GOAL'), 'Take of GOAL', 'take GOAL on its own'],
+    [(v) => v.take(cue), 'Take', 'take it again'],
+    [(v) => v.press(cue, 'take'), 'Take', 'take it again'],
+  ]) {
+    const r = rig();
+    const press = async (error) => {
+      const taken = go(r.verbs);
+      await settle();
+      r.sends.at(-1).answer.reject(error);
+      return (await taken)?.note ?? r.notes.at(-1);
+    };
+    const Again = again[0].toUpperCase() + again.slice(1);
+    assert.equal(await press(drop()), `${label} was not sent: the connection was down. ${Again} if you still want it.`);
+    assert.equal(r.sends[0].dropLate, 'play', label);
+    assert.equal(typeof r.sends[0].pressedAt, 'number', 'late counts from the press');
+    assert.equal(r.sends[0].batches.flat().some((i) => i.msg.t === 'cue' && i.msg.direct), label.startsWith('Play'), 'only Play now is a direct Take');
+    assert.equal(await press(drop({ aired: true })), `${label} was not sent: the connection was down. It is on this monitor only. ${Again} if you still want it.`);
+    assert.equal(
+      await press(Object.assign(drop({ unanswered: true }), { message: 'the connection was lost' })),
+      `${label} may have reached air; not confirmed (the connection was lost). Check the output before you ${again}.`,
+    );
+  }
+  // A step's Outs are dropped with its Take.
+  const step = rig();
+  const outs = step.verbs.sendStepOuts([[{ graphic: 'Strap', msg: { t: 'stop' } }]], 'The step to GOAL');
   await settle();
-  assert.deepEqual(r.sends.slice(3).map((s) => s.dropLate), [undefined, undefined]);
+  assert.equal(step.sends[0].dropLate, 'outs');
+  step.sends[0].answer.reject(drop());
+  assert.equal((await outs).note, 'The step to GOAL was not sent: the connection was down. Take it again if you still want it.');
+  // A timed end's Take, a joining scene, a scene's Ready, and an Out.
+  for (const go of [(v) => v.takeGraphic(cue, 'Next: GOAL', false, Promise.resolve(true)), (v) => v.joinGraphic(cue), (v) => v.press(cue, 'take', true), (v) => v.outGraphic('Strap')]) {
+    const r = rig();
+    void go(r.verbs);
+    await settle();
+    assert.equal(r.sends.length, 1);
+    assert.equal(r.sends[0].dropLate, undefined);
+  }
 });
 
 test('a refusal as stale on any send blocks the live candidates on the graphics it names; an answer this page cannot read may have landed (E7.1)', async () => {
@@ -633,7 +652,7 @@ test('a Take on a shared layer while a reloaded page boots takes off what the re
   await settle();
   assert.deepEqual(sends().at(-1), ['send', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue']);
   assert.equal(r.log.filter((e) => e[0] === 'timer').length, timers, 'no wait once the resolve answered');
-  assert.equal(r.sends.at(-1).pressedAt, undefined, 'a Take that did not wait is timed as before');
+  assert.equal(typeof r.sends.at(-1).pressedAt, 'number', 'every Take an operator presses carries the time of its press');
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await bug;
   // Seeded: the marker alone decides again.

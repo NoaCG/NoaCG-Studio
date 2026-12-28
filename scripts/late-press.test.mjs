@@ -138,7 +138,7 @@ const page = async () => {
   return {
     m,
     press,
-    pinned: (graphic, more = {}) => press(of('play', graphic), { dropLate: true, ...more }),
+    pinned: (graphic, more = {}) => press(of('play', graphic), { dropLate: 'play', ...more }),
     take: (graphic) => press(of('play', graphic)),
     out: (...graphics) => press(of('stop', ...graphics)),
     next: (graphic) => press(of('next', graphic)),
@@ -352,7 +352,7 @@ test('a dropped Play leaves the graphic it would have replaced on its layer', as
   p.take('A');
   await pass(200);
   offline();
-  const play = p.press([{ graphic: 'B', msg: { t: 'play' } }, { graphic: 'A', msg: { t: 'stop' } }], { dropLate: true });
+  const play = p.press([{ graphic: 'B', msg: { t: 'play' } }, { graphic: 'A', msg: { t: 'stop' } }], { dropLate: 'play' });
   await pass(4300);
   dropped(play, true);
   online();
@@ -360,12 +360,12 @@ test('a dropped Play leaves the graphic it would have replaced on its layer', as
   assert.deepEqual(net.log, ['play A']);
 });
 
-test('every other press is unchanged: a Take and an Out made without network land on return, and ask nothing', async () => {
+test('a press that nobody asked to drop is unchanged: a Take and an Out made without network land on return, and ask nothing', async () => {
   const p = await page();
   offline();
   const take = p.take('A');
   const out = p.out('B');
-  const batchOut = p.press([{ graphic: 'C', msg: { t: 'stop' } }], { dropLate: true });
+  const batchOut = p.press([{ graphic: 'C', msg: { t: 'stop' } }], { dropLate: 'play' });
   await pass(22_000);
   assert.deepEqual([take.state, out.state, batchOut.state], ['out', 'out', 'out']);
   online();
@@ -386,6 +386,45 @@ test('a rundown Take, then a pinned Play of the same graphic: only the Play coun
   online();
   await pass(15_000);
   assert.deepEqual(net.log, []);
+});
+
+test('a folder step\'s Outs are half of its Take: dropped with no network, sent on by a slow server, and an Out pressed before them still lands', async () => {
+  const p = await page();
+  p.press([{ graphic: 'A', msg: { t: 'play' } }, { graphic: 'B', msg: { t: 'play' } }]);
+  await pass(200);
+  offline();
+  const out = p.out('A');
+  await pass(100);
+  const step = p.press([{ graphic: 'A', msg: { t: 'stop' } }, { graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'outs' });
+  await pass(4300);
+  dropped(step, true);
+  assert.equal(out.state, 'out');
+  online();
+  await pass(10_000);
+  assert.deepEqual([out.state, net.air.A, net.air.B], ['landed', false, true]);
+  net.answer = 'hang';
+  const slow = p.press([{ graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'outs' });
+  await pass(12_000);
+  assert.equal(slow.state, 'out');
+  net.answer = 'apply';
+  await pass(14_000);
+  assert.deepEqual([slow.state, net.air.B], ['landed', false]);
+});
+
+test('an Update, then a dropped Take of the same cue: neither lands, and the Take pressed again carries it', async () => {
+  const p = await page();
+  p.take('A');
+  await pass(200);
+  offline();
+  const update = p.press([{ graphic: 'A', msg: { t: 'update' } }]);
+  await pass(100);
+  const again = p.pinned('A');
+  await pass(4300);
+  dropped(again, true);
+  assert.equal(update.state, 'failed');
+  online();
+  await pass(10_000);
+  assert.deepEqual([net.log, net.air.A], [['play A'], true]);
 });
 
 test('Stop sending before 4 s ends it as today, and nothing is asked afterwards', async () => {

@@ -72,8 +72,6 @@ export interface VerbPress {
   cue?: string;
   /** A click on the Take button (control/takeBounce.ts): absent from a key or a panel. */
   pointer?: boolean;
-  /** Play on a pin: `trigger-cue` as a shortcut sends it, but never airing late by itself (#4830). */
-  pinned?: boolean;
 }
 
 /**

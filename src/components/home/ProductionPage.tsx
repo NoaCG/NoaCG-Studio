@@ -4999,7 +4999,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   /** A graphic cue's Take, reporting nothing: its sentence comes back, for one cue or a folder's
    *  whole Take to say. Null when its graphic is gone. */
-  const takeGraphicCue = verbs.takeGraphic;
 
   /** A cue of a One-by-one folder went on air, by whatever route: the folder's step stands on it, so
    *  the next press continues after it (docs/CLIP_PLAYBACK_PLAN.md §20.1). */
@@ -5533,7 +5532,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
     serverVerb,
-    takeGraphic: takeGraphicCue,
+    takeGraphic: verbs.pressGraphic,
+    sendStepOuts: verbs.sendStepOuts,
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,
     controlOut: (cue) => controlTake(cue, `On Out of ${cue.label}`, 'out'),
@@ -5843,7 +5843,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
         else if (isServerCue(cue)) void serverVerb(cue, 'take', label, { direct: true }).then((r) => r && setNote(r.note));
         else {
-          void (press?.pinned ? verbs.playPinned(cue, label) : takeGraphicCue(cue, label, true)).then((r) => {
+          void verbs.pressGraphic(cue, label, true).then((r) => {
             if (!r || r.replaced) return;
             // A note naming what is still up beside it stays: that is not over with this cue.
             const graphic = r.unconfirmed || r.note.startsWith('✓') ? cueGraphicName(cue) : null;
@@ -6212,7 +6212,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: takesNow.get(b.graphic), refusal: cuePlayRefusal }),
           press: (playId: string) => {
             if (takesOut.get().has(b.graphic) || session.air.get().liveCue[b.graphic] === playId) return;
-            onVerb('trigger-cue', { repeat: false, cue: playId, pinned: true });
+            onVerb('trigger-cue', { repeat: false, cue: playId });
           },
         }
       : undefined;
@@ -6344,12 +6344,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     : null;
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
-   *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
-  const pressDockCue = async (cue: ShowCue, action: DockAction, retake = false) => {
+   *  The dock's Take and Out buttons and each step of a scene's Ready (`retake` given) press through it. */
+  const pressDockCue = async (cue: ShowCue, action: DockAction, retake?: boolean) => {
     let outcome: DockOutcome | null = null;
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
-    const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action)));
+    const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action, retake !== undefined)));
     return { judged, outcome: outcome as DockOutcome | null };
   };
   /** A cue row's Take or Out, on the dock and Operate. */
@@ -6418,7 +6418,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     }
     const cue = cues.find((c) => c.id === chip.id);
     if (!cue) return;
-    if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id, pinned: true });
+    if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id });
     // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
     else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
   };

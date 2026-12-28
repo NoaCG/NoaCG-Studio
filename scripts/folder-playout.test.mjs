@@ -570,6 +570,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       const t = await page.takeGraphic(c, 'Take');
       if (t?.ok) fp.noteStep(c);
     },
+    sendStepOuts: (batches, label) => call('step', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
     send: (batches, label) =>
       call('send', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
     // W1: a folder's Take or step saves once its sends are done; the save is counted apart from the sends.
@@ -992,10 +993,10 @@ test('a step: the graphic up goes off first, its answer moves liveCue, then the 
   await settle();
   // W1: registered and sent at the press, with no save wait first.
   assert.equal(r.fp.running('M'), true);
-  assert.deepEqual(r.log, ['send Out One']);
-  r.answer('send Out');
+  assert.deepEqual(r.log, ['step The step to G2 One']);
+  r.answer('step');
   await settle();
-  assert.deepEqual(r.log.slice(-3), ['answer send Out One', 'fold liveCue', 'graphic g2 "Take"']);
+  assert.deepEqual(r.log.slice(-3), ['answer step The step to G2 One', 'fold liveCue', 'graphic g2 "Take"']);
   r.answer('g2');
   await done;
   assert.deepEqual(r.folders().folderSteps, { M: 'g2' });
@@ -1007,11 +1008,52 @@ test('a step: the graphic up goes off first, its answer moves liveCue, then the 
   const before = r.log.length;
   await r.fp.step(MANUAL);
   assert.equal(r.log.length, before);
-  r.answer('send Out');
+  r.answer('step');
   await settle();
   r.answer('take vt');
   await next;
   assert.deepEqual(r.folders().folderSteps, { M: 'vt' });
+});
+
+test('a step dropped with its Outs, or after them, stays where it stood: pressed again it takes the same cue (#4830)', async () => {
+  const down = { ok: false, note: 'The step to G2 was not sent: the connection was down. Take it again if you still want it.' };
+  // A page reloaded with the first cue up: only the air says where the step stands.
+  const rigged = () => {
+    const r = folderRig({ folders: [MANUAL], cues: manualCues });
+    r.live({ One: 'g1' });
+    r.hold();
+    return r;
+  };
+  const r = rigged();
+  const step = r.fp.step(MANUAL);
+  await settle();
+  assert.deepEqual(r.log, ['step The step to G2 One'], 'its Outs go as half of its Take, never as an Out');
+  r.answer('step', down);
+  await step;
+  assert.deepEqual([r.notes, r.liveCue(), r.fp.running('M')], [[down.note], { One: 'g1' }, false], 'what was up stays');
+  assert.equal(r.log.some((l) => l.startsWith('graphic')), false);
+  // The Outs landed, then the Take was dropped.
+  const late = rigged();
+  const half = late.fp.step(MANUAL);
+  await settle();
+  late.answer('step');
+  await settle();
+  late.answer('g2', { ok: false, note: 'Take was not sent' });
+  await half;
+  assert.deepEqual(late.liveCue(), {});
+  const again = late.fp.step(MANUAL);
+  await settle();
+  late.answer('g2');
+  await again;
+  assert.deepEqual([late.liveCue(), late.folders().folderSteps], [{ Two: 'g2' }, { M: 'g2' }], 'not back to the first cue');
+  // Off the end there is no Take: the Outs are Outs.
+  const end = rigged();
+  end.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'vt' } } }));
+  const top = end.fp.step(MANUAL);
+  await settle();
+  assert.deepEqual(end.log, ['send Out One']);
+  end.answer('send Out');
+  await top;
 });
 
 test('a mixed step waits for server-off before graphics-off', async () => {
@@ -1026,8 +1068,8 @@ test('a mixed step waits for server-off before graphics-off', async () => {
   assert.deepEqual(r.log.slice(0, 4), [
     'server out title "Out of TITLE"',
     'answer server out title "Out of TITLE"',
-    'send Out One',
-    'answer send Out One',
+    'step The step to G2 One',
+    'answer step The step to G2 One',
   ], 'the server template must be off before sending graphics-off');
   assert.deepEqual(r.liveCue(), { Two: 'g2' });
 });
@@ -1038,10 +1080,10 @@ test('Out during a step\'s graphics-off prevents the next Take', async () => {
   r.hold();
   const step = r.fp.step(MANUAL);
   await settle();
-  assert.equal(r.log.at(-1), 'send Out One', 'the step is waiting for its own graphics-off');
+  assert.equal(r.log.at(-1), 'step The step to G2 One', 'the step is waiting for its own graphics-off');
 
   const out = r.fp.out(MANUAL);
-  r.answer('send Out One'); // The step's Out.
+  r.answer('step'); // The step's Out.
   r.answer('send Out One'); // The operator's Out.
   await out;
   await settle();
@@ -1054,13 +1096,13 @@ test('Out during a step\'s graphics-off prevents the next Take', async () => {
 test('a step whose next graphic is not on the outputs clears nothing and says why; one they have goes on (#4120)', async () => {
   for (const [why, log, notes] of [
     ['It is being added now.', [], ['G2 was not taken: it is not on the outputs yet. It is being added now.']],
-    [null, ['send Out One', 'graphic g2 "Take"'], []],
+    [null, ['step The step to G2 One', 'graphic g2 "Take"'], []],
   ]) {
     const r = folderRig({ folders: [MANUAL], cues: manualCues });
     r.live({ One: 'g1' });
     r.page.offOutputs = async (c) => (c.id === 'g2' ? why : null);
     await r.fp.step(MANUAL);
-    assert.deepEqual(r.log.filter((l) => /^(send|graphic)/.test(l)), log);
+    assert.deepEqual(r.log.filter((l) => /^(send|step|graphic)/.test(l)), log);
     assert.deepEqual(r.notes, notes);
     assert.deepEqual(r.liveCue(), why ? { One: 'g1' } : { Two: 'g2' });
   }
@@ -1078,7 +1120,7 @@ test('a folder\'s Out is a press on each live candidate layer it clears, settled
   const done = r.fp.step(MANUAL);
   await settle();
   assert.deepEqual(presses, [['press', 'One', '', 'none', true]], 'registered before the Out goes');
-  r.answer('send Out');
+  r.answer('step');
   await settle();
   r.answer('g2');
   await done;
@@ -1088,7 +1130,7 @@ test('a folder\'s Out is a press on each live candidate layer it clears, settled
 test('a step whose graphic does not go off goes no further; the end goes back to the top; nothing left to take says so', async () => {
   const r = folderRig({ folders: [MANUAL], cues: manualCues });
   r.live({ One: 'g1' });
-  r.page.send = async () => ({ ok: false, note: 'Not sent: offline.' });
+  r.page.sendStepOuts = async () => ({ ok: false, note: 'Not sent: offline.' });
   await r.fp.step(MANUAL);
   assert.ok(!r.log.some((l) => l.startsWith('graphic')), 'the next cue is never taken');
   assert.deepEqual(r.notes, ['Not sent: offline.']);

@@ -14,7 +14,7 @@
 //   no hold      a lane with no held press keeps today's release: 1.5 s after the press ahead left;
 //   at once      a press sharing no graphic with an earlier press still out leaves at once;
 //   live         every press whose predecessors all end leaves (no deadlock);
-//   kept Outs    a press that keeps the Outs before it (a pinned Play, #4830 L7) ends none of them,
+//   kept Outs    a press that keeps the Outs before it (an operator's Play or a step's Outs, #4830 L7) ends none of them,
 //                and when it failed, a modifying press after it waits for them too; when it landed,
 //                it does not.
 //
@@ -54,10 +54,11 @@ function scenario(seed) {
     const roll = random();
     // Never a multiple of the press spacing, so no send ends at the very instant a press is made.
     const out = roll < 0.4 ? 210 : roll < 0.85 ? 1010 + Math.floor(random() * 9) * 1000 : Infinity;
-    // An Out, or a pinned Play (always held), which may be dropped instead of landing.
+    // An Out, a folder step's Outs, or an operator's Play. The last two (always held) may be dropped
+    // instead of landing.
     const kind = replaces ? random() : 1;
-    const outs = kind < 0.4;
-    const keeps = !outs && kind < 0.8;
+    const outs = kind < 0.45;
+    const keeps = kind > 0.3 && kind < 0.8;
     presses.push({ i, at, keys: unique, replaces, held: held || keeps, out, outs, keeps, drops: keeps && random() < 0.6 });
   }
   return presses;
