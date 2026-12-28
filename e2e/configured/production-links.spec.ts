@@ -169,21 +169,8 @@ test('unpublishing and publishing again keeps every capability URL, each publish
     });
     return error?.message ?? (data as { ok?: boolean }).ok;
   }, [first.control!, showId, t, sender, press] as const);
-  // An output shows it and then loses its network, picture and all (#4859).
-  const openOutput = async () => {
-    const air = await (await browser.newContext()).newPage();
-    await air.goto(new URL(`/output?production=${encodeURIComponent(first.output!)}`, page.url()).href);
-    return air;
-  };
-  /** Where the graphic stands on an output: "off", or a state of its entrance. */
-  const poseOn = (air: Page) => air.frameLocator('iframe').locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main).catch(() => 'none');
-  const cutOff = await openOutput();
-  await expect.poll(() => poseOn(cutOff), { timeout: 30_000 }).toBe('off');
-  expect(await send('play', 1)).toBe(true);
-  await expect.poll(() => poseOn(cutOff), { timeout: 20_000 }).not.toBe('off');
-  const airPose = await poseOn(cutOff);
-  await cutOff.context().setOffline(true);
   await setOutputSeen(hourAgo());
+  expect(await send('play', 1)).toBe(true);
   await stop();
   await expect(refusal).toContainText('Take every graphic off in the production, OBS scene graphics included, and then you can stop publishing.');
   await expect(ask).toHaveCount(0);
@@ -206,9 +193,24 @@ test('unpublishing and publishing again keeps every capability URL, each publish
   await expect(refusal).toContainText('closed for 8 minutes');
   expect(await publishedRowCount(), 'a reporting output keeps the publication').toBe(1);
 
-  // Silent again: "Stop anyway" goes through.
-  await setOutputSeen(hourAgo());
+  // An output shows a graphic and then loses its network, picture and all (#4859).
+  const openOutput = async () => {
+    const air = await (await browser.newContext()).newPage();
+    await air.goto(new URL(`/output?production=${encodeURIComponent(first.output!)}`, page.url()).href);
+    return air;
+  };
+  /** Where the graphic stands on an output: "off", or a state of its entrance. */
+  const poseOn = (air: Page) => air.frameLocator('iframe').locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main).catch(() => 'none');
+  const cutOff = await openOutput();
+  await expect.poll(() => poseOn(cutOff), { timeout: 30_000 }).toBe('off');
+  expect(await send('play', 3)).toBe(true);
+  await expect.poll(() => poseOn(cutOff), { timeout: 20_000 }).not.toBe('off');
+  const airPose = await poseOn(cutOff);
+  await cutOff.context().setOffline(true);
+  // Silent for a day: the question names the graphic, and "Stop anyway" goes through.
+  await setOutputSeen(new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString());
   await stop();
+  await expect(ask).toContainText('NoaCG still has');
   await ask.getByTestId('stop-publishing-anyway').click();
   await expect(card.getByTestId('production-badge')).toHaveText('Idle');
   await expect(card.getByTestId('stop-publishing-error')).toHaveCount(0);
@@ -270,11 +272,11 @@ test('unpublishing and publishing again keeps every capability URL, each publish
   await other.waitForTimeout(2_000); // the boot has settled: nothing came up after it read the report
   expect(await poseOn(other), 'the old graphic is on no other output').toBe('off');
   // A Take in the new log is on air as ever, and a reload brings it back.
-  expect(await send('play', 3)).toBe(true);
+  expect(await send('play', 4)).toBe(true);
   await expect.poll(async () => (await reported())?.groups?.main, { timeout: 20_000 }).toBe(airPose);
   await other.reload();
   await expect.poll(() => poseOn(other), { timeout: 30_000 }).toBe(airPose);
-  expect(await send('stop', 4)).toBe(true);
+  expect(await send('stop', 5)).toBe(true);
   await expect.poll(() => poseOn(cutOff), { timeout: 20_000 }).not.toBe(airPose);
   for (const air of [cutOff, other]) await air.context().close();
 
@@ -290,7 +292,7 @@ test('unpublishing and publishing again keeps every capability URL, each publish
   await remove();
   await expect(card.getByTestId('production-delete-error')).toContainText('Its output may still be open');
   expect(await publishedRowCount(), 'a refused delete leaves the publication').toBe(1);
-  expect(await send('play', 5)).toBe(true);
+  expect(await send('play', 6)).toBe(true);
   await setOutputSeen(hourAgo());
   await remove();
   await expect(card).toHaveCount(0);
