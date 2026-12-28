@@ -143,7 +143,7 @@ Everything below is a derived choice.
   other files today, and changes it only when asked. A row is moved by which row it is, never by its place in a shorter or gathered list.
 - **R4.** Until a show is added, nothing of it is in Studio, so a change before that needs no question. The summary is made new each time it opens.
 - **R5.** Once it is added, Studio is the original. Adding again does what it does today: update the graphics or add them again. Changed cue words,
-  order and equipment stay in Creator, and the summary says so (E9). Changing a production by asking is phase 3 of the parent.
+  order and equipment stay in Creator, and the summary says so (E9), until part E of [change a show](../change-show/spec.md) lands: then changed words and order go to Studio as a suggestion.
 - **R6.** Studio knows a graphic by its name. When one that was added has another name since, the summary says "Added before as ..." and that it would
   come as a new one.
 

@@ -18,6 +18,11 @@ They say to their agent: "Add two guests, Maria Virta and Jussi Laine, after Ann
 show, prepares the changes and answers with what it suggests and a link. On the show's page a line says "Codex suggests 3 changes". "Look" opens the
 running order as it would be, with each change marked and ticked. They take away a tick or not, and press "Make 3 changes". Undo takes back all three.
 
+## Decided
+
+Mirko, 28 December 2026: the agent only suggests and the person presses in Studio; messages to devices wait for a second version; changed words and order of a show that Creator added go to Studio as a suggestion.
+Not every detail has to be settled now, because the ways agents control things will change. Trials with real agents (AC-8) need a yes of their own.
+
 ## Rules
 
 ### The agent suggests, the page writes
@@ -30,6 +35,8 @@ running order as it would be, with each change marked and ticked. They take away
   says that such a key can also send a suggestion. `noacg save --production`, which adds saved graphics as new cues at the start or the end under `productions:edit`, stays as it is.
 - **S3.** The production in Studio is the original. Every reading starts from it, every change is compared with it, and nothing kept by the agent, the
   command or Creator is ever written over it.
+- **S4.** A suggestion is plain data: a version number, what was read, and what should be different. Nothing in it depends on which agent made it or how, whether by this command, by Creator
+  or by a way that does not exist yet. The rules, the list and the press are the same for all of them, and a later version that a page does not know is refused with "Reload the page".
 
 ### What the agent reads
 
@@ -127,7 +134,7 @@ running order as it would be, with each change marked and ticked. They take away
 
 - **D1.** When a project's show is in Studio, a message about the show works on Studio's. Creator reads it with the same command before the message, and the agent edits that
   file. The project's own running order stays as the record of what was added. A project with wide and upright graphics makes two productions: the person chooses which one is meant.
-  This replaces what creator-whole-show R5 and E9 say about changed words and order, and its non-goal of changing a production that is in Studio.
+  When part E lands, this replaces what creator-whole-show R5 and E9 say about changed words and order, and its non-goal of changing a production that is in Studio.
 - **D2.** After the message Creator says what is suggested, made by the same function, and has one button: "Look at it in Studio". It sends the suggestion and opens the page.
   Before that, nothing has left the computer. Undo in Creator takes back what has not been sent.
 - **D3.** Changed designs go the way they go today ("Update" in Add to Studio). A new graphic is added the way it is today, and can then be moved by a suggestion.
@@ -166,7 +173,7 @@ Stored productions: no new field. Exported and published pages. A page from befo
 
 ## Parts
 
-Each lands by itself and changes nothing for people until C is there.
+Each lands by itself and changes nothing for people until C is there. A to C are the lasting part. D and E are one way to make a suggestion, and are kept light: ways for agents to work with NoaCG will change, so details of D and E are settled when they are built.
 
 - **A. The rules as one function.** Read file, edited file and show in; list and refusals out; and the one write in `src/model/shows.ts`. Shares with `src/control/cueBook.ts` what is the same (what a cue lets one type, on air, what goes by itself).
 - **B. The server.** The reading with ids and whole texts, the table, its functions and the route, with expiry.
