@@ -309,3 +309,118 @@ test('an edit here of a record the last pass left alone is pushed: no false conf
   assert.deepEqual({ pushed: next.pushed, pulled: next.pulled, conflicts: next.conflicts }, { pushed: 1, pulled: 0, conflicts: 0 });
   assert.equal(remote.rows.get('shared').body.name, 'Edit on one');
 });
+
+// What a pass compares before it writes over a record is taken for the records it pulls alone
+// (#4822): the whole library as text held up every press on the page.
+
+/** `record`, counting in `read` each time its body is turned into text. */
+const counted = (record, read) => {
+  Object.defineProperty(record.body, 'toJSON', { value() { read.push(record.id); return { ...this }; } });
+  return record;
+};
+
+test('a pass turns into text only the records it is about to pull (#4822)', async () => {
+  const { runSync, local, remote } = await synced();
+  const read = [];
+  for (const r of local.rows.values()) counted(r, read);
+  const pushing = await runSync(local, remote);
+  assert.deepEqual({ pushed: pushing.pushed, pulled: pushing.pulled }, { pushed: 1, pulled: 0 });
+  assert.deepEqual(read, [], 'nothing to pull, nothing read');
+  await edit(remote, 'shared', 'Edit on two');
+  const pulling = await runSync(local, remote);
+  assert.deepEqual({ pushed: pulling.pushed, pulled: pulling.pulled }, { pushed: 0, pulled: 1 });
+  assert.deepEqual([...new Set(read)], ['shared']);
+});
+
+for (const path of ['all at once', 'one by one']) {
+  /** `synced`, with a local side that writes its pulls as `path` says, and a save of `shared` elsewhere. */
+  const savedElsewhere = async () => {
+    const all = await synced();
+    if (path === 'one by one') all.local.putMany = undefined;
+    await edit(all.remote, 'shared', 'Edit on two');
+    return all;
+  };
+
+  test(`an edit here while the version from elsewhere is fetched is kept, with the pulls written ${path}`, async () => {
+    const { runSync, local, remote } = await savedElsewhere();
+    remote.onFetch = () => edit(local, 'shared', 'Edit on one');
+    const during = await runSync(local, remote);
+    assert.equal(local.rows.get('shared').body.name, 'Edit on one');
+    assert.deepEqual(Array.from(during.failures, (f) => f.id), ['shared']);
+    await runSync(local, remote);
+    assert.deepEqual(names(local), ['Edit on one (conflicted copy)', 'Edit on two', 'Trigger edited']);
+  });
+
+  test(`a second edit here while a conflict is fetched is kept, with the pulls written ${path}`, async () => {
+    const { runSync, local, remote } = await savedElsewhere();
+    await edit(local, 'shared', 'Edit on one');
+    remote.onFetch = () => edit(local, 'shared', 'Later edit on one');
+    await runSync(local, remote);
+    assert.equal(local.rows.get('shared').body.name, 'Later edit on one');
+    await runSync(local, remote);
+    assert.ok(names(local).includes('Later edit on one (conflicted copy)'), names(local).join(', '));
+    assert.equal(local.rows.get('shared').body.name, 'Edit on two');
+  });
+
+  test(`a record made or deleted here while it is fetched is not written over, with the pulls written ${path}`, async () => {
+    const { runSync, local, remote } = await savedElsewhere();
+    await edit(remote, 'new', 'New on two');
+    remote.onFetch = async () => {
+      await edit(local, 'new', 'New on one');
+      local.rows.set('shared', { ...graphic('shared', 'Shared', await now()), deleted: true });
+    };
+    const during = await runSync(local, remote);
+    assert.equal(during.pulled, 0);
+    assert.equal(local.rows.get('new').body.name, 'New on one');
+    assert.equal(local.rows.get('shared').deleted, true);
+  });
+}
+
+test('an edit here of the second record to pull, while the first is written, is kept', async () => {
+  const { runSync, local, remote } = await synced();
+  local.putMany = undefined;
+  await edit(local, 'second', 'Second');
+  await runSync(local, remote);
+  await edit(remote, 'shared', 'Edit on two');
+  await edit(remote, 'second', 'Second on two');
+  local.onPut = () => edit(local, 'second', 'Second on one');
+  const during = await runSync(local, remote);
+  assert.equal(during.pulled, 1);
+  assert.equal(local.rows.get('shared').body.name, 'Edit on two');
+  assert.equal(local.rows.get('second').body.name, 'Second on one');
+});
+
+/** The working draft, one per account: each side may hold it under an id of its own. */
+const draft = (id, name, updatedAt) => ({ ...graphic(id, name, updatedAt), kind: 'project' });
+const withDrafts = async () => {
+  const all = await synced();
+  await all.runSync(all.local, all.remote);
+  all.local.get = async (kind, id) => (kind === 'project' ? [...all.local.rows.values()].find((r) => r.kind === kind) : all.local.rows.get(id)) ?? null;
+  all.local.rows.set('draft-here', draft('draft-here', 'Draft', new Date(Date.now() - 60_000).toISOString()));
+  all.remote.rows.set('draft-there', draft('draft-there', 'Draft on two', await now()));
+  return all;
+};
+
+test('the draft, held under another id elsewhere, is pulled, and an edit of it meanwhile is kept', async () => {
+  const quiet = await withDrafts();
+  assert.equal((await quiet.runSync(quiet.local, quiet.remote)).pulled, 1);
+  const { runSync, local, remote } = await withDrafts();
+  remote.onFetch = async () => local.rows.set('draft-here', draft('draft-here', 'Draft edited', await now()));
+  assert.equal((await runSync(local, remote)).pulled, 0);
+  assert.equal(local.rows.get('draft-here').body.name, 'Draft edited');
+  assert.equal(local.rows.has('draft-there'), false);
+});
+
+test('a draft the pass moves to the conflicted copy is its own write, and holds back no pull of it', async () => {
+  const { runSync, local, remote } = await withDrafts();
+  await edit(local, 'shared', 'Edit on one');
+  await edit(remote, 'shared', 'Edit on two');
+  local.lostConflict = () => {
+    const moved = draft('draft-here', 'Draft moved to the copy', new Date().toISOString());
+    local.rows.set('draft-here', moved);
+    return [moved];
+  };
+  const pass = await runSync(local, remote);
+  assert.deepEqual({ conflicts: pass.conflicts, failures: pass.failures.length }, { conflicts: 1, failures: 0 });
+  assert.equal(local.rows.get('draft-there').body.name, 'Draft on two');
+});
