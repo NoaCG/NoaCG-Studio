@@ -705,6 +705,20 @@ async function own() {
   await window.click('#data button:has-text("Refresh")');
   await until(() => field('f1').inputValue(), 'Head coach');
   await until(shown('#f1'), 'HEAD COACH');
+  // A newer file with another name asks first, and then the same row comes from there.
+  const newer = path.join(root, 'guests-evening.csv');
+  fs.writeFileSync(newer, 'Nr,Name,Title\n2,Lee Taylor,Champion\n1,Aino Mäki,Mayor\n');
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, newer);
+  await window.click('#more');
+  await window.click('#add button:has-text("Files")');
+  await window.waitForSelector('#given:has-text("1 graphic still follows guests.csv.")');
+  assert.equal(await field('f1').inputValue(), 'Head coach');
+  await see('6 newer file');
+  await window.click('#given button:has-text("Use guests-evening.csv instead")');
+  await until(() => field('f1').inputValue(), 'Champion');
+  await until(shown('#f0'), 'Lee Taylor');
+  await until(() => window.locator('#given:has-text("still follows")').count(), 0);
+  await until(() => window.locator('#data [aria-label="Spreadsheet"]').evaluate((select) => select.selectedOptions[0].textContent), 'guests-evening.csv');
   await window.click('#more');
   await window.click('#add button:has-text("questions")');
   await window.waitForSelector('#given:has-text("Ask me questions first")');

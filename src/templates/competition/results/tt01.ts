@@ -152,16 +152,16 @@ ${towerStructureCss()}
 
 /* ── The focus and the flag (machine states, never data writes). ── */
 
-.${P}-spotlit .${P}-row {
+.${P}-lit .${P}-row {
   opacity: 0.4;
 }
 
-.${P}-spotlit .${P}-row-on {
+.${P}-lit .${P}-row-on {
   opacity: 1;
 }
 
-.${P}-spotlit .${P}-row-on .${P}-row-name,
-.${P}-spotlit .${P}-row-on .${P}-row-time {
+.${P}-lit .${P}-row-on .${P}-row-name,
+.${P}-lit .${P}-row-on .${P}-row-time {
   color: var(--text-color);
 }
 

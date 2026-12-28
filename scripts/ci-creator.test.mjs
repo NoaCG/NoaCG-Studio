@@ -97,3 +97,28 @@ test('a pull request diffs its actual merge base and a merge group its entire gr
   git('merge', '--no-ff', '-qm', 'new test merge', 'feature');
   assert.equal(decide('pull_request'), 'run=true', 'consider more than the last branch commit');
 });
+
+test('the run of a push leaves out only what CI runs for an open pull request', () => {
+  const creator = readFileSync(new URL('../.github/workflows/creator.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const ask = creator.match(/ {6}- id: ask\n[\s\S]*? {8}run: \|\n((?: {10}[^\n]*\n)*)/)?.[1];
+  assert.ok(ask, 'creator.yml asks whether the branch has a pull request');
+  // `gh` stands in as a shell function: it answers for the pull requests and for CI's runs in turn.
+  const covered = (pulls, runs) => {
+    writeFileSync(output, '');
+    const gh = `gh() { case "$*" in *head_sha=abc*) ${runs} ;; *actions*) return 1 ;; *) ${pulls} ;; esac; }; sleep() { :; }`;
+    const run = spawnSync(bash, ['--noprofile', '--norc', '-e', '-s'], {
+      input: `${gh}\n${ask.replace(/^ {10}/gm, '')}`, encoding: 'utf8', timeout: 10_000, windowsHide: true,
+      env: { ...process.env, GITHUB_REPOSITORY: 'NoaCG/NoaCG-Studio', GITHUB_REPOSITORY_OWNER: 'NoaCG', BRANCH: 'topic', GITHUB_SHA: 'abc', GITHUB_OUTPUT: output },
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    return readFileSync(output, 'utf8').trim();
+  };
+  const refused = 'echo "{\\"message\\":1}"; return 1';
+  assert.equal(covered('echo 1', 'echo 1'), 'covered=true');
+  assert.equal(covered('echo 0', 'echo 1'), 'covered=false', 'no pull request');
+  assert.equal(covered('echo 1', 'echo 0'), 'covered=false', 'CI has no run, as for a pull request with a conflict');
+  assert.equal(covered(refused, 'echo 1'), 'covered=false', 'no answer runs everything');
+  assert.equal(covered('echo 1', refused), 'covered=false', 'nor does an error with a body');
+  // The walk that CI leaves out runs either way.
+  assert.match(creator, /pull-request\.outputs\.covered == 'true' && '\["macos-latest"\]'/);
+});

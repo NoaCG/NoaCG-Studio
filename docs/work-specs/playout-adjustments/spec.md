@@ -56,7 +56,8 @@ appearance. A graphic that cannot take a change says so in one line.
 - Rotation, crop, opacity, colour correction filters. Comparable renderers offer them; no
   production has asked.
 - A theme vocabulary beyond the brand model that exists (`ProjectBrand`: palette, typeface, shape
-  tokens). Logo replacement is out: the overlay is type and colour.
+  tokens). A cue or a graphic sets no logo of its own here: its picture is a value. The production
+  look carries the brand's logo since #4758 (docs/BRAND_PLAN.md section 6).
 - Automatic following of library edits, operator identity, locking or a collaboration redesign
   (`docs/GOALS.md`). Where the team merge can split an operation, this spec asks for a targeted
   guard, not a new merge.
@@ -720,7 +721,9 @@ imported design's alias faces and it writes logos. `bakeAppearance` is a narrowe
 the same resolved appearance, shared by every target, that **reuses** the existing helpers
 (`setCssVariable`, `ensureFontFace`, `ensureNumericFontFace`, `numericFontStack`) rather than
 restating their policy, preserves logo markup and an imported design's alias faces, and is the
-same appearance the runtime applies as variables, which is how the two paths stay in step.
+same appearance the runtime applies as variables, which is how the two paths stay in step. The
+production look's logo is baked before it, as the design's own picture (`src/export/lookLogo.ts`,
+#4758), so an operator of the package can still pick another.
 
 ### Alternatives rejected
 

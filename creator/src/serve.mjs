@@ -1,13 +1,13 @@
 // Shows a template from elsewhere as it is on the disk. It only reads. What such a template expects around it,
-// an SPX server or an OGraf player, is added to the answer and never to a file.
+// an SPX server, an OGraf player or CasparCG, is added to the answer and never to a file.
 import { createReadStream, watch } from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { withFrameClient } from '@noacg/cli/dist/preview/frame.js';
 import { FRAME_FEATURES } from '@noacg/cli/dist/preview/page.js';
-import { READ } from './elsewhere.mjs';
-import { ografPlayer, spxServer } from './plays.mjs';
+import { inLetters, lettersOf, READ } from './elsewhere.mjs';
+import { ografPlayer, pageServer, spxServer } from './plays.mjs';
 
 const TYPES = {
   html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', map: 'application/json', txt: 'text/plain', csv: 'text/csv', xml: 'text/xml',
@@ -18,6 +18,8 @@ const typeOf = (name) => { const type = TYPES[name.split('.').at(-1).toLowerCase
 
 /** Where Creator's own pages are. No file of a template is served from a folder with a dot. */
 const PLAYER = '/.creator/ograf.html';
+/** Goes with every request of the window that looks for the fields of a page. */
+export const LISTENS = 'x-creator-listens';
 /** So many missing files are named. */
 const MOST = 20;
 
@@ -65,7 +67,7 @@ function partOf(range, size) {
 
 /** What is known of the graphic from its files. */
 export async function aboutTemplate(dir, { format, at, title }) {
-  if (format === 'spx') { await fs.access(path.join(dir, ...at.split('/'))); return { title, width: 1920, height: 1080, manifest: null }; }
+  if (format !== 'ograf') { await fs.access(path.join(dir, ...at.split('/'))); return { title, width: 1920, height: 1080, manifest: null }; }
   const text = await fs.readFile(path.join(dir, ...at.split('/')), 'utf8');
   let manifest;
   try { manifest = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error('Its manifest cannot be read.'); }
@@ -80,7 +82,8 @@ export async function aboutTemplate(dir, { format, at, title }) {
  */
 export async function serveTemplate({ dir, note, embedIn, onChange }) {
   const root = await fs.realpath(dir);
-  const page = note.format === 'spx' ? addressOf(note.at) : PLAYER;
+  const page = note.format === 'ograf' ? PLAYER : addressOf(note.at);
+  let letters; // how the page writes its letters
   const missing = new Set();
   let origin = null;
   const answer = async (request, response) => {
@@ -90,14 +93,16 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
     if (`http://${request.headers.host}` !== origin || !['GET', 'HEAD'].includes(request.method)) return void response.writeHead(403).end();
     const [address] = request.url.split('?');
     const first = address === page;
-    if (first) missing.clear();
+    // What the page wants of a test value is no file of anybody's.
+    const listening = request.headers[LISTENS] !== undefined;
+    if (first && !listening) missing.clear();
     const file = address === PLAYER ? PLAYER : await fileAt(root, address);
     if (!file) {
-      if (missing.size < MOST && address !== '/favicon.ico') missing.add(address.slice(0, 200));
+      if (!listening && missing.size < MOST && address !== '/favicon.ico') missing.add(address.slice(0, 200));
       return void response.writeHead(404).end();
     }
     const { size } = file === PLAYER ? { size: 0 } : await fs.stat(file);
-    const written = file === PLAYER || (note.format === 'spx' && /\.(html?|m?js)$/i.test(file) && size <= READ);
+    const written = file === PLAYER || (note.format !== 'ograf' && /\.(html?|m?js|css)$/i.test(file) && size <= READ);
     // A video goes to a place in it only when that place can be asked for.
     const part = written ? null : partOf(request.headers.range, size);
     response.writeHead(part ? 206 : 200, {
@@ -112,8 +117,11 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
       return void response.end(withFrameClient(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;overflow:hidden}</style></head><body><script type="module">${script}</script></body></html>`, embedIn));
     }
     if (written) {
-      const text = besideItself(await fs.readFile(file, 'utf8'));
-      return void response.end(first ? withFrameClient(before(text, `(${spxServer})()`), embedIn) : text);
+      const bytes = await fs.readFile(file);
+      if (first) letters = lettersOf(bytes);
+      // The answer is in UTF-8 whatever the file is in.
+      const text = note.format === 'spx' && !/\.css$/i.test(file) ? besideItself(inLetters(bytes, letters)) : inLetters(bytes, letters);
+      return void response.end(first ? withFrameClient(before(text, `(${note.format === 'spx' ? spxServer : pageServer})()`), embedIn) : text);
     }
     // It may have grown by now.
     if (!size) return void response.end();

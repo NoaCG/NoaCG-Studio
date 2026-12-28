@@ -40,6 +40,9 @@ const changed = (graphic, from, to) => {
 /** Home Ground whose clock counts down from 0:20, so it runs out during a walk. */
 const COUNTDOWN = { ...HOME_GROUND, html: HOME_GROUND.html.replace(/data-count="up"\s+data-start="0:00"/, 'data-count="down" data-start="0:20"') };
 assert.notEqual(COUNTDOWN.html, HOME_GROUND.html);
+/** Home Ground whose clock counts up and stops at 0:20 (#4737). */
+const STOPS = { ...HOME_GROUND, html: HOME_GROUND.html.replace(/data-count="up"/, 'data-count="up" data-stop-at="0:20"') };
+assert.notEqual(STOPS.html, HOME_GROUND.html);
 /** …whose board leaves by an arrow, and by a timer. */
 const LEAVES = changed(HOME_GROUND, '"transitions": []', `"transitions": [
   { "from": "onair", "to": "out", "trigger": "operator", "event": "leave" },
@@ -148,6 +151,7 @@ const { unjudged, packs, ...results } = await withBundledPage(SPECS, async (page
     packs: await page.evaluate(JUDGED, BOARDS),
     'Home Ground': await walk({ graphic: HOME_GROUND }),
     'Home Ground, counting down': await walk({ graphic: COUNTDOWN }),
+    'Home Ground, stopping at 0:20': await walk({ graphic: STOPS }),
     'a board that leaves by an arrow': await walk({ graphic: LEAVES }),
     'a board that leaves by a timer': await walk({ graphic: LEAVES_BY_TIMER }),
     'a scorebug saved before #3196': await walk({ graphic: SAVED_SCOREBUG }),

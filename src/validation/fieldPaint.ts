@@ -71,10 +71,14 @@ export const TEXT_FTYPES = new Set(['textfield', 'textarea', 'number', 'hidden']
  * is the shape the timer recipe teaches, and all three countdowns made from it were told the field
  * does nothing. It counts when the title or the default says it is a time AND the code names the
  * field; a time holder nothing reads is still reported.
+ *
+ * The FOURTH is the text holder that says whose row is lit on a standings board or a timing tower
+ * (competition/results/shared.ts `litRow`): a name or a row number, read to find the row and never
+ * drawn. It was a number until #4753, and quiet as one.
  */
 function declaredInputOnly(doc: Document, js: string, startTime: string | null, field: SpxTemplate['fields'][number]): boolean {
   if (!doc.getElementById(field.field)?.classList.contains(DATA_SOURCE_CLASS)) return false;
-  if (field.ftype === 'number' || field.ftype === 'hidden' || field.field === startTime) return true;
+  if (field.ftype === 'number' || field.ftype === 'hidden' || field.field === startTime || field.field === litRowField(js)) return true;
   // Comments do not read a field: every scaffold's own names "f1" in one.
   const code = js.replace(/^\s*\/\/.*$/gm, '');
   return (TIME_TITLE.test(field.title ?? '') || TIME_VALUE.test(String(field.value ?? ''))) && new RegExp(`['"#]${field.field}['"]`).test(code);
@@ -92,6 +96,11 @@ const TIME_TITLE = /\b(hh?|tt?|mm?)[:.](mm|ss)\b/i;
  */
 function startTimeField(js: string): string | null {
   return /function clockTargetSeconds\(\)\s*\{\s*var text = clockFieldText\('([A-Za-z0-9_-]+)'\)/.exec(js)?.[1] ?? null;
+}
+
+/** The field that says whose row is lit, from the code the standings and timing towers emit. */
+function litRowField(js: string): string | null {
+  return /function litRow\(\) \{[\s\S]*?getElementById\('(f\d+)'\)/.exec(js)?.[1] ?? null;
 }
 
 /** A cell a runtime reads as a figure: one `parseFloat` takes ("42", "-3.5", "12 %", "1,234"). */

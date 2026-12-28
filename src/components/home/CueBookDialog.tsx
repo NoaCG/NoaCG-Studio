@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookFile } from '../../control/bookFile';
-import { agreedEdit, bookOf, bookView, declinedOf, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type BookMemory, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
+import { agreedEdit, bookOf, bookView, declinedOf, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type BookMemory, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
 import { loadBookHandle, loadBookMemory, loadBookNames, saveBookHandle, saveBookMemory, saveBookName } from '../../control/cueBookMemory';
 import { canPickFiles, canSaveFiles, pickFile, saveNewWorkbook } from '../../control/fileHandles';
 import { FILE_MAX_BYTES, parseWorkbook, type FileHandleLike, type FileLike } from '../../control/fileSource';
@@ -147,17 +147,13 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const view = bookView(now);
     const how = { ...of.how, memory: of.kept };
     const next = listChanges(view, of.book, how, air());
-    // A list made again keeps what the person ticked, except where a cue is now in doubt, and ticks nothing new.
+    // A list made again ticks nothing new.
     const before = new Map([...(was?.list.lines ?? []), ...(was?.list.differs ?? [])].map((l) => [l.id, l]));
     if (was) for (const l of next.lines) l.tick &&= !!before.get(l.id)?.tick;
-    const on = [...next.lines, ...next.differs].filter((l) => {
-      const old = before.get(l.id);
-      return old ? was!.ticked.has(l.id) && (!l.held || old.held) : l.tick;
-    });
     const kept = remember(of.kept, of.book, view, how.chosen, next.agreed);
     setOpened({ ...of, how, kept });
     setList(next);
-    setTicked(new Set(on.map((l) => l.id)));
+    setTicked(was ? keptTicks(was, next) : new Set(next.lines.filter((l) => l.tick).map((l) => l.id)));
     await saveBookMemory(now.id, of.book.file, kept);
   }, [air]);
 

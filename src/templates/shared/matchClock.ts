@@ -45,6 +45,8 @@
  *   - one `.{prefix}-clock` element, which SHOULD also carry a field id so the operator can
  *     correct it; `data-count="down"` counts down (default is up), `data-start="45:00"` is
  *     what `resetMatchClock` returns to (default is the element's initial text);
+ *     `data-stop-at="20:00"` is where a clock that counts up stops by itself, as a countdown does
+ *     at 0:00 (default is that it runs on);
  *   - the root `.{prefix}` gains `.{prefix}-final` at full time, `.{prefix}-break` during an
  *     interval, and `.{prefix}-expired` when a counting-down clock reaches zero, so a design
  *     styles each of the three without any of them being a separate state to animate.
@@ -80,6 +82,24 @@ function matchClockEl() {
 function matchClockDown() {
   var el = matchClockEl();
   return !!el && el.getAttribute('data-count') === 'down';
+}
+
+// matchClockStopAt(): where a clock that counts UP stops by itself, in seconds, or null for one that
+// runs on. Read off the element (data-stop-at="20:00"), a design decision too. Anything but a plain
+// time later than the clock's start is no stop.
+function matchClockStopAt() {
+  var el = matchClockEl();
+  var text = el && !matchClockDown() ? String(el.getAttribute('data-stop-at') || '').trim() : '';
+  if (!/^\\d+:[0-5]\\d$/.test(text)) return null;
+  var stop = parseMatchClock(text);
+  return stop > parseMatchClock(el.getAttribute('data-start')) ? stop : null;
+}
+
+// matchClockOver(): does a clock reading this many seconds stand where it ends by itself?
+function matchClockOver(seconds) {
+  if (matchClockDown()) return seconds === 0;
+  var stop = matchClockStopAt();
+  return stop !== null && seconds >= stop;
 }
 
 // parseMatchClock(): "45:00" -> 2700 · "90" -> 90 seconds. An "@<epoch ms>" suffix is the time
@@ -130,7 +150,9 @@ function matchClockValue(now) {
   var elapsed = Math.floor(((now || Date.now()) - matchClockAt) / 1000);
   if (elapsed < 0) elapsed = 0;                            // a clock stamped in the future holds
   if (matchClockDown()) return Math.max(0, matchClockBase - elapsed);
-  return matchClockBase + elapsed;
+  var stop = matchClockStopAt();
+  if (stop === null) return matchClockBase + elapsed;
+  return Math.max(matchClockBase, Math.min(stop, matchClockBase + elapsed));  // a time typed past it stands
 }
 
 ${opts.target ? HOURS_FORMAT : MINUTES_FORMAT}
@@ -163,13 +185,12 @@ function paintMatchClock() {
 
 // tickMatchClock(): one REPAINT. It computes nothing and remembers nothing — the value comes
 // from the origin, so a missed or late tick costs a frame of freshness and never a second of
-// match time. A counting-down clock that has reached zero holds there for good; nothing below
-// zero is a valid time. The next one is armed FIRST: a paint that throws (a design may wrap it)
+// match time. A clock that has reached its end (0:00, or its data-stop-at) holds there for good. The next one is armed FIRST: a paint that throws (a design may wrap it)
 // costs that one repaint, never the clock.
 function tickMatchClock() {
   armMatchClock();
   paintMatchClock();
-  if (matchClockDown() && matchClockValue() === 0) {
+  if (matchClockOver(matchClockValue())) {
     stopMatchClock();
     matchClockShowState('stopMatchClock');          // a clock that has run out is a stopped one (#4175)
   }
@@ -194,7 +215,7 @@ function startMatchClock() {
   var el = matchClockEl();
   if (!el) return;                                  // no clock on this design: never start a timer for it
   if (matchClockAt === null) {                      // held: anchor the value to this instant
-    if (matchClockDown() && matchClockBase === 0) {         // nothing left to run: say stopped again
+    if (matchClockOver(matchClockBase)) {           // nothing left to run: say stopped again
       clearTimeout(matchClockTimer);
       matchClockTimer = setTimeout(tickMatchClock, 0);
       return;
@@ -214,7 +235,7 @@ function stopMatchClock() {
   if (matchClockAt !== null) {
     var now = Date.now();
     matchClockBase = matchClockValue(now);
-    matchClockPart = matchClockDown() && matchClockBase === 0 ? 0 : Math.max(0, now - matchClockAt) % 1000;
+    matchClockPart = matchClockOver(matchClockBase) ? 0 : Math.max(0, now - matchClockAt) % 1000;
   }
   matchClockAt = null;
   if (matchClockTimer) { clearTimeout(matchClockTimer); matchClockTimer = null; }
@@ -361,7 +382,7 @@ function matchClockAfterTake() {
   var entrance = (NOACG_ANIM.steps[0] && NOACG_ANIM.steps[0].calls) || [];
   if (!el || matchClockCalls(entrance, 'startMatchClock') || matchClockCalls(entrance, 'resetMatchClock')) return;
   var atStart = matchClockBase === parseMatchClock(el.getAttribute('data-start') || '0') && matchClockPart === 0;
-  var runs = matchClockAt !== null && !(matchClockDown() && matchClockValue() === 0);
+  var runs = matchClockAt !== null && !matchClockOver(matchClockValue());
   if (!runs && atStart) return;
   matchClockShowState(runs ? 'startMatchClock' : 'stopMatchClock');
 }

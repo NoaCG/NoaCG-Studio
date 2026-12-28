@@ -56,8 +56,9 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
 | `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
 | `src/zip.mjs` | Reads a ZIP from outside within limits, before anything of it is written |
-| `src/elsewhere.mjs` | SPX and OGraf templates that were not made with NoaCG: how they are found, what stays out, and how they go out again |
-| `src/plays.mjs` | Plays such a template the way an SPX server or an OGraf player does, and reads its fields |
+| `src/elsewhere.mjs` | Templates for SPX and CasparCG, OGraf graphics and HTML pages that were not made with NoaCG: how they are found, what stays out, and how they go out again |
+| `src/plays.mjs` | Plays such a template the way an SPX server, an OGraf player or CasparCG does, and reads its fields |
+| `src/listen.mjs` | Finds the fields of a page that does not name them: sends values and hears what becomes of them |
 | `src/serve.mjs` | Serves its files as they are |
 | `app/outside.mjs` | The same in the window: its fields and buttons, and a try out of sight |
 | `src/dictate.mjs` | Starts the computer's own dictation |

@@ -312,15 +312,16 @@ test.describe('a field that reaches the screen without being echoed (#929)', () 
     );
   }
 
-  test('the designs measured in #929 pass: a countdown start time, status words, data rows, a figure, a cursor, a QR code', async ({ page }) => {
+  test('the designs measured in #929 pass: a countdown start time, status words, data rows, a figure, a cursor, a QR code, whose row is lit', async ({ page }) => {
     // One design per family the issue listed (and jc02, which the re-measure added). Each field
     // is on screen, only not as the value typed: the start time becomes a countdown, a status
     // word shows in its own machine state, a "Label | value" row draws only for a number, a
     // total is grouped as "900,005", a short name shows beside the maps its side took, the
-    // round being played is an accent class, and a join link is a QR code.
+    // round being played is an accent class, and a join link is a QR code. Whose row is lit is a name
+    // or a number that finds the row (#4753).
     const out: Record<string, string[]> = {};
-    for (const id of ['ss05', 'bug09', 'ig02', 'ig05', 'ig22', 'mr01', 'br01', 'jc02']) out[id] = await unpaintedOn(page, id);
-    expect(out).toEqual({ ss05: [], bug09: [], ig02: [], ig05: [], ig22: [], mr01: [], br01: [], jc02: [] });
+    for (const id of ['ss05', 'bug09', 'ig02', 'ig05', 'ig22', 'mr01', 'br01', 'jc02', 'st01', 'tt01']) out[id] = await unpaintedOn(page, id);
+    expect(out).toEqual({ ss05: [], bug09: [], ig02: [], ig05: [], ig22: [], mr01: [], br01: [], jc02: [], st01: [], tt01: [] });
   });
 
   test('each of them still fails when the field is drawn nowhere', async ({ page }) => {

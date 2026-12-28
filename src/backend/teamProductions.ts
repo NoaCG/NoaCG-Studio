@@ -901,8 +901,14 @@ let running: { userId: string; stop: () => void } | null = null;
 const deletedHere = new Set<string>();
 /** Edits whose save from `token` may have landed without this tab knowing (#4591): `restored` from
  *  the outbox, or sent and not answered. The merge then cannot tell a field a teammate set back from
- *  one they never touched. It holds until the edit starts from another token. */
-const uncertain = new Map<string, { token: string; restored: boolean }>();
+ *  one they never touched. It holds until the edit starts from another token. `sent` are the edit
+ *  times (`Show.updatedAt`) of the records that may have landed: they tell the page's own save (#4674). */
+const uncertain = new Map<string, { token: string; restored: boolean; sent: string[] }>();
+/** Of the saves from `token`, those with no answer yet: the lost ones and the one out now. */
+function sentFrom(id: string, token: string): string[] {
+  const doubt = uncertain.get(id), out = sendingShows.get(id);
+  return [...new Set([...(doubt?.token === token ? doubt.sent : []), ...(out ? [out.updatedAt] : [])])];
+}
 /** The lines that say an uncertain edit was put over a newer version: the next line joins them. */
 const putOverNotes = new Map<string, TeamLine[]>();
 let refreshing: Promise<void> | null = null;
@@ -1136,7 +1142,7 @@ async function refreshOnce(): Promise<void> {
     // Pending before the merge: it keeps the merged copy in the outbox, and a write that throws
     // there must still leave this edit owed rather than read as saved.
     dirty.add(id);
-    uncertain.set(id, { token: edit.token, restored: true });
+    uncertain.set(id, { token: edit.token, restored: true, sent: [...(edit.sent ?? []), edit.local.updatedAt] });
     setSaving(id, 'pending');
     if (newer) {
       mergeOntoHead(owner.userId, id, newer,
@@ -1323,7 +1329,7 @@ function scheduleSave(id: string, draft?: TeamCueDraftText, previous?: Show | nu
       for (const before of anchors) if (before !== draft.after) proofs.push({ ...draft, before, lineage });
     }
     const cueDrafts = rememberCueDrafts(id, local, proofs);
-    retainTeamEdit(running.userId, id, { token: known.token, base: known.doc, local, teamId: known.teamId, updatedBy: known.updatedBy, cueDrafts });
+    retainTeamEdit(running.userId, id, { token: known.token, base: known.doc, local, teamId: known.teamId, updatedBy: known.updatedBy, cueDrafts, sent: sentFrom(id, known.token) });
   } catch (error) {
     setSaving(id, 'failed');
     noteFailure(id, error instanceof Error ? error.message : String(error));
@@ -1377,8 +1383,13 @@ type HeadMerge = { token: string; base: Show; doc: Show; sent: Show; cueDrafts: 
  *  now: an edit made since `mine.sent` is merged on top rather than overwritten. */
 function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 'normalizedCueDrafts'>,
   mine: HeadMerge, now: Show | undefined, restored = false): HeadMerge {
-  const { base, doc, sent: mineSent, cueDrafts } = mine;
+  const { doc, sent: mineSent, cueDrafts } = mine;
   const theirs = head.doc;
+  const doubt = uncertain.get(id)?.token === mine.token ? uncertain.get(id) : undefined;
+  // The newer version is this page's own save whose answer was lost: what is here now was made from it,
+  // so a field set back since is a change (#4674).
+  const landed = head.updatedBy === userId && theirs.updatedAt !== mine.base.updatedAt && !!doubt?.sent.includes(theirs.updatedAt);
+  const base = landed ? theirs : mine.base;
   const latestDrafts = (localCueDrafts.get(id) ?? []).filter(proof =>
     cueTextKey(now ?? {}, proof.cueId) === proof.after);
   // An ordinary text change can revoke a sent draft even if the text later matches again.
@@ -1415,8 +1426,7 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
   // OS1b C2: two teammates' cues of one graphic merged into two OBS scenes get a copy each.
   next = separateMergedScenes(next, theirs);
   // This account's newer version is as a rule the save whose answer was lost: later work goes over it.
-  const doubt = uncertain.get(id);
-  const over = doubt?.token === mine.token && head.updatedBy !== userId ? putOver(base, now ? teamDoc(now) : doc, theirs, next) : [];
+  const over = doubt && head.updatedBy !== userId ? putOver(base, now ? teamDoc(now) : doc, theirs, next) : [];
   uncertain.delete(id);
   if (lost.length > 0 || gathered || over.length > 0) {
     const at = new Date(head.token).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -1435,7 +1445,7 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
   }
   applyServerTeamShow({ ...next, teamId: head.teamId });
   const sent = { ...next, teamId: head.teamId };
-  const pending = remainingCueDrafts(latestDrafts, base, theirs);
+  const pending = remainingCueDrafts(latestDrafts, mine.base, theirs);
   const normalizedNoops = mine.normalizedNoops.filter(result =>
     cueTextKey(now ?? {}, result.cueId) === result.after && cueTextKey(theirs, result.cueId) === result.after
     && cueTextKey(next, result.cueId) === result.after);
@@ -1502,7 +1512,7 @@ async function pushSave(id: string): Promise<void> {
       applyServerTeamShow(sent);
       doc = teamDoc(sent);
       cueDrafts = rememberCueDrafts(id, doc, cueDrafts);
-      retainTeamEdit(owner.userId, id, { token, base, local: sent, updatedBy: known.updatedBy, teamId: known.teamId, cueDrafts });
+      retainTeamEdit(owner.userId, id, { token, base, local: sent, updatedBy: known.updatedBy, teamId: known.teamId, cueDrafts, sent: sentFrom(id, token) });
     }
     for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
       sendingShows.set(id, doc);
@@ -1510,7 +1520,10 @@ async function pushSave(id: string): Promise<void> {
       if (running !== owner || owner.userId !== libraryInUse()) return;
       if (!answer) {
         failure = error ?? 'The save failed.';
-        if (unanswered && uncertain.get(id)?.token !== token) uncertain.set(id, { token, restored: false });
+        if (unanswered) {
+          const doubt = uncertain.get(id);
+          uncertain.set(id, { token, restored: doubt?.token === token && doubt.restored, sent: sentFrom(id, token) });
+        }
         dirty.add(id);
         break;
       }
@@ -1526,7 +1539,7 @@ async function pushSave(id: string): Promise<void> {
           const cueDrafts = rememberCueDrafts(id, current, proofs);
           if (newer?.tab === outboxTab() && newer.token === token && JSON.stringify(current) === JSON.stringify(newer.local)) {
             retainTeamEdit(owner.userId, id, {
-              ...newer, token: answer.updatedAt, base: doc, updatedBy: answer.updatedBy, cueDrafts,
+              ...newer, token: answer.updatedAt, base: doc, updatedBy: answer.updatedBy, cueDrafts, sent: undefined,
             });
           }
         } else {

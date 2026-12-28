@@ -898,7 +898,7 @@ GRAPHICS.forEach(function (g) {
     // A duration never taken holds its start time off air until its first Take (#2117).
     clock.held = clockHeldBefore(CLOCK, clock.held, onAirHere());
     if (msg.t === 'update' && msg.data && msg.data[CLOCK.field] !== undefined) {
-      clock.held = clockAfterUpdate(clock.held, msg.data[CLOCK.field]);
+      clock.held = clockAfterUpdate(clock.held, msg.data[CLOCK.field], CLOCK.stopsAt);
       msg.data[CLOCK.field] = clock.held;
       var failed = noteClockSent(clock.held);
     }

@@ -220,6 +220,27 @@ export function cardTeamNames(teams: readonly Pick<CardTeam, 'nameField' | 'titl
   });
 }
 
+/** Each name in two parts where another begins alike ("Northview Basketball Blue" beside "… Gold"): cut
+ *  short, the first part gives way and the part that tells them apart stays, from its word's start where
+ *  it has one ("Harbour-Red"). `end` is empty otherwise. */
+export function cardNameParts(names: readonly string[]): { start: string; end: string }[] {
+  const lower = names.map((n) => n.toLowerCase());
+  return names.map((name, i) => {
+    let alike = 0;
+    lower.forEach((other, j) => {
+      let n = 0;
+      while (j !== i && other !== lower[i] && n < name.length && other[n] === lower[i][n]) n++;
+      alike = Math.max(alike, n);
+    });
+    if (alike < 4) return { start: name, end: '' };
+    let cut = alike;
+    while (cut > 0 && name[cut] !== ' ' && !/\p{P}/u.test(name[cut - 1])) cut--;
+    // One long word: cut where they differ, never inside a character.
+    if (cut === 0) for (cut = alike; cut > 0 && /[\p{M}\uDC00-\uDFFF]/u.test(name[cut] ?? ''); ) cut--;
+    return cut > 0 ? { start: name.slice(0, cut), end: name.slice(cut) } : { start: name, end: '' };
+  });
+}
+
 /** A figure as the card shows it: a dash where the page has none to show. */
 export function cardFigure(field: string, values: Readonly<Record<string, string>> | null): string {
   if (!values || !Object.prototype.hasOwnProperty.call(values, field)) return '\u2013';

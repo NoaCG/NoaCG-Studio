@@ -97,7 +97,7 @@ import { epochTag, listed, type HeldEntry, type RunReport } from '../control/run
 import { drawTag, settledStart, withSettled } from './settled';
 import { CATCH_UP_TIMING, readGraphic, stoodStill, wait } from './catchUp';
 import { createObsRoad } from './obsRoad';
-import { createObsReport, obsState, sceneParam, scopePayload } from './sceneScope';
+import { createObsReport, obsState, sceneParam, keepLookFiles, scopePayload } from './sceneScope';
 import type { OutputPayload } from '../control/hostedControl';
 import { sceneLinkName, type SceneReport } from '../control/livePath';
 import { TYPED_READER, typedOutputGate, type TypedValues } from '../model/ografTyped';
@@ -300,7 +300,10 @@ async function boot(): Promise<void> {
   let sceneName: string | undefined;
   /** The font files of the graphics left out, by path (./sceneScope.ts `faces`). */
   let sceneFaces = new Map<string, string>();
+  /** The production look's files, by path (./sceneScope.ts `keepLookFiles`). */
+  const lookFiles = new Map<string, string>();
   const scoped = (whole: OutputPayload): OutputPayload => {
+    keepLookFiles(lookFiles, whole);
     if (scene === null) return whole;
     productionKeys = new Set(whole.graphics.map((g) => g.key));
     const scope = scopePayload(whole, scene);
@@ -387,8 +390,9 @@ async function boot(): Promise<void> {
       return placeOnDesign(look, design, Object.keys(values).length > 0 ? values : (heldData(graphic) ?? {}), boxed.get(graphic)?.[design] ?? [], clocks);
     },
     // A scene link draws every Take settled (OS1a R9): no entrance frame on OBS preview or program.
-    // …and finds a face the production ships with a graphic of another scene.
-    ...(scene !== null ? { settled: true, faceAsset: (src: string) => sceneFaces.get(src) ?? null } : {}),
+    ...(scene !== null ? { settled: true } : {}),
+    // A face the production ships with a graphic of another scene, and the look's own files.
+    faceAsset: (src: string) => sceneFaces.get(src) ?? lookFiles.get(src) ?? null,
     sound: 'program',
     soundBudget,
     loadSound: asset => publishedSoundLoader(outputSlug, programAudioVersion)(asset),
@@ -777,6 +781,8 @@ async function boot(): Promise<void> {
       ...swapper,
       apply: (next, progress) => {
         learnBoxes(next);
+        // The logo a graphic was taken with before this version brought its file.
+        stage.restyle();
         return swapper.apply(next, progress);
       },
     },
@@ -1272,17 +1278,18 @@ async function boot(): Promise<void> {
       const prior = mergedData.get(row.graphic);
       const data = msg.data;
       const clockFields: string[] = [];
-      const keepOrigin = (field: string, after = clockValueAfterUpdate) => {
+      const keepOrigin = (field: string, after: (held: string | undefined, incoming: string) => string) => {
         clockFields.push(field);
         if (data[field] === undefined) return;
         merged[field] = after(prior?.[field], data[field]);
       };
-      if (clock) keepOrigin(clock.field);
+      for (const own of [...(clock ? [clock] : []), ...(declared ?? [])]) {
+        keepOrigin(own.field, (was, incoming) => clockValueAfterUpdate(was, incoming, own.stopsAt));
+      }
       // Both speaking clocks, for the same reason: the cue stores the plain allowance forever, so
       // every Take mid-debate re-sends "05:00" over a speech that has moved on (#2161).
       const pair = speakingClocks.get(row.graphic);
       if (pair) { keepOrigin(pair.fieldA, speakingClockAfterUpdate); keepOrigin(pair.fieldB, speakingClockAfterUpdate); }
-      for (const other of declared ?? []) keepOrigin(other.field);
       mergedData.set(row.graphic, merged);
       // AND THE STAGE IS SENT WHAT WE NOW HOLD, not what the row carried. The template runs its
       // own guard against a resend, but it can only compare the value it last RECEIVED — and

@@ -3,8 +3,9 @@
 // folders, made by the same route as `noacg scaffold` and `noacg validate`.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { inWords } from './check.mjs';
-import { leftOut, READ, templatesIn, topOf } from './elsewhere.mjs';
+import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
 import { fieldsOf } from './handedit.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
 import { freshPage } from './page.mjs';
@@ -12,6 +13,8 @@ import { toCsv } from './tables.mjs';
 import { OUTSIDE, readZip } from './zip.mjs';
 
 export const KITS = kits;
+
+const BROKEN = 'This OGraf graphic is not complete: its script is missing, or its manifest cannot be read.';
 
 /** Where NoaCG's own sets lie: the graphics, the Excel file and the picture of each. */
 export const PACKS = 'https://noacg.studio/packs';
@@ -41,20 +44,20 @@ export async function put(folder, files) {
   }
 }
 
-/** @returns {Promise<{ files: Map<string, Buffer>, top: string, out: string[], told: string[], templates: object[] }>} `files`
- *   by name, without the folder that holds all of them. `templates`: what in it was made elsewhere */
+/** @returns {Promise<{ files: Map<string, Buffer>, top: string, out: string[], told: string[], templates: object[], ours: string[], pages: object[] }>}
+ *   `files` by name, without the folder that holds all of them. `templates`: what in it was made elsewhere. Any page is that,
+ *   where nothing says more. `ours` and `pages`: those in NoaCG's form, and those beside them that are not */
 async function unpack(bytes) {
   const all = await readZip(bytes);
-  const names = [...all.keys()].filter((name) => !leftOut([name], false).out.length);
+  const { out, told } = leftOut(all.keys());
+  const names = [...all.keys()].filter((name) => !out.includes(name));
   const top = topOf(names);
   const inside = new Map(names.map((name) => [name.slice(top.length), all.get(name)]));
-  const templates = templatesIn([...inside.keys()], (name) => {
+  const { templates, pages, ours } = sorted([...inside.keys()], (name) => {
     if (inside.get(name).length > READ) throw new Error(`${JSON.stringify(name.split('/').at(-1))} in this ZIP is too large for a page.`);
-    return inside.get(name).toString('utf8');
+    return inLetters(inside.get(name));
   });
-  const { out, told } = leftOut(all.keys(), templates.length > 0);
-  for (const name of out) if (name.startsWith(top)) inside.delete(name.slice(top.length));
-  return { files: inside, top, out, told, templates };
+  return { files: inside, top, out, told, templates: templates.length || ours.length ? templates : pages, ours, pages };
 }
 
 const dataOf = (asset) => {
@@ -108,25 +111,37 @@ function fromJson(text) {
 /**
  * A package or an old project, read and not yet written.
  * @returns {Promise<{ title: string, graphics: { name: string, files?: Map<string, Buffer>, template?: object }[], tables: object[], note?: string, elsewhere?: object }|null>}
- *   null for a file that is something else. `elsewhere`: a template that was made elsewhere, with its `templates` to choose from
+ *   null for a file that is something else. `single`: it is a page, and no ZIP. `elsewhere`: a template that was made elsewhere, with its `templates` to choose from
  */
 export async function readPackage(file) {
   const name = path.basename(file);
   if (/\.json$/i.test(name)) return fromJson((await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
-  if (!/\.zip$/i.test(name)) return null;
-  const bytes = await fs.readFile(file);
-  const { files, told, templates, ...rest } = await unpack(bytes);
+  const single = /\.html?$/i.test(name);
+  if (!single && !/\.zip$/i.test(name)) return null;
+  if (single && (await fs.stat(file)).size > READ) throw new Error(`${name} is too large for a page.`);
+  // A page is one file of a ZIP from here on, so that all that holds for one holds for the other.
+  const bytes = single ? await new JSZip().file(name, await fs.readFile(file), { date: new Date(0) }).generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }) : await fs.readFile(file);
+  const { files, told, templates, ours, pages: others, ...rest } = await unpack(bytes);
+  if (single) {
+    if (!templates.length) throw new Error(`Creator cannot open a page with the name ${name}.`);
+    const beside = asksFor(inLetters(files.get(name)));
+    const note = beside.length ? `${name} asks for other files, such as ${beside.slice(0, 3).join(', ')}. To bring them along, put the whole folder into a ZIP and open that.` : undefined;
+    return { title: templates[0].title, graphics: [], tables: [], note, elsewhere: { bytes, files, templates, single, ...rest } };
+  }
   const note = told.length ? `Not taken from ${name}: ${told.slice(0, 5).join(', ')}${told.length > 5 ? ` and ${told.length - 5} more` : ''}. ${templates.length ? `${told.length > 1 ? 'They are' : 'It is'} in the file again when you export it.` : 'A graphic does not need such files.'}` : undefined;
+  if (templates.some(({ format }) => format === 'html') && [...files.keys()].some((one) => /\.ograf\.json$/i.test(one))) throw new Error(BROKEN);
   if (templates.length) return { title: name.replace(/\.zip$/i, ''), graphics: [], tables: [], note, elsewhere: { bytes, files, templates, ...rest } };
   const names = [...files.keys()];
-  // The page of a graphic is in the highest folder that has one. Several folders are several graphics.
+  // The page of a graphic is in the highest folder that has one of NoaCG's. Several folders are several graphics.
   // A whole show from NoaCG has pages to control it above its graphics, which are none.
   const folderOf = (one) => one.split('/').slice(0, -1).join('/');
   const shows = names.filter((one) => /(^|\/)show_controlpanel\.s?html$/i.test(one)).map(folderOf);
-  const pages = names.filter((one) => /\.html?$/i.test(one) && !/(^|\/)controlpanel\.html$/i.test(one) && !shows.includes(folderOf(one)));
-  const folders = [...new Set(pages.map(folderOf))].filter((one, _, every) => !every.some((other) => other !== one && (other === '' || one.startsWith(`${other}/`))));
+  const folders = [...new Set(ours.map(folderOf))].filter((one, _, every) => !every.some((other) => other !== one && (other === '' || one.startsWith(`${other}/`))));
   if (folders.length) {
-    return { title: name.replace(/\.zip$/i, ''), note, tables: [], graphics: folders.map((folder) => {
+    // A stranger's page beside them does not become one of NoaCG's by that.
+    const strange = others.map(({ at }) => at).filter((one) => !shows.includes(folderOf(one)) && !folders.some((folder) => !folder || one.startsWith(`${folder}/`)));
+    const besides = strange.length ? `Not made with NoaCG, so open ${strange.length > 1 ? 'them' : 'it'} in a ZIP of ${strange.length > 1 ? 'their' : 'its'} own: ${strange.slice(0, 5).join(', ')}${strange.length > 5 ? ` and ${strange.length - 5} more` : ''}.` : undefined;
+    return { title: name.replace(/\.zip$/i, ''), note: [note, besides].filter(Boolean).join(' ') || undefined, tables: [], graphics: folders.map((folder) => {
       const title = folder.split('/').at(-1) || name.replace(/\.zip$/i, '');
       const inside = names.filter((one) => !folder || one.startsWith(`${folder}/`)).map((one) => [folder ? one.slice(folder.length + 1) : one, files.get(one)]);
       const top = inside.map(([one]) => one).filter((one) => /^[^/]+\.html?$/i.test(one) && one !== 'controlpanel.html');
@@ -143,7 +158,7 @@ export async function readPackage(file) {
   }
   if (saved.size) return { title: [...saved.values()][0].title, graphics: [...saved.values()].flatMap((one) => one.graphics), tables: [...saved.values()].length === 1 ? [...saved.values()][0].tables : [] };
   throw new Error(names.some((one) => /\.ograf\.json$/i.test(one))
-    ? 'This OGraf graphic is not complete: its script is missing, or its manifest cannot be read.'
+    ? BROKEN
     : 'There is no graphic in this ZIP.');
 }
 
