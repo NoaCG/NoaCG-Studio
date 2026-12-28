@@ -12,7 +12,7 @@ export interface ParsedDefinition {
   fields: SpxField[];
 }
 
-const DEFINITION_SCRIPT_ID = 'spx-template-definition';
+export const DEFINITION_SCRIPT_ID = 'spx-template-definition';
 
 /**
  * A file field's `extension` that lets a photo be a JPG (#3200). SPX lists a file when its own
