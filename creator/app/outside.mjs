@@ -34,12 +34,15 @@ export class Templates {
   /** By the same address: the last try, for as long as the files stay. */
   #tries = new Map();
   #turn = Promise.resolve();
+  #here = [];
+  #marks = 0;
 
   /** @param {{ frame: (name: string) => object|undefined, window: () => object, folder: string, onChange: () => void }} options
    *   `window` opens one out of sight, `folder` is where a picture for an agent lies */
   constructor(options) { Object.assign(this, options); }
 
   follow(graphics) {
+    this.#here = graphics;
     for (const [origin, { leaving }] of this.#all) if (!graphics.some((one) => one.origin === origin)) clearTimeout(leaving);
     for (const all of [this.#all, this.#tries]) for (const origin of all.keys()) if (!graphics.some((one) => one.origin === origin)) all.delete(origin);
   }
@@ -54,7 +57,8 @@ export class Templates {
       // One without steps goes away by itself.
       on: on && controls?.steps !== 0,
       left: gone.filter((name) => out.includes(name)), missing: gone.filter((name) => !out.includes(name)),
-      empty: tried?.changes === changes && tried.empty === true,
+      // It was tried without what the person typed since.
+      empty: tried?.changes === changes && tried.empty === true && !Object.keys(typed).length,
     };
   }
 
@@ -66,10 +70,20 @@ export class Templates {
   /** The frame of a graphic has loaded, for the first time or because its files changed. What was on comes back. */
   async loaded({ name, origin, elsewhere }) {
     const frame = this.frame(name);
-    if (!frame || await ask(frame, "document.readyState === 'complete' && !globalThis.creatorBegun && (globalThis.creatorBegun = true)") !== true) return;
+    if (!frame) return;
+    const mark = this.#marks += 1;
+    const begun = await ask(frame, `document.readyState === 'complete' && !globalThis.creatorBegun && (globalThis.creatorBegun = ${mark})`);
+    if (begun !== mark && begun !== undefined) return;
+    const controls = begun === undefined ? null : await controlsOf(frame, elsewhere);
+    if (!controls) {
+      // A page that was busy for once is asked again, as long as it is there. One that has loaded since has a mark of its own.
+      await later(LATER);
+      await ask(frame, `globalThis.creatorBegun === ${mark} && (globalThis.creatorBegun = 0)`);
+      const now = this.#here.find((one) => one.origin === origin);
+      if (now) await this.loaded(now);
+      return;
+    }
     const one = this.#about(origin);
-    const controls = await controlsOf(frame, elsewhere);
-    if (!controls) return;
     Object.assign(one, { controls, format: elsewhere.format });
     if (one.on) await this.#press(frame, one, 'play', valuesFor(elsewhere, controls, one.typed));
     else await this.#hear(frame, one);

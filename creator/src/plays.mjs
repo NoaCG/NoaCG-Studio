@@ -14,12 +14,15 @@ function around() {
   addEventListener('error', (event) => { if (event.message) fault(event.message); });
   addEventListener('unhandledrejection', ({ reason }) => fault(reason));
   addEventListener('securitypolicyviolation', ({ blockedURI }) => { if (asked.size < 20) asked.add(short(blockedURI)); });
+  let own; // how many faults the page had before anything was pressed
   /** @param {object} does by the names of the buttons */
   const offer = (does, more) => Object.defineProperty(window, 'creatorTemplate', { value: Object.freeze({
     ...more,
     /** Presses a button. An animation can take longer than anybody waits here.
      *  @returns {Promise<boolean>} false only for a page that loads again first */
     async press(what, ...args) {
+      // What an earlier press brought is over. A Stop also comes by itself, and nobody has read it then.
+      if (what !== 'stop') faults.length = Math.min(faults.length, own ??= faults.length);
       try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch (error) { fault(error); return true; }
     },
     said: () => ({ asked: [...asked], faults: [...faults] }),

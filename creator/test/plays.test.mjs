@@ -117,6 +117,25 @@ test('the time of a template begins when it plays, not while it loads again', as
   assert.equal(more.again, false);
 });
 
+test('a page that was busy for once gets its fields and plays, and only once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const graphic = { name: 'a', origin: 'http://a', changes: 0, elsewhere: { format: 'spx', came: 'a.zip', out: [] }, missing: () => [] };
+  // Its first answer comes too late, or its second one.
+  for (const late of [0, 1]) {
+    const calls = [];
+    const one = page('function play() { calls.push("in"); } window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", title: "Name", value: "Lee" }] };', { calls, document: { readyState: 'complete' } });
+    let asked = 0;
+    const templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => { const said = structuredClone(await one.run(script)); return (asked += 1) - 1 === late ? new Promise(() => {}) : said; } }), window() {}, folder: '', onChange() {} });
+    templates.follow([graphic]);
+    let done = false;
+    void templates.loaded(graphic).then(() => { done = true; });
+    for (let i = 0; i < 100 && !done; i += 1) { t.mock.timers.tick(500); await new Promise((resolve) => { setImmediate(resolve); }); }
+    assert.deepEqual(templates.of(graphic).controls.fields.map(({ title }) => title), ['Name'], `${late}`);
+    await templates.loaded(graphic);
+    assert.deepEqual(calls, ['in'], `${late}`);
+  }
+});
+
 test('each Play loads an SPX template again, and Continue after its last step takes it off', async () => {
   const kept = new Map();
   const calls = [];
@@ -186,6 +205,21 @@ test('a page that stops answering at any moment is given up, and the next one ha
     for (const { ok, output } of await Promise.all(both)) assert.deepEqual([ok, output], stuck && stuck !== 'capture' ? [false, STUCK] : [true, ''], `${stuck}`);
     assert.equal(ended, stuck ? 22 : 2);
   }
+});
+
+test('a graphic that is empty with its own texts is not called so after the person typed some', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const blank = { isEmpty: () => false, toBitmap: () => Buffer.alloc(4), resize: () => blank, toPNG: () => Buffer.alloc(0) };
+  const executeJavaScript = async (code) => (/creatorBegun = (\d+)/.test(code) ? Number(/creatorBegun = (\d+)/.exec(code)[1]) : /said/.test(code) ? { faults: [], asked: [] } : { fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }] });
+  const templates = new Templates({ window: () => ({ loadURL: async () => {}, isDestroyed: () => false, destroy() {}, webContents: { executeJavaScript, capturePage: async () => blank, insertCSS: async () => 'key' } }), frame: () => ({ executeJavaScript }), folder: root, onChange() {} });
+  const graphic = { name: 'a', origin: 'http://a', address: 'http://a', changes: 0, width: 100, height: 100, elsewhere: { format: 'spx', came: 'a.zip', out: [] }, missing: () => [] };
+  await templates.loaded(graphic);
+  let done = false;
+  void templates.tryOut(graphic).then(() => { done = true; });
+  for (let i = 0; i < 100 && !done; i += 1) { t.mock.timers.tick(500); await new Promise((resolve) => { setImmediate(resolve); }); }
+  assert.equal(templates.of(graphic).empty, true);
+  templates.type(graphic, 'f0', 'Lee');
+  assert.equal(templates.of(graphic).empty, false);
 });
 
 test('a frame in a template asks for what that template may ask for', () => {
@@ -323,10 +357,14 @@ test('an OGraf graphic that refused its texts plays once they are right', async 
     const run = ografPage(graphic);
     await run(presses('play', { code: '' }));
     await run(presses('update', { code: 'ab' }));
-    assert.match(structuredClone(await run(says())).faults[0], /The code is too short/);
+    await run(presses('stop', {}));
+    const { faults } = structuredClone(await run(says()));
+    assert.equal(faults.filter((one) => /The code is too short/.test(one)).length, 1);
     await run(presses('play', { code: 'abc' }));
     await run(presses('play', { code: 'abcd' }));
     assert.deepEqual(calls, ['load ', 'remove', 'load ab', 'remove', 'load abc', 'play', 'play']);
+    // What it said to the wrong ones is over.
+    assert.deepEqual(structuredClone(await run(says())).faults, []);
     assert.equal(elements, 3);
   }
 });
