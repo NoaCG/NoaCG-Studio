@@ -190,6 +190,9 @@ export async function graphicAbout(folder, entry) {
   return { type, fields: fieldsOf(await text(entry)), template: { js: await text('js', 'template.js') }, assets: pictures.map((name) => ({ path: `images/${name}` })) };
 }
 
+/** Whether a newer table has every column of the one before. */
+export const sameColumns = ([before], [after]) => before.some((name) => name.trim()) && before.every((name) => !name.trim() || after.some((one) => norm(one) === norm(name)));
+
 /** A column that tells the rows apart: one that says so, or the first where every cell differs. */
 function keyColumn([header, ...rows]) {
   const apart = (at) => { const cells = rows.map((row) => (row[at] ?? '').trim()); return cells.every(Boolean) && new Set(cells).size === cells.length; };

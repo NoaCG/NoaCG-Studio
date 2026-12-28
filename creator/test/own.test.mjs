@@ -447,6 +447,118 @@ test('a table that does not fit says so and changes nothing', async () => {
   assert.deepEqual(await values(one), { f0: 'Maya', f1: 'Host' });
 });
 
+/** An election evening: two graphics, connected as an agent does it to two sheets of one file. */
+async function evening() {
+  const [one, two] = await graphics();
+  const at = file('results-20-15.xlsx', await workbook(results({})));
+  await bench.own.add([at]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({
+    [one]: { table: 'results-20-15 Parties.csv', lists: { f1: '{Party} | {Share}' } },
+    [two]: { table: 'results-20-15 People.csv', columns: { f0: 'Who', f1: 'Votes' }, row: { column: 'Who', value: 'Lee' } },
+  }));
+  await bench.setText({ graphic: one, selector: '#f1', text: 'North | 21\nSouth | 19' });
+  await bench.setText({ graphic: two, selector: '#f0', text: 'Lee' });
+  await bench.setText({ graphic: two, selector: '#f1', text: '50' });
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), fs.readFileSync(path.join(project, 'material', 'data.json'), 'utf8').replace(/,\s*"hand": \{[^}]*\}/g, ''));
+  await bench.settled();
+  return { one, two, at };
+}
+const results = ({ parties = [['North', '21'], ['South', '19']], people = [['Aino', '70'], ['Lee', '50']], heads = ['Party', 'Share'] }) => ({ Parties: [heads, ...parties], People: [['Who', 'Votes'], ...people] });
+const NEWER = { parties: [['South', '22'], ['North', '20']], people: [['Lee', '90'], ['Aino', '80']] };
+const linked = () => JSON.parse(kept('data.json'));
+
+test('a newer file with another name changes nothing until the person says so, and then all graphics in one step', async () => {
+  const { one, two } = await evening();
+  const before = [await values(one), await values(two)];
+  await bench.own.add([file('results-22-40.xlsx', await workbook(results(NEWER)))]);
+  await bench.settled();
+  const { newer } = await bench.view();
+  assert.deepEqual([newer.name, newer.instead.map(({ name, graphics }) => [name, graphics])], ['results-22-40.xlsx', [['results-20-15.xlsx', 2]]]);
+  assert.deepEqual([await values(one), await values(two)], before);
+
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  await bench.settled();
+  assert.deepEqual([await values(one), await values(two)], [{ f0: 'Maya', f1: 'South | 22\nNorth | 20' }, { f0: 'Lee', f1: '90' }]);
+  let view = await bench.view();
+  assert.equal(view.newer, null);
+  assert.match(view.notice, /^2 graphics follow results-22-40\.xlsx now\.$/);
+  assert.equal(linked()[one].table, 'results-22-40 Parties.csv');
+  // Both files are still there, and one Undo takes all of it back.
+  assert.equal(view.tables.length, 4);
+  await bench.undo();
+  assert.deepEqual([await values(one), await values(two)], before);
+  assert.equal(linked()[two].table, 'results-20-15 People.csv');
+  // The same file once more asks once more.
+  await bench.own.add([path.join(root, 'from', 'results-22-40.xlsx')]);
+  assert.equal((await bench.view()).newer.instead.length, 1);
+  await bench.redo();
+  // The third file of the evening takes the place of the second.
+  await bench.own.add([file('results-23-10.xlsx', await workbook(results({ people: [['Lee', '95']] })))]);
+  view = await bench.view();
+  assert.deepEqual(view.newer.instead.map(({ name }) => name), ['results-22-40.xlsx']);
+  await bench.own.takeNewer(view.newer.id, null);
+  await bench.settled();
+  view = await bench.view();
+  assert.deepEqual([view.newer, await values(two)], [null, { f0: 'Lee', f1: '90' }]);
+});
+
+test('what a person wrote stays with a newer file, and a row that is gone is told and not guessed', async () => {
+  const { one, two } = await evening();
+  await bench.setText({ graphic: one, selector: '#f1', text: 'By hand' });
+  await bench.own.add([file('late.xlsx', await workbook(results({ ...NEWER, people: [['Aino', '80']] })))]);
+  let { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  await bench.settled();
+  assert.deepEqual([await values(one), await values(two)], [{ f0: 'Maya', f1: 'By hand' }, { f0: 'Lee', f1: '50' }]);
+  const { notice } = await bench.view();
+  assert.match(notice, /keeps what was changed by hand: Role\./);
+  assert.match(notice, /stays as it was\. "Lee" is not one row/);
+  // Once the row is back, the newer file reaches it.
+  file('late.xlsx', await workbook(results({ ...NEWER, people: [['Aino', '80'], ['Lee', '91']] })));
+  await bench.own.refresh('late People.csv');
+  assert.deepEqual(await values(two), { f0: 'Lee', f1: '91' });
+  // A graphic that follows no table is named: its numbers can be old ones.
+  await bench.own.follow(two, null);
+  await bench.own.add([file('last.xlsx', await workbook(results({})))]);
+  ({ newer } = await bench.view());
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  assert.match((await bench.view()).notice, /Not connected to a table, so unchanged: /);
+});
+
+test('a file of which only some sheets fit is not offered, and says which', async () => {
+  const { one } = await evening();
+  await bench.own.add([file('odd.xlsx', await workbook(results({ heads: ['Party', 'Seats'] })))]);
+  const view = await bench.view();
+  assert.equal(view.newer, null);
+  assert.match(view.notice, /still follow results-20-15\.xlsx\. In odd\.xlsx these sheets are missing or have other columns: Parties\./);
+  assert.equal(linked()[one].table, 'results-20-15 Parties.csv');
+  // One that has nothing to do with it asks and says nothing, and neither does the same file again.
+  await bench.own.add([file('guests.xlsx', await workbook({ Guests: GUESTS }))]);
+  assert.deepEqual([(await bench.view()).newer, (await bench.view()).notice], [null, null]);
+  await bench.own.add([path.join(root, 'from', 'results-20-15.xlsx')]);
+  assert.equal((await bench.view()).newer, null);
+});
+
+test('a newer table that is chosen under a graphic keeps the connection that an agent made', async () => {
+  const { one, two } = await evening();
+  await bench.own.add([file('results-22-40.xlsx', await workbook(results(NEWER)))]);
+  await bench.own.follow(one, 'results-22-40 Parties.csv');
+  await bench.own.follow(two, 'results-22-40 People.csv');
+  assert.deepEqual([await values(one), await values(two)], [{ f0: 'Maya', f1: 'South | 22\nNorth | 20' }, { f0: 'Lee', f1: '90' }]);
+  assert.deepEqual(linked()[two], { table: 'results-22-40 People.csv', columns: { f0: 'Who', f1: 'Votes' }, row: { column: 'Who', value: 'Lee' } });
+  // Every graphic has it now, so there is nothing left to ask.
+  assert.equal((await bench.view()).newer, null);
+});
+
+test('a table without one of the columns says what it leaves as it was', async () => {
+  const [one] = await graphics();
+  await bench.own.add([file('players.csv', CSV), file('names.csv', 'Nr,Name\n1,Olga\n')]);
+  await bench.own.follow(one, 'players.csv');
+  await bench.own.follow(one, 'names.csv');
+  assert.deepEqual(await values(one), { f0: 'Olga', f1: 'Coach' });
+  assert.match((await bench.view()).notice, /Not in the new table, so unchanged: Role\./);
+});
+
 test('what an agent connected is refreshed too', async () => {
   const [one] = await graphics();
   await bench.own.add([file('p.csv', CSV.replace('Name', 'Player'))]);
