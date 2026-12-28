@@ -51,7 +51,7 @@ const STRATA = ['lower-third', 'scoreboard', 'clock', 'quiz', 'credits', 'score-
 const sha = (s) => createHash('sha256').update(s ?? '').digest('hex');
 
 /** The Chromium build `text` was recorded on; another build lays text out differently. */
-const RECORDED_ON = '149.0.7827.55';
+const RECORDED_ON = '161.0.8219.4';
 /** Percentage points a font size may move and still match, as in the 51-file harness. */
 const TOLERANCE = 1;
 

@@ -816,9 +816,12 @@ test('a proposal against the artwork edge still has grips you can grab', async (
   // vertical drag is small on purpose: a bigger one collapses the box onto its minimum size,
   // where the clamp — not the grip — decides the result and the test proves nothing.
   const grip = (await page.getByTestId('erase-proposal-grip-nw').boundingBox())!;
-  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  // The surface's corner is rounded, so the grip's very middle lies just outside what it shows.
+  // The press goes where a person aims: into the quarter of the grip that is drawn.
+  const at = { x: grip.x + grip.width * 0.75, y: grip.y + grip.height * 0.75 };
+  await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-  await page.mouse.move(grip.x + grip.width / 2 + 24, grip.y + grip.height / 2 + 4, { steps: 4 });
+  await page.mouse.move(at.x + 24, at.y + 4, { steps: 4 });
   await page.mouse.up();
 
   // The press landed on the grip, so the box resized from its own corner: the far edges held.
