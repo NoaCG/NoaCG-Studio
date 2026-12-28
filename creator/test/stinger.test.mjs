@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { makeStinger, ratesFor, transitionIn } from '../src/stinger.mjs';
+import { makeStinger, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stinger-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -34,6 +34,19 @@ test('only a transition is offered, with the frame rate it was made for', async 
   assert.deepEqual(await transitionIn(graphic('sting', made('transition', 25))), { rate: '25' });
   assert.deepEqual(await transitionIn(graphic('odd', made('transition', 48))), { rate: '50' });
   for (const folder of [graphic('strap', made('lower-third', 50)), graphic('half', '{ "v_noacg"'), graphic('bare'), path.join(root, 'gone')]) assert.equal(await transitionIn(folder), null);
+});
+
+test('the sound that lies with a graphic is found, and of several the newest', async () => {
+  const folder = path.join(root, 'with-sound');
+  fs.mkdirSync(path.join(folder, 'audio', 'old.wav'), { recursive: true });
+  assert.equal(await soundIn(folder), null, 'a folder is no sound');
+  assert.equal(await soundIn(path.join(root, 'gone')), null);
+  const lay = (name, at) => { const file = path.join(folder, name); fs.writeFileSync(file, 'x'); fs.utimesSync(file, at, at); return file; };
+  const first = lay('Whoosh.WAV', 1000);
+  lay('whoosh.mp3', 3000);
+  assert.equal(await soundIn(folder), first);
+  const second = lay(path.join('audio', 'whoosh-2.wav'), 2000);
+  assert.equal(await soundIn(folder), second);
 });
 
 test('the command is told the program, its rate, the sound and the values on the picture', async () => {
