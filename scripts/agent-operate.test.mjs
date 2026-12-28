@@ -684,4 +684,6 @@ test('#4878: an agent\'s All out counts from its press, with nothing up too, and
   assert.equal((await press('all-out')).outcome, 'ran');
   assert.deepEqual([page.made, calls], [[7], [['out', 'Name']]]);
   assert.equal((await press('out', 'c1')).outcome, 'refused');
+  page.verbs.outGraphic = async () => ({ ok: false, note: 'A later press replaced it.', replaced: true });
+  assert.equal((await press('all-out')).outcome, 'ran', 'taken again since: nothing failed');
 });
