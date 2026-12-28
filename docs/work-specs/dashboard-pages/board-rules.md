@@ -1,0 +1,60 @@
+# Step 3: the board, its pages and Arrange
+
+The rules of the third step of [the plan](spec.md). The presses keep [their own rules](press-rules.md); R9 there is connected here.
+
+## B1. Who meets it
+
+Nothing on the page changes until a tab is opened with `?dashboard` in the app's address. The tab remembers it. No link, menu or guide names it. The one change for
+everybody is in what holds a live card's Play after an unanswered Take: an Out, an All out or another screen's cue that landed since now ends the hold, instead of the
+30 seconds alone.
+
+## B2. What stays where it is
+
+The monitors, TAKE, Out, All out, the status line and every key work as they do beside the rundown. The board stands where the cue editor stands. The editor, the pins and the
+live cards stay mounted and are not shown; *Edit cue* opens them over the rundown's column. The rundown's column can be folded away. Opening the view, turning a page and
+arranging send nothing. No graphic on air is loaded again by any of them.
+
+## B3. The page that is open
+
+- It belongs to this computer, with the view and the fold, by production.
+- Page Up and Page Down turn the page, not while text is typed, a dialog or a menu is open, or a cue of the show has that key.
+- A press is over when the page turns: a finger that is down then sends nothing.
+- When somebody else deletes the open page, the nearest one shows and the status line says so.
+
+## B4. A button and its press
+
+- What it shows and offers is `buttonState` on the facts of this drawing; what a press does is `createButtonPresses` on the facts of that moment.
+- The drawn time is taken after the page has drawn (a layout effect). It covers every button of every page, so the wait of a cue holds when the page turns.
+- One finger, one press: `pointerId`, or the key's name. The end of it is heard on the window, and what it ended on is asked of the place under it. A lost press (the window
+  loses the focus, the tab is hidden, the pointer is cancelled) sends nothing.
+- A click that no finger, mouse or key made is a press of a screen reader.
+- After a press by mouse or touch the button has no focus, so Space is TAKE's. Held Enter counts once.
+- After sleep or a hidden tab the page says "not known" until it has read the log again.
+
+## B5. Arrange
+
+- While it is on, a press on the board chooses the button to change, sends nothing and says "Arranging: nothing was sent."
+- Each edit is made on the newest saved pages, not on those of the drawing. One that no longer fits (its page, group or button is gone) changes nothing and says so.
+- Undo and Redo go back over this Arrange only. A step is taken back by the merge that two people's edits take (`mergeDashboardPages`): what somebody else changed since stays theirs, and that is said.
+- Ctrl+Z and Delete never reach the rundown while Arrange is on.
+- A page always has a group. Removing a page or a group removes buttons, never a cue.
+- Every button, group and page keeps its id wherever it moves. No id is used twice.
+
+## B6. Fill from the rundown
+
+- Offered while no page has a button. A group for each folder with its graphics, in the rundown's order, then the other graphics.
+- Clips, sound, devices and folders are left out in this step, and the status line says how many.
+- If somebody else has put a button on a page meanwhile, it changes nothing and theirs shows. Two at the same moment make one page, `first`, and the merge keeps the saved one.
+
+## Failure cases of this step
+
+| Case of the plan | How it is met | Test |
+|---|---|---|
+| 2 Space or Enter presses again after a click | B4, no focus left | browser |
+| 3 a press in Arrange goes on air | B5 | browser |
+| 5 the page changes under a finger | the button's id and the drawn offer at the down | Node and browser |
+| 6 a page turn just before a press | B3 | browser |
+| 8 somebody deletes the open page | B3 | Node |
+| 12 two people Fill, or Undo after the other's change | B5, B6 | Node |
+| 13 Arrange left on | B5 | browser |
+| 22 Page Down is a cue's own key | B3 | browser |
