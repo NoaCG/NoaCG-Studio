@@ -200,17 +200,20 @@ test('values are written into the page and its list of fields', async (t) => {
 test('a text that was replaced in one graphic is found in the others, and nothing by chance', () => {
   const before = { lines: { f0: '7 | Aino | Icebreakers\n9 | Lee | Foxes' }, bug: { f0: 'ICEBREAKERS', f1: '7' }, soon: { f0: 'Foxes against Icebreakers' }, other: { f0: 'Icebreakersson' } };
   const after = { ...before, lines: { f0: '9 | Lee | Foxes\n8 | Aino | Icebears' } };
-  assert.deepEqual(stillThere(before, after), [{ text: 'Icebreakers', graphics: ['bug', 'soon'] }]);
-  assert.deepEqual(stillThere(before, before), []);
+  const old = [['Nr', 'Name', 'Team'], ['7', 'Aino', 'Icebreakers'], ['9', 'Lee', 'Foxes']];
+  assert.deepEqual(stillThere(before, after, old), [{ text: 'Icebreakers', graphics: ['bug', 'soon'] }]);
+  assert.deepEqual(stillThere(before, before, old), []);
   // Rows that changed places replaced nothing.
-  assert.deepEqual(stillThere(before, { ...before, lines: { f0: '9 | Lee | Foxes\n7 | Aino | Icebreakers' } }), []);
+  assert.deepEqual(stillThere(before, { ...before, lines: { f0: '9 | Lee | Foxes\n7 | Aino | Icebreakers' } }, old), []);
+  // A sample text came from no spreadsheet.
+  assert.deepEqual(stillThere(before, after, [['Nr', 'Name']]), []);
   // The new name can hold the old one, and numbers are elsewhere by chance.
-  assert.deepEqual(stillThere({ a: { f0: 'Foxes', f1: '0.4' }, b: { f0: '-0.4' } }, { a: { f0: 'Foxes HC', f1: '-0.4' }, b: { f0: '-0.4' } }), []);
-  assert.deepEqual(stillThere({ a: { f0: '24:18' }, b: { f0: '24:18' } }, { a: { f0: '25:18' }, b: { f0: '24:18' } }), []);
+  assert.deepEqual(stillThere({ a: { f0: 'Foxes', f1: '0.4' }, b: { f0: '-0.4' } }, { a: { f0: 'Foxes HC', f1: '-0.4' }, b: { f0: '-0.4' } }, [['Foxes', '0.4']]), []);
+  assert.deepEqual(stillThere({ a: { f0: '24:18' }, b: { f0: '24:18' } }, { a: { f0: '25:18' }, b: { f0: '24:18' } }, [['24:18']]), []);
   // Another match is no other name, while the league table still has both teams.
   const match = [{ next: { f0: 'Foxes', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }, { next: { f0: 'Wolves', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }];
-  assert.deepEqual(stillThere(...match, [['Place', 'Team'], ['1', 'FOXES'], ['2', 'Bears'], ['3', 'Wolves']]), []);
-  assert.deepEqual(stillThere(...match), [{ text: 'Foxes', graphics: ['league'] }]);
+  assert.deepEqual(stillThere(...match, old, [['Place', 'Team'], ['1', 'FOXES'], ['2', 'Bears'], ['3', 'Wolves']]), []);
+  assert.deepEqual(stillThere(...match, old), [{ text: 'Foxes', graphics: ['league'] }]);
 });
 
 test('a text file is no table', () => {

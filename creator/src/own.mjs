@@ -676,20 +676,25 @@ export class Own {
     })));
   }
 
-  /** The texts of the graphics that have a spreadsheet. What the others hold did not come from one: sample texts. */
+  /** What is there before a spreadsheet is read again: the texts of all graphics, and those that came from one. */
   async #filled() {
     const { project } = this.bench;
-    const known = { ...await this.#links(project), ...project.sheets };
-    return Object.fromEntries(Object.entries(await this.#texts()).filter(([name]) => Object.hasOwn(known, name)));
+    const texts = await this.#texts();
+    const sheets = Object.keys(project.sheets ?? {}).flatMap((graphic) => Object.values(texts[graphic] ?? {}));
+    return { texts, read: [...await this.#used(), sheets] };
+  }
+
+  /** The rows of all tables that graphics follow. */
+  async #used() {
+    const { project } = this.bench;
+    const used = new Set(Object.values(await this.#links(project)).map(({ table }) => table));
+    return (await Promise.all([...used].map((name) => this.#rows(project, name).catch(() => [])))).flat();
   }
 
   /** Names the graphics that still show a text which a spreadsheet has just replaced in another one.
    *  @param {string[][]} [read] a spreadsheet that is not one of the tables */
   async #still(was, read = []) {
-    const { project } = this.bench;
-    const used = new Set(Object.values(await this.#links(project)).map(({ table }) => table));
-    const rows = await Promise.all([...used].map((name) => this.#rows(project, name).catch(() => [])));
-    const all = stillThere(was, await this.#texts(), [...read, ...rows.flat()]);
+    const all = stillThere(was.texts, await this.#texts(), was.read, [...read, ...await this.#used()]);
     const more = all.length > 3 ? [`${all.length - 3} more old texts are still in other graphics.`] : [];
     return [...all.slice(0, 3).map(({ text, graphics }) => `“${text}” is still in ${list(graphics.map((one) => this.#titleOf(one)))}.`), ...more];
   }

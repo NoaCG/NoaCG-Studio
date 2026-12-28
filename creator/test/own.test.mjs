@@ -575,6 +575,13 @@ test('after a refresh the graphics that still show the old name are named', asyn
   assert.equal((await values(two)).f1, 'Foxes against Icebreakers');
   await bench.own.refresh('teams.csv');
   assert.match((await bench.view()).notice, /Nothing new/);
+  // Also after a newer file, while the older one stays in the project.
+  await bench.own.add([file('teams-2.csv', 'Nr,Name,Role\n1,Foxes,Visitors\n')]);
+  await bench.setText({ graphic: two, selector: '#f1', text: 'Icebears' });
+  const { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  assert.equal((await values(one)).f0, 'Foxes');
+  assert.match((await bench.view()).notice, /“Icebears” is still in /);
 });
 
 test('another match beside the league table names no graphic, and neither do colors and choices', async () => {

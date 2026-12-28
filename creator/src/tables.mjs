@@ -344,20 +344,22 @@ const holds = (all, one) => {
  * Another choice is no other name: a text that a table in use still holds is left out.
  * @param {Record<string, Record<string, string>>} before the texts of all graphics
  * @param {Record<string, Record<string, string>>} after
+ * @param {string[][]} old rows of all tables in use before. A text that was in none is a sample or typed by hand
  * @param {string[][]} [rows] of all tables in use, as they are now
  * @returns {{ text: string, graphics: string[] }[]}
  */
-export function stillThere(before, after, rows = []) {
+export function stillThere(before, after, old, rows = []) {
   const low = (text) => text.toLowerCase();
   const other = (graphic, field) => Boolean(before[graphic]) && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '');
   const now = new Set(rows.flat().flatMap(textsIn).map(low));
+  const had = new Set(old.flat().flatMap(textsIn).map(low));
   const gone = new Set();
   // A long list is often in many graphics, so each text is looked at once.
   const shown = new Map();
   for (const graphic of Object.keys(after)) {
     for (const [field, value] of Object.entries(after[graphic])) {
       if (other(graphic, field)) {
-        for (const text of textsIn(before[graphic][field])) gone.add(text);
+        for (const text of textsIn(before[graphic][field])) if (had.has(low(text))) gone.add(text);
         for (const text of textsIn(value)) now.add(low(text));
       } else for (const text of textsIn(value).map(low)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
     }
