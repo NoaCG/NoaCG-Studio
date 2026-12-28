@@ -179,3 +179,7 @@ test('the cells to type in are the ones without a lock', async () => {
   assert.deepEqual([first, ...rest].map((p) => [p.range.sheetId, p.warningOnly]), [[4, true], [9, true]]);
   assert.ok(first.unprotectedRanges.every((r) => r.sheetId === 4));
 });
+
+test('no header of ours cuts the page off from Google’s window', async () => {
+  assert.doesNotMatch(await readFile('vercel.json', 'utf8'), /Cross-Origin-Opener-Policy/i);
+});

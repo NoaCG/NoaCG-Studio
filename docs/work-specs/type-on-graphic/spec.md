@@ -700,7 +700,7 @@ The reader is today's reader of a shared Sheet, unchanged. New are only the perm
    Google's own two addresses only (`www.googleapis.com`, `sheets.googleapis.com`), and is forgotten when the card closes. It is never stored, logged, put in an address or an error, or sent to NoaCG.
    No key that renews itself is asked for, and there is no client secret. Google is asked directly in the press, before anything is waited for, also at "Try again", or browsers block its window; so the button waits
    for Google's script. The script comes only from `https://accounts.google.com/gsi/client`. It stays in the page until a reload and could read what the page can, as any script could; Google does not support a copy of our own.
-3. **NoaCG uses it for these four things**: make the file, read its tab numbers, write its first tab and put a warning on typing in the NoaCG tab, and let anyone with the link view it.
+3. **NoaCG uses it for these four things**: make the file, read its tab numbers, put a warning on typing in the cells that are not for typing, and let anyone with the link view it. The first tab's words are in the workbook before it goes up.
    It lists nothing, opens no other file, deletes nothing and changes nothing afterwards. Later reading goes by the link, without a permission.
 4. **Without our Google client the button is not there.** Its id is public and works from `https://noacg.studio` only, so the button shows only where the page's own address is that one.
 
@@ -729,7 +729,7 @@ The reader is today's reader of a shared Sheet, unchanged. New are only the perm
 14. It is a shared Sheet like any other: Pause, Disconnect, "Another sheet…" and the warnings are today's. The person ends NoaCG's permission in their Google account, which ends every permission given to the same Google project, a later sign-in with Google too; the Sheet goes on feeding, because reading needs only the link.
     To stop reading, they disconnect it or take the link away. A connected graphic keeps its last value then, as today.
 15. **An emptied value can wait for an error above it.** The link gives cells as plain text, which cannot tell a value emptied on purpose from a cell that a broken formula left empty. So the reader holds empty values under an error, to the next filled one
-    or, for `#REF!`, to the end of the tab. In an Excel file it can tell. To keep this small, the NoaCG tab has the lists' rows last. The first tab says it.
+    or, for `#REF!`, to the end of the tab. In an Excel file it can tell. To keep this small, the NoaCG tab of the file made from a production has the lists' rows last; a kit's keeps its order. The first tab says it.
 
 It works in every browser, so Firefox and Safari have a way too. The Excel button stays, and a production has one of the two, as part 3's offer needs a production without a sheet or a file.
 
