@@ -108,13 +108,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           # The E2E protection check below diffs against the change's base.
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -291,13 +299,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           # The plan IS a diff, so the default shallow clone has nothing to diff against.
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -797,10 +813,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -963,12 +985,20 @@ jobs:
       # that ("Invalid symmetric difference expression").
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -1079,10 +1109,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1130,10 +1166,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1181,10 +1223,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1281,10 +1329,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1364,12 +1418,20 @@ jobs:
       # change against the main it was merged onto.
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -1464,10 +1526,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1504,10 +1572,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1589,13 +1663,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           # Production's build commit and the Companion tags are read from history.
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v5
@@ -1658,12 +1740,20 @@ jobs:
       # carries the write scopes and runs only on main and in the merge group.
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           sparse-checkout: scripts
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           sparse-checkout: scripts
 
@@ -1921,14 +2011,23 @@ jobs:
 
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           fetch-depth: 60
           # The quarantine and revert pushes use this credential.
           token: ${{ steps.bot.outputs.token || github.token }}
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 60
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 60
           token: ${{ steps.bot.outputs.token || github.token }}
