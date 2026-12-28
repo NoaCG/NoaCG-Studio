@@ -28,7 +28,7 @@ async function packaged(page: Page, last = 'Final'): Promise<Map<string, string>
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const { withPinnedGraphic, withPinnedItem } = await __noacgImport('/src/model/profile.ts');
-    const id = shows.createShowNamed('Card Night').id;
+    const id = shows.createShowNamed('Card Night, the last evening of the winter league').id;
     const show = () => shows.loadShows().find((s) => s.id === id)!;
     const pool = [[SCORE, variantById('sb03')!, 20], ['Podiums', variantById('sb22')!, 20], ['Strap', variantsFor('lower-third')[0], 21]] as const;
     for (const [name, variant, layer] of pool) {
@@ -326,8 +326,8 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
       }),
     );
     expect(outside, `${width}: nothing cut off`).toEqual([]);
-    const wide = await ctl.evaluate(() => Array.from(document.querySelectorAll('.pd-card, .pin-chip')).filter((el) => el.getBoundingClientRect().right > innerWidth).length);
-    expect(wide, `${width}: no sideways scroll`).toBe(0);
+    expect(await ctl.evaluate(() => document.querySelector('main')!.scrollWidth - innerWidth), `${width}: no sideways scroll`).toBeLessThanOrEqual(0);
+    await expect(ctl.locator('#v-allout'), `${width}: a long show name leaves All out in the window`).toBeInViewport({ ratio: 1 });
     if (width === 375) expect((await a.plus.boundingBox())!.height, 'a finger’s height').toBeGreaterThanOrEqual(40);
     await a.out.click();
     await expect(a.state).toHaveText('Off air');

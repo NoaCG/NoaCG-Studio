@@ -166,10 +166,11 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
      header never moves. */
   header { display:flex; align-items:center; gap:10px; height:50px; padding:0 14px; flex:none;
     border-bottom:1px solid var(--line); background:var(--panel); }
-  header h1 { font-size:14px; margin:0; font-weight:600; white-space:nowrap; }
+  /* A long show name gives way: All out never leaves the window. */
+  header h1 { font-size:14px; margin:0; font-weight:600; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   header h1 span { color:var(--dim); font-weight:400; }
   .mode { font-size:11px; font-weight:700; letter-spacing:.1em; padding:3px 10px; border-radius:99px;
-    color:var(--dim); border:1px solid var(--line); white-space:nowrap; }
+    color:var(--dim); border:1px solid var(--line); white-space:nowrap; flex:none; }
   .mode.on { color:var(--ok); background:rgba(74,222,128,.1); border-color:rgba(74,222,128,.4); }
   .mode.down { color:#fff; background:var(--air); border-color:var(--air); }
   .clock { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
@@ -179,7 +180,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
   /* All out sits apart from the verbs: it is the panic control, and a hand reaching for TAKE
      must never land on it. */
   .allout { font:inherit; font-size:13px; font-weight:600; color:var(--air); background:transparent;
-    border:1px solid rgba(239,68,68,.55); border-radius:7px; padding:7px 13px; cursor:pointer; white-space:nowrap; }
+    border:1px solid rgba(239,68,68,.55); border-radius:7px; padding:7px 13px; cursor:pointer; white-space:nowrap; flex:none; }
   .allout:disabled { color:var(--dim); border-color:var(--line); cursor:default; }
 
   /* The grid under the header takes exactly what is left. minmax(0,1fr) on the row is what
@@ -283,7 +284,8 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
   /* The SPACE-mode checkbox, beside the key it changes; the on-air line's size and colour. */
   .space-mode { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--dim);
     white-space:nowrap; cursor:pointer; user-select:none; }
-  .space-mode input { margin:0; accent-color:#f6a623; }
+  /* Its own size: Safari gives a tick box the whole width that the boxes below ask for. */
+  .space-mode input { width:auto; flex:none; margin:0; accent-color:#f6a623; }
 
   /* The cue editor. */
   /* Content-sized, never a scroller: this is the pane the owner reported. */
@@ -308,6 +310,8 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
     color:var(--dim); margin-bottom:3px; }
   input, textarea, select { width:100%; font:inherit; font-size:13px; color:var(--text); background:var(--bg);
     border:1px solid var(--line); border-radius:6px; padding:7px 9px; }
+  /* Safari takes no padding on a list, so its height is said. */
+  .fields > .field > select { height:34px; }
   textarea { min-height:70px; resize:vertical; }
   .numrow { display:flex; gap:4px; }
   .numrow input { flex:1 1 auto; min-width:0; }
@@ -428,7 +432,7 @@ ${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*
     .monitor h2 { font-size:9px; letter-spacing:.1em; }
     .monitor .what { display:none; }
     .verbs { position:sticky; bottom:0; z-index:5; background:var(--bg); border-top:1px solid var(--line);
-      padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px)); margin:0 -14px; flex-wrap:nowrap; }
+      padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px)); }
     .verbs button { flex:1 1 0; justify-content:center; min-height:52px; padding:0 10px; }
     .verbs kbd, .verbs .pvw, .verbs #v-update, .onair-line { display:none; }
     .pin-chip button { min-height:40px; }
