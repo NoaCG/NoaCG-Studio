@@ -30,6 +30,7 @@ export function dictationActions({ window, session, origin, folder, fetch, proje
   const { webContents } = window;
   const parts = new SpeechParts({ folder, list, fetch, platform });
   let [done, told] = [0, 0];
+  let looked = 0;
   let trouble = null;
   /** The project that listening belongs to, and whether the page may ask for the microphone, once. */
   let [at, may] = [null, false];
@@ -54,6 +55,8 @@ export function dictationActions({ window, session, origin, folder, fetch, proje
 
   for (const event of ['blur', 'hide', 'minimize']) window.on(event, () => { if (speech.state === 'listening' || event !== 'blur') speech.end('away'); });
   for (const event of ['lock-screen', 'suspend']) powerMonitor.on(event, () => speech.end('away'));
+  // The page hears no key that was pressed in a graphic.
+  webContents.on('before-input-event', (_event, { type, key }) => { if (type === 'keyDown' && key === 'Escape' && webContents.focusedFrame !== webContents.mainFrame) speech.end(); });
   webContents.on('render-process-gone', () => speech.leave());
 
   return {
@@ -65,6 +68,8 @@ export function dictationActions({ window, session, origin, folder, fetch, proje
       /** The press that begins. Everything until the page hears the number happens at once, so an end comes after it. */
       hear: () => {
         if (!parts.has || !project()) throw new Error('Dictation is not ready yet.');
+        // The last words of the press before are still coming.
+        if (speech.state === 'writing') return null;
         at = project();
         const number = speech.begin();
         may = speech.state === 'starting';
@@ -77,7 +82,12 @@ export function dictationActions({ window, session, origin, folder, fetch, proje
         if (!window.isFocused()) speech.end('away');
         return speech.opened(number);
       },
-      heard: (number, sound) => { follow(); return sound instanceof Float32Array && speech.sound(number, sound); },
+      heard: (number, sound) => {
+        follow();
+        // Linux does not tell when the screen is locked, so it is asked.
+        if (process.platform === 'linux' && Date.now() - looked > 1000) { looked = Date.now(); if (powerMonitor.getSystemIdleState(60) === 'locked') speech.end('away'); }
+        return sound instanceof Float32Array && speech.sound(number, sound);
+      },
       hearend: () => speech.end(),
       /** Downloads it. The person has seen how large it is. */
       getspeech: async () => {

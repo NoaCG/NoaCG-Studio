@@ -5,13 +5,13 @@ import path from 'node:path';
 export class StandInEar {
   #sounds = 0;
   constructor(root) { this.root = root; fs.appendFileSync(path.join(root, 'ears.txt'), 'started '); }
-  onMessage(hear) { this.hear = hear; }
+  onMessage(hear) { this.hear = hear; if (fs.readFileSync(path.join(this.root, 'say.txt'), { encoding: 'utf8', flag: 'a+' }) !== 'broken') hear({ ready: true }); }
   onEnd(then) { this.then = then; }
   end() { this.over = true; }
   post({ of, sound, end }) {
     this.#sounds += sound?.some((value) => value !== 0) ? 1 : 0;
     const file = path.join(this.root, 'say.txt');
-    if (fs.readFileSync(file, { encoding: 'utf8', flag: 'a+' }) === 'end') { fs.writeFileSync(file, ''); return this.then(); }
+    if (['end', 'broken'].includes(fs.readFileSync(file, { encoding: 'utf8', flag: 'a+' }))) { fs.writeFileSync(file, ''); return this.then(); }
     // At the end the last words take a moment.
     setTimeout(() => {
       if (this.over) return;
@@ -19,6 +19,6 @@ export class StandInEar {
       if (words) { fs.writeFileSync(file, ''); this.hear({ of, words }); }
       this.hear({ of, heard: true, talking: true, done: end === true });
       if (end) this.#sounds = 0;
-    }, end ? 700 : 0);
+    }, end && !fs.existsSync(path.join(this.root, 'fast')) ? 700 : 0);
   }
 }

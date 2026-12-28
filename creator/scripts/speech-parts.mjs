@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
+import { TAR } from '../src/part.mjs';
 import { sumOf } from '../src/speech-parts.mjs';
 
 const ENGINE = '2.0.4';
@@ -30,7 +31,7 @@ for (const [system, needs] of [['win32-x64', /\.(node|dll)$/], ['linux-x64', /\.
   const folder = path.join(scratch, system);
   fs.writeFileSync(packed, Buffer.from(await (await fetch(url)).arrayBuffer()));
   fs.mkdirSync(folder);
-  execFileSync('tar', ['-xzf', packed, '--strip-components=1', '-C', folder]);
+  execFileSync(TAR, ['-xzf', packed, '--strip-components=1', '-C', folder]);
   const names = fs.readdirSync(folder).filter((name) => needs.test(name)).sort();
   engine[system] = { url, packed: size(packed), sum: await sumOf(packed), bytes: names.reduce((sum, name) => sum + size(path.join(folder, name)), 0), files: Object.fromEntries(await Promise.all(names.map(async (name) => [name, await sumOf(path.join(folder, name))]))) };
 }

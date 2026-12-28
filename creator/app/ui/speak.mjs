@@ -11,6 +11,8 @@ const QUIET = 80_000;
 const SILENT = 3000;
 /** No word is put in while the person is in the middle of one. */
 const TYPED = 700;
+/** So long after the last words nothing is sent: the second half of a double press comes before anybody read them. */
+const READ = 800;
 /** The 25 languages of the model. */
 const LANGUAGES = ['bg', 'hr', 'cs', 'da', 'nl', 'en', 'et', 'fi', 'fr', 'de', 'el', 'hu', 'it', 'lv', 'lt', 'mt', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'es', 'sv', 'uk'];
 const WHY = {
@@ -20,6 +22,7 @@ const WHY = {
   away: 'Listening ended when you went to another window.',
   left: 'Listening ended with the project. What was not written yet is gone.',
   ended: 'The speech engine ended, and the last words are lost. Press the microphone to say them again.',
+  cannot: 'The speech engine cannot start. Remove the download in the settings and get it again.',
   unplugged: 'The microphone is gone. Connect it and press again.',
 };
 const NO = {
@@ -38,6 +41,7 @@ let open = null; // what has to be closed: the microphone and its sound
 let silent = null; // the name of a device that gives no sound at all
 let waits = []; // words that cannot go in yet
 let typed = 0;
+let wrote = 0;
 let composing = false;
 let spoken = false; // words were put in, so taking back is about them
 
@@ -45,7 +49,7 @@ let spoken = false; // words were put in, so taking back is about them
 const OWN = navigator.userAgent.includes('Windows') ? 'Windows voice typing' : 'This computer’s dictation';
 const size = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
 
-export const busy = () => state !== 'off' || waits.length > 0;
+export const busy = () => state !== 'off' || waits.length > 0 || Date.now() - wrote < READ;
 /** Whether Ctrl+Z stays with the message, even when nothing stands in it any more. */
 export const keepsUndo = (target) => busy() || (spoken && by('write').contains(target));
 export const sent = () => { spoken = false; note = null; };
@@ -71,6 +75,8 @@ function be(next, why = null) {
 /** Ends listening. The last words still come. */
 export function stop(why = null) {
   if (state !== 'starting' && state !== 'listening') return;
+  // The button cannot be pressed while the last words are written, and would lose the keyboard to nobody.
+  if (document.activeElement === by('transcribe')) by('message').focus();
   be(state === 'listening' ? 'writing' : 'off', why);
   void act('hearend');
 }
@@ -148,6 +154,7 @@ function write() {
   // As typed, so that Ctrl+Z takes it back. That works only in the field that has the cursor.
   if (document.activeElement === message) { document.execCommand('insertText', false, words); typed = 0; } else message.setRangeText(words, at, at, 'end');
   spoken = true;
+  wrote = Date.now();
   write();
   draw();
 }
@@ -196,7 +203,7 @@ function draw() {
     make('span', { role: 'status' }, says ?? ''),
     getting && state === 'off' && !writes && quietly('Stop', () => act('stopspeech')),
     state === 'off' && !writes && !getting && note?.why === 'NotAllowedError' && navigator.userAgent.includes('Windows') && quietly('Open Windows’ settings', () => act('microphones')),
-    (state === 'listening' || (state === 'off' && !writes && !getting && ((note && !WHY[note.why]) || trouble))) && other(),
+    (state === 'listening' || (state === 'off' && !writes && !getting && ((note && !['quiet', 'long', 'away'].includes(note.why)) || trouble)) || (getting && state === 'off' && !writes)) && other(),
   ].filter(Boolean));
   const settings = by('dictating');
   settings.hidden = !speech.has && !(speech.how && speech.system);

@@ -9,6 +9,7 @@ const soon = () => new Promise(setImmediate);
 function made(t, hears = ({ of, end }, say) => { if (end) say({ of, words: 'Hello.' }); say({ of, heard: true, done: end === true }); }) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const [told, engines] = [[], []];
+  let healthy = true;
   let refuse = null;
   let wait = null;
   const speech = new Speech({
@@ -18,12 +19,12 @@ function made(t, hears = ({ of, end }, say) => { if (end) say({ of, words: 'Hell
       if (refuse) throw new Error(refuse);
       const one = { got: [], over: false };
       engines.push(one);
-      return Object.assign(one, { post: (message) => { one.got.push(message); hears(message, one.say); }, end: () => { one.over = true; }, onMessage: (hear) => { one.say = hear; }, onEnd: (then) => { one.die = then; } });
+      return Object.assign(one, { post: (message) => { one.got.push(message); hears(message, one.say); }, end: () => { one.over = true; }, onMessage: (hear) => { one.say = hear; if (healthy) hear({ ready: true }); }, onEnd: (then) => { one.die = then; } });
     },
   });
   const states = () => told.filter((one) => one.state).map(({ state, why }) => (why ? `${state}: ${why}` : state));
   const words = () => told.filter((one) => one.words).map((one) => one.words);
-  return { speech, told, engines, states, words, tick: (ms) => t.mock.timers.tick(ms), refuse: (why) => { refuse = why; }, wait: (until) => { wait = until; } };
+  return { speech, told, engines, states, words, tick: (ms) => t.mock.timers.tick(ms), sick: () => { healthy = false; }, refuse: (why) => { refuse = why; }, wait: (until) => { wait = until; } };
 }
 
 test('a press listens, and the second one writes the last words', async (t) => {
@@ -122,6 +123,21 @@ test('an engine that hangs, ends or does not start closes the microphone and say
   speech.begin();
   await soon();
   assert.equal(engines.length, 3);
+});
+
+test('an engine that never gets ready says something else than one that ended', async (t) => {
+  const { speech, engines, states, tick, sick } = made(t, () => {});
+  sick();
+  speech.opened(speech.begin());
+  await soon();
+  engines[0].die();
+  assert.equal(states().at(-1), 'off: cannot');
+  const number = speech.begin();
+  await soon();
+  speech.opened(number);
+  speech.sound(number, [1]);
+  tick(61_000);
+  assert.deepEqual([states().at(-1), engines[1].over], ['off: cannot', true]);
 });
 
 test('a slow engine has a minute for each piece, not for all of them', async (t) => {

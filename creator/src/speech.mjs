@@ -28,7 +28,9 @@ export class Speech {
   #state = 'off';
   /** How many pieces the engine has not answered. */
   #owed = 0;
-  #hangs = () => { this.#letGo(); this.#fail('ended'); };
+  #hangs = () => { const why = this.#whyGone(); this.#letGo(); this.#fail(why); };
+  /** One that never was ready does not start on this computer. Its next start would end the same way. */
+  #whyGone = () => (this.#engine?.ready ? 'ended' : 'cannot');
   /** Timers by name. */
   #timers = new Map();
 
@@ -80,8 +82,8 @@ export class Speech {
       const real = await this.#start();
       // It was not wanted any more while it started.
       if (own.over) return real.end();
-      real.onEnd(() => gone('ended'));
-      real.onMessage((message) => { if (this.#engine === own) this.#hear(message); });
+      real.onEnd(() => gone(this.#whyGone()));
+      real.onMessage((message) => { if (this.#engine !== own) return; if (message.ready) own.ready = true; else this.#hear(message); });
       for (const message of own.waits) real.post(message);
       own.post = (message) => real.post(message);
       own.end = () => real.end();

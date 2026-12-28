@@ -7,6 +7,8 @@ import path from 'node:path';
 const RATE = 16_000;
 /** What the detector of speech takes at a time. */
 const WINDOW = 512;
+/** Without any pause a piece ends here, wherever it is: 20 seconds. */
+const MOST = 20 * RATE;
 
 const port = process.parentPort ?? { postMessage: (message) => process.send(message), on: (kind, hear) => process.on(kind, (data) => hear({ data })) };
 const [engine, model] = process.argv.slice(2);
@@ -44,12 +46,17 @@ function* pieces() {
 /** The detector notices speech a little late, and gives what came just before too. At the very beginning that is silence. */
 const begin = () => { rest = new Float32Array(0); hear(new Float32Array(RATE / 2)); };
 let rest;
+let long = 0;
 function hear(sound) {
   const all = new Float32Array(rest.length + sound.length);
   all.set(rest);
   all.set(sound, rest.length);
   const whole = all.length - (all.length % WINDOW);
-  for (let i = 0; i < whole; i += WINDOW) native.voiceActivityDetectorAcceptWaveform(speech, all.slice(i, i + WINDOW));
+  for (let i = 0; i < whole; i += WINDOW) {
+    native.voiceActivityDetectorAcceptWaveform(speech, all.slice(i, i + WINDOW));
+    long = native.voiceActivityDetectorIsDetected(speech) && native.voiceActivityDetectorIsEmpty(speech) ? long + WINDOW : 0;
+    if (long >= MOST) { native.voiceActivityDetectorFlush(speech); long = 0; }
+  }
   rest = all.slice(whole);
 }
 

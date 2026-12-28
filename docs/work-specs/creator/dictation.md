@@ -81,7 +81,7 @@ cloud and has to be read before release). The engine is Apache 2.0. Both allow t
     starts it anew.
 
 ### The words
-14. Sound is cut where the person is silent, at 15 seconds at the latest where it is quietest. The pieces come in the order
+14. Sound is cut where the person is silent, after 15 seconds at the shortest pause, and after 20 seconds in any case. The pieces come in the order
     in which they were said. Silence, a cough or music gives no words.
 15. The words go only into the message, at its cursor, with a space where one is needed. They replace nothing, take the
     cursor from no other field, and wait while a dialog is open, a word is being typed or an input method is composing.
@@ -111,13 +111,14 @@ after a no counts only after a new start, and the window says that. The text tha
 
 | Case | Where |
 | --- | --- |
-| Wrong checksum, lost connection and going on, a stall, full disk, stopped, two presses, an older version there, the part for Claude Code fetched beside it | Node tests with a local server |
-| Cutting at silence, order of the pieces, the space at the cursor | Node tests with short sound files |
+| Wrong checksum, lost connection and going on, a stall, another page in place of the file, too little room, stopped, two presses, an older version there | Node tests with a local server |
+| The space at the cursor | Node tests |
+| Cutting at silence and by force, order of the pieces | by hand with the real engine: seven sentences in a row, and 39 seconds of speech without a pause |
 | Who may open the microphone: each kind of page and wish, directly at the rule | Node tests |
-| The engine ends, hangs or is slow; five minutes; a changed engine file | Node tests with a stand-in engine |
+| The engine ends, hangs, is slow or never gets ready; five minutes; a changed engine file | Node tests with a stand-in engine |
 | A graphic, a control panel and the hidden window ask for it, before, during and after | window walk, with Chromium's pretend microphone, without its switch that says yes to everything |
 | A late microphone after a second press, after leaving, after closing | window walk with a delayed one |
-| Press, speak, words at the cursor, typing meanwhile, an open dialog, two times Ctrl+Z after the last words, leaving, two quick presses on Send, a refused message after a change of project | window walk, with a stand-in engine |
+| Press, speak, words at the cursor, typing meanwhile, an open dialog, two times Ctrl+Z after the last words, leaving, two quick presses on Send, a held Enter key, a microphone that is missing, in use or refused, a refused message after a change of project | window walk, with a stand-in engine |
 | The real engine inside Electron on Windows and Linux | `creator-speech.yml`, by hand and when the engine changes, since the download is large. From the real address once there is one |
 | A real microphone, real voices, an ordinary laptop, Windows' own switch for the microphone | a person's own computer |
 
@@ -139,6 +140,17 @@ after a no counts only after a new start, and the window says that. The text tha
 High: it opens a microphone, runs a downloaded program, and its words go to an agent that can run commands. A second reader
 went through these rules before the code (agreed, with corrections that are in this text). The final diff gets another one,
 and a real Windows computer comes before a release. Shows on air and saved graphics are not touched.
+
+Two repairs in the same change count at once, also while dictation is switched off: a message names its project (#4718), and
+Creator waits at most ten seconds for the answer of a page (before, it could wait for ever). When the control panel of a graphic
+does not answer in that time, "Add to Studio", a picture and a stinger take the values that are known, as they do for a panel
+that is not there.
+
+## Known limits
+
+- Linux does not tell a program that the screen was locked. Creator asks once a second while it listens, and a desktop that does
+  not answer ends it only when the lock takes the keyboard away, or after a minute without speech.
+- Sleep, closing the window while it listens, and a disk that fills up in the middle are handled and not tested.
 
 ## Open
 

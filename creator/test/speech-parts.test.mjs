@@ -115,6 +115,32 @@ test('without a connection it ends in plain words', async (t) => {
   assert.equal(it.asked.length, 4);
 });
 
+test('a page that comes in place of the file ends it soon, and does no harm', async (t) => {
+  for (const [status, page, headers] of [[200, 'Sign in to the network of the hotel'], [206, ''], [200, 'Sign in', { 'content-length': 7 }]]) {
+    const it = await made(t);
+    it.serve = (_request, answer) => { answer.writeHead(status, headers).end(page); return true; };
+    const parts = it.make();
+    await assert.rejects(parts.get(), /The download stopped/);
+    assert.ok(it.asked.length < 7, String(it.asked.length));
+    it.serve = null;
+    await parts.get();
+    await parts.checkEngine();
+  }
+});
+
+test('such a page does not take away what came already', async (t) => {
+  const it = await made(t);
+  it.serve = (_request, answer, bytes) => { answer.writeHead(200); answer.write(bytes.subarray(0, 100_000)); return true; };
+  const parts = it.make({ stall: 10_000 });
+  await assert.rejects(parts.get((done) => { if (done >= 100_000) setTimeout(() => parts.stop(), 50); }), { name: 'AbortError' });
+  it.serve = (_request, answer) => { answer.writeHead(200, { 'content-length': 7 }).end('Sign in'); return true; };
+  await assert.rejects(parts.get(), /The download stopped/);
+  it.serve = null;
+  it.asked.length = 0;
+  await parts.get();
+  assert.deepEqual(it.asked[0], ['/weights.onnx.gz', 'bytes=100000-']);
+});
+
 test('a file that is not the one is never opened, and too much of it neither', async (t) => {
   const it = await made(t);
   const parts = it.make();

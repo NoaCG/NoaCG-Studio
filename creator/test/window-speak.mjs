@@ -84,7 +84,7 @@ try {
     window.tracks = [];
     window.slow = 0;
     const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = async (what) => { const stream = await real(what); window.tracks.push(...stream.getTracks()); await new Promise((done) => { setTimeout(done, window.slow); }); return stream; };
+    navigator.mediaDevices.getUserMedia = async (what) => { if (window.fails) throw new DOMException('no', window.fails); const stream = await real(what); window.tracks.push(...stream.getTracks()); await new Promise((done) => { setTimeout(done, window.slow); }); return stream; };
   });
   for (const name of ['Second', 'First']) {
     if (name === 'First') await window.click('#home');
@@ -136,6 +136,9 @@ try {
   // One press is one microphone.
   assert.equal(await wish(window), 'NotAllowedError');
   assert.equal(await window.getAttribute('#transcribe', 'aria-pressed'), 'true');
+  // The windows out of sight, where a graphic is the page itself.
+  const others = await app.evaluate(async ({ webContents }) => Promise.all(webContents.getAllWebContents().filter((one) => one.getURL().startsWith('http')).map((one) => one.executeJavaScript('navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "yes", (error) => error.name) : "none"', true))));
+  assert.ok(others.length > 0 && others.every((said) => said === 'NotAllowedError'), String(others));
   says('the name');
   await until(message, 'Make the name bigger');
   await see('3 listening');
@@ -174,6 +177,32 @@ try {
   assert.equal(await agentGot(), before);
   await window.fill('#message', '');
 
+  // Also not by the second half of a double press, or a key that is held, when the last words come at once.
+  fs.writeFileSync(path.join(root, 'fast'), '');
+  for (const twice of [() => window.click('#send', { clickCount: 2, delay: 60 }), () => window.dblclick('#send'), async () => { for (let i = 0; i < 12; i += 1) { await window.keyboard.down('Enter'); await wait(50); } await window.keyboard.up('Enter'); }]) {
+    await listen();
+    says('Make it blue');
+    await twice();
+    await until(message, 'Make it blue');
+    await wait(1000);
+    assert.deepEqual([await message(), await agentGot()], ['Make it blue', before]);
+    await window.fill('#message', '');
+  }
+  // With the keyboard alone Ctrl+Z is about the words too.
+  await window.focus('#transcribe');
+  await window.keyboard.press('Space');
+  await until(line, 'Listening');
+  await window.focus('#transcribe');
+  says('Hello');
+  await window.keyboard.press('Space');
+  await until(message, 'Hello');
+  await until(line, '');
+  for (let i = 0; i < 4; i += 1) await window.keyboard.press('Control+z');
+  await wait(500);
+  assert.deepEqual([(await message()).includes('Hello'), (await view()).graphics.length], [false, 1]);
+  await window.fill('#message', '');
+  fs.rmSync(path.join(root, 'fast'));
+
   // ── Words wait for an open dialog, and take the cursor from nobody ──
   await listen();
   await window.click('#settings');
@@ -194,6 +223,12 @@ try {
   await window.keyboard.press('Escape');
   assert.equal(await open(), 0);
   await until(line, '');
+  // Also while the keyboard is in a graphic.
+  await listen();
+  await window.locator('#picture iframe').first().focus();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }));
+  await until(open, 0);
+  await until(line, '');
   const event = (name) => app.evaluate(({ BrowserWindow }, what) => { BrowserWindow.getAllWindows().find((one) => one.isVisible()).emit(what); }, name);
   for (const name of ['blur', 'minimize', 'hide']) {
     await listen();
@@ -210,6 +245,27 @@ try {
   await until(open, 0);
   await until(line, 'The speech engine ended, and the last words are lost. Press the microphone to say them again.');
   await see('5 ended');
+  assert.ok(await window.isVisible('#hearing button'));
+  // Its next one does not even start.
+  says('broken');
+  await window.click('#settings');
+  await window.click('#dictating button:has-text("Remove")');
+  await until(async () => (await view()).speech.has, false);
+  await window.click('#options button:has-text("Close")');
+  await press();
+  await window.click('#dictation button:has-text("Download dictation")');
+  await until(async () => (await view()).speech.has, true);
+  await press();
+  await until(line, 'The speech engine cannot start. Remove the download in the settings and get it again.');
+  assert.equal(await open(), 0);
+  // A microphone that cannot be had.
+  for (const [name, said] of [['NotFoundError', 'No microphone was found. Connect one and press again.'], ['NotAllowedError', 'This computer does not let Creator use the microphone.'], ['NotReadableError', 'The microphone cannot be opened. Another program may be using it.']]) {
+    await window.evaluate((kind) => { window.fails = kind; }, name);
+    await press();
+    await until(line, said);
+    assert.equal(await open(), 0);
+  }
+  await window.evaluate(() => { window.fails = null; });
   await listen();
   await window.evaluate(() => { const track = window.tracks.at(-1); track.onended(); });
   await until(open, 0);
@@ -276,6 +332,15 @@ try {
   await window.click('#list button:has-text("Second")');
   await until(message, 'Only for the second');
   assert.equal(await agentGot(), 0);
+
+  // ── A button that writes a message sends it to the project on the screen ──
+  await window.click('#home');
+  await window.click('#list button:has-text("First")');
+  await window.waitForSelector('#title:has-text("First")');
+  await window.click('#which');
+  await window.click('#upright');
+  await window.waitForSelector('#talk .person:has-text("for upright video too")');
+  assert.equal(await window.isVisible('#notice'), false);
 
   // ── The settings take it off the computer ──
   await window.click('#settings');

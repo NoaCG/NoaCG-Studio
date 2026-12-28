@@ -110,6 +110,12 @@ export class SpeechParts {
           if (!answer.ok) throw new Error(`it answered ${answer.status}`);
           // Without a part of it the whole file comes again.
           let here = answer.status === 206 ? from : 0;
+          // The sign-in page of a hotel, for example, must not take the place of what came already.
+          const more = answer.headers.get('content-length');
+          if (more && here + Number(more) !== packed) {
+            await answer.body?.cancel();
+            throw new Error('something else came in its place');
+          }
           const count = new Transform({ transform: (bytes, _kind, next) => {
             clearTimeout(timer);
             timer = setTimeout(() => quiet.abort(), this.#stall);
@@ -119,6 +125,11 @@ export class SpeechParts {
             next(null, bytes);
           } });
           await pipeline(Readable.fromWeb(answer.body), count, fs.createWriteStream(part, { flags: here ? 'a' : 'w' }));
+          // Ended in peace, and too short: no part of the file, but something in its place.
+          if (sizeOf(part) < packed) {
+            await fs.promises.rm(part);
+            throw new Error('something else came in its place');
+          }
         } finally { clearTimeout(timer); }
       } catch (error) {
         signal.throwIfAborted();
