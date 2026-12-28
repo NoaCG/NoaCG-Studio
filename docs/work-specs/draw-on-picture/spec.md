@@ -149,7 +149,8 @@ The same try with this page itself, window capture on Automatic: every Take arri
 screen and with 10 pixels showing, and Take was shut while the window was completely covered.
 On Windows and on a Mac, with OBS: Take arrives with the picture window in front, covered, on another
 desktop and in full screen on a second display. What does not work is said on the page or in the guide.
-A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with
+OBS on a Mac needs the system's Screen & System Audio Recording permission before it shows any window; the
+guide says so. A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with
 two circles and an arrow, 15 seconds or less in 9 of 10 tries after five minutes of practice.
 
 ### AC-8: Existing pages are unchanged

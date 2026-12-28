@@ -5,7 +5,15 @@ export interface Source { kind: SourceKind; stream: MediaStream; deviceId?: stri
 
 function whyNot(kind: SourceKind, error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';
-  if (kind === 'window') return name === 'NotAllowedError' ? 'No window was shared.' : 'This browser cannot share a window.';
+  if (kind === 'window') {
+    // Chrome refuses the picker while another program is in front.
+    if (name === 'InvalidStateError') return 'Click this page and share again.';
+    if (name !== 'NotAllowedError') return 'This browser cannot share a window.';
+    // The computer's own refusal, not the person's: on a Mac it is a setting.
+    return /system/i.test((error as DOMException).message)
+      ? 'This computer does not let the browser record the screen. On a Mac, allow it in System Settings, Privacy & Security.'
+      : 'No window was shared.';
+  }
   if (name === 'NotAllowedError') return 'The camera is not allowed. Allow it for this address.';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found.';
   return name === 'NotReadableError' ? 'Another program is using the camera.' : 'The camera could not be opened.';

@@ -296,6 +296,10 @@ test('a refused source says so, and a trim goes when the shared window changes s
   await expect(page.getByText('The camera is not allowed. Allow it for this address.')).toBeVisible();
   await button(page, 'Share a window').click();
   await expect(page.getByText('No window was shared.')).toBeVisible();
+  await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = async () => { throw new DOMException('Invalid state', 'InvalidStateError'); }; });
+  await button(page, 'Share a window').click();
+  await expect(page.getByText('Click this page and share again.')).toBeVisible();
+  await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = navigator.mediaDevices.getUserMedia; });
   await page.evaluate(() => { (window as unknown as { source: { refuse: boolean } }).source.refuse = false; });
 
   await button(page, 'Share a window').click();
