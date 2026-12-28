@@ -17,9 +17,10 @@ function around() {
   /** @param {object} does by the names of the buttons */
   const offer = (does, more) => Object.defineProperty(window, 'creatorTemplate', { value: Object.freeze({
     ...more,
-    /** Presses a button. An animation can take longer than anybody waits here. */
+    /** Presses a button. An animation can take longer than anybody waits here.
+     *  @returns {Promise<boolean>} false only for a page that loads again first */
     async press(what, ...args) {
-      try { await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]); } catch (error) { fault(error); }
+      try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch (error) { fault(error); return true; }
     },
     said: () => ({ asked: [...asked], faults: [...faults] }),
   }) });
@@ -32,28 +33,40 @@ function asSpx({ offer, short }, most, choices) {
   const definition = () => (typeof SPXGCTemplateDefinition === 'undefined' ? null : SPXGCTemplateDefinition);
   const fields = () => { const all = definition()?.DataFields; return Array.isArray(all) ? all.filter((one) => one && typeof one === 'object') : []; };
   const lines = (value) => value.replace(/\r?\n/g, '<br>');
+  const SIGNS = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;', '\\': '&#92;' };
+  /** SPX sends every text in this form, and its templates read it so: docs/SPX_ON_A_REAL_SERVER.md. */
+  const safe = (value) => value.replace(/[&<>"'\\]/g, (sign) => SIGNS[sign]);
   const KEPT = 'creatorTyped';
   let typed = {};
   try { typed = JSON.parse(sessionStorage.getItem(KEPT)) ?? {}; } catch { /* nothing was typed */ }
   const began = JSON.stringify(typed);
-  /** SPX loads the page for each Play, and a template can read its texts only then. One that cannot be told of new
-   *  ones is loaded again with them. */
-  const anew = (values) => {
+  let played = false;
+  // No page keeps a server from loading it again.
+  addEventListener('beforeunload', (event) => event.stopImmediatePropagation(), true);
+  /** SPX loads the page for each Play: a template can count its steps, or read its texts only then. The first Play
+   *  is for the page as it is. One that cannot be told of new texts is loaded again with them.
+   *  Who asked for the Play hears that the page has loaded, and asks again. */
+  const anew = (values, again) => {
     typed = values;
     const now = JSON.stringify(values);
-    if (now === began || typeof window.update === 'function' || heard.update?.length) return false;
-    try { sessionStorage.setItem(KEPT, now); location.reload(); return true; } catch { return false; }
+    if (!again && (now === began || typeof window.update === 'function' || heard.update?.length)) return false;
+    try {
+      sessionStorage.setItem(KEPT, now);
+      if (sessionStorage.getItem(KEPT) !== now) return false;
+      location.reload();
+      return true;
+    } catch { return false; }
   };
-  const data = () => ({
+  const written = () => ({
     ...Object.fromEntries(fields().flatMap((one) => { try { return one.field === undefined ? [] : [[String(one.field), lines(String(one.value ?? ''))]]; } catch { return []; } })),
     ...Object.fromEntries(Object.entries(typed).map(([field, value]) => [field, lines(value)])),
   });
+  const data = () => Object.fromEntries(Object.entries(written()).map(([field, value]) => [field, safe(value)]));
   const xml = () => definition()?.dataformat === 'xml';
-  const safe = (value) => value.replace(/[&<>"]/g, (sign) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[sign]);
-  const inForm = () => (xml() ? `<templateData>${Object.entries(data()).map(([field, value]) => `<componentData id="${safe(field)}"><data id="text" value="${safe(value)}"/></componentData>`).join('')}</templateData>` : JSON.stringify(data()));
+  const inForm = () => (xml() ? `<templateData>${Object.entries(data()).map(([field, value]) => `<componentData id="${safe(field)}"><data id="text" value="${value}"/></componentData>`).join('')}</templateData>` : JSON.stringify(data()));
   const asPage = () => {
     const all = document.implementation.createDocument(null, 'spxData');
-    for (const [field, value] of Object.entries(data())) try { all.documentElement.append(Object.assign(all.createElement(field), { textContent: value })); } catch { /* no name for an element */ }
+    for (const [field, value] of Object.entries(written())) try { all.documentElement.append(Object.assign(all.createElement(field), { textContent: value })); } catch { /* no name for an element */ }
     return all;
   };
   window.spxRenderer = { on: (name, work) => { (heard[name] ??= []).push(work); }, off: (name, work) => { heard[name] = (heard[name] ?? []).filter((one) => one !== work); }, fps: 25 };
@@ -63,7 +76,7 @@ function asSpx({ offer, short }, most, choices) {
   const call = (name, ...args) => { if (typeof window[name] === 'function' && !/\{\s*\[native code\]\s*\}\s*$/.test(Function.prototype.toString.call(window[name]))) return window[name](...args); return undefined; };
   const tell = (name) => { for (const work of heard[name] ?? []) work(data()); };
   offer({
-    play(values) { if (anew(values)) return; call('update', inForm()); call('play'); tell('play'); },
+    play(values) { if (anew(values, played)) return false; played = true; call('update', inForm()); call('play'); tell('play'); return true; },
     update(values) { if (anew(values)) return; call('update', inForm()); tell('update'); },
     next() { call('next'); tell('continue'); },
     stop() { call('stop'); tell('stop'); },
@@ -92,7 +105,7 @@ function asOgraf({ offer }, { main, width, height }) {
     let name = 'creator-graphic';
     try { customElements.define(name, Graphic); } catch (error) { name = customElements.getName(Graphic); if (!name) throw error; }
     element = document.createElement(name);
-    Object.assign(element.style, { position: 'absolute', left: 0, top: 0, display: 'block', width: `${width}px`, height: `${height}px` });
+    Object.assign(element.style, { position: 'absolute', inset: 0 });
     document.body.append(element);
   })();
   const good = (answer) => { if (answer?.statusCode >= 400) throw new Error(`${answer.statusCode} ${answer.statusMessage ?? ''}`.trim()); };
@@ -104,10 +117,12 @@ function asOgraf({ offer }, { main, width, height }) {
     async play(data) {
       const first = !loaded;
       await ready(data);
-      if (on) good(await element.stopAction({ skipAnimation: true }));
+      // So that it comes in again. Whether it went off by itself since then is its own affair.
+      if (on) await Promise.race([(async () => element.stopAction({ skipAnimation: true }))().catch(() => {}), new Promise((resolve) => { setTimeout(resolve, 500); })]);
       if (!first) good(await element.updateAction({ data, skipAnimation: true }));
       on = true;
-      good(await element.playAction({}));
+      // From its first step, also after a Stop: that leaves a graphic behind its last one.
+      good(await element.playAction({ goto: 0 }));
     },
     async update(data) { await ready(data); good(await element.updateAction({ data })); },
     async next(data) { await ready(data); on = true; good(await element.playAction({ delta: 1 })); },
@@ -151,9 +166,10 @@ export function spxControls(said) {
     fields.push({ key, type: type === 'choice' && !items?.length ? 'text' : type === 'text' && value.includes('\n') ? 'lines' : type, title: title || key, value: type === 'check' ? value === '1' : value, ...(items?.length && { items }) });
   }
   const leaves = typeof said.out === 'string' && /^\s*[1-9]\d{0,8}\s*$/.test(said.out) && Number(said.out);
-  return { fields, more, steps: Number.isInteger(said.steps) && said.steps > 1 ? said.steps : 1, actions, others: [], ...(leaves && { leaves }) };
+  return { fields, more, steps: Number.isInteger(said.steps) && said.steps > 1 ? said.steps : said.out === 'none' ? 0 : 1, actions, others: [], ...(leaves && { leaves }) };
 }
 
+const own = (all, key) => (Object.hasOwn(all, key) ? all[key] : undefined);
 const record = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 /** What a schema permits of a number: whole ones only, and from where to where. */
 const limitsOf = ({ type, minimum, maximum }) => {
@@ -164,22 +180,30 @@ const limitsOf = ({ type, minimum, maximum }) => {
 const within = (value, { whole, min = -Infinity, max = Infinity }) => Math.max(min, Math.min(max, whole ? Math.round(value) : value));
 /** What a schema starts with, also for the parts that Creator has no field for. */
 const startOf = (schema) => {
-  const { type, default: start, properties, enum: allowed } = record(schema);
+  const { type, default: start, properties, enum: allowed, minLength, pattern, format, minItems } = record(schema);
   if (start !== undefined) return start;
   // Nothing else than one of these is right, and the list on the screen begins with the same one.
   if (Array.isArray(allowed) && allowed.length) return allowed.find((one) => ['string', 'number'].includes(typeof one)) ?? allowed[0];
   if (properties) return Object.fromEntries(Object.entries(record(properties)).map(([key, one]) => [key, startOf(one)]).filter(([, value]) => value !== undefined));
   if (type === 'number' || type === 'integer') return within(0, limitsOf(record(schema)));
+  // An empty one goes only where it is permitted.
+  if (minLength > 0 || pattern !== undefined || format !== undefined || minItems > 0) return undefined;
   return { string: '', boolean: false, array: [] }[type];
+};
+/** What the whole of a graphic starts with. Its schema can have a default of its own, for some of the fields. */
+const startsOf = (manifest) => {
+  const schema = record(manifest.schema);
+  return { ...record(startOf({ ...schema, default: undefined, type: 'object', properties: record(schema.properties) })), ...record(schema.default) };
 };
 
 /** The controls of an OGraf graphic, from its manifest. */
 export function ografControls(manifest) {
+  const starts = startsOf(manifest);
   const all = Object.entries(record(record(manifest.schema).properties)).filter(([, one]) => record(one).hidden !== true);
   const fields = [];
   for (const [key, raw] of all) {
     const one = record(raw);
-    const start = startOf(one);
+    const start = own(starts, key);
     const choices = Array.isArray(one.enum) ? one.enum.filter((value) => ['string', 'number'].includes(typeof value)) : [];
     const gdd = typeof one.gddType === 'string' ? one.gddType : '';
     const type = choices.length ? 'choice' : one.type === 'boolean' ? 'check' : ['number', 'integer'].includes(one.type) ? 'number' : one.type !== 'string' ? null : /^color-rrggbb$/.test(gdd) ? 'color' : /^multi-line/.test(gdd) || String(start).includes('\n') ? 'lines' : 'text';
@@ -199,17 +223,18 @@ export function ografControls(manifest) {
 /** What the person typed, for the fields that are there, in the form that the template takes.
  *  @param {{ format: string, manifest?: object }} about */
 export function valuesFor({ format, manifest }, { fields }, wanted) {
-  const own = fields.filter(({ key }) => key !== undefined && Object.hasOwn(wanted, key));
-  if (format === 'spx') return Object.fromEntries(own.map(({ key, type }) => [key, type === 'check' ? (wanted[key] === true ? '1' : '0') : text(String(wanted[key]), VALUE)]));
+  const told = fields.filter(({ key }) => key !== undefined && Object.hasOwn(wanted, key));
+  if (format === 'spx') return Object.fromEntries(told.map(({ key, type }) => [key, type === 'check' ? (wanted[key] === true ? '1' : '0') : text(String(wanted[key]), VALUE)]));
   const properties = record(record(manifest.schema).properties);
+  const starts = startsOf(manifest);
   const right = ({ key, type }) => {
     if (type === 'check') return wanted[key] === true;
     const value = text(String(wanted[key]), VALUE);
-    if (type === 'choice') return properties[key].enum.find((one) => String(one) === value) ?? startOf(properties[key]);
+    if (type === 'choice') return properties[key].enum.find((one) => String(one) === value) ?? own(starts, key);
     if (type !== 'number') return value;
-    return value.trim() && Number.isFinite(Number(value)) ? within(Number(value), limitsOf(record(properties[key]))) : startOf(properties[key]);
+    return value.trim() && Number.isFinite(Number(value)) ? within(Number(value), limitsOf(record(properties[key]))) : own(starts, key);
   };
-  return { ...record(startOf({ ...record(manifest.schema), type: 'object', properties })), ...Object.fromEntries(own.map((one) => [one.key, right(one)])) };
+  return { ...starts, ...Object.fromEntries(told.map((one) => [one.key, right(one)])) };
 }
 
 /** What the page of a template said of itself: addresses that it asked for, and its errors. */

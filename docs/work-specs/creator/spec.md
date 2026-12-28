@@ -218,6 +218,8 @@ of the wording with operators and newcomers.
   request. Unused files are found and cleaned up without touching a used one.
 - Export OGraf stays available. Export for SPX writes all graphics of one shape and an SPX project with the
   cues in their order, through `noacg pack --for spx`.
+- A transition graphic can be saved as a stinger for OBS or CasparCG, through `noacg stinger`. The window shows the
+  command's own setup steps and its own refusal, and never works out the cut itself.
   The NoaCG package can be downloaded from the menu.
 - The person sets the order, folders and pins of the set in the summary, or asks the agent for them.
 - The result says "Added. Nothing is on air until you press Take." and has "Open in Studio".

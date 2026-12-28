@@ -12,7 +12,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, outVmixUnnamed, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
+const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, outVmixTake, outVmixUnnamed, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
+const { slotAddress } = await import('../src/control/playoutSlots.ts');
+const { stoppedOutcome, serverTakesOut } = await import('../src/control/serverTakesOut.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createFolderPlayout } = await import('../src/control/folderPlayout.ts');
@@ -618,6 +620,155 @@ test('Out, Re-take, then All out: the Re-take still out when its cut begins is t
     assert.equal(results[1].ok, ends === 'accepted');
     assert.equal(r.selected.get('clips'), ends === 'pairing' ? 'a' : undefined);
   }
+});
+
+/** `vmixRig` with the page's list of Takes out (./server-takes-out.test.mjs): `hold` keeps the next Take's
+ *  answer back, and `allOut` is the page's, its Takes stopped first. */
+function vmixTaking() {
+  const r = vmixRig();
+  // The page draws an answer when a test says so.
+  const takes = serverTakesOut(() => false, () => () => {});
+  let reply;
+  r.h.io.act = async (_, action, canSend) => {
+    if (canSend && !canSend()) return { state: 'config', detail: 'cancelled' };
+    const held = action.verb === 'take' ? reply : undefined;
+    reply = undefined;
+    return (await held?.promise) ?? r.accept(action);
+  };
+  const take = async (c, current = () => true) => {
+    const item = c === r.sound ? r.audio : r.clips;
+    const out = takes.begin(c, item);
+    const io = { ...r.h.io, act: async (s, action, can) => {
+      const result = await r.h.io.act(s, action, () => can() && takes.mayLeave(out, action.slot, s));
+      takes.answered(out, result.detail === 'cancelled' ? null : result);
+      return result;
+    } };
+    const outcome = await runVmixAndRecord(r.h.store, io, intentOf(r.rundown, c, 'take'), current);
+    takes.end(out, outcome);
+    return stoppedOutcome(out, outcome, c.label) ?? outcome;
+  };
+  const allOut = async (cues, watch = () => () => {}, unnamed = []) => {
+    const notes = [];
+    const cuts = [];
+    const taken = takes.stop();
+    await finishVmixAllOut(r.h.store, SETTINGS, watch,
+      async cut => { for (const c of cues) cuts.push(await cut(c)); },
+      async (c, vmixCut) => vmixCut.current() && vmixCut.owns()
+        ? runVmixAndRecord(r.h.store, { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && vmixCut.owns()) }, intentOf(r.rundown, c, 'out', { label: 'All out', options: { cut: true, vmixCut } }), vmixCut.current)
+        : null,
+      { held: unnamed, cut: (held, { current, before }) => {
+        const io = { ...r.h.io, act: (s, a, can) => r.h.io.act(s, a, () => can() && current()) };
+        return 'cue' in held ? outVmixTake(r.h.store, io, held, current, before) : outVmixUnnamed(r.h.store, io, held, current);
+      } },
+      note => notes.push(note), taken);
+    return { notes, cuts };
+  };
+  return { ...r, takes, take, allOut, drawn: takes.drawn, hold: () => (reply = Promise.withResolvers()) };
+}
+
+test('All out cuts a vMix Take still out by the playback its answer names, ahead of any later Take (#4694)', async () => {
+  for (const later of [null, 'a', 'b']) {
+    const r = vmixTaking();
+    const held = r.hold();
+    const first = r.take(r.a);
+    await tick();
+    // Behind it in the player's queue, and so never sent.
+    const waiting = r.take(r.b);
+    const clearing = r.allOut([]);
+    const again = later && r.take(r[later]);
+    held.resolve();
+    assert.deepEqual([(await first).note, (await waiting).note], ['A: All out was pressed after it.', 'B was not sent: All out was pressed after it.']);
+    assert.deepEqual((await clearing).notes, []);
+    if (again) assert.equal((await again).ok, true);
+    assert.deepEqual(r.sent.map(s => s.slice(1)), [['take', 'a'], ['out', undefined], ...(later ? [['take', later]] : [])]);
+    assert.equal(r.selected.get('clips'), later ?? undefined);
+  }
+});
+
+test('All out over a vMix clip with another Take out: everything is off and nothing is said to have failed (#4694)', async () => {
+  const lost = { state: 'bridge', detail: 'no answer', unknownAction: true, playerUncertain: true };
+  for (const [answer, note, plays] of [
+    [undefined, [], undefined],
+    // Refused before the Bridge acted on it: the ordinary cut takes the clip that was up.
+    [{ state: 'refused', detail: 'its key' }, [], undefined],
+    // Refused by vMix, after which the page no longer knows the player: the clip that was up goes too.
+    [{ state: 'server', detail: 'file missing', playerUncertain: true }, [], undefined],
+    [lost, ['All out: clip.mov may still be on NoaCG Clips: its Take was not confirmed. Check the output.'], undefined],
+  ]) {
+    const r = vmixTaking();
+    assert.equal((await r.take(r.a)).ok, true);
+    r.drawn();
+    assert.equal(r.takes.part.get(), false);
+    const held = r.hold();
+    const take = r.take(r.b);
+    await tick();
+    const clearing = r.allOut([r.a]);
+    held.resolve(answer);
+    await take;
+    const { notes, cuts } = await clearing;
+    assert.deepEqual([notes, cuts.filter(c => c && !c.ok), r.selected.get('clips')], [note, [], plays]);
+  }
+});
+
+test('All out takes off a vMix clip whose cue is gone under a refused Take (#4694)', async () => {
+  for (const answer of [{ state: 'refused', detail: 'its key' }, { state: 'server', detail: 'file missing', playerUncertain: true }]) {
+    const r = vmixTaking();
+    await r.take(r.a);
+    r.drawn();
+    const { slot, instance } = r.h.store.ownership.get().onAir[r.a.sourceId];
+    const gone = { slot, instance, file: 'clip.mov' };
+    // As the next reading files it once its cue has left the rundown.
+    r.h.store.apply(parts => ({ ...parts, ownership: { ...parts.ownership, onAir: {}, vmixUnnamed: { [slotAddress(slot)]: gone } } }));
+    const held = r.hold();
+    const take = r.take(r.b);
+    await tick();
+    const clearing = r.allOut([], undefined, [gone]);
+    held.resolve(answer);
+    await take;
+    assert.deepEqual([(await clearing).notes, r.sent.map(s => s[1]), r.selected.get('clips')], [[], ['take', 'out'], undefined]);
+  }
+});
+
+test('All out pressed twice over a vMix clip under a refused Take takes it off once and says nothing failed (#4694)', async () => {
+  for (const answer of [{ state: 'refused', detail: 'its key' }, { state: 'server', detail: 'file missing', playerUncertain: true }]) {
+    const r = vmixTaking();
+    await r.take(r.a);
+    r.drawn();
+    const held = r.hold();
+    const take = r.take(r.b);
+    await tick();
+    const clearing = [r.allOut([r.a]), r.allOut([r.a])];
+    held.resolve(answer);
+    await take;
+    assert.deepEqual((await Promise.all(clearing)).flatMap(c => c.notes), []);
+    assert.deepEqual([r.sent.map(s => s[1]), r.selected.get('clips')], [['take', 'out'], undefined]);
+  }
+});
+
+test('a vMix cut goes on when the production is left, once however often All out is pressed, and not on another pairing (#4694)', async () => {
+  const left = vmixTaking();
+  const held = left.hold();
+  let here = true;
+  const take = left.take(left.a, () => here);
+  await tick();
+  const clearing = [left.allOut([]), left.allOut([])];
+  here = false;
+  held.resolve();
+  assert.equal((await take).ok, false);
+  await Promise.all(clearing);
+  assert.deepEqual([left.sent.map(s => s[1]), left.selected.size], [['take', 'out'], 0]);
+
+  const moved = vmixTaking();
+  const waits = moved.hold();
+  const taking = moved.take(moved.a);
+  await tick();
+  let changed;
+  const cut = moved.allOut([], stop => { changed = stop; return () => {}; });
+  changed();
+  waits.resolve();
+  await taking;
+  assert.equal((await cut).notes.length, 1, 'said, not sent');
+  assert.deepEqual(moved.sent.map(s => s[1]), ['take']);
 });
 
 test('accepted vMix All out keeps its player instances until the final cut and refuses revoked ownership', async t => {

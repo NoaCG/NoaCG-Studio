@@ -407,6 +407,107 @@ const exported = async (button, ...what) => {
   if (file) by('saved').textContent = `Saved as ${file}`;
 };
 
+// ── A stinger ──
+
+let sting = null; // what one graphic's stinger can be made for, and which graphic that is
+let told = null; // what came of the last one, and of which graphic
+let drew = null; // what was being drawn when the page was drawn last
+const chosen = () => graphic ?? ours()[0];
+const which = () => `${view.project?.id} ${chosen()?.name}`;
+const isDrawn = () => view.drawing?.graphic === chosen()?.name;
+
+/** Draws one part of the form again, with the keyboard where it was: on the button with this id. */
+function redraw(place, children) {
+  const { activeElement } = document;
+  const held = place.contains(activeElement) ? activeElement.id : null;
+  place.replaceChildren(...children.flat().filter(Boolean));
+  if (held !== null) (by(held) ?? by('sting').querySelector('button'))?.focus();
+}
+const button = (id, ...rest) => Object.assign(action(...rest), { id });
+
+function drawSting() {
+  const form = by('sting');
+  const mine = sting?.of === which();
+  by('stinger').hidden = !mine;
+  if (!mine) form.hidden = true;
+  by('stinger').ariaExpanded = String(!form.hidden);
+  if (form.hidden) return;
+  const pick = (id, label, options, value, onchange) => make('label', {}, label, make('select', { id, ariaLabel: label, disabled: Boolean(view.drawing), onchange: ({ target }) => { onchange(target.value); told = null; drawSting(); } }, options.map(([one, name]) => make('option', { value: one, selected: one === value }, name))));
+  const { rates } = sting.programs.find(({ id }) => id === sting.program);
+  redraw(by('stingset'), [
+    pick('stingprogram', 'Program', sting.programs.map(({ id, name }) => [id, name]), sting.program, (id) => {
+      sting.program = id;
+      const { rates: now } = sting.programs.find((one) => one.id === id);
+      if (!now.includes(sting.rate)) sting.rate = sting.rate.replace('i', '');
+    }),
+    pick('stingrate', 'Frame rate of the show', rates.map((rate) => [rate, rate]), sting.rate, (rate) => { sting.rate = rate; }),
+    // One id for both, and one for the two below: the keyboard stays there.
+    !view.drawing && make('div', { class: 'row' }, sting.sound ? [make('span', { class: 'sound' }, sting.sound), button('stingsound', 'Remove', () => sound(false), false)] : button('stingsound', 'Add a sound (WAV)', () => sound(true), false)),
+    make('div', { class: 'row' }, view.drawing ? button('stingsave', 'Stop', () => act('stopstinger'), false) : make('button', { id: 'stingsave', class: 'first' }, 'Save the movie')),
+  ]);
+  const now = told?.of === which() ? told : {};
+  redraw(by('stingtold'), view.drawing ? [line(drawingNow(), { class: 'now' })] : [
+    ...(now.errors ?? []).map((error) => line(error, { class: 'bad' })),
+    now.repair && view.agent && make('div', { class: 'row' }, button('stingrepair', 'Let the agent repair it', repair, false)),
+    now.saved && line(`Saved as ${now.saved}`),
+    ...(now.setup ?? []).map((text) => line(text)),
+    ...(now.notes ?? []).map((text) => line(text, { class: 'dim' })),
+    now.setup?.length > 0 && make('div', { class: 'row' }, button('stingcopy', 'Copy the steps', async ({ target }) => { await act('copy', now.setup.join('\n')); target.textContent = 'Copied'; }, false)),
+  ]);
+}
+
+const drawingNow = () => `Drawing${isDrawn() ? '' : ` “${view.drawing.title}”`}…${view.drawing.frames ? ` ${view.drawing.frames} frames` : ''}`;
+
+/** Beside the button of the list, so that it can be seen and stopped wherever the person is. */
+function drawProgress() {
+  const place = by('drawing');
+  const [text, stop] = place.children;
+  const open = by('studio').matches(':popover-open');
+  place.hidden = !view.drawing && (open || !told?.short);
+  stop.hidden = !view.drawing;
+  const words = view.drawing ? drawingNow() : told?.short ?? '';
+  if (text.textContent !== words) text.textContent = words;
+}
+
+async function sound(wanted) {
+  const of = sting;
+  of.sound = await act('stingersound', chosen().name, wanted);
+  told = null;
+  drawSting();
+}
+
+function repair() {
+  const { title } = chosen();
+  by('studio').hidePopover();
+  void act('send', `“${title}” does not work as a stinger yet:\n${told.errors.map((error) => `- ${error}`).join('\n')}\nRepair it.`);
+}
+
+async function saveSting() {
+  if (view.drawing) return;
+  const [of, { name, title, changes }] = [which(), chosen()];
+  told = null;
+  drawSting();
+  const result = await act('stinger', name, sting.program, sting.rate);
+  // It waits here for its graphic, also when the list was closed or another graphic was chosen since.
+  told = result && { ...result, of, changes, short: result.saved ? `${result.saved} is saved` : `No stinger of “${title}” yet` };
+  drawSting();
+  drawProgress();
+}
+
+/** Asked again each time the list opens: the agent can have made it a transition since. */
+async function stings() {
+  const of = which();
+  if (told) delete told.short;
+  drawProgress();
+  drawSting();
+  const can = chosen() ? await act('stings', chosen().name) : null;
+  if (of !== which()) return;
+  sting = can && { ...can, of };
+  // What was wrong is said only until the graphic is another one.
+  if (told?.of === of && told.errors && told.changes !== chosen().changes) told = null;
+  drawSting();
+}
+
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
 export function startStudio(ask) {
   act = ask;
@@ -420,6 +521,7 @@ export function startStudio(ask) {
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
     void opened();
     void drawWayOut(graphic);
+    void stings();
   });
   for (const input of by('studiowhere').querySelectorAll('input[type=radio]')) input.addEventListener('click', () => {
     if (input.value === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== input.value) choose(input.value);
@@ -432,6 +534,9 @@ export function startStudio(ask) {
   for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? ours()[0]).name));
   by('asitcame').addEventListener('click', () => exported(by('asitcame'), 'asitcame', graphic.name));
   by('spx').addEventListener('click', () => exported(by('spx'), 'spx', upright));
+  by('stinger').addEventListener('click', () => { by('sting').hidden = !by('sting').hidden; drawSting(); });
+  by('sting').addEventListener('submit', (event) => { event.preventDefault(); void saveSting(); });
+  by('drawing').querySelector('button').addEventListener('click', () => act('stopstinger'));
   by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
 }
 
@@ -450,6 +555,9 @@ export function drawStudio(next, current) {
   by('openstudio').hidden = !there;
   by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
   by('spx').hidden = !view.spx || !ours().length;
+  const draws = JSON.stringify([view.drawing, which()]);
+  if (draws !== drew) { drawSting(); drawProgress(); }
+  drew = draws;
   const ready = Boolean(view.studio && view.project && view.graphics.length);
   by('tostudio').hidden = !ready;
   by('tostudio').disabled = view.state !== 'idle';

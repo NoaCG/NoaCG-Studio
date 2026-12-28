@@ -11,8 +11,8 @@ import { STUCK, Templates } from '../app/outside.mjs';
 import { aboutTemplate, addressOf, besideItself, serveTemplate } from '../src/serve.mjs';
 
 /** A page with only what the stand-in needs of a browser. */
-function page(code) {
-  const window = { calls: [], setTimeout, addEventListener() {} };
+function page(code, more = {}) {
+  const window = { calls: [], setTimeout, addEventListener() {}, ...more };
   window.window = window;
   const context = vm.createContext(window);
   const run = (script) => vm.runInContext(script, context);
@@ -37,7 +37,7 @@ test('a definition is read however it is written, and its values go as SPX sends
   for (const what of ['play', 'update', 'next', 'stop']) await run(presses(what, values));
   await run(presses('action', values, 0));
   const sent = calls.filter(([what]) => what === 'update').map(([, data]) => JSON.parse(data));
-  assert.deepEqual(sent, Array(2).fill({ name: 'Lee "L"', f1: 'A<br>B<br>C', f2: '0', f3: 'b', f4: '7', f5: '', f6: 'x' }));
+  assert.deepEqual(sent, Array(2).fill({ name: 'Lee &quot;L&quot;', f1: 'A&lt;br&gt;B&lt;br&gt;C', f2: '0', f3: 'b', f4: '7', f5: '', f6: 'x' }));
   assert.deepEqual(calls.map(([what]) => what), ['update', 'play', 'update', 'next', 'stop', 'goal']);
 });
 
@@ -73,7 +73,71 @@ test('a template with a time of its own goes off after it, and only once', async
     const other = made(out);
     await other.templates.loaded(other.graphic);
     await tick(1e7);
-    assert.deepEqual([other.whats(), other.on()], [['play'], true], out);
+    assert.deepEqual([other.whats(), other.on()], [['play'], out !== 'none'], out);
+  }
+});
+
+test('the time of a template begins when it plays, not while it loads again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rest = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+  const kept = new Map();
+  const calls = [];
+  const more = { calls, document: { readyState: 'complete' }, sessionStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) }, location: { reload: () => { more.again = true; } } };
+  const load = () => page('function play() { calls.push("in"); } function stop() { calls.push("out"); } window.SPXGCTemplateDefinition = { out: "300", DataFields: [] };', more);
+  let one = load();
+  const graphic = { name: 'a', origin: 'http://a', changes: 0, elsewhere: { format: 'spx', came: 'a.zip', out: [] }, missing: () => [] };
+  const templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => structuredClone(await one.run(script)) }), window() {}, folder: '', onChange() {} });
+  await templates.loaded(graphic);
+  await templates.press(graphic, 'Play');
+  assert.equal(more.again, true);
+  t.mock.timers.tick(600);
+  await rest();
+  assert.equal(templates.of(graphic).on, true);
+  one = load();
+  await templates.loaded(graphic);
+  t.mock.timers.tick(300);
+  await rest();
+  assert.deepEqual([...calls], ['in', 'in', 'out']);
+  // One that comes in with an error is on too.
+  one = page('function play() { calls.push("in"); throw new Error("late"); } function stop() { calls.push("out"); } window.SPXGCTemplateDefinition = { out: "300", DataFields: [] };', more);
+  calls.length = 0;
+  templates.follow([]);
+  await templates.loaded(graphic);
+  t.mock.timers.tick(300);
+  await rest();
+  assert.deepEqual([...calls], ['in', 'out']);
+  // A page that keeps nothing plays where it is.
+  more.again = false;
+  more.sessionStorage.setItem = () => {};
+  kept.clear();
+  one = load();
+  await templates.loaded(graphic);
+  await templates.press(graphic, 'Play');
+  await templates.press(graphic, 'Play');
+  assert.equal(more.again, false);
+});
+
+test('each Play loads an SPX template again, and Continue after its last step takes it off', async () => {
+  const kept = new Map();
+  const calls = [];
+  // Counts its steps in a variable, as many do, and reads its texts as SPX's own ones do.
+  const code = `let step = 0; const plain = (text) => text.replace(/&#039;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    function update(data) { calls.push(plain(JSON.parse(data).f0)); } function play() { calls.push('in'); } function next() { step += 1; calls.push('step ' + step); } function stop() { calls.push('out'); }
+    window.SPXGCTemplateDefinition = { steps: 2, DataFields: [{ field: 'f0', ftype: 'textarea', value: 'A' }] };`;
+  let one;
+  let templates;
+  const graphic = { name: 'a', origin: 'http://a', changes: 0, elsewhere: { format: 'spx', came: 'a.zip', out: [] }, missing: () => [] };
+  const load = () => { one = page(code, { calls, document: { readyState: 'complete' }, sessionStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) }, location: { reload: load } }); return templates.loaded(graphic); };
+  templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => structuredClone(await one.run(script)) }), window() {}, folder: '', onChange() {} });
+  await load();
+  templates.type(graphic, 'f0', "O'Neil & <b>\nLine two");
+  const typed = "O'Neil & <b><br>Line two";
+  for (const [button, ...did] of [['Next', 'step 1'], ['Next', 'out'], ['Play', typed, 'in'], ['Next', 'step 1'], ['Play', typed, 'in'], ['Stop', 'out'], ['Play', typed, 'in'], ['Next', 'step 1']]) {
+    calls.length = 0;
+    await templates.press(graphic, button);
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
+    assert.deepEqual([...calls], did, button);
+    assert.equal(templates.of(graphic).on, did.at(-1) !== 'out');
   }
 });
 
@@ -225,19 +289,50 @@ test('its files are served as they are, and nothing else', async () => {
   await assert.rejects(get('/js/x.js'));
 });
 
-test('an OGraf graphic has loaded before anything else is asked of it', async () => {
-  const calls = [];
-  const window = { addEventListener() {}, setTimeout, customElements: { define() {} }, document: { body: { append() {} }, createElement: () => ({ style: {}, ...Object.fromEntries(['load', 'playAction', 'updateAction', 'stopAction', 'customAction'].map((name) => [name, async (about) => { calls.push([name, about.data ?? about.id ?? about.delta]); return { statusCode: 200 }; }])) }) } };
+/** The player of an OGraf graphic, with these functions in place of the graphic. */
+function ografPage(graphic) {
+  const window = { addEventListener() {}, setTimeout, customElements: { define() {} }, document: { body: { append() {} }, createElement: () => ({ style: {}, ...graphic }) } };
   window.window = window;
   const context = vm.createContext(window);
   const run = (script) => vm.runInContext(script, context);
   // The page of the frame is a module. Here it gets its graphic without one.
   run(`(${ografPlayer.replace('await import(main)', '{ default: class {} }')})({ main: 'x', width: 1, height: 1 })`);
+  return run;
+}
+
+test('an OGraf graphic has loaded before anything else is asked of it', async () => {
+  const calls = [];
+  const run = ografPage(Object.fromEntries(['load', 'playAction', 'updateAction', 'stopAction', 'customAction'].map((name) => [name, async (about) => { calls.push([name, about.data ?? about.id ?? about.delta]); return { statusCode: 200 }; }])));
   await run(presses('stop', { a: 1 }));
   assert.deepEqual(calls, []);
   await run(presses('action', { a: 1 }, 'goal'));
   await run(presses('next', { a: 2 }));
   assert.deepEqual(structuredClone(calls), [['load', { a: 1 }], ['customAction', 'goal'], ['playAction', 1]]);
+});
+
+test('Play begins an OGraf graphic at its first step, also after a Stop, and Continue goes on from there', async () => {
+  const steps = [];
+  let at = -1;
+  const to = (step) => { at = step < 2 ? step : 2; return { statusCode: 200, ...(at < 2 && { currentStep: at }) }; };
+  // As the specification has it: without a word on the step it goes one on, and a Stop takes it to its end.
+  const run = ografPage({ load: async () => {}, updateAction: async () => {}, stopAction: async () => { at = 2; }, playAction: async ({ goto = -1, delta = 1 }) => { const told = to(goto >= 0 ? goto : at + delta); steps.push(told.currentStep); return told; } });
+  for (const what of ['play', 'next', 'stop', 'play', 'play', 'next', 'next']) await run(presses(what, {}));
+  assert.deepEqual(steps, [0, 1, 0, 0, 1, undefined]);
+  // One that went off by itself can refuse the Stop before the next Play, or never answer it.
+  for (const stopAction of [async () => ({ statusCode: 409, statusMessage: 'Nothing is on' }), () => { throw new Error('no'); }, () => new Promise(() => {})]) {
+    let plays = 0;
+    const page = ografPage({ load: async () => {}, updateAction: async () => {}, stopAction, playAction: async () => { plays += 1; } });
+    for (let i = 0; i < 3; i += 1) await page(presses('play', {}));
+    assert.equal(plays, 3);
+    assert.deepEqual(structuredClone(await page(says())).faults, []);
+  }
+});
+
+test('only what a schema permits goes where nothing was typed, and a default of the whole one counts', () => {
+  const manifest = { schema: { type: 'object', default: { name: 'Maya' }, properties: { name: { type: 'string' }, role: { type: 'string', default: 'Host' }, code: { type: 'string', minLength: 3 }, day: { type: 'string', format: 'date' }, rows: { type: 'array', minItems: 1 }, note: { type: 'string' }, constructor: { type: 'string', pattern: '^x' } } } };
+  const about = ografControls(manifest);
+  assert.deepEqual(about.fields.map(({ key, value }) => [key, value]), [['name', 'Maya'], ['role', 'Host'], ['code', ''], ['day', ''], ['note', ''], ['constructor', '']]);
+  assert.deepEqual(valuesFor({ format: 'ograf', manifest }, about, { code: 'abc' }), { name: 'Maya', role: 'Host', code: 'abc', note: '' });
 });
 
 test('an OGraf graphic gets a player around it, and keeps its own files', async () => {

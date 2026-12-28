@@ -1348,6 +1348,31 @@ test('guarded All out keeps a failed player cut through a second success and a g
   assert.deepEqual(r.notes, ['All out: Audio did not answer before its deadline. bridge: All out failed: down']);
 });
 
+test('All out leaves alone what its Takes\' cuts cover, waits for none of them, and says what they could not do (#4694)', async () => {
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  r.page.livePlayoutLayers = ['covered', 'waits', 'plain'].map((id) => ({ cue: serverCue(id) }));
+  r.page.outUnnamed = async (cut) => { r.log.push(['outUnnamed', ...cut]); };
+  r.page.clearThroughBridge = async (note) => note;
+  const waits = Promise.withResolvers();
+  const failed = Promise.withResolvers();
+  const seen = [];
+  const clearing = r.verbs.allOut({
+    cut: async (cue) => { seen.push(cue.id); return cue.id === 'waits' ? waits.promise : { ok: true, note: 'off', accepted: [] }; },
+    report: r.sender.note,
+  }, { slots: new Set(['2-10']), of: (cue) => ({ covered: 'cut', waits: 'beside' })[cue.id], failed: failed.promise });
+  await settle();
+  assert.deepEqual(seen, ['waits', 'plain'], 'one cut in all for what is covered');
+  assert.deepEqual(r.log.find(([k]) => k === 'outUnnamed'), ['outUnnamed', '2-10']);
+  assert.equal(r.sends.length, 1, 'the graphics clear waited for neither');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await clearing;
+  failed.resolve(['All out: the cut on 2-10 failed.']);
+  await settle();
+  waits.resolve({ ok: false, note: 'Clips did not stop.', accepted: [] });
+  await settle();
+  assert.equal(r.notes.at(-1), 'Clips did not stop. All out: the cut on 2-10 failed.');
+});
+
 test('All out with nothing to clear sends nothing; unpublished it asks no heads and waits for none', async () => {
   const r = rig({ liveCue: {} });
   r.heads.say = new Map([['Strap', false], ['Score', false], ['Clock', false]]);

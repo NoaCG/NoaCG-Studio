@@ -88,7 +88,8 @@ const STRAP = {
 #strap.right { left: auto; right: 120px; } #strap.on { opacity: 1; transform: none; } #strap.flash { background: #b3341f; }
 #f0 { display: block; font-size: 64px; } #f1 { font-size: 36px; color: #bfe0ef; } #f2 { display: none; margin: 14px 0 0; font-size: 34px; } #strap.topic #f2 { display: block; }`,
   'harbour/js/strap.js': `const strap = document.getElementById('strap');
-function update(data) { const all = JSON.parse(data); for (const id in all) { const at = document.getElementById(id); if (at) at.innerHTML = all[id]; } strap.classList.toggle('right', all.f3 === 'right'); }
+function plain(text) { return new DOMParser().parseFromString(text, 'text/html').documentElement.textContent; }
+function update(data) { const all = JSON.parse(data); for (const id in all) { const at = document.getElementById(id); if (at) at.innerHTML = plain(all[id]); } strap.classList.toggle('right', all.f3 === 'right'); }
 function play() { strap.classList.add('on'); }
 function next() { strap.classList.add('topic'); }
 function stop() { strap.classList.remove('on', 'topic'); }

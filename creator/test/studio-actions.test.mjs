@@ -187,7 +187,7 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, spx: false, inStudio: null, uprightInStudio: null }, { studio: true, spx: false, inStudio: null, uprightInStudio: null }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
@@ -512,4 +512,73 @@ test('one that cannot be shown may be the wide one, so upright ones do not take 
   const one = set({ cues: [row('Tall')] }, { graphics, view: { cannot: [{ name: 'wide', why: 'x' }] } });
   await one.plan({ without: (await one.plan()).held.key });
   assert.equal(one.asked[0].equipment.hasWide, true);
+});
+
+test('a stinger is offered for a transition, one at a time, and can be stopped', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-sting-'));
+  after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  for (const [name, type] of [['wipe', 'transition'], ['strap', 'lower-third']]) {
+    fs.mkdirSync(path.join(folder, name));
+    fs.writeFileSync(path.join(folder, name, 'x.ograf.json'), JSON.stringify({ v_noacg: { type }, renderRequirements: [{ frameRate: { ideal: 25 } }] }));
+  }
+  const show = { id: 'three', name: 'Evening', folder };
+  const size = { width: 1920, height: 1080 };
+  const drawn = [];
+  let next;
+  const parts = (output) => ({
+    ...rest,
+    bench: { ...bench, project: show, graphics: [{ name: 'wipe', title: 'Wipe', ...size }, { name: 'strap', title: 'Strap', ...size }, { name: 'theirs', title: 'Theirs', elsewhere: { format: 'ograf' }, ...size }], graphic: (name) => ({ folder: path.join(folder, name === 'theirs' ? 'wipe' : name) }), valuesOf: async () => ({ f0: 'x' }), rememberFor: async (_id, change) => { Object.assign(show, change); } },
+    studio: { onCopy: async (_project, [name], work) => work([path.join('copy', name)], 'beside') },
+    where: async (name) => path.join(root, name), sound: async () => '/sounds/whoosh.wav', shown: async () => ({ data: { f0: 'GOAL', gone: 'x' }, presses: [] }),
+    command: async () => ({ ok: true, output }),
+    draw: async (what, how) => { drawn.push(what); how.onFrames(50); return next(how); },
+  });
+  const settled = () => new Promise((resolve) => { setImmediate(resolve); });
+  const old = studioActions(parts('noacg save --plan'));
+  const { actions, also } = studioActions(parts('  save --plan\n  stinger <dir|zip> [--for obs]'));
+  await settled();
+  assert.equal(await old.actions.stings('wipe'), null, 'not with a command that cannot make one');
+  assert.equal(await actions.stings('strap'), null, 'not for a graphic that hides no cut');
+  assert.equal(await actions.stings('theirs'), null, 'not for one that was made elsewhere');
+  const { programs, ...first } = await actions.stings('wipe');
+  assert.deepEqual([programs.map(({ name }) => name), first], [['OBS', 'CasparCG'], { program: 'obs', rate: '25', sound: null }]);
+
+  assert.equal(await actions.stingersound('wipe', true), 'whoosh.wav', 'the page hears the name and never the place');
+  next = async () => {
+    assert.deepEqual(also().drawing, { graphic: 'wipe', title: 'Wipe', frames: 50 });
+    await assert.rejects(actions.stinger('wipe', 'obs', '50'), /being drawn already/);
+    return { ok: true, setup: ['OBS: do this'], notes: [] };
+  };
+  assert.deepEqual(await actions.stinger('wipe', 'casparcg', '50i'), { saved: 'Wipe.mov', setup: ['OBS: do this'], notes: [] });
+  // Only the fields that the graphic has: the command refuses any other.
+  assert.deepEqual(drawn[0], { folder: path.join('copy', 'wipe'), beside: 'beside', file: path.join(root, 'Wipe.mov'), size, program: 'casparcg', rate: '50i', sound: '/sounds/whoosh.wav', data: { f0: 'GOAL' } });
+  assert.equal(also().drawing, null);
+  const { program, rate, sound } = await actions.stings('wipe');
+  assert.deepEqual([program, rate, sound], ['casparcg', '50i', 'whoosh.wav'], 'the show runs at the same the next time');
+  assert.equal(await actions.stingersound('wipe', false), null);
+
+  next = async ({ signal }) => { actions.stopstinger(); return signal.aborted ? { ok: false, stopped: true, errors: [] } : { ok: false, errors: ['not stopped'] }; };
+  assert.equal(await actions.stinger('wipe', 'obs', '50'), null);
+  assert.equal(also().drawing, null);
+
+  // A save window that gives the name as it was typed.
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-sting-out-'));
+  after(() => fs.rmSync(out, { recursive: true, force: true }));
+  let place = path.join(out, 'My sting');
+  const typed = studioActions({ ...parts('  stinger <dir|zip>'), where: async () => place });
+  next = async () => ({ ok: true, setup: [], notes: [] });
+  assert.equal((await typed.actions.stinger('wipe', 'obs', '50')).saved, 'My sting.mov');
+  fs.writeFileSync(path.join(out, 'My sting.mov'), 'earlier');
+  await assert.rejects(typed.actions.stinger('wipe', 'obs', '50'), /is there already/);
+
+  // Never in the project: it would go along with every later copy of the graphic.
+  fs.symlinkSync(path.join(folder, 'wipe'), path.join(out, 'link'), 'junction');
+  drawn.length = 0;
+  for (place of [path.join(folder, 'Wipe.mov'), path.join(folder, 'wipe', 'Wipe.mov'), path.join(out, 'link', 'Wipe.mov')]) {
+    await assert.rejects(typed.actions.stinger('wipe', 'obs', '50'), /outside the project/, place);
+  }
+  assert.equal(drawn.length, 0);
+  // A folder beside it whose name only begins like it is another place.
+  place = path.join(`${folder}-movies`, 'Wipe.mov');
+  assert.equal((await typed.actions.stinger('wipe', 'obs', '50')).saved, 'Wipe.mov');
 });

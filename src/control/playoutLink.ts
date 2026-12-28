@@ -865,7 +865,7 @@ type VerifyBeforeAct = () => boolean | Promise<boolean>;
 
 /** One request through the Bridge with every hop told apart. A deferred action can
  *  return null if it is superseded before the first mutating request. */
-function through(settings: PlayoutSettings, path: PlayoutRoute, extra: RequestFields, hop?: 'act' | 'list'): Promise<PlayoutReply>;
+function through(settings: PlayoutSettings, path: PlayoutRoute, extra: RequestFields, hop?: 'act' | 'list', verify?: undefined, atOnce?: boolean): Promise<PlayoutReply>;
 function through(settings: PlayoutSettings, path: '/act', extra: () => RequestFields | null, hop?: 'act', verify?: VerifyBeforeAct): Promise<PlayoutReply | null>;
 async function through(
   settings: PlayoutSettings,
@@ -873,13 +873,14 @@ async function through(
   extra: RequestFields | (() => RequestFields | null),
   hop: 'act' | 'list' = 'act',
   verify?: VerifyBeforeAct,
+  atOnce = false,
 ): Promise<PlayoutReply | null> {
   // A server action counts as a send while on the wire, so an automatic publish waits for it
   // (sendsInFlight.ts); the Bridge's reads do not.
   if (path !== '/act') return throughBridge(settings, path, extra, hop, verify);
   const answered = noteSendStarted();
   try {
-    return await throughBridge(settings, path, extra, hop, verify);
+    return await throughBridge(settings, path, extra, hop, verify, atOnce);
   } finally {
     answered();
   }
@@ -890,6 +891,7 @@ async function throughBridge(
   extra: RequestFields | (() => RequestFields | null),
   hop: 'act' | 'list',
   verify?: VerifyBeforeAct,
+  atOnce = false,
 ): Promise<PlayoutReply | null> {
   if (!playoutConfigured(settings)) {
     return { result: { state: 'config', detail: 'Pair NoaCG Bridge and fill in the playout server first (Playout settings).' } };
@@ -898,7 +900,7 @@ async function throughBridge(
   // load already heard answer as current, `/act` goes at once, and only a failure to reach it asks
   // `/health` why (the permission prompt, an older Bridge, nothing there). Anything else, and an
   // address never heard, asks first, as before.
-  const known = path === '/act' ? currentBridges.get(settings.agentUrl) : undefined;
+  const known = path === '/act' ? currentBridges.get(settings.agentUrl) ?? (atOnce ? [] : undefined) : undefined;
   const { unreachable, features } = known ? { unreachable: null, features: known } : await probeBridge(settings.agentUrl);
   if (verify && !unreachable) {
     const allowed = verify();
@@ -1305,6 +1307,12 @@ export async function act(settings: PlayoutSettings, action: PlayoutAction, canS
   if (action.slot.adapter === 'ograf') return { state: 'config', detail: 'This cue plays on an OGraf server.' };
   if (!canSend) return (await through(settings, '/act', { action })).result;
   return (await through(settings, '/act', () => canSend() ? { action } : null, 'act', verify))?.result ?? null;
+}
+
+/** The same, on its way before this returns, also to a Bridge not heard yet: All out's cut of a Take
+ *  still out must reach the slot's queue ahead of whatever is taken there next (issue #4694). */
+export async function actAtOnce(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult> {
+  return (await through(settings, '/act', { action }, 'act', undefined, true)).result;
 }
 
 /** How long the page waits for `/osc`. The Bridge itself sends within 500 ms or refuses unsent;

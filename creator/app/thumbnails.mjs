@@ -46,12 +46,20 @@ export class Thumbnails {
       if (wait > 0) { await later(wait); continue; }
       one.due = null;
       const taken = this.#take(one).catch(() => null);
-      const picture = await Promise.race([taken, later(STUCK).then(() => undefined)]);
-      if (picture === undefined && !this.#closed) {
+      const told = await Promise.race([taken, later(STUCK).then(() => undefined)]);
+      const { picture, blank = true } = told ?? {};
+      // An empty picture, or none, can be the window's fault. The graphic gets one more turn, after the others.
+      const again = told !== undefined && blank && !one.again && this.#kept.get(origin) === one;
+      if ((told === undefined || again) && !this.#closed) {
         // Its process answers nobody any more, so the next graphic gets a new one.
         this.#window?.webContents.forcefullyCrashRenderer();
         this.#window?.destroy();
         this.#window = null;
+      }
+      if (again) {
+        this.#kept.delete(origin);
+        this.#kept.set(origin, Object.assign(one, { again, due: Date.now() }));
+        continue;
       }
       // Changed or gone in the meantime: its turn comes again, or not at all.
       if (picture && this.#kept.get(origin) === one) { one.picture = picture; this.onChange(); }
@@ -70,7 +78,8 @@ export class Thumbnails {
     for (let left = 3; ; left -= 1) {
       await later(SETTLED);
       const picture = (await webContents.capturePage()).resize({ width: WIDTH, quality: 'best' });
-      if (!left || picture.toBitmap().some((byte) => byte > 0)) return picture.isEmpty() ? null : picture.toDataURL();
+      const blank = !picture.toBitmap().some((byte) => byte > 0);
+      if (!left || !blank) return picture.isEmpty() ? null : { picture: picture.toDataURL(), blank };
     }
   }
 

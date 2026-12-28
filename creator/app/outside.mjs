@@ -70,7 +70,7 @@ export class Templates {
     const one = this.#about(origin);
     const controls = await controlsOf(frame, elsewhere);
     if (!controls) return;
-    one.controls = controls;
+    Object.assign(one, { controls, format: elsewhere.format });
     if (one.on) await this.#press(frame, one, 'play', valuesFor(elsewhere, controls, one.typed));
     else await this.#hear(frame, one);
   }
@@ -93,13 +93,23 @@ export class Templates {
   }
 
   async #press(frame, one, what, values, key) {
+    // Continue after the last step takes it off: a server of SPX stops it, and an OGraf graphic goes to its end.
+    const ends = what === 'next' && one.on && one.controls.steps > 1 && one.step >= one.controls.steps;
+    if (ends && one.format === 'spx') what = 'stop';
+    if (what === 'next') one.step += 1;
+    if (what === 'play') one.step = 1;
+    if (ends) one.on = false;
     if (what === 'play' || what === 'stop') {
       one.on = what === 'play';
       clearTimeout(one.leaving);
-      // A server takes it off by itself after the time that its definition says, and so does this one.
-      if (one.on && one.controls.leaves) one.leaving = setTimeout(() => { void this.#press(frame, one, 'stop', {}).catch(() => { /* it is gone */ }); }, one.controls.leaves);
     }
-    await ask(frame, presses(what, values, key));
+    const told = await ask(frame, presses(what, values, key));
+    // A server takes it off by itself after the time that its definition says, and so does this one. A page that loads
+    // again before it plays has not begun that time.
+    if (what === 'play' && told === true && one.on && one.controls.leaves) {
+      clearTimeout(one.leaving);
+      one.leaving = setTimeout(() => { void this.#press(frame, one, 'stop', {}).catch(() => { /* it is gone */ }); }, one.controls.leaves);
+    }
     await this.#hear(frame, one);
     void later(LATER).then(() => this.#hear(frame, one)).catch(() => { /* it is gone */ });
   }
