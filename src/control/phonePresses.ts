@@ -16,6 +16,10 @@ export const PHONE_PRESS_MS = 10_000;
 export const PHONE_TAP_MS = 400;
 /** How long a hold takes. */
 export const HOLD_MS = 1_000;
+/** Which of a card's buttons take a hold (D8): each its graphic declares destructive, and the built-in match
+ *  clock's reset. That one is not declared so, and looks like any other on the computer; shows saved long
+ *  ago carry it that way, so it is told by its event. */
+export const takesHold = (button: { event: string; destructive?: boolean }): boolean => !!button.destructive || button.event === 'clockReset';
 /** The page looks at the clock this often while a press is out… */
 const BEAT_MS = 1_000;
 /** …and a gap this long means that the phone had stopped it. */
@@ -222,13 +226,15 @@ export function phoneStopOf(marks: readonly PhoneMark[], graphics: readonly stri
   return marks.find((m) => graphics.some((graphic) => m.up?.[graphic] !== undefined));
 }
 
-/** What the page's one line says about its presses, or null. The newest one not confirmed is named. */
-export function phonePressLine(marks: readonly PhoneMark[]): string | null {
+/** What the page's one line says about its presses, or null. The newest one not confirmed is named.
+ *  `waits`: a Play of the graphic is held, because the one before may still land (takesOut.ts). */
+export function phonePressLine(marks: readonly PhoneMark[], waits: (graphic: string) => boolean = () => false): string | null {
   const unsure = marks.filter((m) => m.state === 'unconfirmed');
   const last = unsure[unsure.length - 1];
   if (!last) return null;
   const what = last.kind === 'all' ? 'All out' : last.kind === 'out' ? `Out, ${last.label}` : last.label;
-  return `Not confirmed: ${what}. Look at the output.`;
+  const held = last.kind === 'play' && waits(last.graphic!) ? ' Play is back within 30 seconds.' : '';
+  return `Not confirmed: ${what}. Look at the output.${held}`;
 }
 
 export interface Hold {

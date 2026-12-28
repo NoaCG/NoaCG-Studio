@@ -1,0 +1,7 @@
+.P { left: 120px; bottom: 262px; width: 1680px; }
+.P-box { display: flex; flex-direction: column; align-items: center; }
+.P-top { padding: S(12) S(60) S(16); text-align: center; }
+.P-low { padding: S(10) S(48) S(13); text-align: center; }
+.P-mask { max-width: 1400px; }
+.P-words { font-size: Z(96); font-weight: 900; line-height: 1.08; }
+.P-under { font-size: Z(48); font-weight: 700; line-height: 1.2; }

@@ -161,6 +161,17 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -245,6 +256,21 @@ jobs:
       # History enough to diff a landing from its `before` (the verdict's edited-spec refusal); a
       # landing is a few commits, and an unreachable base only switches that refusal off, loudly.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 50
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 50
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 50
 
@@ -291,6 +317,21 @@ jobs:
     steps:
       # History enough to diff a landing from its `before` (the verdict's edited-spec refusal).
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 50
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 50
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 50
 
@@ -486,6 +527,21 @@ jobs:
           permission-statuses: write
 
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        id: again
+        if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           token: ${{ steps.bot.outputs.token || github.token }}
 

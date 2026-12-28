@@ -249,8 +249,8 @@ Phase 1 is built - manual, local, no API.
   cues), `folderPlayout.ts` (a folder's Take, Out, step and cancellation), `airState.ts` and
   `sessionWire.ts` (what is on air, the resolve, seed and follow), `cueDraft.ts` (the cue being
   typed), with `liveCue.ts` and `cueItems.ts` beneath them. In this folder the page's pieces are
-  props-only or readouts: `ProductionShell.tsx` (header and body chrome), `CueActions.tsx` (the ⚡
-  block and ± numbers), `CueEditor.tsx`, `CueRundown.tsx`, `PlayoutMonitors.tsx`,
+  props-only or readouts: `ProductionShell.tsx` (header and body chrome), `LiveControls.tsx`
+  and `LiveCard.tsx` (each graphic's live card), `CueActions.tsx` (its ⚡ buttons), `CueEditor.tsx`, `CueRundown.tsx`, `PlayoutMonitors.tsx`,
   `ServerCueEditor.tsx`, `ProductionLinks.tsx`, `PlayoutStatusControl.tsx` (its words are
   `control/playoutStatus.ts`), `PlayoutPanel.tsx`, `ActionLog.tsx`, `CueOverflowNote.tsx`; and two
   hooks that orchestrate dialogs and durable writes and decide nothing about air,

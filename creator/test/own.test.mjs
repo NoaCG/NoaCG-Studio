@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
+import { fault } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { workbook } from './workbook.mjs';
@@ -53,7 +54,7 @@ const CSV = 'Nr,Name,Role\n1,Aino,Coach\n2,Lee,Forward\n3,Kim,Goalkeeper\n';
 const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
 /** Two graphics from a kit, without the network. */
 async function graphics() {
-  const [kit] = bench.own.kits();
+  const kit = bench.own.kits().find(({ looks }) => !looks);
   await bench.own.start(kit.id, kit.graphics.slice(0, 2).map((one) => one.design));
   await bench.settled();
   return bench.graphics.map((one) => one.name);
@@ -132,7 +133,7 @@ test('graphics from a kit come as one step', async () => {
   assert.deepEqual(bench.graphics, []);
   await bench.redo();
   assert.equal(bench.graphics.length, 2);
-  await assert.rejects(bench.own.start(bench.own.kits()[0].id, ['no such design']), /Choose a graphic/);
+  await assert.rejects(bench.own.start(bench.own.kits()[1].id, ['no such design']), /Choose a graphic/);
 });
 
 test('a table fills a graphic, and a refresh finds the row again', async () => {
@@ -1295,6 +1296,52 @@ async function bracket(folder = 'bracket') {
   return folder;
 }
 
+const ERROR = (cell) => `<c r="${cell}" t="e"><f>X</f><v>#REF!</v></c>`;
+test('a cell with an error never empties a graphic, and is named', async () => {
+  const one = await bracket();
+  const html = path.join(project, one, 'index.html');
+  // A number, a menu and a picture beside the texts.
+  fs.writeFileSync(html, fs.readFileSync(html, 'utf8')
+    .replace('"field":"f1","ftype":"textfield"', '"field":"f1","ftype":"number"')
+    .replace('"field":"f2","ftype":"textfield"', '"field":"f2","ftype":"dropdown","items":[{"text":"Red","value":"red"},{"text":"Blue","value":"blue"}]')
+    .replace('"field":"f3","ftype":"textfield"', '"field":"f3","ftype":"filelist"'));
+  const { file: at } = await bench.own.sheetFor(one);
+  await type(at, 1, { B10: ERROR('B10') });
+  await bench.own.refreshFrom(one);
+  assert.deepEqual([(await values(one)).f0, await notice()], ['Playoffs', 'B10 has an error in it, so Title stays as before.']);
+  // The next word in that cell comes, and the others came all the time.
+  await type(at, 1, { B10: 'Finals' });
+  await bench.own.refreshFrom(one);
+  assert.deepEqual([(await values(one)).f0, await notice()], ['Finals', null]);
+});
+
+test('a table with an error in it is taken whole or not at all, when a graphic needs that cell', async () => {
+  page('one', [['f0', 'textfield', 'Name', 'Aino'], ['f1', 'number', 'Score', '3']]);
+  page('two', [['f0', 'textfield', 'Name', 'Lee'], ['f1', 'number', 'Score', '5']]);
+  await again();
+  const table = [['Name', 'Score', 'Average'], ['Aino', '3', '1'], ['Lee', '5', '2']];
+  const at = file('scores.xlsx', await xlsxFile(table));
+  await bench.own.add([at]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify(Object.fromEntries([['one', 'Aino'], ['two', 'Lee']].map(([name, value]) => [name, { table: 'scores.xlsx.csv', columns: { f0: 'Name', f1: 'Score' }, row: { column: 'Name', value } }]))));
+  const [{ name }] = (await bench.view()).tables;
+  const links = path.join(project, 'material', 'data.json');
+  fs.writeFileSync(links, fs.readFileSync(links, 'utf8').replaceAll('scores.xlsx.csv', name));
+  const shown = async () => [(await values('one')).f1, (await values('two')).f1];
+
+  await type(at, 1, { B2: ERROR('B2'), B3: '6' });
+  await bench.own.refresh(name);
+  assert.deepEqual([await shown(), await notice()], [['3', '5'], 'scores.xlsx: B2 has an error in it, so nothing was taken from it. What it had stays in one and two.']);
+  // A cell that no graphic shows stops nothing.
+  await type(at, 1, { B2: '4', C2: ERROR('C2') });
+  await bench.own.refresh(name);
+  assert.deepEqual(await shown(), ['4', '6']);
+
+  const other = file('more.xlsx', await xlsxFile(table));
+  await type(other, 1, { B2: ERROR('B2') });
+  await bench.own.add([other]);
+  assert.match(await notice(), /more\.xlsx: B2 has an error in it, so it counts as empty\./);
+});
+
 test('a graphic with many values is filled from one spreadsheet', async () => {
   const one = await bracket();
   assert.deepEqual(await bench.own.rows(one), { many: true });
@@ -1662,13 +1709,81 @@ test('what is beside a message that was not sent waits in its project', async ()
   assert.deepEqual([given.map(({ name }) => name), ask], [['Logo.png'], true]);
 });
 
+/** Basics with its real page and styles, which the exporter would only wrap. */
+const styled = () => { bench.own.make = async () => ({ files: async ({ html, css, js }) => new Map([['index.html', Buffer.from(html)], ['js/template.js', Buffer.from(js)], ['css/template.css', Buffer.from(css)]]), close: () => {} }); };
+const accents = () => Object.fromEntries(bench.graphics.map(({ name }) => [name, /--accent: (#\w+)/.exec(fs.readFileSync(path.join(project, name, 'css', 'template.css'), 'utf8'))[1]]));
+
+test('Basics comes in the colors that were chosen, and one change reaches all graphics with the same color as one step', async () => {
+  styled();
+  // The picture is no matter here.
+  const shape = bench.stage;
+  bench.stage = () => ({ ...shape(), async follow(names) { this.graphics = names.map((name) => ({ name, title: name, entry: 'index.html', width: 1920, height: 1080 })); }, shownAlready: (_, work) => work() });
+  await bench.close();
+  await bench.open((await bench.view()).projects[0].id);
+  const look = { accent: '#7b2cbf', panel: '#ffffff', ink: '#111111', typeface: 'Sora' };
+  await assert.rejects(bench.own.start('basics', ['basics/name'], { ...look, accent: 'red' }), /cannot take this/);
+  await bench.own.start('basics', ['basics/name', 'basics/topic', 'basics/corner', 'basics/title'], look);
+  await bench.settled();
+  assert.deepEqual(accents(), { corner: '#7b2cbf', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  assert.equal((await bench.view()).undo, 'Added 4 graphics from Basics');
+
+  // One of them alone, and then it is not taken along any more.
+  await bench.tune('corner', { name: 'accent', value: '#00aa00' });
+  await bench.settled();
+  assert.deepEqual((await bench.tuned('name')).shared.accent, ['title', 'topic']);
+  assert.deepEqual((await bench.tuned('corner')).shared.accent, []);
+  await bench.tune('name', { name: 'accent', value: '#ff6600' }, true);
+  await bench.settled();
+  assert.deepEqual(accents(), { corner: '#00aa00', name: '#ff6600', title: '#ff6600', topic: '#ff6600' });
+  assert.match((await bench.view()).undo, /#ff6600 in 3 graphics$/);
+  await bench.undo();
+  assert.deepEqual(accents(), { corner: '#00aa00', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  // One whose styles cannot be read keeps nobody from the others.
+  fs.rmSync(path.join(project, 'topic', 'css'), { recursive: true });
+  assert.deepEqual((await bench.tuned('name')).shared.accent, ['title']);
+});
+
+test('the very first start opens a finished show in its order, and only that one', async () => {
+  // Somebody had a project here already.
+  await bench.close();
+  assert.equal((await bench.view()).begins, false);
+  await bench.own.begin();
+  assert.equal(bench.project, null);
+  await bench.removeProject((await bench.view()).projects[0].id);
+  assert.equal((await bench.view()).begins, false);
+
+  fs.rmSync(path.join(root, 'data'), { recursive: true });
+  assert.equal((await bench.view()).begins, true);
+  // One that cannot be made leaves nothing behind, and the next start tries again.
+  const { make } = bench.own;
+  bench.own.make = () => Promise.reject(new Error('Not now'));
+  await assert.rejects(bench.own.begin(), /Not now/);
+  assert.equal((await bench.view()).begins, true);
+  bench.own.make = make;
+  await assert.rejects(bench.projects.create('My first show', path.join(bench.projects.documents, 'not there')));
+  assert.deepEqual([fs.existsSync(path.join(bench.projects.documents, 'My first show')), (await bench.view()).begins], [false, true]);
+  await bench.own.begin();
+  await bench.settled();
+  const now = await bench.view();
+  assert.deepEqual([now.project.name, now.graphics.length], ['My first show', 8]);
+  const { cues } = JSON.parse(fs.readFileSync(path.join(root, 'documents', 'My first show', 'rundown.json'), 'utf8'));
+  assert.deepEqual([cues.length, cues[0].graphic, cues.at(-1).graphic], [8, 'Starting soon', 'Thank you']);
+  assert.equal(fault({ cues }, ['Starting soon', 'Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']), null);
+  await bench.close();
+  assert.equal((await bench.view()).begins, false);
+});
+
 const SETS = KITS.filter((kit) => kit.set);
 for (const kit of SETS) {
-  test(`${kit.name} opens whole, and one Excel file fills it`, async () => {
+  test(`${kit.name} opens whole, ${kit.sheet ? 'and one Excel file fills it' : 'without an Excel file'}`, async () => {
     await bench.own.start(kit.id, kit.graphics.map((one) => one.design));
     await bench.settled();
     const names = bench.graphics.map((one) => one.name);
     assert.equal(names.length, kit.graphics.length);
+    if (!kit.sheet) {
+      for (const name of names) assert.equal((await bench.own.rows(name))?.sheet, undefined, `${name} is linked to no file`);
+      return;
+    }
     const files = await Promise.all(names.map((name) => bench.own.sheetFor(name)));
     const at = files[0].file;
     assert.equal(path.basename(at), `News ${kit.name}.xlsx`);

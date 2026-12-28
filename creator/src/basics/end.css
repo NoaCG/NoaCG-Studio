@@ -1,0 +1,13 @@
+.end { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; opacity: 0; }
+.end-box { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--accent); color: var(--on-accent, var(--panel-bg)); }
+.end-words { position: absolute; left: 120px; bottom: 470px; }
+.end-words .end-mask { max-width: 1640px; }
+.end-words .end-plate { background: none; }
+.end-low { position: absolute; left: 0; bottom: 0; padding-left: 120px; border-radius: 0 S(120) 0 0; }
+.end-logo { position: absolute; right: 120px; top: 0; background: var(--panel-bg); padding: S(56) S(40) S(36); border-radius: 0 0 0 S(48); }
+.end-logo img { height: S(120); max-width: S(560); }
+.end-words { bottom: 400px; }
+.end-name { font-size: T(176); font-weight: 700; line-height: 1.02; letter-spacing: -0.035em; padding-bottom: 0.08em; }
+.end-low { padding: S(96) S(120) S(104) 120px; }
+.end-low .end-mask { max-width: 1400px; }
+.end-line { font-size: T(72); font-weight: 600; line-height: 1.2; }

@@ -45,9 +45,11 @@ export function takeCueItems(cue: {
   typed?: TypedValues;
   /** Beside `typed`: the mark that hands its follow to the server (control/typedFollow.ts). */
   follow?: TypedFollowMark;
+  /** Its graphic has a clock that starts over with each cue (`data-new-run`): the update names this one. */
+  newRun?: boolean;
 }): ControlSendItem[] {
   return [
-    { graphic: cue.graphic, msg: { t: 'update', data: cue.values, ...(cue.appearance ? { appearance: cue.appearance } : {}), ...(cue.place ? { place: cue.place } : {}), ...(cue.typed ? { typed: cue.typed, ...(cue.follow ? { follow: cue.follow } : {}) } : {}) } },
+    { graphic: cue.graphic, msg: { t: 'update', data: cue.values, ...(cue.appearance ? { appearance: cue.appearance } : {}), ...(cue.place ? { place: cue.place } : {}), ...(cue.typed ? { typed: cue.typed, ...(cue.follow ? { follow: cue.follow } : {}) } : {}), ...(cue.newRun ? { run: cue.id } : {}) } },
     { graphic: cue.graphic, msg: { t: 'play' } },
     { graphic: cue.graphic, msg: { t: 'cue', cue: cue.id, ...(cue.direct ? { direct: true } : {}), ...(cue.auto ? { auto: cue.auto } : {}) } },
   ];

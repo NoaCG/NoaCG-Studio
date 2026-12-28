@@ -171,10 +171,9 @@ Let the fade finish, then hold for about two seconds of silence before the next 
 ### Beat 9 - the scores act at once
 **Frame:** `step-9-score-bumped.png`
 
-Scroll down past the fields to the strip headed **± LIVE NUMBERS act on air**. Its own sentence is
-the beat, and it is worth showing rather than paraphrasing: "One press changes the figure on the
-live graphic and keeps this cue in step - no ✎ Update needed. Typing a value above still stages it
-for ✎ Update instead."
+The graphic's card sits under the monitors, above the fields. One press on it changes the figure on
+the live graphic and keeps the cue in step, with no ✎ Update. Typing a value in a field below still
+stages it for ✎ Update instead.
 
 It carries a minus and a plus for **Home score** and for **Away score**. Press Home plus twice,
 then Away minus once. The program monitor must stay in shot for all three presses, because the

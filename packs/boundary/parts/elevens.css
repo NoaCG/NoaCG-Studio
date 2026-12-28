@@ -1,0 +1,18 @@
+.P { left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.P-box { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.P-side { position: absolute; top: 54px; width: 834px; height: 972px; }
+.P-side1 { left: 96px; }
+.P-side2 { left: 990px; }
+.P-head { height: 152px; display: flex; align-items: center; padding: 0 32px; }
+.P-head .P-mask { flex: 0 1 auto; min-width: 0; }
+.P-name { font-size: Z(112); font-weight: 900; line-height: 1.06; }
+.P-logo { flex: none; height: S(116); max-width: S(200); margin-right: S(26); }
+.P-logo img { height: 100%; }
+.P-list { height: 820px; padding-top: 18px; display: flex; flex-direction: column; }
+.P-row { display: flex; align-items: center; flex: 0 1 var(--row, 70px); min-height: -moz-min-content; min-height: min-content; margin-top: 2px; }
+.P-number { flex: none; width: 104px; font-size: Z(42); }
+.P-number .P-mask { max-width: 100px; }
+.P-player { flex: 0 1 auto; margin-left: 22px; max-width: 520px; }
+.P-player-text { font-size: Z(46); font-weight: 700; line-height: 1.12; }
+.P-role { flex: 0 1 auto; margin-left: 22px; max-width: 260px; }
+.P-role-text { font-size: Z(30); font-weight: 600; line-height: 1.15; }

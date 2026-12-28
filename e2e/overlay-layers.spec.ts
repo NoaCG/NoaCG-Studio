@@ -12,6 +12,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { pickDesign } from './_browse';
+import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 
 // THE LAYER SCALE (src/styles/base.css): what is allowed to paint over what.
 //
@@ -265,5 +266,67 @@ test('a notice is still readable over the full-screen wizard, which is a page an
     const rect = (await page.getByTestId(cls).boundingBox())!;
     const hit = await topmostAt(page, rect.x + rect.width / 2, rect.y + rect.height / 2);
     expect(hit, `${cls} is behind the wizard shell instead of on top of it`).toContain(cls);
+  }
+});
+
+/** The controls that a pointer at their middle would not reach, once each is scrolled into view. */
+const covered = (page: Page, selector: string, block: ScrollLogicalPosition = 'nearest') =>
+  page.locator(selector).evaluateAll((all, to) =>
+    all.filter((el) => {
+      el.scrollIntoView({ block: to });
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return box.width > 0 && !(hit && el.contains(hit));
+    }).map((el) => el.textContent), block);
+
+test('no notice at the foot covers a Take or an Out on a page that runs a show (#4757)', async ({ page }) => {
+  // The real warning, from a browser that offers no IndexedDB.
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined }));
+  await bootstrapGraphic(page);
+  await openProductionWithCurrent(page, 'Friday Show');
+  const warning = page.getByTestId('storage-health-notice');
+  await expect(warning).toBeVisible();
+  const id = /#\/production\/([^/?#]+)/.exec(page.url())![1];
+  for (const saveNotice of [false, true]) {
+    if (saveNotice) {
+      // The save notice needs an account, so this is its markup and the room it reserves
+      // (components/useNoticeHeight.ts), which e2e/sync-dot.spec.ts reads off the real one.
+      const put = () => page.evaluate(() => {
+        const el = document.createElement('aside');
+        el.className = 'account-save-notice';
+        el.innerHTML = '<span>Not saved to cloud. Pending work stays on this device.</span><button>Retry cloud save</button>';
+        document.body.append(el);
+        document.documentElement.style.setProperty('--account-notice-height', `${el.getBoundingClientRect().height + 16}px`);
+      });
+      await put();
+    }
+    for (const [width, height] of [[360, 664], [390, 844], [900, 700], [1366, 768]]) {
+      await page.setViewportSize({ width, height });
+      for (const verb of ['verb-take', 'verb-out', 'verb-out-all']) await expect(page.getByTestId(verb)).toBeVisible();
+      expect(await covered(page, '[data-testid=verb-take], [data-testid=verb-next], [data-testid=verb-out], [data-testid=verb-out-all]'), `${width} px, save notice ${saveNotice}`).toEqual([]);
+    }
+  }
+  for (const [route, root] of [['operate', '.operate'], ['dock', '.live-dock'], ['phone', '.phone']]) {
+    await page.goto(`/app#/${route}/${id}`);
+    await page.reload();
+    await expect(warning).toBeVisible();
+    await expect(page.locator(root)).toBeVisible();
+    for (const [width, height] of [[300, 700], [390, 664], [1024, 600], [1366, 768]]) {
+      await page.setViewportSize({ width, height });
+      // The dock and a narrow or low Operate scroll as one page: what is under the warning scrolls clear
+      // of it. The phone page has no buttons for an unpublished show; e2e/configured/phone-page.spec.ts
+      // checks those.
+      expect(await covered(page, `${root} button:not(:disabled)`, 'center'), `${route}, ${width} px`).toEqual([]);
+      const foot = await page.evaluate((sel) => {
+        scrollTo(0, document.documentElement.scrollHeight);
+        const el = document.querySelector(sel)!;
+        return el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).paddingBottom) - document.querySelector('.storage-health-notice')!.getBoundingClientRect().top;
+      }, root);
+      expect(foot, `${route}, ${width} px: what it holds ends above the warning`).toBeLessThanOrEqual(0);
+      if (route === 'operate' && width > 900) {
+        expect((await page.locator('.operate-cue-list').boundingBox())!.height, `${width} px: the cue list keeps room for three rows`).toBeGreaterThan(120);
+        await expect(page.locator('.operate-head'), 'All out stays with the window scrolled').toBeInViewport({ ratio: 1 });
+      }
+    }
   }
 });

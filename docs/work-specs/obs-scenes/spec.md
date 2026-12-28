@@ -1270,8 +1270,8 @@ Filled in by each phase's pull request.
     and time with this computer's offset (OS4 R7), so a repeated press writes a new absolute
     value from now and never adds time. The write is the current match's road (`setLiveData`),
     refused in words when published without the data key. It shows the value it holds as a local
-    time. Several paths: a select; none: one line saying no countdown start time is bound to
-    data.
+    time. Several paths: a select; none: one line saying where to bind the countdown's start
+    time.
   - K8. Source freshness and the current match: each reader source's line as the data panel
     draws it (`SourceLine`: status, checked and changed, stale, Pause or Resume, the bracket
     source's current match picker), from the same store and the same pick road.

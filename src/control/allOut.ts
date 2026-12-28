@@ -32,10 +32,11 @@ export const allOutTitle = (keeps: boolean): string =>
  *  names the ones that are not (AC-13). */
 export const ALL_OUT_CONFIRM_MS = 5_000;
 
-/** The server's burst cap (`control_send_seq`, migration 0071): a press is refused when it takes the
- *  production past 50 command rows in 5 s. */
+/** The server's burst cap (`control_send_seq`): a press is refused when it takes the production past
+ *  50 command rows in 5 s, or past 100 rows of Outs, which count apart (migration 0205, #4912). */
 export const BURST_WINDOW_MS = 5_000;
-/** The rows one All out may put in one window: the cap less room for the operator's next Takes. */
+/** The rows one All out may put in one window. It leaves room for the operator's next Takes on a
+ *  database without 0205, where Outs spend the same 50; raise it only once every database has that. */
 export const ALL_OUT_ROWS_PER_WINDOW = 40;
 
 /** Which wave each of All out's batches leaves in, given their row counts: a wave holds at most

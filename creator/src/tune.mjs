@@ -19,6 +19,18 @@ async function read(folder, { width, height }) {
 /** @param {{ width: number, height: number }} size of the graphic */
 export const tuned = async (folder, size) => readTune(await read(folder, size));
 
+const colorsOf = ({ vars }) => new Map(vars.filter(({ control }) => control.kind === 'color').map(({ name, value }) => [name, value.toLowerCase()]));
+
+/** Which other graphics have the same color under the same name, so that one change can reach all of them.
+ *  @param {{ name: string, folder: string, size: { width: number, height: number } }[]} others
+ *  @returns {Promise<Record<string, string[]>>} the graphics by the name of the color */
+export async function sharing(folder, size, others) {
+  const mine = colorsOf(await tuned(folder, size));
+  // One that cannot be read now keeps nobody from the colors of this one.
+  const all = await Promise.all(others.map(async (one) => [one.name, await tuned(one.folder, one.size).then(colorsOf, () => new Map())]));
+  return Object.fromEntries([...mine].map(([color, value]) => [color, all.filter(([, theirs]) => theirs.get(color) === value).map(([name]) => name)]));
+}
+
 const KIND = { speed: () => 'Motion speed', place: () => 'Position', motion: ({ phase }) => (phase === 'in' ? 'In animation' : 'Out animation') };
 
 /** What a change is called in the chat and in Undo. Refused here when the graphic cannot take it. */

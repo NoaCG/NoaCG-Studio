@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { BASICS, basics } from './basics.mjs';
 import { inWords } from './check.mjs';
 import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
 import { fieldsOf } from './handedit.mjs';
@@ -12,7 +13,8 @@ import { freshPage } from './page.mjs';
 import { toCsv } from './tables.mjs';
 import { OUTSIDE, readZip } from './zip.mjs';
 
-export const KITS = kits;
+/** Basics first: whoever needs only names and a title finds it at once. */
+export const KITS = [BASICS, ...kits];
 
 const BROKEN = 'This OGraf graphic is not complete: its script is missing, or its manifest cannot be read.';
 
@@ -79,6 +81,9 @@ function templateOf(one) {
     resolution: { width, height, label: `${width}×${height}` }, fields: one.fields ?? fieldsOf(html), settings: one.settings ?? settings,
   };
 }
+
+/** The chosen graphics of Basics, in the person's colors. They need no download. */
+export const readBasics = (designs, look) => basics(designs, look).map((one) => ({ name: one.name, template: templateOf(one) }));
 
 /** An old project, by the form of its saved file. */
 const isOld = (raw) => Boolean(raw && Array.isArray(raw.graphics) && typeof raw.title === 'string' && Number.isInteger(raw.rev) && raw.graphics.every((one) => one?.template));
@@ -163,8 +168,8 @@ export async function readPackage(file) {
 }
 
 /**
- * The chosen graphics of a set, and the Excel file that fills them.
- * @param {{ set: string, sheet: string, name: string }} kit
+ * The chosen graphics of a set, and the Excel file that fills them, where it has one.
+ * @param {{ set: string, sheet?: string, name: string }} kit
  * @param {string[]} names of its graphics
  * @param {typeof fetch} request
  */
@@ -174,7 +179,7 @@ export async function readSet(kit, names, request = fetch) {
     if (!answer?.ok) throw new Error(`${kit.name} could not be loaded. Check the internet connection and try again.`);
     return Buffer.from(await answer.arrayBuffer());
   };
-  const [pack, workbook] = await Promise.all([get(`${kit.set}.noacgpack.json`), get(`${kit.sheet}-example.xlsx`)]);
+  const [pack, workbook] = await Promise.all([get(`${kit.set}.noacgpack.json`), kit.sheet && get(`${kit.sheet}-example.xlsx`)]);
   const all = fromJson(pack.toString('utf8'))?.graphics ?? [];
   const graphics = names.map((name) => all.find((one) => one.name === name));
   // The set on the site can be newer than this Creator.

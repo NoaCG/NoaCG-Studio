@@ -269,6 +269,7 @@ export function BrowserSourceRow({ dockCopied, onCopyDock, ...link }: {
             </li>
             <li>In every other scene, Add Existing and pick that source, or add the overlay scene as a Scene source.</li>
             <li>Keep it at the top of each scene's source list.</li>
+            <li>To press Take and Out inside OBS, open Docks, Custom Browser Docks and add the Live dock link below.</li>
           </ol>
           <div className="pd-pp-row pd-pp-row--quiet" data-testid="overlay-dock-row">
             <span className="pd-pp-name">Take and Out in OBS: Live dock</span>

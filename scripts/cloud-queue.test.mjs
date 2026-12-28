@@ -219,7 +219,8 @@ test('#1341: reviewed.yml always answers on pull requests and merge groups, unde
   assert.match(own, /^ {4}name: Reviewed$/m);
   // A skipped job passes a required check, so the one condition must let every pull request and
   // merge group through, and a dispatch unless it says otherwise.
-  assert.deepEqual(own.match(/^ +(?:- )?if:.*$/gm), ["    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.require_review && github.ref != 'refs/heads/main')"]);
+  // The others are the checkout's two more tries, steps.
+  assert.deepEqual(own.match(/^ +(?:- )?if:.*$/gm), ["    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.require_review && github.ref != 'refs/heads/main')", "        if: ${{ steps.code.outcome != 'success' }}", "        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}"]);
   assert.match(own, /require_review:\n(?: {8}.*\n)* {8}default: true\n/);
   assert.match(own, /run: node scripts\/reviewed-status\.mjs/);
   // Two jobs of a required name have no defined answer.

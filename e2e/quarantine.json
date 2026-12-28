@@ -7,25 +7,15 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52228312879"
     },
-    "e2e/configured/late-commit-notice.spec.ts": {
-      "since": "2026-12-28",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52284025371"
-    },
-    "e2e/configured/live-ready.spec.ts": {
+    "e2e/configured/phone-page.spec.ts": {
       "since": "2026-12-28",
       "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52313271997"
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52359827642"
     },
-    "e2e/configured/panel-relay.spec.ts": {
+    "e2e/production-controls.spec.ts": {
       "since": "2026-12-28",
       "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52226372550"
-    },
-    "e2e/output-debate-clock.spec.ts": {
-      "since": "2026-12-28",
-      "count": 6,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52312122418"
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52334663977"
     }
   },
   "released": {
@@ -85,9 +75,17 @@
       "count": 1,
       "last": "2026-10-22"
     },
+    "e2e/configured/late-commit-notice.spec.ts": {
+      "count": 2,
+      "last": "2026-12-28"
+    },
     "e2e/configured/late-send-abandoned.spec.ts": {
       "count": 17,
       "last": "2026-12-21"
+    },
+    "e2e/configured/live-ready.spec.ts": {
+      "count": 1,
+      "last": "2026-12-28"
     },
     "e2e/configured/ograf-typed-data.spec.ts": {
       "count": 1,
@@ -100,6 +98,10 @@
     "e2e/configured/panel-lease.spec.ts": {
       "count": 1,
       "last": "2026-12-24"
+    },
+    "e2e/configured/panel-relay.spec.ts": {
+      "count": 1,
+      "last": "2026-12-28"
     },
     "e2e/configured/per-graphic-replacement.spec.ts": {
       "count": 3,
@@ -251,6 +253,10 @@
     },
     "e2e/ograf-library.spec.ts": {
       "count": 1,
+      "last": "2026-12-28"
+    },
+    "e2e/output-debate-clock.spec.ts": {
+      "count": 6,
       "last": "2026-12-28"
     },
     "e2e/output-first-paint.spec.ts": {
