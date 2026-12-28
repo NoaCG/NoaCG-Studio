@@ -281,6 +281,8 @@ test('a browser that is there and does not start is never called missing (#4893)
 
   const none = noBrowser([missing('Google Chrome'), ...others], false);
   assert.match(none.message, /^No Chromium found .*Install Google Chrome/);
+  const unsupported = { label: 'Chromium (Playwright)', said: 'browserType.launch: chromium-headless-shell is not supported on <unknown>' };
+  assert.match(noBrowser([missing('Google Chrome'), missing('Microsoft Edge'), unsupported], false).message, /^No Chromium found/);
   // NOACG_BROWSER can name a file that is no browser at all.
   assert.match(noBrowser([{ ...closed, label: 'NOACG_BROWSER (/bin/ls)' }], true).message, /^No Chromium found/);
 });

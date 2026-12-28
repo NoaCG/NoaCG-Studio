@@ -27,8 +27,8 @@ changed graphic needs the CLI.
    missing. Each time you ask for permission, say what that one command does, such as "Opens Chrome
    to take pictures of the graphic", never the same sentence for all.
    If it still fails, or you may not ask, tell the user that line and stop. In Codex they can let you
-   ask with `approval_policy = "on-request"` and `approvals_reviewer = "user"` in
-   `~/.codex/config.toml`, then a new session. The sandbox stays on.
+   ask with `approval_policy = "on-request"` and `approvals_reviewer = "user"` at
+   the top of `~/.codex/config.toml`, above its first `[...]` line, then a new session. The sandbox stays on.
    A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
    one, so these instructions are too. Tell the user at once, and again
    in one line of the final report: "Your NoaCG plugin is <old>, the newest

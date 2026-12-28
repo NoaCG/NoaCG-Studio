@@ -226,10 +226,13 @@ export function pickCue(cues: OperateCue[], wanted: string): OperateCue | string
   return named.length ? `Several cues are named "${wanted}". Name one by id: ${named.map((c) => c.id).join(', ')}.` : `No cue "${wanted}" in what you last read. \`noacg operate\` lists them.`;
 }
 
-/** Where the values a control sends come from, and in a practice how to give them. Pure. */
+/** Where a value for a plain control comes from, and in a practice how to give it. The page does not say
+ *  whether the control sends a field at all, so neither does this. Pure. */
 export function controlValues(state: OperateState | undefined, control: OperateControl): string {
   const cue = state?.practice?.values ? state.cues.find((c) => c.id === control.cue) : undefined;
-  return `What it sends comes from its cue.${cue ? ` To change that in this practice, run \`noacg operate update "${cue.label || cue.id}" --set <field>=<text>\` first, then press it.` : ''}`;
+  if (!cue) return 'If it sends a field of its cue, that is the value it takes.';
+  const name = cue.label && !cue.label.includes('"') && typeof pickCue(state!.cues, cue.label) !== 'string' ? cue.label : cue.id;
+  return `If it sends a field of its cue, change that first: \`noacg operate update "${name}" --set <field>=<text>\`. Then press it.`;
 }
 
 /** The control a graphic and a word name, with the arguments a value stands for. Pure. */

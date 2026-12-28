@@ -55,8 +55,8 @@ export class BrowserDidNotStart extends Error {
   }
 }
 
-/** Playwright's two ways to say that a browser is not on this computer. */
-const NOT_FOUND = /is not found at|Executable doesn't exist/;
+/** Playwright's ways to say that a browser is not on this computer. */
+const NOT_FOUND = /is not found at|Executable doesn't exist|is not supported on/;
 
 async function launch(): Promise<Browser> {
   // The one place Playwright is genuinely needed, so the one place it is loaded.

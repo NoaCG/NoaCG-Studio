@@ -96,3 +96,13 @@ test('a refusal is shown in the command’s own words, and an earlier movie stay
   assert.deepEqual(await makeStinger(what(), { answer: stopped, signal: stop.signal }), { ok: false, stopped: true, errors: [] });
   assert.equal(fs.readFileSync(file, 'utf8'), 'earlier');
 });
+
+test('each way a check could not run has its own words wherever one is shown', () => {
+  const source = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const ways = [...source('src/check.mjs').match(/@returns \{(.*)\|null\}/)[1].matchAll(/'(\w+)'/g)].map(([, way]) => way);
+  assert.ok(ways.includes('blocked') && ways.length >= 5);
+  for (const [file, table] of [['src/check.mjs', 'SAID'], ['src/workbench.mjs', 'AWAY'], ['app/ui/ui.mjs', 'NOT_RUN']]) {
+    const words = source(file).match(new RegExp(`const ${table} = \\{([^}]*)\\}`))[1];
+    assert.deepEqual([...words.matchAll(/^\s*(\w+):/gm)].map(([, way]) => way).sort(), [...ways].sort(), table);
+  }
+});

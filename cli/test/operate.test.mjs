@@ -169,10 +169,14 @@ test('a control that takes no value says where its value comes from, and in a pr
   const pick = (wanted, value, json, s) => pickControl(s.controls, 'score', wanted, value, json, s);
   const practice = { ...state, practice: { values: true, folders: [] } };
   for (const [value, json] of [['x', undefined], [undefined, '{"f1":"x"}']]) {
-    assert.match(pick('Goal', value, json, practice), /comes from its cue\. .*update "Final" --set <field>=<text>/);
+    assert.match(pick('Goal', value, json, practice), /If it sends a field of its cue, change that first: .*update "Final" --set <field>=<text>/);
     // Elsewhere --set is refused, so it is not offered.
-    for (const s of [state, { ...practice, practice: { folders: [] } }]) assert.match(pick('Goal', value, json, s), /comes from its cue\.$/);
+    for (const s of [state, { ...practice, practice: { folders: [] } }]) assert.match(pick('Goal', value, json, s), /field of its cue, that is the value it takes\.$/);
   }
+  // Two cues of that name: the command it offers has to work.
+  const twice = { ...practice, cues: [...practice.cues, { id: 'c10', label: 'final', graphic: 'Score', rev: 'x' }] };
+  assert.match(pick('Goal', 'x', undefined, twice), /update "c9" --set/);
+  assert.match(pickControl([{ ...STATE.controls[0], args: 'json' }], 'score', 'Goal', 'x', undefined), /takes no value, only --args <json>/);
   assert.match(pick('Pick', undefined, '{"option":"a"}', practice), /takes no --args\. Give it one of: a, b/);
   assert.match(pick('Home', undefined, '{"delta":1}', practice), /takes no --args\. Give it 1 or -1/);
 });
