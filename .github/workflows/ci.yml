@@ -1128,6 +1128,9 @@ jobs:
   creator:
     needs: plan
     if: ${{ needs.plan.outputs.creator == 'true' }}
+    permissions:
+      contents: read
+      issues: write # only its job `second-try` takes it
     uses: ./.github/workflows/creator.yml
 
   factory:
