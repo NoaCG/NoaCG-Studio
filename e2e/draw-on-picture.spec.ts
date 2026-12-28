@@ -312,7 +312,10 @@ test('a refused source says so, and a trim goes when the shared window changes s
   await button(page, 'Trim').click();
   await drag(page, [480, 270], [1440, 810]);
   await expect(button(page, 'Whole window')).toBeVisible();
-  await button(page, 'Freeze').click();
+  // The help was clicked with the mouse: Space still freezes.
+  await page.getByText('Show it in your mixer').click();
+  await page.keyboard.press('Space');
+  await expect(button(page, 'Back to live')).toBeVisible();
   const size = () => page.getByTestId('draw-still').evaluate((el) => (el as HTMLCanvasElement).width);
   expect(Math.abs((await size()) - 640)).toBeLessThan(6);
   await button(page, 'Back to live').click();

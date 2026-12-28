@@ -218,7 +218,7 @@ export default function DrawPage() {
 
   // A mouse press leaves no button focused, so the next Space freezes instead of pressing it again.
   const letGo = (e: ReactMouseEvent) => {
-    if (e.detail > 0) (document.activeElement as HTMLElement | null)?.closest('button')?.blur();
+    if (e.detail > 0) (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('button, summary')?.blur();
   };
   /** Take and Marks off change what viewers may see: no key presses them (spec R9). */
   const noKeys = {

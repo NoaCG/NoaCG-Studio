@@ -75,7 +75,8 @@ Derived choices, all reversible.
 - R10. A Take is prepared whole and then put up in one drawing step: no half picture, no empty frame. The
   picture window answers with the number of the Take it put up. With no answer in two seconds the page
   says "The picture window did not answer", never that it worked; a late answer corrects the line. The
-  answer never waits for an animation frame, which a browser may pause in a covered window.
+  answer is sent at once; that the picture is up is said only when a frame of it was painted, which a
+  browser does not do in a covered window.
 - R11. "Open the picture window" opens one when none answers. When one answers, the page says it is open
   and opens nothing. When several answer, each shows the same Take and the page says how many are open.
   When none answers after opening, the line says to allow pop-ups for this address.
