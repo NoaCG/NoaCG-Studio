@@ -262,8 +262,9 @@ credential is sent from Node, never from the browser); a `context.route('**/*')`
 the app origin's GET requests outside `/api/*` and the CLI's own package mount, and aborts
 everything else; `routeWebSocket` closes every socket; `serviceWorkers: 'block'`,
 `acceptDownloads: false`, `permissions: []`, `bypassCSP: false`; popups are closed on arrival; the browser
-starts with the same network limits as NoaCG Creator's window, and where the site is reached without a proxy
-the context can connect to the site's address and port alone; the
+starts with the same network limits as NoaCG Creator's window, and the context connects to the site's address and
+port alone. Where the site is reached only through a proxy, or does not answer directly within three seconds, it
+keeps the connection of the system and the limits are weaker; the
 bench's own `timeoutMs` is explicit and an outer race at about twice that hard-closes the context
 (the bench's race only stops waiting). Residual: a template that spins the main thread, GPU
 exhaustion - stated, not hidden. A later hardening is to sandbox the bench iframe and take the

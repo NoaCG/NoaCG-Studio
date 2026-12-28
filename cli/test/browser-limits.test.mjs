@@ -34,6 +34,9 @@ after(async () => {
   }
 });
 
+/** In the page, or in a frame that it makes. */
+const hasPeers = (page) => page.evaluate(() => [window, document.body.appendChild(document.createElement('iframe')).contentWindow].some((w) => 'RTCPeerConnection' in w || 'webkitRTCPeerConnection' in w));
+
 /** A page of the site in a contained context whose request rules are off, so that the browser's own limits show. */
 async function openPage(more = {}, host = '127.0.0.1') {
   const origin = `http://${host}:${site.port}`;
@@ -42,7 +45,8 @@ async function openPage(more = {}, host = '127.0.0.1') {
   const page = await bench.newPage();
   await page.goto(`${origin}/page`);
   const reach = (port) => page.evaluate((url) => fetch(url).then((r) => r.status, () => 'not reached'), `http://${host}:${port}/`);
-  return { bench, page, reach };
+  assert.equal(await hasPeers(page), false);
+  return { bench, reach };
 }
 
 for (const host of ['127.0.0.1', 'localhost']) {
@@ -64,6 +68,7 @@ test('a page that a program kept asks nothing of the network', needsBrowser, asy
   other.heard.connections = 0;
   await page.goto(`${origin}/page`);
   assert.equal(await page.textContent('body'), 'kept');
+  assert.equal(await hasPeers(page), false);
   await bench.context.unrouteAll();
   assert.equal(await page.evaluate(() => fetch('/page').then((r) => r.status, () => 'not reached')), 'not reached');
   assert.equal(other.heard.connections, 0);
@@ -71,10 +76,9 @@ test('a page that a program kept asks nothing of the network', needsBrowser, asy
 });
 
 test('where the site is not reached without a proxy, the browser keeps the way it finds in the system', needsBrowser, async () => {
-  const { bench, page, reach } = await openPage({ direct: Promise.resolve(false) });
+  const { bench, reach } = await openPage({ direct: Promise.resolve(false) });
   assert.equal(await reach(site.port), 200);
   assert.equal(await reach(other.port), 200, 'the context has no proxy of its own');
-  assert.equal(await page.evaluate(() => 'RTCPeerConnection' in globalThis), false);
   await bench.close();
 });
 

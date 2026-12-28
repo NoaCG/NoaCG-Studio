@@ -21,8 +21,9 @@ internal names.
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
 
 - **The browser that checks a graphic has the network limits of NoaCG Creator's window.** While `validate`,
-  `screenshot`, `inspect` and `stinger` look at a graphic, their browser connects to NoaCG's own page and to nothing
-  else. On a network with a proxy the browser finds that page as before.
+  `screenshot`, `inspect` and `stinger` look at a graphic, their browser connects to NoaCG's own page alone. Where
+  NoaCG is reached only through a proxy, or does not answer directly within three seconds, the browser keeps the
+  connection of the system, and the limits are weaker.
 
 ## 0.24.0 - 2026-12-27
 

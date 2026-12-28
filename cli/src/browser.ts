@@ -7,8 +7,8 @@
 // key; a request allowlist - the app origin's GET requests outside /api/, plus whatever the caller
 // mounts itself (a package under /__noacg-package/) - and everything else aborted; every
 // WebSocket closed; service workers blocked; no downloads, no permissions, no CSP bypass; popups
-// closed on arrival; an outer timeout that hard-closes the context when a template spins. What the
-// browser does beside the page's own requests has limits of its own (`LIMITS`, `onlyTo`).
+// closed on arrival; an outer timeout that hard-closes the context when a template spins. The
+// browser itself has network limits too (`LIMITS`, `onlyTo`).
 //
 // Residual, stated rather than hidden: a template can still burn CPU inside its budget, and GPU
 // exhaustion is not bounded here.
@@ -29,10 +29,11 @@ let browser: Browser | null = null;
 let launching: Promise<Browser> | null = null;
 let launchedWith = '';
 
-/** The network limits of NoaCG Creator's window, for what the browser does beside a page's own requests,
- *  which no route sees. Of a switch given twice the browser reads the last, so Playwright's values stand in ours. */
+/** The browser's own network limits, the same as those of NoaCG Creator's window. Of a switch given twice the
+ *  browser reads the last, so Playwright's values stand in ours. One of them has two names among versions. */
 const LIMITS = [
   '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
   '--enable-features=CDPScreenshotNewSurface,NoStatePrefetchHoldback',
   '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,dnsPrefetchingEnabled=false',
 ];
@@ -159,8 +160,8 @@ function reachesDirectly(origin: string): Promise<boolean> {
   });
 }
 
-/** The proxy of a contained context. Everything but the site goes to an address that nobody answers, also
- *  what no route sees, and addresses on this computer too. A kept page asks nothing of the network. */
+/** The proxy of a contained context, so that it connects to the site alone: everything else goes to an address
+ *  that nobody answers, other ports of this computer included. A kept page asks nothing of the network. */
 async function onlyTo(site: Site): Promise<{ server: string; bypass: string } | undefined> {
   const nowhere = { server: 'http://127.0.0.1:9', bypass: '<-loopback>' };
   if (site.kept) return nowhere;
@@ -189,8 +190,8 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     bypassCSP: false,
     javaScriptEnabled: true,
   });
-  // Where the browser keeps the system's proxy, a page's own peer connections would find it too.
-  if (!proxy) await context.addInitScript(() => ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach((name) => Reflect.deleteProperty(globalThis, name)));
+  // No graphic talks to another computer here, and a verdict is the same on every network.
+  await context.addInitScript(() => ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach((name) => Reflect.deleteProperty(globalThis, name)));
   // On a network that swallows requests nothing fails: a part of the page just never comes, and whoever
   // waits for it waits without an end. A slow site is not silent, and neither is one that a graphic asks
   // for more than it can answer at once: every answer, and every piece of one, starts the time anew.
