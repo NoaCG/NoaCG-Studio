@@ -7,52 +7,9 @@ import type { PinnedItem } from '../model/profile';
 import type { ShowCue } from '../model/shows';
 import type { ArrangedControl, ArrangedControls, ControlButton } from '../control/controlModel';
 import type { FieldDescriptor } from '../model/fieldModel';
-import { cardShape, liveCardLayout, type CardNumber, type CardSection, type CardShape } from '../control/liveCard.ts';
-import { liveNumberFields, type PickGroup } from '../control/liveControls.ts';
+import { cardShape, liveCardLayout, type BakedControl, type BakedNumber, type BakedSection, type CardNumber, type CardSection, type ControllerCard } from '../control/liveCard.ts';
+import { liveNumberFields } from '../control/liveControls.ts';
 import { playedCues } from '../control/pinChips.ts';
-
-/** One ⚡ control as the page draws it; its declaration stays in the graphic's `events`. */
-export interface BakedControl {
-  event: string;
-  label: string;
-  /** What the button says: its label without its team's name. */
-  words: string;
-  /** Its label reads a name from air, so it holds a fixed place. */
-  named?: true;
-  raises?: true;
-  options?: PickGroup;
-}
-
-export interface BakedSection {
-  section: string;
-  caption: string | null;
-  /** The heading that names its buttons in their hover. */
-  heading?: string;
-  controls: BakedControl[];
-}
-
-export interface BakedNumber {
-  key: string;
-  words: string | null;
-}
-
-/** One pinned graphic's card. */
-export interface ControllerCard extends CardShape {
-  graphic: string;
-  lifted: BakedControl[];
-  sections: BakedSection[];
-  teams: { nameField: string; title: string; numbers: BakedNumber[]; sections: BakedSection[] }[];
-  numbers: BakedNumber[];
-  more: BakedControl[];
-  /** Its Plays, each saying its cue's name where the graphic has several cues. */
-  plays: { cue: string; name: string | null }[];
-  /** The cues it should play exist, and this page airs none of them. */
-  noPlay?: true;
-  /** The one cue its names and figures are of while it is off air. */
-  meant: string | null;
-  /** Its head names the cue: some cue of the graphic has a name of its own. */
-  namesCue: boolean;
-}
 
 const control = (c: ArrangedControl, words: string, raises?: boolean): BakedControl => ({
   event: c.button.event,

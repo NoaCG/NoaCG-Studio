@@ -43,7 +43,7 @@ import { RELAY_FOLLOW_PAGE_JS } from './relayFollow';
 import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
 import { CARD_WORDS_PAGE_JS } from './cardWords';
 import { CONTROLLER_CARDS_CSS, CONTROLLER_CARDS_JS } from './controllerCardsPageJs';
-import type { ControllerCard } from '../export/controllerCards';
+import type { ControllerCard } from './liveCard';
 import { TAKE_BOUNCE_MS, TAKE_BOUNCE_PAGE_JS } from './takeBounce';
 import { TAKE_TURNED_PAGE_JS, TURN_TIMES } from './takeTurned';
 import {

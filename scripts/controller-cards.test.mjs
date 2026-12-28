@@ -2,7 +2,7 @@
 //
 // THE EXPORTED CONTROLLER'S LIVE CARDS (#4685), as the export works them out: which cues a card plays, which
 // one its figures are of, and that every control and figure of the graphic is on it once. The same over every
-// catalog graphic is scripts/live-controls-catalog.test.mjs; the page's presses are e2e/local-relay.spec.ts.
+// catalog graphic is scripts/live-controls-catalog.test.mjs; the page's presses are e2e/exported-live-card.spec.ts.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';

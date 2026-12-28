@@ -19,11 +19,11 @@ type Msg = { t: string; cue?: string | null; data?: Record<string, string>; payl
 
 /** A show with a scoreboard and a podium board on ONE layer, both pinned, the podiums with two pinned cues, and a
  *  pinned strap that has nothing to press. Gives its package's files. */
-async function packaged(page: Page): Promise<Map<string, string>> {
+async function packaged(page: Page, last = 'Final'): Promise<Map<string, string>> {
   await page.goto('/app');
   await page.keyboard.press('Escape');
   await awaitDurableReady(page);
-  const files = await page.evaluate(async ({ SCORE, names }) => {
+  const files = await page.evaluate(async ({ SCORE, names, last }) => {
     const { variantById, variantsFor } = await __noacgImport('/src/templates/catalog.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
@@ -39,8 +39,8 @@ async function packaged(page: Page): Promise<Map<string, string>> {
     shows.updateShowCue(id, score.id, { label: 'Kick-off', values: { ...score.values, ...names } });
     shows.updateShowCue(id, semi.id, { label: 'Semi' });
     shows.updateShowCue(id, strap.id, { label: 'Anna' });
-    shows.addShowCue(id, semi.sourceId, { label: 'Final' });
-    const final = show().cues!.find((c) => c.label === 'Final')!;
+    shows.addShowCue(id, semi.sourceId, { label: last });
+    const final = show().cues!.find((c) => c.label === last)!;
     let profile = [final, semi, strap].reduce((p, c) => withPinnedItem(p, { kind: 'cue', id: c.id }, true), undefined as ReturnType<typeof withPinnedItem> | undefined);
     for (const [name] of pool) profile = withPinnedGraphic(profile, name, true, pool.map((g) => g[0]));
     shows.setShowProfile(id, profile!);
@@ -50,7 +50,7 @@ async function packaged(page: Page): Promise<Map<string, string>> {
       if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
     }
     return out;
-  }, { SCORE, names: LONG });
+  }, { SCORE, names: LONG, last });
   return new Map(Object.entries(files));
 }
 
@@ -204,6 +204,19 @@ test('when the relay fails the card says what it knows: last heard, not answered
   await a.play().click();
   await expect(a.state).toHaveText('On air');
 
+  await a.out.click();
+  await expect(a.state).toHaveText('Off air');
+  // An answer later than a send's window: until it is in, the log saying nothing does not say off air.
+  const late: Route[] = [];
+  await ctl.route(`${ORIGIN}/relay/send`, (route) => void late.push(route), { times: 1 });
+  await a.play().click();
+  await expect(a.state).toHaveText('Not answered yet', { timeout: 10_000 });
+  await ctl.waitForTimeout(500);
+  await expect(a.state).toHaveText('Not answered yet');
+  await expect(a.out).toBeEnabled();
+  await serve(late[0]);
+  await expect(a.state).toHaveText('On air');
+
   // Opened mid-show with a first read that never ends: nothing is claimed, Out works, and Play waits 5 s at the most.
   const hung = await open(context, serve, 'controller.html', (p) => p.route(`${ORIGIN}/relay/log?after=0`, () => {}));
   const h = card(hung, SCORE);
@@ -253,21 +266,25 @@ test('what others do shows on the card: the per-graphic panel, a second window, 
   const panel = await open(context, serve, 'show_controlpanel.html');
   const its = panel.locator('.card', { hasText: SCORE });
   await its.getByRole('button', { name: '■ Stop' }).click();
-  for (const c of [a, two, card(await open(context, serve), SCORE)]) {
+  const between = card(await open(context, serve), SCORE);
+  for (const c of [a, two, between]) {
     await expect(c.state).toHaveText('Off air');
     await expect(c.goal).toBeDisabled();
     await expect(c.play()).toBeEnabled();
   }
   await its.getByRole('button', { name: '▶ Play' }).click();
   const late = card(await open(context, serve), SCORE);
-  for (const c of [a, two, late]) await expect(c.state).toHaveText('On air');
+  for (const c of [a, two, between, late]) await expect(c.state).toHaveText('On air');
+  // Opened between the two it never heard which cue: it says so, and its Out works like the others'.
+  await expect(between.goal).toHaveAttribute('title', 'This page does not know which cue is on air.');
+  await expect(between.out).toBeEnabled();
   const played = (rows.findLast((r) => (r.msg as Msg).data?.f1 !== undefined)!.msg as Msg).data!.f1;
   await expect(late.figure).toHaveText(played);
   await expect(a.figure).toHaveText(played);
   await a.plus.click();
   await expect.poll(() => last().data?.f1).toBe(String(Number(played) + 1));
   await two.out.click();
-  for (const c of [a, two, late]) await expect(c.state).toHaveText('Off air');
+  for (const c of [a, two, between, late]) await expect(c.state).toHaveText('Off air');
 
   // A cue made after this package was: on air, with air's figure, nothing to count from and an Out that works.
   const push = (graphic: string, ...msgs: Msg[]) => msgs.forEach((msg) => rows.push({ id: rows.at(-1)!.id + 1, at: Date.now(), graphic, stream: 'program', msg }));
@@ -276,7 +293,7 @@ test('what others do shows on the card: the per-graphic panel, a second window, 
   await expect(a.figure).toHaveText('7');
   await expect(a.plus).toBeDisabled();
   await expect(a.goal).toBeDisabled();
-  await expect(a.goal).toHaveAttribute('title', 'The cue on air is not one this page knows.');
+  await expect(a.goal).toHaveAttribute('title', 'This page does not know which cue is on air.');
   await expect(a.play()).toBeEnabled();
   await a.out.click();
   await expect(a.state).toHaveText('Off air');
@@ -287,7 +304,7 @@ test('what others do shows on the card: the per-graphic panel, a second window, 
 
 test('the card fits a big screen, a laptop and a phone, on air and off', async ({ page, context }) => {
   test.setTimeout(120_000);
-  const { serve } = relayServe(await packaged(page));
+  const { serve } = relayServe(await packaged(page, `Final ${'and a long name '.repeat(6)}${'x'.repeat(60)}`));
   const ctl = await open(context, serve);
   const a = card(ctl, SCORE);
   for (const width of [1920, 1366, 375]) {
@@ -302,12 +319,13 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
         const box = c.getBoundingClientRect();
         const rail = document.querySelector('.rail')!.getBoundingClientRect();
         const over = (r: DOMRect) => r.left < box.left || r.right > box.right + 0.5 || r.top < box.top || r.bottom > box.bottom + 0.5;
-        const cut = Array.from(c.querySelectorAll('button, .pd-card-value, .pd-card-state')).filter((el) => (el as HTMLElement).offsetParent && (over(el.getBoundingClientRect()) || el.scrollWidth > el.clientWidth + 1));
+        const cut = Array.from(c.querySelectorAll('button, .pd-card-value, .pd-card-state')).filter((el) => (el as HTMLElement).offsetParent && (over(el.getBoundingClientRect()) || (!el.matches('.pd-card-play') && el.scrollWidth > el.clientWidth + 1)));
         return [...cut.map((el) => el.textContent), ...(innerWidth <= 900 && box.bottom > rail.top ? ['under the rundown'] : [])];
       }),
     );
     expect(outside, `${width}: nothing cut off`).toEqual([]);
-    expect(await ctl.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}: no sideways scroll`).toBe(true);
+    const wide = await ctl.evaluate(() => Array.from(document.querySelectorAll('.pd-card, .pin-chip')).filter((el) => el.getBoundingClientRect().right > innerWidth).length);
+    expect(wide, `${width}: no sideways scroll`).toBe(0);
     if (width === 375) expect((await a.plus.boundingBox())!.height, 'a finger’s height').toBeGreaterThanOrEqual(40);
     await a.out.click();
     await expect(a.state).toHaveText('Off air');

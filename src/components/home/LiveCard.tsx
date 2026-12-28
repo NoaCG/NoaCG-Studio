@@ -170,7 +170,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {plays.map((p) => p.elsewhere ? (
             <span key={p.cueId} className="phone-elsewhere">{p.name && `${p.name}: `}{p.elsewhere}</span>
           ) : (
-            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.phone?.startOff} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
+            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.phone?.startOff} title={p.refused ? said(p.refused) : p.name ?? undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
               Play{p.name && <span> {p.name}</span>}
             </button>
           ))}

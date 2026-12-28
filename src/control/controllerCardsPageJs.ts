@@ -3,7 +3,7 @@
 // (../export/controllerCards.ts), in the look of the production page's own card (components/home/LiveCard.tsx).
 //
 // It draws and nothing else: ⚡, ±, Play and Out run the functions the controller already has, and every greying
-// is asked again at the press. e2e/local-relay.spec.ts and e2e/production-controls.spec.ts press the page.
+// is asked again at the press. e2e/exported-live-card.spec.ts and e2e/production-controls.spec.ts press the page.
 
 import { PLAY_UP, TAKE_STILL_OUT } from './cardWords';
 
@@ -36,7 +36,8 @@ function isUp(g) { return bare[g] ? bare[g] === 'play' : !!pgmLive[g]; }
 function upCue(g) { return isUp(g) ? cueById(pgmLive[g]) : null; }
 // This page's own Take of the graphic, still out: its cue's id.
 function takeOut(g) { var due = rule.cueDue(g); return typeof due === 'string' ? due : null; }
-// graphic -> when a Take of it failed or ran out of time, until a read of the log begun later is answered.
+// graphic -> when a Take of it failed or ran out of time, until a read of the log begun later is answered
+// with nothing of this page's still on its way there.
 var unanswered = Object.create(null);
 function noteUnanswered(items) {
   items.forEach(function (it) {
@@ -44,7 +45,7 @@ function noteUnanswered(items) {
   });
 }
 function noteHeard(asked) {
-  for (var g in unanswered) if (asked > unanswered[g]) { delete unanswered[g]; cardsMoved(); }
+  for (var g in unanswered) if (asked > unanswered[g] && !sendsOut[g]) { delete unanswered[g]; cardsMoved(); }
 }
 // In words, the first that holds. "Off air" only when the page knows it.
 function airWords(g) {
@@ -76,7 +77,7 @@ function outHeld(g) {
   return !isUp(g) && !takeOut(g) && !unanswered[g] && !bootLog && !relayDown;
 }
 
-// ── THE LIVE CARDS (control/controllerCards.ts): one per pinned graphic with something to press, built once
+// ── THE LIVE CARDS (export/controllerCards.ts): one per pinned graphic with something to press, built once
 // from the layout the export worked out and painted from the state above. ──
 var cards = [];
 function make(tag, className, text) {
@@ -215,7 +216,7 @@ function buildCard(card) {
     b.setAttribute('data-testid', 'live-block-play');
     b.setAttribute('data-cue', cue.id);
     b.onclick = function () { if (!playHeld(cue)) takeTo('program', cue, '\\u27F3 Play now: '); };
-    paints.push(function () { var why = playHeld(cue); b.disabled = !!why; b.title = why || ''; });
+    paints.push(function () { var why = playHeld(cue); b.disabled = !!why; b.title = why || p.name || ''; });
     main.appendChild(b);
   });
   if (card.noPlay) main.appendChild(make('span', 'pd-card-caption', 'No cue to play here'));
@@ -324,17 +325,20 @@ function buildCard(card) {
     paints.forEach(function (paint) { paint(); });
   } };
 }
-var OTHER_CUE = 'The cue on air is not one this page knows.';
+var OTHER_CUE = 'This page does not know which cue is on air.';
 function buildStack() {
   var host = document.getElementById('live-stack');
   (PAYLOAD.cards || []).forEach(function (card) {
     var reads = card.numbers.map(function (n) { return n.key; });
     card.teams.forEach(function (t) { reads.push(t.nameField); t.numbers.forEach(function (n) { reads.push(n.key); }); });
     card.reads = reads;
-    var made = buildCard(card);
-    if (!made) return;
-    host.appendChild(made.el);
-    cards.push(made);
+    // One card that fails never stops the page.
+    try {
+      var made = buildCard(card);
+      if (!made) return;
+      host.appendChild(made.el);
+      cards.push(made);
+    } catch (e) { console.error(e); }
   });
 }
 `;
