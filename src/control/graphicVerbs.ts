@@ -196,6 +196,8 @@ export interface GraphicPage {
   /** The OBS scenes a graphic is in, or null (./sceneLayers.ts): a Take of a scene graphic never takes
    *  off a graphic of another scene, or of none (obs-scene-operations AC-2). Absent: no scenes. */
   sceneOf?: (graphic: string) => string | readonly string[] | null;
+  /** The graphic has a clock that starts over with each cue taken (`data-new-run`, #4861). */
+  newRun: (graphic: string) => boolean;
   /** A graphic's layer, for that refusal's words. */
   layerOf?: (graphic: string) => number | null;
   /** The graphic layers that are up, and the server cues this page put up. */
@@ -1313,7 +1315,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // It airs at the place sent, as on an older output.
     if (peers.length > 0) place = undefined;
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
-    const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
+    const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(p.newRun(graphic) ? { newRun: true } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
     const lateTake = (g: string) => captured.find((x) => x.g === g)?.c.late?.();
     const batches = withPeersOff(peers, take);
     const sending = sendWith(s, batches, label, false, undefined, undefined, waited || behindOthers ? pressedAt : undefined, lateTake);

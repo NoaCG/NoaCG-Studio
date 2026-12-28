@@ -240,6 +240,7 @@ function productionPage() {
       return [{ graphic: 'Score' }];
     },
     livePlayoutLayers: [],
+    newRun: () => false,
     graphicOf: (cue) => cue.graphic ?? null,
     cueView: (cue) => ({ values: { ...cue.values } }),
     resolvedOf: () => ({}),
