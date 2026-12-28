@@ -289,3 +289,162 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
   if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked, 'designs carrying the keep-words rule').toEqual(expect.arrayContaining(['lt59', 'ls03', 'vs01', 'sb12', 'card52', 'es02', 'es03', 'sb22', 'sb23']));
   expect(result.breaks.join('\n'), `a kept-words name line broke a word or left its panel in ${result.checked.join(', ')}`).toBe('');
 });
+
+// EVERY DESIGN, EVERY TEXT FIELD, WITH THE LONG VALUES A REAL SHOW HAS (28 December 2026).
+//
+// The two tests above look at one line of the lower thirds and at the designs that promise to keep
+// their words. The bench doubles each design's own sample, and "STARTING SOON STARTING SOON" fits
+// where "PROFESSOR OF INTERNATIONAL LAW" does not. A sweep with believable values found letters cut
+// through the middle, a score on top of the next team, a minute stamp on two rows and a role far
+// outside its panel, all with every gate green. This holds the whole catalog to what that sweep
+// looked for, and nothing about taste: a shorter size, an extra row or a marked ellipsis passes.
+//
+// Measured unplayed, like the first test, and several designs side by side, so the whole catalog
+// takes about half a minute.
+
+/** Real long values by what the field is for: a person gets a long name, a side a long club name, a
+ *  kicker a long kicker. A value nobody would type there is not a fault. */
+const LONG_VALUES = {
+  place: ['Newcastle upon Tyne', 'Helsinki Central Station'],
+  status: ['Recorded earlier today', 'Live from Copenhagen'],
+  sponsor: ['Official broadcast partner', 'In association with'],
+  label: ['Exclusive investigation', 'Parliamentary election', 'Championship qualifier'],
+  person: ['Alexandra Konstantopoulos-Vandermeulen', 'Maximiliane Schwarzenberger'],
+  role: ['Senior Political Correspondent', 'Professor of International Law'],
+  side: ['Inverness Caledonian Thistle', 'Borussia Mönchengladbach', 'Wolverhampton Wanderers'],
+  phrase: ['Professor of International Law, University of Copenhagen', 'The Eurovision Song Contest: Second Semi-Final'],
+};
+
+test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, async ({ page }) => {
+  test.setTimeout(180_000);
+  await toApp(page);
+  const result = await page.evaluate(async ({ values, only, cats }) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const { clipReaches, collectLeaves, dynamicsRoots, ellipsized, paintedAncestor } = await __noacgImport('/src/validation/runtimeBench.ts');
+    type Variant = { id: string; create: (o: object) => { fields: { field: string; ftype: string; title: string; value?: string }[] } };
+
+    const queue = Object.entries(CATALOG as Record<string, Variant[]>)
+      .filter(([category]) => category !== 'imported-design' && (!cats || cats.includes(category)))
+      .flatMap(([, variants]) => variants)
+      .filter((variant) => !only || only.includes(variant.id));
+    const checked: string[] = [];
+    const faults: string[] = [];
+    let measured = 0;
+
+    const longData = (fields: { field: string; ftype: string; title: string; value?: string }[]) => {
+      const used = { label: 0, sponsor: 0, place: 0, status: 0, person: 0, role: 0, side: 0, phrase: 0 };
+      const data: Record<string, string> = {};
+      for (const f of fields) {
+        const sample = f.value ?? '';
+        data[f.field] = sample;
+        // Figures, times, codes ("PTS") and texts with a placeholder ("{n} SHORT") are what they are.
+        if (f.ftype !== 'textfield' || /\d/.test(sample) || sample.replace(/[^\p{L}]/gu, '').length < 4 || sample.includes('{')) continue;
+        const kind = sample.length > 24 ? 'phrase'
+          : /team|club|side/i.test(f.title) ? 'side'
+          : /name|guest$|speaker|player|candidate|artist|reporter|presenter/i.test(f.title) && !/show/i.test(f.title) ? 'person'
+          : /role|position|title/i.test(f.title) ? 'role'
+          : /location|place|city|where/i.test(f.title) ? 'place'
+          : /presented by|partner|sponsor/i.test(sample) ? 'sponsor'
+          : /status|flag/i.test(f.title) ? 'status'
+          : 'label';
+        const value = values[kind][used[kind]++ % values[kind].length];
+        if (value.length <= sample.length) continue;
+        data[f.field] = sample === sample.toUpperCase() ? value.toUpperCase() : value;
+      }
+      return data;
+    };
+
+    const measure = (id: string, template: unknown, w: Window) => {
+      const doc = w.document;
+      const moving = dynamicsRoots(template, w) as Element[];
+      const lines: { el: Element; label: string; rows: { l: number; r: number; t: number; b: number }[] }[] = [];
+      for (const el of collectLeaves(w) as HTMLElement[]) {
+        const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n as Text).data.trim()) as Text | undefined;
+        if (!text || moving.some((m) => m.contains(el))) continue;
+        const cs = w.getComputedStyle(el);
+        if (cs.writingMode.startsWith('vertical')) continue;
+        const px = parseFloat(cs.fontSize);
+        const label = `${id} ${el.id ? `#${el.id}` : `.${el.className}`} "${text.data.trim().slice(0, 40)}"`;
+        const range = doc.createRange();
+        range.selectNodeContents(text);
+        const own = el.getBoundingClientRect();
+        // A shortening the design marks with an ellipsis is its own choice: a one-line trim, or a
+        // clamped message. A name is never such a message, so there every word has to be seen.
+        const marked = ellipsized(el, el, w) || (cs.webkitLineClamp !== 'none' && text.data.length > 40);
+        // The letters, not the line box: capitals stand about a third of the size either side of it.
+        const rows = [...range.getClientRects()].filter((r) => r.width > 1).map((r) => {
+          const mid = (r.top + r.bottom) / 2;
+          return { l: r.left, r: r.right - Math.max(0, parseFloat(cs.letterSpacing) || 0), t: mid - px * 0.34, b: mid + px * 0.34 };
+        }).filter((r) => !marked || (r.b < own.bottom + 1 && r.t > own.top - 1))
+          .map((r) => (marked ? { ...r, r: Math.min(r.r, own.right) } : r));
+        if (!rows.length) continue;
+        const l = Math.min(...rows.map((r) => r.l)), r = Math.max(...rows.map((x) => x.r));
+        const t = Math.min(...rows.map((x) => x.t)), b = Math.max(...rows.map((x) => x.b));
+
+        for (let n: Element | null = el; n && n !== doc.body; n = n.parentElement) {
+          if (n !== el && !clipReaches(n, el, w)) continue;
+          const c = w.getComputedStyle(n);
+          const box = n.getBoundingClientRect();
+          const sideways = c.overflowX !== 'visible' && Math.max(box.left - l, r - box.right) > 3;
+          const across = (c.overflowY !== 'visible' || c.clipPath.startsWith('inset')) && Math.max(box.top - t, b - box.bottom) > 3;
+          if (across || (sideways && !ellipsized(el, n, w))) { faults.push(`${label}: cut by .${n.className}`); break; }
+        }
+        const panel = paintedAncestor(el, w) as Element | null;
+        if (panel && panel !== doc.body) {
+          const box = panel.getBoundingClientRect();
+          // A tick or a hairline is a mark beside the text, not the ground it stands on.
+          if (Math.min(box.width, box.height) > px && Math.max(box.left - l, r - box.right, box.top - t, b - box.bottom) > 3) faults.push(`${label}: outside .${panel.className}`);
+        }
+        let last: number | null = null;
+        for (let i = 0; i < text.data.length; i++) {
+          if (/\s/.test(text.data[i])) continue;
+          range.setStart(text, i); range.setEnd(text, i + 1);
+          const c = range.getClientRects()[0];
+          if (!c) continue;
+          if (last !== null && c.top - last > c.height / 2 && /[\p{L}\p{N}]{2}|\d['’]/u.test(text.data.slice(i - 1, i + 1))) {
+            faults.push(`${label}: broken at "${text.data.slice(Math.max(0, i - 8), i)}|${text.data.slice(i, i + 8)}"`);
+          }
+          last = c.top;
+        }
+        lines.push({ el, label, rows });
+      }
+      measured += lines.length;
+      for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+        const a = lines[i], b = lines[j];
+        if (a.el.contains(b.el) || b.el.contains(a.el) || a.el.textContent === b.el.textContent) continue;
+        if (a.rows.some((x) => b.rows.some((y) => Math.min(x.r, y.r) - Math.max(x.l, y.l) > 3 && Math.min(x.b, y.b) - Math.max(x.t, y.t) > 3))) {
+          faults.push(`${a.label}: on top of ${b.label}`);
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;border:0;transform:scale(0.25);transform-origin:0 0;z-index:99999';
+      document.body.appendChild(frame);
+      for (let variant = queue.shift(); variant; variant = queue.shift()) {
+        const template = variant.create({});
+        await new Promise((resolve) => { frame.onload = resolve; frame.srcdoc = composeDocument(template); });
+        const w = frame.contentWindow as Window & { update?: (json: string) => void };
+        // Every face now, not when a line first asks for it: the fit must not run on a stand-in face.
+        await Promise.all([...w.document.fonts].map((face) => face.load().catch(() => null)));
+        await w.document.fonts.ready;
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        w.update?.(JSON.stringify(longData(template.fields)));
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        // Only play() shows the graphic's root, and what is not shown is not measured.
+        for (const root of w.document.body.children) (root as HTMLElement).style.opacity = '1';
+        measure(variant.id, template, w);
+        checked.push(variant.id);
+      }
+      frame.remove();
+    }));
+    return { checked, faults, measured };
+  }, { values: LONG_VALUES, only: ONLY_DESIGNS, cats: ONLY_CATEGORIES });
+
+  if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked.length, 'designs measured').toBeGreaterThan(550);
+  // A page that never showed its graphic reads exactly like one without faults.
+  if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.measured, 'lines measured').toBeGreaterThan(1500);
+  expect(result.faults.sort().join('\n'), `long values break ${result.faults.length} lines in ${result.checked.length} designs`).toBe('');
+});
