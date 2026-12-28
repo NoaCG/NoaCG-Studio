@@ -2179,8 +2179,9 @@ async function sendControlVerbOnce(opts: {
   const replaced = new Set(replacing ? keys : []);
   // A PLAY OR TAKE IS DROPPED once it is late and the server cannot be reached (#4830). Only the batch
   // that plays: a later one holds only Outs, which are sent until they land, unless the press is a
-  // folder step's own Outs.
+  // folder step's own Outs. Those are half of a Take, so a later Take ends them (`spared`).
   const watched = held && (opts.dropLate === 'outs' || (!!opts.dropLate && opts.items.some((item) => item.msg.t === 'play')));
+  const spared = onlyOuts(opts.items) && !watched;
   const dropped = new AbortController();
   const goNow = new AbortController();
   // `landedRow`: its own row was heard (R3); `laneEnd`: a later replacing press ended it while it
@@ -2195,7 +2196,7 @@ async function sendControlVerbOnce(opts: {
   if (sender && !opts.allOut) {
     // One that may be dropped ends no Out: the Out must land if this press does not (#4830 L7).
     for (const key of replaced) for (const [earlier, { outs }] of [...(laneEnders.get(key) ?? [])]) if (!(watched && outs)) earlier();
-    for (const key of keys) laneEnders.set(key, (laneEnders.get(key) ?? new Map()).set(end, { outs: onlyOuts(opts.items) }));
+    for (const key of keys) laneEnders.set(key, (laneEnders.get(key) ?? new Map()).set(end, { outs: spared }));
   }
   const pressStop = eitherSignal(stop, dropped.signal);
   const laneStop = eitherSignal(pressStop.signal, landedRow.signal, laneEnd.signal);
@@ -2231,7 +2232,7 @@ async function sendControlVerbOnce(opts: {
         replaces: (key) => replaced.has(key),
         laneStop: opts.allOut ? landedRow.signal : laneStop.signal,
         stop: heldAllOut ? ownAllOutStop : opts.allOut ? new AbortController().signal : pressStop.signal,
-        outs: onlyOuts(opts.items),
+        outs: spared,
         ...(late ? { late: { ready: late.ready, goNow: goNow.signal } } : {}),
         // Ended by a later replacing press: no further attempt, and a wait between two ends now.
         // An attempt already on its way still gets its answer (up to 8 s); if the later press lands

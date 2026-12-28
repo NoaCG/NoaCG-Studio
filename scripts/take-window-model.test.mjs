@@ -54,11 +54,10 @@ function scenario(seed) {
     const roll = random();
     // Never a multiple of the press spacing, so no send ends at the very instant a press is made.
     const out = roll < 0.4 ? 210 : roll < 0.85 ? 1010 + Math.floor(random() * 9) * 1000 : Infinity;
-    // An Out, a folder step's Outs, or an operator's Play. The last two (always held) may be dropped
-    // instead of landing.
+    // An Out, or an operator's Play or a step's Outs (always held), which may be dropped instead of landing.
     const kind = replaces ? random() : 1;
-    const outs = kind < 0.45;
-    const keeps = kind > 0.3 && kind < 0.8;
+    const outs = kind < 0.4;
+    const keeps = !outs && kind < 0.8;
     presses.push({ i, at, keys: unique, replaces, held: held || keeps, out, outs, keeps, drops: keeps && random() < 0.6 });
   }
   return presses;

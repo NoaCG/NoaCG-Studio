@@ -410,8 +410,8 @@ export interface GraphicVerbs {
    *  member of a folder's Take): a Take that does not air late by itself (#4830). */
   pressGraphic: (cue: ShowCue, label: string, direct?: boolean) => Promise<GraphicTake | null>;
   /** The Outs a folder's step sends before its Take: half of that Take, so they are dropped with it
-   *  when late and the server cannot be reached (#4830). */
-  sendStepOuts: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
+   *  when late and the server cannot be reached (#4830). Called at the press; what it returns sends them. */
+  stepOuts: () => (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   /** The Take of a graphic that joined an OBS scene by a publish (./sceneJoin.ts): nobody pressed it,
    *  so it takes no NoaCG graphic off its layer (#4554). */
   joinGraphic: (cue: ShowCue) => Promise<GraphicTake | null>;
@@ -420,7 +420,7 @@ export interface GraphicVerbs {
   /** 'uncertain': a server cue's Take that may still air. */
   take: (cue: ShowCue) => Promise<'uncertain' | void>;
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts). */
-  press: (cue: ShowCue, action: 'take' | 'out', ready?: boolean) => Promise<DockOutcome>;
+  press: (cue: ShowCue, action: 'take' | 'out', by: 'button' | 'ready') => Promise<DockOutcome>;
   /** Update and Next answer what they came to for an agent's press (./agentOperate.ts); the page's
    *  own buttons ignore it, since the note line already says it. */
   update: (sel: VerbSelection) => Promise<PressDone>;
@@ -1367,7 +1367,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   // would take that one off.
   const pressGraphic = (cue: ShowCue, label: string, direct = false) =>
     takeGraphicWith({ ...sender(), dropLate: { as: 'play', again: direct ? 'press Play again' : `take ${cue.label} on its own` } }, page(), cue, label, direct);
-  const sendStepOuts = (batches: ControlSendItem[][], label: string) => sendWith({ ...sender(), dropLate: { as: 'outs', again: 'take it again' } }, batches, label);
+  const stepOuts = () => {
+    const s: VerbSender = { ...sender(), dropLate: { as: 'outs', again: 'take it again' } };
+    const pressedAt = io.now();
+    return (batches: ControlSendItem[][], label: string) => sendWith(s, batches, label, false, undefined, undefined, pressedAt);
+  };
 
   const joinGraphic = (cue: ShowCue) => takeGraphicWith(sender(), page(), cue, 'Take', false, undefined, true);
 
@@ -1668,17 +1672,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /**
    * A BOUND PRESS (obs-scene-operations AC-2, ./dockPress.ts judges it first): the Take or the Out
    * its button showed, on one graphic cue, never a toggle, and what it came to. A Take is the cue's
-   * own Take (`take`), an Out its graphic's Out (`out`), with their notes. `ready`: one command of a
+   * own Take (`take`), an Out its graphic's Out (`out`), with their notes. `by` 'ready': one command of a
    * scene's Ready (./sceneReady.ts), whose Take is sent until it lands.
    */
-  const press = async (cue: ShowCue, action: 'take' | 'out', ready = false): Promise<DockOutcome> => {
+  const press = async (cue: ShowCue, action: 'take' | 'out', by: 'button' | 'ready'): Promise<DockOutcome> => {
     const s = sender();
     const p = page();
     const gone = notLanded(`${cue.label}: its graphic is no longer in this production`);
     const graphic = isGraphicCue(cue) ? p.graphicOf(cue) : null;
     if (!graphic) return gone;
     if (action === 'out') return clearOne(s, graphic);
-    const taken = await takeGraphicWith(ready ? s : { ...s, dropLate: TAKE_AGAIN }, p, cue, 'Take');
+    const taken = await takeGraphicWith(by === 'ready' ? s : { ...s, dropLate: TAKE_AGAIN }, p, cue, 'Take');
     if (!taken) return gone;
     if (taken.ok) {
       p.noteStep(cue);
@@ -2198,5 +2202,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, sendStepOuts, joinGraphic, isUp, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

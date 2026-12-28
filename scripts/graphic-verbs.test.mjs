@@ -316,7 +316,7 @@ test('an operator\'s Play or Take asks to be dropped when late and says what bec
     [(v) => v.pressGraphic(cue, 'Play now GOAL', true), 'Play now GOAL', 'press Play again'],
     [(v) => v.pressGraphic(cue, 'Take of GOAL'), 'Take of GOAL', 'take GOAL on its own'],
     [(v) => v.take(cue), 'Take', 'take it again'],
-    [(v) => v.press(cue, 'take'), 'Take', 'take it again'],
+    [(v) => v.press(cue, 'take', 'button'), 'Take', 'take it again'],
   ]) {
     const r = rig();
     const press = async (error) => {
@@ -338,13 +338,14 @@ test('an operator\'s Play or Take asks to be dropped when late and says what bec
   }
   // A step's Outs are dropped with its Take.
   const step = rig();
-  const outs = step.verbs.sendStepOuts([[{ graphic: 'Strap', msg: { t: 'stop' } }]], 'The step to GOAL');
+  const outs = step.verbs.stepOuts()([[{ graphic: 'Strap', msg: { t: 'stop' } }]], 'The step to GOAL');
   await settle();
   assert.equal(step.sends[0].dropLate, 'outs');
+  assert.equal(typeof step.sends[0].pressedAt, 'number');
   step.sends[0].answer.reject(drop());
   assert.equal((await outs).note, 'The step to GOAL was not sent: the connection was down. Take it again if you still want it.');
   // A timed end's Take, a joining scene, a scene's Ready, and an Out.
-  for (const go of [(v) => v.takeGraphic(cue, 'Next: GOAL', false, Promise.resolve(true)), (v) => v.joinGraphic(cue), (v) => v.press(cue, 'take', true), (v) => v.outGraphic('Strap')]) {
+  for (const go of [(v) => v.takeGraphic(cue, 'Next: GOAL', false, Promise.resolve(true)), (v) => v.joinGraphic(cue), (v) => v.press(cue, 'take', 'ready'), (v) => v.outGraphic('Strap')]) {
     const r = rig();
     void go(r.verbs);
     await settle();
@@ -482,7 +483,7 @@ test('a replacing Take that fails, or is refused because another screen changed 
 test('more graphics up on the layer than one call takes: the Take counts once its own call landed, and what may still be up is named (#4554)', async () => {
   const r = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
   sharing(r, 'A', 'B', 'C', 'K');
-  const taking = r.verbs.press(graphicCue('k', 'K'), 'take');
+  const taking = r.verbs.press(graphicCue('k', 'K'), 'take', 'button');
   await settle();
   r.sends[0].answer.reject(Object.assign(new Error('boom'), { landed: 1 }));
   const came = await taking;
@@ -495,7 +496,7 @@ test('more graphics up on the layer than one call takes: the Take counts once it
 test('an Out pressed while a Take\'s last Outs were on their way stands when those Outs fail (#4554)', async () => {
   const r = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
   sharing(r, 'A', 'B', 'C', 'K');
-  const taking = r.verbs.press(graphicCue('k', 'K'), 'take');
+  const taking = r.verbs.press(graphicCue('k', 'K'), 'take', 'button');
   await settle();
   const off = r.verbs.outGraphic('K');
   await settle();
@@ -557,14 +558,14 @@ test('a Take of a scene graphic that would out a graphic of another OBS scene, o
 test('a bound press runs exactly its action and says what it came to: a Take never becomes an Out (obs-scene-operations AC-2)', async () => {
   // A Take of a cue already on air re-takes it: it is never taken off.
   const r = rig({ liveCue: { Strap: 'c1' } });
-  const taking = r.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  const taking = r.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button');
   await settle();
   assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.deepEqual(await taking, { ok: true, note: '✓ Take: C1' });
   assert.ok(r.log.some(([k, id]) => k === 'noteStep' && id === 'c1'));
   // An Out sends the graphic's Out, whatever the cue's state.
-  const out = r.verbs.press(graphicCue('c1', 'Strap'), 'out');
+  const out = r.verbs.press(graphicCue('c1', 'Strap'), 'out', 'button');
   await settle();
   assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:stop+Strap:cue']);
   r.sends[1].answer.resolve({ ...noneLeft });
@@ -573,7 +574,7 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   // No answer: the outcome says it may still commit, for Take and Out alike.
   for (const action of ['take', 'out']) {
     const u = rig({ liveCue: action === 'out' ? { Strap: 'c1' } : {} });
-    const pressing = u.verbs.press(graphicCue('c1', 'Strap'), action);
+    const pressing = u.verbs.press(graphicCue('c1', 'Strap'), action, 'button');
     await settle();
     u.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
     const came = await pressing;
@@ -582,7 +583,7 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   }
   // Refused as stale: not uncertain, with the server's sentence.
   const st = rig();
-  const stale = st.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  const stale = st.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button');
   await settle();
   st.sends[0].answer.reject(Object.assign(new Error('stale'), { stale: true, reason: 'x' }));
   const refused = await stale;
@@ -591,7 +592,7 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   // A cue whose graphic is gone sends nothing.
   const gone = rig();
   gone.page.graphicOf = () => null;
-  assert.equal((await gone.verbs.press(graphicCue('c1', 'Strap'), 'take')).ok, false);
+  assert.equal((await gone.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button')).ok, false);
   assert.equal(gone.sends.length, 0);
 });
 
@@ -599,7 +600,7 @@ test('the page is told of a Take as it is pressed, the pressed one and a folder\
   const r = rig();
   const told = [];
   r.page.takeOut = (graphic, cueId, sent) => { told.push([graphic, cueId]); void sent.then((a) => told.push([cueId, a.ok, a.uncertain ?? false])); };
-  const pressing = r.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  const pressing = r.verbs.press(graphicCue('c1', 'Strap'), 'take', 'button');
   assert.deepEqual(told, [['Strap', 'c1']]);
   await settle();
   r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));

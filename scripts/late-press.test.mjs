@@ -402,6 +402,14 @@ test('a folder step\'s Outs are half of its Take: dropped with no network, sent 
   online();
   await pass(10_000);
   assert.deepEqual([out.state, net.air.A, net.air.B], ['landed', false, true]);
+  // A Take pressed after the step ends its Outs, though it spares an Out an operator pressed.
+  net.answer = 'hang';
+  const older = p.press([{ graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'outs' });
+  await pass(300);
+  const later = p.pinned('B');
+  net.answer = 'apply';
+  await pass(14_000);
+  assert.deepEqual([older.state, later.state, net.air.B], ['failed', 'landed', true]);
   net.answer = 'hang';
   const slow = p.press([{ graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'outs' });
   await pass(12_000);

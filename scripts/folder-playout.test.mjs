@@ -570,7 +570,8 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       const t = await page.takeGraphic(c, 'Take');
       if (t?.ok) fp.noteStep(c);
     },
-    sendStepOuts: (batches, label) => call('step', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
+    isUp: (graphic) => !!liveCue[graphic],
+    stepOuts: () => (batches, label) => call('step', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
     send: (batches, label) =>
       call('send', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
     // W1: a folder's Take or step saves once its sends are done; the save is counted apart from the sends.
@@ -1046,6 +1047,24 @@ test('a step dropped with its Outs, or after them, stays where it stood: pressed
   late.answer('g2');
   await again;
   assert.deepEqual([late.liveCue(), late.folders().folderSteps], [{ Two: 'g2' }, { M: 'g2' }], 'not back to the first cue');
+  // Whatever the step was read from: a cue taken outside the folder's step, or a folder taken off before.
+  for (const [memory, up, taken] of [[null, { One: 'g1' }, 'g2'], ['g1', { Two: 'g2' }, 'vt']]) {
+    const other = folderRig({ folders: [MANUAL], cues: manualCues });
+    other.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: memory } } }));
+    other.live(up);
+    other.page.takeCue = async (c) => void other.log.push(`tried ${c.id}`);
+    await other.fp.step(MANUAL);
+    assert.deepEqual(other.liveCue(), {});
+    await other.fp.step(MANUAL);
+    assert.deepEqual(other.log.filter((l) => l.startsWith('tried')), [`tried ${taken}`, `tried ${taken}`], `${memory} with ${Object.values(up)} up`);
+  }
+  // The cue it replaces is taken again meanwhile: pressed last, it stays, and the step goes no further.
+  const retaken = rigged();
+  const older = retaken.fp.step(MANUAL);
+  await settle();
+  retaken.answer('step', { ok: true, skipped: ['One'], superseded: [], pressedAgain: [] });
+  await older;
+  assert.deepEqual([retaken.liveCue(), retaken.log.some((l) => l.startsWith('graphic')), retaken.notes], [{ One: 'g1' }, false, []]);
   // Off the end there is no Take: the Outs are Outs.
   const end = rigged();
   end.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'vt' } } }));
@@ -1130,7 +1149,7 @@ test('a folder\'s Out is a press on each live candidate layer it clears, settled
 test('a step whose graphic does not go off goes no further; the end goes back to the top; nothing left to take says so', async () => {
   const r = folderRig({ folders: [MANUAL], cues: manualCues });
   r.live({ One: 'g1' });
-  r.page.sendStepOuts = async () => ({ ok: false, note: 'Not sent: offline.' });
+  r.page.stepOuts = () => async () => ({ ok: false, note: 'Not sent: offline.' });
   await r.fp.step(MANUAL);
   assert.ok(!r.log.some((l) => l.startsWith('graphic')), 'the next cue is never taken');
   assert.deepEqual(r.notes, ['Not sent: offline.']);

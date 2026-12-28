@@ -112,8 +112,10 @@ export interface FolderPage {
   /** The page's sender (`sendVerb`). */
   send: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   /** The same for the Outs of a One-by-one step that has a next cue: dropped when late and the server
-   *  cannot be reached, as its Take is (#4830). */
-  sendStepOuts: FolderPage['send'];
+   *  cannot be reached, as its Take is (#4830). Called at the press; what it returns sends them. */
+  stepOuts: () => FolderPage['send'];
+  /** Up on air as the next press meets it, this page's own presses still out included. */
+  isUp: (graphic: string) => boolean;
   /** Save the draft and close the history group: started once a folder's Take or step has sent,
    *  never awaited before it (live-publishing W1; the members' values come from memory). */
   flush: () => Promise<void>;
@@ -121,6 +123,12 @@ export interface FolderPage {
   note: (text: string, of?: string) => void;
   /** Say `text` only where `shown` still stands: a later press's own note is never covered. */
   noteOver: (shown: string, text: string) => void;
+}
+
+/** How a One-by-one step sends its Outs, and the cue they make way for. */
+interface StepOuts {
+  next: ShowCue;
+  send: FolderPage['send'];
 }
 
 export interface FolderPlayoutIo {
@@ -458,12 +466,12 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   };
 
   /** Take these graphic cues' graphics off together, as one Out. The failure's sentence, or null.
-   *  `next`: the cue whose step they make way for. */
-  const graphicsOff = async (p: FolderPage, graphicCues: readonly ShowCue[], next?: ShowCue): Promise<string | null> => {
+   *  `step`: how a step sends them, and the cue they make way for. */
+  const graphicsOff = async (p: FolderPage, graphicCues: readonly ShowCue[], step?: StepOuts): Promise<string | null> => {
     const graphics = [...new Set(graphicCues.map(p.graphicOf).filter((g): g is string => !!g))];
     if (!graphics.length) return null;
     const settle = p.selectionAired ? pressOuts(p.selectionAired, graphics) : null;
-    const sent = await (next ? p.sendStepOuts(clearAllCueBatches(graphics), `The step to ${next.label}`) : p.send(clearAllCueBatches(graphics), 'Out'));
+    const sent = await (step ? step.send(clearAllCueBatches(graphics), `The step to ${step.next.label}`) : p.send(clearAllCueBatches(graphics), 'Out'));
     settle?.(sent);
     if (!sent.ok) return sent.note;
     const off = graphics.filter((g) => !leftAlone(sent).includes(g));
@@ -544,7 +552,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     p.note(said() || `✓ Out: ${name}`);
   };
 
-  const offWith = async (p: FolderPage, cues: readonly ShowCue[], next?: ShowCue): Promise<boolean> => {
+  const offWith = async (p: FolderPage, cues: readonly ShowCue[], step?: StepOuts): Promise<boolean> => {
     for (const cue of cues.filter(isServerCue)) {
       const res = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
       if (res && !res.ok) {
@@ -552,7 +560,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         return false;
       }
     }
-    const failed = await graphicsOff(p, cues.filter(isGraphicCue), next);
+    const failed = await graphicsOff(p, cues.filter(isGraphicCue), step);
     if (failed) p.note(failed);
     return !failed;
   };
@@ -567,6 +575,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   const step = async (folder: ShowFolder) => {
     if (runs.has(folder.id)) return;
     const p = page();
+    const makeWay = p.stepOuts();
     const name = p.folderName(folder);
     const up = new Set((p.members.get(folder.id) ?? []).filter((c) => onAirNow(p, c)).map((c) => c.id));
     const next = folderStep(p.stepMembers(folder.id), p.folderSteps[folder.id], up);
@@ -588,11 +597,14 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       }
       if (run.stop) return;
       const off = next.off.map((id) => p.cues.find((c) => c.id === id)).filter((c): c is ShowCue => !!c);
-      // The step stands on what is up now: once that is off, the air no longer says where it stood, and
-      // a press after a Take that did not land would start the folder again (#4830 L10).
-      const stood = p.stepMembers(folder.id).filter((m) => up.has(m.id)).pop();
-      if (cue && stood) steps((m) => (m[folder.id] === undefined ? { ...m, [folder.id]: stood.id } : m));
-      if (!(await offWith(p, off, cue))) return;
+      // The step stands just before the cue it takes: once what was up is off, the air no longer says
+      // where it stood, and a press after a Take that did not land would take another cue (#4830 L10).
+      const members = p.stepMembers(folder.id);
+      const before = cue && members[members.findIndex((m) => m.id === cue.id) - 1];
+      if (before) steps((m) => (m[folder.id] === before.id ? m : { ...m, [folder.id]: before.id }));
+      if (!(await offWith(p, off, cue && { next: cue, send: makeWay }))) return;
+      // One of them is up again: it was taken after this press, and what is pressed last stands.
+      if (cue && off.some((c) => isGraphicCue(c) && p.isUp(p.graphicOf(c) ?? ''))) return;
       if (!cue) {
         steps((m) => ({ ...m, [folder.id]: null }));
         const failed = await sendOuts(p, folder.id);
