@@ -256,6 +256,33 @@ test('a panel tells what is typed in it before another graphic takes its place, 
   assert.deepEqual(tells(undefined), [{ f0: 'Row' }]);
 });
 
+test('a first Play that brought nothing on is pressed again when the graphic loads again, and one that worked is not', () => {
+  const store = {};
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
+  let [on, plays, line, tick] = [false, 0, null, null];
+  const page = {
+    document: { head: { append: () => {} }, body: { classList: { toggle: () => {} } }, querySelector: (what) => (what === '.card.on-air' && on ? {} : null), querySelectorAll: () => [{ textContent: 'Play', click: () => { plays += 1; } }], addEventListener: () => {}, createElement: () => ({}) },
+    window: { addEventListener: () => {} }, addEventListener: () => {}, location: { reload: () => {} }, localStorage: storage, sessionStorage: storage,
+    GRAPHICS: [{ channel: 'strap', controls: [] }],
+    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; }, parent: { postMessage: () => {} },
+  };
+  new Function(...Object.keys(page), panelLook({}))(...Object.values(page));
+  /** A page of the graphic loads, and time goes by. */
+  const loads = (ticks) => { line.onmessage({ data: { t: 'graphic-online' } }); line.onmessage({ data: { t: 'state' } }); const before = plays; for (let left = ticks; left; left -= 1) tick(); return plays - before; };
+  // Its files are half written: nothing comes on, and it is not pressed for ever.
+  assert.equal(loads(100), 4);
+  // Whole now, long after that or in the middle of it.
+  assert.equal(loads(5) > 0, true);
+  for (let left = 11; left; left -= 1) tick();
+  const before = plays;
+  loads(0);
+  for (let left = 5; left; left -= 1) tick();
+  assert.equal(plays > before, true);
+  on = true;
+  for (let left = 20; left; left -= 1) tick();
+  assert.equal(store['creator-press'], undefined);
+});
+
 test('a panel that is still loading says nothing, and makes no fault in its page', () => {
   assert.equal(new Function('localStorage', 'window', `return ${nowShown()}`)({ getItem: () => null }, {}), null);
 });
