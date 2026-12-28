@@ -180,12 +180,14 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  graphics, its rundown with every cue's texts, and what is on air.
                                  It only reads: nothing here plays, stops or publishes.
   operate [ask <name|id> [--on-air] | take|retake|update|next|out <cue> | action <graphic> <control> [value]
-           | all-out | stop]
+           | all-out | stop] [--set <field>=<text>]...
                                  Play a rehearsal of a production the user has open and has not
                                  published, or with ask --on-air a published one, which viewers see.
                                  ask waits until they press Allow on that page, once for the whole
                                  show. Alone it says how it stands: the cues, what is on and its
-                                 controls. A cue edited since you looked is refused.
+                                 controls. A cue edited since you looked is refused. --set gives a
+                                 cue values with take, retake or update, only in a practice
+                                 (Setup, Practice on that page), which forgets them as it ends.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]

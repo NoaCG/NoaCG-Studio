@@ -1,0 +1,11 @@
+.ticker { position: absolute; left: 0; bottom: 54px; width: 1920px; opacity: 0; }
+.ticker-box { display: flex; align-items: stretch; height: S(64); background: var(--text-color); color: var(--panel-bg); font-family: var(--font-numeric); }
+.ticker .desk-bar { flex: none; display: flex; align-items: center; padding: 0 S(28) 0 96px; }
+.ticker .desk-label { max-width: 520px; font-weight: 700; line-height: 1.05; }
+.ticker-view { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+#ticker-track { position: absolute; left: 0; top: 0; height: 100%; display: flex; align-items: center; white-space: nowrap; will-change: transform; }
+.ticker-item { flex: none; display: flex; align-items: center; padding-left: S(32); font-size: Z(34); font-weight: 500; line-height: 1.25; }
+.ticker-item b { margin-right: 0.45em; font-weight: 700; }
+.ticker-item::after { content: ""; width: S(3); height: S(34); margin-left: S(32); background: currentColor; opacity: 0.5; }
+.ticker .desk-sheet { flex: none; display: flex; align-items: center; padding: 0 96px 0 S(28); }
+.ticker .desk-clock { font-size: Z(34); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }

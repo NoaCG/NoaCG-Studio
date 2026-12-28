@@ -159,6 +159,7 @@ test('the live card holds every control and figure once, and a row per team only
   each(['ig07'], 'f0: f2 | f3: f5 | f6: f8');
   each(['home-ice/Score and clock', 'home-ice/Score and clock, counting up'], 'f0: f1 goal1 less1 pen1 end1 pen2 end2 | f2: f3 goal2 less2 pen3 end3 pen4 end4');
   each(['home-ground/Score and clock'], 'f0: f1 f6 goal1 less1 red1 notRed1 | f2: f3 f7 goal2 less2 red2 notRed2');
+  each(['full-court/Score and clock'], 'f0: f1 f6 f8 one1 two1 three1 less1 foul1 time1 | f2: f3 f7 f9 one2 two2 three2 less2 foul2 time2');
   each(['baseline-basketball/Baseline Scorebug'], 'f0: f1 f11 f13 home1 home2 home3 homeUndo | f2: f3 f12 f14 away1 away2 away3 awayUndo');
   assert.deepEqual(teams, expected);
 });

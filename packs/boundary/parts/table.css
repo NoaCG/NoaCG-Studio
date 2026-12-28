@@ -1,0 +1,20 @@
+.P { left: 270px; bottom: 262px; width: 1380px; }
+.P-box { width: 1380px; }
+.P-head { width: -moz-fit-content; width: fit-content; padding: S(8) S(44) S(10) S(24); }
+.P-head .P-mask { max-width: 1290px; }
+.P-title { font-size: Z(56); font-weight: 900; line-height: 1.12; }
+.P-row { display: flex; align-items: center; min-height: var(--row, 60px); margin-top: 4px; padding: 0 20px 0 12px; }
+.P-list .P-heads { min-height: 42px; margin-top: 0; }
+.P-row.is-long .P-place, .P-row.is-long .P-club { display: none; }   /* headings of whole sentences share the row */
+.P-row.is-long .P-cell { flex: 1 1 auto; width: auto; padding: 0 12px; }
+.P-place { flex: none; width: 74px; display: flex; justify-content: center; font-family: var(--font-numeric); font-weight: 800; font-size: Z(36); line-height: 1; }
+.P-place .P-tile { min-width: 1.5em; }
+.P-club { flex: 1; min-width: 0; padding: 0 20px; }
+.P-club-name-text { font-size: Z(42); font-weight: 800; line-height: 1.1; }
+.P-cell { flex: none; width: 108px; text-align: center; }
+.P-cell:last-child { width: 176px; text-align: right; }
+.P-cell .P-mask { margin: 0 auto; }
+.P-cell:last-child .P-mask { margin-right: 0; }
+.P-figure-text { font-family: var(--font-numeric); font-size: Z(40); font-weight: 600; line-height: 1.1; }
+.P-cell:nth-child(6) .P-figure-text { font-weight: 900; }
+.P-short-text { font-size: Z(28); font-weight: 700; line-height: 1.15; }

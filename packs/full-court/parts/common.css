@@ -1,0 +1,40 @@
+/* ── The look: three colours, a second one for the visiting team, and a typeface. ── */
+:root {
+  --accent: #ff7a1f;            /* home team */
+  --second: #35c6b4;            /* visiting team */
+  --panel-bg: #1c1524;          /* plates */
+  --text-color: #fff6ea;        /* letters on the plates */
+  --text-dim: var(--text-color);  /* smaller letters: the same, unless you choose another */
+  --font-heading: "Big Shoulders", "Arial Narrow", sans-serif;  /* the typeface */
+  --font-numeric: var(--font-heading);  /* numbers */
+  --scale: 1;                   /* size of the graphic */
+  --type-scale: 1;              /* size of the text */
+}
+
+@font-face { font-family: "Big Shoulders"; src: url("fonts/big-shoulders.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Big Shoulders"; src: url("fonts/big-shoulders-latin-ext.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+
+/* ── What the set shares: the circle and the round ends of a basketball court ── */
+.P { position: absolute; opacity: 0; font-family: var(--font-heading); font-weight: 800; font-style: normal; color: var(--text-color); line-height: 1.1; }
+.P-ink1, .P-ink2 {                 /* never seen: js/template.js reads the colours here */
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  border: 0 solid var(--panel-bg); outline-color: var(--text-color);
+}
+.P-ink1 { background: var(--accent); }
+.P-ink2 { background: var(--second); }
+.P-one { background: var(--accent); color: var(--on-accent, var(--panel-bg)); }   /* the letters are chosen in js/template.js so that they read */
+.P-two { background: var(--second); color: var(--on-second, var(--panel-bg)); }
+.P-plate { background: var(--panel-bg); color: var(--text-color); }
+.P-dim { color: var(--text-dim); }
+.P-mask { overflow: hidden; }
+.P-mask > span { display: block; overflow-wrap: break-word; overflow-wrap: anywhere; word-break: break-word; }
+.P .is-empty { display: none; }
+.P-logo { display: none; }
+.P-logo.has-image { display: block; }
+.P-logo img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.P-digit { display: inline-block; width: 0.5em; text-align: center; font-style: normal; }
+.P-dot { display: inline-block; width: 0.24em; text-align: center; font-style: normal; }
+.noacg-data-source { display: none; }   /* read by the template, never drawn */

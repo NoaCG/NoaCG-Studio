@@ -119,6 +119,22 @@ Read in the code at 1bd9fdb2, and tried there with pretend equipment (24 Decembe
 - **Q18, it reads what happened.** The state also holds the newest 50 rows of the list, what is open and which cues are
   untried. For an HTTP cue it holds the method and the host only, since a path, query or body can hold a key. `noacg operate` prints them.
   When a pass ends its state is cleared, as today.
+- **Q19, an agent gives a value as a person would type it, for the practice only.** Two agents that rehearsed the same
+  show (28 December 2026) could press but not type a result: one added rehearsal buttons to the real graphics, the other
+  saved a second production. Now `take`, `retake` and `update` of a graphic cue may carry texts by field id
+  (`noacg operate update "<cue>" --set f3=38.42`), and a later button reads them as it reads typed text.
+  - Only a practice page takes them, from a press made for a practice. Every other page refuses such a press, and on air it
+    is always refused. Any other verb, folder, clip or device cue with values is refused, never run without them. A
+    graphic that its folder takes gets its value by `update` afterwards.
+  - All is judged before anything is written: the press as without values, then each field. Refused: a field the graphic
+    lacks, one that production data, a live candidate or a vote supplies, a picture, typed data, and what the field's
+    kind cannot hold.
+  - They go to Q6's layer in memory. The page draws the cue with them, then the press is judged once more: a Stop, typing or
+    an edit that came meanwhile wins. A press that did not run leaves them in the cue, and the answer says so.
+  - A refusal never quotes a value, since the record of presses holds none (agent-operation R13).
+  - The state says that the page takes values, and the command sends none to a page that does not say so.
+  - As with a practised score today, a person who edits a given text saves that whole field as they leave it, and Undo of
+    a Clear all saves what it brings back.
 
 ## Steps
 
