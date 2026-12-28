@@ -2,6 +2,7 @@ import { useSyncExternalStore, type ComponentProps, type ReactNode } from 'react
 import type { ArrangedControl, ControlButton } from '../../control/controlModel';
 import { actionButtons } from '../../control/actionButtons';
 import HoldButton from './HoldButton';
+import { takesHold } from '../../control/phonePresses';
 import { PRESS_SAYS, markTitle, pressKey, type PressMark } from '../../control/pressFeedback';
 import type { StorePart } from '../../control/storePart';
 
@@ -26,10 +27,6 @@ export interface ActionContext {
    *  graphic declares destructive takes a hold, and so does Reset clock. */
   phone?: { off: boolean };
 }
-
-/** The built-in match clock's reset. Its button is not declared destructive, so it looks like any other
- *  on the computer, and shows saved long ago carry it that way: the phone holds it by its event. */
-const CLOCK_RESET = 'clockReset';
 
 const noSubscribe = () => () => {};
 const noMark = () => null;
@@ -78,7 +75,7 @@ export function actionButtonFor(ctx: ActionContext) {
     // Title, greying, the mark and each pick option are worked out once, for this page and the
     // exported controller alike (control/actionButtons.ts).
     const m = actionButtons.buttonFor(control, section, ctx);
-    const holds = m.destructive || m.event === CLOCK_RESET;
+    const holds = takesHold(m);
     if (m.options) {
       return (
         <span key={m.event} className="pd-pick" role="group" aria-label={m.label} data-testid={`cue-action-${m.event}`}>
