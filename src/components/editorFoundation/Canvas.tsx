@@ -333,7 +333,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
           // The Anchor tool drags the selected layer's anchor from on or near it, or from inside the
           // layer; elsewhere it selects the layer under the pointer without moving it.
           const onAnchor = single?.anchor && Math.hypot(single.anchor.x - x, single.anchor.y - y) * scale <= 10;
-          if (single && (onAnchor || hits[0]?.selector === single.selector)) { gesture.begin({ x, y }, single, { kind: 'anchor' }); return; }
+          if (single && (onAnchor || hits[0]?.selector === single.selector)) { if (!finished) gesture.begin({ x, y }, single, { kind: 'anchor' }); return; }
           select(hits[0]?.selector ?? null, false);
           return;
         }
@@ -351,7 +351,8 @@ export default function Canvas({ template, sampleData, session, time, selection,
         if (event.altKey) clickSelection.current = hits[index]?.selector ?? null;
         if (additive || !selection.includes(hit.selector)) select(hit.selector, additive);
         if (!additive && !event.altKey && selection.length > 1 && selection.includes(hit.selector)) clickSelection.current = hit.selector;
-        if (!additive && !finished) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
+        if (finished) { if (clickSelection.current) select(clickSelection.current, false); return; }
+        if (!additive) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
       }}
       onDoubleClick={event => {
         // The first click may have closed the panel it was on, which leaves the second on the canvas.

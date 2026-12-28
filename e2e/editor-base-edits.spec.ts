@@ -146,6 +146,43 @@ test('B04 typed text is kept when the text is left without Apply, and dropped by
   // One Undo takes the typed text back.
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(title).toBe('Kept by the artwork');
+  await ready(page);
+
+  // A press with the Anchor tool, and Alt-click, which picks the layer behind.
+  await layer.click();
+  await page.getByRole('button', { name: 'anchor tool', exact: true }).click();
+  await text.fill('Kept by the anchor');
+  const place = (await selection.boundingBox())!, middle = [place.x + place.width / 2, place.y + place.height / 2] as const;
+  await page.mouse.click(...middle);
+  await expect.poll(title).toBe('Kept by the anchor');
+  await ready(page);
+  await expect(page.locator('.ef-stage-error')).toHaveCount(0);
+  await page.getByRole('button', { name: 'select tool', exact: true }).click();
+  await text.fill('Kept by Alt');
+  await page.keyboard.down('Alt'); await page.mouse.click(...middle); await page.keyboard.up('Alt');
+  await expect.poll(title).toBe('Kept by Alt');
+  await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts[0])).not.toBe('#f0');
+  await ready(page);
+});
+
+test('B04 saving while text is being typed saves what is typed', async ({ page }) => {
+  await seed(page);
+  const text = page.locator('.ef-inspector').getByRole('textbox', { name: 'Artwork text', exact: true });
+  await saveThroughDialog(page, 'Typed title');
+  await page.locator('.ef-track[data-selector="#f0"] .ef-layer').click();
+  for (const [typed, save] of [
+    ['Saved by the button', () => page.getByTestId('save-graphic').click()],
+    ['Saved by the keys', () => text.press('Control+s')],
+  ] as const) {
+    await text.fill(typed);
+    await save();
+    await expect(page.getByTestId('save-status')).toHaveText('Saved');
+    await ready(page);
+    await settleDurableWrites(page);
+    await page.reload(); await ready(page);
+    await expect((await preview(page)).locator('#f0')).toHaveText(typed);
+    await page.locator('.ef-track[data-selector="#f0"] .ef-layer').click();
+  }
 });
 
 for (const name of ['catalog', 'svg']) test('B04 artwork content, appearance and structure on ' + name, async ({ page }) => {

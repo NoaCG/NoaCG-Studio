@@ -33,6 +33,9 @@ export default function SaveControls() {
       if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         if (modalOpen()) return;
+        // A field writes what was typed when it is left, so leave it before saving, then go on in it.
+        const field = document.activeElement;
+        if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) { field.blur(); field.focus(); }
         void saveCurrentGraphic().then((r) => {
           if (r === 'needs-name') useSaveUi.getState().openSaveDialog('first');
         });
