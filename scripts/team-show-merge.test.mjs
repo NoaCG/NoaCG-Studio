@@ -769,6 +769,8 @@ test("what the merge put over a teammate's version is named as a lost change is 
   assert.deepEqual(named({ graphics: [{ ...bug, template: { ...bug.template, js: 'x' } }] }, edit({ graphics: [{ ...bug, name: 'Bug', template: { ...bug.template, name: 'Bug' } }] })), ['the graphics'], 'beside their rename');
   assert.deepEqual(named({ name: 'Finals' }), ['the name']);
   assert.deepEqual(named({ hostPicks: { g: 'on' } }), ['the production'], 'no raw member name');
+  const inFolder = (label) => ({ folders: [{ id: 'f1', name: 'Opening' }], cues: [rowOf('A', { folderId: 'f1', label })] });
+  assert.ok(!over(edit(inFolder('A')), edit({ cues: [], folders: [] }), edit(inFolder('X'))).some((n) => n.includes('cue')), 'a cue taken out here and kept for their edit is not ours');
   const pins = (...names) => ({ profile: { v: 1, arrange: {}, pinnedGraphics: names } });
   assert.deepEqual(over(edit(pins('g')), base, edit(pins('g', 'x'))), ['the control panel layout'], 'the last pin here taken out, beside a new one there');
 });

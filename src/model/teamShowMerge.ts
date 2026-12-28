@@ -515,7 +515,7 @@ function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown
   if (held.every(isItemList)) {
     const lists = sides.map((side) => (side ?? []) as Item[]);
     const [b, o, t, r] = lists.map((list) => new Map(list.map((item) => [item.id, item])));
-    return [...new Set([...b.keys(), ...o.keys()])].some((id) => tookOurs(b.get(id), o.get(id), t.get(id), r.get(id), stamps)) || tookOrder(lists);
+    return [...new Set([...b.keys(), ...o.keys()])].some((id) => tookItem(b.get(id), o.get(id), t.get(id), r.get(id), stamps)) || tookOrder(lists);
   }
   if (held.every((side) => side !== null && typeof side === 'object' && !Array.isArray(side))) {
     const [b, o, t, r] = sides.map((side) => (side ?? {}) as Record<string, unknown>);
@@ -527,6 +527,12 @@ function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown
   const only = (from: unknown, kept: unknown, others: unknown[]) =>
     Array.isArray(from) && from.some((entry) => has(kept, entry) && !others.some((side) => has(side, entry)));
   return only(ours, result, [base, theirs]) || only(base, theirs, [ours, result]);
+}
+
+/** The same of one item of a list. One we took out is ours only where it is gone: kept, it is their edit,
+ *  whatever the merge tidied on it. */
+function tookItem(base: unknown, ours: unknown, theirs: unknown, result: unknown, stamps?: ReadonlySet<string>): boolean {
+  return ours === undefined ? theirs !== undefined && result === undefined : tookOurs(base, ours, theirs, result, stamps);
 }
 
 /** Whether the merged list stands in an order our side gave it. */
@@ -547,7 +553,7 @@ export function putOver(base: Show, ours: Show, theirs: Show, result: Show): str
   const cues: LostCue[] = [];
   for (const id of new Set([...was.keys(), ...mine.keys()])) {
     const [bc, oc, tc, rc] = [was.get(id), mine.get(id), stored.get(id), merged.get(id)];
-    if (!tookOurs(bc, oc, tc, rc)) continue;
+    if (!tookItem(bc, oc, tc, rc)) continue;
     if (!bc || !oc || !tc || !rc) {
       cues.push({ cue: (oc ?? bc)!, parts: [] });
       continue;
