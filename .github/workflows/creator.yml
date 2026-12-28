@@ -63,6 +63,7 @@ on:
       - 'src/control/externalSource.ts'
       - 'src/control/fieldTable.ts'
       - 'src/control/fileSource.ts'
+      - 'src/control/numberText.ts'
       - 'src/control/quizSheet.ts'
       - 'src/control/serverState.ts'
       - 'src/control/sheetCues.ts'
