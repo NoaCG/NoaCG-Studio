@@ -2915,7 +2915,8 @@ test('a production stored with Combined controls still opens, arranged, and carr
   await expect(page.getByTestId('cue-actions')).not.toContainText('Combined');
   await expect(page.getByText('Kick off sequence')).toHaveCount(0);
   await page.getByTestId('cue-actions-arrange').click();
-  await expect(page.getByTestId('cue-actions')).not.toContainText(/combined/i);
+  await expect(page.getByTestId('cue-actions-arranging')).toBeVisible();
+  await expect(page.getByTestId('live-block')).not.toContainText(/combined/i);
 
   /** The stored profile, and the text of both packages this production exports right now. */
   const read = () =>
