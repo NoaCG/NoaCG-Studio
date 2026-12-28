@@ -401,6 +401,24 @@ test('a press on a Take button that something else turned does nothing and says 
   s.t.drew('F', takeMeaning(false, step('v1')));
   s.t.drew('F', takeMeaning(false, { kind: 'top', off: [] }));
   assert.equal(held({ step: step('v1') }, s.pass(10)).do, 'folder-step');
+
+  // This page's own change of the folder's mode is no surprise; another page's Take right after it is,
+  // also where the change left the button as it was.
+  s = setup(takeMeaning(true, step('c1')), 'F');
+  s.t.edited();
+  s.t.drew('F', 'off');
+  assert.deepEqual(held({}, s.pass(10)), { do: 'folder-take', folderId: 'F' });
+  s.t.drew('F', 'on');
+  assert.match(held({ up: true }, s.pass(10)).text, /gone on air/);
+  s = setup('off', 'F');
+  s.t.edited();
+  s.t.drew('F', 'off');
+  s.t.drew('F', 'on');
+  assert.match(held({ up: true }, s.pass(10)).text, /gone on air/);
+  // Another page's change of it is one.
+  s = setup(takeMeaning(true, step('c1')), 'F');
+  s.t.drew('F', 'off');
+  assert.equal(held({}, s.pass(10)).do, 'note');
 });
 
 test('a server cue whose Take is still out is not taken again by any route, and its TAKE waits (#2384)', () => {

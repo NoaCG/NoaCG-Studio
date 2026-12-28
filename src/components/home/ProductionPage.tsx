@@ -7541,6 +7541,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 onMode={(mode) => {
                   const r = setFolderMode(show.id, id, mode);
                   if (r.error) return r.error;
+                  turned.edited();
                   setShows(r.shows);
                   return null;
                 }}

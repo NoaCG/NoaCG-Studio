@@ -50,6 +50,9 @@ export interface TakeTurned {
    *  change uses it up, and another target drops it. A One-by-one step is drawn in several changes, so
    *  there it stands for its whole time: another page's step inside it is the one case missed. */
   asked: (to: 'on' | 'off') => void;
+  /** This page's operator changed what the button plays, as with a folder's mode: the next drawing,
+   *  and only that one, shows their own change. */
+  edited: () => void;
   /** What a press of `target` made at `at` (an event's timeStamp) would answer wrongly, else null. */
   held: (target: string, at: number) => 'on' | 'off' | 'step' | null;
 }
@@ -58,18 +61,22 @@ export function takeTurned(now: () => number): TakeTurned {
   let drawn: { target: string | null; meaning: TakeMeaning } | null = null;
   let turnedAt: number | null = null;
   let own: { at: number; to: 'on' | 'off' } | null = null;
+  let editing = false;
   return {
     drew: (target, meaning) => {
+      const edit = editing;
+      editing = false;
       if (drawn && drawn.target === target && drawn.meaning === meaning) return;
       const same = drawn !== null && drawn.target === target;
       drawn = { target, meaning };
       if (!same) own = null;
       const stepped = meaning !== 'on' && meaning !== 'off';
-      const mine = own !== null && now() - own.at < OWN_TURN_MS && (stepped || own.to === meaning);
+      const mine = edit || (own !== null && now() - own.at < OWN_TURN_MS && (stepped || own.to === meaning));
       if (mine && !stepped) own = null;
       turnedAt = same && !mine ? now() : null;
     },
     asked: (to) => { own = { at: now(), to }; },
+    edited: () => { editing = true; },
     held: (target, at) => {
       if (turnedAt === null || drawn?.target !== target || at >= turnedAt + TURN_HOLD_MS) return null;
       return drawn.meaning === 'on' || drawn.meaning === 'off' ? drawn.meaning : 'step';

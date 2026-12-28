@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { dropSvg, intoProduction } from './_svg-import';
 import { settleDurableWrites } from './_durable';
 import { playFor } from './_clock';
+import { takeSettled } from './_takeSettled';
 import { qrReader } from './_qr';
 import { installGraphicBody } from './_graphicBody';
 
@@ -890,6 +891,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
         await page.getByTestId('cue-action-dismiss').click();
         await expect(design).toHaveCSS('opacity', '0', { timeout: 5_000 });
         await expect(page.getByTestId('verb-out'), 'it cleared itself, so nothing is left to take out').toBeDisabled();
+        await takeSettled(page);
         await page.getByTestId('verb-take').click();
         await expect(design).not.toHaveCSS('opacity', '0');
       } else {
@@ -904,6 +906,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       const first = namedTexts(t.slug)[0];
       const firstId = await fieldFor(air, first);
       await page.getByTestId(`cue-field-${firstId}`).fill('Next');
+      await takeSettled(page);
       await page.getByTestId('verb-take').click();
       await expect(design).not.toHaveCSS('opacity', '0');
       await expect(air.locator(`[id="${firstId}"]`), 'the new event is the one on air').toContainText('Next');
