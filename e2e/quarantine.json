@@ -12,6 +12,11 @@
       "count": 2,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52284025371"
     },
+    "e2e/configured/live-ready.spec.ts": {
+      "since": "2026-12-28",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52313271997"
+    },
     "e2e/configured/panel-relay.spec.ts": {
       "since": "2026-12-28",
       "count": 1,
