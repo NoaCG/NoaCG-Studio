@@ -114,7 +114,12 @@ A button for a folder itself comes in step 5; until then a folder's cues are but
 
 ## What a test on Windows must show
 
-Tried here first: CasparCG 2.5.1 and OBS, both real, on Linux. These need Windows, or real devices. For each: the button's word, what is on the output, and how long it took.
+Tried on 29 December 2026 on Linux with this page, NoaCG Bridge 0.20.0, a real CasparCG 2.5.1 and a real OBS 32.0.4, by reading the server after every press:
+Take and Out; a wrong clip over another, and its Out; Out of a file whose first bytes came after 6 s (nothing came on); a file that another program started ("On air?", and Out stops it);
+another program's file in place of ours; a reload; a double click; in OBS two cues of one source, an Out behind a held Take, a scene off program, and a scene button. All right after one repair:
+a show with nothing on CasparCG read "Checking" for good.
+
+Still to try. These need Windows, or real devices. For each: the button's word, what is on the output, and how long it took.
 
 1. **CasparCG on Windows.** Take and Out of a clip, a sound, a still and a template. A big clip (over 2 GB, or on a network disk): press Take, then Out before the first frame.
    Nothing may come on. The same with another clip on the layer: the other clip is gone or stays, but the wrong clip never shows.

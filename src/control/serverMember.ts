@@ -23,7 +23,7 @@ export function serverMember(cue: ShowCue, item: PlayoutItem, env: {
   /** Where the item plays now. */
   slot: Slot;
   sources: ReadonlyMap<string, SourceRead>;
-  /** NoaCG Bridge answers for this cue; null before it has answered at all. */
+  /** NoaCG Bridge answers for this cue, by its status; null while nothing has asked for that. */
   answers: boolean | null;
   /** This page asks that source what is on it. */
   asks: boolean;
@@ -41,14 +41,16 @@ export function serverMember(cue: ShowCue, item: PlayoutItem, env: {
   const nameless = !marked && unmarkedFiles(own, () => true).some((u) => u.at === at && namesItem(item.name, u.file));
   const up = marked || nameless;
   const answer = env.sources.get(sourceOf(slot));
+  // A production with nothing on CasparCG never asks the Bridge for its status: a source that was read says it answers.
+  const answers = env.answers ?? (answer === 'read' ? true : null);
   // Nobody can say whether it is on: not on this computer, or not from this source.
-  const unheard = env.answers === false || (!!env.answers && (!env.asks || answer === 'failed'));
+  const unheard = answers === false || answer === 'failed' || (!!answers && !env.asks);
   const taking = env.marks.get(cue.id)
     ?? (slot.adapter === 'ograf' && env.taking && own.ograf?.[at]?.taking?.cue === cue.id ? 'sending' : undefined)
     ?? (own.vmixUnsure?.[at]?.cues[cue.id] !== undefined ? 'unanswered' : undefined);
   return {
     up,
-    known: env.answers === true && (answer === 'read' || (marked && answer !== 'late')),
+    known: answers === true && (answer === 'read' || (marked && answer !== 'late')),
     read: unheard || answer !== undefined,
     ...(unheard && !up ? { unheard: true } : {}),
     ...(nameless ? { held: 'unsure' as const } : up && live?.offProgram ? { held: 'offProgram' as const } : up && !ografSure(live) ? { held: 'unsure' as const } : {}),
