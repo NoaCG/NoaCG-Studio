@@ -84,7 +84,7 @@ export function pinState(chip: PinChip, members: readonly PinMember[]): PinState
   // A folder's Take on its way is `live` before any of its cues is up.
   if (chip.live || members.some((m) => m.taking === 'sending')) return { kind: 'up', short: 'Sending', words: 'Sending' };
   if (members.some((m) => m.taking)) return { kind: 'up', short: 'No reply', words: 'Not answered yet' };
-  if (members.some((m) => m.unheard)) return { kind: 'off', short: 'Unknown', words: 'Not known here: NoaCG Bridge is not connected' };
+  if (members.some((m) => m.unheard)) return { kind: 'off', short: 'Unknown', words: 'Not known on this computer' };
   if (members.some((m) => !m.known)) return { kind: 'off', short: 'Checking', words: 'Checking what is on air' };
   return { kind: 'off', short: 'Off air', words: 'Off air' };
 }
