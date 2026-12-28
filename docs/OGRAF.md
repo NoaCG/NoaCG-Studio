@@ -40,8 +40,8 @@ must break that spec, not the page.
   box; only a field no GDD type can hold (a colour written as a name or `rgba()`, a dropdown with
   no items) keeps a per-property `v_noacg.kind` hint. Each action carries a per-action `v_noacg`
   (the button's section / destructive flag / adjust deltas); the **dual
-  graphic package** (`src/export/noacgPackage.ts`, docs/AGENT_CLI.md) additionally writes a root
-  `v_noacg` block naming the graphic TYPE, the editable SPX-layout SOURCES shipped beside the
+  graphic package** (`src/export/noacgPackage.ts`, docs/AGENT_CLI.md) and the live OGraf export
+  additionally write a root `v_noacg` block naming the graphic TYPE, the editable SPX-layout SOURCES shipped beside the
   component, and their content hash. Any renderer ignores all of it; NoaCG's reader
   (`src/export/targets/ografImport.ts`, `src/model/importTemplate.ts`) uses it to re-import the
   package losslessly and to tell a stale generated half from a fresh one.
@@ -73,7 +73,7 @@ Four doors, all producing the same shape of folder:
 
 | Door | What you do | What you get |
 |---|---|---|
-| **`/ograf`**, the free starters page | Click **⬇ OGraf package** on a card | `<slug>-ograf.zip`, one folder inside: the manifest, `graphic.mjs`, `lib/gsap.min.js`, `fonts/` (with its `FONT_LICENSES.md`), `FIELDS.md`, `README.md` and `GUIDE.md`. No account, nothing installed. Built by the real exporter at click time |
+| **`/ograf`**, the free starters page | Click **⬇ OGraf package** on a card | `<slug>-ograf.zip`, one folder inside: the manifest, `graphic.mjs`, `lib/gsap.min.js`, `fonts/` (with its `FONT_LICENSES.md`), the editable sources, `FIELDS.md`, `README.md` and `GUIDE.md`. No account, nothing installed. Built by the real exporter at click time |
 | **one graphic from the studio** | Finish the wizard and press **Export it** (or **Export…** in the library), pick **OGraf (EBU) export**, press **Validate & download** | the same folder for YOUR graphic. The button names the target back to you, and validation is the gate - a graphic with errors does not download |
 | **a whole production** | On the production, **Export…** → **OGraf (EBU) export** → **Validate & download** | one zip, **one folder per graphic in the production**. Same-named graphics get suffixed (`House Ident 2` → `house_ident_2/`, id `noacg-house-ident-2`) so no two manifests collide in a renderer |
 | **the `noacg` CLI** | `noacg scaffold …` then `noacg validate <dir>` (docs/AGENT_CLI.md) | the dual package: the OGraf half beside the editable SPX sources. A renderer reads the manifest and `graphic.mjs` and ignores the rest |
@@ -123,10 +123,11 @@ Stated plainly, because the alternative is finding out during a show:
   folder per graphic; the cue order, the layers and the timing live in NoaCG and do not travel in
   an OGraf package. To move those too, the graphics pack (`docs/GRAPHICS_PACKS.md`) is the
   re-importable file, and it only means anything to NoaCG.
-- **A round trip is one-way in practice.** NoaCG re-imports the CLI's package folder losslessly
-  (that is what the `v_noacg` block and the sources beside it are for). A plain OGraf export and the
-  starters carry neither, so they come back as a package that plays and cannot be edited. A graphic
-  edited inside somebody else's renderer is not coming back.
+- **A round trip needs the sources.** NoaCG re-imports the CLI's package folder, a live OGraf export
+  and the starters losslessly: that is what the `v_noacg` block and the sources beside it are for. A
+  post-production or "both" export, a LiveOS export and any OGraf export made before the sources came
+  along carry neither, so they come back as a package that plays as it is. A graphic edited inside
+  somebody else's renderer is not coming back, nor is a change made in `graphic.mjs` by hand.
 
 ### Working the other way: a graphic NoaCG has never seen
 
@@ -143,7 +144,11 @@ renders the real control components from a hand-written third-party manifest.
   <graphic>.ograf.json     the manifest (the entry point)
   graphic.mjs              default-exports the Graphic Web Component class
   lib/gsap.min.js          bundled GSAP (no CDN, ever)
+  lib/flex-gap-shim.js     restores flex gaps on an older playout engine
   lib/lottie.min.js        only when the graphic uses a Lottie animation
+  <graphic>.html           } the editable sources, in a live export: NoaCG opens the package
+  css/template.css         } again from these. A renderer reads none of them. js/ also holds
+  js/template.js           } the libraries that the page loads
   fonts/*.woff2            every face the CSS references
   fonts/FONT_LICENSES.md   OFL 1.1 + the per-font copyright notices, beside the bytes they cover
   images/*                 the graphic's own assets, at the paths its markup uses
@@ -547,7 +552,7 @@ only what the standard defines. What is lost is on the authoring side:
 
 - NoaCG takes the package back as somebody else's: it plays, and it can no longer be edited, and its
   graphic type is not known. (Only packages that carry their sources can be edited again at all: the
-  CLI's folder, not the plain OGraf export.)
+  CLI's folder, and since 28 December 2026 the live OGraf export.)
 - A field no standard type describes shows as a plain text box, and an action loses its group and
   its warning that it cannot be taken back. A button that adds to a field, resets it or moves an
   entry in it no longer knows how: it asks the operator for the value instead.

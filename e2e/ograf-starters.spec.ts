@@ -100,6 +100,40 @@ test('a starter download is a valid OGraf package with the modification guide in
   await expect(card.locator('[data-note]')).toContainText('EBU OGraf v1 schema');
 });
 
+test('every starter comes back into the studio as an editable graphic', async ({ page }) => {
+  await page.goto('/ograf');
+  const read = await page.evaluate(async () => {
+    const { STARTERS } = await __noacgImport('/src/ograf/starters.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const { importDroppedTemplate, isForeignGraphic } = await __noacgImport('/src/components/wizard/templateFile.ts');
+    const out: Record<string, unknown>[] = [];
+    for (const [name, variant] of STARTERS) {
+      const made = variant!.create();
+      const open = async (usage: 'live' | 'both') => {
+        const zip = await ografTarget.build(made, { graphicUsage: usage });
+        return { zip, back: await importDroppedTemplate(new File([await zip.generateAsync({ type: 'blob' })], 'starter.zip')) };
+      };
+      const { zip, back } = await open('live');
+      const shape = ({ type, name: called, fields, settings }: typeof made) =>
+        JSON.stringify({ type, called, fields: fields.map((f) => [f.field, f.title, f.value]), layer: settings.playlayer, out: settings.out });
+      out.push({
+        name,
+        foreign: isForeignGraphic(back.template),
+        stale: back.noacg?.stale,
+        same: shape(back.template) === shape(made),
+        // What tells NoaCG Creator that the package is ours (creator/src/elsewhere.mjs `inOurForm`).
+        beside: ['css/template.css', 'js/template.js'].every((file) => Object.keys(zip.files).some((n) => n.endsWith(`/${file}`))),
+        panel: Object.keys(zip.files).some((n) => n.endsWith('controlpanel.html')),
+        // One for a renderer without real time would lose that on the way back, so it stays a finished package.
+        both: isForeignGraphic((await open('both')).back.template),
+      });
+    }
+    return out;
+  });
+  expect(read).toHaveLength(6);
+  for (const one of read) expect(one).toEqual({ name: one.name, foreign: false, stale: false, same: true, beside: true, panel: false, both: true });
+});
+
 test('the page and its downloads need no third-party host', async ({ page }) => {
   const attempted: string[] = [];
   await page.route(
