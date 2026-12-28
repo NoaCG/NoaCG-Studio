@@ -372,6 +372,7 @@ import {
   takesNext,
 } from '../../control/cueAuto';
 import { createCueArmWire, type CueArmWire } from '../../control/cueArmWire';
+import { workerTimeout } from '../../control/workerTicker';
 import { createFolderPlayout, type FolderPage, type FolderPlayoutIo } from '../../control/folderPlayout';
 import { startCueArmEngine, type CueArmEngine, type CueArmEngineIo, type CueArmPage } from '../../control/cueArmEngine';
 import { CUE_ARM_RPC } from '../../control/cueArmRpc';
@@ -622,7 +623,7 @@ const CUE_ARM_IO: CueArmEngineIo = {
 };
 
 /** A folder's Take's browser half (control/folderPlayout.ts): the clock a server take is stamped with. */
-const FOLDER_IO: FolderPlayoutIo = { now: () => performance.now() };
+const FOLDER_IO: FolderPlayoutIo = { now: () => performance.now(), later: workerTimeout };
 /** Where this tab keeps One-by-one steps that stand on an OSC cue, per production (folderPlayout
  *  `io.oscSteps`): session storage, so a reload keeps it and another tab does not see it. */
 const oscStepStore = (showId: string): NonNullable<FolderPlayoutIo['oscSteps']> => {
@@ -2192,6 +2193,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         // A folder Take keeps each member's failure beside its cue; one that landed is no miss.
         folderPlayout.settleMisses(settle);
       }
+      folderPlayout.hear(items, sentHere);
       // Another page's save announced on the log: pull it now (control/cueShare.ts, #783).
       for (const item of items) cueShareRef.current?.heard(item.graphic, item.msg as { t: string; data?: Record<string, string> });
       typedFollow.heard(items, sentHere);
@@ -3336,6 +3338,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // must not decide this one's road while the round trip is in flight. Graphic keys are
     // per-production layer names and collide freely.
     starting: () => {
+      // Read anew, the revisions are known without the rows: an Out of another page could be among them.
+      folderPlayout.endWaiting('this page read the show again');
       poses.asked();
       fastEventGraphicsRef.current = new Set();
       publishedSchemas.reset();
@@ -3424,6 +3428,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       });
     },
     epochReset: () => {
+      folderPlayout.endWaiting('this page read the show again');
       if (runEpochRef.current !== null) retiredEpochsRef.current.add(runEpochRef.current);
       runEpochRef.current = null;
       epochSinceRef.current = wallClock();
@@ -4069,7 +4074,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     note: setNote,
   };
   const verbPage = useRef<GraphicPage | null>(null);
-  const verbs = useMemo(() => createGraphicVerbs(session, GRAPHIC_VERB_IO, () => verbSender.current!, () => verbPage.current!), [session]);
+  const verbs = useMemo(() => createGraphicVerbs(session, { ...GRAPHIC_VERB_IO, seenEnds: folderPlayout.seenEnds }, () => verbSender.current!, () => verbPage.current!), [session, folderPlayout]);
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
   /** What the phone page's buttons do (control/phoneVerbs.ts). */
   const phonePage = useRef<PhonePage | null>(null);
@@ -5451,6 +5456,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     clearMisses,
     noteStep,
     stopFolders: () => folderPlayout.stopAll('all-out', sceneFolderIds(show)),
+    endFolders: (clears) => folderPlayout.endAll(clears),
     outUnnamed,
     clearOgraf: () => clearOgraf(serverPlayout, ografIo, playoutItems),
     clearThroughBridge,
@@ -5649,6 +5655,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     takeGraphic: verbs.pressGraphic,
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,
+    ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,
     controlOut: (cue) => controlTake(cue, `On Out of ${cue.label}`, 'out'),
@@ -6229,6 +6236,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 published: true,
                 keep: sceneGraphicNames(show),
               }),
+            endFolders: (up) => {
+              folderPlayout.endWaiting('the agent pressed All out');
+              return folderPlayout.endAll(up);
+            },
           },
         }
       : {}),
