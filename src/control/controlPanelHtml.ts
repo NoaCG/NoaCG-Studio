@@ -705,8 +705,7 @@ GRAPHICS.forEach(function (g) {
     });
   }
   function onChange(field, value, waits) {
-    // The time last sent, typed back while the clock runs, is no change: sent after its end it would be one.
-    if (clockBoxes[field] && value === clockPlain(lastSent[field]) && ranOut(field, Date.now()) === null) value = lastSent[field];
+    if (ranOut(field, Date.now()) !== null) typedAfterEnd[field] = lastSent[field];
     setText(field, value);
     if (turns.length > 0 && !inTurn) typedAt[field] = ++typing;
     if (!lists[field]) delete cleared[field];
@@ -942,7 +941,7 @@ GRAPHICS.forEach(function (g) {
   // pulled the clock backwards on every score bump).
   // An Update's typed time is judged against the value last sent, which still says when it ran.
   function sendRow(msg, at, failed) {
-    msg = clocksTypedAfterEnd(FIELD_CLOCKS, msg, function (field) { return lastSent[field]; }, at);
+    msg = clocksTypedAfterEnd(FIELD_CLOCKS, msg, function (field) { return lastSent[field]; }, at, function (field) { return typedAfterEnd[field] === lastSent[field]; });
     var stands = msg.t === 'update' ? lastSent : state;
     var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at, function (field) { return lastSent[field]; });
     step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
@@ -962,6 +961,9 @@ GRAPHICS.forEach(function (g) {
     keepWaiting();
   }
 
+  // By field, the value last sent that a time was typed over once its clock had ended (#4952). A saved
+  // entry's time, or one typed before the end, is not in here: equal to the time last sent it is a resend.
+  var typedAfterEnd = {};
   // When the clock in this field ended by itself, or null (clockRanOut, the shared block above).
   function ranOut(field, at) {
     var clock = FIELD_CLOCKS.filter(function (c) { return c.field === field; })[0];

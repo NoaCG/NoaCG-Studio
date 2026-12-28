@@ -222,16 +222,16 @@ function clockRanOut(clock, clocks, wireOf, at) {
 
 // clocksTypedAfterEnd(): an Update, with each time typed for a clock that has ended by itself marked as
 // a correction. Without it the time last sent, typed again, reads as a resend and never goes on air
-// (#4952). A value nobody typed over is the wire value itself, and is left alone.
-function clocksTypedAfterEnd(clocks, msg, wireOf, at) {
+// (#4952). typed(field) says whether the operator wrote that clock's time after its end; only the page knows.
+function clocksTypedAfterEnd(clocks, msg, wireOf, at, typed) {
   if (msg.t !== 'update' || !msg.data) return msg;
   var data = null;
   clocks.forEach(function (clock) {
-    var typed = msg.data[clock.field], held = wireOf(clock.field);
-    if (typed === undefined || typed === held || clockSlots(typed) || clockOrigin(typed) !== null) return;
+    var value = msg.data[clock.field], held = wireOf(clock.field);
+    if (value === undefined || value === held || !typed(clock.field)) return;
     var end = clockRanOut(clock, clocks, wireOf, at);
     if (end === null) return;
-    var read = clockSlots(held), time = clockPlain(typed);
+    var read = clockSlots(held), time = clockPlain(value);
     data = data || Object.assign({}, msg.data);
     data[clock.field] = clockSlotValue(time, '0z' + end, read ? read.length : clock.resetTo, time);
   });

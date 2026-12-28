@@ -256,10 +256,10 @@ test('an update whose instant decides something near the stop waits for the serv
 // A TIME TYPED ONCE THE CLOCK HAS ENDED (#4952). The exported page read the time it had last sent as a
 // resend, so 19:50 could not be put back on air after the stop, while 19:40 could.
 /** What an Update puts on the wire from an exported page whose clocks were last sent `sent`. */
-function pageSends(clocks, sent, typed, s) {
+function pageSends(clocks, sent, typed, s, byHand = () => true) {
   const wireOf = (field) => sent[field];
   const at = T + s * 1000;
-  return page.clockVerbRows(clocks, page.clocksTypedAfterEnd(clocks, update({ ...sent, ...typed }), wireOf, at), wireOf, at, wireOf);
+  return page.clockVerbRows(clocks, page.clocksTypedAfterEnd(clocks, update({ ...sent, ...typed }), wireOf, at, byHand), wireOf, at, wireOf);
 }
 const RAN = { f1: '0', f5: `19:50@${T}/0:00/19:50`, f6: `1:00@${T}/0:00/1:00`, f7: `0:20@${T}/0:00/0:20` };
 
@@ -278,6 +278,7 @@ test('an untouched time, and the same time before the end, stay a resend', () =>
   assert.equal(pageSends([STOPS], RAN, {}, 24).values.f5, undefined);
   assert.equal(pageSends([STOPS], RAN, { f1: '1' }, 24).row.data.f5, RAN.f5);
   assert.equal(pageSends([STOPS], RAN, { f5: '19:50' }, 9.9).row.data.f5, RAN.f5, 'judged at the instant of the press');
+  assert.equal(pageSends([STOPS], RAN, { f5: '19:50' }, 24, () => false).row.data.f5, RAN.f5, 'a time that a saved entry brought, or typed before the end');
   assert.equal(pageSends([STOPS], RAN, { f5: '19:50' }, 10).values.f5, '19:50@/0:00/19:50');
 });
 
@@ -345,8 +346,8 @@ const SIDE_BY_SIDE = async ({ graphic, script }) => {
 
 /** The exported control page of a board, in a page of its own whose clock is ours: what stands in the time
  *  box after each step, and the clock values the page sent in it. A number runs the clock on. */
-async function exportedPage(browser, graphic, steps, { live = false } = {}) {
-  const html = await browser.evaluate((g) => window.NOACG_PANEL.renderControlPanelHtml({ ...g, fields: window.NOACG_SPX.parseDefinition(g.html).fields, assets: [] }), graphic);
+async function exportedPage(browser, graphic, steps, { live = false, entries = [] } = {}) {
+  const html = await browser.evaluate(([g, saved]) => window.NOACG_PANEL.renderControlPanelHtml({ ...g, fields: window.NOACG_SPX.parseDefinition(g.html).fields, assets: [] }, null, { entries: saved }), [graphic, entries]);
   const context = await browser.context().browser().newContext();
   const p = await context.newPage();
   const seen = [];
@@ -365,6 +366,7 @@ async function exportedPage(browser, graphic, steps, { live = false } = {}) {
       if (typeof step === 'number') await p.clock.runFor(step);
       else if (step === 'reload') await p.reload();
       else if (step.type !== undefined) { await box.fill(step.type); if (!step.stay) await box.blur(); }
+      else if (step.pick) await p.locator('select').filter({ has: p.locator(`option:text-is("${step.pick}")`) }).selectOption({ label: step.pick });
       else if (step.other) await p.locator(`.field[data-key="${step.other}"] input`).first().fill('7');
       else await p.getByRole('button', { name: step.press }).first().click();
       await p.clock.runFor(600);
@@ -377,6 +379,7 @@ async function exportedPage(browser, graphic, steps, { live = false } = {}) {
 }
 
 const UPDATE = { press: /Update/ };
+const START = { press: /Start clock/ };
 const { read, beside, typedZero, panel } = await withBundledPage(SPECS, async (browser) => {
   await installDrivenPage(browser);
   const graphic = { ...HOME_GROUND, html: HOME_GROUND.html.replace('data-count="up"', 'data-count="up" data-stop-at="20:00"') };
@@ -391,12 +394,16 @@ const { read, beside, typedZero, panel } = await withBundledPage(SPECS, async (b
     beside: await browser.evaluate(SIDE_BY_SIDE, { graphic, script }),
     typedZero: await browser.evaluate(SIDE_BY_SIDE, { graphic: falls, script: ended }),
     panel: {
-      ended: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, 5000, 9000, { other: 'f1' }, UPDATE, 'reload', { type: '19:50' }, 5000, UPDATE]),
-      falls: await exportedPage(browser, falls, [{ type: '0:20' }, UPDATE, { press: /Start clock/ }, 24_000]),
-      inTheBox: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, { type: '19:5', stay: true }, 14_000]),
-      emptied: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, { type: '', stay: true }, 14_000]),
-      typedBack: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, { type: '19:5' }, { type: '19:50' }, 14_000, UPDATE]),
-      live: await exportedPage(browser, graphic, [{ type: '19:50' }, { press: /Start clock/ }, 14_000, { type: '19:50' }], { live: true }),
+      ended: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, 5000, 9000, { other: 'f1' }, UPDATE, 'reload', { type: '19:50' }, 5000, UPDATE]),
+      falls: await exportedPage(browser, falls, [{ type: '0:20' }, UPDATE, START, 24_000]),
+      inTheBox: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, { type: '19:5', stay: true }, 14_000]),
+      emptied: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, { type: '', stay: true }, 14_000]),
+      typedBack: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, { type: '19:5' }, { type: '19:50' }, 14_000, UPDATE]),
+      backThenStop: await exportedPage(browser, graphic, [{ type: '19:40' }, UPDATE, START, 5000, { type: '19:41' }, { type: '19:40' }, { press: /Stop clock/ }]),
+      backThenStart: await exportedPage(browser, graphic, [{ type: '19:40' }, UPDATE, START, 5000, { type: '19:40' }, START]),
+      entry: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, 14_000, { pick: 'Second' }, UPDATE],
+        { entries: [{ id: 'a', label: 'First', values: { f5: '19:50' } }, { id: 'b', label: 'Second', values: { f1: '3', f5: '19:50' } }] }),
+      live: await exportedPage(browser, graphic, [{ type: '19:50' }, START, 14_000, { type: '19:50' }], { live: true }),
     },
   };
 });
@@ -422,7 +429,7 @@ test('the exported control page shows where a clock that ended stands, and puts 
   const boxes = (run) => run.map(([box]) => box);
   const sent = (run, i) => run[i][1];
   const stamped = /^19:50@\d+\/0:00\/19:50$/;
-  const { ended, falls, inTheBox, emptied, typedBack, live } = panel;
+  const { ended, falls, inTheBox, emptied, typedBack, backThenStop, backThenStart, entry, live } = panel;
   assert.deepEqual(boxes(ended), ['19:50', '19:50', '19:50', '19:50', '20:00', '20:00', '20:00', '20:00', '19:50', '19:50', '19:50']);
   for (const i of [3, 4]) assert.deepEqual(sent(ended, i), [], 'the box alone changes');
   assert.match(sent(ended, 6)[0], stamped, 'a score sent after the end carries the time as it was sent');
@@ -430,7 +437,12 @@ test('the exported control page shows where a clock that ended stands, and puts 
   assert.equal(boxes(falls).at(-1), '0:00');
   assert.equal(boxes(inTheBox).at(-1), '19:5', 'never under the hands of the operator');
   assert.equal(boxes(emptied).at(-1), '', 'nor into a box just emptied');
-  assert.equal(boxes(typedBack)[5], '20:00');
-  assert.match(sent(typedBack, 6)[0], stamped, 'typed back before the end, it is untouched');
+  assert.equal(boxes(typedBack)[5], '19:50', 'nor over a time not sent yet');
+  assert.match(sent(typedBack, 6)[0], stamped, 'typed before the end, it is a resend');
+  assert.equal(boxes(typedBack)[6], '20:00');
+  assert.equal(sent(backThenStop, 6).at(-1), '19:40@/0:00/19:40', 'a Stop holds the time typed back');
+  assert.match(sent(backThenStart, 5)[0], /^19:40@\d+\/0:00\/19:40$/, 'and a Start runs from it');
+  assert.match(sent(entry, 5)[0], stamped, 'a saved entry with the same time moves nothing');
+  assert.equal(sent(entry, 5).includes('clockStop'), false);
   assert.equal(sent(live, 3).at(-1), '19:50@/0:00/19:50');
 });
