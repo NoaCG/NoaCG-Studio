@@ -486,11 +486,14 @@ const chrome = [process.env.NOACG_BROWSER, '/Applications/Google Chrome.app/Cont
 test('a command ends though a program that the browser started lives on', { skip: needsBrowser.skip || (process.platform === 'win32' && 'a shell script stands in for the browser') || (!chrome && 'no browser by its path') }, async (t) => {
   // As an updater would: it leaves the browser's group and keeps its output open. Playwright waits for that.
   const note = path.join(root, 'helper.pid');
-  const helper = `const one = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'inherit' }); require('fs').writeFileSync(${JSON.stringify(note)}, String(one.pid)); one.unref();`;
+  const helper = path.join(root, 'helper.cjs');
+  fs.writeFileSync(helper, `const one = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'inherit' });
+require('fs').writeFileSync(process.argv[2], String(one.pid));
+one.unref();`);
   const stand = path.join(root, 'browser.sh');
-  fs.writeFileSync(stand, `#!/bin/sh\n'${process.execPath}' -e '${helper.replaceAll("'", `'\\''`)}'\nexec '${chrome}' "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(stand, '#!/bin/sh\n"$TEST_NODE" "$TEST_HELPER" "$TEST_NOTE"\nexec "$TEST_BROWSER" "$@"\n', { mode: 0o755 });
   const s = await site(t);
-  const r = await run(['doctor', '--json'], { NOACG_URL: s.url, NOACG_BROWSER: stand });
+  const r = await run(['doctor', '--json'], { NOACG_URL: s.url, NOACG_BROWSER: stand, TEST_NODE: process.execPath, TEST_HELPER: helper, TEST_NOTE: note, TEST_BROWSER: chrome });
   const pid = Number(fs.readFileSync(note, 'utf8'));
   t.after(() => process.kill(pid));
   assert.ok(process.kill(pid, 0), 'the helper still runs');
