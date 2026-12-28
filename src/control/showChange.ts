@@ -82,6 +82,8 @@ export interface ChangeLine {
   undoOnly: boolean;
   /** Pictures that a new row has room for. */
   choose: string[];
+  /** The cue that a removal takes away, as one short word: another edit of it is another list. */
+  print: string | null;
 }
 
 export interface ChangeList {
@@ -210,7 +212,7 @@ function prepared({ show, s, now, changes, removes, adds, moves }: Meeting, tick
 // ── What is different ─────────────────────────────────────────────────────────
 
 /** Every difference between two versions of a show but the order of its rows, each as one path. */
-export function differences(a: Show, b: Show): string[] {
+function differences(a: Show, b: Show): string[] {
   const out: string[] = [];
   const say = (...path: string[]) => void out.push(JSON.stringify(path));
   const members = (path: string[], x: object, y: object) => {
@@ -265,7 +267,7 @@ function unnamed(path: readonly string[], show: Show, next: Show): string {
   }
   if (list === 'graphics' || (list === 'cues' && what === 'sourceId')) {
     const source = show.graphics.find((g) => g.id === (list === 'graphics' ? next.graphics.find((n) => n.id === id)?.sceneCopyOf : show.cues?.find((c) => c.id === id)?.sourceId));
-    return `${source ? `“${source.name}”` : 'Its graphic'} is in another OBS scene, and a graphic is in one scene only. Do this by hand in the rundown.`;
+    return `This row alone would put ${source ? `“${source.name}”` : 'its graphic'} in two OBS scenes, and a graphic is in one only. Do this by hand in the rundown.`;
   }
   return 'It would change something else that cannot be shown here. Do this by hand in the rundown.';
 }
@@ -289,7 +291,7 @@ function followers(show: Show, addressOf: ChangeHow['addressOf']): Map<string, {
   for (const f of folders) {
     if (folderMode(f) !== 'through') continue;
     const members = cues.filter((c) => c.folderId === f.id);
-    members.forEach((c, i) => out.set(`${f.id} ${c.id}`, { id: c.id, next: members[i + 1]?.id ?? (f.end === 'loop' ? members[0].id : null) }));
+    members.forEach((c, i) => out.set(`in a folder ${c.id}`, { id: c.id, next: members[i + 1]?.id ?? (f.end === 'loop' ? members[0].id : null) }));
   }
   return out;
 }
@@ -298,9 +300,10 @@ function followers(show: Show, addressOf: ChangeHow['addressOf']): Map<string, {
 function byItself(a: Show, b: Show, addressOf: ChangeHow['addressOf']): string[] {
   const was = followers(a, addressOf), is = followers(b, addressOf);
   const name = (id: string) => (b.cues ?? []).find((c) => c.id === id)?.label ?? '';
-  return [...new Set([...is].flatMap(([key, { id, next }]) => {
-    const before = was.get(key);
-    if (before ? before.next === next : next === null) return [];
+  const left = new Set((b.cues ?? []).map((c) => c.id));
+  return [...new Set([...new Map([...was, ...is]).entries()].flatMap(([key, { id }]) => {
+    const next = is.get(key)?.next ?? null;
+    if (!left.has(id) || (was.get(key)?.next ?? null) === next) return [];
     return [next === null ? `After ${name(id)}, nothing goes on air by itself any more.` : `After ${name(id)}, ${name(next)} goes on air by itself.`];
   }))];
 }
@@ -361,7 +364,7 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
   // ── Each line by itself: what it says, what it is held by, and whether it may be ticked at all.
   const lines: ChangeLine[] = [];
   const start = (key: string, id: string, kind: ChangeLine['kind'], name: string, graphic: string | null): ChangeLine =>
-    ({ key, id, kind, name, graphic, parts: [], move: null, onAir: false, tick: false, why: [], locked: null, goes: [], undoOnly: false, choose: [] });
+    ({ key, id, kind, name, graphic, parts: [], move: null, onAir: false, tick: false, why: [], locked: null, goes: [], undoOnly: false, choose: [], print: null });
   const lock = (line: ChangeLine, why: string) => void (line.locked ??= why);
   const joins = (line: ChangeLine, folder: string | null) => {
     if (folder !== null && !live.has(folder)) lock(line, `The folder “${nameOf(folder)}” is no longer in the show.`);
@@ -410,7 +413,8 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
       else if (air.owesOut?.has(id)) lock(line, 'Its Out is still to be sent.');
       else if (air.unidentifiedServer && cueKind(cue) === 'server') lock(line, 'Something plays on the server that this page cannot name.');
       else if (!air.cues) lock(line, 'This page cannot tell whether it is on air.');
-      if (cuePrint(cue) !== remove.print) line.why.push('Changed in Studio since.');
+      line.print = cuePrint(cue);
+      if (line.print !== remove.print) line.why.push('Changed in Studio since.');
       lines.push(line);
       continue;
     }
@@ -484,6 +488,10 @@ export function listSuggestion(show: Show, s: ShowSuggestion, how: ChangeHow, ti
     const folder = cue && cue.folderId !== cues.get(line.id)?.folderId ? folderOf(next, cue.folderId) : undefined;
     const misfit = cue && folder && folderMode(folder) === 'through' ? throughRefusal(cue, items, next.cues!.filter((c) => c !== cue && c.folderId === folder.id)) : null;
     if (misfit) return misfit;
+    // The clean-up may take away what the line itself writes.
+    const written = line.kind === 'remove' || line.kind === 'folder' ? undefined : next.cues?.find((c) => c.id === line.id);
+    const lost = written && line.parts.find(({ part, to }) => (part === 'name' ? written.label : part === 'note' ? written.note ?? '' : written.values[part.slice('values.'.length)] ?? '') !== to);
+    if (lost) return unnamed(['cues', line.id, ...lost.part.split(/\.(.*)/s, 2)], show, next);
     const path = beside(keys, line).map((d) => JSON.parse(d) as string[]).find((d) => sentence(d, show, next) === null);
     return path ? unnamed(path, show, next) : null;
   };
@@ -574,14 +582,17 @@ function tidyWords(path: readonly string[], show: Show, tidy: Show): string[] {
 
 /** The folders whose Take is refused after and was not before, or for another reason. */
 function newProblems(a: Show, b: Show, addressOf: ChangeHow['addressOf']): string[] {
-  const could = takeProblems(a, addressOf);
+  // A sentence names its rows, so the names are the new ones on both sides.
+  const names = new Map((b.cues ?? []).map((c) => [c.id, c.label]));
+  const could = takeProblems({ ...a, cues: a.cues?.map((c) => ({ ...c, label: names.get(c.id) ?? c.label })) }, addressOf);
   return [...takeProblems(b, addressOf)].filter(([id, why]) => could.get(id) !== why).map(([id, why]) => `The folder “${folderOf(b, id)!.name}” could not be taken then: ${why}`);
 }
 
 /** The ticks for a list made again: what was taken away stays away, and nothing new is ticked. */
 export function keptTicks(shown: ChangeList, next: ChangeList): Set<string> {
-  const had = new Set(shown.ticked), was = new Map(shown.lines.map((l) => [l.key, canonical([l.parts, l.why])]));
-  return new Set(next.lines.filter((l) => had.has(l.key) && !l.locked && (l.tick || was.get(l.key) === canonical([l.parts, l.why]))).map((l) => l.key));
+  const what = (l: ChangeLine) => canonical([l.parts, l.why, l.print]);
+  const had = new Set(shown.ticked), was = new Map(shown.lines.map((l) => [l.key, what(l)]));
+  return new Set(next.lines.filter((l) => had.has(l.key) && !l.locked && (l.tick || was.get(l.key) === what(l))).map((l) => l.key));
 }
 
 /**
@@ -604,8 +615,10 @@ export function agreedChange(stored: Show, s: ShowSuggestion, how: ChangeHow, sh
   const reordered = list.lines.some((l) => ticked.has(l.key) && (l.kind === 'new' || l.move));
   if (reordered && canonical(next.cues!.map((c) => c.id)) !== canonical(list.order.filter((r) => r.there).map((r) => r.id))) return LOOK_AGAIN;
   const before = rundownView(stored), after = rundownView(next);
-  const fault = rundownRefusal(after);
-  if (fault && fault !== rundownRefusal(before)) return fault;
+  // What a folder that plays through cannot hold is each line's own question (`stopped`).
+  const faultOf = (slice: typeof after) => rundownRefusal({ ...slice, folders: slice.folders.map((f) => ({ ...f, mode: 'manual' as const })) });
+  const fault = faultOf(after);
+  if (fault && fault !== faultOf(before)) return fault;
   const live = liveRundownRefusal(before, after, { ...how.air, cues: how.air.cues ?? new Set() });
   return live ? 'Something in it is on air. Take it off air, or look again.' : next;
 }

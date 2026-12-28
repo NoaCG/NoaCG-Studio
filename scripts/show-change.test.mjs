@@ -515,6 +515,16 @@ test('case 7: folders that play: into a running one, into one that plays through
   assert.match(line(reel, s.adds[0].id).locked, /plays clips and audio files only/);
   assert.deepEqual(line(reel, 'three').why, ['After One, Three goes on air by itself.', 'After Three, Two goes on air by itself.']);
   assert.equal(line(reel, 'three').move.to.plays, 'its clips one after another');
+
+  // Out of it again: what followed does not follow any more.
+  s = asked(start(through), (file) => { moveRow(file, 'one', 'three').folder = null; });
+  assert.deepEqual(line(listSuggestion(show(), s, how()), 'one').why, ['After One, nothing goes on air by itself any more.']);
+
+  // An old record with a graphic in such a folder: a new name of it is no new fault.
+  through.cues[2].folderId = 'F';
+  s = asked(start(through), (_f, at) => { at('anna').name = 'Anna Virta'; });
+  const renamed = pressed(s);
+  assert.deepEqual([said(renamed), renamed.byItself], [['+ change Anna'], []]);
 });
 
 // ── Case 12: what goes with it ────────────────────────────────────────────────
@@ -550,6 +560,18 @@ test('a row changed in any way since is not removed unseen', () => {
   const list = listSuggestion(show(), s, how());
   assert.deepEqual(line(list, 'ben').why, ['Changed in Studio since.']);
   assert.ok(line(list, 'ben').undoOnly);
+  // Ticked all the same, and then edited once more before the press.
+  const shown = listSuggestion(show(), s, how(), only('ben')(null, list));
+  updateShowCue('show', 'ben', { note: 'Typed just now' });
+  assert.equal(writeShowChange('show', (stored, deps) => agreedChange(stored, s, how(), shown, deps)).error, LOOK_AGAIN);
+  assert.deepEqual([...keptTicks(shown, listSuggestion(show(), s, how()))], []);
+});
+
+test('a menu’s empty choice can be chosen', () => {
+  const quiz = graphic('g1', 'Quiz', [field('f0', 'Chosen', 'dropdown', { items: [{ text: '—', value: '' }, { text: 'A', value: 'A' }] })]);
+  const s = asked(start({ ...showOf([cue('q', 'g1', 'Q1', { f0: 'A' })]), graphics: [quiz] }), (_f, at) => { at('q').values.f0 = ''; });
+  pressed(s);
+  assert.equal(show().cues[0].values.f0, '');
 });
 
 // ── What every write does besides ─────────────────────────────────────────────
@@ -559,7 +581,7 @@ const SCENES = (cues, over = {}) => showOf(cues, { obsScenes: true, folders: [{ 
 test('OBS scenes: a graphic in a second scene is done by hand, and a further scene that is left is named', () => {
   const record = SCENES([person('anna', 'Anna', { folderId: 'S1', alsoIn: ['S2'] }), card('open', 'Opening', { folderId: 'S2' }), person('ben', 'Ben')]);
   let s = asked(start(record), (file) => addAfter(file, 'open', { graphic: 'g1', name: 'Maria', folder: 'S2' }));
-  assert.match(listSuggestion(show(), s, how()).lines[0].locked, /^“Name” is in another OBS scene/);
+  assert.match(listSuggestion(show(), s, how()).lines[0].locked, /^This row alone would put “Name” in two OBS scenes/);
   assert.equal(press(s, { ticks: only('Maria') }).error, LOOK_AGAIN);
   s = asked(start(record), (file) => { moveRow(file, 'anna', 'ben').folder = null; });
   assert.deepEqual(pressed(s).lines[0].goes, ['“Anna” leaves “Close” too.', 'The folder “Wide” goes with it.']);
@@ -588,6 +610,12 @@ test('an audience question that hides its answer keeps it off, and the line says
   const list = listSuggestion(show(), s, how());
   assert.match(list.lines[0].locked, /^NoaCG empties “Correct answer” of “Q1”/);
   assert.equal(press(s, { ticks: only('q') }).error, LOOK_AGAIN);
+  // Also where the answer is the very thing that is suggested, in a changed row and in a new one.
+  record.cues[0].values = { f0: 'Who won?', f1: '' };
+  const answers = asked(start(record), (file, at) => { at('q').values.f1 = 'B'; addAfter(file, 'q', { graphic: 'g1', name: 'Q2', values: { f0: 'Who won?', f1: 'B' } }); });
+  const both = listSuggestion(show(), answers, how());
+  assert.deepEqual(said(both), ['x change Q1', 'x new Q2']);
+  for (const l of both.lines) assert.match(l.locked, /^NoaCG empties “Correct answer”/);
 });
 
 // ── Any order, any ticks, any change meanwhile ────────────────────────────────

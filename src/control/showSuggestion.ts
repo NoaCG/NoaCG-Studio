@@ -58,6 +58,8 @@ function textRefusal(label: string, text: string, oneLine: boolean): string | nu
 export function heldValue(d: FieldDescriptor, text: string): { value: string } | { refused: string } {
   const refused = textRefusal(d.label, text, d.kind !== 'lines');
   if (refused) return { refused };
+  // An empty choice is a choice where the menu has one.
+  if (d.kind === 'select' && d.options?.some((o) => o.value === text)) return { value: text };
   const value = d.kind === 'text' || d.kind === 'lines' ? text : cellValue(d, text.trim(), []);
   if (value === undefined) return { refused: `${d.label} cannot be empty.` };
   return value === null ? { refused: `${d.label} cannot be “${text}”.` } : { value };
