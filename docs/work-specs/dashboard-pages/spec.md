@@ -140,18 +140,16 @@ earlier, because "Unknown" and "Checking" are kinds of off in `pinState`.
 
 **D6. One press does what the button said, to what it said it to, or nothing.**
 
-*What a press holds.* When the finger or key goes down, the button notes three things: the cue, the action (Take or Out) and, for Out, **which
-airing** it means, that is, which Take put it there. When it is released, all three must still be true, else nothing is sent and the
-button says why, for 6 seconds, and the page's status line too. A change away and back again counts as a change. `src/control/dockPress.ts` does the judging for
+*What a press holds.* When the finger or key goes down, the button notes two things: the cue and the action (Take or Out). When it is released, both must still be true, else nothing is sent and the
+button says why, for 6 seconds, and the page's status line too. A change away and back again, seen by this page in between, counts as a change. `src/control/dockPress.ts` does the judging for
 the Live dock and is extended, not copied.
 
-*Out belongs to an airing.* It takes off this cue's own airing, or cancels this cue's own Take that has not been answered. If another cue
-or another person's Take holds the graphic by then, nothing is sent and the button says so. A press is reported as done only when its own airing went off, never merely because the
-graphic is gone. Changed text or a score is not a new airing.
+*Out belongs to a cue.* It takes off this cue, or cancels this cue's own Take that has not been answered. If another cue is known to hold the graphic
+by then, nothing is sent and the button says so. A press is reported as done only when its own cue went off, never merely because the graphic changed.
+A second Take of the same cue counts as the same thing: no id tells two Takes apart after a reload, and the operator meant that cue. This is the rule of
+the repair of fault 2 (#4864).
 
-*Unknown never means no Out.* After a reload the page knows which cue is on, but not which Take put it there (`LiveCueMap` holds the cue only, and so
-does the server's summary, `HeadSummary` in `src/control/seqFollow.ts`). The repair of fault 2 should give each Take an id that survives a reload. Where it is
-still not known, and this page shows this cue on air, Out goes as today's does, on the state this page saw.
+*Unknown never means no Out.* Where the page does not know which cue holds the graphic, the Out goes.
 
 *Take plays this cue only.* A button uses the direct Take that pins and shortcuts use (`trigger-cue`, `directCue` in
 `src/model/cueShortcuts.ts`): a timed end still takes the cue off, but it never starts the next cue of the rundown. The row's own Take
@@ -159,13 +157,13 @@ still not known, and this page shows this cue on air, Out goes as today's does, 
 
 | What the button points at | Off | On air | While sending |
 |---|---|---|---|
-| Graphic | direct Take | Out of its airing | Out cancels that Take; a second Take is held back |
-| Anything on a playout server (CasparCG clip, sound, picture or template, vMix, an OBS source, an OGraf server's graphic; one line for each system in step 4) | direct Take | Out of the playback that belongs to this cue. With a Bridge from before the repair of fault 3, Out as the rundown's own does today. Where the page cannot tell which playback is this cue's, the button says "Use All out" | Out cancels this one Take. Not sent yet: it is never sent (`mayLeave` in `src/control/serverTakesOut.ts`). Sent: the stop names this Take's cue, and the Bridge acts only if that cue is what it last started there; All out's cut clears the layer whatever is on it, so it is not reused. This is part of the repair of fault 3. A second Take is held back |
+| Graphic | direct Take | Out of this cue | Out cancels that Take; a second Take is held back |
+| Anything on a playout server (CasparCG clip, sound, picture or template, vMix, an OBS source, an OGraf server's graphic; one line for each system in step 4) | direct Take | Out names the playback and the cue, and the Bridge refuses only when something else is known to be there (#4863). A clip that a Play through folder is running is one playback with the folder: its Out takes the folder off, and the button says "Out: folder". With an older Bridge, Out works as the rundown's own does today | Out cancels this one Take. Not sent yet: it is never sent (`mayLeave` in `src/control/serverTakesOut.ts`). Sent: the stop names this cue. All out's cut clears the layer whatever is on it, so it is not reused. A second Take is held back |
 | OBS scene | Take | no Out exists, so the button never offers one | held back |
 | Message to a device (lights) | Send | Out, if it has an Out message of its own that is still owed; else only Send | held back |
 | Anything not in this table | cannot be a button; Fill counts it and says so | | |
 | Folder, Play through | its own Take | its own Out | Out, which also stops what has not started |
-| Folder, All together | its own Take; with delays in it, it cannot be a button until fault 1 is repaired | its own Out | the same |
+| Folder, All together | its own Take; with delays in it, it cannot be a button until fault 1 is repaired (#4862); then the folder's own Out, pressed anywhere, stops what waits | its own Out | the same |
 | Folder, One by one | cannot be a button: each press would mean something else. Its cues can, and the add list says so | | |
 
 *Just after a change* a button that turned from Take to Out, or back, is drawn so and does nothing for a short time, counted from when this
