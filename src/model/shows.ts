@@ -43,6 +43,7 @@ import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
+import type { DashboardPage } from './dashboardPages';
 import { uuid } from './id';
 import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
@@ -680,6 +681,10 @@ export interface Show {
    *  message graphic and a quiz board, unticked for any other (control/hostGraphics.ts). ADDITIVE
    *  OPTIONAL, not published. */
   hostPicks?: Record<string, boolean>;
+  /** The pages of buttons the show can be run from (docs/work-specs/dashboard-pages/spec.md D8,
+   *  ./dashboardPages.ts). A member of its own and not of `profile`, which an older open tab rewrites
+   *  without what it does not know. ADDITIVE OPTIONAL, not published; absent = no page made. */
+  dashboardPages?: DashboardPage[];
   /** Where messages go: the pool graphic id the operator chose in Messages, remembered so the
    *  next "Prepare cue on <graphic>" names it. Never guessed (control/messageStaging.ts).
    *  ADDITIVE OPTIONAL; absent = not chosen yet. */

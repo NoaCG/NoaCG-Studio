@@ -35,9 +35,11 @@
 // when a side cleared it and the other still had it as in `base`. A binding the merge leaves on a
 // stopped graphic goes, as on a prepared field: two writers would write it.
 //
+// DASHBOARD PAGES MERGE BUTTON BY BUTTON (`mergeDashboardPages`, model/dashboardPages.ts), so two people
+// can arrange one page and a button moved by one of them is never there twice.
+//
 // Pure - no storage, no clock beyond the stamp it is given - so the one place it can be wrong is
-// here, on a page of code. Its one runtime import is the folder rules, which are pure too; the `.ts`
-// is what lets Node resolve it.
+// here, on a page of code. Its runtime imports are pure too; the `.ts` is what lets Node resolve them.
 
 import type { Show, ShowCue } from './shows';
 import { CUE_SETTINGS, cueFieldsKey, cueTakenWhole, cueTextKey, sameValue } from './rundownHistory.ts';
@@ -49,6 +51,7 @@ import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
 import { mergeProfiles, profileIsEmpty, withRenamedGraphics } from './profile.ts';
 import { scrubAudienceCues } from './quizCues.ts';
+import { mergeDashboardPages } from './dashboardPages.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
 const FIELD_LABEL: Record<string, string> = {
@@ -68,6 +71,7 @@ const FIELD_LABEL: Record<string, string> = {
   lookLogo: 'the look’s logo being on',
   ownReaderStops: 'the stopped Sheet readers',
   feedQuietMs: 'the quiet feed warning',
+  dashboardPages: 'the dashboard pages',
 };
 
 /** Fields the merge never decides: the stamp is written fresh, and `teamId` is the server's. */
@@ -645,6 +649,14 @@ export function mergeTeamShow(
       if (profileIsEmpty(profiles.profile)) delete doc[key];
       else doc[key] = profiles.profile;
       if (profiles.lost) lost.push(FIELD_LABEL[key]);
+      continue;
+    }
+    // Pages, groups and buttons one by one, so two people can arrange one page (dashboard-pages D8).
+    const dashboard = key === 'dashboardPages' ? mergeDashboardPages(b[key], o[key], t[key]) : null;
+    if (dashboard) {
+      if (dashboard.pages.length > 0) doc[key] = dashboard.pages;
+      else delete doc[key];
+      if (dashboard.lost) lost.push(FIELD_LABEL[key]);
       continue;
     }
     const items = mergeItems(b[key], o[key], t[key], key === 'graphics' ? mergeGraphic : key === 'cues' ? mergeOneCue : undefined);
