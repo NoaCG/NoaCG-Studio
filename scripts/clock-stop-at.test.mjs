@@ -1,4 +1,4 @@
-// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/templates/shared/matchClock.ts
+// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/control/controlPanelHtml.ts, src/templates/shared/matchClock.ts
 // needs: browser
 //
 // A CLOCK THAT COUNTS UP AND STOPS BY ITSELF (#4737). A 20-minute period stood at 20:00 in the picture
@@ -18,7 +18,7 @@ import { NO_AIR } from '../src/control/playoutSession.ts';
 import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
 import { clockOriginOf, clockRowEffect, clockValueAfterUpdate, clockValueAt, needsServerInstant, needsServerInstantAtZero } from '../src/control/matchClockWire.ts';
 
-const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockVerbRows };`)();
+const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockVerbRows, clocksTypedAfterEnd, clockRanOut };`)();
 
 const T = 1_800_000_000_000;
 const G = 'bug';
@@ -253,12 +253,54 @@ test('an update whose instant decides something near the stop waits for the serv
 
 // ── A real graphic: what the picture shows against what the controls hold. ──
 
+// A TIME TYPED ONCE THE CLOCK HAS ENDED (#4952). The exported page read the time it had last sent as a
+// resend, so 19:50 could not be put back on air after the stop, while 19:40 could.
+/** What an Update puts on the wire from an exported page whose clocks were last sent `sent`. */
+function pageSends(clocks, sent, typed, s) {
+  const wireOf = (field) => sent[field];
+  const at = T + s * 1000;
+  return page.clockVerbRows(clocks, page.clocksTypedAfterEnd(clocks, update({ ...sent, ...typed }), wireOf, at), wireOf, at, wireOf);
+}
+const RAN = { f1: '0', f5: `19:50@${T}/0:00/19:50`, f6: `1:00@${T}/0:00/1:00`, f7: `0:20@${T}/0:00/0:20` };
+
+test('the time last sent, typed again after the end, goes on air as any other time does', () => {
+  for (const clocks of [[STOPS], [STOPS, PEN, SHOT]]) {
+    const other = pageSends(clocks, RAN, { f5: '19:40' }, 24);
+    assert.equal(other.values.f5, '19:40@/0:00/19:40');
+    assert.deepEqual(pageSends(clocks, RAN, { f5: '19:50' }, 24), JSON.parse(JSON.stringify(other).replaceAll('19:40', '19:50')));
+    for (const typed of ['20:00', '21:00']) assert.equal(pageSends(clocks, RAN, { f5: typed }, 24).values.f5, `${typed}@/0:00/${typed}`);
+  }
+  const falls = pageSends([DOWN], { f5: `0:20@${T}/10:00/0:20` }, { f5: '0:20' }, 24);
+  assert.equal(falls.values.f5, '0:20@/10:00/0:20', 'a countdown that reached 0:00');
+});
+
+test('an untouched time, and the same time before the end, stay a resend', () => {
+  assert.equal(pageSends([STOPS], RAN, {}, 24).values.f5, undefined);
+  assert.equal(pageSends([STOPS], RAN, { f1: '1' }, 24).row.data.f5, RAN.f5);
+  assert.equal(pageSends([STOPS], RAN, { f5: '19:50' }, 9.9).row.data.f5, RAN.f5, 'judged at the instant of the press');
+  assert.equal(pageSends([STOPS], RAN, { f5: '19:50' }, 10).values.f5, '19:50@/0:00/19:50');
+});
+
+test('a clock the match clock held before its own end has not ended by itself', () => {
+  const clocks = [STOPS, PEN, SHOT];
+  const wireOf = (field) => RAN[field];
+  const ended = (clock, s) => page.clockRanOut(clock, clocks, wireOf, T + s * 1000);
+  assert.deepEqual([5, 120].map((s) => ended(PEN, s)), [null, null], 'the penalty stands at 0:50');
+  assert.deepEqual([5, 120].map((s) => ended(SHOT, s)), [null, T + 7000], 'the shot clock got there first');
+  assert.equal(pageSends(clocks, RAN, { f6: '1:00' }, 120).values.f6, '0:50@/0:00/1:00');
+  assert.equal(pageSends(clocks, RAN, { f7: '0:20' }, 120).values.f7, '0:20@/0:00/0:20');
+  const first = { ...RAN, f6: `0:05@${T}/0:00/0:05` };
+  assert.equal(page.clockRanOut(PEN, clocks, (field) => first[field], T + 24_000), T + 5000, 'a penalty over before the period');
+});
+
 const root = (rel) => fileURLToPath(new URL(`../${rel}`, import.meta.url));
 const SPECS = [
   ['preview/composeDocument.ts', 'NOACG_COMPOSE'],
   ['control/airState.ts', 'NOACG_AIR'],
   ['control/matchClockWire.ts', 'NOACG_WIRE'],
   ['control/playoutSession.ts', 'NOACG_SESSION'],
+  ['control/controlPanelHtml.ts', 'NOACG_PANEL'],
+  ['model/spxDefinition.ts', 'NOACG_SPX'],
 ].map(([rel, globalName]) => ({ entry: root(`src/${rel}`), globalName }));
 const HOME_GROUND = JSON.parse(readFileSync(root('public/packs/home-ground.noacgpack.json'), 'utf8')).graphics.find((g) => g.js.includes('"secondHalf"'));
 
@@ -301,7 +343,41 @@ const SIDE_BY_SIDE = async ({ graphic, script }) => {
   return seen;
 };
 
-const { read, beside, typedZero } = await withBundledPage(SPECS, async (browser) => {
+/** The exported control page of a board, in a page of its own whose clock is ours: what stands in the time
+ *  box after each step, and the clock values the page sent in it. A number runs the clock on. */
+async function exportedPage(browser, graphic, steps, { live = false } = {}) {
+  const html = await browser.evaluate((g) => window.NOACG_PANEL.renderControlPanelHtml({ ...g, fields: window.NOACG_SPX.parseDefinition(g.html).fields, assets: [] }), graphic);
+  const context = await browser.context().browser().newContext();
+  const p = await context.newPage();
+  const seen = [];
+  try {
+    await p.clock.install({ time: T });
+    await p.addInitScript(() => {
+      window.sent = [];
+      window.BroadcastChannel = class { postMessage(m) { if (m.t !== 'hello') window.sent.push(JSON.parse(JSON.stringify(m))); } };
+    });
+    await p.route('http://panel.test/', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+    await p.goto('http://panel.test/');
+    const box = p.locator('.field[data-key="f5"] input');
+    if (!live) await p.locator('#live').uncheck();
+    for (const step of steps) {
+      await p.evaluate(() => { window.sent.length = 0; });
+      if (typeof step === 'number') await p.clock.runFor(step);
+      else if (step === 'reload') await p.reload();
+      else if (step.type !== undefined) { await box.fill(step.type); if (!step.stay) await box.blur(); }
+      else if (step.other) await p.locator(`.field[data-key="${step.other}"] input`).first().fill('7');
+      else await p.getByRole('button', { name: step.press }).first().click();
+      await p.clock.runFor(600);
+      seen.push([await box.inputValue(), await p.evaluate(() => window.sent.map((m) => m.event ?? m.data?.f5 ?? m.t))]);
+    }
+  } finally {
+    await context.close();
+  }
+  return seen;
+}
+
+const UPDATE = { press: /Update/ };
+const { read, beside, typedZero, panel } = await withBundledPage(SPECS, async (browser) => {
   await installDrivenPage(browser);
   const graphic = { ...HOME_GROUND, html: HOME_GROUND.html.replace('data-count="up"', 'data-count="up" data-stop-at="20:00"') };
   assert.notEqual(graphic.html, HOME_GROUND.html);
@@ -314,6 +390,14 @@ const { read, beside, typedZero } = await withBundledPage(SPECS, async (browser)
     read: await browser.evaluate(READ),
     beside: await browser.evaluate(SIDE_BY_SIDE, { graphic, script }),
     typedZero: await browser.evaluate(SIDE_BY_SIDE, { graphic: falls, script: ended }),
+    panel: {
+      ended: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, 5000, 9000, { other: 'f1' }, UPDATE, 'reload', { type: '19:50' }, 5000, UPDATE]),
+      falls: await exportedPage(browser, falls, [{ type: '0:20' }, UPDATE, { press: /Start clock/ }, 24_000]),
+      inTheBox: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, { type: '19:5', stay: true }, 14_000]),
+      emptied: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, { type: '', stay: true }, 14_000]),
+      typedBack: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, { press: /Start clock/ }, { type: '19:5' }, { type: '19:50' }, 14_000, UPDATE]),
+      live: await exportedPage(browser, graphic, [{ type: '19:50' }, { press: /Start clock/ }, 14_000, { type: '19:50' }], { live: true }),
+    },
   };
 });
 
@@ -332,4 +416,21 @@ test('a real countdown ended by typing 0:00 stands there, in the picture and the
   for (const [i, [picture, controls]] of typedZero.entries()) assert.equal(picture, controls, `step ${i}: ${JSON.stringify(typedZero)}`);
   assert.deepEqual([4, 5, 6, 7, 9, 11].map((i) => [typedZero[i][0], typedZero[i][2]]),
     [['9:55', 'running'], ['0:00', 'stopped'], ['0:00', 'stopped'], ['0:00', 'stopped'], ['5:00', 'stopped'], ['4:57', 'running']]);
+});
+
+test('the exported control page shows where a clock that ended stands, and puts a time typed then on air', () => {
+  const boxes = (run) => run.map(([box]) => box);
+  const sent = (run, i) => run[i][1];
+  const stamped = /^19:50@\d+\/0:00\/19:50$/;
+  const { ended, falls, inTheBox, emptied, typedBack, live } = panel;
+  assert.deepEqual(boxes(ended), ['19:50', '19:50', '19:50', '19:50', '20:00', '20:00', '20:00', '20:00', '19:50', '19:50', '19:50']);
+  for (const i of [3, 4]) assert.deepEqual(sent(ended, i), [], 'the box alone changes');
+  assert.match(sent(ended, 6)[0], stamped, 'a score sent after the end carries the time as it was sent');
+  assert.equal(sent(ended, 10).at(-1), '19:50@/0:00/19:50');
+  assert.equal(boxes(falls).at(-1), '0:00');
+  assert.equal(boxes(inTheBox).at(-1), '19:5', 'never under the hands of the operator');
+  assert.equal(boxes(emptied).at(-1), '', 'nor into a box just emptied');
+  assert.equal(boxes(typedBack)[5], '20:00');
+  assert.match(sent(typedBack, 6)[0], stamped, 'typed back before the end, it is untouched');
+  assert.equal(sent(live, 3).at(-1), '19:50@/0:00/19:50');
 });

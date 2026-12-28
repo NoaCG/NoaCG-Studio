@@ -210,6 +210,34 @@ function clockZero(match, held) {
   return origin === null || left === 0 || left === Infinity ? null : origin + left * 1000;
 }
 
+// clockRanOut(): when this clock ended by itself, or null while it runs, is held or never ends. Not a
+// clock the match clock's own end held before it got there (clocksAtZero): that one stands where it was.
+function clockRanOut(clock, clocks, wireOf, at) {
+  var end = clockEndsItself(clock) ? clockZero(clock, wireOf(clock.field)) : null;
+  if (end === null || at < end) return null;
+  var match = clocks.filter(function (c) { return !c.on && clockEndsItself(c); })[0];
+  var zero = match && clockStopsWith(match, clock) ? clockZero(match, wireOf(match.field)) : null;
+  return zero !== null && zero < end && clockOrigin(wireOf(clock.field)) < zero ? null : end;
+}
+
+// clocksTypedAfterEnd(): an Update, with each time typed for a clock that has ended by itself marked as
+// a correction. Without it the time last sent, typed again, reads as a resend and never goes on air
+// (#4952). A value nobody typed over is the wire value itself, and is left alone.
+function clocksTypedAfterEnd(clocks, msg, wireOf, at) {
+  if (msg.t !== 'update' || !msg.data) return msg;
+  var data = null;
+  clocks.forEach(function (clock) {
+    var typed = msg.data[clock.field], held = wireOf(clock.field);
+    if (typed === undefined || typed === held || clockSlots(typed) || clockOrigin(typed) !== null) return;
+    var end = clockRanOut(clock, clocks, wireOf, at);
+    if (end === null) return;
+    var read = clockSlots(held), time = clockPlain(typed);
+    data = data || Object.assign({}, msg.data);
+    data[clock.field] = clockSlotValue(time, '0z' + end, read ? read.length : clock.resetTo, time);
+  });
+  return data ? Object.assign({}, msg, { data: data }) : msg;
+}
+
 // clockVerbRows(): one row with what it does to those clocks: rows, the messages to send in order,
 // row, the one of them that is msg, values, the clock fields it moved, and stopped, those the match
 // clock's own end held first. valueOf(field) is where
