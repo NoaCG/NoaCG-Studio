@@ -180,18 +180,19 @@ export class PreviewController {
     if (epoch !== this.loadEpoch) return;
     const view = readTimeline(template);
     this.timeline = view;
-    const keyOnly = previouslyReady && previousEnvelope && previousTemplate &&
+    // The frame learns its layers at load, and using a blank's unused artwork box adds one.
+    const sameLayers = !!previousTemplate &&
+      readTimeline(previousTemplate).parts.map(p => p.selector).join() === view.parts.map(p => p.selector).join();
+    const keyOnly = sameLayers && previouslyReady && previousEnvelope && previousTemplate &&
       previousTemplate.html === template.html && previousTemplate.css === template.css &&
       JSON.stringify(previousTemplate.resolution) === JSON.stringify(template.resolution) &&
       previousTemplate.fps === template.fps && digest === this.digest &&
       withoutAnimation(previousTemplate.js) === withoutAnimation(template.js) && !view.reason &&
       previousTemplate.js !== template.js;
-    const cssOnly = previouslyReady && previousEnvelope && previousTemplate &&
+    const cssOnly = sameLayers && previouslyReady && previousEnvelope && previousTemplate &&
       previousTemplate.html === template.html && previousTemplate.js === template.js &&
       previousTemplate.css !== template.css && digest === this.digest &&
-      JSON.stringify(previousTemplate.resolution) === JSON.stringify(template.resolution) &&
-      // The frame learns its layers at load, and coloring a blank's unused artwork box adds one.
-      readTimeline(previousTemplate).parts.map(p => p.selector).join() === view.parts.map(p => p.selector).join();
+      JSON.stringify(previousTemplate.resolution) === JSON.stringify(template.resolution);
     this.template = template;
     this.digest = digest;
     const position = { ...segmentAt(view.segments, time, cue), inspect: cue !== undefined };

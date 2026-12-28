@@ -333,7 +333,7 @@ test('on a new blank graphic the list holds no empty artwork row, and a pen shap
   // Artwork placed in that box from outside the editor is a layer again.
   await page.evaluate(async () => {
     const store = (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState();
-    store.setCss(store.template.css.replace('background: transparent;', 'background: #c02040;'));
+    store.setCss(store.template.css.replace(/(\.imported-design-art\s*\{[^}]*background: )transparent/, '$1#c02040'));
   });
   await expect.poll(rows).toContain('.imported-design-art'); await ready(page);
   await point(page, 300, 900);
