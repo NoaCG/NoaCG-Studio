@@ -1671,6 +1671,23 @@ test('#4862: a new Take of the folder right after the Out airs, on either page, 
   }
 });
 
+test('#4862: a new Take between two All outs, by a page that no longer hears the log: its waiting graphic never airs', async () => {
+  const w = twoPages();
+  const first = w.a.r.fp.take(TOGETHER);
+  await quiet();
+  await w.allOut(w.b);
+  await quiet();
+  const second = w.a.r.fp.take(TOGETHER);
+  await quiet();
+  assert.equal(w.server.on.Hairline, 'strap');
+  w.a.hears = false;
+  await w.allOut(w.b);
+  await quiet();
+  await w.due();
+  await Promise.all([first, second]);
+  assert.deepEqual([w.server.on.Hairline ?? null, w.server.on.Bug ?? null], [null, null]);
+});
+
 test('#4862: a Take pressed while an old member\'s send is still out starts at once, and the old run ending does not end it', async () => {
   const r = folderRig({ folders: [TOGETHER], cues: LATE.map((c) => ({ ...c, delayMs: 0 })) });
   r.hold();
@@ -1826,7 +1843,11 @@ test('#4862: what All out adds: nothing without a folder that can wait, nothing 
   assert.deepEqual(r.fp.endAll([]).graphics, ['Hairline'], 'one graphic carries it');
   r.fp.endAll(['Hairline']).missed();
   assert.deepEqual(r.fp.endAll(['Hairline']).graphics, ['Bug'], 'the last one did not arrive');
-  r.setClock(5000 + 5001);
+  r.setClock(5000 + 1999);
+  assert.deepEqual(r.fp.endAll(['Hairline']).graphics, [], 'still at once');
+  r.fp.hear([{ graphic: 'One', msg: { t: 'cue', cue: 'x' } }], theirs);
+  assert.deepEqual(r.fp.endAll(['Hairline']).graphics, ['Bug'], 'a Take came between');
+  r.setClock(5000 + 1999 + 2000);
   assert.deepEqual(r.fp.endAll(['Hairline']).graphics, ['Bug']);
   assert.equal(canWait({ id: 'x', name: 'x', mode: 'together' }, [cue('vt', 'vt'), graphic('g1')]), true, 'a clip goes first');
   assert.equal(canWait({ id: 'x', name: 'x', mode: 'manual' }, LATE), false);

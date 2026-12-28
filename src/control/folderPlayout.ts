@@ -45,7 +45,6 @@ import { storePart, type StorePart } from './storePart.ts';
 import { leftOnNote } from './liveControls.ts';
 import { notTakenNote } from './offOutputs.ts';
 import { slotAddress } from './playoutSlots.ts';
-import { BURST_WINDOW_MS } from './allOut.ts';
 import { ALL_FOLDERS, canWait, createEndsBook, newEnds, withEnds, type Ending, type FolderEnds } from './folderEnds.ts';
 
 /** Why a run stopped: Out on its folder, All out (what lands after is cut), the session's end
@@ -57,6 +56,8 @@ export type StopReason = 'out' | 'all-out' | 'ended' | 'elsewhere';
  *  overtook it each time (fix-4862.md F8). */
 const ENDS_RETRIES = 2;
 const ENDS_READ_MS = 1_500;
+/** How long after one All out the next leaves out what the first sent for the waiting members (F9). */
+const ALL_OUT_AGAIN_MS = 2_000;
 
 interface Run {
   stop: null | StopReason;
@@ -600,11 +601,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     }
   };
 
+  let lastEndAll = -Infinity;
   const hear: FolderPlayout['hear'] = (items, own) => {
+    // A Take since All out may have learnt the revisions that press left behind.
+    if (items.some(({ msg }) => { const m = msg as { t?: unknown; cue?: unknown }; return m.t === 'cue' && !!m.cue; })) lastEndAll = -Infinity;
     for (const ends of endsBook.hear(items, own)) endWaiting(undefined, ends.of);
   };
 
-  let lastEndAll = -Infinity;
   const endAll: FolderPlayout['endAll'] = (clears) => {
     const p = page();
     if (!p.others) return null;
@@ -612,10 +615,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (!waiting.length) return null;
     const mine = new Set(waiting.flatMap((f) => (p.members.get(f.id) ?? []).filter(isGraphicCue).map(p.graphicOf)));
     const free = p.others.graphics.filter((g) => !clears.includes(g));
-    // All out pressed again at once: those graphics are refused to an old run already, and the rows would
-    // spend the server's burst allowance that the next Take needs.
-    const again = io.now() - lastEndAll < BURST_WINDOW_MS;
-    lastEndAll = io.now();
+    // All out pressed again at once, no Take heard between: those graphics are refused to an old run
+    // already, and the rows would spend the server's burst allowance that the next Take needs.
+    const again = io.now() - lastEndAll < ALL_OUT_AGAIN_MS;
+    if (!again) lastEndAll = io.now();
     const graphics = again ? [] : free.filter((g) => mine.has(g));
     if (!graphics.length && !clears.length) graphics.push(...free.slice(0, 1));
     const ends = newEnds(ALL_FOLDERS);
