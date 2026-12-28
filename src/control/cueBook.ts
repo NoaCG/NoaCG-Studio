@@ -10,18 +10,14 @@
 // model/shows.ts `writeCueBook` makes the list again inside its one write.
 
 import type { FieldDescriptor } from '../model/fieldModel';
-import { mappedCueIds } from '../model/resultCues';
-import { joinCards } from '../model/joinCues';
 import { ownReaderHolds } from '../model/ownReaderHolds';
-import { selectedFields, selectionReadOnly } from '../model/productionData';
 import { cueKind } from '../model/controlCue';
 import { folderMode, type Place } from '../model/showFolders';
 import { ownSheetGraphics, type CueBookEdit, type Show } from '../model/shows';
 import type { BookColumn, BookSheet } from './bookFile';
 import { cellValue, sheetFields } from './cueSheet';
-import { isQuizBoard } from './messageStaging';
-import { pressedFields } from './makeSheet';
-import { norm, quizFields } from './quizSheet';
+import { cueOff, cueWhy, graphicTyping, LOOK_AGAIN, quizBoard } from './cueTyping';
+import { norm } from './quizSheet';
 import { cellName, type NoValueCell } from './sheetSource';
 
 /** Empty rows under the cues of each tab, for new ones. */
@@ -110,9 +106,8 @@ function same(d: FieldDescriptor, a: string, b: string): boolean {
 
 /** `making` a file: no more cues of a graphic than a tab takes with its empty rows under them. */
 export function bookView(show: Show, making = false): BookView {
-  const results = mappedCueIds(show);
-  const joins = new Set(joinCards(show).map((c) => c.graphicId));
-  const own = new Set([...ownSheetGraphics(show), ...ownReaderHolds(show.id)]);
+  const typing = graphicTyping(show, new Set([...ownSheetGraphics(show), ...ownReaderHolds(show.id)]));
+  const whyNot = cueWhy(show);
   const all = show.cues ?? [];
   const left: BookView['left'] = [];
   const graphics: BookGraphic[] = [];
@@ -120,24 +115,21 @@ export function bookView(show: Show, making = false): BookView {
     const g = show.graphics.find((x) => x.id === id);
     if (!g) continue;
     const skip = (why: string) => void left.push({ name: g.name, why });
-    if (g.template.foreign) { skip('its values are typed in its own form'); continue; }
-    if (quizFields(g.template) || isQuizBoard(g.template.fields ?? [])) { skip('a quiz board: use Import questions'); continue; }
-    if (joins.has(id)) { skip('a Join card, which NoaCG fills'); continue; }
-    if (own.has(g.name)) { skip('it reads its own sheet'); continue; }
-    const pressed = pressedFields(g.template.js ?? '');
-    const typed = sheetFields(g.template).filter((d) => d.kind !== 'image' && !pressed.has(d.key) && !show.bindings?.[g.name]?.[d.key]);
+    const { why, typed } = typing(g);
+    if (!g.template.foreign && quizBoard(g)) { skip('a quiz board: use Import questions'); continue; }
+    if (why) { skip(why); continue; }
     if (!typed.length) { skip('nothing in it is typed in a cue'); continue; }
     const fields = [nameField, ...typed];
     const mine = all.filter((c) => c.sourceId === id && cueKind(c) === 'graphic');
     const cues: BookCue[] = [];
     for (const c of mine) {
-      if (results.has(c.id)) { left.push({ name: c.label, why: 'a vote or a question fills it' }); continue; }
-      if (c.typed !== undefined || selectionReadOnly(c, show.collections)) { left.push({ name: c.label, why: 'it was set up another way' }); continue; }
+      const not = whyNot(c);
+      if (not) { left.push({ name: c.label, why: not }); continue; }
       cues.push({
         id: c.id,
         label: c.label,
         words: Object.fromEntries(fields.map((d) => [d.key, d.key === NAME ? asCell(c.label) : wordOf(d, String(c.values?.[d.key] ?? d.defaultValue ?? ''))])),
-        off: new Set([...(c.stagedFrom?.fields ?? []), ...selectedFields(c, show.collections)]),
+        off: new Set(cueOff(show, c)),
       });
     }
     if (!cues.length) continue;
@@ -631,7 +623,7 @@ export function sameList(shown: CueList, now: CueList, ticked: ReadonlySet<strin
   return [...now.lines, ...now.differs].every((l) => !ticked.has(l.id) || !(l.onAir || l.running) || risk.get(l.id));
 }
 
-export const LOOK_AGAIN = 'The production has changed. Look again.';
+export { LOOK_AGAIN };
 
 /** The one write's own look (model/shows.ts `writeCueBook`): the list made again from the production as it is
  *  stored, and what it writes only while that is the list the person pressed Change on. */
