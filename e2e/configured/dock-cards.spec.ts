@@ -25,8 +25,9 @@ async function openDock(browser: Browser, id: string, permanent = false): Promis
 }
 const scoreRow = (dock: Page) => dock.getByTestId('dock-cue').filter({ has: dock.getByText(SCORE, { exact: true }) });
 const goalOf = (dock: Page) => dock.getByTestId('live-block').getByRole('button', { name: /^Goal/ }).first();
-/** Where the row stands on the page, however far the dock is scrolled. */
-const takeTop = (dock: Page) => scoreRow(dock).getByTestId('dock-take').evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+/** Where the row stands under the top of the cards, whose height this is about: the line of a connected
+ *  sheet stands above them, and its "checked 16 s ago" may wrap by itself (#4940). */
+const takeTop = (dock: Page) => scoreRow(dock).getByTestId('dock-take').evaluate((el) => el.getBoundingClientRect().top - document.querySelector('[data-testid="dock-cards"]')!.getBoundingClientRect().top);
 const line = (dock: Page) => dock.getByTestId('dock-card-line');
 
 test('the dock runs the pinned score buttons: one press one goal, both screens count, a reset takes a hold', async ({ page, browser }) => {
