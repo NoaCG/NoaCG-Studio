@@ -575,8 +575,8 @@ contract in `e2e/hosted-control.spec.ts`.
 **A button that something else turned** (#4835, `src/control/takeTurned.ts`). Another screen, a panel, a
 timed step or a graphic that clears itself can turn TAKE into TAKE OFF, or back, under an operator's
 finger. A click or SPACE made before that, or within 0.7 s after the page drew it, does nothing, and the
-note says why. What the operator's own press asked for never holds the next one, a panel's key is never
-held, and Out and All out always go.
+note says why. What the operator's own press asked for never holds the next one, also a Clear or Next
+that ends a card. A panel's key is never held, and Out and All out always go.
 
 ### 2g. The clip clock and the server's word (built 2026-09-28)
 
