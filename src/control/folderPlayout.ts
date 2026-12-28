@@ -55,6 +55,8 @@ interface Run {
   outs: { at: string; came: 'off' | 'gone' | { failed: string } }[];
   /** The vMix players its accepted Takes went to; '' when the page no longer knows. */
   taken: string[];
+  /** What else of it did not go off, said once already: the Out that waits for it says it again. */
+  failed: string[];
   /** A Take of it broke off with no answer at all. */
   broke?: true;
   /** The run is over, its late Outs answered. */
@@ -323,7 +325,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   const runFolder = async (folderId: string, work: (run: Run) => Promise<void>) => {
     if (!session.alive()) return;
     let end = () => {};
-    const run: Run = { stop: null, outs: [], taken: [], ended: new Promise((resolve) => { end = resolve; }) };
+    const run: Run = { stop: null, outs: [], taken: [], failed: [], ended: new Promise((resolve) => { end = resolve; }) };
     runs.set(folderId, run);
     writeFolders(session, (f) => ({ ...f, sending: new Set(f.sending).add(folderId) }));
     try {
@@ -348,6 +350,12 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     return live ? slotAddress(live.slot) : '';
   };
 
+  /** Say what of a run did not go off, and keep it for the Out that waits for the run. */
+  const stayed = (p: FolderPage, run: Run, note: string) => {
+    run.failed.push(note);
+    p.note(note);
+  };
+
   const mayBeOn = (at: string) => `It may still be on ${at || 'its vMix player'}.`;
   const onVmix = (p: FolderPage, cue: ShowCue) => p.itemOf(cue)?.adapter === 'vmix';
   /** Keep where a vMix Take of a run went up. */
@@ -368,13 +376,16 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       // The Out or All out that stopped the Take may have taken this off already, or said why not:
       // that stands, and this second one adds nothing (#4692).
       if (where && !cut) run.outs.push({ at: where, came: !off ? { failed: mayBeOn(where) } : off.ok ? 'off' : off.unheld ? 'gone' : { failed: off.note } });
-      if (off && !off.ok && !off.unheld) p.note(off.note);
+      if (off && !off.ok && !off.unheld) {
+        if (where && !cut) p.note(off.note);
+        else stayed(p, run, off.note);
+      }
       return;
     }
     const settle = p.selectionAired ? pressOuts(p.selectionAired, [m.graphic]) : null;
     const sent = await p.send([clearCueItems(m.graphic)], 'Out');
     settle?.(sent);
-    if (!sent.ok) p.note(sent.note);
+    if (!sent.ok) stayed(p, run, sent.note);
     else if (!leftAlone(sent).includes(m.graphic)) p.setLiveCue((lc) => withLiveCue(lc, m.graphic, null));
   };
 
@@ -428,7 +439,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
             if (run.stop === 'out' || run.stop === 'all-out') {
               if (hasOut(c.cue) && p.controlOut && session.alive()) {
                 const back = await p.controlOut(c.cue);
-                if (!back.ok) p.note(back.note);
+                if (!back.ok) stayed(p, run, back.note);
               }
             } else owe(folder.id, c.cue);
             return r;
@@ -492,10 +503,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const said = () => (notes.length ? `Out: ${name} did not take all of it off. ${notes.join(' ')}` : '');
     let shown = '';
     if (stopped && runs.get(folder.id) === stopped) {
-      if (stopped.stop === 'out') p.note((shown = `${said() || `Out: ${name}.`} Waiting for vMix to answer.`));
+      if (stopped.stop === 'out') p.note((shown = `${said() || `Out: ${name}.`} Waiting for its Take to end.`));
       await stopped.ended;
       if (!session.alive()) return;
     }
+    if (stopped) notes.push(...stopped.failed.filter((note) => !notes.includes(note)));
     const tell = (at: string, note: string) => {
       if (!told.has(at)) notes.push(note);
       told.add(at);
@@ -576,7 +588,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       if (!cue) {
         steps((m) => ({ ...m, [folder.id]: null }));
         const failed = await sendOuts(p, folder.id);
-        p.note(failed.length ? failed.join(' ') : `✓ ${name}: back to its first cue`);
+        if (failed.length) stayed(p, run, failed.join(' '));
+        else p.note(`✓ ${name}: back to its first cue`);
         return;
       }
       if (run.stop) return;
@@ -590,7 +603,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         // Its Take landed after Out or All out had sent what the folder owed: its On Out goes now.
         if (run.stop !== 'ended') {
           const failed = await sendOuts(p, folder.id);
-          if (failed.length) p.note(failed.join(' '));
+          if (failed.length) stayed(p, run, failed.join(' '));
         }
         steps((m) => ({ ...m, [folder.id]: null }));
         return;

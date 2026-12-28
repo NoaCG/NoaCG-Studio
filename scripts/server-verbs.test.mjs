@@ -1101,7 +1101,7 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, seco
 
 test('Out of a vMix folder whose next Take is on its way says what its late Out came to (#4697)', async () => {
   const OFF = '✓ Out: Opening';
-  const WAIT = 'Out: Opening. Waiting for vMix to answer.';
+  const WAIT = 'Out: Opening. Waiting for its Take to end.';
   const GONE = /did not take all of it off\..* This cue is no longer on its vMix player\.$/;
   const lost = { state: 'unreachable', detail: 'vMix did not answer', playerUncertain: true, uncertain: true };
   for (const [mode, up] of [['through', 'two'], ['manual', 'one']]) {
@@ -1175,7 +1175,7 @@ test('a Take vMix did not confirm is remembered on its player, so Out of its fol
 test('Out of a vMix folder pressed twice, or followed by All out, says nothing false (#4697)', async () => {
   const twice = ({ folders, T }) => Promise.all([folders.out(T), folders.out(T)]);
   const r = await vmixFolderStopped({ press: twice });
-  assert.deepEqual([r.sent, r.notes, r.onAir], [['sequence', 'out mix.2'], [...Array(2).fill('Out: Opening. Waiting for vMix to answer.'), ...Array(2).fill('✓ Out: Opening')], []]);
+  assert.deepEqual([r.sent, r.notes, r.onAir], [['sequence', 'out mix.2'], [...Array(2).fill('Out: Opening. Waiting for its Take to end.'), ...Array(2).fill('✓ Out: Opening')], []]);
   // A clip of the folder taken on its own between the two: the first Out's success says nothing of it.
   for (const second of [undefined, { state: 'unreachable', detail: 'vMix did not answer', playerUncertain: true, uncertain: true }]) {
     const between = await vmixFolderStopped({

@@ -810,7 +810,7 @@ test('Out waits for the late Out only on the slot that refused as no longer held
     await Promise.all([taking, out]);
     return { before, last: r.notes.at(-1) };
   };
-  assert.deepEqual(await run(gone), { before: ['Out: Clips. Waiting for vMix to answer.'], last: '✓ Out: Clips' });
+  assert.deepEqual(await run(gone), { before: ['Out: Clips. Waiting for its Take to end.'], last: '✓ Out: Clips' });
   // The late Out took off another slot, or found nothing: the refusal stands.
   assert.match((await run(gone, undefined, slot(3, 10))).last, /no longer on its vMix player/);
   assert.match((await run(gone, gone)).last, /no longer on its vMix player/);
@@ -819,7 +819,7 @@ test('Out waits for the late Out only on the slot that refused as no longer held
   assert.match((await run(gone, undefined, undefined, true)).last, /no longer on its vMix player/);
   // Any other failure is said at once, as before, and a late Out that works does not take it back.
   const lost = await run({ ok: false, note: 'Out was sent but not confirmed.', accepted: [] });
-  assert.deepEqual([lost.before, lost.last], [[lost.last + ' Waiting for vMix to answer.'], 'Out: Clips did not take all of it off. Out was sent but not confirmed.']);
+  assert.deepEqual([lost.before, lost.last], [[lost.last + ' Waiting for its Take to end.'], 'Out: Clips did not take all of it off. Out was sent but not confirmed.']);
 });
 
 test('an All-together folder with vMix clips: Out sends as before, then says what each player came to (#4715)', async () => {
@@ -836,7 +836,7 @@ test('an All-together folder with vMix clips: Out sends as before, then says wha
     assert.equal(r.log.at(-1), 'send Out Hairline', 'the graphic goes before vMix has answered');
     r.answer('send Out');
     await settle();
-    assert.deepEqual(r.notes, ['Out: Opening. Waiting for vMix to answer.']);
+    assert.deepEqual(r.notes, ['Out: Opening. Waiting for its Take to end.']);
     r.unsure(unsure);
     r.answer('take vt', ofVt === 'breaks' ? Promise.reject(new Error('gone')) : ofVt);
     after(r);
@@ -862,6 +862,34 @@ test('an All-together folder with vMix clips: Out sends as before, then says wha
   const allOut = { vt: took('clips'), late: null, after: (r) => void r.fp.stopAll('all-out') };
   assert.equal(await run(allOut), 'Out: Opening. All out was pressed after it.');
   assert.match(await run({ ...allOut, vt: failed, late: undefined, unsure: may('NoaCG Clips', { vt: 'VT why.' }) }), /may still be on NoaCG Clips/);
+});
+
+test('Out on a folder with a vMix clip ends with what else of it did not go off, never a tick over it (#4715)', async () => {
+  const M = { id: 'M', name: 'Opening', mode: 'manual' };
+  for (const folder of [TOGETHER, M]) {
+    const first = (cues) => (folder === M ? cues : [cue('vt', 'vt', folder.id), ...cues]);
+    const vtLast = folder === M ? [cue('vt', 'vt', 'M')] : [];
+    const run = async (member, take, out, answer, before = () => {}) => {
+      const r = folderRig({ folders: [folder], cues: first([member, ...vtLast]), items: onVmix });
+      before(r);
+      r.hold();
+      const taking = folder === M ? r.fp.step(M) : r.fp.take(TOGETHER);
+      await settle();
+      if (folder !== M) r.answer('take vt', { ok: false, note: 'VT refused', accepted: [] });
+      await settle();
+      const pressed = r.fp.out(folder);
+      await settle();
+      assert.equal(r.notes.at(-1), 'Out: Opening. Waiting for its Take to end.');
+      r.answer(take);
+      await settle();
+      r.answer(out, answer);
+      await Promise.all([taking, pressed]);
+      return r.notes.at(-1);
+    };
+    const said = (why) => `Out: Opening did not take all of it off. ${why}`;
+    assert.equal(await run(graphic('strap', folder.id), 'graphic strap', 'send Out', { ok: false, note: 'STRAP stayed.' }), said('STRAP stayed.'), folder.mode);
+    assert.equal(await run(osc('lights', folder.id), 'take lights', 'out lights', undefined, (r) => r.oscFails.add('out lights')), said('LIGHTS, On Out was not sent: refused'), folder.mode);
+  }
 });
 
 test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {
