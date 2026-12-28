@@ -39,13 +39,21 @@ on:
       - 'src/templates/packs.ts'
       - 'src/templates/types/**'
       - 'src/ai/lite/contract.ts'
+      - 'src/assets/animationLiteral.ts'
       - 'src/assets/assetUtils.ts'
       - 'src/assets/paletteExtract.ts'
+      - 'src/blocks/animData.ts'
+      - 'src/blocks/animLoopTiming.ts'
+      - 'src/blocks/animMachine.ts'
       - 'src/blocks/behaviourData.ts'
+      - 'src/blocks/controlLabels.ts'
       - 'src/control/actionButtons.ts'
       - 'src/control/adjustedValue.ts'
+      - 'src/control/bookFile.ts'
+      - 'src/control/cellWords.ts'
       - 'src/control/contentFormats.ts'
       - 'src/control/controlModel.ts'
+      - 'src/control/controlUpgrades.ts'
       - 'src/control/controlWords.ts'
       - 'src/control/cueAuto.ts'
       - 'src/control/cuePlayback.ts'
@@ -157,6 +165,11 @@ jobs:
         working-directory: creator
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -227,6 +240,11 @@ jobs:
         working-directory: creator
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -286,6 +304,13 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           sparse-checkout: scripts
       - env:
