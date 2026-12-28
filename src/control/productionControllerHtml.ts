@@ -1931,6 +1931,8 @@ function applyRow(row) {
   noteRow(row);
   if (!bootLog && typedBack.length) { judgeTyped({ pgm: pgmLive }, row); dropReplaced(); }
   followClock(row);
+  // Played again: it has to be seen up again before it can have taken itself off.
+  if (m.t === 'play' && row.stream !== 'preview') delete seenUp[row.graphic];
   if (m.t !== 'cue') {
     if (m.t === 'update' || m.t === 'event') paintButtons();
     cardsMoved();

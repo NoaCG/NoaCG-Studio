@@ -1767,6 +1767,20 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await card.click();
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 3);
+  await playFor(ctl, 9_000);
+  await expect(ctl.getByTestId('live-card-state')).toHaveText('Off air');
+
+  // The per-graphic panel plays it with no cue row, twice: its card says up, and off when its seconds are over.
+  const { graphic } = rows.findLast((r) => (r.msg as { t: string }).t === 'play')!;
+  rows.push({ id: rows.at(-1)!.id + 1, graphic, stream: 'program', msg: { t: 'cue', cue: null } });
+  for (const time of ['once', 'again']) {
+    rows.push({ id: rows.at(-1)!.id + 1, graphic, stream: 'program', msg: { t: 'play' } });
+    await expect(ctl.getByTestId('live-card-state'), time).toHaveText('On air');
+    await playFor(ctl, 5_000);
+    await expect(ctl.getByTestId('live-card-state'), time).toHaveText('On air');
+    await playFor(ctl, 4_000);
+    await expect(ctl.getByTestId('live-card-state'), time).toHaveText('Off air');
+  }
 
   await ctl.close();
   await air.close();
