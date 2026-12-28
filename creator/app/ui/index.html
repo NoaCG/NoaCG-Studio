@@ -74,7 +74,7 @@
       </form>
     </div>
     <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
-    <div id="empty" hidden><p>Your graphics appear here.</p><div id="examples"></div><div id="starts"></div></div>
+    <div id="empty" hidden><div id="sketch" hidden></div><p>Your graphics appear here.</p><div id="examples"></div><div id="starts"></div></div>
   </section>
 </main>
 <form id="about" popover>
@@ -112,6 +112,7 @@
   <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
   <section id="agents" aria-label="Agents"></section>
   <section id="heard" aria-label="When an agent is done or waits"><h3>When an agent is done or waits</h3><label><input type="checkbox" id="messages">Show a message</label><label><input type="checkbox" id="sounds">Play a sound</label></section>
+  <section id="meanwhile" aria-label="While an agent works"><h3>While an agent works</h3><label><input type="checkbox" id="building">Show an animation on the canvas</label></section>
   <div class="row"><button type="button" id="toprivacy" class="quiet">Privacy</button><button type="button" id="report" class="quiet">Report a problem</button><span class="space"></span><small id="version"></small></div>
 </dialog>
 <dialog id="privacy" aria-label="Privacy">

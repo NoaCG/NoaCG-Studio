@@ -1,5 +1,6 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
+import { drawBuilding, leave as leaveBuilding, startBuilding } from './building.mjs';
 import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
@@ -27,7 +28,7 @@ let blank = null; // an empty canvas beside graphics: 'new' until its message is
 let selected = null; // { graphic, selector, text, box }
 let points = []; // other parts that go with the message, chosen with Ctrl or Shift
 let own = null; // a notice of this page itself
-const pressed = { messages: null, sounds: null }; // the last press, until a view shows it
+const pressed = { messages: null, sounds: null, building: null }; // the last press, until a view shows it
 
 /** Every message names the project that it is for, also one that a button writes. */
 const named = (text, points = [], versions = false, canvas = {}) => [text, points, versions, canvas, project];
@@ -378,10 +379,13 @@ function standing() {
   if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
   return checked ?? (!passed ? ['', 'Not checked'] : made < all ? ['ask', `${made} of ${all} graphics made`] : ['good', 'Done']);
 }
+const offline = () => view.state !== 'checking' && !navigator.onLine;
+/** For how many minutes nothing came from the agent. */
+const silent = () => (view.quiet ? Math.floor((Date.now() - view.quiet) / 60_000) : 0);
 function doingNow() {
-  const { state, quiet, doing } = view;
-  if (state !== 'checking' && !navigator.onLine) return 'waits for the internet connection';
-  const minutes = quiet ? Math.floor((Date.now() - quiet) / 60_000) : 0;
+  const { state, doing } = view;
+  if (offline()) return 'waits for the internet connection';
+  const minutes = silent();
   if (minutes >= 2) return `nothing heard for ${minutes} minutes. It can be thinking, or its connection is lost`;
   return ((state === 'working' && doing) || WORKING[state]).toLowerCase();
 }
@@ -395,6 +399,7 @@ function drawState() {
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';
   by('examples').hidden = view.state !== 'idle' || !view.agent;
+  drawBuilding(view, together || blank === 'new' ? undefined : current(), { holds: view.state === 'waiting' || offline() || silent() >= 2, good: how === 'good' });
   const copy = view.state === 'idle' && text ? withCopy(pictured().map((one) => view.kept[one])) : '';
   if (!fresh('state', how, text, copy)) return;
   by('state').className = how ?? '';
@@ -971,10 +976,10 @@ function draw() {
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents(needed);
   if (first !== before && !project) begin();
-  for (const what of ['messages', 'sounds']) {
+  for (const what of Object.keys(pressed)) {
     // A view from before a press would take the press back for a moment.
-    if (pressed[what]?.taken && pressed[what].on === view[what]) pressed[what] = null;
-    if (!pressed[what]) by(what).checked = view[what];
+    if (pressed[what]?.taken && pressed[what].on === Boolean(view[what])) pressed[what] = null;
+    if (!pressed[what]) by(what).checked = Boolean(view[what]);
   }
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
@@ -991,6 +996,7 @@ function draw() {
     drawMaterial(view, null);
     drawStudio(view, null);
     drawElsewhere(view, null);
+    leaveBuilding();
     keep(null, frames, []);
     keep(null, panels, []);
     drawn.clear();
@@ -1142,7 +1148,7 @@ by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
-for (const what of ['messages', 'sounds']) by(what).addEventListener('change', async ({ target }) => {
+for (const what of Object.keys(pressed)) by(what).addEventListener('change', async ({ target }) => {
   if (what === 'sounds' && target.checked) sound('done');
   const press = pressed[what] = { on: target.checked, taken: false };
   press.taken = await act('news', what, press.on) === true;
@@ -1188,6 +1194,7 @@ window.addEventListener('keydown', (event) => {
 // Someone who installed an agent comes back to the window.
 window.addEventListener('focus', () => { if (view?.agents.length && !signing && (!view.agent || (first === 'agents' && view.agents.some((one) => one.problem)))) void act('agents'); });
 
+startBuilding((name) => frames.get(name));
 startMaterial(act, (files) => told(() => creator.add(files)));
 startSpeaking(act, say);
 startStudio(act);

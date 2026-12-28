@@ -998,6 +998,23 @@ test('of choices made in the same instant the last one is on the disk', async ()
   }
 });
 
+test('each new graphic gets another drawing on the canvas, a change keeps it, and one switch takes it away', async () => {
+  await open();
+  const look = async () => (await bench.view()).building;
+  const looks = [await look()];
+  for (const [text, more] of [['Hello', { fresh: true }], ['Hello', { fresh: true }], ['Hello'], ['Hello', { fresh: true }]]) { await bench.send(text, [], false, more); looks.push(await look()); }
+  assert.deepEqual(looks, ['dots', 'dots', 'blocks', 'blocks', 'draft']);
+  // The next one goes on from there in every project, also after a restart.
+  await bench.end();
+  bench = make();
+  await bench.findAgents();
+  await bench.create('Another');
+  await bench.send('Hello');
+  assert.equal(await look(), 'dots');
+  await bench.setNews('building', false);
+  assert.equal(await look(), false);
+});
+
 test('nobody is asked to sign in while the program is still telling it', async () => {
   const answer = Promise.withResolvers();
   await open({ signedIn: () => answer.promise });

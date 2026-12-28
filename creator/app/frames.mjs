@@ -171,6 +171,35 @@ function inBox(left, top, right, bottom) {
 }
 export const within = (box) => `(${inBox})(${box.map(Number).join(', ')})`;
 
+/** Where the texts and the filled shapes of a graphic are, in the units of a picture 1920 wide, for the drawing
+ *  that turns into it. `c` is 1 for a shape in a strong color. */
+function shapes() {
+  const parts = [];
+  const [full, tall] = [innerWidth, innerHeight];
+  const add = (k, c, { x, y, width, height }) => {
+    if (width < 4 || height < 4 || x >= full || y >= tall || x + width <= 0 || y + height <= 0 || (width >= full * 0.98 && height >= tall * 0.98)) return;
+    parts.push({ k, c, ...Object.fromEntries(Object.entries({ x, y, w: width, h: height }).map(([name, value]) => [name, Math.round(value * 1920 / full)])) });
+  };
+  for (const element of document.body?.querySelectorAll('*') ?? []) {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const { backgroundColor, backgroundImage, borderTopLeftRadius } = getComputedStyle(element);
+    const [r, g, b, a = 1] = (backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+    const box = element.getBoundingClientRect();
+    if (a > 0.05 || backgroundImage !== 'none' || element.matches('img, video, canvas, svg')) {
+      const round = Math.abs(box.width - box.height) < 4 && (borderTopLeftRadius.endsWith('%') ? Number.parseFloat(borderTopLeftRadius) >= 50 : Number.parseFloat(borderTopLeftRadius) >= box.width * 0.45);
+      add(round ? 'dot' : 'box', a > 0.05 && Math.max(r, g, b) - Math.min(r, g, b) > 70 ? 1 : 0, box);
+    }
+    for (const node of element.childNodes) {
+      if (node.nodeType !== 3 || !node.data.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      add('text', 0, range.getBoundingClientRect());
+    }
+  }
+  return parts.slice(0, 60);
+}
+export const shapesOf = () => `(${shapes})()`;
+
 /** The size, typeface and color of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);

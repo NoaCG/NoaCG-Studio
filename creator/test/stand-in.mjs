@@ -200,6 +200,22 @@ async function answer(sessionId, prompt) {
     await moment();
     await act(sessionId, own('screenshot', { path: there }), false, () => []);
     talk('Made it.');
+  } else if (/^Work step by step/.test(text)) {
+    // The test says when the next step comes.
+    const step = async (n) => { for (let i = 0; i < 1200 && Number(fs.readFileSync(`${memory}.step`, { encoding: 'utf8', flag: 'a+' })) < n; i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); }); };
+    const page = path.join(project, 'lower-third', 'css', 'template.css');
+    await act(sessionId, { kind: 'read', title: 'Read contract.md', locations: [{ path: path.join(project, 'contract.md') }] }, false, () => []);
+    await step(1);
+    await act(sessionId, { kind: 'edit', title: 'Edit notes', locations: [{ path: path.join(project, 'notes.md') }] }, false, write('notes.md', 'blue'));
+    await step(2);
+    if (/ask/.test(text)) await ask(sessionId, 'Which color?', COLORS);
+    if (/fail/.test(text)) return 'refusal';
+    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, false, () => { if (!fs.existsSync(page)) fs.cpSync(graphic, path.join(project, 'lower-third'), { recursive: true }); return []; });
+    await look(sessionId);
+    await step(3);
+    await act(sessionId, { kind: 'edit', title: 'Edit template.css', locations: [{ path: page }] }, false, () => { fs.appendFileSync(page, '\n:root { --accent: #1e78c8; }\n'); return []; });
+    await step(4);
+    talk('Made it.');
   } else if (/^Think/.test(text)) {
     think('**Which color.** ');
     think('Blue fits a morning.');
