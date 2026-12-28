@@ -157,12 +157,15 @@ On Windows and on a Mac, with OBS: Take arrives with the picture window in front
 desktop and in full screen on a second display. What does not work is said on the page or in the guide.
 On a Mac with OBS 33.0.3 and Chrome 159 the trial page behaved the same: followed in front, 97 % covered and in
 full screen (0.2 to 0.3 seconds), not followed when completely covered, minimised or on another desktop.
-Full screen gave a white strip of 32 lines at the top. The page's own help names the Mac's permission,
+Full screen gave a white strip of 32 lines at the top. The page itself, tried there the same night: 12 of 12 Takes arrived with a half down to 10
+pixels of the window showing, and one in front and one in full screen, each within 0.4 seconds. Completely covered, Take and Marks off shut after 1.1 seconds
+with the reason, OBS kept the old picture, and Take opened again within 0.1 seconds of uncovering. A part outside the
+screen does not count as showing. Not tried there: a camera, a shared window, a second screen. The page's own help names the Mac's permission,
 the order of opening, the strip and the pointer. A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with
 two circles and an arrow, 15 seconds or less in 9 of 10 tries after five minutes of practice.
 
 ### AC-8: Existing pages are unchanged
-The production page and the output page load no code of this page, shown by the built files. The routes load with `lazy()`.
+The production page and the output page load no code of this page, shown by the built files. Checked on 28 December 2026: the two pages are files of their own, and neither the output page nor the studio page names them for loading. The routes load with `lazy()`.
 
 ## Later steps, not approved
 
