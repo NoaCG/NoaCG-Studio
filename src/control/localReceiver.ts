@@ -18,6 +18,9 @@ const CLOSE = '/* == END LOCAL RELAY == */';
  *  monitors and the browser sources would hold them all, a press's own send included. */
 export const RELAY_POLL_MS = 100;
 
+/** The same while the page is hidden, from a worker's timer. */
+const HIDDEN_POLL_MS = 250;
+
 export function hasLocalReceiver(js: string): boolean {
   return js.includes(OPEN);
 }
@@ -95,13 +98,17 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
   // Bridge messages held in the same window: the order is kept across that window, not inside it.
   var GATE_MAX_MS = 4000;
   var gate = { open: false, held: [], ran: null, early: false, answered: false, timer: null };
+  // Runs the graphic's own code: what throws there costs itself, never what comes after it (#4647).
+  function attempt(run) {
+    try { run(); return true; } catch (e) { console.error(e); return false; }
+  }
   function openGate() {
     clearTimeout(gate.timer);
     if (gate.open) return;
     gate.open = true;
     var held = gate.held;
     gate.held = [];
-    for (var i = 0; i < held.length; i++) held[i]();
+    for (var i = 0; i < held.length; i++) attempt(held[i]);
   }
   window.noacgRelay = {
     // true: held, and fn runs when the gate opens; false: the caller runs it now.
@@ -153,6 +160,7 @@ ${applyMessageJs(looks)}
   // A press the page that sent it knew this graphic would refuse is marked (control/relayFollow.ts,
   // #4570). Live, the graphic itself says: NoaCG Bridge may have moved it since (TOOK, asked before
   // the row is applied). Read back after a reload, a marked row is skipped altogether.
+  function isMine(row) { return row.graphic === GRAPHIC && (row.stream || 'program') === STREAM; }
   function refusedRow(row) { return !!(row.msg && row.msg.refused); }
   function wouldTake(event) {
     if (typeof noacgMachine === 'undefined' || typeof noacgCurrent === 'undefined') return false;
@@ -170,11 +178,85 @@ ${applyMessageJs(looks)}
   }
 
   var following = null;
-  function follow() { if (!following) following = setInterval(poll, ${RELAY_POLL_MS}); }
+  function follow() {
+    if (following) return;
+    following = setInterval(poll, ${RELAY_POLL_MS});
+    if (window.noacgHiddenPage && pageHidden()) pollWhileHidden();
+  }
+
+  // ── ROWS READ AFTER THEIR TIME (issue #4619) ──────────────────────────────────────────────
+  // While the page is hidden its polls run rarely, so rows sent meanwhile can come only once it is
+  // shown again. The hidden-page block runs each at the time it was sent, all in one go: an old
+  // Stop is gone at once, an old Play stands finished, and nothing of the absence is animated.
+  //   - LATE is a row sent before the page was shown again, until one read that began after that
+  //     has been taken in. A row read while the page is hidden runs at its own time too.
+  //   - That time is the relay's, set right by the smallest delay the last polls showed (the relay
+  //     may run on another computer), and never before the last read began.
+  // A row without a time (an older relay) runs as it comes, and so does every row without that block.
+  var returnedAt = null;
+  var levelAt = 0;
+  var delays = [];
+  var askAgain = false;
+  function pageHidden() { return document.visibilityState === 'hidden'; }
+  function sentAt(row) {
+    if (!row.at || !(pageHidden() || returnedAt !== null)) return null;
+    var now = Date.now();
+    var at = Math.min(now, Math.max(levelAt, row.at + (delays.length ? Math.min.apply(null, delays) : 0)));
+    return pageHidden() || at < returnedAt ? at : null;
+  }
+  function takeIn(rows) {
+    var page = window.noacgHiddenPage;
+    var now = Date.now();
+    var items = [];
+    var late = false;
+    function run(row) {
+      cursor = row.id; // advance past every row — foreign rows must not be refetched
+      if (!isMine(row)) return;
+      track(row, refusedRow(row) && wouldTake(row.msg.event));
+      apply(row.msg);
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var delay = now - rows[i].at;
+      // Shown all along, every poll brings fresh rows; else only one from the future says anything.
+      if (rows[i].at && ((!pageHidden() && returnedAt === null) || delay < Math.min.apply(null, delays.concat(0)))) {
+        delays.push(delay);
+        if (delays.length > 20) delays.shift();
+      }
+    }
+    for (i = 0; i < rows.length; i++) {
+      if (!isMine(rows[i])) continue;
+      var at = page ? sentAt(rows[i]) : null;
+      if (at !== null) late = true;
+      items.push({ at: at === null ? now : at, cmd: { cmd: (rows[i].msg || {}).t }, row: rows[i] });
+    }
+    if (!late) { for (i = 0; i < rows.length; i++) run(rows[i]); return; }
+    // One that throws (a value the template cannot take) costs itself, never the Stop behind it.
+    page.late(items, function (item) { try { run(item.row); } catch (e) { console.error(e); } });
+    cursor = rows[rows.length - 1].id;
+  }
+  if (window.noacgHiddenPage) document.addEventListener('visibilitychange', function () {
+    if (pageHidden()) { if (following) pollWhileHidden(); return; }
+    returnedAt = Date.now();
+    if (revealing && Date.now() >= revealAt) reveal();   // its timer runs rarely on a hidden page
+    if (polling) askAgain = true; else poll();
+  });
+  // The page's own timers run once a minute when it has been hidden for a while, a worker's do not:
+  // so what is read at the return is about as old as one poll.
+  var worker = null;
+  function pollWhileHidden() {
+    if (worker) return;
+    try {
+      var url = URL.createObjectURL(new Blob(['setInterval(function () { postMessage(0); }, ${HIDDEN_POLL_MS});'], { type: 'text/javascript' }));
+      worker = new Worker(url);
+      worker.onmessage = function () { if (pageHidden()) poll(); };
+    } catch (e) { /* no worker here: the page's own timer goes on */ }
+  }
 
   function poll() {
     if (polling || cursor === null) return;
     polling = true;
+    askAgain = false;
+    var began = Date.now();
     fetch('/relay/log?after=' + cursor)
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
@@ -188,19 +270,20 @@ ${applyMessageJs(looks)}
           logId = log;
           cursor = null;
           gate.early = false;
+          delays = [];   // that relay's clock
           recoverFrom(null, data.head || 0, 0);
           return;
         }
         logId = log;
-        if (!data.rows.length) return;
-        for (var i = 0; i < data.rows.length; i++) {
-          var row = data.rows[i];
-          cursor = row.id; // advance past every row — foreign rows must not be refetched
-          if (row.graphic !== GRAPHIC || (row.stream || 'program') !== STREAM) continue;
-          track(row, refusedRow(row) && wouldTake(row.msg.event));
-          apply(row.msg);
+        if (data.rows.length) {
+          takeIn(data.rows);
+          saveBaseline();
         }
-        saveBaseline();
+        if (cursor >= (data.head || 0)) {
+          levelAt = began;
+          if (returnedAt !== null && began >= returnedAt) returnedAt = null;
+        }
+        if (askAgain) poll();
       })
       .catch(function () { polling = false; });
   }
@@ -228,6 +311,7 @@ ${applyMessageJs(looks)}
   // inline styles across the GRAPHIC's root subtree, which would strip a hide set inside it.
   var SETTLE_MS = 1200;         // an entrance plus an exit; overshooting only costs blank frames
   var revealing = null;
+  var revealAt = 0;
   var rootOpacity = null;       // the root's own opacity while a recovery hides it
   var MAX_PAGES = 40;           // the tail RPC answers 500 rows at a time — the same ceiling
                                 // the hosted renderer's catch-up walk uses
@@ -284,9 +368,11 @@ ${applyMessageJs(looks)}
   function backoff(tries) { return Math.min(BACKOFF_MAX, BACKOFF_MS * (tries + 1)); }
 
   function readLog(after, acc, pages, tries, done) {
-    if (pages >= MAX_PAGES) { done(acc, true); return; }
+    // Only a failed READ is read again: what the caller does with the log is not part of it.
+    function end(ok) { attempt(function () { done(acc, ok); }); }
+    if (pages >= MAX_PAGES) { end(true); return; }
     function again() {
-      if (tries >= 5) { done(acc, false); return; }
+      if (tries >= 5) { end(false); return; }
       setTimeout(function () { readLog(after, acc, pages, tries + 1, done); }, backoff(tries));
     }
     fetch('/relay/log?after=' + after)
@@ -294,7 +380,7 @@ ${applyMessageJs(looks)}
       .then(function (data) {
         if (!data || !data.rows) { again(); return; }   // answered, but not with a log
         for (var i = 0; i < data.rows.length; i++) acc.push(data.rows[i]);
-        if (data.rows.length < 500) done(acc, true);
+        if (data.rows.length < 500) end(true);
         else readLog(acc[acc.length - 1].id, acc, pages + 1, 0, done);
       })
       .catch(again);
@@ -317,7 +403,7 @@ ${applyMessageJs(looks)}
     return typeof startClock === 'function' && typeof tickClock === 'function'
       && typeof gsap !== 'undefined' && !!gsap.globalTimeline && typeof gsap.updateRoot === 'function';
   }
-  function replayInTime(rows) {
+  function replayInTime(rows, begin, each) {
     var RealDate = Date;
     var now = RealDate.now();
     var at = Math.min(rows[0].at, now);
@@ -339,18 +425,75 @@ ${applyMessageJs(looks)}
         gsap.globalTimeline.startTime(gsap.globalTimeline.startTime() - step / 1000);
         try { gsap.updateRoot(gsap.ticker.time); } catch (e) { console.error(e); }
       }
-      if (typeof clockTimer !== 'undefined' && clockTimer) tickClock();   // it may have run out by now
+      if (typeof clockTimer !== 'undefined' && clockTimer) attempt(tickClock);   // it may have run out by now
     }
     window.Date = Then;
     try {
-      if (typeof update === 'function') update(JSON.stringify(airData));
+      if (!begin()) return;
       for (var i = 0; i < rows.length; i++) {
         moveTo(Math.min(rows[i].at || at, now));
-        apply(rows[i].msg);
+        each(rows[i]);
         if (rows[i].msg && rows[i].msg.t !== 'update') pressed = at;
       }
       moveTo(now);
     } finally { window.Date = RealDate; }
+  }
+
+  // ── A VALUE THE TEMPLATE CANNOT TAKE (#4647) ──────────────────────────────────────────────
+  // The replay writes many values in one update(). One that throws there would cost every field
+  // written after it, and the design's own sample text would go on air. So then, and only then,
+  // the values are taken in the order they were sent, and GOOD is what the graphic has taken:
+  // each try is all of GOOD with what comes next, never one field alone, because a template may
+  // need them all, and never an older value after a newer one.
+  function dataOf(row) {
+    var m = row.msg || {};
+    return m.t === 'update' ? m.data : m.t === 'event' && !m.refused ? m.payload : null;
+  }
+  function join(good, rows) {
+    var out = copy(good), i, key, data;
+    for (i = 0; i < rows.length; i++) { data = dataOf(rows[i]); for (key in data) out[key] = data[key]; }
+    return out;
+  }
+  // In a search no clock is started: a running match clock's "@<time>" is written without the time,
+  // for a held value after a running one is read as a correction, and the clock would go on.
+  var searching = false;
+  function takes(values) {
+    if (typeof update !== 'function') return true;
+    try {
+      update(JSON.stringify(values, function (key, v) { return searching && typeof v === 'string' ? v.replace(/^([\\d:.]+@)\\d+/, '$1') : v; }));
+      return true;
+    } catch (e) { return false; }
+  }
+  function takeKeys(good, data) {
+    for (var key in data) {
+      var one = copy(good);
+      one[key] = data[key];
+      if (takes(one)) good = one;
+    }
+    return good;
+  }
+  // The file's own values first, so a field that never had one it can take does not cost the
+  // others: only for fields on the log, unless the template takes nothing but all of them. The newest of every field last, outside the time limit: nothing older may stay.
+  var TAKE_MS = 2000;           // the longest search, on a page that is not shown yet
+  function takeRows(rows) {
+    var good = {}, until = Date.now() + TAKE_MS, own = {}, sent = {}, newest = join({}, rows);
+    function take(some) {
+      if (some.length === 0 || Date.now() > until) return;
+      var all = join(good, some), half = some.length >> 1;
+      if (takes(all)) good = all;
+      else if (half === 0) good = takeKeys(good, dataOf(some[0]));
+      else { take(some.slice(0, half)); take(some.slice(half)); }
+    }
+    searching = true;
+    try {
+      ((window.SPXGCTemplateDefinition || {}).DataFields || []).forEach(function (f) { if (f.field && f.value != null) own[f.field] = String(f.value); });
+      for (var key in own) if (key in newest) sent[key] = own[key];
+      if (takes(sent)) good = sent;
+      else if (takes(own)) good = own;
+      take(rows.filter(dataOf));
+      good = takeKeys(good, newest);
+    } finally { searching = false; }
+    return good;
   }
 
   function recover(head, tries) { recoverFrom(readBaseline(head), head, tries); }
@@ -381,7 +524,7 @@ ${applyMessageJs(looks)}
       var mine = [];
       for (var i = 0; i < all.length; i++) {
         var r = all[i];
-        if (r.graphic === GRAPHIC && (r.stream || 'program') === STREAM) mine.push(r);
+        if (isMine(r)) mine.push(r);
       }
       // THE DATA HALF: every value ever written to this graphic, merged in order - not merely
       // those up to the play. Two things depend on the whole set:
@@ -409,15 +552,15 @@ ${applyMessageJs(looks)}
       // The last place and size applied, on air or not, an identity included (it took a baked
       // default off); a graphic the relay never placed keeps whatever its file baked.
       var bootType = typeHere();
-      if (look) noacgApplyAppearance(look);` : ''}
+      if (look) attempt(function () { noacgApplyAppearance(look); });` : ''}
       if (airFrom === 0) {          // never played, or stopped since: blank is the right picture
         // A page already running when another log began may still show its old picture: that stays,
         // under whatever the new log has said to it so far.
         if (following) {
           var off = mine.some(function (row) { return row.msg && row.msg.t === 'stop'; });
-          if (off && typeof update === 'function') update(JSON.stringify(merged));
-          if (off) apply({ t: 'stop' });
-          else for (k = 0; k < mine.length; k++) if (!refusedRow(mine[k])) apply(mine[k].msg);
+          if (off && typeof update === 'function') attempt(function () { update(JSON.stringify(merged)); });
+          if (off) attempt(function () { apply({ t: 'stop' }); });
+          else mine.forEach(function (row) { if (!refusedRow(row)) attempt(function () { apply(row.msg); }); });
         }
         cursor = head;
         saveBaseline();
@@ -440,42 +583,96 @@ ${applyMessageJs(looks)}
       var root = document.documentElement;
       if (rootOpacity === null) rootOpacity = root.style.opacity;
       root.style.opacity = '0';
-      if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
+      if (typeof noacgSoundSetQuiet === 'function') attempt(function () { noacgSoundSetQuiet(true); });
       var airing = [];
       for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom && !refusedRow(mine[k])) airing.push(mine[k]); }
-      if (hasCountdown() && airing[0].at) replayInTime(airing);
-      else {
-        if (typeof update === 'function') update(JSON.stringify(merged));
-        for (k = 0; k < airing.length; k++) apply(airing[k].msg);
+      var timed = hasCountdown() && !!airing[0].at;
+      var good = timed ? airData : merged;
+      var threw = false;
+      // What the graphic starts from, then its rows. False when it cannot take the first: then
+      // nothing else has run, unless GOOD is all it could take.
+      function replay(whatever) {
+        var took = false;
+        function begin() {
+          var none = whatever && Object.keys(good).length === 0;
+          took = none || typeof update !== 'function' || attempt(function () { update(JSON.stringify(good)); });
+          return took || whatever;
+        }
+        function each(row) {
+          if (attempt(function () { apply(row.msg); })) { if (threw || timed) good = join(good, [row]); }
+          else { threw = true; good = takeKeys(good, dataOf(row)); }
+        }
+        function run() {
+          if (timed) replayInTime(airing, begin, each);
+          else if (begin()) airing.forEach(each);
+        }
+        // On a hidden page the graphic is brought to now first, and stands at now after it: the
+        // replay moves the time itself.
+        attempt(function () {
+          if (window.noacgHiddenPage) window.noacgHiddenPage.recover(run);
+          else run();
+        });
+        return took;
       }
-      // …and the data again, because a "snap" in the replay resets the graphic first and clears
-      // the inline styles the DATA layer owns (an empty image field hides itself with one).
-      if (typeof update === 'function') update(JSON.stringify(merged));${looks ? `
-      given(merged);
-      // A restored look in another face than the file loaded with: refit once it is in.
-      if (typeHere() !== bootType) refit();` : ''}
+      if (replay()) { show(); return; }
+      threw = true;
+      good = airData;
+      if (!timed && replay()) { show(); return; }
+      // It cannot take what it went on air with, so that is taken in the order it was sent. A
+      // baseline holds only the values, not their order: then the whole log is read, once.
+      var asked = false;
+      function from(rows) {
+        if (asked) return;
+        asked = true;
+        attempt(function () { good = takeRows(rows); });
+        replay(true);
+        show();
+      }
+      function before(rows) { return rows.filter(function (r) { return isMine(r) && r.id < airFrom; }); }
+      if (!base) { from(before(all)); return; }
+      function without() { from([{ msg: { t: 'update', data: airData } }]); }
+      setTimeout(without, GATE_MAX_MS);
+      readLog(0, [], 0, 0, function (whole, ok) { if (ok) from(before(whole)); else without(); });
 
-      // Follow live from the last row the REPLAY actually covered, never from the head the ping
-      // answered: that head is older by everything that arrived while the log was being read,
-      // and re-delivering those rows would run the play a second time, on air, as a re-entrance.
-      cursor = all.length > 0 ? all[all.length - 1].id : head;
-      saveBaseline();
-      // The Bridge's messages now, before the relay's live rows: those that already ran during the
-      // recovery again, then those held. They run hidden and quiet like the replay, and show at
-      // the reveal.
-      var again = gate.ran || [];
-      gate.ran = null;
-      gate.held = again.concat(gate.held);
-      gate.open = false;
-      openGate();
-      follow();
-      clearTimeout(revealing);
-      revealing = setTimeout(function () {
-        root.style.opacity = rootOpacity;
-        rootOpacity = null;
-        if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);
-      }, SETTLE_MS);
+      function show() {
+        // …and the data again, because a "snap" in the replay resets the graphic first and clears
+        // the inline styles the DATA layer owns (an empty image field hides itself with one).
+        var values = threw ? good : merged;
+        if (typeof update === 'function' && !(threw && Object.keys(good).length === 0)) attempt(function () { update(JSON.stringify(values)); });${looks ? `
+        attempt(function () {
+          if (threw) shown = {};
+          given(values);
+          // A restored look in another face than the file loaded with: refit once it is in.
+          if (typeHere() !== bootType) refit();
+        });` : ''}
+
+        // Follow live from the last row the REPLAY actually covered, never from the head the ping
+        // answered: that head is older by everything that arrived while the log was being read,
+        // and re-delivering those rows would run the play a second time, on air, as a re-entrance.
+        cursor = all.length > 0 ? all[all.length - 1].id : head;
+        saveBaseline();
+        // The Bridge's messages now, before the relay's live rows: those that already ran during the
+        // recovery again, then those held. They run hidden and quiet like the replay, and show at
+        // the reveal.
+        var again = gate.ran || [];
+        gate.ran = null;
+        gate.held = again.concat(gate.held);
+        gate.open = false;
+        openGate();
+        follow();
+        clearTimeout(revealing);
+        revealAt = Date.now() + SETTLE_MS;
+        revealing = setTimeout(reveal, SETTLE_MS);
+      }
     });
+  }
+
+  function reveal() {
+    clearTimeout(revealing);
+    revealing = null;
+    document.documentElement.style.opacity = rootOpacity;
+    rootOpacity = null;
+    if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);
   }
 
   // The probe tells apart the two things that used to look identical here. An ANSWER that is

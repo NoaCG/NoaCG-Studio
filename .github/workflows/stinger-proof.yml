@@ -1,0 +1,115 @@
+# Prove `noacg stinger` on Windows: draw and refuse with the browser that machine has, then play a
+# numbered movie in the real OBS and CasparCG and read every frame of the recording
+# (cli/scripts/stinger-proof/prove.mjs). Started by hand, after a change to cli/src/stinger or a new
+# version of either program. It publishes nothing.
+# The machine has no graphics card, so both programs draw on the processor.
+name: Stinger proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stinger-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  command:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm --prefix cli ci --no-audit --no-fund && npm --prefix cli run build
+      - name: The command, in a folder with a space and letters beyond English
+        env:
+          NOACG_URL: http://localhost:5199
+        run: |
+          npx vite --port 5199 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for i in $(seq 60); do curl -sf -o /dev/null "$NOACG_URL/bridge" && break; sleep 1; done
+          node --test cli/test/stinger.test.mjs
+          dir="$RUNNER_TEMP/Änglar och möten"
+          mkdir -p "$dir"
+          node cli/dist/index.js scaffold --type transition --design tr04 --out "$dir/my stinger"
+          time node cli/dist/index.js stinger "$dir/my stinger" --out "$dir/my stinger.mov" --silent | tee "$RUNNER_TEMP/said.txt"
+          grep -q "Cut on frame 25 " "$RUNNER_TEMP/said.txt"
+          cp "$dir"/*.mov "$dir"/*.jpg "$RUNNER_TEMP/"
+      - name: ProRes 4444 and WebM with an FFmpeg that holds no GPL part
+        env:
+          NOACG_URL: http://localhost:5199
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download latest -R BtbN/FFmpeg-Builds -p 'ffmpeg-n8*-win64-lgpl-8*.zip' -O ffmpeg.zip
+          7z x ffmpeg.zip -offmpeg > /dev/null
+          program="$(find ffmpeg -name ffmpeg.exe | head -1)"
+          ls -l ffmpeg.zip "$program"
+          for i in $(seq 60); do curl -sf -o /dev/null "$NOACG_URL/bridge" && break; sleep 1; done
+          for made in prores:mov webm:webm; do
+            node "$GITHUB_WORKSPACE/cli/dist/index.js" stinger "Änglar och möten/my stinger" --format "${made%:*}" --video 1080p50 --silent --ffmpeg "$program" --out "out ${made%:*}.${made#*:}"
+          done
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: command
+          path: |
+            ${{ runner.temp }}/*.mov
+            ${{ runner.temp }}/*.jpg
+
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [obs, caspar]
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm --prefix cli ci --no-audit --no-fund && npm --prefix cli run build
+      - run: choco install ffmpeg --no-progress -y | tail -2
+      - name: The program, from its own release page
+        run: |
+          cd "$RUNNER_TEMP"
+          if [ "${{ matrix.program }}" = obs ]; then
+            gh release download 32.2.2 -R obsproject/obs-studio -p '*Windows-x64.zip' -O program.zip
+          else
+            gh release download v2.5.1-stable -R CasparCG/server -p '*windows*.zip' -O program.zip
+          fi
+          7z x program.zip -oprogram > /dev/null
+          if [ "${{ matrix.program }}" = caspar ]; then
+            # CasparCG needs OpenGL 4.5, which this machine has only from Mesa's software renderer.
+            gh release download -R pal1000/mesa-dist-win -p 'mesa3d-*-release-msvc.7z' -O mesa.7z
+            7z x mesa.7z -omesa > /dev/null
+            cp mesa/x64/*.dll "$(dirname "$(find program -iname casparcg.exe | head -1)")/"
+          fi
+      - name: Play and read the recording
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          home="$(dirname "$(find "$RUNNER_TEMP/program" -iname 'casparcg.exe' | head -1)")"
+          [ "${{ matrix.program }}" = obs ] && home="$RUNNER_TEMP/program"
+          node cli/scripts/stinger-proof/prove.mjs ${{ matrix.program }} "$home" "$RUNNER_TEMP/proof"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: play-${{ matrix.program }}
+          path: |
+            ${{ runner.temp }}/proof/**/*.mkv
+            ${{ runner.temp }}/proof/**/recording*.mov
+            ${{ runner.temp }}/proof/**/*log*/**

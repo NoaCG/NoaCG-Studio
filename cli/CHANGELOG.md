@@ -10,23 +10,49 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.24.0 - 2026-12-27
 
+This version turns a transition graphic into the file a mixer plays, and makes tables that put themselves in order.
+Nothing to do besides updating.
+
+- **`noacg stinger` makes a transparent transition a mixer can play over a cut.** `noacg stinger ./my-stinger
+  --for obs --video 1080p50 --out my-stinger.mov --sound whoosh.wav` draws a transition graphic frame by frame on
+  your computer. Name the mixer and what it runs at, and the kind of file follows: a movie for OBS and CasparCG, PNG
+  pictures for vMix, TARGA pictures with a WAV for the ATEMs that have a stinger. `--format` writes ProRes 4444 or
+  WebM too, when FFmpeg is on the computer. Rates such as 59.94 and 23.98 are written exactly. It refuses
+  one that would show the cut, says what to change, and prints the setup with the moment of the cut as that program
+  counts it. The skill has a recipe for it: `noacg docs recipe stinger`.
+- **A check no longer passes when the connection breaks off under it.** Fonts and other parts of NoaCG load while
+  a graphic is checked. When one was lost on the way, the graphic was judged, or written, without it, and nothing
+  said so. Now the command stops with "could not be reached" and writes nothing that was made without it. Run it
+  again.
+- **A command ends when the site falls silent under it.** On a network that swallows requests, `validate` and
+  `scaffold` waited without an end for a font or another part of NoaCG. After 30 seconds without a sign of life
+  they now stop with "could not be reached" too.
+- **Your agent can make a table that puts itself in order.** The skill now shows how a league table, a leaderboard or
+  a race says what decides, such as points, then goal difference. The operator then has "Order by itself" beside the
+  table: type a win, and the points follow and the team moves. `noacg validate` warns with `list-order` when that
+  rule cannot be read, and says why.
+- **A program that keeps a copy of NoaCG's page can have graphics checked while the site cannot be reached.** It is
+  off unless `NOACG_KEPT_PAGE` is set, and saving always needs the site.
+- **The preview opens on every Windows computer.** Windows can hold the preview's usual port back, for
+  Docker for example, and `noacg preview` then stopped with "EACCES". It takes a free port now.
+
+## 0.23.0 - 2026-12-27
+
+This version puts a picture your agent made straight into a graphic, and gives an agent held to one folder more of
+what the terminal has. Nothing to do besides updating.
+
+- **A picture goes into a graphic with one command.** `noacg picture <file> <dir>` copies it into the graphic's
+  `images/` folder and prints the path to use, so a picture your agent made with its own image tool can be used
+  at once. It takes a PNG, JPEG, WebP or GIF, never replaces a file, and says how large pictures may be. The MCP
+  tool has it too. A server started with `--root` reads pictures from that folder only, plus any you name with
+  `--pictures-from <dir>`.
+- **An MCP server started with `--root` can turn an SVG drawing into a graphic.** The drawing must be in that folder.
+  `scaffold` takes `svg`, `as` and `fill`, and answers with the same Mapping as `noacg scaffold --svg` in a terminal.
+- **It can add fonts too.** `fonts` lists the faces NoaCG ships, and adds a Google Fonts family with its licence to a
+  graphic in that folder, as `noacg fonts add` does in a terminal.
 - **`noacg bridge` says in plain words when a Bridge is already running.** Before, it printed "listen EADDRINUSE".
-- `noacg picture <file> <dir>` copies a picture into a graphic's `images/` folder and prints the path
-  to use in it, so a picture your agent made with its own image tool goes straight into the graphic.
-  It takes a PNG, JPEG, WebP or GIF, never replaces a file, and says how large pictures may be. The
-  MCP tool has it too. A server started with `--root` reads pictures from that folder only, plus any
-  you name with `--pictures-from <dir>`.
-
-- An MCP server started with `--root` can now turn an SVG drawing in that folder into a graphic with
-  fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
-  answers with the same Mapping.
-
-- An MCP server started with `--root` now has `fonts`: it lists the faces NoaCG ships, and adds a
-  Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
-  terminal.
-
 - **Your agent does not make up facts.** The skill now says never to invent an episode, topic, date, time or place
   you did not give, and to look at the graphic with a cleared field too.
 

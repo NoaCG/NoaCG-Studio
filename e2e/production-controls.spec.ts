@@ -152,6 +152,23 @@ test('before Publish, TAKE says it reaches this page only and PROGRAM stays labe
   await expect(page.getByTestId('program-air')).toHaveCount(0);
 });
 
+/** `testId` is painted over PROGRAM's picture, read in the middle of what the two share. The
+ *  monitor's frames ignore the pointer, so they are made to answer the hit test first. */
+async function expectOverProgram(page: Page, testId: string): Promise<void> {
+  await page.addStyleTag({ content: '.pd-frame, .pd-frame * { pointer-events: auto !important; }' });
+  await expect(page.getByTestId(testId)).toBeVisible();
+  const seen = await page.getByTestId(testId).evaluate((el) => {
+    const a = el.getBoundingClientRect();
+    const b = document.querySelector('[data-testid="program-frame"]')!.getBoundingClientRect();
+    const [left, right] = [Math.max(a.left, b.left), Math.min(a.right, b.right)];
+    const [top, bottom] = [Math.max(a.top, b.top), Math.min(a.bottom, b.bottom)];
+    if (right - left < 4 || bottom - top < 4) return 'does not reach PROGRAM';
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return hit && el.contains(hit) ? 'on top' : `under ${hit?.outerHTML.slice(0, 80)}`;
+  });
+  expect(seen, testId).toBe('on top');
+}
+
 /** Stand in the backend on the network, as playout-feedback-health.spec.ts does: no remote
  *  project and no credentials are involved. Answers its origin; the spec routes it. */
 async function standInBackend(page: Page): Promise<string> {
@@ -161,14 +178,14 @@ async function standInBackend(page: Page): Promise<string> {
 }
 
 /** A published production of one lower third, saved here, and the resolve's answer for it. */
-async function seedPublishedProduction(page: Page) {
-  return page.evaluate(async () => {
-    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+async function seedPublishedProduction(page: Page, variant?: string) {
+  return page.evaluate(async (variant) => {
+    const { variantsFor, variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
     const { createShowNamed, addGraphicToShow, setShowHostedSlug, setShowOutputSlug, loadShows } = await __noacgImport('/src/model/shows.ts');
     const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
     const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
-    const { doc, error } = createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Guest Strap' });
+    const { doc, error } = createGraphic((variant ? variantById(variant)! : variantsFor('lower-third')[0]).create({}), { name: 'Guest Strap' });
     if (error || !doc) throw new Error(error ?? 'seed failed');
     const show = createShowNamed('Evening News');
     addGraphicToShow(show.id, doc.template, { graphicId: doc.id });
@@ -178,7 +195,7 @@ async function seedPublishedProduction(page: Page) {
     const output = await buildOutputPayload(current);
     output.ver = await stampPayload(output, null);
     return { id: show.id, title: show.name, output, live: {}, staged: {}, last_event_id: 0 };
-  });
+  }, variant);
 }
 
 test('published, a Take is pending until the command log answers, then logged, never "on air confirmed"; a lost connection dims PROGRAM (C6)', async ({ page }) => {
@@ -236,6 +253,20 @@ test('published, a Take is pending until the command log answers, then logged, n
   await expect(air).toHaveText(/^last logged \d{1,2}[:.]\d{2}[:.]\d{2}/);
   await expect(page.getByTestId('program-frame')).toHaveAttribute('data-stale', 'true');
   await expect(page.getByTestId('program-stale')).toHaveText('CONNECTION LOST · NOT LIVE');
+  // PROGRAM is painted after the page's own content (#4545), so its words must still be over the
+  // picture, and a panel that opens across the monitor over both.
+  // Not in a narrow window, where a menu of the cue editor can reach the monitors.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 900, height: wide.height });
+  await expect(page.getByTestId('program-frame')).toHaveCSS('z-index', 'auto');
+  await page.setViewportSize(wide);
+  await expect(page.getByTestId('program-frame')).toHaveCSS('z-index', '1');
+  await expectOverProgram(page, 'program-air');
+  await expectOverProgram(page, 'program-stale');
+  await page.getByTestId('production-status').click();
+  await expectOverProgram(page, 'production-status-panel');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('production-status-panel')).toHaveCount(0);
   await page.context().setOffline(false);
   await expect(air).toHaveAttribute('data-state', 'logged');
   await expect(page.getByTestId('program-frame')).not.toHaveAttribute('data-stale', 'true');
@@ -249,7 +280,7 @@ test('published, a Take is pending until the command log answers, then logged, n
 //
 // The page runs on an installed clock, which keeps real time until a test moves it: a send window or
 // a re-ask is passed by moving it on, not by sitting through it.
-async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown, body: unknown) => { status: number; body: unknown } | { delay: number } | { until: Promise<void> } | null): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
+async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown, body: unknown) => { status: number; body: unknown } | { delay: number } | { until: Promise<{ status: number; body: unknown } | void> } | null, variant?: string): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
   const backend = await standInBackend(page);
   let fixture: unknown = null;
   let seq = 0;
@@ -261,7 +292,10 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const rpc = new URL(req.url()).pathname.split('/').pop() ?? '';
     const special = answer(rpc, fixture, rpc === 'control_send_seq' ? req.postDataJSON() : null);
-    if (special && 'until' in special) await special.until;
+    if (special && 'until' in special) {
+      const late = await special.until;
+      if (late) return route.fulfill({ status: late.status, headers, body: JSON.stringify(late.body) });
+    }
     else if (special && 'delay' in special) await new Promise((r) => setTimeout(r, special.delay));
     else if (special) return route.fulfill({ status: special.status, headers, body: JSON.stringify(special.body) });
     if (rpc === 'control_show_resolve') return route.fulfill({ status: 200, headers, body: JSON.stringify(fixture) });
@@ -278,7 +312,7 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
   await awaitDurableReady(page);
-  const seeded = await seedPublishedProduction(page);
+  const seeded = await seedPublishedProduction(page, variant);
   fixture = seeded;
   await settleDurableWrites(page);
   await page.goto(`/app#/production/${seeded.id}`);
@@ -467,6 +501,86 @@ test('unpublished and published again on an open page: PROGRAM shows what a team
   await expect.poll(() => answered).toBeGreaterThan(before);
   // Rebuilt from the second answer: one entrance.
   await expect(plays).toHaveAttribute('data-plays', '1');
+});
+
+// The live card on trial (#4685): while the page cannot tell what is on air it never reads "Off air", and
+// a prepared figure never stands as the one there.
+test('the live card, published: figures are shown once the page hears what is on air, never before', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => sessionStorage.setItem('noacg-live-card-trial', '1'));
+  let gate = Promise.resolve<object>({});
+  await publishedPage(
+    page,
+    (rpc, fixture) => (rpc === 'control_show_resolve' && fixture ? { until: gate.then((air) => ({ status: 200, body: { ...(fixture as object), ...air } })) } : null),
+    'sb26',
+  );
+  const card = page.getByTestId('live-block');
+  const state = card.getByTestId('machine-state-chip');
+  const score = card.getByTestId('live-value-f1');
+  // The log is not heard, so the page cannot tell.
+  await expect(state).toHaveText('Checking what is on air');
+  await expect(score).toHaveText('–');
+  await expect(card.getByTestId('cue-action-pointA')).toBeDisabled();
+
+  await page.getByTestId('verb-take').click();
+  // Up by the send's answer; what it carried is read from the log.
+  await expect(state).toHaveText(/^Last heard on air/);
+  await expect(score).toHaveText('–');
+
+  const cue = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.hostedSlug)!.cues![0].id);
+  let release!: (air: object) => void;
+  gate = new Promise((resolve) => { release = resolve; });
+  // From here on the log is heard.
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+    ws.onMessage((raw) => {
+      const sent: unknown = JSON.parse(String(raw));
+      const listed = Array.isArray(sent);
+      const [join, ref, topic, event] = listed ? sent : [(sent as Record<string, unknown>).join_ref, (sent as Record<string, unknown>).ref, (sent as Record<string, unknown>).topic, (sent as Record<string, unknown>).event];
+      if (event !== 'phx_join' && event !== 'heartbeat') return;
+      const payload = { status: 'ok', response: { postgres_changes: [] } };
+      ws.send(JSON.stringify(listed ? [join, ref, topic, 'phx_reply', payload] : { join_ref: join, ref, topic, event: 'phx_reply', payload }));
+    });
+  });
+  await page.reload();
+  await expect(state).toHaveText('Checking what is on air');
+  await expect(score).toHaveText('–');
+  release({ live: { 'Guest Strap': { data: { f0: 'ANNA', f1: '3', f2: 'SAM', f3: '2' } } }, live_cue: { v: 2, layers: { 'Guest Strap': { cue } } } });
+  await expect(state).toHaveText(/^On air/);
+  await expect(score).toHaveText('3');
+  await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('ANNA');
+});
+
+test('the live card, published: a Play still being sent goes once, and its Out goes when it is up', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => sessionStorage.setItem('noacg-live-card-trial', '1'));
+  let gate = Promise.resolve();
+  let sends = 0;
+  await publishedPage(
+    page,
+    (rpc) => {
+      if (rpc !== 'control_send_seq' && rpc !== 'control_send_many') return null;
+      sends += 1;
+      return { until: gate };
+    },
+    'sb26',
+  );
+  const card = page.getByTestId('live-block');
+  await card.getByTestId('live-pin').click();
+  const play = card.getByTestId('live-block-play');
+  await expect(play).toBeEnabled();
+  let release!: () => void;
+  gate = new Promise((resolve) => { release = resolve; });
+  await play.dblclick();
+  await expect(card.getByTestId('machine-state-chip')).toHaveText('Sending');
+  await expect(play).toBeDisabled();
+  await expect(play).toHaveAttribute('title', /still being sent/);
+  release();
+  await expect(card.getByTestId('machine-state-chip')).toHaveText(/^Last heard on air/);
+  expect(sends).toBe(1);
+  await expect(play).toHaveAttribute('title', /Out takes it off/);
+  await card.getByTestId('live-block-out').dblclick();
+  await expect(card.getByTestId('machine-state-chip')).toHaveText('Checking what is on air');
+  await expect(play).toBeEnabled();
 });
 
 test('published again, a scene card is rebuilt once, from the new answer, never first from what it held before (#4135)', async ({ page }) => {
@@ -3668,6 +3782,7 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
   await expect(page.getByTestId('prod-export-adjust')).toContainText('only in the HTML overlay package');
   await page.getByTestId('prod-target-html-overlay').check();
   await expect(page.getByTestId('prod-export-adjust')).toHaveCount(0);
+  await expect(page.getByTestId('production-export-dialog')).toContainText('“Start controller.cmd” on Windows or “start-controller.command” on a Mac');
 });
 
 /**

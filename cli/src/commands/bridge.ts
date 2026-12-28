@@ -35,11 +35,11 @@ export function pairingUrl(port: number, code: string): string {
   return `${noacgUrl()}/app?bridge=${port}&code=${encodeURIComponent(code)}`;
 }
 
-/** The window's second step, by the system this Bridge runs on: vMix is only ever on Windows. */
-export function connectStep(platform: NodeJS.Platform = process.platform): string[] {
-  if (platform === 'win32') return ['  2. vMix and OBS on this computer connect by themselves. For CasparCG, enter', '     the IP address of your server on that page.'];
-  return ['  2. OBS on this computer connects by itself. For CasparCG, enter the IP address', '     of your server on that page.'];
-}
+/** The window's second step: the page says what it found. */
+export const CONNECT_STEP = [
+  '  2. That page shows what it found on this computer.',
+  '     Enter the address of anything on another computer there.',
+];
 
 /** Why a second Bridge does not start, in an operator's words. */
 const portTaken = (port: number) =>
@@ -106,7 +106,7 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   out.say('  1. Pair your browser with this link. It works once, within two minutes.');
   out.say(`       ${pairUrl}`);
   out.say(`     To pair another browser, copy the link into it${keyboard ? ', or press Enter here for a new one' : ''}.`);
-  for (const line of connectStep()) out.say(line);
+  for (const line of CONNECT_STEP) out.say(line);
   out.say('');
   out.say(`  Bridge address    ${address}`);
   out.say(`  Allowed origins   ${origins.join(', ')} (plus any localhost port)`);

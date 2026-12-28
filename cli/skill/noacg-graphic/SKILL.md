@@ -331,7 +331,7 @@ user gave a brand, the report ends with its lines ("The user's brand" below): wh
 from where, what you could not use or that you used all of it, and the logo's rights.
 
 The commands above are the NoaCG CLI, reached two ways. In a terminal: `noacg <command>`
-(`npx -y @noacg/cli@0.22.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.22.0` once makes every
+(`npx -y @noacg/cli@0.24.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.24.0` once makes every
 call faster). As an MCP tool, when your client has one named `noacg` (the `noacg-mcp` plugin, or
 `noacg mcp` added as a server): call that ONE tool with `command` set to the verb and the flags as
 arguments - `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns the
@@ -432,6 +432,7 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   - `poll`: a vote or poll and its result, "who won", yes or no.
   - `winner`: a winner, a champion, an award, a raffle, "and the winner is".
   - `question-qr`: a QR code to ask a question, join a Q&A or send feedback.
+  - `stinger`: a transition that hides a cut in OBS, an ATEM or another mixer, written as a movie or pictures.
 <!-- end of recipe index -->
 
 ## Made for the viewer

@@ -30,7 +30,7 @@ import {
   removeTeamShow,
   setTeamShowsStatus,
 } from '../model/teamShows';
-import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
+import { guardMergedCueDrafts, mergeTeamShow, putOver, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableKey, isDurableStoreActive, libraryInUse } from '../model/durableStore';
 import { libraryHasArrived } from './sync';
@@ -496,7 +496,7 @@ async function saveTeamProduction(
   expected: string,
   doc: Show,
   teamId: string,
-): Promise<{ answer: SaveAnswer | null; error: string | null }> {
+): Promise<SaveResult> {
   const sb = await getSupabase();
   if (!sb) return { answer: null, error: 'No backend configured.' };
   // The edit stays and goes on the next good read (pushSave).
@@ -527,10 +527,10 @@ async function saveTeamProduction(
           sent.push({ ...op, put });
         } else sent.push(op);
       }
-      const { data, error } = await saveRpc(sb, 'team_production_patch', { p_id: id, p_expected: expected, p_ops: sent });
-      if (error) return { answer: null, error: error.message };
+      const { data, error, unanswered } = await saveRpc(sb, 'team_production_patch', { p_id: id, p_expected: expected, p_ops: sent });
+      if (error) return { answer: null, error: error.message, unanswered };
       const a = data as { saved?: boolean; replaced?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; doc_form?: number | null; rev?: unknown; units?: unknown } | null;
-      if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
+      if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.', unanswered: true };
       teamBases.delete(id);
       if (a.saved) {
         if (typeof a.rev === 'number') {
@@ -546,10 +546,10 @@ async function saveTeamProduction(
     }
   }
   const p_doc = await withoutAssets(sb, doc, teamId, inParts);
-  const { data, error } = await saveRpc(sb, 'team_production_save', { p_id: id, p_expected: expected, p_doc });
-  if (error) return { answer: null, error: error.message };
+  const { data, error, unanswered } = await saveRpc(sb, 'team_production_save', { p_id: id, p_expected: expected, p_doc });
+  if (error) return { answer: null, error: error.message, unanswered };
   const a = data as { saved?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; doc_form?: number | null; rev?: unknown } | null;
-  if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
+  if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.', unanswered: true };
   if (inParts && map && a.saved && typeof a.rev === 'number') {
     teamBases.set(id, { token: a.updated_at, rev: a.rev, map });
     noteWritten(id, a.rev, a.updated_at);
@@ -578,11 +578,23 @@ type RefusalRow = { updated_at: string; updated_by?: string | null; doc?: Show; 
 
 async function saveRpc(sb: Backend, name: 'team_production_save' | 'team_production_patch', args: Record<string, unknown>) {
   if (leanSaves) {
-    const answer = await sb.rpc(`${name}_v2`, args);
+    const answer = await askSave(() => sb.rpc(`${name}_v2`, args));
     if (answer.error?.code !== 'PGRST202') return answer;
     leanSaves = false;
   }
-  return sb.rpc(name, args);
+  return askSave(() => sb.rpc(name, args));
+}
+
+/** One save request, and whether it may have landed without an answer (#4591): the browser or a
+ *  gateway gave the error, which then has no code of the database's (`PGRST116`, `42501`), or the
+ *  code says that the database's connection was lost. Offline before it left, it never did; offline
+ *  after, it may have. */
+async function askSave<T extends { error: { code?: string } | null }>(ask: () => PromiseLike<T>): Promise<T & { unanswered: boolean }> {
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  const answer = await ask();
+  const code = String(answer.error?.code ?? '');
+  const lost = !!answer.error && (!/^(PGRST\d+|[0-9A-Z]{5})$/.test(code) || /^(PGRST00[0-2]|08|57P)/.test(code));
+  return { ...answer, unanswered: online && lost };
 }
 
 /** A refusal as the save pump takes it: the teammate's document with its files, and its token. An
@@ -632,7 +644,8 @@ async function readTeamChanges(sb: Backend, id: string): Promise<{ token: string
   return { error: 'The team production could not be read.' };
 }
 
-type SaveResult = { answer: SaveAnswer | null; error: string | null };
+/** `unanswered`: the save went out and nothing says whether it landed (#4591). */
+type SaveResult = { answer: SaveAnswer | null; error: string | null; unanswered?: boolean };
 type StoreAnswer = { saved?: boolean; off?: boolean; missing?: unknown; replaced?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; doc_form?: number | null; rev?: unknown; units?: unknown } | null;
 
 /** A save of the split record (G5 section 3): designs this page has no name for are put first, then
@@ -655,18 +668,18 @@ async function saveSplit(sb: Backend, id: string, expected: string, doc: Show, t
       const built = await diff(base?.map ?? null, split, unitPace);
       map = built.map;
       if (base) {
-        const { data, error } = await saveRpc(sb, 'team_production_patch', { p_id: id, p_expected: expected, p_ops: built.ops });
-        if (error) return { answer: null, error: error.message };
+        const { data, error, unanswered } = await saveRpc(sb, 'team_production_patch', { p_id: id, p_expected: expected, p_ops: built.ops });
+        if (error) return { answer: null, error: error.message, unanswered };
         const a = data as StoreAnswer;
-        if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
+        if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.', unanswered: true };
         teamBases.delete(id);
         if (a.saved) return { answer: settled(sb, id, a, map), error: null };
         if (!a.replaced) return await refused(a);
         // A record of the other form, or one the patch cannot take: stored below.
       }
     }
-    const { data, error } = await sb.rpc('team_production_store', { p_id: id, p_expected: expected, p_doc: split });
-    if (error) return { answer: null, error: error.message };
+    const { data, error, unanswered } = await askSave(() => sb.rpc('team_production_store', { p_id: id, p_expected: expected, p_doc: split }));
+    if (error) return { answer: null, error: error.message, unanswered };
     const a = data as StoreAnswer;
     if (a?.off === true) {
       designsOn = false;
@@ -676,7 +689,7 @@ async function saveSplit(sb: Backend, id: string, expected: string, doc: Show, t
       forgetDesigns(id, a.missing.filter((n): n is string => typeof n === 'string'));
       continue;
     }
-    if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
+    if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.', unanswered: true };
     if (a.saved) return { answer: settled(sb, id, a, inParts ? map : null), error: null };
     return await refused(a);
   }
@@ -886,6 +899,12 @@ let running: { userId: string; stop: () => void } | null = null;
 /** Productions this tab is deleting or has deleted (#2568). Ids are never reused, so no read, save
  *  or outbox edit brings one back; a refused delete takes its id out again. */
 const deletedHere = new Set<string>();
+/** Edits whose save from `token` may have landed without this tab knowing (#4591): `restored` from
+ *  the outbox, or sent and not answered. The merge then cannot tell a field a teammate set back from
+ *  one they never touched. It holds until the edit starts from another token. */
+const uncertain = new Map<string, { token: string; restored: boolean }>();
+/** The lines that say an uncertain edit was put over a newer version: the next line joins them. */
+const putOverNotes = new Map<string, TeamLine[]>();
 let refreshing: Promise<void> | null = null;
 let refreshAgain = false;
 let askedAgain = false;
@@ -989,6 +1008,8 @@ export function stopTeamSync(): void {
   refusedAssets.clear();
   teamReads.clear();
   deletedHere.clear();
+  uncertain.clear();
+  putOverNotes.clear();
   awaitedTabs.clear();
   lockWaits?.abort();
   lockWaits = null;
@@ -1115,10 +1136,11 @@ async function refreshOnce(): Promise<void> {
     // Pending before the merge: it keeps the merged copy in the outbox, and a write that throws
     // there must still leave this edit owed rather than read as saved.
     dirty.add(id);
+    uncertain.set(id, { token: edit.token, restored: true });
     setSaving(id, 'pending');
     if (newer) {
       mergeOntoHead(owner.userId, id, newer,
-        { base: edit.base, doc: teamDoc(edit.local), sent: edit.local, cueDrafts, normalizedNoops: [] }, edit.local, true);
+        { token: edit.token, base: edit.base, doc: teamDoc(edit.local), sent: edit.local, cueDrafts, normalizedNoops: [] }, edit.local, true);
     } else {
       applyServerTeamShow(edit.local);
     }
@@ -1346,7 +1368,7 @@ function resumeSaves(): void {
   for (const id of dirty) if (!inflight.has(id)) scheduleSave(id);
 }
 
-type HeadMerge = { base: Show; doc: Show; sent: Show; cueDrafts: LocalCueDraft[]; normalizedNoops: LocalCueDraft[] };
+type HeadMerge = { token: string; base: Show; doc: Show; sent: Show; cueDrafts: LocalCueDraft[]; normalizedNoops: LocalCueDraft[] };
 
 /** This tab's copy of a production met a newer head than the base it started from: a refused save
  *  answered with a teammate's document, or an edit a closed tab left restored over a head this tab
@@ -1354,7 +1376,7 @@ type HeadMerge = { base: Show; doc: Show; sent: Show; cueDrafts: LocalCueDraft[]
  *  kept, show the result and keep it in the outbox against the head. `now` is what this tab shows
  *  now: an edit made since `mine.sent` is merged on top rather than overwritten. */
 function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 'normalizedCueDrafts'>,
-  mine: HeadMerge, now: Show | undefined, restored = false): HeadMerge & { token: string } {
+  mine: HeadMerge, now: Show | undefined, restored = false): HeadMerge {
   const { base, doc, sent: mineSent, cueDrafts } = mine;
   const theirs = head.doc;
   const latestDrafts = (localCueDrafts.get(id) ?? []).filter(proof =>
@@ -1390,19 +1412,27 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
   }
   const guarded = guardMergedCueDrafts(next, theirs, [...continuing, ...latestDrafts, ...applied]);
   if (guarded.length) lost = [...new Set([...lost, ...guarded])];
-  if (lost.length > 0 || gathered) {
-    const at = new Date(head.token).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    // A restored edit was left unsent, usually by a closed window, and meets a version saved since.
-    const detail = [
-      ...(lost.length > 0 ? [restored ? `Its change to ${lost.join(' and ')} was replaced by the newer one.` : `Your change to ${lost.join(' and ')} was replaced by theirs.`] : []),
-      ...(gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
-    ].join(' ');
-    const note = restored ? `An unsaved edit met a newer version saved at ${at}. ${detail}`
-      : { teamId: head.teamId, updatedBy: head.updatedBy, at, detail };
-    setState({ notes: { ...state.notes, [id]: note } });
-  }
   // OS1b C2: two teammates' cues of one graphic merged into two OBS scenes get a copy each.
   next = separateMergedScenes(next, theirs);
+  // This account's newer version is as a rule the save whose answer was lost: later work goes over it.
+  const doubt = uncertain.get(id);
+  const over = doubt?.token === mine.token && head.updatedBy !== userId ? putOver(base, now ? teamDoc(now) : doc, theirs, next) : [];
+  uncertain.delete(id);
+  if (lost.length > 0 || gathered || over.length > 0) {
+    const at = new Date(head.token).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    // A restored edit was left unsent, usually by a closed window, and meets a version saved since.
+    const left = restored || (over.length > 0 && !!doubt?.restored);
+    const detail = [
+      ...(lost.length > 0 ? [left ? `Its change to ${lost.join(' and ')} was replaced by the newer one.` : `Your change to ${lost.join(' and ')} was replaced by theirs.`] : []),
+      ...(over.length > 0 ? [`${left ? 'Its' : 'Your'} change to ${over.join(' and ')} was put on top of it. Check it, in case it had been changed back.`] : []),
+      ...(gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
+    ].join(' ');
+    const note: TeamLine = left ? `An ${over.length > 0 ? 'edit whose save was not confirmed' : 'unsaved edit'} met a newer version saved at ${at}. ${detail}`
+      : { teamId: head.teamId, updatedBy: head.updatedBy, at, detail };
+    const unread = [state.notes[id] ?? []].flat().filter(line => putOverNotes.get(id)?.includes(line));
+    if (over.length > 0) putOverNotes.set(id, [...(putOverNotes.get(id) ?? []), note]);
+    setState({ notes: { ...state.notes, [id]: unread.length > 0 ? eachOnce([...unread, note]) : note } });
+  }
   applyServerTeamShow({ ...next, teamId: head.teamId });
   const sent = { ...next, teamId: head.teamId };
   const pending = remainingCueDrafts(latestDrafts, base, theirs);
@@ -1476,15 +1506,17 @@ async function pushSave(id: string): Promise<void> {
     }
     for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
       sendingShows.set(id, doc);
-      const { answer, error } = await saveTeamProduction(id, token, doc, known.teamId);
+      const { answer, error, unanswered } = await saveTeamProduction(id, token, doc, known.teamId);
       if (running !== owner || owner.userId !== libraryInUse()) return;
       if (!answer) {
         failure = error ?? 'The save failed.';
+        if (unanswered && uncertain.get(id)?.token !== token) uncertain.set(id, { token, restored: false });
         dirty.add(id);
         break;
       }
       if (answer.saved) {
         acknowledgeTeamEdit(owner.userId, id, sent);
+        uncertain.delete(id);
         rememberTeamHead(id, { token: answer.updatedAt, doc, updatedBy: answer.updatedBy, teamId: known.teamId },
           [...cueDrafts, ...normalizedNoops]);
         const current = loadTeamShows().find(show => show.id === id);
@@ -1513,7 +1545,7 @@ async function pushSave(id: string): Promise<void> {
       rememberTeamHead(id, { token: answer.updatedAt, doc: theirs, updatedBy: answer.updatedBy, teamId: known.teamId });
       ({ base, token, doc, sent, cueDrafts, normalizedNoops } = mergeOntoHead(owner.userId, id,
         { token: answer.updatedAt, doc: theirs, updatedBy: answer.updatedBy, teamId: known.teamId },
-        { base, doc, sent, cueDrafts, normalizedNoops }, loadTeamShows().find((s) => s.id === id)));
+        { token, base, doc, sent, cueDrafts, normalizedNoops }, loadTeamShows().find((s) => s.id === id)));
       if (attempt === MAX_SAVE_ATTEMPTS - 1) {
         failure = 'Teammates keep saving this production - your edit is on screen but not saved yet.';
         overtaken = true;
@@ -1546,11 +1578,16 @@ async function pushSave(id: string): Promise<void> {
     // The lines it covered come back, before one written since, also when the failure's was read.
     if (state.notes[id] === failureNotes.get(id)) dismissTeamNote(id);
     const covered = coveredNotes.get(id);
-    if (covered) setState({ notes: { ...state.notes, [id]: covered.concat(state.notes[id] ?? []) } });
+    if (covered) setState({ notes: { ...state.notes, [id]: eachOnce(covered.concat(state.notes[id] ?? [])) } });
     failureNotes.delete(id);
     coveredNotes.delete(id);
     if (dirty.has(id)) scheduleSave(id);
   }
+}
+
+/** Lines read together, the same one once: a second merge in the same minute can say it again. */
+function eachOnce(lines: TeamLine[]): TeamLine[] {
+  return lines.filter((line, index) => lines.findIndex(other => JSON.stringify(other) === JSON.stringify(line)) === index);
 }
 
 function noteFailure(id: string, message: string): void {
@@ -1664,6 +1701,8 @@ function forgetHeldEdit(owner: NonNullable<typeof running>, id: string): void {
   saveRetries.delete(id);
   failureNotes.delete(id);
   coveredNotes.delete(id);
+  uncertain.delete(id);
+  putOverNotes.delete(id);
   const saving = { ...state.saving }, notes = { ...state.notes };
   delete saving[id];
   delete notes[id];

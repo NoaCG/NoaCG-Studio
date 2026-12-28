@@ -158,7 +158,7 @@ CasparCG Client. A browser cannot open a raw TCP socket and AMCP is one, so a sm
 machine you operate from holds it: **NoaCG Bridge**. Download NoaCG Bridge (the link is
 under Settings -> Playout, and it leads to the newest release on the repository's GitHub Releases
 page) and double-click it; there is nothing to install. It opens a page that pairs your browser
-with one click and then connects to your CasparCG server: you enter its address once, and the
+with one click and then finds a CasparCG on the same computer: for one on another computer, enter its address once, and the
 Bridge remembers it, so the next pairing connects by itself. **Settings -> Playout** then holds one
 server for the whole studio, and the production's Playout panel grows a **CasparCG output** row
 with **Load** and **Unload**: one press each, nothing to choose. The output plays on channel 1,

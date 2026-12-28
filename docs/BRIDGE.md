@@ -196,12 +196,23 @@ that needs no browser at all (`noacg caspar play`, §4).
    page in your browser; one click pairs the browser with the Bridge. The link carries a one-time
    code that lives two minutes; the token never travels in a URL. On the hosted studio that click
    is also where Chrome asks whether the site may reach your local network, and the page says so
-   first.
-   **The same page then connects to CasparCG** (0.7.0, owner decisions of 2026-09-30,
+   first. In Safari, which cannot reach the Bridge from the hosted studio (§1b), the page says so at
+   once and gives the link for another browser.
+   **The same page then says what NoaCG Bridge found** and asks nothing, because everything the Bridge
+   can do works without being chosen: OBS, vMix (Windows) and Companion on this computer, the OGraf
+   server set up in this browser, and CasparCG. Each is asked what it is and nothing more. A program that
+   is not running is not a fault. One that runs and cannot be used, such as an OBS with its server off,
+   is said while nothing else plays, and always to a browser that had it before. An address on another computer, which
+   nothing can find, waits behind one line, **Is something on another computer?**, and that line opens
+   by itself when a server used before does not answer. Companion's look reads its first
+   page's name and first button on port 8000 and presses nothing; CasparCG's is a `VERSION` on
+   `127.0.0.1:5250`. A CasparCG found that way is shown, not connected, so the Bridge does not remember
+   a server nobody chose.
+   **For CasparCG it connects to the server** (0.7.0, owner decisions of 2026-09-30,
    docs/work-specs/bridge-casparcg-connect/spec.md). The Bridge remembers the servers the page
    CONNECTED to (`caspar-servers.json` beside its token, host and port, most recent first, at most
    eight), so the page asks it for them, tries the last one at once and, when it answers, just says
-   "Connected to CasparCG <version> at <address>". Otherwise the address is filled in and every
+   which CasparCG it is and where. Otherwise the address is filled in and every
    server used before is one click. Connecting is a `VERSION` and nothing else, so it may happen by
    itself; putting the output on air never does. A browser that forgets its storage every session
    (Firefox set to forget on close) therefore re-pairs but never retypes the server. With a Bridge
@@ -312,6 +323,15 @@ In the production's Playout panel the OBS row reads that source every three seco
 - The row says **On air** only when the source is shown, shows this production's output, and its
   scene is on program. Otherwise it says **Off**, **Another page**, **Scene not on program** or
   **Not answering**.
+- It also needs the output page to have reported in from OBS: until then it says **Loading…**, and
+  after 45 seconds **Not loaded**. While the production page is off the live channel this cannot be
+  known, and the row goes by OBS's word alone. Nothing is taken off or sent again because of it.
+
+**On a Mac, OBS's first browser source stays empty when it is made over remote control** (issue
+#4618; OBS 33.0.3 on macOS 15 and an M2 Mac mini). OBS starts its built-in browser on the thread that
+makes the first browser source, and macOS needs that to be the main one. Restart OBS and the same
+source shows; an OBS that already had a browser source when it started is not affected. Windows is not
+(OBS 32.2.2 and 33.0.3). `cli/scripts/obs-scene-proof/first-source.mjs` repeats it on a real OBS.
 
 Neither press changes the program or preview scene, a transition or anything else in OBS.
 
@@ -1049,6 +1069,11 @@ the server, and the machine that owns the file plays it. Nothing is uploaded, ev
   it there too. **All out** sends one Out per server cue the rundown has up, each on its own
   channel and layer, and no channel-wide `CLEAR`: another client's layers on the same server are
   not the rundown's to clear.
+- **All out and a Take still out** (issue #4694). A Take pressed before All out and not answered yet
+  is taken off too. One that has not left the page is never sent. For one that has, a CasparCG layer
+  gets a `clear` and an OBS source an `out` in the press itself: the Bridge runs one slot's commands in
+  the order they came, so it lands behind that Take and ahead of the next one. On vMix the cut waits
+  its turn on the player and names the playback the Take's own answer gave.
 - **What the page believes, and what the server says** (phase 2 of `CLIP_PLAYBACK_PLAN.md`,
   2026-09-28). An accepted command marks the row ON AIR at once; a refused one never marks it, and
   the note line says which hop refused and why. Then the server has the last word: while the

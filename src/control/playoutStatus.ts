@@ -225,7 +225,7 @@ export function describePlayoutStatus(f: StatusFacts): PlayoutStatus {
     else if (broken) checks.push({ key: 'outputs', tone: 'bad', label: broken.line, short: broken.short });
     else if (ready.tone === 'bad') checks.push({ key: 'outputs', tone: 'bad', label: ready.lead ?? 'Output not responding', short: ready.ready === 0 ? 'Output not responding' : `${ready.ready} of ${ready.outputs} outputs ready` });
     // The header has room for READY's short form ("Waiting for clear: Scorebug"); the panel keeps the line.
-    else if (ready.tone === 'warn') checks.push({ key: 'outputs', tone: 'warn', label: ready.lead ?? '', short: ready.leadShort ?? ready.lead ?? '' });
+    else if (ready.tone === 'warn') checks.push({ key: 'outputs', tone: 'warn', label: ready.lead ?? 'Output needs attention', short: ready.leadShort ?? ready.lead ?? 'Output needs attention' });
     else if (ready.preparing) checks.push({ key: 'outputs', tone: 'idle', label: ready.lead ?? 'Preparing', short: ready.lead ?? 'Preparing…' });
     else if (ready.tone === 'ok') checks.push({ key: 'outputs', tone: 'ok', label: ready.lead ?? 'Ready', short: ready.lead && ready.lead.indexOf('new design at next Take') >= 0 ? ready.lead : 'Ready' });
     else checks.push({ key: 'outputs', tone: 'idle', label: ready.lead ?? 'Not connected', short: 'Not connected' });

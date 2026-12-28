@@ -366,6 +366,7 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
 
   // Operate has the same draft and the same answer: nothing airs before Update, and nothing comes back.
   await score.fill('48');
+  await expect(score, 'the typed number is in the cue before the page moves on (#4609)').toHaveValue('48');
   await addCatalogGraphic(page, show, 'House Countdown');
   await addCatalogGraphic(page, show, 'World Clock');
   await page.evaluate((id) => (window.location.hash = `#/operate/${id}`), show);
@@ -623,8 +624,9 @@ test('the exported panel: a ranking orders itself, and with Live on goes out whe
   await expect(auto).not.toBeChecked();
   await auto.click();
 
-  // A reload in the middle of a row: it is back, staged, and nothing goes out before Update.
+  // A reload in the middle of a row, twice: it is back, staged, and nothing goes out before Update.
   await box('Won, row 3').fill('20');
+  await panel.reload();
   await panel.reload();
   await expect(box('Team, row 2')).toHaveValue('Ann');
   await expect(box('Won, row 2')).toHaveValue('20');
@@ -921,6 +923,79 @@ test('the exported panel: a length emptied or half typed never reaches a running
   await expect(box).toHaveValue('30');
   await expect(panel.locator('.staged-chip')).toBeVisible();
   expect(await left()).toBeLessThan(780);
+});
+
+/** What an exported panel keeps of the values that are typed and not sent. NoaCG Creator reads it too. */
+const keptTyped = (panel: Page) => panel.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('noacg-log-')).map((key) => JSON.parse(localStorage.getItem(key)!).typed ?? null));
+
+test('the exported panel: a length emptied letter by letter leaves nothing half typed behind', async ({ page, context }) => {
+  const { graphic, panel } = await exportedPair(page, context, 'House Countdown');
+  const clock = graphic.locator('[class$="-clock"]').first();
+  const left = async () => seconds(await clock.textContent());
+  const box = panel.locator('.field[data-key="f1"] input.num-input').first();
+  await box.fill('15');
+  await box.press('Enter');
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  await expect.poll(left).toBeLessThan(899);
+
+  await box.press('End');
+  await box.press('Backspace');
+  expect(await keptTyped(panel)).toEqual([{ f1: '1' }]);
+  await box.press('Backspace');
+  await box.press('Tab');
+  await expect(box).toHaveValue('15');
+  expect(await keptTyped(panel)).toEqual([null]);
+
+  await panel.reload();
+  await expect(box).toHaveValue('15');
+  await expect(panel.locator('.staged-chip')).toBeHidden();
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+  await expect(box).toHaveValue('15');
+  await graphic.waitForTimeout(500);
+  expect(await left()).toBeGreaterThan(800);
+
+  // Half typed when the page goes: the sent one comes back, and nothing else is kept.
+  await box.press('End');
+  await box.press('Backspace');
+  expect(await keptTyped(panel)).toEqual([{ f1: '1' }]);
+  await panel.reload();
+  await expect(box).toHaveValue('15');
+  expect(await keptTyped(panel)).toEqual([null]);
+
+  // A length that was typed with Live off is what emptying goes back to, and it stays as typed.
+  const live = panel.locator('#live');
+  await live.uncheck();
+  await box.fill('20');
+  await box.press('Tab');
+  await live.check();
+  await box.fill('1');
+  await box.fill('');
+  expect(await keptTyped(panel)).toEqual([{ f1: '20' }]);
+
+  // Half typed and then stepped with Live off: the figure of the step is staged, and the half typed one is gone.
+  await box.fill('1');
+  await live.evaluate((el: HTMLInputElement) => { el.checked = false; });
+  await tap(panel.locator('.field[data-key="f1"]').getByRole('button', { name: '+' }));
+  await expect(box).toHaveValue('2');
+  expect(await keptTyped(panel)).toEqual([null]);
+  expect(await left()).toBeGreaterThan(780);
+});
+
+test('the exported panel: a match clock half typed is not kept once its Reset is pressed', async ({ page, context }) => {
+  const { graphic, panel } = await exportedPair(page, context, 'House Match Board');
+  const box = panel.locator('.field[data-key="f5"] input');
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  const stood = await graphic.locator('#f5').textContent();
+  await panel.getByRole('button', { name: /Start clock/ }).click();
+  await expect(graphic.locator('#f5')).not.toHaveText(stood!);
+  await box.press('Control+a');
+  await box.pressSequentially('8');
+  expect(await keptTyped(panel)).toEqual([{ f5: '8' }]);
+  // A tablet's tap leaves the box where it is.
+  await tap(panel.getByRole('button', { name: /Reset clock/ }));
+  await expect(graphic.locator('#f5')).toHaveText(stood!);
+  await expect(box).toHaveValue(stood!);
+  expect(await keptTyped(panel)).toEqual([null]);
 });
 
 test('the exported panel: a match clock emptied keeps its time, running and stopped, and a score still empties', async ({ page, context }) => {

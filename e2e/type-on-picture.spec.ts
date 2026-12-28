@@ -1,4 +1,4 @@
-// covers: src/components/home/{PictureEditor,PictureSlot,CueEditor}.tsx, src/components/fields/{useListRows.ts,typingFocus.ts,ListTable.tsx}
+// covers: src/components/home/{PictureEditor,PictureSlot,CueEditor,ViewSettingsDialog}.tsx, src/components/fields/{useListRows.ts,typingFocus.ts,ListTable.tsx}
 // covers: src/preview/valuePlaces.ts, src/model/pictureTrial.ts, src/control/{listTable,listOrder}.ts
 //
 // TYPING ON THE PICTURE of the graphic in the cue editor, on trial in a tab opened with `?picture`:
@@ -20,8 +20,10 @@ interface Change {
 }
 
 /** A graphic on air in a production, with its cue open and typed on its picture. */
-async function onAir(page: Page, name: string, change: Change = {}, trial = true) {
+async function onAir(page: Page, name: string, change: Change = {}, trial = true, mode: 'auto' | 'on' = 'on') {
   if (trial) {
+    // On, unless Auto itself is the subject: most of these graphics have too few fields for it.
+    if (mode === 'on') await page.addInitScript(() => localStorage.getItem('spx-gfx-prefs') ?? localStorage.setItem('spx-gfx-prefs', JSON.stringify({ v: 2, picture: 'on' })));
     await page.goto('/app?picture#/home');
     await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 }); // the tab has noted the address
   }
@@ -56,20 +58,20 @@ const drawnAs = (text: string) => `(function () { var own = update; update = win
   document.getElementById('f0').style.display = document.getElementById('f1').style.display = 'none'; ${text} }; }());`;
 
 /** An edit of the production that this page did not make by hand. */
-const change = (page: Page, what: 'second cue' | 'source') =>
-  page.evaluate(async (what) => {
+const change = (page: Page, what: 'second cue' | 'source', graphic = 'House Standings', values?: Record<string, string>) =>
+  page.evaluate(async ({ what, graphic, values }) => {
     const shows = await __noacgImport('/src/model/shows.ts');
     const show = shows.loadShows().find((one) => location.hash.includes(one.id))!;
     const drawn = () => new Promise((done) => setTimeout(done)); // the page answers the write first
     if (what === 'source') {
-      shows.setFieldBinding(show.id, 'House Standings', 'f0', 'match.title');
+      shows.setFieldBinding(show.id, graphic, 'f0', 'match.title');
       return void (await drawn());
     }
     const first = show.cues![0];
     if (!('sourceId' in first)) throw new Error('no graphic to add a cue of');
-    shows.addShowCue(show.id, first.sourceId!, { label: 'Second' });
+    shows.addShowCue(show.id, first.sourceId!, { label: 'Second', values });
     await drawn();
-  }, what);
+  }, { what, graphic, values });
 /** A press that moves no focus, as when the page does the same by itself. */
 const pressed = (target: Locator) => target.evaluate((one) => (one as HTMLElement).click());
 
@@ -122,6 +124,7 @@ test('on a large screen the picture is no wider than the monitors, and one press
   await page.reload();
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await expect(below('F0 · Title')).toBeVisible();
+  await page.waitForTimeout(900); // past the half second that a cue is open before its picture loads
   await expect(picture).toHaveCount(0);
   await page.getByRole('button', { name: 'Show picture' }).click();
   await expect(on('Title')).toHaveValue('GROUP B');
@@ -198,6 +201,30 @@ test('a name that is part of another row’s is not taken for it', async ({ page
   await expect(on('Title')).toBeVisible();
   await page.waitForTimeout(2000);
   await expect(picture.getByLabel(/, row/)).toHaveCount(0);
+});
+
+test('two numbers that read as one are not a search word left there', async ({ page }) => {
+  // "1" beside "1:00" reads as an 11, the first number looked for, and the score is not drawn.
+  const { picture, on } = await onAir(page, 'House Standings', { ...STANDINGS, js: drawnAs("e.innerHTML = '<b>1</b><b>1:00</b>'; document.getElementById('f0').style.display = '';") });
+  await expect(on('Title')).toBeVisible();
+  await expect(picture.locator('iframe')).toBeVisible();
+});
+
+test('a number that the graphic always draws takes no box from a value', async ({ page }) => {
+  // The first number looked for is 11. One graphic draws a small 11 beside the value, one a large.
+  for (const size of [20, 200]) {
+    const { on, picture } = await onAir(page, 'Hairline', { fields: { f0: { title: 'Score', value: '40' } }, js: drawnAs(`e.textContent = v.f0; var s = document.getElementById('still') || document.body.appendChild(document.createElement('div')); s.id = 'still'; s.textContent = '11'; s.style.cssText = 'position:fixed;left:900px;top:200px;color:#fff;font:${size}px sans-serif';`) });
+    await expect(on('Score')).toBeVisible();
+    const box = (await on('Score').boundingBox())!;
+    const place = (await picture.boundingBox())!;
+    expect(box.x + box.width / 2).toBeLessThan(place.x + place.width / 2);
+  }
+});
+
+test('a value that is a number the picture looks with has its box', async ({ page }) => {
+  const { on } = await onAir(page, 'House Standings', { ...STANDINGS, fields: { f2: { ...STANDINGS.fields!.f2, value: 'Timber | 11 | 12 | 13 | 14\nCopper | 3 | 2 | 6 | 9' } } });
+  await expect(on('Won, row 1')).toHaveValue('11');
+  for (const column of ['Lost', 'Goals', 'Points']) await expect(on(`${column}, row 1`)).toBeVisible();
 });
 
 test('a number in a drawing’s own style is not a value drawn there', async ({ page }) => {
@@ -390,6 +417,8 @@ test('a graphic that keeps a search word is not shown, and one that fails leaves
   const kept = await onAir(page, 'Hairline', { js: drawnAs("e.textContent += ' ' + v.f0;") });
   await page.waitForTimeout(2000);
   await expect(kept.picture.locator('iframe')).toBeHidden();
+  await expect(kept.picture.locator('input')).toHaveCount(0); // no box to type in that would go
+  await expect.poll(async () => (await place(page).boundingBox())!.height).toBeLessThan(5); // and leaves no empty place
   await kept.below('F0 · Name').fill('Ann');
   await expect(kept.below('F0 · Name')).toHaveValue('Ann');
 
@@ -405,4 +434,202 @@ test('without the picture’s own file the cue editor works as before', async ({
   await expect(below('Points, row 3')).toHaveValue('15');
   await expect(picture).toHaveCount(0);
   await expect(page.getByTestId('panel-fault-editor')).toHaveCount(0);
+});
+
+const choose = async (page: Page, choice: 'Auto' | 'On' | 'Off') => {
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-view').click();
+  await page.getByTestId('view-settings').getByRole('radio', { name: choice }).check();
+  await page.getByTestId('view-settings-close').click();
+};
+const place = (page: Page) => page.locator('.pic-editor');
+const toggle = (page: Page) => page.getByTestId('picture-toggle');
+
+test('Auto shows the picture for five fields or a table, On for every graphic, Off never and without a button', async ({ page }) => {
+  const { picture, air, below } = await onAir(page, 'Hairline', {}, true, 'auto');
+  await expect(toggle(page)).toHaveText('Show picture');
+  await expect(place(page)).toHaveCount(0);
+
+  // The dialog keeps the operator's keys from the verbs: Space there chooses, and airs nothing.
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-view').click();
+  const auto = page.getByTestId('view-settings').getByRole('radio', { name: 'Auto' });
+  await expect(auto).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('view-settings').getByRole('radio', { name: 'On' })).toBeChecked();
+  await page.keyboard.press(' ');
+  await expect(air).toContainText(await below('F0 · Name').inputValue());
+  await page.keyboard.press('Escape');
+  await expect(picture).toBeVisible();
+
+  await choose(page, 'Off');
+  await expect(place(page)).toHaveCount(0);
+  await expect(toggle(page)).toHaveCount(0);
+  await page.reload();
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await expect(below('F0 · Name')).toBeVisible();
+  await expect(toggle(page)).toHaveCount(0);
+
+  await choose(page, 'Auto');
+  await expect(toggle(page)).toHaveText('Show picture');
+  await toggle(page).click();
+  await expect(picture).toBeVisible();
+
+  // The limit is five fields, or one table.
+  expect(await page.evaluate(async () => {
+    const { pictureShown } = await __noacgImport('/src/model/pictureTrial.ts');
+    return [pictureShown('another', 4, false), pictureShown('another', 5, false), pictureShown('another', 1, true)];
+  })).toEqual([false, true, true]);
+
+  // A press for one graphic is forgotten when the setting changes.
+  await choose(page, 'On');
+  await choose(page, 'Auto');
+  await expect(place(page)).toHaveCount(0);
+});
+
+test('Auto keeps to what it decided when the cue was opened', async ({ page }) => {
+  const { on } = await onAir(page, 'House Now Next', {}, true, 'auto'); // five fields and no table
+  await on('Now detail').fill('Live');
+  await change(page, 'source', 'House Now Next');
+  await expect(on('Now label')).toHaveCount(0); // four are left to type
+  await keepsFocus(on('Now detail'), ' now');
+});
+
+test('a cue left within half a second loads nothing, and the picture keeps its height', async ({ page }) => {
+  const { picture, on } = await onAir(page, 'House Standings', STANDINGS, true, 'auto');
+  await expect(on('Title')).toBeVisible();
+  await expect(picture.locator('iframe')).toBeVisible();
+  const height = async () => (await place(page).boundingBox())!.height;
+  const before = await height();
+
+  await change(page, 'second cue');
+  const cues = page.getByTestId('cue-list').locator('.pd-cue');
+  await page.evaluate(() => {
+    const seen = (window as unknown as { copies: number }) ;
+    seen.copies = 0;
+    new MutationObserver((all) => all.forEach((one) => one.addedNodes.forEach((node) => {
+      if (node instanceof Element && (node.matches('.pic-editor iframe') || node.querySelector('.pic-editor iframe'))) seen.copies += 1;
+    }))).observe(document.body, { childList: true, subtree: true });
+  });
+  await expect(cues).toHaveCount(2);
+  await cues.locator('.pd-cue-label').evaluateAll(async (rows) => {
+    for (const row of [1, 0, 1, 0, 1]) {
+      (rows[row] as HTMLElement).click();
+      await new Promise((done) => setTimeout(done, 60));
+    }
+  });
+  // The place is there at the height it had, before anything is loaded in it.
+  expect(await height()).toBeCloseTo(before, 0);
+  await expect(picture).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { copies: number }).copies)).toBe(1);
+  expect(await height()).toBeCloseTo(before, 0);
+});
+
+test('the place is as large as the graphic, and a longer text is seen whole once its box is left', async ({ page }) => {
+  const { on, below, picture } = await onAir(page, 'Hairline', { fields: { f0: { title: 'Score', value: '40' } }, js: drawnAs("e.style.whiteSpace = 'nowrap'; e.textContent = v.f0; for (var c of document.body.children) if (c !== e) c.style.visibility = 'hidden';") });
+  await expect(on('Score')).toBeVisible();
+  const size = async () => (await picture.boundingBox())!;
+  const drawn = async () => (await picture.locator('iframe').contentFrame().locator('#own').boundingBox())!;
+  const before = await size();
+  expect(before.height).toBeLessThan(100);
+  expect((await drawn()).height).toBeGreaterThan(before.height * 0.5);
+
+  await on('Score').fill('A name that is far longer');
+  await page.waitForTimeout(1600); // past the last look at what is drawn
+  expect((await drawn()).width).toBeGreaterThan(before.width); // it stands still while it is typed on
+  await below('F0 · Score').focus();
+  await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
+  expect((await drawn()).x).toBeGreaterThanOrEqual(before.x);
+  expect(await size()).toMatchObject({ width: before.width, height: before.height });
+
+  // Opened again it has the size it first had, also the second time, and shows the text whole.
+  await change(page, 'second cue', '', { f0: 'Ann' });
+  const cues = page.getByTestId('cue-list').locator('.pd-cue-label');
+  for (let time = 0; time < 2; time += 1) {
+    await cues.nth(1).click();
+    await expect(on('Score')).toHaveValue('Ann');
+    await cues.nth(0).click();
+    await expect(on('Score')).toHaveValue('A name that is far longer');
+    await expect(on('Score')).toBeVisible();
+    expect(await size()).toMatchObject({ width: before.width, height: before.height });
+  }
+  await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
+});
+
+test('a cue whose values are not drawn has no picture, also after one that has', async ({ page }) => {
+  const { picture, on } = await onAir(page, 'Hairline', { js: drawnAs("e.textContent = v.f0; document.body.style.visibility = v.f1 === 'off' ? 'hidden' : '';") });
+  await expect(on('Name')).toBeVisible();
+  await change(page, 'second cue', '', { f0: 'Ann', f1: 'off' });
+  const cues = page.getByTestId('cue-list').locator('.pd-cue-label');
+  for (let time = 0; time < 2; time += 1) {
+    await cues.nth(1).click();
+    if (time) await expect(place(page)).toBeHidden({ timeout: 300 }); // known from the start now
+    await expect(picture).toBeHidden();
+    await expect(place(page)).toBeHidden();
+    if (time) await page.locator('.pd-fields').getByLabel(/^F1 · /).fill('Guest');
+    await cues.nth(0).click();
+    await expect(on('Name')).toBeVisible();
+  }
+  // Its values are drawn again, so the next time it has one.
+  await cues.nth(1).click();
+  await expect(on('Name')).toHaveValue('Ann');
+  await expect(on('Name')).toBeVisible();
+});
+
+test('a picture that does not answer goes, and the letters typed on it are in the draft', async ({ page }) => {
+  // The copy goes deaf to the page's questions once its title says so.
+  const deaf = `window.addEventListener('message', function (ev) { if (window.deaf && ev.data && ev.data.type === 'noacg-value-places') ev.stopImmediatePropagation(); }, true);
+    (function () { var own = update; update = window.update = function (data) { own(data); if (String(typeof data === 'string' ? data : JSON.stringify(data)).indexOf('Deaf') >= 0) window.deaf = true; }; }());`;
+  const { air, picture, on, below } = await onAir(page, 'Hairline', { js: deaf });
+  await on('Name').click();
+  await on('Name').fill('Deaf');
+  await expect(picture.locator('iframe')).toHaveCount(0, { timeout: 12_000 });
+  await expect(picture.getByRole('status')).toHaveText('The picture is not answering. Change the values below.');
+  await keepsFocus(on('Name'), ' Ann');
+  await expect(below('F0 · Name')).toHaveValue('Deaf Ann');
+  // Its place stands, so the press below reaches its box.
+  const height = (await place(page).boundingBox())!.height;
+  await below('F0 · Name').click();
+  await expect(below('F0 · Name')).toBeFocused();
+  await expect(on('Name')).toHaveCount(0);
+  expect((await place(page).boundingBox())!.height).toBe(height);
+  await page.getByTestId('verb-update').click();
+  await expect(air).toContainText('Deaf Ann');
+
+  await change(page, 'second cue');
+  await page.getByTestId('cue-list').locator('.pd-cue').nth(1).locator('.pd-cue-label').click();
+  await expect(place(page)).toHaveCount(0);
+  await toggle(page).click();
+  await expect(on('Name')).toBeVisible();
+});
+
+test('a picture whose first answer comes late is shown', async ({ page }) => {
+  // It also draws its own values a little later than a search word, so that answer still has the word.
+  const late = `var draw = window.update; update = window.update = function (d) { if (JSON.stringify(d).indexOf('Alexandra') < 0) draw(d); else setTimeout(function () { draw(d); }, 300); };
+  var first = true;
+  window.addEventListener('message', function (ev) { if (first && ev.data && ev.data.type === 'noacg-value-places') { first = false; var from = Date.now(); while (Date.now() - from < 4000) {} } }, true);`;
+  const { picture, on } = await onAir(page, 'Hairline', { js: late });
+  await expect(on('Name')).toBeVisible({ timeout: 15_000 });
+  await expect(picture.locator('iframe')).toBeVisible();
+});
+
+test('answers that come slower than the letters are answers', async ({ page }) => {
+  const slow = `window.addEventListener('message', function (ev) { if (ev.isTrusted && ev.data && ev.data.type === 'noacg-value-places') { ev.stopImmediatePropagation();
+    setTimeout(function () { window.dispatchEvent(new MessageEvent('message', { data: ev.data, source: ev.source })); }, 700); } }, true);`;
+  const { picture, on } = await onAir(page, 'Hairline', { js: slow });
+  await on('Name').click();
+  await on('Name').pressSequentially('A name that takes seven seconds to type', { delay: 180 });
+  await expect(picture.locator('iframe')).toBeVisible();
+  await expect(on('Name')).toHaveValue(/that takes seven seconds to type/);
+});
+
+test('a video stands still on the picture and runs on PROGRAM', async ({ page }) => {
+  // A canvas stream plays like a video and needs no file.
+  const { air, picture } = await onAir(page, 'Hairline', { js: `var c = document.createElement('canvas'); var g = c.getContext('2d'); setInterval(function () { g.fillRect(0, 0, 9, 9); }, 40);
+    var film = document.createElement('video'); film.id = 'film'; film.muted = true; film.srcObject = c.captureStream(); document.body.appendChild(film); setTimeout(function () { film.play(); }, 300);` });
+  const paused = (film: Locator) => film.evaluate((one) => (one as HTMLVideoElement).paused);
+  await expect.poll(() => paused(picture.frameLocator('iframe').locator('#film'))).toBe(true);
+  await page.waitForTimeout(800);
+  expect(await paused(picture.frameLocator('iframe').locator('#film'))).toBe(true);
+  expect(await paused(air.locator('#film'))).toBe(false);
 });

@@ -1399,6 +1399,27 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   await page.getByTestId('verb-out-all').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
   expect(obs.actions).toHaveLength(6);
+  // Pressed while a Take is still being answered, All out takes its source off once (#4694).
+  obs.hidden = [];
+  const answer = Promise.withResolvers<void>();
+  const taken = Promise.withResolvers<void>();
+  await page.route(BRIDGE + '/act', async (route) => {
+    if (route.request().method() === 'POST') {
+      taken.resolve();
+      // One source's actions run in the order they came, as in the Bridge.
+      await answer.promise;
+    }
+    await route.fallback();
+  });
+  await page.getByTestId('verb-take').click();
+  await taken.promise;
+  await page.getByTestId('verb-out-all').click();
+  answer.resolve();
+  await expect.poll(() => obs.actions.slice(6)).toMatchObject([{ verb: 'take', slot }, { verb: 'out', slot }]);
+  await expect(page.getByTestId('production-note')).toContainText('All out was pressed after it');
+  await expect(cue).not.toContainText('ON AIR');
+  await expect(page.getByTestId('verb-out-all')).toBeDisabled();
+  expect(obs.actions).toHaveLength(8);
   // Nothing of it went to CasparCG.
   expect(bridge.actions).toEqual([]);
 });
@@ -2022,6 +2043,35 @@ test('vMix media browses the selected folder and plays on separate clip and audi
   await page.getByTestId('verb-out').click();
   await expect(clipRow).not.toContainText('ON AIR');
 
+  // Out and All out pressed while the Re-take still waits for its answer take off what it starts (#4692).
+  const already = media.actions.length;
+  for (const stop of ['verb-out', 'verb-out-all']) {
+    await page.getByTestId('verb-take').click();
+    await expect(clipRow).toContainText('ON AIR');
+    const before = vmix.players.clips.instance;
+    const sent = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const hold = async (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sent.resolve();
+      await release.promise;
+      await route.fallback();
+    };
+    await page.route(BRIDGE + '/act', hold);
+    await page.getByTestId('verb-retake').click();
+    await sent.promise;
+    await page.getByTestId(stop).click();
+    release.resolve();
+    await expect(clipRow).not.toContainText('ON AIR');
+    await page.unroute(BRIDGE + '/act', hold);
+    const [retake, off] = media.actions.slice(-2).map(({ action }) => action as { verb: string; expectedPlayerInstance?: string });
+    expect(retake.verb).toBe('take');
+    expect(off.verb).toMatch(/^out/);
+    expect(off.expectedPlayerInstance, 'the playback the Re-take started').not.toBe(before);
+    expect(vmix.players.clips.instance).toBeFalsy();
+  }
+  media.actions.splice(already); // the whole list is read again below
+
   await page.getByTestId('production-status').click();
   await panel.getByTestId('panel-playout-settings').click();
   const settings = page.getByTestId('playout-settings');
@@ -2329,5 +2379,53 @@ test('an accepted vMix All out finishes both original players after leaving the 
     ]);
   } finally {
     finish.resolve();
+  }
+});
+
+test('All out takes off a vMix clip whose Take is still being answered, with and without another clip up (#4694)', async ({ page }) => {
+  const folder = 'C:/Videos';
+  const vmix = fakeVmix(8, { folder, files: { [folder]: { '': [{ name: 'Clip.mp4', kind: 'movie' }, { name: 'Two.mp4', kind: 'movie' }] } } });
+  await slotBridge(page.context(), { vmix });
+  await seedSettings(page);
+  await productionPage(page);
+  const ids = await evaluateInPage(page, async () => {
+    const { addPlayoutItem, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find(s => s.name === 'Evening News')!;
+    return ['Clip.mp4', 'Two.mp4'].map(name => addPlayoutItem(show.id, { adapter: 'vmix', kind: 'media', name, mediaKind: 'movie', layer: 0 }).cueId!);
+  });
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('production-status-panel').getByTestId('vmix-switch').click();
+  await page.keyboard.press('Escape');
+  const row = (i: number) => page.getByTestId('cue-' + ids[i]);
+  const allOut = page.getByTestId('verb-out-all');
+  let hold: { sent: PromiseWithResolvers<void>; answer: PromiseWithResolvers<void> } | null = null;
+  await page.route(BRIDGE + '/act', async route => {
+    if (hold && route.request().method() === 'POST' && route.request().postDataJSON()?.action?.verb === 'take') {
+      const { sent, answer } = hold;
+      hold = null;
+      sent.resolve();
+      await answer.promise;
+    }
+    await route.fallback();
+  });
+  for (const other of [false, true]) {
+    if (other) {
+      await row(1).getByTestId('select-cue').click();
+      await page.getByTestId('verb-take').click();
+      await expect(row(1)).toContainText('ON AIR');
+    }
+    await row(0).getByTestId('select-cue').click();
+    const held = hold = { sent: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
+    const before = vmix.media!.actions.length;
+    await page.getByTestId('verb-take').click();
+    await held.sent.promise;
+    await allOut.click();
+    held.answer.resolve();
+    // The clip's own playback is cut, once, by the instance its answer named.
+    await expect.poll(() => vmix.media!.actions.slice(before).map(a => a.action.verb)).toEqual(['take', 'out-player-held']);
+    await expect(allOut).toBeDisabled();
+    for (const i of [0, 1]) await expect(row(i)).not.toContainText('ON AIR');
+    expect(vmix.players.clips.instance).toBeFalsy();
+    await expect(page.getByTestId('production-note')).toContainText('All out was pressed after it');
   }
 });

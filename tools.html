@@ -113,8 +113,7 @@
         <h3>NoaCG Bridge</h3>
         <p class="dl-what">
           Connects NoaCG Studio to CasparCG, vMix, OBS and OGraf servers. One small Windows program
-          for all of them. Its OBS control and vMix clip
-          controls are not tested on the real programs yet.
+          for all of them. Its vMix clip controls are not tested on a real vMix yet.
         </p>
         <p class="dl-note" data-testid="bridge-not-needed">
           <strong>Using OBS, vMix or another browser source?</strong> You can also work without the
@@ -130,7 +129,7 @@
             href="https://github.com/NoaCG/NoaCG-Studio/releases/latest"
             data-download="bridge"
             data-testid="bridge-download"
-          >Download NoaCG Bridge</a>
+          >Download NoaCG Bridge for Windows</a>
         </p>
         <p class="dl-links">
           <a href="https://github.com/NoaCG/NoaCG-Studio/releases/latest" data-release-notes="bridge" data-testid="bridge-release-notes">What changed in this version</a>
@@ -144,7 +143,7 @@
             templates and clips already on the server.</li>
           <li><strong>vMix</strong> on the same computer, with its clips, stills and audio. The clip
             controls are not tested on a real vMix yet. <a href="/docs#vmix">vMix guide</a></li>
-          <li><strong>OBS</strong> on the same computer. Not tested on a real OBS yet.
+          <li><strong>OBS</strong> on the same computer. Tested on a real OBS 32.
             <a href="/docs#obs-bridge">OBS guide</a></li>
           <li><strong>Other equipment:</strong> an <a href="/docs#ograf-server">OGraf server</a>,
             Bitfocus Companion, and <a href="/docs#osc">OSC</a>, <a href="/docs#midi">MIDI</a> or
@@ -163,9 +162,9 @@
           <li>A NoaCG page opens in your browser. Press <strong>Pair this browser</strong>. If the
             browser asks about your local network, allow it. To use another browser, copy the
             link into it instead.</li>
-          <li>vMix and OBS on this computer connect by themselves. OBS first needs its
-            <a href="/docs#obs-bridge">WebSocket server</a> on. For CasparCG, enter the IP address of your
-            server and press <strong>Connect</strong>. NoaCG Bridge remembers the server and its
+          <li>CasparCG, vMix and OBS on this computer are found by themselves. OBS first needs its
+            <a href="/docs#obs-bridge">WebSocket server</a> on. For a CasparCG on
+            another computer, press <strong>Enter its address</strong>, enter its IP address and press <strong>Connect</strong>. NoaCG Bridge remembers the server and its
             channels, so the next browser you pair opens with the same setup.</li>
           <li>To put a production on air, open its <strong>Playout</strong> panel. For CasparCG or
             vMix, switch on <strong>CasparCG via Bridge</strong> or <strong>vMix via

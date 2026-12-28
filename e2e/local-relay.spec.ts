@@ -1,4 +1,4 @@
-// covers: src/export/**, src/control/**
+// covers: src/export/**, src/control/**, src/assets/hiddenTime.ts
 // covers: src/components/{ExportSurface.tsx,PlayoutCompatibility.tsx}
 // covers: src/components/{ExportWindow,ExportSurface}.tsx
 // focus
@@ -8,6 +8,7 @@ import { bootstrapGraphic, openExportWindow } from './_create';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { relayServe, routeOrigin } from './_relay';
+import { HIDEABLE } from './_hidden';
 import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { installDoor } from './_door';
@@ -312,15 +313,18 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await row('Penalty').click();
   await ctl.locator('#v-preview').click();
   await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Penalty');
-  // Two Takes before the relay has shown the first back: the later one stands alone.
+  // Two Takes before the relay has shown the first back: the later one stands alone. The layer starts
+  // empty, because the button takes a cue that is still marked on air off instead.
+  await ctl.locator('#v-take').click();
+  await expect(row('Penalty')).not.toHaveClass(/on-air/);
   await row('Goal').click();
   await ctl.evaluate(() => {
     document.getElementById('v-take')!.click();
     ([...document.querySelectorAll('.cue')].find((el) => el.textContent!.includes('Penalty')) as HTMLElement).click();
     document.getElementById('v-take')!.click();
   });
-  await expect(row('Goal')).not.toHaveClass(/on-air/);
   await expect(row('Penalty')).toHaveClass(/on-air/);
+  await expect(row('Goal')).not.toHaveClass(/on-air/);
   // Taken before the reloaded page has read what is on air: what the log says is up goes off too.
   await ctl.reload({ waitUntil: 'commit' });
   await ctl.waitForFunction(() => document.querySelectorAll('.cue').length === 3);
@@ -2726,6 +2730,8 @@ test('controller.html: an Out during the read ends the press, and a log that doe
 
   await ctl.locator('#v-take').click();
   await expect.poll(clock).toBe('running');
+  // The page reads its own Take back from the log, so the log is held only once it has.
+  await expect(ctl.locator('#v-retake')).toBeEnabled();
   // A Take of it again during the read is waited for, and the log read again after it.
   hold.log = new Promise<void>((done) => { go = done; });
   await press('Second half');
@@ -2765,4 +2771,399 @@ test('an output keeps a press marked refused only when its graphic, moved off th
   await expect.poll(clock).toBe('running');
   expect((await kept())!.data.f4).toBe('HT');
   await other.close();
+});
+
+// ── SHOWN AGAIN AFTER A WHILE HIDDEN (#4619) ─────────────────────────────────────────────────
+// A browser source of a scene that is not shown gets no animation frames, and its timers run rarely.
+test.describe('an exported overlay, hidden and shown again', () => {
+  type W = { __hide(on: boolean): void; __pass(ms: number): void; calls: string[]; countFrom: number; takenAt: number; most: number; play(): void; stop(): void };
+  // One card: a second to come up, then a count starts; a second to go.
+  const JS = [
+    'window.calls = []; window.countFrom = 0;',
+    "function update(d) { window.calls.push('update'); if (JSON.parse(d).bad) throw new Error('a value it cannot take'); }",
+    "function play() { window.calls.push('play'); window.takenAt = Date.now(); gsap.killTweensOf('#card'); gsap.timeline().to('#card', { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); }); }",
+    "function stop() { window.calls.push('stop'); gsap.killTweensOf('#card'); gsap.to('#card', { opacity: 0, duration: 1, ease: 'none' }); }",
+    "function next() { window.calls.push('next'); }",
+  ].join('\n');
+
+  /** What the frames ended on, or all of them if one was part way. */
+  const settled = (seen: number[]) => (seen.every((v) => v === 0 || v === 1) ? String(seen[seen.length - 1]) : seen.join(' '));
+
+  /** The exported file of one target, as its page. */
+  async function open(page: Page, context: BrowserContext, opts: { target?: 'htmlOverlay' | 'h2r' | 'casparcg' | 'spxStarter'; design?: string; query?: string; init?: string; rows?: { t: string; ago: number }[] } = {}) {
+    await page.goto('/app#/home');
+    const b64 = await page.evaluate(async ([target, js, design]) => {
+      const mod = await __noacgImport(`/src/export/targets/${target}.ts`);
+      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+      const t = variantById(design || 'lt01')!.create({});
+      const card = design ? {} : { html: '<!DOCTYPE html><html><head></head><body><div id="card" style="opacity: 0">On</div></body></html>', css: '', js };
+      const zip = await (mod.htmlOverlayTarget ?? mod.h2rTarget ?? mod.spxTarget ?? mod.casparTarget).build({ ...t, name: 'Card', ...card });
+      return zip.generateAsync({ type: 'base64' });
+    }, [opts.target ?? 'htmlOverlay', JS, opts.design ?? ''] as const);
+    const zip = await JSZip.loadAsync(b64, { base64: true });
+    const page1 = Object.keys(zip.files).find((n) => /\/card\.html$/.test(n))!;
+    const files = new Map<string, string>();
+    for (const [path, file] of Object.entries(zip.files)) if (/\.(html|js)$/.test(path)) files.set(path.slice(page1.lastIndexOf('/') + 1), await file.async('string'));
+    const origin = 'http://hidden-overlay.local';
+    const { serve, rows } = relayServe(files);
+    const view = await context.newPage();
+    let answers = true;
+    let skew = 0;
+    /** A press, as the relay logs it: how long ago by the page's clock. */
+    const send = (t: string, ago = 0, msg: object = {}) => rows.push({ id: rows.length + 1, at: Date.now() + skew - ago, graphic: 'Card', stream: 'program', msg: { t, ...msg } });
+    for (const row of opts.rows ?? []) send(row.t, row.ago);
+    await view.route(`${origin}/**`, (route) => (answers || !/\/relay\/log/.test(route.request().url()) ? serve(route) : route.abort()));
+    if (opts.init) await view.addInitScript(opts.init);
+    await view.addInitScript(HIDEABLE);
+    await view.goto(`${origin}/card.html${opts.query ?? '?stream=program'}`);
+    return {
+      view,
+      send,
+      answer: () => { answers = true; },
+      calls: () => view.evaluate(() => (window as unknown as W).calls.filter((c) => c !== 'update').join(' ')),
+      card: () => view.evaluate(() => Number(getComputedStyle(document.getElementById('card')!).opacity)),
+      hide: async (relay = true) => { answers = relay; await view.evaluate(() => (window as unknown as W).__hide(true)); },
+      pass: async (ms: number) => { skew += ms; await view.evaluate((ms) => (window as unknown as W).__pass(ms), ms); },
+      /** Show the page, and answer what its first new frame will draw. From then on, what it draws
+       *  in each frame is kept. */
+      show: () => {
+        answers = true;
+        return view.evaluate(() => {
+          const w = window as unknown as W & { seen: number[] };
+          const card = () => Math.round(Number(getComputedStyle(document.getElementById('card')!).opacity) * 100) / 100;
+          w.__hide(false);
+          w.seen = [];
+          const look = () => { if (w.seen[w.seen.length - 1] !== card()) w.seen.push(card()); requestAnimationFrame(() => setTimeout(look, 0)); };
+          requestAnimationFrame(() => setTimeout(look, 0));
+          return card();
+        });
+      },
+      seen: () => view.evaluate(() => (window as unknown as { seen: number[] }).seen),
+    };
+  }
+
+  test('over the relay: what went off is gone, what was taken is up, and a live press keeps its motion', async ({ page, context }) => {
+    const out = await open(page, context);
+    out.send('play');
+    await expect.poll(out.card).toBe(1);
+    await out.hide();
+    out.send('stop');
+    await expect.poll(out.calls).toBe('play stop');
+    await out.pass(30_000);
+    expect(await out.show()).toBe(0);
+
+    await out.hide();
+    out.send('play');
+    await expect.poll(out.calls).toBe('play stop play');
+    await out.pass(300);
+    const shown = await out.show();
+    expect(shown, 'a Take from just now is part way').toBeGreaterThan(0.25);
+    expect(shown).toBeLessThan(1);
+    await expect.poll(out.card).toBe(1);
+
+    // The relay is out of reach while away: the rows come after the return, and run at their time.
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('stop', 60_000);
+    expect(await out.show(), 'nothing is emptied before the log has answered').toBe(1);
+    await expect.poll(out.calls).toBe('play stop play stop');
+    await page.waitForTimeout(300);
+    expect(settled(await out.seen()), 'up, then gone, with nothing in between').toBe('0');
+
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('play', 60_000);
+    out.send('stop', 30_000);
+    out.send('play', 20_000);
+    await out.show();
+    await expect.poll(out.calls).toBe('play stop play stop play stop play');
+    await page.waitForTimeout(300);
+    expect(settled(await out.seen()), 'gone, then up').toBe('1');
+    const count = await out.view.evaluate(() => { const w = window as unknown as W; return [Date.now() - w.takenAt, w.countFrom - w.takenAt]; });
+    expect(count[0], 'taken twenty seconds ago').toBeGreaterThan(19_500);
+    expect(Math.abs(count[1] - 1_000), 'its count began a second later').toBeLessThan(100);
+
+    // A value the graphic cannot take, between a Take and an Out, costs itself: nothing is drawn.
+    out.send('stop');
+    await expect.poll(out.card).toBe(0);
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('play', 60_000);
+    out.send('update', 40_000, { data: { bad: 1 } });
+    out.send('stop', 20_000);
+    await out.show();
+    await expect.poll(out.calls).toBe(Array(5).fill('play stop').join(' '));
+    await page.waitForTimeout(300);
+    expect(await out.seen()).toEqual([0]);
+    out.send('play');
+    await expect.poll(out.card).toBe(1);
+
+    // Read to the end since: a press now is live.
+    out.send('stop');
+    await expect.poll(out.calls).toMatch(/stop$/);
+    expect(await out.card()).toBeGreaterThan(0.2);
+    await expect.poll(out.card).toBe(0);
+  });
+
+  test('a page that loads hidden with a graphic on air is up at its first frame', async ({ page, context }) => {
+    const out = await open(page, context, { init: 'window.__startHidden = true;', rows: [{ t: 'play', ago: 40_000 }] });
+    await expect.poll(out.calls).toBe('play');
+    await out.pass(5_000);
+    expect(await out.show()).toBe(1);
+    expect(await out.view.evaluate(() => document.documentElement.style.opacity)).toBe('');
+  });
+
+  test('a countdown taken a minute ago, read only after the return, shows the time it has reached', async ({ page, context }) => {
+    const out = await open(page, context, { design: 'gt01' });
+    await out.view.waitForFunction(() => typeof (window as unknown as { play?: unknown }).play === 'function');
+    out.send('update', 0, { data: { f1: '5' } });
+    await page.waitForTimeout(500);
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('play', 60_000);
+    await out.view.evaluate(() => (window as unknown as W).__hide(false));
+    out.answer();
+    const left = () => out.view.evaluate(() => { const [m, s] = document.querySelector('.game-timer-clock')!.textContent!.split(':').map(Number); return m * 60 + s; });
+    await expect.poll(left, { timeout: 5_000 }).toBeLessThan(242);
+    expect(await left()).toBeGreaterThan(230);
+  });
+
+  test('driven by the Bridge, a playout server and a panel, and OBS still plays the entrance on program', async ({ page, context }) => {
+    // The Bridge's event in OBS.
+    const obs = await open(page, context, { query: '', init: 'window.obsstudio = {}; window.__startHidden = true;' });
+    const bridge = (t: string) => obs.view.evaluate((t) => window.dispatchEvent(new CustomEvent('noacg', { detail: { v: 1, graphic: 'Card', msgs: [{ t }] } })), t);
+    const program = (active: boolean) => obs.view.evaluate((active) => window.dispatchEvent(new CustomEvent('obsSourceActiveChanged', { detail: { active } })), active);
+    await expect.poll(() => obs.view.evaluate(() => (window as unknown as W).calls)).toContain('update');
+    await obs.pass(60_000);
+    expect(await obs.show(), 'off until the source is on program').toBe(0);
+    await program(true);
+    expect(await obs.card(), 'the entrance starts from rest').toBeLessThan(0.5);
+    await expect.poll(obs.card).toBe(1);
+    await obs.hide();
+    await program(false);
+    await obs.pass(60_000);
+    expect(await obs.show(), 'reset when it left').toBe(0);
+    await bridge('play');
+    await expect.poll(obs.card).toBe(1);
+    await obs.hide();
+    await bridge('stop');
+    await obs.pass(5_000);
+    expect(await obs.show()).toBe(0);
+    await obs.view.close();
+
+    // A playout server calls the functions itself.
+    for (const target of ['casparcg', 'h2r', 'spxStarter'] as const) {
+      const out = await open(page, context, { target, query: '' });
+      await out.view.evaluate(() => (window as unknown as W).play());
+      await expect.poll(out.card, target).toBe(1);
+      await out.hide();
+      await out.view.evaluate(() => (window as unknown as W).stop());
+      await out.pass(5_000);
+      expect(await out.show(), target).toBe(0);
+      await out.view.close();
+    }
+  });
+});
+
+// ── A VALUE THE TEMPLATE THROWS ON, REPLAYED AFTER A RELOAD (#4647) ───────────────────────────
+test.describe('an exported overlay reloaded with a value on the log that its template cannot take', () => {
+  type W = { calls: string[]; aired: number };
+  const FIELDS = '["f0", "f1", "f2"]';
+  /** One card with three fields. `write` is how its update() takes them. */
+  const card = (write: string) => [
+    'window.calls = []; window.aired = 0;',
+    `function update(d) { d = JSON.parse(d); ${write} }`,
+    "function play() { window.calls.push('play'); window.aired = Date.now(); gsap.to('#card', { opacity: 1, duration: 0.3 }); }",
+    "function stop() { window.calls.push('stop'); gsap.to('#card', { opacity: 0, duration: 0.3 }); }",
+    "function next() { window.calls.push('next'); throw new Error('a step it cannot take'); }",
+  ].join('\n');
+  const SET = `${FIELDS}.forEach(function (k) { if (d[k] === undefined) return;`;
+  const WRITES = {
+    // Field by field: what comes after the broken one is not written.
+    'field by field': `${SET} if (d[k] === 'bad') throw new Error('cannot take it'); document.getElementById(k).textContent = d[k]; }); document.getElementById('line').textContent = ${FIELDS}.map(function (k) { return document.getElementById(k).textContent; }).join(' ');`,
+    // As the scoreboards do: all fields first, and what is seen is built from the page after.
+    'all, then built from the page': `${SET} document.getElementById(k).textContent = d[k]; }); if (document.getElementById('f1').textContent === 'bad') throw new Error('cannot take it'); document.getElementById('line').textContent = ${FIELDS}.map(function (k) { return document.getElementById(k).textContent; }).join(' ');`,
+    // One that needs every field in every call.
+    'only all fields together': `if (${FIELDS}.some(function (k) { return d[k] === undefined || d[k] === 'bad'; })) throw new Error('cannot take it'); document.getElementById('line').textContent = ${FIELDS}.map(function (k) { return d[k]; }).join(' ');`,
+  };
+
+  async function reloaded(page: Page, context: BrowserContext, js: string) {
+    await page.goto('/app#/home');
+    const html = await page.evaluate(async (js) => {
+      const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+      const body = '<div id="card" style="opacity: 0"><span id="line">Sample</span></div><div hidden><i id="f0">Name</i><i id="f1">0</i><i id="f2">Town</i></div>';
+      const own = '<script>window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", value: "Name" }, { field: "f1", value: "0" }, { field: "f2", value: "City" }] };</script>';
+      const t = { ...variantById('lt01')!.create({}), name: 'Card', html: `<!DOCTYPE html><html><head>${own}</head><body>${body}</body></html>`, css: '', js };
+      const zip = await htmlOverlayTarget.build(t);
+      const name = Object.keys(zip.files).find((n) => /\/card\.html$/.test(n))!;
+      return zip.file(name)!.async('string');
+    }, js);
+    const origin = 'http://thrown-overlay.local';
+    const { serve, rows } = relayServe(new Map([['card.html', html]]));
+    const whole = { reads: 0, answers: true };
+    const view = await context.newPage();
+    await view.route(`${origin}/**`, (route) => {
+      if (/\/relay\/log\?after=0$/.test(route.request().url()) && ++whole.reads && !whole.answers) return;
+      return serve(route);
+    });
+    return {
+      view,
+      rows,
+      whole,
+      send: (t: string, data?: object, ago = 0) => rows.push({ id: (rows[rows.length - 1]?.id ?? 0) + 1, at: Date.now() - ago, graphic: 'Card', stream: 'program', msg: data ? { t, data } : { t } }),
+      open: () => view.goto(`${origin}/card.html?stream=program`),
+      line: () => view.evaluate(() => document.getElementById('line')!.textContent),
+      calls: () => view.evaluate(() => (window as unknown as W).calls.join(' ')),
+      /** What a viewer sees of the card. */
+      seen: () => view.evaluate(() => Number(getComputedStyle(document.documentElement).opacity) * Number(getComputedStyle(document.getElementById('card')!).opacity)),
+    };
+  }
+
+  for (const [kind, write] of Object.entries(WRITES)) {
+    test(`${kind}: it is back on air with the newest values it can take`, async ({ page, context }) => {
+      const out = await reloaded(page, context, card(write));
+      out.send('update', { f0: 'Ann', f1: '1', f2: 'Oslo' });
+      out.send('update', { f1: 'bad' });
+      out.send('update', { f0: 'Bob', f1: '2' });
+      out.send('update', { f1: 'bad' });
+      out.send('play');
+      // The whole log: a page that opens on this machine for the first time.
+      await out.open();
+      await expect.poll(out.seen).toBe(1);
+      expect(await out.line()).toBe('Bob 2 Oslo');
+      expect(out.whole.reads).toBe(1);
+
+      // Live, a broken value costs itself. The page's own note of the log holds one from before the Take.
+      out.send('update', { f0: 'Cid', f1: 'bad' });
+      out.send('update', { f1: '3', f2: 'Rome' });
+      out.send('update', { f1: 'bad' });
+      await page.waitForTimeout(800);
+      await out.open();
+      await expect.poll(out.seen).toBe(1);
+      expect(await out.line()).toBe('Cid 3 Rome');
+      expect(await out.calls(), 'taken once').toBe('play');
+      expect(out.whole.reads, 'the values from before the Take are read once more').toBe(2);
+      // A relay that leaves that read hanging: the page does not wait for it long.
+      if (kind === 'field by field') {
+        out.whole.answers = false;
+        await out.open();
+        await expect.poll(out.seen, { timeout: 10_000 }).toBe(1);
+        expect(await out.line()).toBe('Cid 3 Rome');
+        expect(await out.calls()).toBe('play');
+      }
+      // And it goes on from there.
+      out.send('update', { f0: 'Dag', f1: '4', f2: 'Rome' });
+      await expect.poll(out.line).toBe('Dag 4 Rome');
+      out.send('stop');
+      await expect.poll(out.seen).toBe(0);
+    });
+  }
+
+  test('a step that throws, and an update() that always does, never keep the page blank', async ({ page, context }) => {
+    const out = await reloaded(page, context, card(WRITES['field by field']));
+    out.send('play');
+    out.send('next');
+    out.send('update', { f0: 'Ann' });
+    await out.open();
+    await expect.poll(out.seen).toBe(1);
+    expect(await out.line()).toBe('Ann 0 Town');
+
+    const never = await reloaded(page, context, card("throw new Error('never');"));
+    never.send('update', { f0: 'Ann' });
+    never.send('play');
+    await never.open();
+    await expect.poll(never.seen).toBe(1);
+    await page.waitForTimeout(1500);
+    expect(never.whole.reads).toBe(1);
+    never.send('stop');
+    await expect.poll(never.seen).toBe(0);
+    never.send('play');
+    await expect.poll(never.seen).toBe(1);
+  });
+
+  test('a field with no value it can take costs only itself, and a long log ends on its newest values', async ({ page, context }) => {
+    const out = await reloaded(page, context, card(WRITES['all, then built from the page']));
+    out.send('update', { f0: 'Ann', f1: 'bad', f2: 'Oslo' });
+    out.send('play');
+    await out.open();
+    await expect.poll(out.seen).toBe(1);
+    expect(await out.line()).toBe('Ann 0 Oslo');
+    // A field that is not on the log keeps what the page shows, not the file's sample value.
+    const few = await reloaded(page, context, card(WRITES['all, then built from the page']));
+    few.send('update', { f0: 'Ann', f1: 'bad' });
+    few.send('play');
+    await few.open();
+    await expect.poll(few.seen).toBe(1);
+    expect(await few.line()).toBe('Ann 0 Town');
+
+    // An update() that takes its time: more tries than there is time for.
+    const long = await reloaded(page, context, card(`var t = performance.now(); while (performance.now() - t < 6) {} ${WRITES['field by field']}`));
+    long.send('update', { f0: 'Ann', f1: '1', f2: 'Oslo' });
+    for (let i = 1; i <= 400; i++) long.send('update', { f0: `Guest ${i}`, f1: 'bad', f2: `City ${i}` });
+    long.send('play');
+    await long.open();
+    await expect.poll(long.seen, { timeout: 15_000 }).toBe(1);
+    expect(await long.line()).toBe('Guest 400 1 City 400');
+  });
+
+  test('a countdown keeps its time, and another log takes the graphic off', async ({ page, context }) => {
+    const clock = 'var clockTimer = null; function startClock() {} function tickClock() {}\n';
+    const out = await reloaded(page, context, clock + card(WRITES['field by field']));
+    out.send('update', { f0: 'Ann', f1: '1' }, 61_000);
+    out.send('update', { f1: 'bad' }, 60_500);
+    out.send('play', undefined, 60_000);
+    out.send('update', { f0: 'Bob', f1: 'bad', f2: 'Rome' }, 30_000);
+    await out.open();
+    await expect.poll(out.seen).toBe(1);
+    expect(await out.line()).toBe('Bob 1 Rome');
+    const ago = await out.view.evaluate(() => Date.now() - (window as unknown as W).aired);
+    expect(ago).toBeGreaterThan(59_000);
+
+    // A new show at this address, on a page that is open: a broken value, then a Stop.
+    out.rows.splice(0);
+    out.send('update', { f1: 'bad' });
+    out.send('stop');
+    await expect.poll(out.seen).toBe(0);
+  });
+
+  test('a match clock that was held stays held at its time, and the score is there', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const { air, ctl, rows, files } = await cupTiePackage(page, context, 'http://thrown-clock.local');
+    await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
+    await ctl.locator('#v-take').click();
+    await expect(air.locator('#f5')).toHaveText('10:00', { timeout: 10_000 });
+    await ctl.locator('.field', { hasText: /^F1 · / }).locator('button.step', { hasText: '+' }).click();
+    await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Start clock' }).click();
+    await expect(air.locator('#f5')).toHaveText('9:57', { timeout: 20_000 });
+    await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Stop clock' }).click();
+    await page.waitForTimeout(1500);
+    const held = await airState(air);
+    expect(held.score).toBe('89');
+
+    // The board as it is, except that one name throws, as a hand-made change to it could.
+    const RELAY = '/* == LOCAL RELAY (NoaCG)';
+    const THROWS = "(function () { var own = window.update; window.update = function (d) { if (JSON.parse(d).f0 === 'bad') throw new Error('cannot take it'); return own(d); }; })();\n";
+    for (const [name, html] of files) if (html.includes(RELAY)) files.set(name, html.replace(RELAY, () => THROWS + RELAY));
+    const last = rows[rows.length - 1];
+    rows.push({ ...last, id: last.id + 1, at: Date.now(), msg: { t: 'update', data: { f0: 'bad' } } });
+    const back = async () => {
+      await air.reload({ waitUntil: 'load' });
+      await expect.poll(() => airState(air).then((s) => s.score), { timeout: 15_000 }).toBe('89');
+      await expect.poll(() => airState(air).then((s) => s.opacity), { timeout: 15_000 }).toBe('1');
+      await page.waitForTimeout(1200);
+      return airState(air);
+    };
+    expect(await back(), 'broken after the Take').toEqual(held);
+    // Off and taken again with the clock held: the running time of the airing before is on the log.
+    await ctl.locator('#v-out').click();
+    await page.waitForTimeout(800);
+    await ctl.locator('#v-take').click();
+    await page.waitForTimeout(1500);
+    const again = await airState(air);
+    for (const row of rows) { const msg = row.msg as { t: string; data?: Record<string, string> }; if (msg.t === 'update' && msg.data?.f0) msg.data.f0 = 'bad'; }
+    await air.evaluate(() => localStorage.clear());
+    expect(await back(), 'and never one it can take').toEqual(again);
+    expect(again.clock).toBe(held.clock);
+  });
 });

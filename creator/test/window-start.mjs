@@ -1,0 +1,48 @@
+// The window for the journeys in window.mjs, window-show.mjs and window-import.mjs. Everything is the real program, except the agent.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { app } from 'electron';
+import { start } from '../app/start.mjs';
+import { AS_NODE, ownSignIn } from '../src/agents.mjs';
+import { noacg } from '../src/check.mjs';
+import { AgentSession } from '../src/session.mjs';
+import { StandInEar } from './stand-in-ear.mjs';
+import { studioAnswers } from './studio-answers.mjs';
+
+const root = process.env.CREATOR_TEST;
+// A microphone that beeps. Creator still says who may open it: the switch that says yes to everybody is not here.
+app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+// Or one that plays a recording.
+if (process.env.SPEECH_VOICE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.SPEECH_VOICE);
+void start({
+  data: path.join(root, 'data'),
+  notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
+  // The computer's own dictation is not here, so the press is only counted.
+  material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
+  ...(process.env.SPEECH_LIST && { dictation: { list: JSON.parse(process.env.SPEECH_LIST), ...(!process.env.SPEECH_VOICE && { platform: 'here', engine: () => new StandInEar(root) }) } }),
+  // Without the site it is the real thing: nobody is there to add anything to.
+  studio: process.env.NOACG_URL ? {} : { studio: studioAnswers(root) },
+  bench: {
+    // What the check says is the real thing, unless a step of the journey wrote something else down.
+    validate: async (folder, signal) => {
+      const said = fs.readFileSync(path.join(root, 'check.txt'), { encoding: 'utf8', flag: 'a+' });
+      const [how, kept] = said.split(' ');
+      return how ? { ok: how === 'passed', output: 'The text is too small', ...(!['passed', 'fault'].includes(how) && { away: how }), ...(kept && { kept }) } : noacg(['validate', folder], { signal });
+    },
+    againAfter: 1000,
+    own: { old: path.join(root, 'old') },
+    documents: path.join(root, 'documents'),
+    home: root,
+    agents: [{ id: 'stand-in', name: 'Stand-in', needs: 'Needs a test', ways: [{ name: 'Sign in', is: true }], mode: 'default', auto: 'review', adapter: 'stand-in', asks: 'makes graphics without asking. It asks before every command.', unprotected: 'Nothing holds back a command that you allow.' }],
+    look: async () => (fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' }),
+    // What the agent's own sign-in would do and say.
+    signedIn: async () => ({ yes: true, no: false }[fs.readFileSync(path.join(root, 'signed.txt'), { encoding: 'utf8', flag: 'a+' })] ?? null),
+    signIn: async () => { fs.writeFileSync(path.join(root, 'signing.txt'), ''); while (fs.existsSync(path.join(root, 'signing.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); }); },
+    connect: (options) => AgentSession.start({
+      ...options, mcpServers: [],
+      start: { file: process.execPath, args: [fileURLToPath(new URL(process.env.STAND_IN_SHOW ? 'stand-in-show.mjs' : 'stand-in.mjs', import.meta.url))], options: {} },
+      env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
+    }),
+  },
+}).then(() => fs.writeFileSync(path.join(root, 'sign-in.txt'), ownSignIn().NOACG_CREDENTIALS_DIR));

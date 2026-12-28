@@ -6,6 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
 
 const { casparOutputTarget, describePlayoutStatus, relevantPlayout } = await import('../src/control/playoutStatus.ts');
 
@@ -108,6 +109,28 @@ test('amber is attention: waiting for clear, slow commands, an old Bridge', () =
   const slow = status({ ready: { tone: 'warn', label: '▲ Commands may arrive up to 30 s late', lead: 'Commands may arrive up to 30 s late', leadShort: 'Commands slow', outputs: 1, ready: 0 } });
   assert.deepEqual(pair(slow), ['warn', 'Commands slow']);
   assert.deepEqual(pair(caspar({ bridge: { state: 'outdated', detail: '' } })), ['warn', 'Update NoaCG Bridge']);
+});
+
+test('an amber line from the outputs\' health has words, in the header and in the panel', async () => {
+  const { describeOutputHealth } = await import('../src/control/livePath.ts');
+  const { describeReadiness } = await import('../src/control/readiness.ts');
+  const now = Date.parse('2026-12-27T15:00:00Z');
+  const older = { id: 'a', kind: 'output', engine: 'OBS · Chromium 127', since: now - 60_000 };
+  const cases = {
+    // An output closed just before this page was opened: its last web heartbeat still counts as fresh.
+    'closed before this page opened': { peers: [], seenAt: new Date(now - 40_000).toISOString() },
+    'an older output off the log': { peers: [{ ...older, log: false }], seenAt: null },
+    'an older output off the fast road': { peers: [{ ...older, log: true, cmd: false }], seenAt: null },
+  };
+  for (const [name, heard] of Object.entries(cases)) {
+    const fallback = describeOutputHealth({ presence: 'joined', heartbeatLive: true, now, ...heard });
+    assert.equal(fallback.tone, 'warn', name);
+    const { summary } = describeReadiness({ presence: 'joined', peers: heard.peers, expected: [], published: null, fallback, now });
+    const said = status({ ready: summary });
+    assert.deepEqual(pair(said), ['warn', 'Commands slow'], name);
+    assert.match(said.checks[0].label, /ommands may arrive/, name);
+  }
+  assert.notEqual(status({ ready: { tone: 'warn', label: '▲ x', outputs: 1, ready: 0 } }).text, '', 'never a triangle alone');
 });
 
 test('red is for loss and faults, named, and the deciding check comes first', () => {

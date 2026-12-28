@@ -6,8 +6,9 @@
 // thumbnails); everything else is plain JSON - an SpxTemplate is JSON (its assets are data URLs).
 
 import type { Page } from 'playwright-core';
-import { noacgUrl, SUPPORTED_BRIDGE_V } from './config.js';
-import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
+import { keptPageFolder, noacgUrl, SUPPORTED_BRIDGE_V } from './config.js';
+import { launchBrowser, newBenchContext, SiteUnreachable, withTimeout, type BenchContext, type Site } from './browser.js';
+import { findKeptPage, noteSite, type PageBuild } from './keptPage.js';
 
 // ── The bridge's shapes (mirrors src/bridge/bridgeApi.ts; kept loose where the CLI only prints) ──
 
@@ -214,6 +215,13 @@ export interface BridgeFontSummary {
   css: string;
 }
 
+/** The build of the site the page comes from, read inside the page; null where the site does not say. */
+const readBuild = async (): Promise<PageBuild | null> => {
+  const answer = await fetch('/version.json', { cache: 'no-store' });
+  const said = (await answer.json().catch(() => null)) as { commit?: unknown; builtAt?: unknown } | null;
+  return typeof said?.commit === 'string' && typeof said.builtAt === 'string' ? { commit: said.commit, made: said.builtAt } : null;
+};
+
 // ── The client ───────────────────────────────────────────────────────────────
 
 /** The number fields the bench's stress pass widens, for the message of a bench that never came
@@ -235,47 +243,99 @@ const refusePlainly = (e: unknown): never => {
   throw plainRefusal(e);
 };
 
+/** How long the site gets when a kept page can take its place: to answer, and to be ready. */
+const WITH_KEPT = { answer: 8_000, ready: 15_000 };
+
 export class BridgeClient {
   private constructor(
-    readonly origin: string,
+    readonly site: Site,
     readonly bench: BenchContext,
     readonly page: Page,
     readonly hello: BridgeHello,
+    /** Which page this is, for a program that keeps pages (NOACG_KEPT_PAGE); absent without one. */
+    readonly source?: { from: 'site' | 'kept'; commit: string | null; made: string | null },
   ) {}
 
-  /** Open the bridge of the configured deployment and check its protocol version. */
-  static async connect(opts: { timeoutMs?: number } = {}): Promise<BridgeClient> {
+  get origin(): string {
+    return this.site.origin;
+  }
+
+  /** Open the bridge of the configured deployment and check its protocol version. When it cannot be
+   *  reached, a kept page takes its place (keptPage.ts), unless `siteOnly`: what goes into somebody's
+   *  library is checked by the site. */
+  static async connect(opts: { timeoutMs?: number; siteOnly?: boolean } = {}): Promise<BridgeClient> {
     const origin = noacgUrl();
-    const browser = await launchBrowser();
-    const bench = await newBenchContext(browser, origin);
-    const page = await bench.newPage();
-    const url = `${origin}/bridge`;
+    const folder = keptPageFolder();
+    const usable = () => (folder && !opts.siteOnly ? findKeptPage(folder, origin) : null);
+    let client: BridgeClient;
     try {
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: opts.timeoutMs ?? 30_000 });
-      await page.waitForFunction(() => (window as unknown as { __noacgBridgeReady?: boolean }).__noacgBridgeReady === true, undefined, {
-        timeout: opts.timeoutMs ?? 30_000,
-      });
+      client = await BridgeClient.open({ origin }, { timeoutMs: opts.timeoutMs, instead: usable() !== null, folder });
+    } catch (e) {
+      // Looked up anew: another command can have met a newer page on the site meanwhile.
+      const kept = e instanceof SiteUnreachable ? usable() : null;
+      if (!kept) throw e;
+      client = await BridgeClient.open({ origin, kept });
+    }
+    if (folder) {
+      const { from, commit, made } = client.source!;
+      process.stderr.write(`Page: ${from}, commit ${commit ?? 'unknown'}, made ${made ?? 'unknown'}\n`);
+    }
+    return client;
+  }
+
+  private static async open(site: Site, opts: { timeoutMs?: number; instead?: boolean; folder?: string } = {}): Promise<BridgeClient> {
+    const bench = await newBenchContext(await launchBrowser(), site);
+    const page = await bench.newPage();
+    const url = `${site.origin}/bridge`;
+    const timeout = opts.timeoutMs ?? 30_000;
+    let hello: BridgeHello;
+    let build: PageBuild | null = site.kept ?? null;
+    let late: NodeJS.Timeout | undefined;
+    try {
+      if (opts.instead) {
+        late = setTimeout(() => void bench.close(), WITH_KEPT.ready);
+        const answer = await page.goto(url, { waitUntil: 'commit', timeout: WITH_KEPT.answer });
+        if (!answer?.ok()) throw new Error(`HTTP ${answer?.status()}`);
+      } else await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
+      await page.waitForFunction(() => (window as unknown as { __noacgBridgeReady?: boolean }).__noacgBridgeReady === true, undefined, { timeout });
+      hello = (await page.evaluate(() => (window as unknown as { noacgBridge: { hello(): Promise<unknown> } }).noacgBridge.hello())) as BridgeHello;
+      if (opts.folder) build = await page.evaluate(readBuild);
+      bench.unbroken();
     } catch (e) {
       await bench.close();
-      throw new Error(
-        `No NoaCG bridge at ${url} - is NOACG_URL right? This NoaCG build may predate the bridge. (${e instanceof Error ? e.message.split('\n')[0] : String(e)})`,
+      throw new SiteUnreachable(
+        `No NoaCG bridge at ${url} - is NOACG_URL right? This NoaCG build may predate the bridge. (${site.broke ?? (e instanceof Error ? e.message.split('\n')[0] : String(e))})`,
       );
+    } finally {
+      clearTimeout(late);
     }
-    const hello = (await page.evaluate(() => (window as unknown as { noacgBridge: { hello(): Promise<unknown> } }).noacgBridge.hello())) as BridgeHello;
     if (hello.channel !== 'noacg-bridge') {
       await bench.close();
       throw new Error(`${url} answered on channel "${hello.channel}", not "noacg-bridge".`);
     }
+    // Also of a page too new for this command: from then on an older kept page is out of date.
+    if (opts.folder) noteSite(opts.folder, site.origin, build);
     if (!SUPPORTED_BRIDGE_V.includes(hello.v)) {
       await bench.close();
       const newest = Math.max(...SUPPORTED_BRIDGE_V);
       throw new Error(
         hello.v > newest
           ? `This NoaCG speaks bridge v${hello.v} and this noacg speaks v${newest} - update noacg (npm i -g @noacg/cli@latest).`
-          : `This noacg speaks bridge v${newest} and the deployment at ${origin} speaks v${hello.v} - update NoaCG, or point NOACG_URL at a newer deployment.`,
+          : `This noacg speaks bridge v${newest} and the deployment at ${site.origin} speaks v${hello.v} - update NoaCG, or point NOACG_URL at a newer deployment.`,
       );
     }
-    return new BridgeClient(origin, bench, page, hello);
+    const source = opts.folder || site.kept ? { from: site.kept ? 'kept' as const : 'site' as const, commit: build?.commit ?? null, made: build?.made ?? null } : undefined;
+    return new BridgeClient(site, bench, page, hello, source);
+  }
+
+  /** What the page answered, unless a part of it was lost on the way: then it judged nothing. */
+  private async whole<T>(answer: Promise<T>): Promise<T> {
+    try {
+      return await answer;
+    } finally {
+      await this.bench.arrived();
+      this.bench.unbroken();
+    }
   }
 
   async close(): Promise<void> {
@@ -283,7 +343,7 @@ export class BridgeClient {
   }
 
   private call<T>(fn: string, ...args: unknown[]): Promise<T> {
-    return this.page.evaluate(
+    return this.whole(this.page.evaluate(
       async ({ fn, args }) => {
         const bridge = (window as unknown as { noacgBridge: Record<string, (...a: unknown[]) => unknown> }).noacgBridge;
         const f = bridge[fn];
@@ -291,7 +351,7 @@ export class BridgeClient {
         return (await f(...args)) as unknown;
       },
       { fn, args },
-    ).catch(refusePlainly) as Promise<T>;
+    ).catch(refusePlainly) as Promise<T>);
   }
 
   types(): Promise<BridgeTypeSummary[]> {
@@ -368,7 +428,7 @@ export class BridgeClient {
 
   async readPackage(bytes: Uint8Array, fileName: string): Promise<PackageRead> {
     const base64 = Buffer.from(bytes).toString('base64');
-    return this.page.evaluate(
+    return this.whole(this.page.evaluate(
       async ({ base64, fileName }) => {
         const bin = atob(base64);
         const bytes = new Uint8Array(bin.length);
@@ -377,14 +437,14 @@ export class BridgeClient {
         return bridge.readPackage(bytes, fileName);
       },
       { base64, fileName },
-    ).catch(refusePlainly) as Promise<PackageRead>;
+    ).catch(refusePlainly) as Promise<PackageRead>);
   }
 
   async exportPackage(template: SpxTemplate, opts: { thumbnail?: { png: Uint8Array; width: number; height: number } } = {}): Promise<Uint8Array> {
     const thumbnail = opts.thumbnail
       ? { base64: Buffer.from(opts.thumbnail.png).toString('base64'), width: opts.thumbnail.width, height: opts.thumbnail.height }
       : undefined;
-    const base64 = (await this.page.evaluate(
+    const base64 = (await this.whole(this.page.evaluate(
       async ({ template, thumbnail }) => {
         const bridge = (window as unknown as { noacgBridge: { exportPackage(t: unknown, o: unknown): Promise<Uint8Array> } }).noacgBridge;
         const bytes = await bridge.exportPackage(template, thumbnail ? { thumbnail } : {});
@@ -394,7 +454,7 @@ export class BridgeClient {
         return btoa(bin);
       },
       { template, thumbnail },
-    ).catch(refusePlainly)) as string;
+    ).catch(refusePlainly))) as string;
     return new Uint8Array(Buffer.from(base64, 'base64'));
   }
 
@@ -463,14 +523,14 @@ export class BridgeClient {
   /** What every field would take from a filled-in sheet. */
   async checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array; fileName: string; tab?: string }): Promise<CheckedSheet> {
     const sent = 'link' in from ? from : { base64: Buffer.from(from.bytes).toString('base64'), fileName: from.fileName, tab: from.tab };
-    return this.page.evaluate(
+    return this.whole(this.page.evaluate(
       async ({ template, sent }) => {
         const bridge = (window as unknown as { noacgBridge: { checkSheet?(t: unknown, from: unknown): Promise<unknown> } }).noacgBridge;
         if (!bridge.checkSheet) throw new Error('has no function "checkSheet"');
         return bridge.checkSheet(template, 'link' in sent ? sent : { bytes: Uint8Array.from(atob(sent.base64), (c) => c.charCodeAt(0)), fileName: sent.fileName, tab: sent.tab });
       },
       { template, sent },
-    ).catch((e) => this.noDataSheet(e)) as Promise<CheckedSheet>;
+    ).catch((e) => this.noDataSheet(e)) as Promise<CheckedSheet>);
   }
 
   private noDataSheet(e: unknown): never {
@@ -480,14 +540,14 @@ export class BridgeClient {
 
   /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */
   async sheetCues(template: SpxTemplate, bytes: Uint8Array, fileName: string): Promise<SheetCues> {
-    const read = await this.page.evaluate(
+    const read = await this.whole(this.page.evaluate(
       async ({ template, base64, fileName }) => {
         const bridge = (window as unknown as { noacgBridge: { sheetCues?(t: unknown, b: Uint8Array, n: string, o: { timed: boolean }): Promise<unknown> } }).noacgBridge;
         if (!bridge.sheetCues) return null;
         return bridge.sheetCues(template, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)), fileName, { timed: true });
       },
       { template, base64: Buffer.from(bytes).toString('base64'), fileName },
-    ).catch(refusePlainly);
+    ).catch(refusePlainly));
     return (read as SheetCues | null) ?? { ok: false, error: `The NoaCG at ${this.origin} cannot read a spreadsheet here yet. Give the cues as JSON.` };
   }
 

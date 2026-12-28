@@ -1,5 +1,7 @@
 import { useRef, type ComponentProps } from 'react';
 import CueActions from './CueActions';
+import type { CardPlay } from '../../control/pinChips';
+import LiveCard, { type LiveCardFacts } from './LiveCard';
 
 /** One block of the LIVE region: a graphic's ⚡ actions and ± numbers, its pin, and whether it is
  *  the selected cue's graphic. */
@@ -12,6 +14,10 @@ export interface LiveBlockView {
   /** A pinned block's own Out (show-control-surfaces AC-3): takes this graphic off, whatever is selected. */
   out?: { live: boolean; press: () => void };
   actions: Omit<ComponentProps<typeof CueActions>, 'pin' | 'heading'>;
+  /** Drawn as one compact card (home/LiveCard.tsx), on trial. */
+  card?: LiveCardFacts;
+  /** The card's own Plays (control/pinChips.ts), and their press. */
+  plays?: { list: readonly CardPlay[]; press: (cueId: string) => void };
 }
 
 /**
@@ -26,6 +32,19 @@ export default function LiveControls({ blocks, onPin, readOnly }: { blocks: Live
   const renders = useRef(0);
   renders.current += 1;
   const pin = (b: LiveBlockView) => ({ pinned: b.pinned, disabled: readOnly, toggle: () => onPin(b.graphic, !b.pinned) });
+  if (blocks.some((b) => b.card)) {
+    return (
+      <div className={`pd-card-stack${blocks.some((b) => b.pinned) ? '' : ' below'}`} data-testid="live-stack" data-renders={renders.current}>
+        {blocks.map((b) =>
+          b.card ? (
+            <LiveCard key={b.graphic} block={b} card={b.card} pin={pin(b)} />
+          ) : (
+            <CueActions key={b.graphic} {...b.actions} pin={pin(b)} heading={{ graphic: b.graphic, cue: b.cue, out: b.out }} />
+          ),
+        )}
+      </div>
+    );
+  }
   if (!blocks.some((b) => b.pinned)) {
     const only = blocks[0];
     return only ? <CueActions {...only.actions} pin={pin(only)} /> : null;

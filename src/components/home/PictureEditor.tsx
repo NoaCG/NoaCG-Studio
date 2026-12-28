@@ -11,7 +11,7 @@ import type { SpxTemplate } from '../../model/types';
 import type { OrderRule } from '../../control/listOrder';
 import { listColumns, listEdits } from '../../control/listTable';
 import { composeDocument } from '../../preview/composeDocument';
-import { framingTransform, frameGraphic, type GraphicBox } from '../../preview/frameGraphic';
+import { framingTransform, type GraphicBox } from '../../preview/frameGraphic';
 import { postPreviewCmd, PREVIEW_BOX_TYPE } from '../../preview/previewProtocol';
 import { PLACES_TYPE, probeWords, withPlaces, type PlacesAnswer, type PlacesAsk, type ValueCell, type ValuePlace } from '../../preview/valuePlaces';
 import { FieldControl } from '../fields/FieldControl';
@@ -19,6 +19,7 @@ import { updatesFromBox } from '../playoutKeys';
 import { holdFocus } from '../fields/typingFocus';
 import type { SharedOrder } from '../fields/handOrder';
 import { useListRows } from '../fields/useListRows';
+import { framePicture, grown, placeStyle, type PictureView } from './picturePlace';
 
 /** A field typed on the picture. */
 export interface PictureField {
@@ -55,7 +56,7 @@ const withWords = (fields: PictureField[], values: Record<string, string>, cells
   return data;
 };
 
-/** The part of the picture to show: what the graphic paints, or all of it where that is most of it. */
+/** What the graphic paints, with a margin. */
 function around(painted: PlacesAnswer['painted'], canvas: { width: number; height: number }): GraphicBox | null {
   if (!painted || ![painted.x, painted.y, painted.w, painted.h].every(Number.isFinite)) return null;
   const room = canvas.height / 40;
@@ -63,8 +64,11 @@ function around(painted: PlacesAnswer['painted'], canvas: { width: number; heigh
   const y = Math.max(0, painted.y - room);
   const w = Math.min(canvas.width, painted.x + painted.w + room) - x;
   const h = Math.min(canvas.height, painted.y + painted.h + room) - y;
-  return w <= 0 || h <= 0 || w * h > canvas.width * canvas.height * 0.55 ? null : { x, y, w, h };
+  return w <= 0 || h <= 0 ? null : { x, y, w, h };
 }
+
+/** The part of the picture to show: all of it where the graphic paints most of it. */
+const partOf = (box: GraphicBox | null, canvas: { width: number; height: number }) => (box && box.w * box.h > canvas.width * canvas.height * 0.55 ? null : box);
 
 const isPlace = (place: ValuePlace | null | undefined): place is ValuePlace => !!place && [place.x, place.y, place.w, place.h, place.size].every(Number.isFinite);
 
@@ -129,8 +133,12 @@ function ListBoxes({ field, placed, onDrawn, onKey }: { field: PictureField; pla
 const MOST = 400;
 /** More than any board draws at once. */
 const LONG = 150;
+/** Seconds without an answer after which the picture goes: the first may bring large files with it. */
+const SILENT = { first: 15, later: 5 };
+/** Milliseconds after which a search word that still stands in the graphic is there to stay. */
+const KEEPS = 3000;
 
-export default function PictureEditor({ template, fields, values, onUpdate }: {
+export default function PictureEditor({ template, fields, values, onUpdate, view, onView, onSilent }: {
   template: SpxTemplate;
   /** The fields that may be typed on the picture. */
   fields: PictureField[];
@@ -138,6 +146,12 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
   values: Record<string, string>;
   /** Sends the draft to air; null while the cue is not on air. */
   onUpdate: (() => void) | null;
+  /** What its place was made for, undefined before anything is known, and what it turns out to be. */
+  view: PictureView | undefined;
+  /** `still`: its place must not move now. */
+  onView: (view: PictureView, still: boolean) => void;
+  /** The graphic's copy does not answer any more. */
+  onSilent: () => void;
 }) {
   // By its parts: the template is a fresh lookup at every render, and a new document reloads the frame.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,25 +160,49 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
   canvas.current = template.resolution;
   const frame = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const [box, setBox] = useState<GraphicBox | null>(null);
+  /** What it paints since a value has changed. */
+  const [paints, setPaints] = useState<GraphicBox | null>(null);
+  /** Which load of the copy is asked, below zero while the next one loads. */
   const [settled, setSettled] = useState(0);
-  const [answer, setAnswer] = useState<{ cells: ValueCell[]; places: (ValuePlace | null)[]; leftover: boolean } | null>(null);
+  const settle = () => setSettled((n) => (n > 0 ? n : 1 - n));
+  const [answer, setAnswer] = useState<{ cells: ValueCell[]; places: (ValuePlace | null)[]; leftover: boolean; calm?: boolean; late?: boolean } | null>(null);
   const [held, setHeld] = useState<Record<string, string>>({});
   const drawn = useMemo(() => {
     const now = { ...values };
     for (const { descriptor } of fields) if (held[descriptor.key] !== undefined && descriptor.kind === 'lines') now[descriptor.key] = held[descriptor.key];
     return now;
   }, [values, fields, held]);
+  const asked = useRef<{ id: number; shape: string; doc: number; cells: ValueCell[]; fresh: boolean; answered: number }>({ id: 0, shape: '', doc: 0, cells: [], fresh: true, answered: 0 });
+  /** The copy left the page's questions without an answer, and is out of the page. */
+  const [gone, setGone] = useState(false);
+  const waiting = useRef({ asked: true, heard: false, seconds: 0 });
+  const silent = useRef(onSilent);
+  silent.current = onSilent;
+  useEffect(() => {
+    waiting.current = { asked: true, heard: false, seconds: 0 };
+    setGone(false);
+    setSettled((n) => -Math.abs(n));
+    // Seconds that this page ran and was seen in, one by one: a sleep is one, whatever the clock says.
+    const watch = setInterval(() => {
+      const now = waiting.current;
+      now.seconds = now.asked && document.visibilityState === 'visible' ? now.seconds + 1 : 0;
+      if (now.seconds < (now.heard ? SILENT.later : SILENT.first)) return;
+      clearInterval(watch);
+      setGone(true);
+      silent.current();
+    }, 1000);
+    return () => clearInterval(watch);
+  }, [doc]);
   const cells = fields.flatMap((field) => cellsOf(field, drawn[field.descriptor.key] ?? '')).slice(0, MOST);
   const shape = cells.map((c) => `${c.field}.${c.row}.${c.col}`).join();
   const data = JSON.stringify(drawn);
 
   /** The document whose view has been framed; typing before its first answer does not skip that. */
   const framed = useRef(0);
-  const asked = useRef<{ id: number; shape: string; doc: number; cells: ValueCell[]; searched: number }>({ id: 0, shape: '', doc: 0, cells: [], searched: 0 });
   useEffect(() => {
-    if (!settled) return;
+    if (settled <= 0 || gone) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
     let watch: ReturnType<typeof setInterval> | undefined;
     const look = () => {
@@ -173,8 +211,11 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
       const words = anew ? probeWords(cells.map((c) => c.value)) : [];
       const id = asked.current.id + 1;
       const toFrame = anew || framed.current !== settled;
-      asked.current = { id, shape, doc: settled, cells, searched: anew ? performance.now() : asked.current.searched };
-      const ask = (frame: boolean, probes?: PlacesAsk['probes']) => win?.postMessage({ type: PLACES_TYPE, ask: id, data, probes, values: cells.map((c) => c.value), frame } satisfies PlacesAsk, '*');
+      asked.current = { id, shape, doc: settled, cells, fresh: toFrame, answered: anew ? 0 : asked.current.answered };
+      const ask = (frame: boolean, probes?: PlacesAsk['probes']) => {
+        waiting.current.asked = true;
+        win?.postMessage({ type: PLACES_TYPE, ask: id, data, probes, values: cells.map((c) => c.value), frame } satisfies PlacesAsk, '*');
+      };
       if (anew) {
         setAnswer((last) => last && { ...last, leftover: true });
         ask(toFrame, [null, ...fields].map((only) => ({
@@ -184,7 +225,7 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
       }
       postPreviewCmd(win, { cmd: 'update', data });
       // A graphic may move to its new values: the last answer is the one that stands.
-      timers.push(...[0, 120, 700, 1300].map((ms) => setTimeout(() => ask(toFrame), ms)));
+      timers.push(...[0, 120, 700, 1300].map((ms) => setTimeout(() => ask(toFrame || ms === 1300), ms)));
       // And one that pages or orders itself moves later too.
       watch = setInterval(() => document.visibilityState === 'visible' && ask(false), 1500);
     };
@@ -197,20 +238,25 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
     };
     // `data` and `shape` say everything the values and the fields do.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, shape, settled]);
+  }, [data, shape, settled, gone]);
 
   useEffect(() => {
     const hear = (ev: MessageEvent) => {
       if (ev.source !== frame.current?.contentWindow || !ev.data) return;
-      if (ev.data.type === PREVIEW_BOX_TYPE) setSettled((n) => n || 1);
+      if (ev.data.type === PREVIEW_BOX_TYPE) settle();
       else if (ev.data.type === PLACES_TYPE) {
         const { ask, places, painted, leftover } = ev.data as PlacesAnswer;
+        waiting.current = { asked: false, heard: true, seconds: 0 };
         if (ask === asked.current.id && Array.isArray(places)) {
-          // A graphic may draw a word only after its first answer, so the first alone says nothing.
-          setAnswer({ cells: asked.current.cells, places, leftover: leftover === true || performance.now() - asked.current.searched < 100 });
+          // A graphic may draw a word only after its first answer, so the first alone says nothing, however late.
+          asked.current.answered ||= performance.now();
+          const since = performance.now() - asked.current.answered;
+          setAnswer({ cells: asked.current.cells, places, leftover: leftover === true || since < 100, calm: since > 600, late: since > KEEPS });
           // The view stands still while values are typed.
           if (painted === undefined) return;
-          setBox(around(painted, canvas.current));
+          const now = around(painted, canvas.current);
+          if (asked.current.fresh) setBox(partOf(now, canvas.current));
+          setPaints(asked.current.fresh ? null : now);
           framed.current = asked.current.doc;
         }
       }
@@ -221,19 +267,24 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
   useLayoutEffect(() => {
     const el = stage.current;
     if (!el) return;
-    const watch = new ResizeObserver(() => setWidth(el.clientWidth));
+    const watch = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
 
   const { width: across, height: down } = template.resolution;
-  const whole = Math.min(560, (width * down) / across);
-  const height = Math.round(box ? Math.min(whole, Math.max(120, (width * box.h) / box.w)) : whole);
-  const framing = frameGraphic(box, template.resolution, { w: width, h: height });
-  const found = answer ? placesOf(answer) : new Map<string, ValuePlace>();
+  const framing = framePicture(box, template.resolution, { width, height });
+  // No box before its place is settled: it would move under a press, or go while it is typed in.
+  const found = answer && view !== undefined ? placesOf(answer) : new Map<string, ValuePlace>();
   // The box being typed in stays where it was, whatever the graphic makes of the text: without a box in
   // focus the next letters are the operator's keys, and Space is Take.
   const [focused, setFocused] = useState<string | null>(null);
+  // A longer text is seen whole again once its box is left; the place keeps its size.
+  const more = paints && focused === null ? grown(box, paints) : null;
+  useEffect(() => {
+    if (more) setBox(more);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(more)]);
   const last = useRef(new Map<string, ValuePlace>());
   const kept = focused === null || found.has(focused) ? undefined : last.current.get(focused);
   if (focused !== null && kept) found.set(focused, kept);
@@ -249,10 +300,20 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
   useLayoutEffect(() => () => {
     if (typedIn.current && typedIn.current === document.activeElement) queueMicrotask(() => document.activeElement === document.body && holdFocus());
   }, []);
-  // Nothing on it can be typed: credits that roll. It stays measured, as a list may gain a row it draws.
-  const nothing = answer !== null && found.size === 0;
+  // Gone, it keeps the box that is typed in, and that one until it is left.
+  if (gone) for (const key of found.keys()) if (key !== focused) found.delete(key);
   // Never a search word in view: the picture waits until the graphic has drawn its values again.
   const wordless = answer !== null && !answer.leftover;
+  const keeps = answer !== null && answer.leftover && !!answer.late;
+  // What its place is made for, once and before the picture is seen, when the graphic has come to rest:
+  // nothing where none can be typed, as credits that roll.
+  const some = view === undefined ? answer !== null && placesOf(answer).size > 0 : found.size > 0;
+  const calm = !!answer?.calm;
+  useEffect(() => {
+    const typing = !!document.activeElement?.closest('.pd-fields, .pic-editor');
+    if ((wordless && !gone && (calm || typing)) || keeps) onView(some && wordless ? box : 'nothing', typing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wordless, keeps, calm, some, box, gone]);
   const placedIn = (field: PictureField): Placed => ({ row, col, value }) => {
     const place = found.get(`${field.descriptor.key}.${row}.${col}`);
     if (!place) return null;
@@ -279,7 +340,7 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
   const onDrawn = useCallback((id: string, value: string) => setHeld((all) => (all[id] === value ? all : { ...all, [id]: value })), []);
 
   return (
-    <div className="pic-editor" ref={stage} hidden={nothing} style={{ height: nothing ? 0 : height || undefined }} data-testid="picture-editor" data-found={found.size} data-cells={cells.length}
+    <div className="pic-editor" ref={stage} hidden={view === 'nothing'} style={placeStyle(view, template.resolution)} data-testid="picture-editor" data-found={found.size} data-cells={cells.length}
       onFocus={(e: FocusEvent<HTMLElement>) => {
         typedIn.current = e.target;
         setFocused(e.target.dataset.on ?? null);
@@ -289,14 +350,15 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
         typedIn.current = null;
         setFocused(null);
       }}>
-      <iframe ref={frame} title="The graphic, to type on" sandbox="allow-scripts" srcDoc={doc} tabIndex={-1} aria-hidden="true"
-        onLoad={() => {
-          setSettled((n) => (n ? n + 1 : 0));
+      {gone ? <p role="status">The picture is not answering. Change the values below.</p> : <iframe key={doc} ref={frame} title="The graphic, to type on" sandbox="allow-scripts" srcDoc={doc} tabIndex={-1} aria-hidden="true"
+        onLoad={({ currentTarget }) => {
+          waiting.current.asked = false;
+          setSettled((n) => (n > 0 ? n + 1 : n));
           postPreviewCmd(frame.current?.contentWindow, { cmd: 'settle', data, still: true });
           // A graphic whose first part has no size, as an emptied one, never says that it has settled.
-          setTimeout(() => setSettled((n) => n || 1), 800);
+          setTimeout(() => frame.current === currentTarget && settle(), 800);
         }}
-        style={{ width: across, height: down, transform: framingTransform(framing), visibility: wordless ? undefined : 'hidden' }} />
+        style={{ width: across, height: down, transform: framingTransform(framing), visibility: wordless && view !== undefined ? undefined : 'hidden' }} />}
       {fields.map((field) => {
         const id = field.descriptor.key;
         const placed = placedIn(field);

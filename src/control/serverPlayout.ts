@@ -878,6 +878,9 @@ export interface ServerVerbOutcome {
   uncertain?: true;
   /** With `uncertain`: the slot it was sent to, where an Out for it must go. */
   sentTo?: Slot;
+  /** Not sent, because this page no longer holds the playback it was pressed on. It says nothing of
+   *  what is on air: an answer that was lost ends the hold too. */
+  unheld?: true;
 }
 
 /**

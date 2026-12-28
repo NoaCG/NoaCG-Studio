@@ -42,8 +42,9 @@
 // three times for each way a rest can be lost, and the In and Out pairs the wizard offers are walked,
 // one design per type and pair.
 //
-// Text is not compared: a time-of-day readout reads `new Date()`, which the driven clock leaves
-// real, and a frozen exit shows in opacity, visibility and transforms anyway.
+// Text is not compared: a frozen exit shows in opacity, visibility and transforms anyway. The time of
+// day, which the driven clock leaves real, is held still in the sweep: "11:00" is narrower than
+// "10:59", so a minute that turned between two runs of one design moved its clock and failed here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -71,8 +72,17 @@ const SAVED_BEFORE_FIX = ['ig01', 'es01'];
 /** The guard line the fix added (templates/shared/animRuntime.ts STOP_AGAIN_GUARD_JS). */
 const GUARD_LINE = /^ {2}if \(typeof noacgOutActive === 'function'[^\n]*\n/m;
 
+/** Holds `new Date()` at one moment in a composed design, so every run of it reads the same time.
+ *  `Date.now` stays the driven clock's. Goes in the document's head, after that clock. */
+const ONE_TIME_OF_DAY = `<script>
+(function () {
+  var Real = Date, at = new Real(2026, 0, 15, 20, 14, 0).getTime();
+  window.Date = new Proxy(Real, { construct: function (target, args) { return args.length ? Reflect.construct(target, args) : new Real(at); } });
+})();
+</script>`;
+
 /** Play one design, Stop it once or twice, and report what is left. Runs in the browser. */
-const PLAY_AND_STOP = async ({ id, repeatsMs, onAirMs, exitMs, savedBeforeFix }) => {
+const PLAY_AND_STOP = async ({ id, repeatsMs, onAirMs, exitMs, savedBeforeFix, head }) => {
   const variant = window.NOACG_CATALOG.variantById(id);
   const template = variant.create({});
   let unguarded = false;
@@ -141,7 +151,7 @@ const PLAY_AND_STOP = async ({ id, repeatsMs, onAirMs, exitMs, savedBeforeFix })
     return el ? w.getComputedStyle(el).opacity : null;
   };
   const session = async (repeatMs) => {
-    const w = await window.__mountDesign(template);
+    const w = await window.__mountDesign(template, head);
     if (typeof w.update === 'function') w.update(JSON.stringify(data));
     w.play();
     w.__advance(onAirMs);
@@ -599,7 +609,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   if (unknown.length) throw new Error(`--only named id(s) the catalog does not ship: ${unknown.join(', ')}`);
   const ids = only ? shipped.filter((id) => only.includes(id)) : shipped;
   const run = (id, savedBeforeFix = null) =>
-    page.evaluate(PLAY_AND_STOP, { id, repeatsMs: REPEATS_MS, onAirMs: ON_AIR_MS, exitMs: EXIT_MS, savedBeforeFix });
+    page.evaluate(PLAY_AND_STOP, { id, repeatsMs: REPEATS_MS, onAirMs: ON_AIR_MS, exitMs: EXIT_MS, savedBeforeFix, head: ONE_TIME_OF_DAY });
   const current = [];
   for (const id of ids) current.push(await run(id));
   const saved = [];

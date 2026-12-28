@@ -160,7 +160,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     // finished); the comparisons below keep fixed times, so a pressed and an unpressed timeline
     // are shot at the same moments.
     const renderOne = (r: CoverageRender, settle = true, more: Partial<SequenceOptions> = {}) =>
-      shootSequence(bridge.origin, offHtml, undefined, {
+      shootSequence(bridge.site, offHtml, undefined, {
         ...(settle ? { settleAt: SETTLED_MS } : {}),
         ...size,
         background: PLATES[r.ground],
@@ -334,6 +334,8 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       notes: plan.notes,
       placement: plan.placement,
     };
+    // A render that failed for it is named in here as the graphic's own.
+    bridge.bench.unbroken();
     await fs.writeFile(path.join(dir, 'coverage.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     // A fresh review every time: verdicts belong to the frames of this digest. Only a frame whose
     // picture is the very one an earlier verdict closed keeps it.

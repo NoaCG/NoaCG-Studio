@@ -16,7 +16,7 @@ import {
   injectProjectFormatMeta,
   spxReadme,
 } from '../common';
-import { ensureExternalRefs } from '../../model/externalRefs';
+import { ensureExternalRefs, wholePage } from '../../model/externalRefs';
 import { ensureFlexGapShimRef } from '../../assets/flexGapSupport';
 import { slug } from '../../model/slug';
 import { onAirGuideMd } from '../onAirGuide';
@@ -25,6 +25,7 @@ import type { ExportTarget } from '../registry';
 import type { ControlEntry } from '../../model/library';
 import type { AppliedAppearance } from '../../control/cueAdjust';
 import { bakeAppearance } from '../../control/appearanceRuntime';
+import { HIDDEN_PAGE_ID, HIDDEN_PAGE_JS } from '../../control/hiddenPage';
 import { replaceDefinitionInHtml } from '../../model/spxDefinition';
 import type { SpxTemplate, TemplateType } from '../../model/types';
 import { expandInset } from '../../assets/cssCompat';
@@ -196,13 +197,15 @@ export async function buildStarterInto(
   // CasparCG's own engine, which on 2.3.x has no flex gap, and the template's code stays as the
   // person wrote it - one script line more, pointing at the file addSharedAssets writes.
   let html = injectControlReceiver(
-    injectProjectFormatMeta(ensureFlexGapShimRef(ensureExternalRefs(template.html)), template),
+    injectProjectFormatMeta(ensureFlexGapShimRef(ensureExternalRefs(wholePage(template.html, template.name))), template),
     template,
   );
   // Every package of this layout plays in SPX, the dual one included (issue #900): a stepped
   // graphic gets the Continue guard, and the text script writes each value SPX hands over
   // HTML-escaped as typed (spxText.ts).
   for (const { id, js } of dataFileScripts(template)) html = appendToBody(html, `<script id="${id}">\n${js}\n</script>`);
+  // First, so the guard and the scripts below wrap a graphic that stays level on a hidden page.
+  html = appendToBody(html, `<script id="${HIDDEN_PAGE_ID}">\n${HIDDEN_PAGE_JS}\n</script>`);
   const steps = Number(template.settings.steps);
   if (steps >= 2) html = appendToBody(html, spxStepGuardScript(steps));
   // A CasparCG server loads this same file, and its client may send XML (#4305). Under the text

@@ -12,7 +12,7 @@
 .club2 .cell { background: #fff; font-size: 92px; padding-top: 28px; margin-left: 4px; }
 .club2 .cell.none { color: #b4c6d0; }
 .club2 .total { overflow: hidden; margin-left: 4px; font-size: 152px; line-height: 146px; }
-.club2 .total .twill { line-height: 1; vertical-align: middle; margin-top: -10px; }
+.club2 .total .twill { line-height: 0.8; vertical-align: middle; margin-top: -10px; }
 #stats { position: absolute; left: 110px; top: 612px; width: 1700px; }
 .stat { position: relative; display: flex; align-items: center; justify-content: space-between; height: 98px; margin-bottom: 8px; padding: 6px 28px 16px; background: #fff; font-size: 70px; }
 .stat .what { flex: 1; min-width: 0; text-align: center; font-size: 52px; font-weight: 700; margin: 0 40px; }
@@ -32,4 +32,4 @@
 .g .when { flex: none; color: var(--t); background: var(--b); height: 100%; display: flex; align-items: center; justify-content: center; }
 .g .txt { flex: 1; min-width: 0; padding: 0 20px; }
 .g .as { font-weight: 700; color: #35505f; margin-left: 16px; font-size: 0.78em; }
-.g .kind { flex: none; color: var(--red); margin-right: 20px; }
+.g .kind { flex: none; color: var(--accent); margin-right: 20px; }

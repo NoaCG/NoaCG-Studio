@@ -32,7 +32,7 @@
       "em-dash": 5
     },
     "src/components/home/ProductionExportDialog.tsx": {
-      "em-dash": 6
+      "em-dash": 5
     },
     "src/components/home/ProductionPicker.tsx": {
       "em-dash": 2
@@ -1126,7 +1126,7 @@
       "em-dash": 23
     },
     "src/templates/quiz/shared.ts": {
-      "em-dash": 29
+      "em-dash": 27
     },
     "src/templates/scoreboards/boardRuntimes.ts": {
       "em-dash": 5

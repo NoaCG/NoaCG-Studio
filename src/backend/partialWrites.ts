@@ -2,16 +2,22 @@
 //
 // `partial_writes_state()` (migration 0119) says the server has the functions and whether the
 // `partial_writes` switch is on. Off, unreadable or missing means whole saves and whole publishes,
-// as before phase 7. Read at most every 30 s, so turning the switch off reaches every open page
-// within that.
+// as before phase 7. The server's answer is kept for 30 s, so turning the switch off reaches every
+// open page within that. A read that FAILED is kept only as long as the read itself took (at least
+// 2 s, at most 30 s): after a short loss of connection the next use asks again, and a server that
+// hangs is not waited for again and again (#4627).
 
 import { getSupabase, sessionState } from './supabase';
 
 const READ_EVERY_MS = 30_000;
+/** The shortest time a failed read is kept: the automatic publisher's first retry comes after it. */
+const FAILED_MIN_MS = 2_000;
 
 /** The last answer; `failed`: the read failed, so `on` is the safe "off", not the server's word. */
-let known: { on: boolean; at: number; failed?: boolean } | null = null;
+let known: { on: boolean; until: number; failed: boolean } | null = null;
 let asking: Promise<boolean> | null = null;
+/** Moves when the account pauses: a question asked before that says nothing about the page after it. */
+let asked = 0;
 /** The server has no such function (an instance before 0119): never asked again in this page load. */
 let absent = false;
 // A lost session (a sign-out, an expiry) pauses account editing (syncController.ts), and drops the
@@ -19,6 +25,8 @@ let absent = false;
 if (typeof window !== 'undefined') {
   window.addEventListener('noacg-account-authoring-pausing', () => {
     known = null;
+    asking = null;
+    asked += 1;
   });
 }
 
@@ -26,8 +34,18 @@ export async function partialWritesOn(now: number = Date.now()): Promise<boolean
   if (absent) return false;
   // Units and images are named by SHA-256 (Web Crypto); a page without it writes whole (G4 R24).
   if (!(globalThis as { crypto?: { subtle?: unknown } }).crypto?.subtle) return false;
-  if (known && now - known.at < READ_EVERY_MS) return known.on;
+  if (known && now < known.until) return known.on;
   if (asking) return asking;
+  const from = Date.now();
+  const mine = asked;
+  /** Keep the answer, unless the account paused while it was asked. */
+  const keep = (on: boolean, failed: boolean): boolean => {
+    if (mine !== asked) return false;
+    const at = Date.now();
+    const ms = failed ? Math.min(Math.max(at - from, FAILED_MIN_MS), READ_EVERY_MS) : READ_EVERY_MS;
+    known = { on, until: at + ms, failed };
+    return on;
+  };
   asking = (async () => {
     try {
       const sb = await getSupabase();
@@ -36,25 +54,22 @@ export async function partialWritesOn(now: number = Date.now()): Promise<boolean
       // to: the server grants them to accounts only (#2800). Not kept, so a sign-in reads at once.
       // A session lost to a failed refresh is not signed out: unknown, as a failed read is (#3130).
       const session = await sessionState(sb);
+      if (session === 'lost') return keep(false, true);
       if (session !== 'live') {
-        known = session === 'lost' ? { on: false, at: Date.now(), failed: true } : null;
+        if (mine === asked) known = null;
         return false;
       }
       const { data, error } = await sb.rpc('partial_writes_state');
       if (error) {
         if (error.code === 'PGRST202') absent = true;
-        known = { on: false, at: Date.now(), failed: !absent };
-        return false;
+        return keep(false, !absent);
       }
       const state = (data ?? {}) as { installed?: unknown; on?: unknown };
-      const on = state.installed === true && state.on === true;
-      known = { on, at: Date.now() };
-      return on;
+      return keep(state.installed === true && state.on === true, false);
     } catch {
-      known = { on: false, at: Date.now(), failed: true };
-      return false;
+      return keep(false, true);
     } finally {
-      asking = null;
+      if (mine === asked) asking = null;
     }
   })();
   return asking;
@@ -107,5 +122,6 @@ export function resetPartialWritesForTest(): void {
   written.clear();
   known = null;
   asking = null;
+  asked += 1;
   absent = false;
 }

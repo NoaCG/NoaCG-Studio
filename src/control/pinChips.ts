@@ -77,3 +77,42 @@ export function folderPlayRefusal(f: { up: boolean; members: number; takeBlocked
   if (f.members === 0) return 'This folder has no cues yet.';
   return f.takeBlocked ?? (f.serverMembers && f.serverDown ? 'NoaCG Bridge is not connected.' : null);
 }
+
+// ── The live card's Play and the one Pin (#4685, on trial) ──────────────────────────────────────
+
+export const PLAY_UP = 'On air. Out takes it off.';
+export const TAKE_NOT_ANSWERED = 'Its Take was not answered yet. Check the output.';
+
+/** One cue's Play on its graphic's card. */
+export interface CardPlay {
+  cueId: string;
+  /** The cue's name, where the graphic has several; null for its only one. */
+  name: string | null;
+  /** Why it would not go now, said on the greyed button. */
+  refused: string | null;
+}
+
+/** The cues a graphic's card plays: its pinned ones in pin order, else its only one. With several and
+ *  none pinned, which is meant is chosen in the rundown. */
+export function playedCues(cues: readonly ShowCue[], pins: readonly PinnedItem[]): ShowCue[] {
+  const pinned = pins.flatMap((p) => (p.kind === 'cue' ? (cues.find((c) => c.id === p.id) ?? []) : []));
+  return pinned.length > 0 || cues.length !== 1 ? pinned : [cues[0]];
+}
+
+/** Their Plays: greyed while the cue itself is up, while a Take of the graphic is still out, and for what
+ *  a direct Take would be refused for; never because another cue of the graphic is up. `several`: the
+ *  graphic has more cues than one, so each Play says which, whichever of them the card's head names. */
+export function cardPlays(cues: readonly ShowCue[], now: { several: boolean; up: string | null; out: 'sending' | 'unanswered' | undefined; refusal: (cue: ShowCue) => string | null }): CardPlay[] {
+  return cues.map((cue) => ({
+    cueId: cue.id,
+    name: now.several ? cue.label : null,
+    refused: cue.id === now.up ? PLAY_UP : now.out === 'sending' ? TAKE_STILL_OUT : now.out ? TAKE_NOT_ANSWERED : now.refusal(cue),
+  }));
+}
+
+/** Whether the one Pin reads "Unpin" on a cue's row: the cue is pinned, or its graphic is and no cue of
+ *  it is. `own`: the graphic's cues as the rundown has them, so a deleted one's pin says nothing. */
+export function onePinned(cueId: string, own: readonly string[], pins: readonly PinnedItem[], graphicPinned: boolean): boolean {
+  const pinned = (id: string) => pins.some((p) => p.kind === 'cue' && p.id === id);
+  return pinned(cueId) || (graphicPinned && !own.some(pinned));
+}

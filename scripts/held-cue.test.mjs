@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import './lib/tsResolve.mjs';
 
 const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CONTROL_KEPT } = await import('../src/model/controlCue.ts');
@@ -59,7 +60,7 @@ test('a send refuses a locked cue and one without its file, on the cue as stored
 });
 
 test('the modules that send never name the reader of locked cues, but for the one that opens them in practice', () => {
-  const dir = new URL('../src/control/', import.meta.url).pathname;
+  const dir = fileURLToPath(new URL('../src/control/', import.meta.url));
   const senders = readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'controlSend.ts');
   assert.ok(senders.length > 50);
   const naming = senders.filter((f) => /readLocked|openedCue|shownControl|heldCue/.test(readFileSync(join(dir, f), 'utf8')));

@@ -15,7 +15,8 @@
       dress(el('team' + (s + 1)), c[s]);
       stack(el('team' + (s + 1)), val('f' + (1 + s * 4)), 110, 40, 410, 280);
       el('d' + (s + 1)).innerHTML = disc(c[s], val('f' + (4 + s * 4)), 400);
-      el('d' + (s + 1)).querySelector('.in').style.fontSize = (val('f' + (4 + s * 4)).length > 1 ? 128 : 190) + 'px';
+      var figures = val('f' + (4 + s * 4)).length;
+      if (figures < 3) { el('d' + (s + 1)).querySelector('.in').style.fontSize = (figures > 1 ? 128 : 190) + 'px'; }
     }
     level(el('team1'), el('team2'));
     var rows = lines('f9');
@@ -26,7 +27,7 @@
     var html = '';
     for (s = 0; s < 2; s += 1) {
       html += mine[s].length ? '<div class="col ' + (s ? 'r' : '') + '" style="font-size:' + Math.round(high * 0.62) + 'px">' + mine[s].map(function (r) {
-        return '<div class="goal" style="height:' + high + 'px"><svg width="' + high * 0.6 + '" height="' + high * 0.6 + '" viewBox="-102 -102 204 204">' + ball() + '</svg><span class="line">' + esc(r[1] || '') + '</span><span class="at">' + esc((r[2] || '').replace(/\d+(\+\d+)?/g, '$&\u2032')) + '</span></div>';
+        return '<div class="goal" style="height:' + high + 'px"><svg width="' + high * 0.6 + '" height="' + high * 0.6 + '" viewBox="-102 -102 204 204">' + ball() + '</svg><span class="line">' + esc(r[1] || '') + '</span><span class="at">' + esc((r[2] || '').replace(/\d+(\+\d+)?/g, "$&'")) + '</span></div>';
       }).join('') + '</div>' : '';
     }
     el('scorers').innerHTML = html;

@@ -205,6 +205,9 @@ with the rest behind info buttons; it offers "This computer" and every server us
 after it has connected by itself; and it shows how to copy the pairing link into another browser.
 The Bridge window says the same.
 
+Changed by #4616: the page says what it found by itself, and the server step is behind one line, which
+opens by itself when a server used before does not answer. The Bridge window only sends the person to that page.
+
 ## Preserved behaviour
 
 Take, Out, Next and All out behave as before; nothing new waits or blocks except the output-slot

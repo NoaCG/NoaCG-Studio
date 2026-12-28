@@ -387,7 +387,8 @@ e2e/ *         the Playwright suite (docs/VERIFICATION.md)
 public/fonts/  the 17 bundled woff2 fonts (served at /fonts, copied into exports). A picked
                GOOGLE family (model/googleFonts.ts) is fetched at design time and embedded in
                template.assets like an upload - never referenced by the emitted code
-src/assets/    bundled gsap.min.js, lottie.min.js, OFL.txt (the ONE licence source) + asset helpers
+src/assets/    bundled gsap.min.js, lottie.min.js, OFL.txt (the ONE licence source) + asset helpers;
+               hiddenTime.ts - a graphic's clock while its page is hidden (#4619)
 src/docs/ *    the PUBLIC docs page's stylesheet and its one progressive module (the page itself
                is docs.html at the root; the AGENTS.md here is the contract for both)
 scripts/       admin.mjs (roles), agent-review.mjs (agent graphics users let us review),

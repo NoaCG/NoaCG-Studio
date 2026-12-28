@@ -606,6 +606,7 @@ GRAPHICS.forEach(function (g) {
       if (!empties || !noClockValue(input.value)) { onChange(key, input.value, true); return; }
       state[key] = beforeEdit[key] === null ? lastSent[key] : beforeEdit[key];
       if (beforeEdit[key] === null) { delete waiting[key]; delete typedAt[key]; }
+      keepWaiting();
       paintStaged();
     };
     input.onchange = input.onblur = function () {
@@ -625,6 +626,8 @@ GRAPHICS.forEach(function (g) {
   g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
   // As after Clear all, nothing goes out as it is typed until the operator has seen it and pressed Update.
   for (var tk in log.typed || {}) if (lists[tk] && log.typed[tk] !== state[tk]) { state[tk] = log.typed[tk]; waiting[tk] = true; held = true; }
+  // A clock's half typed time does not come back, so it does not stay in the log either: NoaCG Creator reads it there.
+  keepWaiting();
   function clearTable(empty) {
     if (holds(function () { clearTable(empty); })) return;
     var any = false;
@@ -928,6 +931,7 @@ GRAPHICS.forEach(function (g) {
       if (timeBox && !emptiedByHand(timeBox) && !(msg.t === 'update' && timeBox === document.activeElement)) timeBox.value = clockPlain(state[field]);
       paintStaged();
     }
+    keepWaiting();
   }
 
   function buildControl(c) {
@@ -962,6 +966,7 @@ GRAPHICS.forEach(function (g) {
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
         input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
         delete waiting[c.key];
+        keepWaiting();
         onChange(c.key, input.value);
       }
       minus.onclick = function () { bump(-1); };

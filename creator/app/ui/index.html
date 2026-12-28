@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>NoaCG Creator</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="show.css">
+<body>
+<header>
+  <button id="home" class="quiet" title="All projects"><img src="icon.png" alt="" width="24" height="24">Projects</button>
+  <button id="goback" class="quiet" title="Escape" hidden><svg viewBox="0 0 16 16"><path d="M9.5 3.5 5 8l4.5 4.5"/></svg><span></span></button>
+  <h1 id="title">NoaCG Creator</h1>
+  <button id="which" class="quiet" title="Rename or remove this graphic" hidden></button>
+  <div id="others"></div>
+  <span class="space"></span>
+  <button id="undo" class="quiet"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
+  <button id="redo" class="quiet"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>Redo</button>
+  <div id="drawing" hidden><span role="status"></span><button type="button">Stop</button></div>
+  <button id="tostudio" popovertarget="studio" hidden>Add to Studio</button>
+  <button id="settings" class="quiet" title="Settings"><svg viewBox="0 0 16 16"><path d="M6.33 1.30 9.67 1.30 9.78 3.11 10.20 3.29 11.55 2.09 13.91 4.45 12.71 5.80 12.89 6.22 14.70 6.33 14.70 9.67 12.89 9.78 12.71 10.20 13.91 11.55 11.55 13.91 10.20 12.71 9.78 12.89 9.67 14.70 6.33 14.70 6.22 12.89 5.80 12.71 4.45 13.91 2.09 11.55 3.29 10.20 3.11 9.78 1.30 9.67 1.30 6.33 3.11 6.22 3.29 5.80 2.09 4.45 4.45 2.09 5.80 3.29 6.22 3.11ZM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z"/></svg><span>Settings</span></button>
+</header>
+<div id="notice" role="status" hidden></div>
+<div id="release" role="status" hidden><span></span><button id="getnewer"></button></div>
+<p id="wait" role="status">One moment…</p>
+<main id="needed" hidden>
+  <h2>Sign in to begin</h2>
+  <p>Creator makes graphics with an AI agent of your own. One of these is enough.</p>
+  <p id="tip" role="status" hidden></p>
+  <button id="without" class="quiet"></button>
+</main>
+<main id="projects" hidden>
+  <button id="newproject" class="first"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New project</button>
+  <form id="new" hidden><input id="name" placeholder="Name of the project" aria-label="Name of the project" maxlength="80" required><button class="first">Create</button><button type="button" id="notnew" class="quiet">Cancel</button></form>
+  <ul id="list"></ul>
+  <section id="earlier" aria-label="From an earlier test version" hidden><h2>From an earlier test version</h2><ul></ul></section>
+  <div class="row"><button id="folder">Open a folder</button><button id="tosignin" hidden>Sign in to an agent</button></div>
+</main>
+<main id="work" hidden>
+  <section id="chat" aria-label="Chat">
+    <div id="talk"></div>
+    <div id="now" role="status" hidden></div>
+    <form id="write">
+      <div id="given" hidden></div>
+      <div id="points" hidden></div>
+      <div id="three" class="row" role="group" aria-label="Who makes each version" hidden></div>
+      <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
+      <div class="row">
+        <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+        <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
+        <button type="button" id="nobody" class="chip">Set up an agent</button>
+        <button type="button" id="style" class="chip" popovertarget="styles" title="Look and motion"></button>
+        <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
+        <span class="space"></span>
+        <button type="button" id="transcribe" class="quiet" aria-label="Transcribe" title="Transcribe" hidden><svg viewBox="0 0 16 16"><path d="M8 1.8a2 2 0 0 0-2 2v3.7a2 2 0 0 0 4 0V3.8a2 2 0 0 0-2-2ZM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.3"/></svg></button>
+        <button type="button" id="stop" aria-label="Stop" title="Stop" hidden><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1"/></svg></button>
+        <button id="send" class="first" aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
+      </div>
+    </form>
+    <div id="how"><span id="steps" role="radiogroup" aria-label="Permission for the agent's steps"><button type="button" role="radio" id="ask" title="It asks for your permission before it runs a command">Ask permission</button><button type="button" role="radio" id="auto" title="It works by itself, and asks only when a step looks risky">Auto</button></span><details id="rules"><summary><span></span> <u>More</u></summary><p></p></details></div>
+  </section>
+  <div id="styles" popover></div>
+  <div id="who" popover></div>
+  <div id="add" popover></div>
+  <section id="canvas" aria-label="Graphics">
+    <div class="row"><div id="state" hidden></div><span class="space"></span><button type="button" id="another" class="quiet" aria-label="New graphic" title="New graphic" hidden><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></div>
+    <div id="strip"></div>
+    <div id="room">
+      <div id="picture"><div id="glass" hidden></div><div id="marks"></div><div id="box" hidden></div></div>
+      <form id="bar" hidden>
+        <input id="text" aria-label="Text">
+        <select id="typeface" aria-label="Typeface"></select>
+        <input type="color" id="color" aria-label="Text color" title="Text color">
+        <button type="button" id="smaller" aria-label="Smaller text">A−</button>
+        <button type="button" id="larger" aria-label="Larger text">A+</button>
+      </form>
+    </div>
+    <div id="fields"><div class="row"><div id="side" role="tablist"><button type="button" role="tab" id="tocontrols" aria-selected="true">Controls</button><button type="button" role="tab" id="totune" aria-selected="false">Tune</button></div><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div><div id="tune" class="row" hidden><button type="button" data-press="Play">▶ Play</button><button type="button" data-press="Stop">■ Stop</button><span class="space"></span><div id="grounds" role="group" aria-label="Background"></div></div></div><div id="panels"></div><div id="outside" hidden><div id="outsidefields"></div><div id="outsidebuttons" class="row"></div><div id="outsidenotes"></div></div><fieldset id="rows" hidden></fieldset></div>
+    <div id="empty" hidden><p>Your graphics appear here.</p><div id="examples"></div><div id="starts"></div></div>
+  </section>
+</main>
+<form id="about" popover>
+  <input id="called" aria-label="Name" maxlength="80">
+  <button type="button" id="upright">Make one for upright video</button>
+  <div class="row"><button type="button" id="remove"></button><span class="space"></span><button class="first">Rename</button></div>
+</form>
+<div id="studio" popover aria-label="Add to Studio">
+  <p id="signed" role="status"></p>
+  <button type="button" id="openstudio" hidden></button>
+  <fieldset id="studiowhere" hidden>
+    <legend>Where</legend>
+    <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
+    <label><input type="radio" name="where" value="new"><span>New rundown</span></label>
+    <form id="studioname" hidden><input id="production" aria-label="Name of the new rundown" maxlength="120"></form>
+    <label><input type="radio" name="where" value="another"><span id="picked">Another rundown…</span></label>
+    <div id="rundowns" aria-live="polite" hidden></div>
+    <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
+  </fieldset>
+  <div id="studioplan" aria-live="polite"></div>
+  <details class="files"><summary>Other ways</summary>
+    <button type="button" id="asitcame" hidden><span>Export<small></small></span></button>
+    <button type="button" id="still"><span>Picture (PNG)<small>The graphic as it stands now, with a transparent background. To show it to somebody, or as a still in OBS</small></span></button>
+    <button type="button" id="spx" hidden><span>Export for SPX<small>All graphics with their rundown, as a ready SPX project. The README in it says where it goes</small></span></button>
+    <button type="button" id="stinger" aria-expanded="false" aria-controls="sting" hidden><span>Stinger for OBS or CasparCG<small>A transparent movie that hides the cut from one picture to the next</small></span></button>
+    <form id="sting" hidden><div id="stingset"></div><div id="stingtold" role="status"></div></form>
+    <button type="button" id="ograf"><span>Export OGraf<small>The graphic on the picture, for other playout programs that play OGraf</small></span></button>
+    <button type="button" id="pack"><span>NoaCG package<small>All graphics in one file, as a backup or for somebody else to open in NoaCG Studio</small></span></button>
+  </details>
+  <div id="saved" role="status"></div>
+</div>
+<dialog id="kits" aria-label="Templates"></dialog>
+<dialog id="several" aria-label="Choose a graphic"></dialog>
+<dialog id="options" aria-label="Settings">
+  <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
+  <section id="agents" aria-label="Agents"></section>
+  <section id="heard" aria-label="When an agent is done or waits"><h3>When an agent is done or waits</h3><label><input type="checkbox" id="messages">Show a message</label><label><input type="checkbox" id="sounds">Play a sound</label></section>
+  <div class="row"><button type="button" id="toprivacy" class="quiet">Privacy</button><button type="button" id="report" class="quiet">Report a problem</button><span class="space"></span><small id="version"></small></div>
+</dialog>
+<dialog id="privacy" aria-label="Privacy">
+  <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
+  <h3>What leaves this computer</h3>
+  <p>Your messages go to the company behind the agent you chose: <span class="claude">Anthropic for Claude, </span>OpenAI for Codex, Google for Antigravity. So do the files the agent reads, what you add to a message, and pictures of your graphics.</p>
+  <p>An agent reads the files of your project without asking. It can also read other files on this computer and use the web. Codex and Antigravity can search the web without asking, even with “Ask permission” on. With “Auto” on, the agent decides when to ask. The agent’s own settings can allow it more.</p>
+  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <span class="claude"><a href="https://code.claude.com/docs/en/data-usage">Anthropic</a>, </span><a href="https://openai.com/policies/privacy-policy/">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>.</p>
+  <p>“Add to Studio” sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio when you press the button.</p>
+  <p>The microphone starts the dictation of your computer. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s dictation, which can send it to Apple. Creator does not hear or keep the sound. The text goes to the agent when you send the message.</p>
+  <p>Creator also fetches a few things from the internet, such as the news of a new version. The <a href="https://noacg.studio/privacy#creator">Privacy Policy</a> lists them all.</p>
+  <h3>What stays on this computer</h3>
+  <p>Your graphics are ordinary files in the folder of the project. Creator keeps your chats, the steps of undo, your settings and its sign-in to NoaCG Studio in a folder of its own. It collects no statistics.</p>
+  <p>You sign in to an agent in the agent’s own program or in your browser, and to NoaCG Studio in your browser. You never type those passwords in Creator.</p>
+  <p>Taking a project off the list deletes nothing. If you delete the folder of a project, its chat and undo stay in Creator’s folder. To remove those too, close Creator and delete that folder. This removes them for every project, together with your settings and the sign-in to NoaCG Studio. What is in NoaCG Studio or with the agent has to be deleted there.</p>
+  <p><button type="button" id="datafolder">Show Creator’s folder</button></p>
+  <p>Questions: <a href="mailto:contact.noacg@gmail.com">contact.noacg@gmail.com</a></p>
+</dialog>
+<div id="news" popover="manual" role="status"></div>
+<script type="module" src="ui.mjs"></script>
+</body>
+</html>

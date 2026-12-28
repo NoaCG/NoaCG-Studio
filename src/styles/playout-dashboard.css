@@ -1007,6 +1007,15 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-pvw-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; isolation: isolate; /* its frames' layers stay inside the monitor */ }
 .pd-pvw-guides { position: absolute; pointer-events: none; outline: 2px dashed rgba(246, 166, 35, 0.55); }
 .pd-pgm .pd-frame { box-shadow: inset 0 0 0 2px rgba(239, 68, 68, 0.8); }
+/* PAINTED AFTER THE PAGE'S OWN CONTENT, for speed (#4545). PROGRAM holds a frame for every graphic
+   of the production, and Chromium compares whatever is painted after them with each one at every
+   repaint: with 100 graphics that made a letter or a Take wait about a tenth of a second. Anything
+   that opens over the monitors needs a z-index above this one. Not on a narrow window: a menu of the
+   cue editor can reach the monitors there, and in an older browser, where `container-type` also
+   traps z-index, it would open under PROGRAM. */
+@media (min-width: 901px) {
+  .pd-frame-pgm { z-index: 1; }
+}
 /* NOT LIVE (docs/work-specs/studio-day-playout AC-9): a production that is not started keeps its
    Takes on this page, so the monitor gives up the on-air red - grey heading, hollow dot, a dashed
    frame - and nothing about it reads as air. */
@@ -3463,14 +3472,16 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 
 /* THE PICTURE TO TYPE ON (components/home/PictureEditor.tsx): the graphic, and a box over each value that
    shows only the graphic until it is entered. No wider than a monitor above it, except where that is too
-   small to type on: a monitor's width is a share of the column or follows its height. */
+   small to type on: a monitor's width is a share of the column or follows its height. A graphic that is
+   small, or higher than wide, takes less (components/home/picturePlace.ts). */
 .pic-editor[hidden] { display: block; visibility: hidden; margin: 0; }
-.pic-editor { position: relative; overflow: hidden; max-width: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
+.pic-editor { position: relative; overflow: hidden; --most: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); max-width: min(var(--own, 720px), var(--most) * var(--share, 1)); min-height: 56px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
 .pic-editor iframe { position: absolute; left: 50%; top: 50%; border: 0; transform-origin: center; pointer-events: none; }
 .pic-editor input { position: absolute; width: var(--wide); padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: transparent; font-size: var(--size); line-height: 1; cursor: text; }
 .pic-editor input:read-only { border-style: dashed; color: var(--text-dim); cursor: not-allowed; }
 .pic-editor input[type='number'] { appearance: textfield; }
 .pic-editor input:hover { border-color: var(--accent); background: rgb(0 0 0 / 15%); }
 .pic-editor input:focus { z-index: 2; border-color: var(--accent); background: var(--bg); color: var(--text); font-size: min(var(--size), 26px); width: max(var(--wide), var(--typed)); }
+.pic-editor p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 0 16px; text-align: center; color: var(--text-dim); }
 .pic-going { position: absolute; z-index: 3; left: 10px; bottom: 8px; padding: 3px 9px; border-radius: 6px; background: var(--bg); color: var(--accent); font-size: 12px; }
 .typing-gone { position: fixed; left: 50%; bottom: 24px; z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }

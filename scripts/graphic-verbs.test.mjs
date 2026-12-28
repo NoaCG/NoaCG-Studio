@@ -551,6 +551,29 @@ test('a bound press runs exactly its action and says what it came to: a Take nev
   assert.equal(gone.sends.length, 0);
 });
 
+test('the page is told of a Take as it is pressed, the pressed one and a folder\'s, and of no Out; an unanswered one can be outed though nothing marks it (#4685)', async () => {
+  const r = rig();
+  const told = [];
+  r.page.takeOut = (graphic, cueId, sent) => { told.push([graphic, cueId]); void sent.then((a) => told.push([cueId, a.ok, a.uncertain ?? false])); };
+  const pressing = r.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  assert.deepEqual(told, [['Strap', 'c1']]);
+  await settle();
+  r.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
+  await pressing;
+  await settle();
+  assert.deepEqual(told, [['Strap', 'c1'], ['c1', false, true]]);
+  assert.equal(r.liveCue().Strap, undefined);
+  // The card's Out after it, though the page marks nothing on air.
+  const out = r.verbs.outGraphic('Strap');
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:stop+Strap:cue']);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await out).ok, true);
+  assert.equal(told.length, 2);
+  void r.verbs.takeGraphic(graphicCue('c2', 'Strap'));
+  assert.deepEqual(told.at(-1), ['Strap', 'c2']);
+});
+
 // #2223: a reloaded page's marker is seeded only once the rows after the reports are read. A Take on
 // a shared layer meanwhile takes off what the server's resolve said is up there.
 test('a Take on a shared layer while a reloaded page boots takes off what the resolve said is up there, and waits only for that answer (#2223)', async () => {
@@ -1323,6 +1346,31 @@ test('guarded All out keeps a failed player cut through a second success and a g
   r.sends[0].answer.reject(new Error('down'));
   await clearing;
   assert.deepEqual(r.notes, ['All out: Audio did not answer before its deadline. bridge: All out failed: down']);
+});
+
+test('All out leaves alone what its Takes\' cuts cover, waits for none of them, and says what they could not do (#4694)', async () => {
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  r.page.livePlayoutLayers = ['covered', 'waits', 'plain'].map((id) => ({ cue: serverCue(id) }));
+  r.page.outUnnamed = async (cut) => { r.log.push(['outUnnamed', ...cut]); };
+  r.page.clearThroughBridge = async (note) => note;
+  const waits = Promise.withResolvers();
+  const failed = Promise.withResolvers();
+  const seen = [];
+  const clearing = r.verbs.allOut({
+    cut: async (cue) => { seen.push(cue.id); return cue.id === 'waits' ? waits.promise : { ok: true, note: 'off', accepted: [] }; },
+    report: r.sender.note,
+  }, { slots: new Set(['2-10']), of: (cue) => ({ covered: 'cut', waits: 'beside' })[cue.id], failed: failed.promise });
+  await settle();
+  assert.deepEqual(seen, ['waits', 'plain'], 'one cut in all for what is covered');
+  assert.deepEqual(r.log.find(([k]) => k === 'outUnnamed'), ['outUnnamed', '2-10']);
+  assert.equal(r.sends.length, 1, 'the graphics clear waited for neither');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await clearing;
+  failed.resolve(['All out: the cut on 2-10 failed.']);
+  await settle();
+  waits.resolve({ ok: false, note: 'Clips did not stop.', accepted: [] });
+  await settle();
+  assert.equal(r.notes.at(-1), 'Clips did not stop. All out: the cut on 2-10 failed.');
 });
 
 test('All out with nothing to clear sends nothing; unpublished it asks no heads and waits for none', async () => {
@@ -2866,7 +2914,7 @@ async function markerWalk(seed, steps) {
     // A row still to come: of a press whose answer was lost, or of any press that landed.
     const late = presses.filter((p) => !p.heard && (p.lost || p.reached));
     // Another screen's Take, on a graphic where no press of this page has committed with its answer
-    // or row still to come (one that did is the documented trap: its late answer marks over it).
+    // still to come. The orders this leaves out are scripts/marker-sender.test.mjs's log walk (#4565).
     const calm = graphics.filter((g) => !presses.some((p) => p.graphic === g && p.committed && p.reached && !p.answered));
     const kinds = ['press', 'press', ...(uncommitted.length ? ['commit', 'commit', 'refuse'] : []), ...(open.length ? ['lose'] : []), ...(open.some((p) => p.committed) ? ['answer', 'answer'] : []), ...(late.length ? ['late', 'late'] : []), ...(calm.length ? ['foreign'] : [])];
     const kind = pick(kinds);
@@ -2950,7 +2998,8 @@ test(`${MARKER_WALKS} seeded walks of presses and answers on two graphics: the m
  * The same against sends of one or two batches, each carrying one or two graphics of three (an Out
  * of several graphics, All out's waves, a timed cue's Out and Next): each batch commits on its own,
  * the send is refused or loses its answer at the batch it reached, and the batches after it never
- * go (hostedControl.ts `sendControlVerbs`). Rows come after the answers.
+ * go (hostedControl.ts `sendControlVerbs`). Rows come after the answers, in the order they
+ * committed on their graphic, as the numbered log is heard.
  */
 async function batchWalk(seed, steps) {
   const { clearCueItems, takeCueItems } = await import('../src/control/cueItems.ts');
@@ -2963,15 +3012,23 @@ async function batchWalk(seed, steps) {
   const sends = [];
   const recs = [];
   const trace = [];
+  let commits = 0;
   const commit = (rec) => {
     rec.committed = true;
+    rec.order = commits += 1;
     rec.reached = rec.n > (applied[rec.graphic] ?? 0);
     if (rec.reached) {
       applied[rec.graphic] = rec.n;
       output[rec.graphic] = rec.cue;
     }
   };
+  /** The rows before this one on its graphic that have not been heard. */
+  const earlier = (rec) => recs.filter((o) => o !== rec && o.graphic === rec.graphic && o.reached && !o.heard && (!rec.committed || o.order < rec.order)).sort((a, b) => a.order - b.order);
   const hear = (rec) => {
+    for (const o of earlier(rec)) hearOne(o);
+    hearOne(rec);
+  };
+  const hearOne = (rec) => {
     rec.heard = true;
     const rest = r.verbs.heard([{ graphic: rec.graphic, msg: { t: 'cue', cue: rec.cue, oid: `oid-${rec.n}` } }], () => false);
     for (const item of rest) r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: withLiveCue(parts.air.liveCue, item.graphic, item.msg.cue) } }));
@@ -3004,7 +3061,7 @@ async function batchWalk(seed, steps) {
   for (let step = 0; step < steps; step++) {
     const open = sends.filter((s) => !s.answered);
     const committing = open.filter((s) => s.done < s.batches);
-    const rows = recs.filter((rec) => !rec.heard && rec.send.answered && (rec.lost || rec.reached));
+    const rows = recs.filter((rec) => !rec.heard && rec.send.answered && (rec.lost || rec.reached) && earlier(rec).every((o) => o.send.answered));
     const kinds = ['press', 'press', ...(committing.length ? ['commit', 'commit'] : []), ...(open.some((s) => s.done === s.batches) ? ['answer', 'answer'] : []), ...(committing.length ? ['refuse', 'lose'] : []), ...(rows.length ? ['row', 'row'] : [])];
     const kind = pick(kinds);
     if (kind === 'press') {
@@ -3052,7 +3109,7 @@ async function batchWalk(seed, steps) {
     await settle();
   }
   await Promise.all(sends.map((s) => s.sending));
-  for (const rec of recs.filter((one) => one.reached && !one.heard)) hear(rec);
+  for (const rec of recs.filter((one) => one.reached)) if (!rec.heard) hear(rec);
   check('at the end');
 }
 

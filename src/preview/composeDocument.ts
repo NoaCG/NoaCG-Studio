@@ -35,6 +35,7 @@ import {
   CANVAS_MARK,
 } from './canvasControlProtocol';
 import { COUNT_RECOVERY_JS } from '../model/countRecovery';
+import { HIDDEN_TIME_JS } from '../assets/hiddenTime';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 
@@ -294,10 +295,19 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(reportGraphicBox, 'report')}
   ${serializeHelper(measureGraphic, 'measureBox')}
   ${COUNT_RECOVERY_JS}
+  ${HIDDEN_TIME_JS}
+  /* The wait the queue stands on now, or null: is it over, and what ends it. A hidden page's timers run
+     rarely, so a page that comes back ends a wait that is over itself (below), or an old command would
+     play after its return. A wait that is not over yet goes on as on any page. */
+  var queueWait = null;
+  function waitUntil(at, end) {
+    queueWait = { over: function () { return Date.now() >= at; }, end: end };
+  }
   function waitFonts(cb) {
     if (document.fonts && document.fonts.ready) {
       var done = false;
-      var go = function () { if (done) return; done = true; cb(); };
+      var go = function () { if (done) return; done = true; queueWait = null; inItsTime(cb); };
+      waitUntil(Date.now() + 400, go);
       document.fonts.ready.then(go, go);
       setTimeout(go, 400);
     } else {
@@ -384,9 +394,66 @@ window.addEventListener('unhandledrejection', function (ev) {
   var waiting = false;
   var backlog = [];
   function drain() {
-    while (!waiting && backlog.length > 0) run(backlog.shift());
+    while (!waiting && backlog.length > 0) {
+      var next = backlog.shift();
+      if (next.cmd === 'late') { lateRows(next); continue; }
+      /* A hidden page's animations stand still: they are brought to this command's own time first. */
+      bringUp(next.arrived);
+      inItsTime(function () { run(next); });
+    }
     holdStill();
   }
+  /* COMMANDS READ FROM THE LOG AFTER THEIR TIME (previewProtocol.ts 'late', #4619): all of one read
+     in one task, so nothing between them is drawn. Only the fonts are waited for in real time, and
+     before any of it. */
+  var together = false;
+  /* The faces the last style among them names are loaded first, beside the ones in use, or the first
+     picture would be in the fallback face. applyStyle then takes that sheet over. Not where they end
+     in an Out: nothing is drawn, and what is off air must not wait. */
+  var ahead = null;
+  function lookAhead(items) {
+    var faces = '';
+    var out = false;
+    for (var i = 0; i < items.length; i++) {
+      var cmd = items[i].cmd;
+      if (cmd.cmd === 'style') faces = cmd.faces || '';
+      else if (cmd.cmd === 'play' || cmd.cmd === 'stop') out = cmd.cmd === 'stop';
+    }
+    var sheet = document.getElementById('noacg-appearance-faces');
+    if (ahead) { ahead.remove(); ahead = null; }
+    if (out || !faces || (sheet && sheet.textContent === faces) || !document.fonts) return;
+    var had = [];
+    document.fonts.forEach(function (face) { had.push(face); });
+    ahead = document.createElement('style');
+    ahead.textContent = faces;
+    (document.head || document.documentElement).appendChild(ahead);
+    document.fonts.forEach(function (face) { if (had.indexOf(face) < 0) face.load().then(null, function () {}); });
+  }
+  function lateRows(msg) {
+    function go() {
+      together = true;
+      var rest;
+      try { rest = runLate(msg.items, function (item) { run(item.cmd); }, function () { return waiting; }); } finally { together = false; }
+      if (rest.length) backlog.unshift({ cmd: 'late', items: rest });
+    }
+    lookAhead(msg.items);
+    if (!document.fonts || document.fonts.status !== 'loading') return go();
+    waiting = true;
+    var done = false;
+    function on() { if (done) return; done = true; queueWait = null; waiting = false; go(); drain(); }
+    waitUntil(Date.now() + 400, on);
+    document.fonts.ready.then(on, on);
+    setTimeout(on, 400);
+  }
+  /* The page is hidden, or back (#4619, assets/hiddenTime.ts). Its own event, heard before its first
+     new frame: what still waits runs now, each command at the time it came, and the animations come
+     level with now. */
+  document.addEventListener('visibilitychange', function () {
+    if (pageHidden()) { if (stoodAt === null) leave(); return; }
+    while (queueWait && queueWait.over()) queueWait.end();
+    comeBack();
+  });
+  if (pageHidden()) leave();
   /* A STILL PREVIEW (previewProtocol.ts 'settle' with still, the wizard on a phone, #3159): the
      settled frame with the clock stopped. GSAP wakes its own ticker whenever anything new is
      tweened, a refit or an update included, so being still is a MODE that is restated after every
@@ -624,6 +691,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     } catch (e) {}
   }
   function afterFonts(cb) {
+    if (together) return cb();
     waiting = true;
     waitFonts(function () {
       /* finally: a callback that throws must never leave every later command stuck behind it. */
@@ -643,13 +711,22 @@ window.addEventListener('unhandledrejection', function (ev) {
     waiting = true;
     if (!stepsUntil) stepsUntil = Date.now() + ms;
     var until = stepsUntil;
-    var watch = setInterval(function () {
-      if (Date.now() < until && motionRunning()) return;
+    function go() {
       clearInterval(watch);
-      cb();
+      queueWait = null;
+      inItsTime(cb);
       waiting = false;
       drain();
-    }, 50);
+    }
+    /* Hidden: only as far as this wait needs, so what follows it starts at its own time. */
+    function over() {
+      /* The computer's clock was set back: bringUp measures anew from here. */
+      if (stoodAt !== null && stoodAt > Date.now()) bringUp(Date.now());
+      while (stoodAt !== null && stoodAt < Math.min(Date.now(), until) && motionRunning()) bringUp(Math.min(stoodAt + 50, Date.now(), until));
+      return (stoodAt === null ? Date.now() : stoodAt) >= until || !motionRunning();
+    }
+    var watch = setInterval(function () { if (over()) go(); }, 50);
+    queueWait = { over: over, end: go };
   }
   /* TYPE AND COLOUR (previewProtocol.ts 'style'). The variables go on documentElement, which no
      reset under the graphic's root wipes, and REPLACE the ones set before; the faces they name are
@@ -747,6 +824,12 @@ window.addEventListener('unhandledrejection', function (ev) {
     }
     var sheet = document.getElementById('noacg-appearance-faces');
     if (msg.faces) {
+      if (ahead && ahead.textContent === msg.faces) {
+        if (sheet) sheet.remove();
+        sheet = ahead;
+        sheet.id = 'noacg-appearance-faces';
+        ahead = null;
+      }
       if (!sheet) {
         sheet = document.createElement('style');
         sheet.id = 'noacg-appearance-faces';
@@ -766,19 +849,23 @@ window.addEventListener('unhandledrejection', function (ev) {
         else if (face.status === 'loading' && face.loaded) loads.push(face.loaded.then(null, function () {}));
       });
     }
-    waiting = true;
-    var released = false;
+    waiting = !together;
+    var released = together;
     function release() {
       if (released) return;
       released = true;
+      queueWait = null;
       waiting = false;
       drain();
     }
-    setTimeout(release, 400);
+    if (!released) {
+      waitUntil(Date.now() + 400, release);
+      setTimeout(release, 400);
+    }
     Promise.all(loads).then(function () {
       if (seq !== styleSeq) return release();
       styleOwed = false;
-      var late = released;
+      var late = released && loads.length > 0;
       /* THE REFIT is the template's own update(), never its font-ready callbacks: a staged
          design's (templates/shared/stageFit.ts, 312 of the 325 that have one) is a one-time
          calibration that, run again, keeps one row of each reserve, and a credits roll's
@@ -796,6 +883,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     if (ev.source !== window.parent) return;
     var msg = ev.data;
     if (!msg || msg.type !== ${JSON.stringify(PREVIEW_CMD_TYPE)}) return;
+    msg.arrived = Date.now();
     backlog.push(msg);
     drain();
   });

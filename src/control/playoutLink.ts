@@ -40,6 +40,7 @@ import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } f
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
+import type { BridgeOffer } from './bridgeOffer';
 import { DEFAULT_STUDIO, defaultChannelName, sameServer, sameStudio, studioFields, studioOf, studioStep } from './studioSetup';
 import {
   MAX_VMIX_OVERLAYS,
@@ -864,7 +865,7 @@ type VerifyBeforeAct = () => boolean | Promise<boolean>;
 
 /** One request through the Bridge with every hop told apart. A deferred action can
  *  return null if it is superseded before the first mutating request. */
-function through(settings: PlayoutSettings, path: PlayoutRoute, extra: RequestFields, hop?: 'act' | 'list'): Promise<PlayoutReply>;
+function through(settings: PlayoutSettings, path: PlayoutRoute, extra: RequestFields, hop?: 'act' | 'list', verify?: undefined, atOnce?: boolean): Promise<PlayoutReply>;
 function through(settings: PlayoutSettings, path: '/act', extra: () => RequestFields | null, hop?: 'act', verify?: VerifyBeforeAct): Promise<PlayoutReply | null>;
 async function through(
   settings: PlayoutSettings,
@@ -872,13 +873,14 @@ async function through(
   extra: RequestFields | (() => RequestFields | null),
   hop: 'act' | 'list' = 'act',
   verify?: VerifyBeforeAct,
+  atOnce = false,
 ): Promise<PlayoutReply | null> {
   // A server action counts as a send while on the wire, so an automatic publish waits for it
   // (sendsInFlight.ts); the Bridge's reads do not.
   if (path !== '/act') return throughBridge(settings, path, extra, hop, verify);
   const answered = noteSendStarted();
   try {
-    return await throughBridge(settings, path, extra, hop, verify);
+    return await throughBridge(settings, path, extra, hop, verify, atOnce);
   } finally {
     answered();
   }
@@ -889,6 +891,7 @@ async function throughBridge(
   extra: RequestFields | (() => RequestFields | null),
   hop: 'act' | 'list',
   verify?: VerifyBeforeAct,
+  atOnce = false,
 ): Promise<PlayoutReply | null> {
   if (!playoutConfigured(settings)) {
     return { result: { state: 'config', detail: 'Pair NoaCG Bridge and fill in the playout server first (Playout settings).' } };
@@ -897,7 +900,7 @@ async function throughBridge(
   // load already heard answer as current, `/act` goes at once, and only a failure to reach it asks
   // `/health` why (the permission prompt, an older Bridge, nothing there). Anything else, and an
   // address never heard, asks first, as before.
-  const known = path === '/act' ? currentBridges.get(settings.agentUrl) : undefined;
+  const known = path === '/act' ? currentBridges.get(settings.agentUrl) ?? (atOnce ? [] : undefined) : undefined;
   const { unreachable, features } = known ? { unreachable: null, features: known } : await probeBridge(settings.agentUrl);
   if (verify && !unreachable) {
     const allowed = verify();
@@ -1306,6 +1309,12 @@ export async function act(settings: PlayoutSettings, action: PlayoutAction, canS
   return (await through(settings, '/act', () => canSend() ? { action } : null, 'act', verify))?.result ?? null;
 }
 
+/** The same, on its way before this returns, also to a Bridge not heard yet: All out's cut of a Take
+ *  still out must reach the slot's queue ahead of whatever is taken there next (issue #4694). */
+export async function actAtOnce(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult> {
+  return (await through(settings, '/act', { action }, 'act', undefined, true)).result;
+}
+
 /** How long the page waits for `/osc`. The Bridge itself sends within 500 ms or refuses unsent;
  *  past this the page cannot know, and says so rather than guess. */
 export const OSC_TIMEOUT_MS = 2000;
@@ -1613,6 +1622,8 @@ export interface VmixConnection {
   media?: boolean;
   result?: PlayoutResult;
   info?: VmixInfo;
+  /** Why vMix could not be reached, when the Bridge named it. */
+  setup?: AgentError['setup'];
 }
 
 const vmixCapabilityProblem: PlayoutResult = { state: 'bridge', detail: 'NoaCG Bridge did not return a valid playout capability response. Try again.' };
@@ -1850,7 +1861,7 @@ export async function testVmix(settings: PlayoutSettings, reconnect = false): Pr
       const { result, body } = readVmixReply(settings, call, route);
       return {
         supported: true, keyed: features.includes('vmix-output-key'), media: features.includes('vmix-media'),
-        result: { ...result, features }, info: result.state === 'ok' ? body?.vmix : undefined,
+        result: { ...result, features }, info: result.state === 'ok' ? body?.vmix : undefined, setup: body?.error?.setup,
       };
     }
   }
@@ -2205,6 +2216,16 @@ function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): P
   return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS reading. Try again.' } };
 }
 
+/** What the paired Bridge can do, as it says on `/health`; null when it did not say. */
+export async function bridgeOffer(settings: PlayoutSettings): Promise<BridgeOffer | null> {
+  if (!bridgePaired(settings)) return null;
+  const call = await callBridge(settings.agentUrl, '/health', null, BRIDGE_TIMEOUT_MS);
+  if (!('http' in call) || call.bodyKind !== 'object') return null;
+  const { agent, v, adapters, features } = call.body;
+  if (agent !== 'noacg-bridge' || typeof v !== 'number' || v < MIN_PLAYOUT_V) return null;
+  return { adapters: Array.isArray(adapters) ? adapters : [], features: Array.isArray(features) ? features : [] };
+}
+
 /** Whether this paired Bridge has the OBS adapter (`/health` lists it). */
 async function obsHealth(bridgeUrl: string): Promise<{ obs: boolean } | { result: PlayoutResult }> {
   const call = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS, undefined, 'obs');
@@ -2290,6 +2311,7 @@ export async function actObs(settings: PlayoutSettings, slot: ObsSlot, verb: 'ta
 export function obsOutputIo(settings: PlayoutSettings) {
   return {
     read: (scene: string, source: string) => readObsScene(settings, scene, source),
+    now: () => Date.now(),
     act: (slot: ObsSlot, verb: 'take' | 'out', url: string) => actObs(settings, slot, verb, url),
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
     clearTimeout: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),

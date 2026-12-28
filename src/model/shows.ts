@@ -80,7 +80,7 @@ import {
   type Movable,
   type Place,
 } from './showFolders.ts';
-import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
+import { cutPlaceRefusal, copyClip, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { handOrderedMember, putHandOrdered } from './handOrdered.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
@@ -2846,6 +2846,46 @@ export function pasteInRundown(showId: string, clip: CueClip, place: Place): { s
   return { shows, refused, error, cueIds };
 }
 
+/** What the ticked rows of a spreadsheet write (control/cueBook.ts): cues that take words, and new ones, each
+ *  with the id its row holds, made like a cue that is there. */
+export interface CueBookEdit {
+  changes: { id: string; label?: string; values: Record<string, string> }[];
+  adds: { like: string; at: Place; cues: { id: string; label: string; values: Record<string, string> }[] }[];
+}
+
+/** CUES IN A SPREADSHEET (docs/work-specs/type-on-graphic/spec.md): all of it in one write, or none. `edit`
+ *  makes the list again from the production as it is stored at the write, and refuses another one. */
+export function writeCueBook(showId: string, edit: (stored: Show) => CueBookEdit | string): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const wanted = edit(show);
+    if (typeof wanted === 'string') return wanted;
+    // On copies, so that a refusal halfway leaves the record as it was.
+    let cues = (show.cues ?? []).map((c) => ({ ...c }));
+    let folders = show.folders;
+    for (const { id, ...patch } of wanted.changes) {
+      const cue = cues.find((c) => c.id === id);
+      const done = cue ? patchCueFields(show, cue, patch) : 'A cue was removed.';
+      if (typeof done === 'string') return done;
+    }
+    for (const { like, at, cues: rows } of wanted.adds) {
+      const clip = copyClip({ id: showId, cues: show.cues, folders: show.folders }, [like]);
+      if (clip?.kind !== 'copy') return 'A cue was removed.';
+      if (rows.some((r) => cues.some((c) => c.id === r.id))) return 'A new cue is in the rundown already.';
+      // Its own end and its message's receipt are the copied cue's alone.
+      const { folderKey: _loose, auto: _ends, stagedFrom: _message, ...template } = clip.cues[0];
+      const ids = rows.map((r) => r.id);
+      const pasted = pasteCopies({ ...show, cues, folders }, { ...clip, folders: [], cues: rows.map((r) => ({ ...template, label: r.label, values: { ...template.values, ...r.values } })) }, at, () => ids.shift()!);
+      if ('refused' in pasted) return pasted.refused;
+      ({ cues, folders } = pasted);
+    }
+    if (!wanted.changes.length && !wanted.adds.length) return false;
+    show.cues = cues;
+    show.folders = folders;
+    pruneShowFolders(show);
+    return true;
+  }, true);
+}
+
 /** Take these cues out of their folders, one write: each goes right after what stays of its folder,
  *  in no folder; a folder they empty goes, its cues standing where they were. */
 export function takeCuesOutOfFolders(showId: string, cueIds: readonly string[]): { shows: Show[]; error: string | null } {
@@ -4036,9 +4076,9 @@ export function setShowMessageTarget(showId: string, graphicId: string | null): 
  * a UI it would be a comment, and the first build to open a newer production would quietly erase
  * a profile it did not understand. Returns the shows unchanged in that case.
  */
-export function setShowProfile(showId: string, profile: ShowProfile): { shows: Show[]; refused: boolean } {
+export function setShowProfile(showId: string, profile: ShowProfile): { shows: Show[]; refused: boolean; error: string | null } {
   let refused = false;
-  const shows = patchShow(showId, (show) => {
+  const written = patchShowChecked(showId, (show) => {
     if (readShowProfile(show.profile).status === 'read-only') {
       refused = true;
       return false;
@@ -4048,7 +4088,7 @@ export function setShowProfile(showId: string, profile: ShowProfile): { shows: S
   });
   // The refusal is REPORTED rather than swallowed, on the `createShowNamedChecked` precedent: a
   // surface that showed "Saved" over a write that never happened is the worse half of this bug.
-  return { shows, refused };
+  return { ...written, refused };
 }
 
 /**
@@ -4066,9 +4106,9 @@ export function setShowProfile(showId: string, profile: ShowProfile): { shows: S
  * has to hold at both doors or it holds at neither. Removing such a profile is done on a build
  * that can read it.
  */
-export function deleteShowProfile(showId: string): { shows: Show[]; refused: boolean } {
+export function deleteShowProfile(showId: string): { shows: Show[]; refused: boolean; error: string | null } {
   let refused = false;
-  const shows = patchShow(showId, (show) => {
+  const written = patchShowChecked(showId, (show) => {
     if (!show.profile) return false;
     if (readShowProfile(show.profile).status === 'read-only') {
       refused = true;
@@ -4077,7 +4117,7 @@ export function deleteShowProfile(showId: string): { shows: Show[]; refused: boo
     delete show.profile;
     return true;
   });
-  return { shows, refused };
+  return { ...written, refused };
 }
 
 /** Set (or clear, with undefined) the production's unified look. */

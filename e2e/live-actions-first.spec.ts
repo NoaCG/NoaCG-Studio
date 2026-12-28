@@ -2,14 +2,16 @@
 // covers: src/components/home/CueEditor.tsx
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
-// covers: src/components/home/CueActions.tsx
-// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
+// covers: src/components/home/{CueActions,LiveCard}.tsx, src/control/liveCard.ts, src/model/liveCardTrial.ts, src/styles/live-card.css
+// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts, src/control/{takesOut,pinChips}.ts
+// covers: src/components/home/CueRundown.tsx, src/model/profile.ts
 // covers: src/control/cueDraft.ts
 // focus
 
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { settleDurableWrites } from './_durable';
+import { refuseNextProductionSave } from './_storage';
 import { parkFocusOffControls } from './_keys';
 
 // LIVE ACTIONS FIRST (docs/research/control-surfaces-review-2026-10-02 slice 4; the AC of the
@@ -27,7 +29,7 @@ import { parkFocusOffControls } from './_keys';
 test.use({ viewport: { width: 1600, height: 900 } });
 
 /** A production holding one catalog graphic, opened on its Playout page. */
-async function catalogProduction(page: Page, variant: string, name: string): Promise<void> {
+async function catalogProduction(page: Page, variant: string, name: string, query = ''): Promise<void> {
   await page.goto('/app');
   await page.keyboard.press('Escape');
   const id = await page.evaluate(
@@ -45,7 +47,7 @@ async function catalogProduction(page: Page, variant: string, name: string): Pro
     { variant, name },
   );
   await settleDurableWrites(page);
-  await page.goto(`/app#/production/${id}`);
+  await page.goto(`/app${query}#/production/${id}`);
   await expect(page.getByTestId('production-page')).toBeVisible();
 }
 
@@ -58,8 +60,8 @@ async function blockRows(page: Page): Promise<{ rows: number; height: number }> 
 }
 
 /** Where each action button sits, by event. */
-async function slots(page: Page): Promise<Record<string, { x: number; y: number; width: number }>> {
-  return page.getByTestId('cue-actions').evaluate((el) =>
+async function slots(page: Page, within = 'cue-actions'): Promise<Record<string, { x: number; y: number; width: number }>> {
+  return page.getByTestId(within).evaluate((el) =>
     Object.fromEntries(
       [...el.querySelectorAll<HTMLElement>('button[data-testid^="cue-action-"]')].map((b) => {
         const r = b.getBoundingClientRect();
@@ -254,6 +256,186 @@ test('the duel score: one compact row, and its point buttons name the players ON
   await page.getByTestId('verb-update').click();
   await expect(page.getByTestId('cue-action-undoB')).toHaveText('⚡ −1 BEA');
   await expect(pointB).toHaveText('⚡ Goal right');
+});
+
+// ON TRIAL (#4685): the same controls as one compact card, drawn only in a tab opened with `?livecard`.
+test('the live card on trial: a row per player with name, figure and buttons, and nothing moves on air', async ({ page }) => {
+  test.setTimeout(60_000);
+  await catalogProduction(page, 'sb26', 'Duel', '?livecard');
+  const card = page.getByTestId('live-block');
+  const players = card.getByTestId('live-card-team');
+  const state = card.getByTestId('machine-state-chip');
+  const pointA = card.getByTestId('cue-action-pointA');
+  const height = async () => Math.round((await card.boundingBox())!.height);
+  const read = async () => ({ height: await height(), slots: await slots(page, 'live-block') });
+
+  // The tab remembers the trial, whatever its address says next.
+  await expect(card).toBeVisible();
+  await page.goto(page.url().replace('?livecard', ''));
+
+  // Off air: what a Take would send, and every press greyed with its reason.
+  await expect(state).toHaveText('Off air');
+  await expect(players).toHaveCount(2);
+  await expect(players.nth(0)).toHaveAccessibleName('ALEX');
+  await expect(card.getByTestId('live-value-f1')).toHaveText('0');
+  await expect(pointA).toBeDisabled();
+  await expect(card.getByTestId('live-number-f1-up')).toHaveAttribute('title', /not on air/);
+  const off = await read();
+  expect(off.height, 'one card, shorter than a row of the block it replaces and its figures').toBeLessThan(90);
+
+  await page.getByTestId('verb-take').click();
+  // Unpublished, nothing here is on air, and the card says so as the rundown does.
+  await expect(state).toContainText('Up, not live');
+  await expect(pointA).toBeEnabled();
+  expect(await read()).toEqual(off);
+
+  // The button says its word only; the player's name is beside it, and in what a reader hears.
+  await expect(pointA).toHaveText('+1');
+  await expect(pointA).toHaveAccessibleName('+1 ALEX');
+  await pointA.click();
+  await expect(card.getByTestId('live-value-f1')).toHaveText('1');
+  await card.getByTestId('live-number-f3-up').click();
+  await expect(card.getByTestId('live-value-f3')).toHaveText('1');
+
+  // An unsent name is not on the card; sent, however long, it moves nothing.
+  const name1 = page.getByTestId('cue-field-f0');
+  await name1.fill('ALEXANDRA THE GREAT OF THE NORTHERN HALL');
+  await expect(page.getByTestId('cue-unsent')).toBeVisible();
+  await expect(players.nth(0)).toHaveAccessibleName('ALEX');
+  await page.getByTestId('verb-update').click();
+  await expect(players.nth(0)).toHaveAccessibleName('ALEXANDRA THE GREAT OF THE NORTHERN HALL');
+  expect(await read()).toEqual(off);
+  await name1.fill('SAM');
+  await page.getByTestId('verb-update').click();
+  await expect(players.nth(0)).toHaveAccessibleName('Player 1: SAM');
+  await expect(players.nth(1)).toHaveAccessibleName('Player 2: SAM');
+
+  // Pinned, the card has its own Out, and a double press on it leaves the graphic off.
+  await card.getByTestId('live-pin').click();
+  await card.getByTestId('live-block-out').dblclick();
+  await expect(state).toHaveText('Off air');
+  await expect(pointA).toBeDisabled();
+  await page.waitForTimeout(600);
+  await expect(state).toHaveText('Off air');
+
+  // A second cue of the pinned graphic, under its own name and with a long figure. Which of them is meant
+  // is not said, so no figure is shown; whichever goes up is named, and nothing moves.
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    const first = show.cues![0];
+    shows.addShowCue(show.id, first.sourceId, { label: 'Second half', values: { ...first.values, f1: '124213' } });
+  });
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(2);
+  await expect(card.getByTestId('live-value-f1')).toHaveText('–');
+  const two = await read();
+  await rows.nth(1).locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect(card.locator('.pd-card-cue')).toHaveText('Second half');
+  await expect(card.getByTestId('live-value-f1')).toHaveText('124213');
+  expect(await card.getByTestId('live-value-f1').evaluate((v) => v.scrollWidth <= v.clientWidth), 'the figure is read whole').toBe(true);
+  expect(await read()).toEqual(two);
+
+  // Editing the buttons is today's block, and the card comes back with the new word.
+  await card.getByTestId('cue-actions-arrange').click();
+  await page.getByTestId('arrange-name-final').fill('End the match');
+  await page.getByTestId('arrange-name-final').press('Enter');
+  await page.getByTestId('cue-actions-arrange').click();
+  await expect(card.getByTestId('cue-action-final')).toHaveText('End the match');
+});
+
+test('the live card on trial: one Pin brings a cue and its buttons, and Play and Out keep their places', async ({ page }) => {
+  test.setTimeout(60_000);
+  await catalogProduction(page, 'sb26', 'Duel', '?livecard');
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    const first = show.cues![0];
+    shows.addShowCue(show.id, first.sourceId, { label: 'Second half', values: { ...first.values, f0: 'BEA' } });
+    const tpl = variantById('lt01')!.create({});
+    tpl.name = 'Strap';
+    shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name: 'Strap' }).doc!.id });
+  });
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(3);
+  const row = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
+  const card = page.locator('[data-testid="live-block"][data-graphic="Sticker Score"]');
+  const state = card.getByTestId('machine-state-chip');
+  const plays = card.getByTestId('live-block-play');
+  const out = card.getByTestId('live-block-out');
+  const pinItem = async (name: string) => {
+    await row(name).getByTestId('cue-menu').click();
+    return page.getByTestId('cue-pin');
+  };
+
+  // The operator prepares the strap; the score is pinned from its row, by one word.
+  await row('Strap').locator('.pd-cue-label').click();
+  await expect(card).toHaveCount(0);
+  const item = await pinItem('Sticker Score');
+  await expect(item).toHaveText('Pin');
+  await expect(page.getByTestId('cue-pin-live')).toHaveCount(0);
+  await item.click();
+  // Its buttons and its Play are one card, and it is no chip as well.
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('pin-chip')).toHaveCount(0);
+  await expect(plays).toHaveText(['Play Sticker Score']);
+  await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('ALEX');
+
+  // Play, pressed twice, puts it up once; the strap stays selected. Out, pressed twice, leaves it off.
+  const places = async () => [await plays.first().boundingBox(), await out.boundingBox(), (await card.boundingBox())!.height];
+  const before = await places();
+  await plays.dblclick();
+  await expect(state).toContainText('Up, not live');
+  await expect(plays).toBeDisabled();
+  await expect(plays).toHaveAttribute('title', /Out takes it off/);
+  await expect(row('Strap')).toHaveClass(/\bselected\b/);
+  expect(await places()).toEqual(before);
+  await out.dblclick();
+  await expect(state).toHaveText('Off air');
+  await page.waitForTimeout(600);
+  await expect(state).toHaveText('Off air');
+  expect(await places()).toEqual(before);
+
+  // A second cue of it, pinned the same way: each Play says which, and one replaces the other.
+  await (await pinItem('Second half')).click();
+  await expect(plays).toHaveText(['Play Sticker Score', 'Play Second half']);
+  await plays.nth(0).click();
+  await expect(plays.nth(0)).toBeDisabled();
+  await expect(plays.nth(1)).toBeEnabled();
+  await plays.nth(1).click();
+  await expect(plays.nth(0)).toBeEnabled();
+  await expect(plays.nth(1)).toBeDisabled();
+  await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('BEA');
+
+  // A strap has no buttons, so pinned it is the chip it always was.
+  await (await pinItem('Strap')).click();
+  await expect(page.getByTestId('pin-chip')).toHaveCount(1);
+
+  // Unpinning one cue keeps the card for the other. The card's own pin takes the rest, and says so.
+  const unpin = await pinItem('Sticker Score');
+  await expect(unpin).toHaveText('Unpin');
+  await unpin.click();
+  // What is up is Second half, and the one Play left says which cue it is. Another is pinned than is up.
+  await expect(plays).toHaveText(['Play Second half']);
+  await row('Sticker Score').locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect(card.locator('.pd-card-cue')).toHaveText('Sticker Score');
+  await expect(plays).toHaveText(['Play Second half']);
+  await expect(plays).toBeEnabled();
+  // An unpin storage refused is said to be not saved, never done.
+  await settleDurableWrites(page);
+  await refuseNextProductionSave(page);
+  await card.getByTestId('live-pin').click();
+  await expect(page.getByTestId('production-note')).toContainText('The pin was not saved');
+  await expect(plays).toHaveText(['Play Second half']);
+  await card.getByTestId('live-pin').click();
+  await expect(card.getByTestId('live-block-play')).toHaveCount(0);
+  await expect(page.getByTestId('production-page')).toContainText('Unpinned Sticker Score, Second half');
+  await expect(page.getByTestId('pin-chip')).toHaveCount(1);
+  await expect(await pinItem('Second half')).toHaveText('Pin');
 });
 
 // U and N are keys of their own (components/playoutKeys.ts), and until phase 12 of the

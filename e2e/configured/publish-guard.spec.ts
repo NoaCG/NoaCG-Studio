@@ -678,10 +678,19 @@ test.describe('production copies (live-publishing W2)', () => {
     }, showId), { timeout: 60_000 }).toBe(true);
     await expect(page.getByTestId('production-publish-changes')).toHaveCount(0);
     await settleDurableWrites(page);
+    // The stamp also goes up to the account, by this page's own sync. Waited for here, so that a
+    // change of the stored record below can only be the old page's.
+    await expect.poll(async () => {
+      const g = (await stored(showId)).body?.graphics?.[0];
+      return g?.designAt !== undefined && g.designAt === g.savedAt;
+    }, { timeout: 60_000, message: 'the stamp is in the account' }).toBe(true);
 
     // An old-build page, a fresh browser signed in to the same account whose
     // requests lose the mark: its save and publish are refused, nothing stored changes, a Take goes.
     const old = await openSecondProductionPage(page, showId);
+    // Its first sync ends before it edits: until then this browser holds no version both sides agree
+    // on (src/backend/sync.ts, merge bases), and an edit goes up as a conflicted copy instead.
+    await expect.poll(async () => old.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).getSyncState().phase), { timeout: 60_000 }).toBe('synced');
     await asOldBuild(old);
     const storedBefore = await stored(showId);
     await old.evaluate(async (id) => {

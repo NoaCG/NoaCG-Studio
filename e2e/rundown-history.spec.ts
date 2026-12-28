@@ -4,7 +4,7 @@
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/useRundownAuthoring.ts
 // covers: src/components/fields/{handOrder,useListRows}.ts, src/model/handOrdered.ts
-// covers: src/control/cueDraft.ts
+// covers: src/control/cueDraft.ts, src/model/dataChanges.ts
 // covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
@@ -12,6 +12,7 @@ import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { fakeBridge, seedSettings } from './_fakeBridge';
+import { makeFile, typeInFile } from './_cueBook';
 import { setCasparSwitch } from './_publish';
 import type { Show } from '../src/model/shows';
 
@@ -38,7 +39,9 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
   await page.route('https://cloudmock.invalid/**', answer);
   };
   let revision = 0;
-  const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null };
+  const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null,
+    /** Who saved last, and whether a save that lands is left without its answer. */
+    by: owner, silent: false };
   const advance = () => { state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++revision).toISOString(); };
   const answer = async (route: Route) => {
     const request = route.request(), url = new URL(request.url());
@@ -48,7 +51,7 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
     if (url.pathname === '/rest/v1/team_members') return respond([{ team_id: team, user_id: owner, display_name: 'Operator', role: 'owner', joined_at: state.token }]);
     // A database without team designs (live-publishing G5): its team reads go as before.
     if (url.pathname === '/rest/v1/rpc/team_designs_state' || url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
-    if (url.pathname === '/rest/v1/team_productions') return respond(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: owner, doc: state.doc }] : []);
+    if (url.pathname === '/rest/v1/team_productions') return respond(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: state.by, doc: state.doc }] : []);
     // The page saves with 0124's v2 function (#2615); this mock answers it as the old one, refusals with
     // their document, which the page still takes as it is.
     url.pathname = url.pathname.replace(/\/rpc\/team_production_save_v2$/, '/rpc/team_production_save');
@@ -57,8 +60,9 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
       await state.hold;
       if (state.fail) return respond({ message: 'Injected team save failure', code: 'XX000' }, 503);
       const body = request.postDataJSON();
-      if (body.p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: owner, doc: state.doc });
-      state.doc = structuredClone(body.p_doc); advance();
+      if (body.p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: state.by, doc: state.doc });
+      state.doc = structuredClone(body.p_doc); state.by = owner; advance();
+      if (state.silent) return;
       return respond({ saved: true, updated_at: state.token, updated_by: owner, doc: state.doc });
     }
     if (url.pathname === '/rest/v1/documents' && request.method() === 'POST') return respond({ body: request.postDataJSON().body });
@@ -368,6 +372,23 @@ test('a teammate changing another field of the cue being typed keeps both, at ev
   teammateValues(state, ids.cues[0], { f0: 'Theirs' }); advance();
   await page.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
   await expect(first).toHaveValue('Theirs');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a save that lands as the page reloads, then a teammate changing the field back: the notice names what went over theirs (#4591)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  const before = structuredClone(serverValues(state, ids.cues[0]))!;
+  state.silent = true;
+  await page.getByTestId('cue-field-f0').fill('Mine');
+  await expect.poll(() => serverValues(state, ids.cues[0])?.f0, { message: 'the save landed, unanswered', timeout: 15_000 }).toBe('Mine');
+  await settleDurableWrites(page);
+  state.silent = false;
+  teammateValues(state, ids.cues[0], before); state.by = '00000000-0000-4000-8000-000000000002'; advance();
+  await page.reload();
+  const title = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.graphics[0].template.fields.find(f => f.field === 'f0')!.title, ids.show);
+  await expect(page.getByText(`Its change to “${title}” in the cue “Alpha” was put on top of it. Check it, in case it had been changed back.`)).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => serverValues(state, ids.cues[0])?.f0, { timeout: 15_000 }).toBe('Mine');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -1115,6 +1136,25 @@ test('team inverse retries a failed save and refuses a conflicting teammate rund
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('a teammate’s save that crosses the press of cues in a spreadsheet stands and is named (#4636)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await makeFile(page, 'History.xlsx');
+  await typeInFile(page, 'History.xlsx', 'Guests', { Alpha: { Title: 'From the file' }, Beta: { Title: 'From the file' } });
+  await page.getByTestId('cue-book-read').click();
+  await expect(page.getByTestId('cue-book-change')).toHaveText('Change 2 cues');
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await page.getByTestId('cue-book-change').click();
+    await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    teammateValues(state, ids.cues[0], { f1: 'Theirs' }); advance();
+  } finally { release(); }
+  await expect(page.getByTestId('rundown-note')).toContainText('1 cue changed from History.xlsx. Changed by somebody else at the same time, so left as they are: Alpha.');
+  expect([serverValues(state, ids.cues[0])?.f1, serverValues(state, ids.cues[1])?.f1]).toEqual(['Theirs', 'From the file']);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('team metadata CAS retry preserves metadata and a recovered forward save becomes one acknowledged step', async ({ page }) => {
   const { ids, state, advance } = await teamBackend(page), before = await snapshot(page, ids.show);
   await duplicate(page); await expect.poll(() => state.doc?.cues?.length).toBe(4);
@@ -1752,4 +1792,78 @@ test('a choice that landed hides no later one, in another tab and after a reload
   await expect(tick).not.toBeChecked();
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await other.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+/** Type into the box `typed` names and leave for `hash` in the same moment, before the idle save. */
+const typeAndGo = (page: Page, typed: { testid: string; text: string }, hash: string) => page.evaluate(({ typed, hash }) => {
+  const box = document.querySelector<HTMLInputElement>(`[data-testid="${typed.testid}"]`)!;
+  box.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, typed.text);
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  window.location.hash = hash;
+}, { typed, hash });
+const storedCue = (page: Page, ids: { show: string; cues: string[] }) => page.evaluate(async ids =>
+  (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === ids.show)!.cues!.find(c => c.id === ids.cues[0])!, ids);
+
+test('text typed just before the page changes is what the next page shows, takes and saves over (#4609)', async ({ page }) => {
+  const ids = await seed(page);
+  await select(page, 'Alpha');
+  await expect(page.getByTestId('cue-field-f0')).not.toHaveValue('Typed and gone');
+  await typeAndGo(page, { testid: 'cue-field-f0', text: 'Typed and gone' }, `#/operate/${ids.show}`);
+
+  const cue = page.getByTestId('dock-cue').filter({ hasText: 'Alpha' });
+  const box = (field: string) => page.getByTestId('operate-text').getByTestId(`operate-field-${field}`);
+  await cue.getByTestId('dock-cue-select').click();
+  await expect(box('f0')).toHaveValue('Typed and gone');
+  expect((await storedCue(page, ids)).values.f0).toBe('Typed and gone');
+  await cue.getByTestId('dock-take').click();
+  await expect(page.locator('[data-testid="operate"] iframe[title="Guests"]').last().contentFrame().locator('body')).toContainText('Typed and gone');
+
+  // Typing goes on over it, and back to the production page the same way.
+  await typeAndGo(page, { testid: 'operate-field-f1', text: 'And the second' }, `#/production/${ids.show}`);
+  await select(page, 'Alpha');
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue('Typed and gone');
+  await expect(page.getByTestId('cue-field-f1')).toHaveValue('And the second');
+  expect((await storedCue(page, ids)).values).toMatchObject({ f0: 'Typed and gone', f1: 'And the second' });
+  await expect(page.getByTestId('rundown-note')).toHaveCount(0);
+
+  await typeAndGo(page, { testid: 'cue-label', text: 'Renamed and gone' }, `#/dock/${ids.show}`);
+  await expect(page.getByTestId('dock-cue').filter({ hasText: 'Renamed and gone' })).toBeVisible();
+});
+
+test('a team production\'s text typed just before the page changes is there too, and an older owed edit is not put over it (#4609)', async ({ page }) => {
+  const { ids, state } = await teamBackend(page);
+  await select(page, 'Alpha');
+  const kept = () => page.evaluate(async id => {
+    const { libraryInUse } = await __noacgImport('/src/model/durableStore.ts');
+    return JSON.parse(localStorage.getItem('spx-gfx-owed-cue-edits@' + libraryInUse()) ?? '{}').shows?.[id]?.fields.values.f0 ?? null;
+  }, ids.show);
+  // The second page is Operate, whose edit is typed as the production page opens again.
+  await typeAndGo(page, { testid: 'cue-field-f0', text: 'Typed first' }, `#/operate/${ids.show}`);
+  await page.getByTestId('dock-cue').filter({ hasText: 'Alpha' }).getByTestId('dock-cue-select').click();
+  await expect(page.getByTestId('operate-field-f0')).toHaveValue('Typed first');
+  const server = () => state.doc?.cues?.find(c => c.id === ids.cues[0])?.values.f0;
+  await expect.poll(server).toBe('Typed first');
+  // An edit a page of this production left owed over the text there now, as after a save that never landed.
+  await page.evaluate(async ({ show, cue }) => {
+    const { libraryInUse } = await __noacgImport('/src/model/durableStore.ts');
+    const text = { label: cue.label, note: cue.note ?? null, values: cue.values };
+    (await __noacgImport('/src/model/owedCueEdit.ts')).keepOwedCueEdit(show, { cueId: cue.id, bases: [text], fields: { ...text, values: { ...text.values, f0: 'Older owed text' } } }, libraryInUse());
+  }, { show: ids.show, cue: await storedCue(page, ids) });
+  expect(await kept()).toBe('Older owed text');
+
+  // Every notice the page shows on the way counts, one that goes again at once too.
+  const notices = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    new MutationObserver(() => { const note = document.querySelector('[data-testid="rundown-note"]')?.textContent; if (note) seen.add(note); })
+      .observe(document.body, { subtree: true, childList: true, characterData: true });
+    return seen;
+  });
+  await typeAndGo(page, { testid: 'operate-field-f0', text: 'Newest text' }, `#/production/${ids.show}`);
+  await select(page, 'Alpha');
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue('Newest text');
+  await expect.poll(kept, 'the older edit is let go, not offered').toBeNull();
+  await expect.poll(server).toBe('Newest text');
+  expect(await notices.evaluate(seen => [...seen])).toEqual([]);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

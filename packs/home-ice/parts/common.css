@@ -14,7 +14,7 @@
   --ice: #eaf3f7;
   --paper: #ffffff;
   --dim: #5b7282;
-  --red: #cf2233;
+  --accent: #cf2233;
   --line: #2a5fb8;
   --scale: 1;
   --font-heading: 'Alumni Sans Collegiate One', 'Alumni Sans', 'Arial Narrow', sans-serif;
@@ -43,7 +43,7 @@ html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; backgro
 .cuff { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, var(--s) 0 26%, transparent 26% 38%, var(--s) 38% 62%, transparent 62% 74%, var(--s) 74%); }
 /* Sewn letters: the face, and beneath it the wider piece of cloth it is sewn to. */
 .twill { position: relative; z-index: 0; display: inline-block; font-family: var(--font-heading); font-weight: 400; font-synthesis: none; text-transform: uppercase; color: var(--t); white-space: nowrap; }
-.twill::before { content: attr(data-t); position: absolute; left: 0; top: 0; z-index: -1; color: var(--o); -webkit-text-stroke: 0.09em var(--o); text-shadow: 0.02em 0.05em 0 rgba(0, 0, 0, 0.28); }
+.twill::before { content: attr(data-t); position: absolute; left: 0; top: 0; z-index: -1; color: var(--o); -webkit-text-stroke: 0.09em var(--o); }
 /* A name bar sewn on, with its row of stitches. */
 .bar { position: relative; background: var(--s); color: var(--n); }
 .bar::after { content: ''; position: absolute; left: 5px; right: 5px; top: 5px; bottom: 5px; border: 2px dashed var(--n); opacity: 0.45; pointer-events: none; }

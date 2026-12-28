@@ -1,0 +1,39 @@
+// NoaCG's kits as data: which graphics each one starts with. The graphics themselves are made by
+// `noacg scaffold`'s own route, by type and design. The sets of NoaCG's own events are packs on
+// noacg.studio, and one Excel file fills all graphics of a set. scripts/build-shared.mjs runs this.
+import duelCup from '../../public/packs/duel-cup.noacgpack.json';
+import homeGround from '../../public/packs/home-ground.noacgpack.json';
+import homeIce from '../../public/packs/home-ice.noacgpack.json';
+import squadCup from '../../public/packs/squad-cup.noacgpack.json';
+import toonCup from '../../public/packs/toon-cup.noacgpack.json';
+import { paletteById } from '../../src/model/wizard';
+import { PACKS, resolvePack } from '../../src/templates/packs';
+import { typeById } from '../../src/templates/types/registry';
+
+/** The kits that look best stand first. */
+const BEST = ['sticker-quiz', 'showtime-quiz', 'arcade-quiz', 'election'];
+const rank = ({ id }: { id: string }) => (BEST.includes(id) ? BEST.indexOf(id) : BEST.length);
+
+const notConnected = (publisher: string) => `Drawn by NoaCG. Not connected to or endorsed by ${publisher}.`;
+/** Each with the place of its Excel file, as in src/control/kitSheets.ts. */
+const SETS = [
+  { set: 'duel-cup', pack: duelCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
+  { set: 'toon-cup', pack: toonCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
+  { set: 'squad-cup', pack: squadCup, sheet: 'squad-cup/squad-sheet', note: notConnected('Valve') },
+  { set: 'home-ground', pack: homeGround, sheet: 'home-ground/home-ground-sheet' },
+  { set: 'home-ice', pack: homeIce, sheet: 'home-ice/home-ice-sheet' },
+];
+const sets = SETS.map(({ set, pack, sheet, note }) => ({
+  id: set, name: pack.name, description: pack.description, set, sheet, ...(note && { note }),
+  graphics: pack.graphics.map(({ name, type }) => ({ type, design: `${set}/${name}`, name, starter: true })),
+}));
+
+const made = [...PACKS].sort((a, b) => rank(a) - rank(b)).map((pack) => {
+  // As the wizard does it: the kit's colors only where they are drawn for its designs.
+  const palette = pack.paletteId && paletteById(pack.paletteId).styleTags.includes(pack.family) ? pack.paletteId : undefined;
+  const graphics = resolvePack(pack).map(({ typeId, designId }) => ({ type: typeId, design: designId, name: typeById(typeId)!.name, starter: pack.starter.includes(typeId) }));
+  // The starter's own order first: its first graphic is the picture of the kit.
+  const place = (one: { type: string }) => (pack.starter.includes(one.type) ? pack.starter.indexOf(one.type) : pack.starter.length);
+  return { id: pack.id, name: pack.name, description: pack.description, ...(palette && { palette }), graphics: graphics.sort((a, b) => place(a) - place(b)) };
+});
+export const kits = [...made.slice(0, BEST.length), ...sets, ...made.slice(BEST.length)];

@@ -148,3 +148,6 @@ src/video/textChecks.js text eol=lf
 # Third-party OGraf packages kept byte for byte: their sha256 is pinned in PROVENANCE.md and the
 # tests, so no checkout may rewrite their line endings.
 e2e/fixtures/ograf-library/** -text
+
+# Creator's copy of Studio's spreadsheet readers and kits (creator/scripts/build-shared.mjs).
+creator/src/shared/* text eol=lf

@@ -422,6 +422,8 @@ The page:
   copy of this module's arithmetic), so a reload is recovered off the hosted plane as well.
   `docs/SPORTS_PACK.md` carries the per-plane table. A relay-driven browser source recovers a
   reload as well, by the bounded off-air replay in `control/localReceiver.ts`.
+  A value its template throws on costs only itself there: the page comes back with the newest
+  values the template can take, and is always shown again.
 - **A DEBATE BOARD'S TWO SPEAKING CLOCKS carry the same origin, and the STAMP says which one is
   running.** Everything above applies twice on the speaking-timer type (dc01), where two clocks
   alternate — and the hard part is not the arithmetic but "who has the floor", which is the
@@ -613,6 +615,9 @@ The production page presents:
     run the newest Take says off and none says on, and sends nothing. The rules, and where the
     PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
     An output on the older row-id road says nothing of what it has run, so there the marker stays.
+    With several screens (or a timed cue) on one graphic, the last cue row in the log is what each
+    page marks, its own rows included: an answer that comes later never marks over it. The rules
+    are at the top of `control/markerSender.ts` (#4565).
   - **Update** — send the selected cue's edited values to its layer without replaying it
     (`update`). Legal only while that cue is the one on air on its layer: pushing another
     cue's data onto a live layer would be a take nobody asked for.
@@ -1101,6 +1106,21 @@ against it for now, because it would cost more in broken presets than it saves i
 
 ## Known limits (deliberate, documented)
 
+- **A hidden output page draws nothing, but its time passes** (#4619). An OBS source whose scene
+  is not shown says `hidden` and gets no frames, while commands still arrive. The live-control
+  script moves each graphic's GSAP clock on by the time that passed
+  (`src/assets/hiddenTime.ts`), so at the return what went off is over and a Take from just now
+  is part way. A page away for over a minute runs its timers once a minute, in OBS too, so its
+  connection may drop. It reads the log at the return, and a command sent before then runs at the
+  time it was sent (`src/output/lateness.ts`, `lateRows` in `src/output/stage.ts`); what was under
+  way already keeps its place. OGraf packages get `skipAnimation` on a Take, a step and an Out
+  instead. Left as they are: a graphic that animates with its own `requestAnimationFrame` loop, a credits roll of
+  imported artwork taken while hidden (it starts at the return), an action or new data that a
+  package animates (it can play at the return), late commands on a production without the numbered
+  log, or that the live channel itself delivers after a computer slept, and exported OGraf packages.
+  An exported HTML page carries the same clock (`src/control/hiddenPage.ts`), and its relay block
+  runs late rows the same way; a file exported before 27 December 2026 needs a new export. OBS may
+  show the last picture it drew until the page's first new frame.
 - **The command log is not publicly readable** since migration 0066 (2026-09-24). Until then
   `0008`'s `using (true)` read let any holder of the anon key page through every production's
   log via PostgREST. Followers now receive rows as `row` broadcasts on the private
