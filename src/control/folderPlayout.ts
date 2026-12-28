@@ -124,13 +124,16 @@ export interface FolderPage {
   /** An OSC cue's On Out message, sent once; absent, nothing is sent on Out. */
   controlOut?: (cue: ShowCue) => Promise<MemberTake>;
   /** A cue's own Take, as its TAKE button runs it; 'uncertain' when a server cue's may still air. */
-  takeCue: (cue: ShowCue) => Promise<'uncertain' | void>;
+  takeCue: (cue: ShowCue, press?: number) => Promise<'uncertain' | void>;
   /** The page's sender (`sendVerb`). */
   send: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   /** The same for the Outs of a One-by-one step that has a next cue: dropped when late and the server
    *  cannot be reached, as its Take is (#4830). Called at the press; what it returns sends them. */
   stepOuts: () => FolderPage['send'];
   /** Whether a late Out for one cue goes (./graphicVerbs.ts). */
+  /** ./graphicVerbs.ts `pressed` and `outOf`: a cue's Take that still waits is not sent after a later Out. */
+  pressed?: () => number;
+  outOf?: (cueIds: readonly string[], press?: number) => void;
   judgeOut: (graphic: string, cueId: string) => Promise<{ goes: boolean; up?: string; later?: true }>;
   /** Up on air as the next press meets it, this page's own presses still out included. */
   isUp: (graphic: string) => boolean;
@@ -644,6 +647,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const p = page();
     const run = runs.get(folder.id);
     if (run && !run.stop) stopRun(run, 'out');
+    p.outOf?.((p.members.get(folder.id) ?? []).map((c) => c.id));
     const ends = p.others && canWait(folder, p.members.get(folder.id) ?? []) ? newEnds(folder.id) : null;
     if (ends) endsBook.made(ends);
     const elsewhere = ends && endElsewhere(p, folder, ends);
@@ -748,6 +752,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (runs.has(folder.id)) return;
     const p = page();
     const makeWay = p.stepOuts();
+    const press = p.pressed?.();
     const name = p.folderName(folder);
     const up = new Set((p.members.get(folder.id) ?? []).filter((c) => onAirNow(p, c)).map((c) => c.id));
     const next = folderStep(p.stepMembers(folder.id), p.folderSteps[folder.id], up);
@@ -780,6 +785,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         if (sent.ok) again = leftAlone(sent).length > 0;
         return sent;
       };
+      p.outOf?.(off.map((c) => c.id), press);
       if (!(await offWith(p, off, cue && { next: cue, send }))) return;
       // One of them was pressed again after this press, or is up again: what is pressed last stands.
       if (cue && (again || off.some((c) => isGraphicCue(c) && p.isUp(p.graphicOf(c) ?? '')))) {
@@ -794,7 +800,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         return;
       }
       if (run.stop) return;
-      const took = await p.takeCue(cue);
+      const took = await p.takeCue(cue, press);
       // Out or All out came while the take was on its way: what it put up goes back off, and the
       // folder stays back at the top, where Out put it, whatever that take remembered.
       if (!run.stop) return;

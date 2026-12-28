@@ -1978,12 +1978,13 @@ export function subscribeStillSending(listener: () => void): () => void {
 }
 
 /** Per production slug and graphic, the presses of this page on the numbered road still out (sent
- *  or waiting in their lane), each with what ends it: a later press that REPLACES the graphic ends
- *  every earlier one there (#2655 R7, newest wins), but a Play that may be dropped ends no press made
- *  only of Outs (`outs`, #4830 L7). Ending one stops further attempts and ends a
+ *  or waiting in their lane), each with what a later press that REPLACES the graphic does to it: it
+ *  ends it (#2655 R7, newest wins), but one that only took the graphic off goes on for its other
+ *  graphics (#4878), since the server leaves out the graphic pressed since. A Play that may be dropped
+ *  ends no press made only of Outs (`outs`, #4830 L7). Ending one stops further attempts and ends a
  *  wait in its lane; an attempt already on its way gets its answer, as before. All out is never
  *  in here: no later press ends the panic control. */
-const laneEnders = new Map<string, Map<() => void, { outs: boolean }>>();
+const laneEnders = new Map<string, Map<object, { press: number; replacedBy: (key: string) => boolean; outs: boolean }>>();
 
 /** What a late press asks (./latePress.ts), in a browser. */
 const browserOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -2197,6 +2198,8 @@ async function sendControlVerbOnce(opts: {
   const graphicOf = (key: string) => key.slice(opts.slug.length + 1);
   const replacing = !!sender && keys.every((key) => replacesGraphic(opts.items, graphicOf(key)));
   const replaced = new Set(replacing ? keys : []);
+  /** Where an earlier press goes on for its other graphics (#4878): this one does not wait behind it. */
+  const passes = new Set<string>();
   // A PLAY OR TAKE IS DROPPED once it is late and the server cannot be reached (#4830). Only the batch
   // that plays: a later one holds only Outs, which are sent until they land, unless they are part
   // of a folder's step or a Ready. A later Take ends those (`spared`).
@@ -2215,8 +2218,22 @@ async function sendControlVerbOnce(opts: {
   };
   if (sender && !opts.allOut) {
     // One that may be dropped ends no Out: the Out must land if this press does not (#4830 L7).
-    for (const key of replaced) for (const [earlier, { outs }] of [...(laneEnders.get(key) ?? [])]) if (!(watched && outs)) earlier();
-    for (const key of keys) laneEnders.set(key, (laneEnders.get(key) ?? new Map()).set(end, { outs: spared }));
+    for (const key of replaced) {
+      for (const { press, replacedBy, outs } of [...(laneEnders.get(key)?.values() ?? [])]) {
+        // A later batch of a press leaves after its first: what was pressed since stands over it.
+        if (press < sender.press && !(watched && outs) && !replacedBy(key)) passes.add(key);
+      }
+    }
+    const left = new Set(keys);
+    const replacedBy = (key: string) => {
+      left.delete(key);
+      const graphic = graphicOf(key);
+      const onlyOff = opts.items.every((item) => item.graphic !== graphic || item.msg.t === 'stop' || (item.msg.t === 'cue' && !item.msg.cue));
+      const ends = !onlyOff || left.size === 0;
+      if (ends) end();
+      return ends;
+    };
+    for (const key of keys) laneEnders.set(key, (laneEnders.get(key) ?? new Map()).set(end, { press: sender.press, replacedBy, outs: spared }));
   }
   const pressStop = eitherSignal(stop, dropped.signal);
   const laneStop = eitherSignal(pressStop.signal, landedRow.signal, laneEnd.signal);
@@ -2250,6 +2267,7 @@ async function sendControlVerbOnce(opts: {
       const settled = await sendSeqVerb(opts.slug, wire, session, sender, { ...resend, stillNewest: () => !superseded }, !!opts.allOut, {
         held,
         replaces: (key) => replaced.has(key),
+        passes: (key) => passes.has(key),
         laneStop: opts.allOut ? landedRow.signal : laneStop.signal,
         stop: heldAllOut ? ownAllOutStop : opts.allOut ? new AbortController().signal : pressStop.signal,
         outs: spared,
@@ -2539,7 +2557,7 @@ async function sendSeqVerb(
   sender: SenderBody,
   resend: { deadline: number; stillNewest: () => boolean },
   allOut: boolean,
-  lane: { held: boolean; replaces: (key: string) => boolean; laneStop: AbortSignal; stop: AbortSignal; settled: AbortSignal; outs: boolean; late?: { ready: () => Promise<void>; goNow: AbortSignal } },
+  lane: { held: boolean; replaces: (key: string) => boolean; passes: (key: string) => boolean; laneStop: AbortSignal; stop: AbortSignal; settled: AbortSignal; outs: boolean; late?: { ready: () => Promise<void>; goNow: AbortSignal } },
 ): Promise<{ skipped: string[]; superseded: boolean }> {
   const graphics = Object.keys(sender.base);
   const keys = graphics.map((graphic) => `${slug}:${graphic}`);
@@ -2603,7 +2621,7 @@ async function sendSeqVerb(
     return send(laneState);
   };
   try {
-    await (allOut ? leave({ waitedBehindHeld: false }) : seqQueue.run(keys, leave, { held, replaces: lane.replaces, stop: lane.laneStop, outs: lane.outs, keepsOuts: !!lane.late }));
+    await (allOut ? leave({ waitedBehindHeld: false }) : seqQueue.run(keys, leave, { held, replaces: lane.replaces, passes: lane.passes, stop: lane.laneStop, outs: lane.outs, keepsOuts: !!lane.late }));
   } catch (e) {
     if (isDropped(e)) throw droppedError(Array.from({ length: tried }, (_, i) => i).every((i) => rolledBack.has(i) || noNetwork.has(i)));
     if (!left) throw notSentError((e as Error).message);

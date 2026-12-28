@@ -6219,3 +6219,195 @@ test('#4864: a Take of the cue pressed after a waiting Out stands', async () => 
   assert.deepEqual(await out, { ok: false, note: '' });
   assert.equal(stopsOf(r), 0);
 });
+
+// ── A Take that waited never follows a later Out (#4878, evidence/fix-4878.md T1 to T7) ─────────
+
+const TYPED = { schemaId: 's', values: {} };
+/** Cues whose save is waited for before their Take is sent. */
+const slowCue = (id, graphic) => graphicCue(id, graphic, {}, { typed: TYPED });
+const slowRig = (more = {}) => rig({ flushHeld: true, typedSends: {}, liveCue: { Strap: 'c0' }, ...more });
+const sentOf = (r) => r.log.filter(([k]) => k === 'send' || k === 'here').map(([, what]) => what);
+const plays = (r) => sentOf(r).filter((what) => what.includes('play'));
+const release = async (r) => {
+  for (const f of r.flushes) f.resolve();
+  await settle();
+};
+
+const OUTS = {
+  'a card or the phone': (r) => r.verbs.outGraphic('Strap'),
+  'the cue\'s own button': (r, cue) => r.verbs.press(cue, 'out', 'button'),
+  'a scene\'s Ready': (r, cue) => r.verbs.press(cue, 'out', 'ready'),
+  'the rundown': (r, cue) => r.verbs.out(sel({ selectedCue: cue, selectedGraphic: 'Strap', selectedLayerLive: true })),
+  'the rundown, with nothing up': (r, cue) => r.verbs.out(sel({ selectedCue: cue, selectedGraphic: 'Strap' })),
+  'a removal': (r) => r.verbs.takeOff('Strap'),
+  'a folder': (r, cue) => r.verbs.outOf([cue.id]),
+  'All out': (r) => r.verbs.allOut(),
+};
+
+test('#4878: a Take that waits for its save is not sent after an Out pressed meanwhile, wherever it was pressed, and says nothing', async () => {
+  for (const published of ['slug-1', null]) {
+    for (const [where, out] of Object.entries(OUTS)) {
+      for (const up of [{ Strap: 'c0' }, {}]) {
+        const r = slowRig({ published, liveCue: up });
+        const cue = slowCue('c1', 'Strap');
+        const take = r.verbs.takeGraphic(cue, 'Take');
+        await settle();
+        assert.equal(plays(r).length, 0, 'it waits');
+        void out(r, cue);
+        await settle();
+        const notes = r.notes.length;
+        await release(r);
+        assert.deepEqual(plays(r), [], `${where}, ${published}, ${JSON.stringify(up)}`);
+        assert.equal((await take).replaced, true, where);
+        assert.equal(r.notes.length, notes, where);
+      }
+    }
+  }
+});
+
+test('#4878: a Take waiting for its place and size is not sent after an Out either', async () => {
+  const r = rig({ liveCue: { Strap: 'c0' } });
+  const size = held();
+  r.page.appearanceOf = () => size.promise;
+  const take = r.verbs.takeGraphic(graphicCue('c1', 'Strap'), 'Take');
+  await settle();
+  void r.verbs.outGraphic('Strap');
+  size.resolve(undefined);
+  await settle();
+  assert.deepEqual(plays(r), []);
+  assert.equal((await take).replaced, true);
+});
+
+test('#4878: a Take pressed again after the Out goes, once and after it', async () => {
+  const r = slowRig();
+  const cue = slowCue('c1', 'Strap');
+  void r.verbs.takeGraphic(cue, 'Take');
+  await settle();
+  void r.verbs.outGraphic('Strap');
+  void r.verbs.takeGraphic(cue, 'Take');
+  await settle();
+  await release(r);
+  assert.deepEqual(sentOf(r), ['Strap:stop+Strap:cue', 'Strap:update+Strap:play+Strap:cue']);
+});
+
+test('#4878: an Out that is itself still waiting counts from its press: the Take before it ends, the one after it goes', async () => {
+  const r = slowRig({ liveCue: { Strap: 'c1' } });
+  const a = slowCue('c1', 'Strap');
+  const again = r.verbs.takeGraphic(a, 'Take');
+  await settle();
+  void r.verbs.takeGraphic(graphicCue('c2', 'Strap'), 'Take');
+  await settle();
+  void r.verbs.press(a, 'out', 'button');
+  await settle();
+  const last = r.verbs.takeGraphic(a, 'Take');
+  await settle();
+  assert.equal(plays(r).length, 1, 'only the Take of the other cue is out');
+  await release(r);
+  assert.equal((await again).replaced, true);
+  assert.equal(plays(r).length, 2);
+  for (const s of r.sends) s.answer.resolve({ ...noneLeft });
+  assert.equal((await last).ok, true);
+});
+
+test('#4878: an Out made for one cue leaves the waiting Take of another cue on its graphic, and an Out of another graphic every Take', async () => {
+  for (const out of [(r) => r.verbs.press(graphicCue('c0', 'Strap'), 'out', 'button'), (r) => r.verbs.outOf(['c0']), (r) => r.verbs.outGraphic('Score')]) {
+    const r = slowRig();
+    void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+    await settle();
+    void out(r);
+    await settle();
+    await release(r);
+    assert.equal(plays(r).length, 1);
+  }
+});
+
+test('#4878: of two waiting Takes on one layer the later one ends up on air, whichever save ends first', async () => {
+  for (const first of [0, 1]) {
+    const r = slowRig({ liveCue: { Bug: 'b0', Board: 'k0' } });
+    r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+    r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+    void r.verbs.takeGraphic(slowCue('b1', 'Bug'), 'Take');
+    void r.verbs.takeGraphic(slowCue('k1', 'Board'), 'Take');
+    await settle();
+    for (const i of [first, 1 - first]) {
+      r.flushes[i].resolve();
+      await settle();
+    }
+    // The earlier Take carries an Out of Board, which must not end the Take of Board pressed after it.
+    assert.ok(sentOf(r).at(-1).includes('Bug:stop') && sentOf(r).at(-1).includes('Board:play'), sentOf(r).join(' / '));
+    assert.equal(plays(r).length, first === 0 ? 2 : 1);
+  }
+});
+
+test('#4878: a later Take of the same graphic that was sent ends the one still waiting', async () => {
+  const r = slowRig();
+  const slow = r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+  await settle();
+  void r.verbs.takeGraphic(graphicCue('c2', 'Strap'), 'Take');
+  await release(r);
+  assert.equal((await slow).replaced, true);
+  assert.equal(plays(r).length, 1);
+});
+
+test('#4878: an Out nobody pressed, as a timed cue\'s, does not end a waiting Take', async () => {
+  const r = slowRig();
+  void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+  await settle();
+  void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'stop' } }, { graphic: 'Strap', msg: { t: 'cue', cue: null } }]], 'Out');
+  await release(r);
+  assert.equal(plays(r).length, 1);
+});
+
+test('#4878: another screen\'s Out heard while a Take waits ends it and says why; an own row, one heard before, a folder\'s ending stop and a reload\'s old rows do not', async () => {
+  const stop = (more = {}) => [{ graphic: 'Strap', msg: { t: 'stop', oid: 'x', ...more } }];
+  const run = async (hear, more = {}) => {
+    const r = slowRig(more);
+    const take = r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+    await settle();
+    hear(r);
+    await release(r);
+    r.sends.at(-1)?.answer.resolve({ ...noneLeft });
+    return { r, took: await take };
+  };
+  const { r, took } = await run((x) => x.verbs.heard(stop()));
+  assert.deepEqual(plays(r), []);
+  assert.deepEqual(took, { ok: false, note: 'Strap was changed from another screen, so air did not change. Press again if you still want it.', stale: true });
+  for (const [why, hear, more] of [
+    ['its own row', (x) => x.verbs.heard(stop()), { ioWith: { sentHere: () => true } }],
+    ['heard on the other road already', (x) => x.verbs.heard(stop(), () => true)],
+    ['a folder ending', (x) => x.verbs.heard(stop({ ends: { id: 'p', of: 'f', idle: true } }))],
+    ['another graphic', (x) => x.verbs.heard([{ graphic: 'Score', msg: { t: 'stop' } }])],
+  ]) assert.equal((await run(hear, more)).took.ok, true, why);
+  const booting = await run((x) => { const boot = beginBootRead(x.session); x.verbs.heard(stop()); boot.answer({}); boot.end(); });
+  assert.equal(booting.took.ok, true, 'rows read while a reloaded page catches up');
+  const before = slowRig();
+  before.verbs.heard(stop());
+  void before.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+  await settle();
+  await release(before);
+  assert.equal(plays(before).length, 1);
+});
+
+test('#4878: a Take nobody pressed, a timed cue\'s or a publish\'s, ends no waiting Take', async () => {
+  for (const auto of [(r) => r.verbs.takeGraphic(graphicCue('c2', 'Strap'), 'Auto', false, Promise.resolve(true)), (r) => r.verbs.joinGraphic(graphicCue('c2', 'Strap'))]) {
+    const r = slowRig();
+    void r.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');
+    await settle();
+    void auto(r);
+    await settle();
+    await release(r);
+    assert.equal(plays(r).length, 2);
+  }
+});
+
+test('#4878: a step\'s Take keeps the place of its press: an Out pressed before it is made ends it, the step\'s own Outs do not', async () => {
+  for (const ended of [false, true]) {
+    const r = rig();
+    const press = r.verbs.pressed();
+    r.verbs.outOf(['c0'], press);
+    if (ended) void r.verbs.outGraphic('Strap');
+    void r.verbs.take(graphicCue('c1', 'Strap'), press);
+    await settle();
+    assert.equal(plays(r).length, ended ? 0 : 1);
+  }
+});
