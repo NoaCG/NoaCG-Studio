@@ -388,7 +388,7 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   await wipeMyGraphics(page);
   await libraryGraphic(page, 'Glass Mark');
   const gif = (colour: string) => `data:image/gif;base64,R0lGODlhAQABAIAAA${colour}AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`;
-  const [FIRST, SECOND, THIRD] = [gif('P8A'), gif('AD/'), gif('AP8')];
+  const [FIRST, SECOND, THIRD, FOURTH] = [gif('P8A'), gif('AD/'), gif('AP8'), gif('P//')];
   /** The brand saved again with another logo, as the brand editor saves it. */
   const saveBrand = (name: string, data: string) => page.evaluate(async ([name, logo]) => {
     const { addLook, loadLooks, upsertLook } = await __noacgImport('/src/model/packets.ts');
@@ -402,6 +402,7 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   }, [name, data] as const);
   await saveBrand('Logo Night', FIRST);
   await saveBrand('Second Night', THIRD);
+  await saveBrand('Third Night', FOURTH);
   const { showId, scene } = await page.evaluate(async (name) => {
     const m = await __noacgImport('/src/model/shows.ts');
     const { loadGraphics } = await __noacgImport('/src/model/library.ts');
@@ -532,11 +533,19 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
     return Math.max(ready?.v?.n ?? 0, ready?.chg?.v?.n ?? 0);
   };
   const before = await Promise.all(airs.map(version));
-  await page.getByTestId('production-publish-changes').click();
+  // From another page: this one reads which files that publish brought, and goes by them.
+  const other = await page.context().newPage();
+  await other.goto(`/app#/production/${showId}`);
+  await other.getByTestId('production-publish-changes').click({ timeout: 30_000 });
   for (const [i, air] of airs.entries()) await expect.poll(() => version(air), { timeout: 120_000 }).toBeGreaterThan(before[i]);
   await everywhere(SECOND, 'published, not sent');
   await sent(() => page.getByTestId('look-send').click());
   await everywhere(THIRD, 'sent');
+  await other.close();
+  await openLook();
+  await page.getByTestId('look-brand').selectOption({ label: 'Third Night' });
+  await sent(() => page.getByTestId('look-send').click());
+  await everywhere(THIRD, 'the next one sent, after a publish from another page');
   for (const air of airs) {
     const pictures = await seen(air);
     expect(pictures.filter((src) => ![FIRST, SECOND, THIRD].includes(src)), 'never the design without its logo').toEqual([]);
