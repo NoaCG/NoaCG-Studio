@@ -38,7 +38,7 @@ const NOTHING: DrawView = { windows: [], held: null, press: 'none' };
 export default function DrawPage() {
   usePageTitle('Draw');
   const [line, setLine] = useState('');
-  const { source, cameras, open, end } = useSource(setLine);
+  const { source, cameras, open, end, forget } = useSource(setLine);
   const { sender, takeOver } = useSender();
   const [live, setLive] = useState(false);
   const [videoSize, setVideoSize] = useState<{ w: number; h: number } | null>(null);
@@ -146,12 +146,14 @@ export default function DrawPage() {
   const freeze = () => {
     const el = video.current;
     if (!canFreeze || !el?.videoWidth) return;
+    forget();
     const t = trimNow ?? { x: 0, y: 0, w: 1, h: 1 };
     freezeFrom(el, t.x * el.videoWidth, t.y * el.videoHeight, t.w * el.videoWidth, t.h * el.videoHeight);
   };
 
   const openFile = async (file: File) => {
     const mine = ++newest.current;
+    forget();
     setLoading(true);
     try {
       const picture = await createImageBitmap(file);

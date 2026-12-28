@@ -28,6 +28,8 @@ export function useSource(say: (line: string) => void) {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const now = useRef<Source | null>(null);
   const alive = useRef(true);
+  /** The last source asked for: one that opens after something newer was chosen is stopped, not shown. */
+  const asked = useRef(0);
 
   const change = useCallback((next: Source | null) => {
     if (now.current !== next) stop(now.current);
@@ -45,6 +47,7 @@ export function useSource(say: (line: string) => void) {
   }, []);
 
   const open = useCallback(async (kind: SourceKind, deviceId?: string) => {
+    const mine = ++asked.current;
     try {
       const size = { width: { ideal: 3840 }, height: { ideal: 2160 } };
       const stream = kind === 'camera'
@@ -55,7 +58,7 @@ export function useSource(say: (line: string) => void) {
           selfBrowserSurface: 'exclude',
         } as DisplayMediaStreamOptions);
       const next: Source = { kind, stream, deviceId: stream.getVideoTracks()[0]?.getSettings().deviceId };
-      if (!alive.current) return stop(next);
+      if (!alive.current || asked.current !== mine) return stop(next);
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         if (now.current !== next) return;
         change(null);
@@ -65,9 +68,16 @@ export function useSource(say: (line: string) => void) {
       say('');
       if (kind === 'camera') setCameras((await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'));
     } catch (error) {
-      if (alive.current) say(whyNot(kind, error));
+      if (alive.current && asked.current === mine) say(whyNot(kind, error));
     }
   }, [say, change]);
 
-  return { source, cameras, open, end: useCallback(() => change(null), [change]) };
+  return {
+    source,
+    cameras,
+    open,
+    end: useCallback(() => change(null), [change]),
+    /** A picture was chosen: a source still waiting for permission no longer replaces it. */
+    forget: useCallback(() => { asked.current += 1; }, []),
+  };
 }

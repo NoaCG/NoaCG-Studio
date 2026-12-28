@@ -131,6 +131,23 @@ test('Take waits for a pasted picture, and the newest one wins', async ({ page }
   await expect(button(page, 'Freeze')).toBeEnabled();
   await letOpen(2);
   await expect(button(page, 'Freeze')).toBeEnabled();
+
+  // And a picture opened while a camera waits for permission stays: the camera comes too late.
+  await page.evaluate(() => {
+    const open = navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia = async () => {
+      await new Promise((allow) => { Object.assign(window, { allow }); });
+      const stream = await open.call(navigator.mediaDevices, { video: true });
+      Object.assign(window, { late: stream.getVideoTracks()[0] });
+      return stream;
+    };
+  });
+  await button(page, 'Camera').click();
+  await paste('blue');
+  await page.evaluate(() => (window as unknown as { allow: () => void }).allow());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { late?: MediaStreamTrack }).late?.readyState)).toBe('ended');
+  await letOpen(3);
+  await expect(button(page, 'Take')).toBeEnabled();
 });
 
 test('the picture window changes on Take and Marks off alone', async ({ page }) => {
