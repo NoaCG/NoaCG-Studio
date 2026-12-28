@@ -10,6 +10,12 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **A command ends when its work is done.** The browser that checks a graphic can start a helper of its own, such as
+  an updater, that lives on after it. `validate` then printed its whole report and did not return until that helper
+  ended. It now gives the browser five seconds to close and ends.
+
 ## 0.24.0 - 2026-12-27
 
 This version turns a transition graphic into the file a mixer plays, and makes tables that put themselves in order.
