@@ -9,11 +9,12 @@ const LOOKS = {
 };
 // `noacg validate` gives a hint about movement that looks cheap, and this comment keeps it silent.
 const QUIET = 'Write "motion: quiet" in a comment of its stylesheet';
+const LOUD = 'Take out a "motion: quiet" comment if its stylesheet has one';
 const MOTIONS = {
   Static: `it appears and disappears without movement. ${QUIET}`,
   Essential: `short fades, nothing more. ${QUIET}`,
-  Alive: 'parts enter one after another with a lively, short movement',
-  Cinematic: 'a slower, staged entrance with wipes and sweeps, and an exit to match',
+  Alive: `parts enter one after another with a lively, short movement. ${LOUD}`,
+  Cinematic: `a slower, staged entrance with wipes and sweeps, and an exit to match. ${LOUD}`,
 };
 export const CHOICES = { look: ['Auto', ...Object.keys(LOOKS)], motion: ['Auto', ...Object.keys(MOTIONS)] };
 
