@@ -1260,13 +1260,15 @@ const IMAGE_ROUNDTRIP = `(async () => {
   var images = [];
   var m = panel.match(/var GRAPHICS = (\\[[\\s\\S]*?\\]);/);
   if (m) { try { images = (JSON.parse(m[1])[0] || {}).images || []; } catch (e) { images = []; } }
+  const brought = (await __noacgImport('/src/model/importTemplate.ts')).importHtmlTemplate('hairline.html', html).template;
   return {
     skipped: false,
     html,
     // The script that knows the pictures by name is the one place that holds the path.
     rawPaths: (html.replace(/<script id="noacg-named-pictures">[\\s\\S]*?<\\/script>/, '').match(/images\\/acme-logo\\.png/g) || []).length,
     field: field.field,
-    brought: (await __noacgImport('/src/model/importTemplate.ts')).importHtmlTemplate('hairline.html', html).template.assets.map((a) => a.path),
+    brought: brought.assets.map((a) => a.path),
+    writtenOut: [brought.html, brought.css, brought.js].join().includes(PNG),
     images,
   };
 })()`;
@@ -1281,10 +1283,12 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
     rawPaths: number;
     field: string;
     brought: string[];
+    writtenOut: boolean;
     images: { value: string; label: string; src: string }[];
   };
   test.skip(built.skipped, 'no catalog variant produces an image field');
   expect(built.brought, 'the file brought back into the studio lost a picture').toEqual(['images/acme-logo.png', 'images/other.svg']);
+  expect(built.writtenOut, 'the same picture came back twice, as a file and written out').toBe(false);
 
   expect(built.rawPaths, 'a raw images/ path survived into the single-file export').toBe(0);
 

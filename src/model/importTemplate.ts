@@ -204,6 +204,11 @@ export function importHtmlTemplate(
     return '';
   });
 
+  // The file wrote each of those pictures out where it is used as well. By its path again, it is one
+  // picture and not two, which could put the graphic over its size limit.
+  const byPath = (text: string) => pictures.reduce((out, { path, data }) => out.split(data as string).join(path), text);
+  html = byPath(html);
+
   // Standard external refs (css/template.css, js/gsap.min.js, js/template.js) so the
   // exported package works — no-ops when they already exist or there is no <head>.
   html = ensureExternalRefs(html);
@@ -226,8 +231,8 @@ export function importHtmlTemplate(
       resolution: detection.resolution ?? fallback,
       fps: detection.fps ?? DEFAULT_GRAPHICS_FORMAT.fps,
       html,
-      css: [extra?.css, ...styles].filter(Boolean).join('\n\n'),
-      js: [extra?.js, ...scripts].filter(Boolean).join('\n\n'),
+      css: byPath([extra?.css, ...styles].filter(Boolean).join('\n\n')),
+      js: byPath([extra?.js, ...scripts].filter(Boolean).join('\n\n')),
       fields: parsed?.fields ?? [],
       settings: parsed?.settings ?? { ...DEFAULT_SETTINGS, description: name },
       assets: [...(extra?.assets ?? []), ...pictures],
