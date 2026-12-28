@@ -286,6 +286,8 @@ test('the Takes a folder\'s Out must reach: still out or not confirmed, on Caspa
   takes.mayLeave(four, at, {});
   takes.end(four, { ok: false, uncertain: true });
   const [unsure] = takes.open('c');
+  takes.replaced(at, 'template cue');
+  assert.equal(unsure.over(), false);
   takes.replaced(at);
   assert.equal(unsure.over(), true);
   const obs = takes.begin(c, item);

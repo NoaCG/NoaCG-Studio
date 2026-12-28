@@ -464,15 +464,15 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
 
   /** The members' files that play where no cue is marked, by slot: they may be another person's, so
    *  they are said and not stopped (fix-4919.md M4). */
-  const stillOn = (p: FolderPage, members: readonly ShowCue[]): Map<string, string> => {
-    const found = new Map<string, string>();
+  const stillOn = (p: FolderPage, members: readonly ShowCue[]): Map<string, ShowCue> => {
+    const found = new Map<string, ShowCue>();
     for (const { at, file, stoppedCue } of p.unmarked()) {
       const run = !!stoppedCue && members.some((c) => c.id === stoppedCue);
       const cue = members.find((c) => {
         const item = p.itemOf(c);
         return item?.adapter === 'casparcg' && (run || p.airsAt(c) === at) && namesItem(item.name, file);
       });
-      if (cue) found.set(at, cue.label);
+      if (cue) found.set(at, cue);
     }
     return found;
   };
@@ -698,14 +698,17 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const openTakes = members.filter((c) => isServerCue(c) && p.itemOf(c)?.adapter === 'casparcg')
       .flatMap((cue) => p.openTakes(cue.id).filter((take) => take.unconfirmed || run?.sending !== cue.id).map((take) => ({ cue, take, sentTo: take.slot() })));
     const unmarked = stillOn(p, members);
-    /** The slots this press has emptied, or sent an Out of its own to. */
+    /** What an accepted Out of this press took off: the slot, or for a template's, which leaves a clip
+     *  there alone, that cue on the slot. */
     const emptied = new Set<string>();
+    const empties = (cue: ShowCue, at: string) => emptied.add(p.itemOf(cue)?.kind === 'template' ? `${at} ${cue.id}` : at);
+    const isEmptied = (cue: ShowCue, at: string) => emptied.has(at) || emptied.has(`${at} ${cue.id}`);
     /** The players this note already speaks for. */
     const told = new Set<string>();
     const up = members.filter((c) => isServerCue(c) && onAirNow(p, c)).map((cue) => ({ cue, at: heldAt(p, p.itemOf(cue)?.id ?? '') }));
     for (const { cue, at } of up) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
-      if (off?.ok) emptied.add(at);
+      if (off?.ok) empties(cue, at);
       if (off?.ok || off?.gone) stopped?.outs.push({ at, came: off.ok ? 'off' : 'gone' });
       else if (stopped && off?.unheld) unheld.push({ at, note: off.note, since: stopped.outs.length });
       else if (off) {
@@ -718,9 +721,9 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       if (!sentTo) await take.settled;
       const at = take.slot();
       // An Out accepted above ran behind a Take sent to that slot before the press, and took it off.
-      if (!at || !session.alive() || take.over() || (sentTo && emptied.has(slotAddress(at)))) return [];
-      emptied.add(slotAddress(at));
+      if (!at || !session.alive() || take.over() || (sentTo && isEmptied(cue, slotAddress(at)))) return [];
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`, { at });
+      if (off?.ok) empties(cue, slotAddress(at));
       return off && !off.ok && !off.gone ? [off.note] : [];
     }));
     // Awaited below, after the graphics.
@@ -733,7 +736,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       notes.push(...(await late).flat());
       if (!session.alive()) return;
     }
-    for (const [at, label] of unmarked) if (!emptied.has(at)) notes.push(`${label} is still on ${at}, and this page cannot tell who put it there. All out takes it off.`);
+    for (const [at, cue] of unmarked) if (!isEmptied(cue, at)) notes.push(`${cue.label} is still on ${at}, and this page cannot tell who put it there. All out takes it off.`);
     notes.push(...(await outs));
     const name = p.folderName(folder);
     const said = () => (notes.length ? `Out: ${name} did not take all of it off. ${notes.join(' ')}` : '');

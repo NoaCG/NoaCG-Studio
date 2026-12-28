@@ -1992,6 +1992,25 @@ test('a cue taken again after the press, or All out, drops the Out that waited f
   }
 });
 
+test('two Takes not confirmed on one slot, or one beside a template marked there, each get an Out', async () => {
+  const cues = [...WITH_CLIP(), cue('b', 'b', 'A')];
+  const two = folderRig({ folders: [TOGETHER], cues, items: [vt('vt', 10), vt('b', 10)] });
+  takeOut(two, cues[0]).unsure();
+  takeOut(two, cues[2]);
+  two.hold();
+  const out = two.fp.out(TOGETHER);
+  await settle();
+  two.answer('server out vt', { ok: false, gone: true, unheld: true, note: 'Another clip is on 2-10 now.', accepted: [] });
+  two.answer('server out b');
+  await out;
+  assert.deepEqual(outs(two), ['server out vt "Out of VT" to 2-10', 'server out b "Out of B" to 2-10']);
+  const beside = folderRig({ folders: [TOGETHER], cues, items: [vt('vt', 10), vt('b', 10, { kind: 'template' })] });
+  beside.up('b', 'b');
+  takeOut(beside, cues[0]).unsure();
+  await beside.fp.out(TOGETHER);
+  assert.deepEqual(outs(beside), ['server out b "Out of B"', 'server out vt "Out of VT" to 2-10']);
+});
+
 test('a Take already taken off by this press, refused while its Out waited, or on vMix gets no Out of its own', async () => {
   const cues = WITH_CLIP();
   const marked = folderRig({ folders: [TOGETHER], cues });

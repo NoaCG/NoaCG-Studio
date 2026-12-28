@@ -74,12 +74,13 @@ export interface ServerTakesOut {
   end: (take: ServerTakeOut, outcome: Pick<ServerVerbOutcome, 'ok' | 'uncertain'> | null) => void;
   /** The page has drawn its on-air map as it stands, so its own All out reaches what was answered. */
   drawn: () => void;
-  /** The server accepted something newer on this slot: a Take not confirmed there cannot be what plays. */
-  replaced: (slot: Slot) => void;
+  /** The server accepted something newer on this slot: a Take not confirmed there cannot be what plays.
+   *  `cueId`: only that cue's, for the Out of a template, which leaves a clip there alone. */
+  replaced: (slot: Slot, cueId?: string) => void;
   /** A Take of this cue that is not answered, or not confirmed, so it may be on or still land. */
   mayBeOn: (cueId: string) => boolean;
-  /** The Takes of this cue on CasparCG that a folder's Out must reach (fix-4919.md M1): not answered yet,
-   *  or not confirmed. Not those All out has cut. */
+  /** The Takes of this cue that a folder's Out must reach (fix-4919.md M1): not answered yet, or not
+   *  confirmed. Not those All out has cut, nor one sent to another player than CasparCG. */
   open: (cueId: string) => OpenTake[];
   /** All out was pressed: every Take here, those that never left the page included. */
   stop: () => ServerTakeOut[];
@@ -140,8 +141,8 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
     drawn: () => {
       for (const take of [...undrawn]) drop(take);
     },
-    replaced: (slot) => {
-      for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) {
+    replaced: (slot, cueId) => {
+      for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot) && (cueId === undefined || take.cue.id === cueId)) {
         take.off = true;
         drop(take);
       }
