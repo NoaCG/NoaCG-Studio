@@ -60,7 +60,7 @@ export function createRelayFollower(
     if (!spec) return airing;
     if (stands && stands.doubt) return airing;
     const held = value === undefined ? spec.seed : value;
-    if (time.runs(held)) return spec.countsDown ? [airing[1], airing[2]] : [airing[1]];
+    if (time.runs(held)) return spec.countsDown || spec.stopsAt !== undefined ? [airing[1], airing[2]] : [airing[1]];
     return [time.atStart(held, spec) ? airing[0] : airing[2]];
   };
   const absorb = () => {

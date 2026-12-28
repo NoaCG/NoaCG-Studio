@@ -556,6 +556,14 @@ since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. `1:05@p700/
 700 ms into that second, and the next start is stamped 700 ms earlier. On another playout server a
 reload shows the last time it was sent: tell the user.
 
+**A clock that stops by itself**, a period of 20 minutes that ends at 20:00, says so on its element:
+`data-stop-at="20:00"`, minutes and seconds, later than `data-start`. The operator's pages and the
+output cannot see your code: without the attribute they count on, and the next Stop puts 20:14 on air.
+Stop the picture there too, but only while it runs, since a time typed past the stop must stand:
+`Math.max(clockBase, Math.min(1200, clockBase + ...))` in `clockNow`. At the stop Start does nothing, and
+a time typed then waits for Start. Leave the attribute out when the clock runs past that time, for
+added time in soccer, or on into the next period or overtime.
+
 **More clocks in one graphic** (a shot clock, two penalties) each get a field, variables, functions
 and a state group of their own, and name the events that move them on their element:
 
