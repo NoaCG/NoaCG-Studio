@@ -90,6 +90,7 @@
 
 /* Editing the buttons (home/ActionArranger.tsx): under the card's own row, marked off from what fires. */
 .pd-card .pd-arrange { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--amber); }
+.pd-card .pd-arrange .pd-actions-section { margin-top: 6px; }
 .pd-card .pd-card-edit[aria-pressed='true'] { color: var(--text); border-color: var(--amber); }
 
 /* THE BAND: name, state, Play and Out in one block; the teams; what is no team's, two lines high; the tools. */

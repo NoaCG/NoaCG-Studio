@@ -66,11 +66,11 @@ test('an agent-authored machine brings its own button, greyed until the cue is o
   // The first cue is the votes board, so the ⚡ block is already showing its one control.
   const reveal = page.getByTestId('cue-action-reveal');
   await expect(reveal).toBeVisible();
-  await expect(reveal).toHaveText('⚡ Reveal performer');
+  await expect(reveal).toHaveText('Reveal performer');
 
   // THE SECTION IS THE AUTHOR'S WORD. Nothing in the studio knows what "Song" means; the heading
   // is `machine.controls[0].section` read back out of the graphic's own NOACG_ANIM block.
-  await expect(page.getByTestId('cue-actions').locator('.pd-actions-section h4')).toHaveText('Song');
+  await expect(page.getByTestId('cue-actions').getByRole('group')).toHaveAccessibleName('Song');
 
   // GREY BEFORE TAKE, and it says why. A ⚡ button fires on the layer that is on air, so off air
   // there is nothing for it to fire at - and the surface has to say that rather than look broken.
