@@ -175,6 +175,8 @@ export function importHtmlTemplate(
     if (/noacg-flex-gap/.test(attrs)) return '';
     // And the SPX package's Continue guard (export/targets/spxStarter.ts spxStepGuardScript).
     if (/noacg-spx-steps/.test(attrs)) return '';
+    // And a single file's pictures by name (assets/namedPictures.ts).
+    if (/noacg-named-pictures/.test(attrs)) return '';
     // And its text script (export/spxText.ts), which the CasparCG single file carries too.
     if (/noacg-spx-text/.test(attrs)) return '';
     // And what a single-file target runs after the template's JS (export/selfContained.ts

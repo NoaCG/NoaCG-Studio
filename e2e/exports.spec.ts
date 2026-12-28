@@ -1243,7 +1243,7 @@ const IMAGE_ROUNDTRIP = `(async () => {
     if (field) break;
   }
   if (!field) return { skipped: true };
-  tpl.assets = [...(tpl.assets ?? []), { path: 'images/acme-logo.png', data: PNG }];
+  tpl.assets = [...(tpl.assets ?? []), { path: 'images/acme-logo.png', data: PNG }, { path: 'images/other.svg', data: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>') }];
   field.value = 'images/acme-logo.png';
   const sampleData = {};
   for (const f of tpl.fields) sampleData[f.field] = f.value ?? '';
@@ -1263,7 +1263,9 @@ const IMAGE_ROUNDTRIP = `(async () => {
   return {
     skipped: false,
     html,
-    rawPaths: (html.match(/images\\/acme-logo\\.png/g) || []).length,
+    // The script that knows the pictures by name is the one place that holds the path.
+    rawPaths: (html.replace(/<script id="noacg-named-pictures">[\\s\\S]*?<\\/script>/, '').match(/images\\/acme-logo\\.png/g) || []).length,
+    field: field.field,
     images,
   };
 })()`;
@@ -1276,6 +1278,7 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
     skipped: boolean;
     html: string;
     rawPaths: number;
+    field: string;
     images: { value: string; label: string; src: string }[];
   };
   test.skip(built.skipped, 'no catalog variant produces an image field');
@@ -1312,10 +1315,19 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
       .filter((el) => el.naturalWidth === 0)
       .map((el) => `${el.id || '(no id)'} -> ${el.src.slice(0, 60)}`),
   );
-  await lone.close();
-
   expect(broken, 'an image was broken AFTER the autoplay block ran').toEqual([]);
   expect(failed, 'the lone export requested a file that is not there').toEqual([]);
+
+  // A cue of the rundown, an SPX or a CasparCG value holds the picture's path, and it is another
+  // picture than the one the graphic starts with. It went on air as a broken picture.
+  await lone.evaluate((field) => (window as unknown as { update(data: string): void }).update(JSON.stringify({ [field]: './images/other.svg' })), built.field);
+  const shown = () => lone.evaluate((field) => {
+    const el = document.getElementById(field)!;
+    const img = (el.matches('img') ? el : document.querySelector(`img[src^="data:image/svg"]`)) as HTMLImageElement | null;
+    return img && [img.naturalWidth, img.naturalHeight];
+  }, built.field);
+  await expect.poll(shown, { message: 'a picture named by its path is not shown' }).toEqual([30, 20]);
+  await lone.close();
 });
 
 // ── Nothing dangles ──────────────────────────────────────────────────────────────────────
