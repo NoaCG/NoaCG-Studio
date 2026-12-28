@@ -141,7 +141,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     setShows(loadShows());
     close();
     store.poke(id);
-    say(`${handle.name} now fills ${count(shown.fills.length, 'graphic')}. Open it in Excel, turn AutoSave off, and press Ctrl+S after each change.${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`, true);
+    say(`${handle.name} now fills ${count(shown.fills.length, 'graphic')}. Open it in Excel, press Enable Editing if it shows a yellow bar, turn AutoSave off, and press Ctrl+S after each change.${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`, true);
   };
   const press = async () => {
     if (!book || !plan || busy || book.off !== off) return;

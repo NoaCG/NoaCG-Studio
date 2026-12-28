@@ -193,6 +193,7 @@ export function tabNames(graphics: readonly { name: string }[], taken: readonly 
 }
 
 const README = [
+  'If Excel shows a yellow bar over the cells, press Enable Editing in it first.',
   '1. Type in the white cells. One row is one cue. Leave the grey ones as they are.',
   '2. For a new cue, fill the next empty row.',
   '3. To sort, use the arrows in the heading row, so that whole rows move together.',
