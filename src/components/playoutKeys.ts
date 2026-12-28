@@ -72,6 +72,11 @@ export interface VerbPress {
   cue?: string;
   /** A click on the Take button (control/takeBounce.ts): absent from a key or a panel. */
   pointer?: boolean;
+  /** When the operator pressed, on the event's own clock (control/takeTurned.ts): a click on the Take
+   *  button or a key. */
+  at?: number;
+  /** A hardware panel's key. */
+  panel?: true;
 }
 
 /**
@@ -318,7 +323,7 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
       if (verb === 'select-clear' && (e.defaultPrevented || document.querySelector(`${HOLDS_KEYS}, [aria-modal="true"]`))) return;
       e.preventDefault();
       if (e.repeat && NO_REPEAT.has(verb)) return;
-      onKey(verb, { repeat: e.repeat });
+      onKey(verb, { repeat: e.repeat, at: e.timeStamp });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
