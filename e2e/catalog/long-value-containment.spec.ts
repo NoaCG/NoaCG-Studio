@@ -333,6 +333,7 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
     const checked: string[] = [];
     const faults: string[] = [];
     let measured = 0;
+    const NAME_LISTS = /^(Ties|Fixtures|Maps)\b/;
 
     const longData = (fields: { field: string; ftype: string; title: string; value?: string }[]) => {
       const used = { label: 0, sponsor: 0, place: 0, status: 0, person: 0, role: 0, side: 0, squad: 0, map: 0, phrase: 0 };
@@ -346,7 +347,7 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         data[f.field] = sample;
         // The lists that are names set beside something: a tie's two sides with their scores, a
         // fixture's two sides, a map in its chip. Longer lists scroll, shrink or trim by design.
-        if (/^(Ties|Fixtures|Maps)\b/.test(f.title)) {
+        if (NAME_LISTS.test(f.title)) {
           data[f.field] = sample.split('\n').map((line) => line.split('|').map((cell, i) => {
             const name = cell.trim();
             if (/^Maps/.test(f.title)) return i === 0 ? next('map', name) : name;
@@ -371,9 +372,11 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
       return data;
     };
 
-    const measure = (id: string, template: unknown, w: Window) => {
+    const measure = (id: string, template: { fields: { title: string }[] }, w: Window) => {
       const doc = w.document;
-      const moving = dynamicsRoots(template, w) as Element[];
+      // What scrolls is cut by design. A list of ties, fixtures or maps is built from data too, but
+      // stands still, and its names have to be whole.
+      const moving = template.fields.some((f) => NAME_LISTS.test(f.title)) ? [] : dynamicsRoots(template, w) as Element[];
       const lines: { el: Element; label: string; rows: { l: number; r: number; t: number; b: number }[] }[] = [];
       for (const el of collectLeaves(w) as HTMLElement[]) {
         const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n as Text).data.trim()) as Text | undefined;
