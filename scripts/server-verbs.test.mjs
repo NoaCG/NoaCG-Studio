@@ -211,7 +211,7 @@ test('a folder moved while it plays: its clip on the old slot is cut first and f
   const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[1], 'take', { label: 'Take of Opening' }));
   assert.equal(outcome.ok, true);
   assert.deepEqual(h.log, ['settings', 'act out 3-10', 'fold', 'now', 'view b', 'act take 2-10', 'fold', 'now', 'wake', 'flush']);
-  assert.deepEqual(h.sent[0].action, { verb: 'out', slot: slot(3, 10), item: { kind: 'media', name: 'A' } }, 'a cut: no fade out');
+  assert.deepEqual(h.sent[0].action, { verb: 'out', slot: slot(3, 10), item: { kind: 'media', name: 'A' }, expectedCue: 'a' }, 'a cut: no fade out');
   assert.deepEqual(h.store.ownership.get().onAir, { b: { cueId: 'b', slot: slot(2, 10), instance: 's1.2', takenAt: 1002, end: 'hold' } });
 });
 

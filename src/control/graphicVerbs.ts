@@ -77,7 +77,7 @@ import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
 import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
-import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
+import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNote, leftOnNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { AiredFirst } from '../model/teamShowMerge';
 import type { PressDone } from './panelActions';
@@ -431,6 +431,9 @@ export interface GraphicVerbs {
   joinGraphic: (cue: ShowCue) => Promise<GraphicTake | null>;
   /** Up on air as this page's next press meets it: its own presses still out count (#4554). */
   isUp: (graphic: string) => boolean;
+  /** Whether an Out made for this cue goes. Not, with `up`: another cue holds the graphic. Not, without:
+   *  this page took it again since. Goes with `up`: that cue's Take has no answer yet. */
+  judgeOut: (graphic: string, cueId: string) => Promise<{ goes: boolean; up?: string }>;
   /** How many sends of this page touched the graphic: it moves with every press of it. */
   sendsOf: (graphic: string) => number;
   /** 'uncertain': a server cue's Take that may still air. */
@@ -1713,6 +1716,27 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return { ok: true, note: '' };
   };
 
+  /** WHETHER AN OUT MADE FOR ONE CUE GOES (fix-4863.md G1, G2). It waits only while this page's own press
+   *  of another cue is out there, within a press's window. */
+  const judgeOut: GraphicVerbs['judgeOut'] = async (graphic, cueId) => {
+    const at = onLayer(graphic);
+    if (!at || at === cueId) return { goes: true };
+    const pressed = takePress;
+    const own = rule.outs(graphic);
+    if (own.length) {
+      let timer: unknown;
+      const answered = await Promise.race([
+        Promise.all(own).then(() => true),
+        new Promise<boolean>((resolve) => { timer = io.setTimeout(() => resolve(false), RESEND_WINDOW_MS); }),
+      ]);
+      io.clearTimeout(timer);
+      if ((takesPressed.get(graphic) ?? 0) > pressed) return { goes: false };
+      if (!answered) return { goes: true, up: at };
+    }
+    const up = session.air.get().liveCue[graphic];
+    return up && up !== cueId ? { goes: false, up } : { goes: true };
+  };
+
   /**
    * A BOUND PRESS (obs-scene-operations AC-2, ./dockPress.ts judges it first): the Take or the Out
    * its button showed, on one graphic cue, never a toggle, and what it came to. A Take is the cue's
@@ -1727,7 +1751,18 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!graphic) return gone;
     // A Ready is dropped whole: its Outs, and the Outs a Take of it sends after itself, too (L11).
     const ready = by === 'ready' ? ({ as: 'all', again: 'press Ready again' } as const) : undefined;
-    if (action === 'out') return clearOne(ready ? { ...s, dropLate: ready } : s, graphic);
+    if (action === 'out') {
+      if (ready) return clearOne({ ...s, dropLate: ready }, graphic);
+      const { goes, up } = await judgeOut(graphic, cue.id);
+      // All out, or Stop sending, was pressed while it waited.
+      if (s.stop?.aborted) return notLanded('');
+      const other = up ? p.cueById?.(up)?.label : undefined;
+      if (goes) {
+        if (up) s.note(`Out went without an answer to the Take of ${other ?? 'another cue'}: it may have gone off too.`);
+        return clearOne(s, graphic);
+      }
+      return up ? { ...notLanded(leftOnNote(cue.label, graphic, other)), leftOn: up } : notLanded('');
+    }
     const taken = await takeGraphicWith({ ...s, dropLate: ready ?? TAKE_AGAIN }, p, cue, 'Take');
     if (!taken) return gone;
     if (taken.ok) {
@@ -2274,5 +2309,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, judgeOut, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

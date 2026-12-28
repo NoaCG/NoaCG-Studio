@@ -4965,6 +4965,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Reading an OBS source back says it is up (control/obsTally.ts), never a clip's time.
       readable: !obs && stateReadable(bridgeStatus),
       rundown: takeContext,
+      mayBeOn: () => outTakes.mayBeOn(cue.id),
     };
     let passed = false;
     const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent, (accepted) => {
@@ -5641,6 +5642,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     takeGraphic: verbs.pressGraphic,
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,
+    judgeOut: verbs.judgeOut,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,

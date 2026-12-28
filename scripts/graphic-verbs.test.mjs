@@ -6091,3 +6091,73 @@ test('#4862: a Take names the ending presses this page knows, an Out and a page 
   assert.ok(!('seen' in marker()));
   assert.deepEqual([r.verbs.sendsOf('Strap'), r.verbs.sendsOf('Clock')], [3, 0]);
 });
+
+// ── An Out made for one cue leaves another cue on (#4864, evidence/fix-4863.md G1, G2) ───────────
+
+const A1 = { id: 'c1', sourceId: 'g', label: 'ANNA', values: {}, graphic: 'Strap' };
+const B1 = { ...A1, id: 'c2', label: 'BEN' };
+const upIn = (r, cue) => r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: cue ? { Strap: cue } : {} } }));
+const outRig = (up) => {
+  const r = rig();
+  r.page.cueById = (id) => [A1, B1].find((c) => c.id === id);
+  upIn(r, up);
+  return r;
+};
+const stopsOf = (r) => r.sends.filter((s) => s.batches.flat().some((i) => i.msg.t === 'stop')).length;
+
+test('#4864: an Out made for one cue is not sent while another cue is known to be up, and says which; its own, none or an unknown one goes', async () => {
+  const r = outRig('c2');
+  assert.deepEqual(await r.verbs.press(A1, 'out', 'button'), { ok: false, note: 'Out of ANNA was not sent: BEN is on Strap now.', leftOn: 'c2' });
+  assert.equal(r.sends.length, 0);
+  for (const up of ['c1', null]) {
+    const own = outRig(up);
+    void own.verbs.press(A1, 'out', 'button');
+    await settle();
+    assert.equal(stopsOf(own), 1, String(up));
+  }
+  // The rundown's Out and a scene's Ready act on the graphic.
+  const ready = outRig('c2');
+  void ready.verbs.press(A1, 'out', 'ready');
+  void ready.verbs.outGraphic('Strap');
+  await settle();
+  assert.equal(stopsOf(ready), 2);
+});
+
+test('#4864: the Out of a cue whose own Take is unanswered goes at once', async () => {
+  const r = outRig(null);
+  void r.verbs.press(A1, 'take', 'button');
+  await settle();
+  void r.verbs.press(A1, 'out', 'button');
+  await settle();
+  assert.equal(stopsOf(r), 1);
+});
+
+test('#4864: with this page\'s Take of another cue unanswered the Out waits for it, and never past a press\'s window', async () => {
+  for (const how of ['lands', 'fails', 'silent']) {
+    const r = outRig('c1');
+    void r.verbs.press(B1, 'take', 'button');
+    await settle();
+    const out = r.verbs.press(A1, 'out', 'button');
+    await settle();
+    assert.equal(stopsOf(r), 0, 'it waits');
+    if (how === 'lands') r.sends[0].answer.resolve({ ...noneLeft });
+    else if (how === 'fails') r.sends[0].answer.reject(new Error('offline'));
+    else r.timers.splice(0).forEach((t) => t());
+    await settle();
+    assert.equal(stopsOf(r), how === 'lands' ? 0 : 1, how);
+    if (how === 'lands') assert.equal((await out).leftOn, 'c2');
+    if (how === 'silent') assert.match(r.notes.at(-1), /^Out went without an answer to the Take of BEN/);
+  }
+});
+
+test('#4864: a Take of the cue pressed after a waiting Out stands', async () => {
+  const r = outRig('c1');
+  void r.verbs.press(B1, 'take', 'button');
+  await settle();
+  const out = r.verbs.press(A1, 'out', 'button');
+  void r.verbs.press(A1, 'take', 'button');
+  await settle();
+  for (const s of r.sends) s.answer.resolve({ ...noneLeft });
+  assert.deepEqual(await out, { ok: false, note: '' });
+  assert.equal(stopsOf(r), 0);
+});

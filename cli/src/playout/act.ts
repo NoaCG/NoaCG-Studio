@@ -4,8 +4,8 @@
 
 import type { ActContext, ActResult, PlayoutAdapter } from './adapters/casparcgLogic.js';
 import type { VmixAdapter } from './adapters/vmixLogic.js';
-import { PLAYOUT_V, type AgentError, type BridgeWireReply, type PlayoutAction, type Target } from './protocol.js';
-import type { SlotMemoryBank } from './slots.js';
+import { PLAYOUT_V, type AgentError, type BridgeWireReply, type CasparSlot, type PlayoutAction, type Target } from './protocol.js';
+import type { SlotMemoryBank, SlotReading } from './slots.js';
 import { UsageError } from '../usageError.js';
 
 export interface ActOn {
@@ -31,6 +31,28 @@ export async function actOn(on: ActOn, action: PlayoutAction, context: ActAsked 
     : { ok: false, v: PLAYOUT_V, error: result.error };
 }
 
+/** How long an Out waits for a reading of what is on its layer, and how long none is asked for after
+ *  one that took longer, so a folder's Out of many clips waits for a slow server once. */
+export const OUT_READING_MS = 250;
+export const OUT_READING_PAUSE_MS = 5_000;
+
+async function quickReading(memory: SlotMemoryBank, adapter: PlayoutAdapter, target: Target, { channel, layer }: CasparSlot): Promise<SlotReading | null> {
+  if (!adapter.state || !memory.mayRead(target)) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      memory.readSlowly(target, OUT_READING_PAUSE_MS);
+      resolve(null);
+    }, OUT_READING_MS);
+  });
+  const read = adapter.state(target, channel).then((r) => (r.ok && r.value.find((l) => l.layer === layer)) || null, () => null);
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: PlayoutAction, context: ActAsked): Promise<BridgeWireReply> {
   const { slot } = action;
   // An ending is changed only on the clip this Bridge put on air there: on somebody else's,
@@ -49,9 +71,17 @@ async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: Pl
       : undefined;
   // Judged in the slot's queue, so a take from another browser that came first counts.
   const another = (): AgentError | undefined =>
-    memory.ografMeansAnother(target, action)
+    slot.adapter === 'ograf' && memory.ografMeansAnother(target, action)
       ? { hop: 'target', code: 'not-found', detail: 'This graphic is no longer on the server. Another Take replaced it, so nothing was sent.' }
       : undefined;
+  // An Out that names its playback is held back only when something else is known to play there.
+  const named = action.verb === 'out' && slot.adapter === 'casparcg' && (!!action.expectedInstance || !!action.expectedCue);
+  const replaced = async (): Promise<AgentError | undefined> => {
+    if (!named || slot.adapter !== 'casparcg') return undefined;
+    let judged = memory.outMeansAnother(target, slot, action);
+    if (judged === 'read') judged = memory.outMeansAnother(target, slot, action, await quickReading(memory, adapter, target, slot));
+    return judged === true ? { hop: 'agent', code: 'replaced', detail: `Another clip is on ${slot.channel}-${slot.layer} now.` } : undefined;
+  };
   const early = notOurs();
   if (early) {
     log(`${at} ${action.verb} -> refused: not the clip this Bridge has on air`);
@@ -61,10 +91,11 @@ async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: Pl
   // new sequence or a changed ending - moves the slot's generation BEFORE it is sent, so a
   // reading that was already on its way reports the older number and the page can set it
   // aside, and anything the runner planned before it is dropped unsent. Pause and Resume
-  // keep a running sequence, and so does a changed ending until the server accepts it. On an
+  // keep a running sequence, and so does a changed ending until the server accepts it, and an Out that
+  // names its playback until it is sent. On an
   // OGraf place Next moves it too: its reading carries the step.
   const moves = action.verb !== 'update' && (action.verb !== 'next' || slot.adapter === 'ograf');
-  if (moves) memory.advance(target, slot, action.verb === 'pause' || action.verb === 'resume' || action.verb === 'ending');
+  if (moves) memory.advance(target, slot, action.verb === 'pause' || action.verb === 'resume' || action.verb === 'ending' || named);
   let r: ActResult;
   let instance: string | undefined;
   try {
@@ -72,7 +103,8 @@ async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: Pl
     // the clip is read when the action's turn comes, not when it arrived, and what the
     // answer leaves on the slot is recorded before the next command's turn.
     r = await memory.serial(target, slot, async () => {
-      const refused = notOurs() ?? another();
+      const refused = notOurs() ?? another() ?? (await replaced());
+      if (named && !refused) memory.sequenceEnded(target, slot);
       const done: ActResult = refused ? { ok: false, error: refused } : await adapter.act(target, action, {
         follower: memory.follower(target, slot),
         ...(slot.adapter === 'ograf' ? { ograf: memory.ografHeld(target, slot) } : {}),

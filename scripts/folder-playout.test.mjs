@@ -571,6 +571,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       if (t?.ok) fp.noteStep(c);
     },
     isUp: (graphic) => !!liveCue[graphic],
+    judgeOut: async (graphic, cueId) => (liveCue[graphic] && liveCue[graphic] !== cueId ? { goes: false, up: liveCue[graphic] } : { goes: true }),
     stepOuts: () => (batches, label) => call('step', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
     send: (batches, label) =>
       call('send', `${label} ${batches.map((b) => b[0].graphic).join(',')}`, () => SENT),
