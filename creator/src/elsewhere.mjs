@@ -29,11 +29,10 @@ const RUNS = /\.(exe|com|bat|cmd|msi|dll|scr|ps1|psm1|vbs|vbe|wsf|wsh|hta|reg|ln
 
 /** Which files of a ZIP come into a project. The others are named.
  *  @param {Iterable<string>} names
- *  @param {boolean} foreign whether the graphic was made elsewhere
  *  @returns {{ out: string[], told: string[] }} `told` is what the person should know of */
-export function leftOut(names, foreign) {
+export function leftOut(names) {
   const all = [...names];
-  const told = all.filter((name) => !LITTER.test(name) && (TELLS.test(name) || (foreign && RUNS.test(name))));
+  const told = all.filter((name) => !LITTER.test(name) && (TELLS.test(name) || RUNS.test(name)));
   return { out: all.filter((name) => LITTER.test(name) || told.includes(name)), told };
 }
 

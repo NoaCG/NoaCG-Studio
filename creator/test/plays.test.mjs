@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
-import { ografPlayer, ografControls, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
+import { hear } from '../src/listen.mjs';
+import { mayName, ografPlayer, ografControls, pageControls, pageServer, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
 import { mayAsk } from '../app/frames.mjs';
 import { STUCK, Templates } from '../app/outside.mjs';
-import { aboutTemplate, addressOf, besideItself, serveTemplate } from '../src/serve.mjs';
+import { aboutTemplate, addressOf, besideItself, LISTENS, serveTemplate } from '../src/serve.mjs';
 
 /** A page with only what the stand-in needs of a browser. */
 function page(code, more = {}) {
@@ -481,4 +482,96 @@ test('an OGraf graphic gets a player around it, and keeps its own files', async 
   put('ograf/g.ograf.json', '{');
   await assert.rejects(aboutTemplate(path.join(root, 'ograf'), note), /manifest cannot be read/);
   assert.equal(addressOf('a/#1 ?.html'), '/a/%231%20%3F.html');
+});
+
+// ── Pages for CasparCG, or for any browser ──
+
+/** What the page of a template answers when it is listened to. */
+const said = (more) => ({ has: { update: true, play: true, next: false, stop: true }, others: [], examples: '{}', sure: [], seen: [], read: [], ...more });
+const one = (name, start = null) => ({ name, start });
+
+test('a page is listened to as often as it takes, and the form that showed something wins', async () => {
+  const asked = [];
+  const listened = async (answers) => { asked.length = 0; const about = await hear(async (form, guess) => { asked.push(`${form}${guess ? ' more' : ''}`); return answers[asked.at(-1)] ?? null; }); return about && [about.form, about.fields?.map(({ name }) => name), about.lists]; };
+  assert.deepEqual([await listened({ json: said({ seen: [one('f0')], read: [one('f0'), one('late')], sure: [one('f1')] }) }), asked], [['json', ['f1', 'f0', 'f0', 'late'], false], ['json']]);
+  assert.deepEqual([await listened({ json: said({ more: true, lists: true, seen: [one('f0')] }), 'json more': said({ seen: [one('f3')] }) }), asked], [['json', ['f0', 'f3'], true], ['json', 'json more']]);
+  // This one reads a name in both, and shows it in one.
+  assert.deepEqual(await listened({ json: said({ read: [one('f0')] }), xml: said({ seen: [one('f0')], lists: true }) }), ['xml', ['f0'], false]);
+  assert.deepEqual(await listened({ json: said({ read: [one('f0')], xml: true }), xml: said() }), ['json', ['f0'], false]);
+  assert.deepEqual(await listened({ json: said({ xml: true }) }), ['xml', [], false], 'it does not answer the second time');
+  assert.deepEqual([await listened({ json: { has: {}, said: '{}' } }), asked], [[undefined, undefined, false], ['json']]);
+  assert.deepEqual([await listened({}), asked], [null, ['json']]);
+  // It can answer anything.
+  assert.deepEqual(await listened({ json: { has: { update: true }, sure: 'x', seen: 7, read: { length: 9 } }, xml: 3 }), ['json', [], false]);
+});
+
+test('what a page answers is a stranger’s, and only what fits is shown', () => {
+  const about = pageControls({ ...said(), has: { update: true, stop: 'yes', next: true }, form: 'xml', examples: '{"f2":"x","rows":[1]}', others: ['blink', 7, '<b>'], fields: [one('f10', 'A'), one('f2', 'One\r\nTwo'), one('f2'), one('__proto__', 'x'), one('constructor', 'x'), one('a\nb', 'x'), one('x'.repeat(201)), one('', 'x'), null, { name: 7 }] }, ['f3', 'toString']);
+  assert.deepEqual(about.fields.map(({ key, type, value, unknown, added }) => [key, type, value, unknown, added]), [['f2', 'lines', 'One\nTwo', undefined, undefined], ['f10', 'text', 'A', undefined, undefined], ['f3', 'text', '', true, true]]);
+  assert.deepEqual([about.has, about.steps, about.others, about.more, about.form], [{ update: true, stop: false, broken: false }, -1, ["blink", "<b>"], 1, "xml"]);
+  assert.equal(pageControls({ ...said(), fields: Array.from({ length: 5000 }, (_, i) => one(`n${i}`)) }).fields.length, 200);
+  for (const wrong of [null, 'x', 7, [], { has: 3, fields: {} }]) assert.deepEqual(pageControls(wrong).fields, []);
+  assert.match(pageControls(null).wrong, /stopped answering/);
+  assert.deepEqual(['f0', 'Nimi ä', '', ' f', 'a\tb', 'hasOwnProperty', null].map(mayName), [true, true, false, false, false, false, false]);
+});
+
+test('a page gets nothing before the person typed, and then what it needs', () => {
+  const values = (more, typed, added) => valuesFor({ format: 'html' }, pageControls({ ...said(), form: 'json', fields: [one('f0', 'A'), one('f1', 'B'), one('late')], ...more }, added), typed);
+  assert.equal(values({}, {}), null);
+  assert.deepEqual(values({}, { f0: 'x <&' }), { form: 'json', values: { f0: 'x <&', f1: 'B' } }, 'the one whose text nobody knows stays away');
+  assert.deepEqual(values({ lists: true }, { f0: '' }), { form: 'json', values: { f0: '' } });
+  assert.deepEqual(values({}, { mine: 'x' }, ['mine']).values, { f0: 'A', f1: 'B', mine: 'x' });
+  // Its own examples go with every Play, lists too, as far as the form has a place for them.
+  const examples = '{"f0":{"text":"A"},"rows":[1]}';
+  assert.deepEqual(values({ examples }, {}), { form: 'json', values: { f0: { text: 'A' }, rows: [1] } });
+  assert.deepEqual(values({ examples, form: 'xml' }, {}), { form: 'xml', values: { f0: 'A' } });
+  const schema = { gddPlayoutOptions: { client: { dataformat: 'casparcg-xml' } }, properties: { name: { type: 'string', default: 'A' }, n: { type: 'integer', maximum: 9 }, rows: { type: 'array', default: [1] }, side: { type: 'string', enum: ['l', 'r'] } } };
+  const about = { said: JSON.stringify(schema) };
+  assert.deepEqual(values(about, { n: '12', side: 'r', f0: 'no' }), { form: 'xml', values: { name: 'A', n: 9, side: 'r' } });
+  assert.deepEqual(values({ said: JSON.stringify({ ...schema, gddPlayoutOptions: undefined }) }, {}), { form: 'json', values: { name: 'A', n: 0, rows: [1], side: 'l' } });
+});
+
+/** A page with only what the stand-in for the server needs of a browser. */
+function served(code) {
+  const window = { calls: [], setTimeout, addEventListener() {}, location: { reload: () => window.calls.push(['reload']) } };
+  window.window = window;
+  const context = vm.createContext(window);
+  const run = (script) => vm.runInContext(script, context);
+  run(`(${pageServer})()`);
+  run(code);
+  return { run, calls: window.calls };
+}
+
+test('a page is called as CasparCG calls it, whatever its functions are', async () => {
+  for (const code of [HEARS, 'const update = (data) => calls.push(["update", data]); let play = () => { calls.push(["play"]); }; const next = () => { calls.push(["next"]); }, stop = () => { calls.push(["stop"]); };',
+    'const it = { go(name, ...all) { calls.push([name, ...all]); } }; for (const name of ["update", "play", "next", "stop"]) window[name] = it.go.bind(it, name);']) {
+    const { run, calls } = served(code);
+    const json = { form: 'json', values: { f0: 'A "b" <c>\n\u2028' } };
+    assert.equal(await run(presses('play', json)), true);
+    await run(presses('update', { form: 'xml', values: { 'a"b': '<A> & "B"\nC' } }));
+    for (const what of ['next', 'stop', 'update']) await run(presses(what, null));
+    assert.equal(await run(presses('play', null)), false, 'the page loads for each new Play');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['update', JSON.stringify(json.values)], ['play'], ['update', '<templateData><componentData id="a&quot;b"><data id="text" value="&lt;A&gt; &amp; &quot;B&quot;&#10;C"/></componentData></templateData>'], ['next'], ['stop'], ['reload']]);
+  }
+  // One without any of them plays by itself.
+  const { run, calls } = served('function stop() { /* nothing */ }');
+  assert.deepEqual([await run(presses('play', null)), calls.length, await run('window.caspar === window.casparcg')], [true, 0, true]);
+});
+
+test('a page in older letters is read as they are, and who listens to it leaves no word of what is missing', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-page-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const put = (name, words) => fs.writeFileSync(path.join(root, name), Buffer.from(words, 'latin1'));
+  put('a.html', '<html><head><meta charset="iso-8859-1"></head><body>Päivä</body></html>');
+  put('a.js', 'window.top.name = "Jää"');
+  put('a.css', 'b::after { content: "é" }');
+  const page = await serveTemplate({ dir: root, note: { format: 'html', at: 'a.html' }, embedIn: 'noacg-creator://app', onChange: () => {} });
+  t.after(() => page.close());
+  const get = async (address, headers) => { const answer = await fetch(`${page.origin}${address}`, { headers }); return `${answer.headers.get('content-type')} ${await answer.text()}`; };
+  assert.match(await get(page.page), /^text\/html; charset=utf-8 <html><head><script>[^]*casparcg[^]*Päivä/);
+  assert.equal(await get('/a.js'), 'text/javascript; charset=utf-8 window.top.name = "Jää"', 'and nothing in it is changed');
+  assert.equal(await get('/a.css'), 'text/css; charset=utf-8 b::after { content: "é" }');
+  await get('/logo.png');
+  for (const address of ['/904110007', page.page]) await get(address, { [LISTENS]: '1' });
+  assert.deepEqual(page.missing(), ['/logo.png']);
 });

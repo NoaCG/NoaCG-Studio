@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Templates that were made elsewhere, in the real window: an SPX template and an OGraf graphic come in, play with
-// their own fields and buttons, are changed by the agent and go out again. One that means harm gets nowhere, and
+// Templates that were made elsewhere, in the real window: an SPX template, an OGraf graphic and pages for CasparCG come in,
+// play with their own fields and buttons, are changed by the agent and go out again. One that means harm gets nowhere, and
 // the others go on. Needs a screen (on Linux: xvfb-run) and a browser for `noacg validate`.
 //   node test/window-import.mjs [folder for pictures]
 import assert from 'node:assert/strict';
@@ -35,21 +35,21 @@ const say = async (text) => { await idle(); await window.fill('#message', text);
 const onPicture = (selector) => window.frameLocator('#picture iframe').locator(selector);
 const press = (text) => window.click(`#outsidebuttons button:has-text("${text}")`);
 
-/** Drops a ZIP on the window, as a person does. */
+/** Drops a file on the window, as a person does: a ZIP of these files, or a page. */
 async function drop(name, files) {
   const pack = new JSZip();
-  for (const [at, data] of Object.entries(files)) pack.file(at, data, { createFolders: false });
-  const bytes = await pack.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  if (typeof files !== 'string') for (const [at, data] of Object.entries(files)) pack.file(at, data, { createFolders: false });
+  const bytes = typeof files === 'string' ? Buffer.from(files) : await pack.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   await window.evaluate(([called, all]) => {
     const data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(atob(all), (sign) => sign.charCodeAt(0))], called, { type: 'application/zip' }));
+    data.items.add(new File([Uint8Array.from(atob(all), (sign) => sign.charCodeAt(0))], called));
     document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
   }, [name, bytes.toString('base64')]);
   return bytes;
 }
 /** Exports the one on the picture. @returns {Promise<Buffer>} what was written */
-async function goesOut(button, how) {
-  const file = path.join(root, 'out.zip');
+async function goesOut(button, how, name = 'out.zip') {
+  const file = path.join(root, name);
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, file);
   await window.click('#tostudio');
   if (!await window.isVisible('#asitcame')) await window.click('#studio summary:has-text("Other ways")');
@@ -57,7 +57,7 @@ async function goesOut(button, how) {
   assert.deepEqual(await Promise.all(['#still', '#ograf', '#spx'].map((one) => window.isVisible(one))), [false, false, false]);
   await see(`out ${button}, ${how.slice(0, 7)}`);
   await window.click('#asitcame');
-  await window.waitForSelector('#saved:has-text("Saved as out.zip")');
+  await window.waitForSelector(`#saved:has-text("Saved as ${name}")`);
   await window.keyboard.press('Escape');
   return fs.readFileSync(file);
 }
@@ -198,6 +198,97 @@ async function tides() {
   await window.click('#strip button:has-text("Tide")');
 }
 
+/** Pages for CasparCG and for any browser. They do not say which fields they have, so Creator listens to them. */
+async function pages() {
+  const head = '<!doctype html><html><head><style>body { margin: 0; color: #fff; font: 60px sans-serif; } #box { position: absolute; left: 100px; bottom: 100px; padding: 20px; background: #036; opacity: 0; } #box.on { opacity: 1; }</style></head><body>';
+  const labels = async () => (await window.locator('#outsidefields label > span').allInnerTexts()).join();
+  const comes = async (name, files, title, fields) => {
+    const bytes = await drop(name, files);
+    await until(async () => { const all = (await view()).graphics; return all.length === 3 && all.some((one) => one.title === title); }, true);
+    await until(labels, fields);
+    return bytes;
+  };
+  const goes = async () => { await window.click('#undo'); await until(async () => (await view()).graphics.length, 2); };
+  const on = (wanted) => until(() => onPicture('#box').evaluate((one) => one.classList.contains('on')), wanted);
+
+  // A single page that puts each value into the element with its name.
+  const page = `${head}<div id="box"><b id="f0">Maya</b><p id="f1">Harbour<br>master</p></div><script>
+    function update(text) { const all = JSON.parse(text); for (const id in all) document.getElementById(id).innerHTML = all[id]; }
+    function play() { box.classList.add('on'); } function stop() { box.classList.remove('on'); }</script></body></html>`;
+  const bytes = await comes('bug.html', page, 'bug', 'f0,f1');
+  await on(true);
+  assert.deepEqual(await window.locator('#outsidebuttons button').allInnerTexts(), ['▶ Play', '■ Stop', '✎ Update']);
+  assert.equal(await onPicture('#f0').innerText(), 'Maya', 'nothing of the listening is left');
+  assert.equal(await window.inputValue('#outsidefields textarea'), 'Harbour\nmaster');
+  await window.fill('#outsidefields label:has-text("f0") input', 'Eero & "Aino"');
+  await press('Update');
+  await until(() => onPicture('#f0').innerText(), 'Eero & "Aino"');
+  await press('Stop');
+  await on(false);
+  await press('Play');
+  await on(true);
+  assert.equal(await onPicture('#f0').innerText(), 'Eero & "Aino"');
+  await see('5 page');
+  assert.deepEqual(await goesOut('Export this HTML template', 'As it came', 'out.html'), bytes, 'byte for byte');
+  const [name] = fs.readdirSync(project).filter((one) => one.startsWith('bug'));
+  await say(`Write ${name}/bug.html: ${page.replace('#036', '#630').replaceAll(/\n\s*/g, ' ')}`);
+  await idle();
+  await until(() => onPicture('#box').evaluate((one) => getComputedStyle(one).backgroundColor), 'rgb(102, 51, 0)');
+  await until(() => onPicture('#f0').innerText(), 'Eero & "Aino"');
+  assert.match(String(await goesOut('Export this HTML template', 'Changed: bug.html', 'out.html')), /^<!doctype html>[^]*#630[^]*<\/html>\s*$/);
+  await window.click('#undo');
+  await goes();
+
+  // One that takes only XML, reads its texts at Play and is written in older letters.
+  await comes('Old.zip', { 'old/old.html': Buffer.from(`${head.replace('<style>', '<meta charset="iso-8859-1"><style>')}<div id="box"><b id="title">Päivä</b></div><script src="old.js"></script></body></html>`, 'latin1'),
+    'old/old.js': 'let all = {}; function update(text) { for (const one of new DOMParser().parseFromString(text, "text/xml").getElementsByTagName("componentData")) all[one.getAttribute("id")] = one.firstElementChild.getAttribute("value"); }\nconst play = () => { for (const id in all) { const at = document.getElementById(id); if (at) at.textContent = all[id]; } box.className = "on"; }, next = () => { box.style.color = "red"; };' }, 'old', 'title');
+  await until(() => onPicture('#title').innerText(), 'Päivä');
+  await until(async () => (await window.locator('#outsidebuttons button').allInnerTexts()).join(), '▶ Play,✎ Update,» Continue');
+  await window.fill('#outsidefields input', 'Yö <3');
+  await press('Play');
+  await until(() => onPicture('#title').innerText(), 'Yö <3');
+  await goes();
+
+  // One that says which fields it has.
+  await comes('says.html', `${head}<script name="graphics-data-definition" type="application/json+gdd">{ "type": "object", "properties": { "who": { "type": "string", "title": "Who", "default": "Lee" }, "side": { "type": "string", "title": "Side", "enum": ["l", "r"], "gddType": "select", "gddOptions": { "labels": { "l": "Left", "r": "Right" } } } } }</script><div id="box"></div><script>function update(text) { box.textContent = text; } function play() { box.className = 'on'; }</script>`, 'says', 'Who,Side');
+  await window.selectOption('#outsidefields select', 'r');
+  await press('Update');
+  await until(() => onPicture('#box').innerText(), '{"who":"Lee","side":"r"}');
+  await goes();
+
+  // One that keeps what it hears: the listening leaves nothing behind.
+  await comes('keeps.html', `${head}<div id="box"><b id="f0">First</b></div><script>f0.textContent = localStorage.last ?? 'First'; function update(text) { f0.textContent = localStorage.last = JSON.parse(text).f0; } function play() { box.className = 'on'; }</script>`, 'keeps', 'f0');
+  await on(true);
+  assert.equal(await onPicture('#f0').innerText(), 'First');
+  await goes();
+
+  // One in which nothing can be heard. The person knows the name.
+  await comes('secret.html', `${head}<div id="box">Nobody</div><script>function update(text) { box.textContent = text === '{"f7":"Here"}' ? 'Heard' : 'Nobody'; } function play() { box.className = 'on'; }</script>`, 'secret', '');
+  await window.waitForSelector('#outsidenotes:has-text("No fields were found. Add one by its name.")');
+  await window.click('#outsidefields button:has-text("Field")');
+  await window.fill('#outsidefields [aria-label="Name of the field"]', 'f7');
+  await window.keyboard.press('Enter');
+  await until(labels, 'f7');
+  await window.fill('#outsidefields label:has-text("f7") input', 'Here');
+  await press('Update');
+  await until(() => onPicture('#box').innerText(), 'Heard');
+  await see('5 page with a field by hand');
+  await window.click('#outsidefields [aria-label="Remove the field f7"]');
+  await until(labels, '');
+  await goes();
+
+  // Any other page plays by itself, and one that never answers is told and holds nothing up.
+  await comes('clock.html', '<title>Clock &amp; more</title><p id="box" class="on" style="color:#fff;font-size:200px">12:00</p>', 'Clock & more', '');
+  await on(true);
+  assert.deepEqual(await window.locator('#outsidebuttons button').allInnerTexts(), ['▶ Play']);
+  await goes();
+  await comes('stuck.html', `${head}<div id="box"><b id="f0">Here</b></div><script>function update() { for (;;) {} } function play() { box.className = 'on'; }</script>`, 'stuck', '');
+  await window.waitForSelector('#outsidenotes:has-text("stopped answering")', { timeout: 60_000 });
+  await goes();
+  await window.click('#strip button:has-text("Tide")');
+  await until(() => onPicture('b').innerText(), 'Kotka');
+}
+
 /** A pack with two. The person says which one. */
 async function several() {
   const pack = { 'pack/one/one.html': SPX.replaceAll('Harbour strap', 'First'), 'pack/two/two.html': `${SPX.slice(0, SPX.indexOf('<body>')).replaceAll('Harbour strap', 'Second <b>one</b>')}<body><h1 id="name" style="color:#fff"></h1><script>
@@ -265,6 +356,13 @@ async function hostile() {
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 2);
   assert.deepEqual(heard, []);
+  // The same in a page that Creator listens to out of sight.
+  await drop('Hostile page.html', `<body><b id="f0">Here</b><script>function play() {} function update(text) { f0.textContent = JSON.parse(text).f0; }</script><script>${tries}</script>`);
+  await until(async () => (await view()).graphics.length, 3);
+  await window.waitForSelector('#outsidenotes:has-text("An error of its own <b>")');
+  await window.click('#undo');
+  await until(async () => (await view()).graphics.length, 2);
+  assert.deepEqual(heard, []);
   other.close();
 }
 
@@ -323,7 +421,7 @@ try {
   await window.fill('#name', 'Evening news');
   await window.press('#name', 'Enter');
   await window.waitForSelector('#message:visible');
-  for (const journey of [straps, tides, several, hostile, mixed, endless]) await journey();
+  for (const journey of [straps, tides, pages, several, hostile, mixed, endless]) await journey();
   console.log('Templates from elsewhere went through the window.');
 } catch (error) {
   console.error(`After "${step}":`, error);

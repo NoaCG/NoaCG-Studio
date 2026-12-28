@@ -50,9 +50,10 @@ export class Templates {
   follow(graphics) {
     this.#here = graphics;
     for (const [origin, { leaving }] of this.#all) if (!graphics.some((one) => one.origin === origin)) clearTimeout(leaving);
-    for (const { origin, elsewhere: { format, fields } } of graphics) {
+    for (const { origin, elsewhere } of graphics) {
       const one = this.#all.get(origin);
-      if (format !== 'html' || !one?.controls || JSON.stringify(one.fields) === JSON.stringify(fields)) continue;
+      const fields = elsewhere?.fields;
+      if (elsewhere?.format !== 'html' || !one?.controls || JSON.stringify(one.fields) === JSON.stringify(fields)) continue;
       // The person named a field, or took one away.
       one.fields = fields;
       void this.#heard.get(origin)?.done.catch(() => null).then((said) => { one.controls = pageControls(said, fields); this.onChange(); });

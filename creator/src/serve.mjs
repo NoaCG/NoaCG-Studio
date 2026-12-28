@@ -127,7 +127,7 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
     if (written) {
       const bytes = await fs.readFile(file);
       if (first) letters = lettersOf(bytes);
-      const text = note.format === 'spx' ? besideItself(inLetters(bytes, letters)) : inLetters(bytes, letters);
+      const text = note.format === 'spx' && !/\.css$/i.test(file) ? besideItself(inLetters(bytes, letters)) : inLetters(bytes, letters);
       return void response.end(first ? withFrameClient(before(text, `(${note.format === 'spx' ? spxServer : pageServer})()`), embedIn) : text);
     }
     // It may have grown by now.

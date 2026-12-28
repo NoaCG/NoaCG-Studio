@@ -154,3 +154,26 @@ test('every kit has graphics to start with', () => {
   assert.ok(KITS.length >= 10);
   for (const kit of KITS) assert.ok(kit.graphics.length && kit.graphics.some((one) => one.starter) && kit.graphics.every((one) => one.type && one.design && one.name), kit.name);
 });
+
+test('a page without a definition was made elsewhere, alone and in a ZIP', async (t) => {
+  const at = await folder(t);
+  const plain = '<title>Clock</title><link rel="stylesheet" href="css/a.css"><p>12:00</p>';
+  const take = async (name) => { const { graphics, elsewhere, note } = await readPackage(path.join(at, name)); return [graphics.length, elsewhere.templates.map(({ format, at: page }) => [format, page]), elsewhere.single, note]; };
+  await fs.writeFile(path.join(at, 'clock.html'), plain);
+  assert.deepEqual(await take('clock.html'), [0, [['html', 'clock.html']], true, 'clock.html asks for other files, such as css/a.css. To bring them along, put the whole folder into a ZIP and open that.']);
+  await zipped(at, 'Two.zip', { 'x/a.html': plain, 'x/b/b.html': '<script>function play() {} function update() {}</script>', 'x/css/a.css': '' });
+  assert.deepEqual(await take('Two.zip'), [0, [['html', 'b/b.html'], ['html', 'a.html']], undefined, undefined]);
+  // An SPX template can be a single page too, and NoaCG's own export for CasparCG is one.
+  await fs.writeFile(path.join(at, 'strap.html'), PAGE);
+  assert.deepEqual((await take('strap.html'))[1], [['spx', 'strap.html']]);
+  await fs.writeFile(path.join(at, '.hidden.html'), plain);
+  await assert.rejects(readPackage(path.join(at, '.hidden.html')), /cannot open a page with the name/);
+  await assert.rejects(readPackage(await zipped(at, 'Half.zip', { 'a.ograf.json': '{', 'index.html': plain })), /This OGraf graphic is not complete/);
+});
+
+test('a graphic of NoaCG’s comes in without programs, and they are named', async (t) => {
+  const at = await folder(t);
+  const marked = PAGE.replace('<head>', '<head><meta name="noacg-project-format" content="width=1920; height=1080">');
+  const { graphics, elsewhere, note } = await readPackage(await zipped(at, 'Strap.zip', { 'strap/strap.html': marked, 'strap/css/template.css': '', 'strap/js/template.js': '', 'strap/run.exe': 'MZ' }));
+  assert.deepEqual([[...graphics[0].files.keys()], elsewhere, note], [['strap.html', 'css/template.css', 'js/template.js'], undefined, 'Not taken from Strap.zip: strap/run.exe. A graphic does not need such files.']);
+});
