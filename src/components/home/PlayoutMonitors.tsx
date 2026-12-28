@@ -186,6 +186,7 @@ export default function PlayoutMonitors({
   programClip = null,
   show,
   library,
+  logos,
   programRef,
   onState,
   onWaits,
@@ -249,6 +250,8 @@ export default function PlayoutMonitors({
   programClip?: PlayoutItem | null;
   show: Show;
   library: GraphicDoc[];
+  /** ProgramStage's `logos`. */
+  logos?: ReadonlyMap<string, string>;
   programRef: Ref<ProgramStageHandle>;
   onState: (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => void;
   /** PROGRAM's held lists with a newer one waiting (ProgramStage.onWaits). */
@@ -514,7 +517,7 @@ export default function PlayoutMonitors({
   const rankOf = (z: number) => paint.indexOf(z) + 1;
   const companionFrames = previewCompanions.map((frame) => <CompanionFrame key={frame.key} frame={frame} library={library} rank={rankOf(frame.z)} />);
   const companionStage = previewCompanions.length > 0 && (
-    <div className="pd-pvw-stage" style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
+    <div className="pd-pvw-stage" inert style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
       {companionFrames}
     </div>
   );
@@ -641,6 +644,7 @@ export default function PlayoutMonitors({
             >
               <div
                 className="pd-pvw-stage"
+                inert
                 style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}
               >
                 <iframe
@@ -764,6 +768,7 @@ export default function PlayoutMonitors({
                 ref={programRef}
                 show={show}
                 library={library}
+                logos={logos}
                 empty={liveLayers.length === 0 && !(programClip && programThumb)}
                 emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp}
                 onState={onState}

@@ -29,6 +29,7 @@ import { dataChangeCount } from '../../model/dataChanges';
 import { teamShowsStatus } from '../../model/teamShows';
 import SignInPrompt from '../auth/SignInPrompt';
 import { useAuthState } from '../auth/useAuthState';
+import { publishedLogos } from '../../control/productionLook';
 import BrandLogo from '../BrandLogo';
 import { useLivePresence } from '../control/OutputHealth';
 import Multiview, { type MultiviewHandle } from './Multiview';
@@ -162,8 +163,11 @@ export default function MultiviewPage({ id }: { id: string }) {
   const draw = (next: OutputPayload | null) => {
     specs.current = clockSpecsFrom((next?.graphics ?? []).map((g) => ({ key: g.key, html: g.html, js: g.js })));
     clearing.current = selfClearing(next?.graphics ?? []);
+    session.apply((parts) => ({ ...parts, air: { ...parts.air, logos: publishedLogos(parts.air.logos, (next?.graphics ?? []).flatMap((g) => g.assets)) } }));
     setOutput(next);
   };
+  /** A logo the newest version no longer carries, still worn by a graphic taken before it (#4824). */
+  const earlierLogo = useCallback((src: string) => session.air.get().logos?.get(src) ?? null, [session]);
   const page = useRef<SessionWirePage | null>(null);
   page.current = {
     // Each request asks what is on air (`poseClock`): the first, and the one after each failure.
@@ -308,6 +312,7 @@ export default function MultiviewPage({ id }: { id: string }) {
           cards={cards}
           payload={output}
           stage={output.resolution}
+          faceAsset={earlierLogo}
           // The log's channel is not joined: what arrives comes by the slower poll, so the cards are
           // dimmed as PROGRAM's frame is when its picture may be behind.
           stale={!following}

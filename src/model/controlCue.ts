@@ -288,7 +288,7 @@ export interface ControlKept {
 type ControlRecordLike = { cues?: readonly ({ id: string; source?: unknown; control?: unknown })[] };
 
 /** A control cue of a later version: neither a message, a locked one nor a wanted file this build reads. */
-const unreadable = (cue: { source?: unknown; control?: unknown }): boolean => controlReadOnly(cue) && !readLocked(cue.control) && !readWanted(cue.control);
+export const unreadable = (cue: { source?: unknown; control?: unknown }): boolean => controlReadOnly(cue) && !readLocked(cue.control) && !readWanted(cue.control);
 
 export function controlKeep(show: ControlRecordLike): ControlKept | null {
   const cues: ControlKept['cues'] = new Map();
