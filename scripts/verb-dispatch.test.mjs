@@ -302,7 +302,7 @@ test("an operator's own press is noted only where the Take button answers to it 
 });
 
 test('a press on a Take button that something else turned does nothing and says why (#4835)', async () => {
-  const { takeTurned, takeMeaning, TURN_HOLD_MS, OWN_TURN_MS } = await import('../src/control/takeTurned.ts');
+  const { takeTurned, takeMeaning, TURN_HOLD_MS, OWN_TURN_MS, OWN_END_MS } = await import('../src/control/takeTurned.ts');
   const setup = (first = 'off', target = 'c1') => {
     let now = 10_000;
     const t = takeTurned(() => now);
@@ -401,6 +401,40 @@ test('a press on a Take button that something else turned does nothing and says 
   s.t.drew('F', takeMeaning(false, step('v1')));
   s.t.drew('F', takeMeaning(false, { kind: 'top', off: [] }));
   assert.equal(held({ step: step('v1') }, s.pass(10)).do, 'folder-step');
+
+  // This page's own Clear or Next ends a card, drawn off once its exit has run; coming on is no part of it.
+  s = setup('on');
+  s.t.ended();
+  s.pass(OWN_TURN_MS + 1500);
+  s.t.drew('c1', 'off');
+  assert.deepEqual(decide({}, s.t, s.pass(50)), { do: 'take', cue: c1 });
+  s.t.ended();
+  s.pass(500);
+  s.t.drew('c1', 'on');
+  assert.equal(decide(live, s.t, s.pass(50)).do, 'note');
+  s = setup('on');
+  s.t.ended();
+  s.pass(OWN_END_MS);
+  s.t.drew('c1', 'off');
+  assert.equal(decide({}, s.t, s.pass(50)).do, 'note');
+
+  // This page's own change of the folder's mode is no surprise; another page's Take right after it is,
+  // also where the change left the button as it was.
+  s = setup(takeMeaning(true, step('c1')), 'F');
+  s.t.edited();
+  s.t.drew('F', 'off');
+  assert.deepEqual(held({}, s.pass(10)), { do: 'folder-take', folderId: 'F' });
+  s.t.drew('F', 'on');
+  assert.match(held({ up: true }, s.pass(10)).text, /gone on air/);
+  s = setup('off', 'F');
+  s.t.edited();
+  s.t.drew('F', 'off');
+  s.t.drew('F', 'on');
+  assert.match(held({ up: true }, s.pass(10)).text, /gone on air/);
+  // Another page's change of it is one.
+  s = setup(takeMeaning(true, step('c1')), 'F');
+  s.t.drew('F', 'off');
+  assert.equal(held({}, s.pass(10)).do, 'note');
 });
 
 test('a server cue whose Take is still out is not taken again by any route, and its TAKE waits (#2384)', () => {

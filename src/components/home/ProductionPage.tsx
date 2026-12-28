@@ -263,6 +263,7 @@ import {
   isEventLegal,
   isShowing,
   backTarget,
+  pressEnds,
   machineStateNames,
   movedStateNames,
   resetTarget,
@@ -5214,7 +5215,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     };
   };
   const selectedSteps = selectedGraphic ? stepsOf(selectedGraphic, view) : null;
-  const nextLive = () => (skipSteps && selectedSteps?.live ? verbs.step(view, { delta: 1, skipAnimation: true }) : verbs.next(view));
+  /** Next, from the page or its keys; a panel's is not this operator's own (`notePressEnds`). */
+  const nextLive = (panel = false) => {
+    if (!panel && selectedGraphic) notePressEnds(selectedGraphic, null);
+    return sendNext();
+  };
+  const sendNext = () => (skipSteps && selectedSteps?.live ? verbs.step(view, { delta: 1, skipAnimation: true }) : verbs.next(view));
   const outLive = () => verbs.out(view);
 
   /** Play a named graphic off air, if it is up (a removal goes through this first). */
@@ -5850,10 +5856,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   const marksOf = (graphic: string | null) => (graphic ? { part: pressMarks.part, graphic } : undefined);
 
+  /** `pressMarked` from a button on this page, under its operator's own hand. */
+  const pressHere = (sel: VerbSelection, button: ControlButton) => {
+    if (sel.selectedGraphic) notePressEnds(sel.selectedGraphic, button.event);
+    return pressMarked(sel, button);
+  };
   /** Fire a machine event on the live graphic, or snap it straight to a state (control/graphicVerbs.ts
    *  `event`, `snap`): payload values ride from the ON-AIR cue, and a press moving a bound field
    *  waits for the one before it on its graphic. */
-  const fireEvent = (button: ControlButton) => pressMarked(view, button);
+  const fireEvent = (button: ControlButton) => pressHere(view, button);
   const snap = (assignments: Record<string, string> | null) => verbs.snap(view, assignments);
   /** Where « Back would take the selected layer (controlModel `backTarget`): the state before the
    *  one it reports, on the route a snap replays. Null when the press would do nothing. */
@@ -5888,6 +5899,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const partyOnAir = (graphic: string): TakeParty => {
     const up = cues.find((c) => c.id === session.air.get().liveCue[graphic]);
     return up ? partyOf(up) : { graphic };
+  };
+
+  /** This operator's Clear or Next (`event` null) on a card, noted when it ends the one the Take button
+   *  stands for: seeing it go and pressing Take for the next is no late press. */
+  const notePressEnds = (graphic: string, event: string | null) => {
+    if (!pressEnds(poolMachines.get(graphic)?.js ?? '', machineStates[graphic], event)) return;
+    if (leadsButton({ folderId: selectedFolder?.id, cueId: selectedCue?.id, graphic: selectedGraphic }, 'out', partyOnAir(graphic))) turned.ended();
   };
 
   /**
@@ -6017,7 +6035,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         void updateLive();
         return;
       case 'next':
-        void nextLive();
+        void nextLive(!!press?.panel);
         return;
       case 'out':
         void outLive();
@@ -6252,7 +6270,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
-        fire: (b) => void (phone ? phoneVerbs.bump(graphic, () => pressMarked(sel, b), b.label, JSON.stringify([b.event, b.set])) : pressMarked(sel, b)),
+        fire: (b) => void (phone ? phoneVerbs.bump(graphic, () => pressMarked(sel, b), b.label, JSON.stringify([b.event, b.set])) : pressHere(sel, b)),
         ...(phone ? { phone: { off: phoneCard.startOff } } : {}),
         marks: marksOf(graphic),
         airLabel: sel.airCue?.label,
@@ -7533,6 +7551,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 onMode={(mode) => {
                   const r = setFolderMode(show.id, id, mode);
                   if (r.error) return r.error;
+                  turned.edited();
                   setShows(r.shows);
                   return null;
                 }}

@@ -17,6 +17,9 @@ import type { FolderStep } from './folderStep';
 export const TURN_HOLD_MS = 700;
 /** How long after this page's own press a change is that press's doing. */
 export const OWN_TURN_MS = 1000;
+/** The same for a press that ends a card, as Clear or Next can: the page draws it off once an output
+ *  says the exit has run. */
+export const OWN_END_MS = 4000;
 
 /** What a press on the button does, as far as air is concerned: `on` and `off` say how the cue or
  *  folder stands, and anything else names a One-by-one folder's step. */
@@ -50,6 +53,11 @@ export interface TakeTurned {
    *  change uses it up, and another target drops it. A One-by-one step is drawn in several changes, so
    *  there it stands for its whole time: another page's step inside it is the one case missed. */
   asked: (to: 'on' | 'off') => void;
+  /** This page's operator pressed what ends the button's graphic: an `off` that may come late. */
+  ended: () => void;
+  /** This page's operator changed what the button plays, as with a folder's mode: the next drawing,
+   *  and only that one, shows their own change. */
+  edited: () => void;
   /** What a press of `target` made at `at` (an event's timeStamp) would answer wrongly, else null. */
   held: (target: string, at: number) => 'on' | 'off' | 'step' | null;
 }
@@ -57,19 +65,24 @@ export interface TakeTurned {
 export function takeTurned(now: () => number): TakeTurned {
   let drawn: { target: string | null; meaning: TakeMeaning } | null = null;
   let turnedAt: number | null = null;
-  let own: { at: number; to: 'on' | 'off' } | null = null;
+  let own: { at: number; to: 'on' | 'off'; ms: number } | null = null;
+  let editing = false;
   return {
     drew: (target, meaning) => {
+      const edit = editing;
+      editing = false;
       if (drawn && drawn.target === target && drawn.meaning === meaning) return;
       const same = drawn !== null && drawn.target === target;
       drawn = { target, meaning };
       if (!same) own = null;
       const stepped = meaning !== 'on' && meaning !== 'off';
-      const mine = own !== null && now() - own.at < OWN_TURN_MS && (stepped || own.to === meaning);
+      const mine = edit || (own !== null && now() - own.at < (stepped ? OWN_TURN_MS : own.ms) && (stepped || own.to === meaning));
       if (mine && !stepped) own = null;
       turnedAt = same && !mine ? now() : null;
     },
-    asked: (to) => { own = { at: now(), to }; },
+    asked: (to) => { own = { at: now(), to, ms: OWN_TURN_MS }; },
+    ended: () => { own = { at: now(), to: 'off', ms: OWN_END_MS }; },
+    edited: () => { editing = true; },
     held: (target, at) => {
       if (turnedAt === null || drawn?.target !== target || at >= turnedAt + TURN_HOLD_MS) return null;
       return drawn.meaning === 'on' || drawn.meaning === 'off' ? drawn.meaning : 'step';
