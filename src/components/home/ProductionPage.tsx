@@ -5824,7 +5824,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
         else if (isServerCue(cue)) void serverVerb(cue, 'take', label, { direct: true }).then((r) => r && setNote(r.note));
         else {
-          void takeGraphicCue(cue, label, true).then((r) => {
+          void (press?.pinned ? verbs.playPinned(cue, label) : takeGraphicCue(cue, label, true)).then((r) => {
             if (!r || r.replaced) return;
             // A note naming what is still up beside it stays: that is not over with this cue.
             const graphic = r.unconfirmed || r.note.startsWith('✓') ? cueGraphicName(cue) : null;
@@ -6193,7 +6193,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: takesNow.get(b.graphic), refusal: cuePlayRefusal }),
           press: (playId: string) => {
             if (takesOut.get().has(b.graphic) || session.air.get().liveCue[b.graphic] === playId) return;
-            onVerb('trigger-cue', { repeat: false, cue: playId });
+            onVerb('trigger-cue', { repeat: false, cue: playId, pinned: true });
           },
         }
       : undefined;
@@ -6399,7 +6399,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     }
     const cue = cues.find((c) => c.id === chip.id);
     if (!cue) return;
-    if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id });
+    if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id, pinned: true });
     // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
     else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
   };

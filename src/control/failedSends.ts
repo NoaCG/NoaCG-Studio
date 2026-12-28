@@ -112,6 +112,17 @@ export function isStopped(e: unknown): boolean {
   return (e as { stopped?: unknown } | null)?.stopped === true;
 }
 
+/** An Error for a late press dropped because the server could not be reached (#4830, ./latePress.ts).
+ *  `sure`: no copy of it can have reached the server, so nothing is unknown and it may be pressed
+ *  again at once; else it is owed like an unanswered send. Never sent again. */
+export function droppedError(sure: boolean): Error {
+  return Object.assign(new Error(sure ? 'the connection was down' : 'the connection was lost'), { dropped: true, ...(sure ? {} : { unanswered: true }) });
+}
+
+export function isDropped(e: unknown): boolean {
+  return (e as { dropped?: unknown } | null)?.dropped === true;
+}
+
 /** An Error for a held press whose outcome is unknown (R6a): a copy may have landed or may still
  *  land, so it is owed like an unanswered send, but it is not sent again. */
 export function maybeLandedError(message: string): Error {
@@ -246,6 +257,10 @@ export async function sendWithResend(
     /** Aborted: no further attempt, and a wait between two ends now, but the attempt in flight
      *  still gets its answer (its own row was heard: the answer says what it skipped). */
     settled?: AbortSignal;
+    /** Waited for before every attempt (#4830 L4): it aborts `stop` when no attempt may leave. */
+    ready?: () => Promise<void>;
+    /** Aborted once: a wait between two attempts at that moment ends now (#4830 L5). */
+    goNow?: AbortSignal;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
     /** Calls `fire` after `ms` unless the returned cancel is called first. */
@@ -267,6 +282,11 @@ export async function sendWithResend(
   const pressedAt = opts.pressedAt ?? now();
   for (let attempt = 0; ; attempt += 1) {
     if (stop?.aborted) throw stopped(last);
+    if (opts.ready) {
+      await abortable(abortable(opts.ready(), stop), opts.settled);
+      if (stop?.aborted) throw stopped(last);
+      if (opts.settled?.aborted) throw last ?? opts.settled.reason ?? unansweredError();
+    }
     const ms = opts.held ? HELD_ATTEMPT_MS : Math.min(ATTEMPT_TIMEOUT_MS, opts.deadline - now());
     try {
       await attemptWithin((signal) => send(signal, attempt), ms, timer, stop);
@@ -280,7 +300,8 @@ export async function sendWithResend(
       if (!isUnanswered(e) || wait === undefined) throw e;
       if (!opts.held && now() + wait + MIN_ATTEMPT_MS > opts.deadline) throw e;
       if (!opts.stillNewest() || opts.settled?.aborted) throw e;
-      await abortable(abortable(sleep(wait), stop), opts.settled);
+      const pause = opts.goNow && !opts.goNow.aborted ? abortable(sleep(wait), opts.goNow) : sleep(wait);
+      await abortable(abortable(pause, stop), opts.settled);
       if (stop?.aborted) throw stopped(e);
       if (opts.settled?.aborted) throw e;
       if (!opts.stillNewest()) throw e;

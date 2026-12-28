@@ -69,7 +69,7 @@ import { stillUpNote, withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
 import { bootOnAir, bootRead } from './sessionWire.ts';
 import type { OgrafStepOp } from './ografSteps.ts';
-import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain, stoppedError } from './failedSends.ts';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isDropped, isMaybeLanded, isUncertain, stoppedError } from './failedSends.ts';
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
@@ -173,6 +173,8 @@ export interface VerbSender {
   stop?: AbortSignal;
   /** An agent's press (`under`): nothing of it is sent or queued once this aborts. */
   limit?: AbortSignal;
+  /** A Play from a pin: late, with the server out of reach, it is dropped (#4830, ./latePress.ts). */
+  dropLate?: true;
 }
 
 /** What the module needs from the page while the page still owns it, as its latest render has it. */
@@ -402,6 +404,8 @@ export interface GraphicVerbs {
   /** `after`: pressed now, sent once it says yes (a timed end's Out, ./cueArmEngine.ts); what is
    *  pressed meanwhile stands over it, All out included. */
   takeGraphic: (cue: ShowCue, label: string, direct?: boolean, after?: Promise<boolean>) => Promise<GraphicTake | null>;
+  /** Play on the cue's pin: a direct Take that does not air late by itself (#4830). */
+  playPinned: (cue: ShowCue, label: string) => Promise<GraphicTake | null>;
   /** The Take of a graphic that joined an OBS scene by a publish (./sceneJoin.ts): nobody pressed it,
    *  so it takes no NoaCG graphic off its layer (#4554). */
   joinGraphic: (cue: ShowCue) => Promise<GraphicTake | null>;
@@ -996,6 +1000,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         allOut,
         ...(p.madeIn !== undefined ? { madeIn: p.madeIn } : {}),
         ...(p.stop ? { stop: p.stop } : {}),
+        ...(p.dropLate ? { dropLate: true } : {}),
         ...(stillSending ? { stillSending } : {}),
         ...(pressedAt !== undefined ? { pressedAt } : {}),
       });
@@ -1020,6 +1025,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // A copy of a press sent until it lands may have landed (#2655 R6a): never "did not change".
       const note = stale
         ? staleSentence(e as Error)
+        : isDropped(e)
+          ? isUncertain(e)
+            ? `${label} may have reached air; not confirmed (${(e as Error).message}). Check the output before you press Play again.`
+            : `${label} was not sent: ${(e as Error).message}. ${io.verbAired(e) ? 'It is on this monitor only. ' : ''}Press Play again if you still want it.`
         : isMaybeLanded(e) || (p.limit?.aborted && isUncertain(e))
           ? `${p.limit ? 'The agent’s ' : ''}${label} may have reached air; not confirmed (${(e as Error).message}).`
           : io.verbAired(e)
@@ -1307,7 +1316,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
     const lateTake = (g: string) => captured.find((x) => x.g === g)?.c.late?.();
     const batches = withPeersOff(peers, take);
-    const sending = sendWith(s, batches, label, false, undefined, undefined, waited || behindOthers ? pressedAt : undefined, lateTake);
+    const sending = sendWith(s, batches, label, false, undefined, undefined, waited || behindOthers || s.dropLate ? pressedAt : undefined, lateTake);
     if (waited) {
       takesOut.set(graphic, (takesOut.get(graphic) ?? 0) + 1);
       void sending.finally(() => {
@@ -1346,6 +1355,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
 
   const takeGraphic = (cue: ShowCue, label: string, direct = false, after?: Promise<boolean>) => takeGraphicWith(sender(), page(), cue, label, direct, after);
+
+  const playPinned = (cue: ShowCue, label: string) => takeGraphicWith({ ...sender(), dropLate: true }, page(), cue, label, true);
 
   const joinGraphic = (cue: ShowCue) => takeGraphicWith(sender(), page(), cue, 'Take', false, undefined, true);
 
@@ -2174,5 +2185,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, joinGraphic, isUp, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, playPinned, joinGraphic, isUp, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

@@ -309,6 +309,31 @@ test('a failed send says which failure it was, owes the failed batch and those a
   assert.equal((await plain).uncertain, undefined, 'a refusal is a definite failure');
 });
 
+test('Play on a pin asks to be dropped when late and says what became of it; the cue shortcut and Take do not (#4830)', async () => {
+  const r = rig();
+  const cue = graphicCue('goal', 'Strap');
+  const drop = (more = {}) => Object.assign(new Error('the connection was down'), { dropped: true, ...more });
+  const play = async (error) => {
+    const taken = r.verbs.playPinned(cue, 'Play now GOAL');
+    await settle();
+    r.sends.at(-1).answer.reject(error);
+    return (await taken).note;
+  };
+  assert.equal(await play(drop()), 'Play now GOAL was not sent: the connection was down. Press Play again if you still want it.');
+  assert.equal(r.sends[0].dropLate, true);
+  assert.equal(typeof r.sends[0].pressedAt, 'number', 'late counts from the press');
+  assert.ok(r.sends[0].batches.flat().some((i) => i.msg.t === 'cue' && i.msg.direct), 'a direct Take, as before');
+  assert.equal(await play(drop({ aired: true })), 'Play now GOAL was not sent: the connection was down. It is on this monitor only. Press Play again if you still want it.');
+  assert.equal(
+    await play(Object.assign(drop({ unanswered: true }), { message: 'the connection was lost' })),
+    'Play now GOAL may have reached air; not confirmed (the connection was lost). Check the output before you press Play again.',
+  );
+  void r.verbs.takeGraphic(cue, 'Play now GOAL', true);
+  void r.verbs.take(cue);
+  await settle();
+  assert.deepEqual(r.sends.slice(3).map((s) => s.dropLate), [undefined, undefined]);
+});
+
 test('a refusal as stale on any send blocks the live candidates on the graphics it names; an answer this page cannot read may have landed (E7.1)', async () => {
   const r = rig();
   const batches = [[{ graphic: 'Strap', msg: { t: 'event', event: 'x' } }], [{ graphic: 'Score', msg: { t: 'update' } }]];
