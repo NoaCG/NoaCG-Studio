@@ -120,7 +120,7 @@ interface GraphicTake {
 const unfinished = ({ uncertain, dropped }: { uncertain?: true; dropped?: true }) => ({ ...(uncertain ? { uncertain } : {}), ...(dropped ? { dropped } : {}) });
 
 /** A press that did not land, with its sentence; `uncertain`: no answer came, so it may still commit. */
-const notLanded = (note: string, { uncertain, dropped }: { uncertain?: true; dropped?: true } = {}): DockOutcome => ({ ok: false, note, ...unfinished({ uncertain, dropped }) });
+const notLanded = (note: string, { uncertain, dropped, replaced }: { uncertain?: true; dropped?: true; replaced?: true } = {}): DockOutcome => ({ ok: false, note, ...(replaced ? { replaced } : {}), ...unfinished({ uncertain, dropped }) });
 
 /** The selection a verb acts on, as the render that handled the press drew it (./verbView.ts). */
 export interface VerbSelection {
@@ -181,6 +181,9 @@ export interface VerbSender {
   madeIn?: number;
   /** The press's place among this page's presses, given when it is made (#4878), Takes and Outs alike. */
   press?: number;
+  /** A member of a folder's Take: the number of the folder's press, which is what later presses are
+   *  compared with (./graphicVerbs.ts `pressGraphic`). */
+  folder?: number;
   /** Aborted when this page's playout session ends: every press it still sends stops (#2655 R3). */
   stop?: AbortSignal;
   /** A press under a limit (`under`): nothing of it is sent or queued once this aborts. */
@@ -425,8 +428,9 @@ export interface GraphicVerbs {
    *  pressed meanwhile stands over it, All out included. */
   takeGraphic: (cue: ShowCue, label: string, direct?: boolean, after?: Promise<boolean>) => Promise<GraphicTake | null>;
   /** The operator's own press of a cue (`direct`: Play from a pin, a shortcut or a panel key; else a
-   *  member of a folder's Take): a Take that does not air late by itself (#4830). */
-  pressGraphic: (cue: ShowCue, label: string, direct?: boolean) => Promise<GraphicTake | null>;
+   *  member of a folder's Take): a Take that does not air late by itself (#4830). `folder`: that folder's
+   *  press (`pressed`), so a member sent after its delay ends no Take pressed since (#4878). */
+  pressGraphic: (cue: ShowCue, label: string, direct?: boolean, folder?: number) => Promise<GraphicTake | null>;
   /** The Outs a folder's step sends before its Take: half of that Take, so they are dropped with it
    *  when late and the server cannot be reached (#4830). Called at the press; what it returns sends them. */
   stepOuts: () => (batches: ControlSendItem[][], label: string) => Promise<Sent>;
@@ -443,12 +447,15 @@ export interface GraphicVerbs {
   pressed: () => number;
   /** An operator's Out of these cues, in that press or one made now: their Takes that still wait are not sent. */
   outOf: (cueIds: readonly string[], press?: number) => void;
+  /** An agent's All out, at its press: no Take that still waits is sent. Its number, for its Outs. */
+  allOutPressed: () => number;
   /** How many sends of this page touched the graphic: it moves with every press of it. */
   sendsOf: (graphic: string) => number;
   /** 'uncertain': a server cue's Take that may still air. */
   take: (cue: ShowCue, press?: number) => Promise<'uncertain' | void>;
-  /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts). */
-  press: (cue: ShowCue, action: 'take' | 'out', by: 'button' | 'ready') => Promise<DockOutcome>;
+  /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts).
+   *  `made`: the press it is one command of, a scene's Ready (`pressed`). */
+  press: (cue: ShowCue, action: 'take' | 'out', by: 'button' | 'ready', made?: number) => Promise<DockOutcome>;
   /** Update and Next answer what they came to for an agent's press (./agentOperate.ts); the page's
    *  own buttons ignore it, since the note line already says it. */
   update: (sel: VerbSelection) => Promise<PressDone>;
@@ -466,8 +473,9 @@ export interface GraphicVerbs {
   step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
   out: (sel: VerbSelection) => Promise<void>;
   takeOff: (graphic: string) => Promise<void>;
-  /** `say` hears its sentence in place of the note line (control/phoneVerbs.ts). */
-  outGraphic: (graphic: string, say?: (note: string) => void) => Promise<DockOutcome>;
+  /** `say` hears its sentence in place of the note line (control/phoneVerbs.ts). `made`: the press it is
+   *  part of (`allOutPressed`). */
+  outGraphic: (graphic: string, say?: (note: string) => void, made?: number) => Promise<DockOutcome>;
   /** An agent's All out where a folder may have members waiting: these graphics off and the folders of
    *  every page ended, in one press as the page's own (./folderPlayout.ts `endAll`). */
   outAll: (graphics: readonly string[], ending: Ending) => Promise<DockOutcome>;
@@ -801,10 +809,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  waited is not sent over an Out pressed after it (`takeSent`). `cues`: Outs made for one cue. `heard`:
    *  another screen's, by when it was heard. An Out nobody pressed is not in here (T5). */
   const outs = { all: 0, graphics: new Map<string, number>(), cues: new Map<string, number>(), heard: new Map<string, number>() };
-  const outPressed = (s: VerbSender, graphic: string, cueId?: string) => {
-    if (cueId === undefined) outs.graphics.set(graphic, Math.max(s.press ?? 0, outs.graphics.get(graphic) ?? 0));
-    else outs.cues.set(cueId, Math.max(s.press ?? 0, outs.cues.get(cueId) ?? 0));
-  };
+  /** Keep the newest press's number: presses are marked as they get their turn, not always in order. */
+  const newest = (map: Map<string, number>, key: string, press = 0) => map.set(key, Math.max(press, map.get(key) ?? 0));
+  const outPressed = (press: number | undefined, graphic: string) => newest(outs.graphics, graphic, press);
   /** Per graphic, how many sends of this page touched it (`sendsOf`). */
   const sendsOf = new Map<string, number>();
   const writeAfter = (saved: Promise<unknown> | undefined, write: () => void): Promise<void> =>
@@ -1312,11 +1319,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       });
     });
   };
-  /** Each graphic's newest Take that was sent, by press order: a Take that waited for what the
-   *  outputs have never follows a later one of it or of its layer. A refused one holds no place. */
+  /** Each graphic's newest Take that was sent, whoever made it, by press order. A refused one holds no place. */
   const takesPressed = new Map<string, number>();
   /** Its cue. */
   const lastTaken = new Map<string, string>();
+  /** The same, of the Takes somebody pressed: only these end a pressed Take that still waits (T4, T5). */
   const handTakes = new Map<string, number>();
   /** Each graphic's newest Take, sent or not. */
   const takesMade = new Map<string, number>();
@@ -1324,7 +1331,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // A graphic the outputs do not have yet is not taken (#4120): they would drop it while every page
     // read ON AIR. The page's own note says so, and the press is made again once they have it.
     const order = s.press ?? 0;
-    takesMade.set(graphic, Math.max(order, takesMade.get(graphic) ?? 0));
+    newest(takesMade, graphic, order);
     const missing = s.published ? (s.offOutputs?.(graphic) ?? null) : null;
     const behindOthers = !!missing || !!after;
     if (behindOthers) {
@@ -1377,7 +1384,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const layer = replaces(waited ? page() : p);
     // NOTHING BELOW WAITS BEFORE THE SEND, so here a Take that waited yields to what was pressed after
     // it (#4878): an Out of it or of its cue, or a Take of it or of its layer that was sent.
-    const over = Math.max(outs.all, outs.graphics.get(graphic) ?? 0, outs.cues.get(cue.id) ?? 0, ...[graphic, ...layer].map((g) => handTakes.get(g) ?? 0));
+    // A timed cue's Take (`after`) and one a publish makes (`joined`) nobody pressed: they end no press
+    // (T5), and yield to any later Take.
+    const byHand = !after && !joined;
+    const taken = byHand ? handTakes : takesPressed;
+    const over = Math.max(outs.all, outs.graphics.get(graphic) ?? 0, outs.cues.get(cue.id) ?? 0, ...[graphic, ...layer].map((g) => taken.get(g) ?? 0));
     if (over > order) return { ok: false, note: REPLACED_NOTE, replaced: true };
     // Another screen's Out, as the server answers a Take that was on its way. Taken again since, that
     // press answers for it.
@@ -1390,14 +1401,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       takesPressed.set(graphic, order);
       lastTaken.set(graphic, cue.id);
     }
-    // A timed cue's Take (`after`) and one a publish makes (`joined`) nobody pressed: they end no press (T5).
-    const byHand = !after && !joined;
-    if (byHand) handTakes.set(graphic, Math.max(order, handTakes.get(graphic) ?? 0));
+    if (byHand) newest(handTakes, graphic, s.folder ?? order);
     // A Take that takes another graphic off its layer carries no place hint: an output would clear
     // that graphic at once and hold this one for its measurement, leaving the layer blank meanwhile.
     // It airs at the place sent, as on an older output.
     if (peers.length > 0) place = undefined;
-    if (byHand) for (const g of peers) outPressed(s, g);
+    if (byHand) for (const g of peers) outPressed(s.folder ?? order, g);
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
     const lateTake = (g: string) => captured.find((x) => x.g === g)?.c.late?.();
@@ -1444,8 +1453,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
 
   // A folder's member is taken again on its own row: with another member up, the folder's own Take
   // would take that one off.
-  const pressGraphic = (cue: ShowCue, label: string, direct = false) =>
-    takeGraphicWith({ ...sender(), dropLate: { as: 'play', again: direct ? 'press Play again' : `take ${cue.label} on its own` } }, page(), cue, label, direct);
+  const pressGraphic = (cue: ShowCue, label: string, direct = false, folder?: number) =>
+    takeGraphicWith({ ...sender(), ...(folder === undefined ? {} : { folder }), dropLate: { as: 'play', again: direct ? 'press Play again' : `take ${cue.label} on its own` } }, page(), cue, label, direct);
   const stepOuts = () => {
     const s: VerbSender = { ...sender(), dropLate: { as: 'all', again: 'take it again' } };
     const pressedAt = io.now();
@@ -1749,8 +1758,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
 
   const outOf: GraphicVerbs['outOf'] = (cueIds, press = pressed()) => {
-    for (const id of cueIds) outs.cues.set(id, Math.max(press, outs.cues.get(id) ?? 0));
+    for (const id of cueIds) newest(outs.cues, id, press);
   };
+  const allOutPressed = () => (outs.all = pressed());
 
   /** WHETHER AN OUT MADE FOR ONE CUE GOES (fix-4863.md G1, G2). It waits only while this page's own press
    *  of another cue is out there, 4 s at most. */
@@ -1785,8 +1795,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * own Take (`take`), an Out its graphic's Out (`out`), with their notes. `by` 'ready': one command of a
    * scene's Ready (./sceneReady.ts), whose Out is dropped when late as its Take is (#4830 L11).
    */
-  const press = async (cue: ShowCue, action: 'take' | 'out', by: 'button' | 'ready'): Promise<DockOutcome> => {
-    const s = sender();
+  const press = async (cue: ShowCue, action: 'take' | 'out', by: 'button' | 'ready', made?: number): Promise<DockOutcome> => {
+    const s = { ...sender(), ...(made === undefined ? {} : { press: made }) };
     const p = page();
     const gone = notLanded(`${cue.label}: its graphic is no longer in this production`);
     const graphic = isGraphicCue(cue) ? p.graphicOf(cue) : null;
@@ -1794,8 +1804,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // A Ready is dropped whole: its Outs, and the Outs a Take of it sends after itself, too (L11).
     const ready = by === 'ready' ? ({ as: 'all', again: 'press Ready again' } as const) : undefined;
     if (action === 'out') {
-      outPressed(s, graphic, ready ? undefined : cue.id);
-      if (ready) return clearOne({ ...s, dropLate: ready }, graphic);
+      if (ready) {
+        outPressed(s.press, graphic);
+        return clearOne({ ...s, dropLate: ready }, graphic);
+      }
+      newest(outs.cues, cue.id, s.press);
       const { goes, up, later } = await judgeOut(graphic, cue.id);
       // All out, or Stop sending, was pressed while it waited.
       if (s.stop?.aborted) return notLanded('');
@@ -1829,14 +1842,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return;
     }
     if (!graphic) return;
-    outPressed(s, graphic);
+    outPressed(s.press, graphic);
     if (sel.selectedLayerLive) await clearOne(s, graphic);
   };
 
   /** A named graphic's Out and what it came to, whichever cue holds it (a multiview card's row). */
-  const outGraphic: GraphicVerbs['outGraphic'] = (graphic, say) => {
+  const outGraphic: GraphicVerbs['outGraphic'] = (graphic, say, made) => {
     const s = sender(say);
-    outPressed(s, graphic);
+    outPressed(made ?? s.press, graphic);
     return clearOne(s, graphic);
   };
 
@@ -1865,7 +1878,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const takeOff = async (graphic: string) => {
     const s = sender();
     const p = page();
-    outPressed(s, graphic);
+    outPressed(s.press, graphic);
     if (!p.liveCue[graphic]) return;
     await clearOne(s, graphic);
   };
@@ -2381,5 +2394,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, judgeOut, pressed, outOf, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

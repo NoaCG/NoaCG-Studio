@@ -57,7 +57,7 @@ export interface AgentPage {
   allOutKeeps: ReadonlySet<string>;
   /** Changes when somebody else moves the graphic (graphicVerbs.ts `movedBy`). */
   movedBy: (graphic: string) => string;
-  verbs: Pick<GraphicVerbs, 'takeGraphic' | 'outGraphic' | 'update' | 'next' | 'under' | 'outAll'>;
+  verbs: Pick<GraphicVerbs, 'takeGraphic' | 'outGraphic' | 'update' | 'next' | 'under' | 'outAll' | 'allOutPressed'>;
   /** Only a published production's page has these, each read when it is asked. */
   air?: {
     /** The page has read what is on air and hears every change. */
@@ -229,6 +229,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       return said(done.outcome, worded(done.note));
     }
     if (press.verb === 'all-out') {
+      const made = page.verbs.allOutPressed();
       const up = page.air?.allOut() ?? Object.keys(page.liveCue).filter((g) => page.liveCue[g] && !page.allOutKeeps.has(g));
       const ending = page.air?.endFolders?.(up) ?? null;
       const ended = ending && (up.length || ending.graphics.length) ? await send(() => page.verbs.outAll(up, ending)) : null;
@@ -242,7 +243,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       const done = [];
       for (let wave = 0; wave <= waves[waves.length - 1]; wave += 1) {
         if (wave > 0) await new Promise((resolve) => setTimeout(resolve, BURST_WINDOW_MS));
-        done.push(...(await Promise.all(up.filter((_, i) => waves[i] === wave).map((g) => send(() => page.verbs.outGraphic(g))))));
+        done.push(...(await Promise.all(up.filter((_, i) => waves[i] === wave).map((g) => send(() => page.verbs.outGraphic(g, undefined, made))))));
       }
       const failed = done.find((r) => !r.ok);
       return failed ? said(failed.uncertain ? 'unknown' : 'failed', failed.note) : said('ran');

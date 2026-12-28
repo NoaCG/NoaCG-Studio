@@ -690,6 +690,8 @@ export interface MemberTake {
   /** Sent, and only its output can say whether it is on air: an imported OGraf package, whose
    *  Graphic answers on the output alone (control/ografOutcome.ts). */
   unconfirmed?: true;
+  /** A later press took its place, so there is nothing to say of it (#4878). */
+  replaced?: true;
   /** Sent and not confirmed, so it may still happen: an OSC message whose send may have left this
    *  computer (its On Out is owed all the same), or a server Take not answered in time. */
   uncertain?: true;

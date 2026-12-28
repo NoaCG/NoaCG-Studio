@@ -41,7 +41,7 @@ function rig(over = {}) {
     aired: {},
     typedAired: () => false, boundNow: () => ({}), unread: () => [],
     fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
-    verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
+    verbs: { allOutPressed: () => { page.pressedAt = calls.length; return 7; }, takeGraphic: ok('take'), outGraphic: (graphic, _say, made) => { (page.made ??= []).push(made); return ok('out')(graphic); }, update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
     ...over,
   };
   const pass = { air: false, limit: new AbortController().signal };
@@ -674,4 +674,14 @@ test('the record reads on until every ask and every press is in it, newest first
   assert.deepEqual(await readRecord(page), asks);
   assert.equal(reads, 6, 'three pages of asks, two more of the long one, one that finds the exact 500 ended');
   assert.deepEqual(await readRecord(async () => []), []);
+});
+
+test('#4878: an agent\'s All out counts from its press, with nothing up too, and its Outs, sent in waves, are that press', async () => {
+  const { page, press, calls, now } = onAir();
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.equal(page.pressedAt, 0, 'nothing is up, and a waiting Take ends');
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual([page.made, calls], [[7], [['out', 'Name']]]);
+  assert.equal((await press('out', 'c1')).outcome, 'refused');
 });

@@ -153,6 +153,8 @@ export interface ReadySent {
   note: string | null;
   dropped?: true;
   uncertain?: true;
+  /** Not a failure: a later press took its place (#4878). */
+  replaced?: true;
 }
 
 export interface ReadyIo {
@@ -185,7 +187,7 @@ export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promi
     const done = await io.send(step).catch((e: unknown): ReadySent => ({ ok: false, uncertain: true, note: e instanceof Error ? e.message : String(e) }));
     // One that landed can still have left Outs of its own unsent (graphicVerbs.ts `unfinished`).
     const unfinished = !!(done.dropped || done.uncertain);
-    if (done.ok && !unfinished) continue;
+    if ((done.ok || done.replaced) && !unfinished) continue;
     failed.push({ step, note: done.note ?? 'not sent' });
     if (unfinished) return { failed, rest: steps.slice(i + 1) };
   }

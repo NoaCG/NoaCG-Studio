@@ -115,8 +115,8 @@ export interface FolderPage {
   /** An Out on a graphic is a press on its live candidate's layer (control/selectionAir.ts
    *  `pressOuts`). */
   selectionAired?: (graphic: string, cueId: string, take: { status: 'none' }, moves: boolean) => { landed: () => void; undo: (failed?: { uncertain?: true; stale?: true }) => void };
-  /** A graphic cue's Take, reporting nothing; null when its graphic is gone. */
-  takeGraphic: (cue: ShowCue, label: string) => Promise<MemberTake | null>;
+  /** A graphic cue's Take, reporting nothing; null when its graphic is gone. `press`: the folder's own. */
+  takeGraphic: (cue: ShowCue, label: string, press?: number) => Promise<MemberTake | null>;
   /** An OSC cue's one send (docs/work-specs/osc-control-cues D8); absent, OSC members are refused. */
   controlTake?: (cue: ShowCue) => Promise<MemberTake>;
   /** The cue as its Take sends it (./practiceCues.ts); absent, as it is. */
@@ -130,10 +130,10 @@ export interface FolderPage {
   /** The same for the Outs of a One-by-one step that has a next cue: dropped when late and the server
    *  cannot be reached, as its Take is (#4830). Called at the press; what it returns sends them. */
   stepOuts: () => FolderPage['send'];
-  /** Whether a late Out for one cue goes (./graphicVerbs.ts). */
   /** ./graphicVerbs.ts `pressed` and `outOf`: a cue's Take that still waits is not sent after a later Out. */
   pressed?: () => number;
   outOf?: (cueIds: readonly string[], press?: number) => void;
+  /** Whether a late Out for one cue goes (./graphicVerbs.ts). */
   judgeOut: (graphic: string, cueId: string) => Promise<{ goes: boolean; up?: string; later?: true }>;
   /** Up on air as the next press meets it, this page's own presses still out included. */
   isUp: (graphic: string) => boolean;
@@ -492,6 +492,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       return;
     }
     if (runs.has(folder.id)) return;
+    const press = p.pressed?.();
     await savedAfter(p, runFolder(folder.id, async (run) => {
       clearMisses(members.map((c) => c.id));
       if (folderMode(folder) === 'through') {
@@ -523,7 +524,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
           if (took) wentUp(run, took);
           return took ?? { ok: false, note: `${m.cue.label} plays a file this production no longer lists.` };
         },
-        graphic: async (g) => (await p.takeGraphic(g.cue, `Take of ${g.cue.label}`)) ?? { ok: false, note: `${g.cue.label} points at a graphic this production no longer has.` },
+        graphic: async (g) => (await p.takeGraphic(g.cue, `Take of ${g.cue.label}`, press)) ?? { ok: false, note: `${g.cue.label} points at a graphic this production no longer has.` },
         ...(p.controlTake ? {
           control: async (c: { cue: ShowCue }) => {
             const r = await p.controlTake!(c.cue);
@@ -549,8 +550,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         if (unsent.length && session.alive()) p.note(`${p.folderName(folder)}: ${run.why ?? 'another screen took it off'}, so ${unsent.join(', ')} ${unsent.length === 1 ? 'was' : 'were'} not sent.`, folder.id);
       }
       if (run.stop) return;
-      misses((m) => ({ ...m, ...Object.fromEntries(results.filter((r) => !r.ok).map((r) => [r.cueId, r.note])) }));
-      p.note(togetherNote(p.folderName(folder), results));
+      // A member that a later press took the place of has nothing to say.
+      const told = results.filter((r) => !r.replaced);
+      misses((m) => ({ ...m, ...Object.fromEntries(told.filter((r) => !r.ok).map((r) => [r.cueId, r.note])) }));
+      if (told.length) p.note(togetherNote(p.folderName(folder), told));
     }, folderMode(folder) === 'together'));
   };
 
