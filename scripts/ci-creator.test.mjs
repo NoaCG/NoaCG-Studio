@@ -138,7 +138,7 @@ test('the two Windows parts together run every step of the test', () => {
   const runs = (step, part) => {
     const condition = step.match(/^ {8}if: \$\{\{ (.*) \}\}$/m)?.[1] ?? 'true';
     // The few forms the job uses; another one stops here instead of passing unread.
-    const plain = condition.replaceAll('matrix.part', `'${part}'`).replaceAll('runner.os', "'Windows'").replaceAll('!cancelled()', 'true');
+    const plain = condition.replaceAll('matrix.part', `'${part}'`).replaceAll('runner.os', "'Windows'").replaceAll('!cancelled()', 'true').replaceAll('steps.code.outcome', "'failure'");
     assert.match(plain, /^(true|'\w+' [!=]= '\w+')( && '\w+' [!=]= '\w+')*$/, condition);
     return plain.split(' && ').every((term) => term === 'true' || (term.split(' ')[0] === term.split(' ')[2]) === term.includes(' == '));
   };
