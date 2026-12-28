@@ -387,6 +387,12 @@ const hand = (kind, name, type, content) => window.evaluate(([kind, name, type, 
   document.querySelector(where).dispatchEvent(new Event(kind, { bubbles: true, cancelable: true, [key]: data }));
 }, [kind, name, type, content]);
 
+/** Puts a graphic into an open project in one move. Copied there file by file, it is shown while half of it is missing. */
+const bring = (from, to) => {
+  const beside = path.join(root, 'on its way');
+  fs.cpSync(from, beside, { recursive: true });
+  fs.renameSync(beside, to);
+};
 const mouseDown = async (selector) => {
   const { x, y, width, height } = await window.locator(selector).boundingBox();
   await window.mouse.move(x + width / 2, y + height / 2);
@@ -1058,12 +1064,12 @@ try {
   await see('2e asked in words');
 
   // Another program puts a second graphic beside it. Nothing below may touch it.
-  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  bring(reporter, path.join(project, 'reporter'));
   await say('Hello');
   await window.waitForSelector('text=Changed outside Creator: Reporter');
   // Removed and made again, as an agent does it with a command: the picture follows the new folder.
   fs.rmSync(path.join(project, 'reporter'), { recursive: true });
-  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  bring(reporter, path.join(project, 'reporter'));
   await until(async () => (await view()).state, 'idle');
   await say('Hello again');
   await window.waitForSelector('text=Hello again');
