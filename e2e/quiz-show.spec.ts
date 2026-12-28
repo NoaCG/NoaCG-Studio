@@ -277,10 +277,12 @@ async function driveAnswers(page: Page, id: string, steps: ['update' | 'snap' | 
       noacgDispatch(event: string, payload?: Record<string, string>): void;
       noacgMachineState(): { groups: Record<string, string> };
       noacgSnap(groups: Record<string, string>): void;
-      gsap: { ticker: { tick(): void }; globalTimeline: { timeScale(n: number): void }; fromTo(...args: unknown[]): unknown };
+      gsap: { ticker: { tick(): void; lagSmoothing(threshold: number): void }; globalTimeline: { timeScale(n: number): void }; fromTo(...args: unknown[]): unknown };
     };
     await doc.fonts.ready;
     win.gsap.globalTimeline.timeScale(20);
+    // A late tick moves the animations by all the time that passed, however busy the machine is.
+    win.gsap.ticker.lagSmoothing(0);
     // Which rows were given a motion of their own (the pick's spring, the winner's pop).
     let popped: number[] = [];
     const rows = [...doc.querySelectorAll<HTMLElement>('.quiz-option')];
@@ -322,8 +324,8 @@ async function driveAnswers(page: Page, id: string, steps: ['update' | 'snap' | 
 const shownFor = (n: number, empty: number[]) => 'ABCD'.slice(0, n).split('').map((l, i) => (empty.includes(i + 1) ? '-' : l)).join('');
 
 test('an answer with no text draws nothing and keeps its place, on every built-in quiz', async ({ page }) => {
-  test.slow();
-  for (const id of EVERY_QUIZ) {
+  // The boards run side by side: each is mostly waiting for its own clock.
+  await Promise.all(EVERY_QUIZ.map(async (id) => {
     const n = /qz0[5-8]/.test(id) ? 2 : /qz(09|1[0-2])/.test(id) ? 3 : 4;
     const all = Array.from({ length: n }, (_, i) => i + 1);
     const patterns = [...all.map((i) => [i]), all];
@@ -345,7 +347,7 @@ test('an answer with no text draws nothing and keeps its place, on every built-i
     expect(off(filled.layout, saved.layout), `${id} filled on air: nothing moves`).toBeLessThanOrEqual(1);
     expect(filled.shown, id).toBe(full.shown);
     expect(filled.sizes, id).toEqual(full.sizes);
-  }
+  }));
 });
 
 test('a spreadsheet question with two answers fits every built-in quiz', async ({ page }) => {
