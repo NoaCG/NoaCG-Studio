@@ -73,7 +73,7 @@ export function liveView(show: Show): LiveView {
     const { template, id } = show.graphics[i];
     const fields = g.fields.filter((d) => d.kind !== 'image' && !view.refuses(g.name, d.key));
     const why = template.foreign ? 'its values are typed in its own form'
-      : quizBoard(g) ? 'a quiz board'
+      : quizBoard(show.graphics[i]) ? 'a quiz board'
         : joins.has(g.name) ? 'a Join card, which NoaCG fills'
           : filled.has(id) ? 'a vote or a question fills it'
             : g.reads ? 'it reads a sheet of its own'
