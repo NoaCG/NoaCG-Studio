@@ -152,8 +152,10 @@ export function moveLiveCue(air: AirPart, next: LiveCueMap | ((map: LiveCueMap) 
  *  still the one the Take sent: a later send stands. */
 export function placedLook(air: AirPart, graphic: string, sent: AppliedAppearance, resolved: AppliedAppearance): AirPart {
   const looks = air.looks ?? {};
-  if (!appearanceEquals(looks[graphic], sent) || appearanceEquals(sent, resolved)) return air;
-  return { ...air, looks: { ...looks, [graphic]: resolved } };
+  const held = looks[graphic];
+  if (!appearanceEquals(held, sent) || appearanceEquals(sent, resolved)) return air;
+  // The logo it holds may name the one that stands in for it (./cueAdjust.ts `standInLogo`).
+  return { ...air, looks: { ...looks, [graphic]: held?.logo ? { ...resolved, logo: held.logo } : resolved } };
 }
 
 /** What these commands leave on air, MERGED into what was (`airedAfter`): an update may be partial

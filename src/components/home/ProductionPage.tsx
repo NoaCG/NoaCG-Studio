@@ -218,7 +218,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, appearanceEquals, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
@@ -1673,9 +1673,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (!stored || heldStamp.current.id !== id) return false;
       // A publish of this page's own that landed meanwhile stands over an older read.
       if (stampAfterAdd(heldStamp.current.stamp, stored.ver, from) !== stored.ver) return true;
+      // The read of this page's own publish says nothing new about the files it carried.
+      const own = heldStamp.current.stamp;
+      if (own?.n !== stored.ver.n || own.h !== stored.ver.h) logosPublished(null);
       setPublishedStamp(stored.ver);
       setPublishedScenes(stored.scenes);
-      logosPublished(null);
       return true;
     },
   });
@@ -3616,6 +3618,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Where a face's bytes are read by path: the pool, and the look's own imported face. */
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const faceAssets = useMemo(() => withLookAssets(show, poolTemplates), [poolTemplates, show?.look, show?.lookApplied, show?.lookLogo]);
+  /** A file of the look as a picture of what is on air draws it (control/productionLook.ts). */
+  const onAirFile = (src: string) => (isLogoSrc(src) ? onAirLookFile(show, outputLogos, src) : assetDataIn(faceAssets)(src));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const styleCtx = useMemo(() => styleCtxOf(show, poolTemplates), [poolTemplates, show?.look, show?.lookApplied, show?.lookLogo]);
   const adjustStateOf = (cue: ShowCue, record: Show | null = latestShow.current ?? null, lib = library, ctx = styleCtx) => {
@@ -4352,7 +4356,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       onFirstPublish: endRehearsal,
       onPublished: (published) => {
         if (published.scenes) setPublishedScenes(published.scenes.after);
-        logosPublished(lookFiles(loadShows().find((s) => s.id === show.id)));
+        logosPublished(published.lookFiles);
         if (published.version && published.scenes) sceneJoinRef.current?.({ version: published.version, scenes: published.scenes });
       },
     },
@@ -4559,7 +4563,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
     const style: PreviewStyle | null = live
       ? applied && hasStyle(applied)
-        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null, applied.logo ?? null, !!applied.logo && !!outputLogos?.has(applied.logo.src)]), ...documentStyle(applied, (src) => (isLogoSrc(src) ? onAirLookFile(show, outputLogos, src) : assetDataIn(faceAssets)(src))) }
+        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null, applied.logo ?? null, (applied.logo && outputLogos?.has(applied.logo.src)) ?? null]), ...documentStyle(applied, onAirFile) }
         : null
       : previewStyleOf(state);
     return {
@@ -5235,8 +5239,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const cue = cueInRecord(taken, record);
       const g = record?.graphics.find((x) => x.id === cue.sourceId);
       if (!g) return;
-      // In the look the Take sent, as an output measures it (output/stage.ts).
-      const style = hasStyle(sent) ? { id: '', ...documentStyle(sent, assetDataIn(faceAssets)) } : null;
+      // In the look the Take sent, as an output measures it (output/stage.ts), with the logo it draws.
+      const holds = session.air.get().looks?.[graphic];
+      const worn = holds && appearanceEquals(holds, sent) ? holds : sent;
+      const style = hasStyle(worn) ? { id: '', ...documentStyle(worn, onAirFile) } : null;
       void measureCue(templateForSavedGraphic(g, library), values, style)
         .catch(() => null)
         .then((m) => {

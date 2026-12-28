@@ -59,7 +59,7 @@ appearance. A graphic that cannot take a change says so in one line.
   tokens). A cue or a graphic sets no logo of its own here: its picture is a value. The production
   look carries the brand's logo since #4758 (docs/BRAND_PLAN.md section 6). An output told a logo
   whose file it does not hold goes on drawing the one the graphic wore, and writes it beside the new
-  name as `logo.was` (#4824); only an output writes it, its report carries it, and no press sends it.
+  name as `logo.was` (#4824); an output writes it, its report carries it, and no press sends it.
   PROGRAM and the other pictures of what is on air follow the published files, not the local ones.
 - Automatic following of library edits, operator identity, locking or a collaboration redesign
   (`docs/GOALS.md`). Where the team merge can split an operation, this spec asks for a targeted

@@ -11,7 +11,7 @@
 // A REPLACED BRAND LOGO (#4824), the last test: a graphic on air on a whole output and on an OBS scene
 // link, its brand's logo replaced and sent before a slow publish, with a reload between, then the next
 // logo published first and sent after.
-// covers: src/output/swap.ts, src/output/prepare.ts, src/output/stage.ts, src/output/main.ts, src/control/readiness.ts
+// covers: src/output/swap.ts, src/output/prepare.ts, src/output/stage.ts, src/output/main.ts, src/control/readiness.ts, src/control/productionLook.ts, src/control/airState.ts, src/components/home/ProgramStage.tsx, src/components/home/MultiviewPage.tsx, src/components/home/ProductionPage.tsx
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
@@ -390,17 +390,18 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   const gif = (colour: string) => `data:image/gif;base64,R0lGODlhAQABAIAAA${colour}AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`;
   const [FIRST, SECOND, THIRD] = [gif('P8A'), gif('AD/'), gif('AP8')];
   /** The brand saved again with another logo, as the brand editor saves it. */
-  const saveBrand = (data: string) => page.evaluate(async (logo) => {
+  const saveBrand = (name: string, data: string) => page.evaluate(async ([name, logo]) => {
     const { addLook, loadLooks, upsertLook } = await __noacgImport('/src/model/packets.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const brand = { styleTag: 'clean', palette: { id: 'custom', name: 'Custom', styleTags: [], accent: '#00a3ff', text: '#ffffff', textDim: '#cccccc', panel: '#101820' }, fontId: 'oswald', customFont: null, logo: { path: 'images/mark.gif', data: logo } };
-    const saved = loadLooks().find((l) => l.name === 'Logo Night');
+    const saved = loadLooks().find((l) => l.name === name);
     if (saved) upsertLook({ ...saved, brand: brand as never, updatedAt: new Date().toISOString() });
-    else addLook('Logo Night', brand as never);
+    else addLook(name, brand as never);
     const failure = await commitDurableWrites();
     if (failure) throw new Error(failure);
-  }, data);
-  await saveBrand(FIRST);
+  }, [name, data] as const);
+  await saveBrand('Logo Night', FIRST);
+  await saveBrand('Second Night', THIRD);
   const { showId, scene } = await page.evaluate(async (name) => {
     const m = await __noacgImport('/src/model/shows.ts');
     const { loadGraphics } = await __noacgImport('/src/model/library.ts');
@@ -476,14 +477,6 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   };
   const seen = (air: Page) => mark(air).evaluate((img) => (img.ownerDocument.defaultView as unknown as { __seen: string[] }).__seen);
   for (const air of airs) await watch(air);
-  /** Setup, Look, the saved brand's newest version. */
-  const takeNewest = async (data: string) => {
-    await saveBrand(data);
-    await openPage();
-    await openLook();
-    await page.getByTestId('look-newest-brand').click();
-    await expect(page.getByTestId('look-newest-brand')).toHaveCount(0);
-  };
   const sent = async (press: () => Promise<void>) => {
     const before = await Promise.all(airs.map((air) => receivedOf(air)));
     await press();
@@ -491,7 +484,11 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   };
 
   // ── SENT FIRST, while its publish hangs. ──
-  await takeNewest(SECOND);
+  await saveBrand('Logo Night', SECOND);
+  await openPage();
+  await openLook();
+  await page.getByTestId('look-newest-brand').click();
+  await expect(page.getByTestId('look-newest-brand')).toHaveCount(0);
   await everywhere(FIRST, 'the new logo chosen, nothing pressed');
   await sent(() => page.getByTestId('look-send').click());
   await everywhere(FIRST, 'sent, not published');
@@ -518,6 +515,9 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   await page.getByTestId('production-publish-changes').click();
   await expect.poll(() => asked, { timeout: 60_000 }).toBeGreaterThan(0);
   await everywhere(FIRST, 'while the publish is slow');
+  // Another brand chosen meanwhile is not what this publish carries.
+  await openLook();
+  await page.getByTestId('look-brand').selectOption({ label: 'Second Night' });
   release();
   await everywhere(SECOND, 'published');
   for (const air of airs) {
@@ -526,7 +526,6 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   }
 
   // ── PUBLISHED FIRST: air waits for Send, and then has the file at once. ──
-  await takeNewest(THIRD);
   // The graphic on air keeps its own document until it is off, so its newer version is a change it waits with.
   const version = async (air: Page) => {
     const ready = (await readyOf(air)) as { v?: { n: number } | null; chg?: { v?: { n: number } } } | null;

@@ -70,8 +70,9 @@ export interface LogoSlot {
   field: string;
   src: string;
   /** On an output that does not hold `src` yet: the look's logo the graphic drew before, which it goes
-   *  on drawing until a publish brings the new file (`standInLogo`). Only an output writes it, and
-   *  its report carries it, so a reload draws the same. */
+   *  on drawing until a publish brings the new file (`standInLogo`). An output writes it and
+   *  its report carries it, so a reload draws the same; a page keeps it beside what is on air. No
+   *  press sends it. */
   was?: string;
 }
 

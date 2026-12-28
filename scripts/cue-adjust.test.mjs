@@ -639,6 +639,10 @@ describe('measurements: identified and qualified', () => {
     const moved = rememberAired(air, [{ graphic: 'Strap', msg: { t: 'update', data: {}, appearance: later } }]);
     assert.equal(placedLook(moved, 'Strap', sent, resolved), moved, 'a later send stands');
     assert.equal(placedLook(air, 'Strap', sent, sent), air, 'nothing to change');
+    // A logo waiting for its publish keeps the one that stands in for it (#4824).
+    const logo = { field: 'f1', src: 'images/look/b/m.png' };
+    const waits = { ...air, looks: { Strap: { ...sent, logo: { ...logo, was: 'images/look/a/m.png' } } } };
+    assert.deepEqual(placedLook(waits, 'Strap', { ...sent, logo }, { ...resolved, logo }).looks.Strap, { ...resolved, logo: waits.looks.Strap.logo });
   });
 
   test('W1: a place hint off the wire is read whole or not at all', () => {
