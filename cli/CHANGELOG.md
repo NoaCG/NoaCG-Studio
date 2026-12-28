@@ -24,6 +24,8 @@ internal names.
   field was empty, so the picture showed no name and the agent reported it as working. The answer is now `done. It sent
   f1 Winner (empty).` An agent that tries to give such a button a value is told that such a value is the cue's, and in
   a practice how to change it there.
+- **A press that the page did not take in time says that nothing ran,** and to look before pressing again. It was
+  refused without a word about what to do next.
 - **A browser that a sandbox stops is no longer called missing.** `noacg doctor` told you to install Chrome on a
   computer that has it. It now says that Chrome is installed but could not start, and that the agent has to ask to run
   the command outside its sandbox. The README has the two Codex settings that let it ask, and the guide tells agents to

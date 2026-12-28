@@ -226,6 +226,10 @@ export function pickCue(cues: OperateCue[], wanted: string): OperateCue | string
   return named.length ? `Several cues are named "${wanted}". Name one by id: ${named.map((c) => c.id).join(', ')}.` : `No cue "${wanted}" in what you last read. \`noacg operate\` lists them.`;
 }
 
+/** The database's words for a press no page fetched in time (0182 `agent_presses_settle`): it never left. */
+const NOT_FETCHED = 'the page did not take it in time';
+const NOTHING_RAN = 'Nothing ran. Look with `noacg operate`, then press again if it is still wanted.';
+
 /** Where a value for a plain control comes from, and in a practice how to give it. The page does not say
  *  whether the control sends a field at all, so neither does this. Pure. */
 export function controlValues(state: OperateState | undefined, control: OperateControl): string {
@@ -408,7 +412,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       if (!p?.outcome) continue;
       await remember(origin, { ...held, pressedAt: Date.now() });
       const what = p.label ? `${sent} ${p.label}` : sent;
-      const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}`;
+      const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}${p.outcome === 'refused' && p.note === NOT_FETCHED ? `. ${NOTHING_RAN}` : ''}`;
       return say(p.outcome === 'ran', s.status === 'ended' ? `${words} ${standingText(held.name, s)}` : words, { outcome: p.outcome, note: p.note, status: s.status });
     }
     return say(false, unknown, { outcome: 'unknown' });

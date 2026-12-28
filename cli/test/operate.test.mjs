@@ -253,6 +253,26 @@ test('a press that is only paced waits its turn and runs once', { timeout: 30_00
   }
 });
 
+test('a press no page fetched in time says that nothing ran; another answer with that note does not (#4895)', { timeout: 30_000 }, async () => {
+  let press;
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS }];
+    if (body) return [200, { n: 1 }];
+    return [200, query.has('press') ? { status: 'allowed', page: true, press } : allowed()];
+  });
+  try {
+    await w.run('ask', NEWS.name);
+    press = { n: 1, outcome: 'refused', note: 'the page did not take it in time', label: '' };
+    assert.deepEqual(await w.run('out', 'Anna'), { code: 1, stdout: 'out: refused. the page did not take it in time. Nothing ran. Look with `noacg operate`, then press again if it is still wanted.' });
+    for (const [outcome, note] of [['refused', 'It is not on.'], ['failed', 'the page did not take it in time'], ['unknown', 'the page did not take it in time']]) {
+      press = { n: 1, outcome, note, label: '' };
+      assert.doesNotMatch((await w.run('out', 'Anna')).stdout, /Nothing ran/, `${outcome} ${note}`);
+    }
+  } finally {
+    await w.close();
+  }
+});
+
 test('on air is asked for in so many words, said first, and carried by every press', async () => {
   let pass = { status: 'allowed', page: true, air: true, state: { ...STATE, onAir: [{ graphic: 'Name', cue: 'c1', step: 'x3' }], air: { known: true, output: true } } };
   let noPage = false;
