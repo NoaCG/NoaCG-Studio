@@ -121,7 +121,8 @@ ${colourHolderHtml('f5', '#ef0107')}
 
 /* The minute keeps its width: a long event word beside it wraps, "67'" never does. */
 .scoreboard-minute-mask {
-  flex: none;
+  flex: none;                      /* never squeezed by the event word… */
+  max-width: 50%;                  /* …and never more than its half of the row */
 }
 
 /* The club — the card's biggest line, in house display type. */
