@@ -708,10 +708,10 @@ test('words that moved to other rows without their numbers are asked about', asy
   await type(at, 1, { B2: 'Kim', B3: 'Aino', B4: 'Lee' });
   await bench.own.refreshShow();
   assert.deepEqual(await values('guests'), { f0: 'Aino', f1: 'Lee', f2: 'Kim' });
-  assert.match((await bench.view()).show.asks.text, /sorted without their numbers/);
+  assert.match((await bench.view()).book.asks.text, /sorted without their numbers/);
   await bench.own.showSheet('sorted');
   assert.deepEqual(await values('guests'), { f0: 'Kim', f1: 'Aino', f2: 'Lee' });
-  assert.equal((await bench.view()).show.asks, null);
+  assert.equal((await bench.view()).book.asks, null);
   await bench.own.refreshShow();
   assert.match(await notice(), /Nothing new/);
   // Two that change places are no question.
@@ -727,7 +727,7 @@ test('a new spreadsheet for a show loses no words, and one of another project is
   page('break', [['f0', 'textfield', 'Period', '2'], ['f1', 'textarea', 'Note', 'Back soon\nThank you']]);
   await bench.create('Third');
   await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
-  assert.deepEqual([(await bench.view()).show.label, (await bench.view()).show.fills.includes('late')], ['News show.xlsx', false]);
+  assert.deepEqual([(await bench.view()).book.label, (await bench.view()).book.fills.includes('late')], ['News show.xlsx', false]);
   await type(at, 1, { B2: 'Bears' });
   await assert.rejects(bench.own.showSheet(), /has words that are not here yet\. Press "Refresh" first/);
   await bench.own.refreshShow();
@@ -741,7 +741,7 @@ test('a new spreadsheet for a show loses no words, and one of another project is
   // The file is gone: asked once, and a new one is made.
   fs.rmSync(next);
   assert.equal(await bench.own.showSheet(), null);
-  assert.match((await bench.view()).show.asks.text, /is not where it was/);
+  assert.match((await bench.view()).book.asks.text, /is not where it was/);
   const { file: third } = await bench.own.showSheet('new');
   assert.notEqual(third, at);
 
@@ -771,7 +771,7 @@ test('graphics with a spreadsheet of their own are taken into the one for the sh
   const rows = (await readTable({ file: at })).rows;
   fs.writeFileSync(at, await xlsxFile([rows[0], ['Semi-final 1, Upper', 'Serral', '3'], ...rows.slice(2)]));
   assert.equal(await bench.own.showSheet(), null);
-  assert.match((await bench.view()).show.asks.text, /bracket has a spreadsheet of its own/);
+  assert.match((await bench.view()).book.asks.text, /bracket has a spreadsheet of its own/);
   const { file: show } = await bench.own.showSheet('take');
   assert.equal((await values(one)).f1, 'Serral');
   assert.equal((await readTables(show, [{ tab: 'bracket' }]))[0].rows[1][1], 'Serral');

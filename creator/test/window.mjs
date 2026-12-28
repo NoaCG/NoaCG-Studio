@@ -767,8 +767,27 @@ async function own() {
   await until(async () => (await view()).state, 'idle');
   await until(() => window.isVisible('#given'), false);
 
-  // Escape goes back from the first screen to the same graphic, and a button there says so.
+  // One Excel file for all graphics: it opens, a cell is typed, and Refresh brings it.
   await window.click('#strip button:has-text("Reporter")');
+  await app.evaluate(({ shell }) => { shell.openPath = async (file) => { globalThis.opened = file; return ''; }; });
+  await window.click('#data button:has-text("Spreadsheet for the show")');
+  await window.waitForSelector('#data span:has-text("show.xlsx")');
+  await until(() => app.evaluate(() => typeof globalThis.opened), 'string');
+  const show = await app.evaluate(() => globalThis.opened);
+  const zip = await JSZip.loadAsync(fs.readFileSync(show));
+  const words = await zip.file('xl/sharedStrings.xml').async('string');
+  const said = await field('f0').inputValue();
+  assert.ok(words.includes(`>${said}<`), `${said} is not in the spreadsheet`);
+  zip.file('xl/sharedStrings.xml', words.replace(`>${said}<`, '>Kim Virta<'));
+  fs.writeFileSync(show, await zip.generateAsync({ type: 'nodebuffer' }));
+  await see('6 spreadsheet for the show');
+  await window.click('#data button:has-text("Refresh")');
+  await until(() => field('f0').inputValue(), 'Kim Virta');
+  await until(shown('#f0'), 'Kim Virta');
+  await window.waitForSelector('#notice:has-text("Changed ")');
+  await see('6 spreadsheet refreshed');
+
+  // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.fill('#message', 'Not sent yet');
   await window.click('#home');
   await window.click('#settings');

@@ -89,7 +89,7 @@ export class Own {
       // The page asks again for the rows when this changes.
       links: tables.length ? await this.#text(project, LINKS) : '',
       sheets: Object.entries(project.sheets ?? {}).map(([name, { label, old }]) => [name, label, old === true]),
-      show: { label: this.#showFile(project)?.label ?? null, fills: this.#showFile(project)?.fills ?? [], asks: this.#asks },
+      book: { label: this.#showFile(project)?.label ?? null, fills: this.#showFile(project)?.fills ?? [], asks: this.#asks },
     };
   }
 
