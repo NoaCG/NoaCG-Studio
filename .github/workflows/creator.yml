@@ -121,7 +121,15 @@ jobs:
     steps:
       # A push that brings only main's changes to these files tests nothing: they were tested when they landed.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
         continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           fetch-depth: 0
           filter: blob:none

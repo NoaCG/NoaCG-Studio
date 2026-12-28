@@ -57,7 +57,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         if: ${{ github.event_name == 'push' }}
+        id: code
+        timeout-minutes: 2
         continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ github.event_name == 'push' && steps.code.outcome != 'success' }}
         with:
           fetch-depth: 0
           filter: blob:none
