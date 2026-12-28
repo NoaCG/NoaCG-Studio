@@ -20,7 +20,7 @@ function field({ key, type, title, value, items, whole, min, max }, typed) {
   // Each letter counts: Update can be pressed while the field still has the keyboard.
   const props = { oninput: keep, onchange: keep };
   const input = type === 'check' ? make('input', { type: 'checkbox', checked: now === true, ...props })
-    : type === 'choice' ? make('select', props, items.map((one) => make('option', { value: one.value, selected: one.value === now }, one.title)))
+    : type === 'choice' ? make('select', props, [...(items.some((one) => one.value === now) ? [] : [{ value: now, title: now }]), ...items].map((one) => make('option', { value: one.value, selected: one.value === now }, one.title)))
       : type === 'lines' ? make('textarea', { rows: 2, value: now, ...props })
         : make('input', { type: type === 'color' && /^#[0-9a-f]{6}$/i.test(now) ? 'color' : type === 'number' ? 'number' : 'text', ...(type === 'number' && { step: whole ? 1 : 'any', min: min ?? '', max: max ?? '' }), value: now, ...props });
   return make('label', { class: type }, make('span', {}, title), input);
