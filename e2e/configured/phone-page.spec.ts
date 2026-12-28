@@ -214,7 +214,12 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
     return REFUSED.test(here ?? '') ? goal : REFUSED.test(onComputer.join()) ? there : null;
   };
   await expect.poll(async () => (await scoreOn(air)) === '2' || !!(await lost())).toBe(true);
-  if ((await scoreOn(air)) !== '2') await (await lost())!.click();
+  if ((await scoreOn(air)) !== '2') {
+    const again = (await lost())!;
+    // Until it has heard the other goal, a page is refused again, on purpose (settleAnswer, control/seqSend.ts).
+    await expect((again === goal ? card(phone) : page.getByTestId('live-stack')).locator('.pd-card-value').first()).toHaveText('1');
+    await again.click();
+  }
   await expect.poll(() => scoreOn(air)).toBe('2');
   await expect(card(phone).locator('.pd-card-value').first()).toHaveText('2');
   await expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${SCORE}"]`).locator('#much1')).toHaveText('2');
