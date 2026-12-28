@@ -16,6 +16,7 @@ import { listColumns, listLabel, listShape } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';
 import type { SharedOrder } from './handOrder';
 import { ListTable } from './ListTable';
+import { NameBox } from './NameBox';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
 /** One pickable image for an `image` field. */
@@ -47,7 +48,8 @@ export interface FieldControlProps {
    *  emptied box takes its old value back and `onEmpty` is never called. */
   setsClock?: boolean;
   /** `lines` only: the rule of a list that ranks itself, and what this device keeps the operator's
-   *  choice for it under (./ListTable.tsx), or the cue that holds it for everyone. */
+   *  choice for it under (./ListTable.tsx), or the cue that holds it for everyone. A box of names is
+   *  known by the same key (./NameBox.tsx). */
   order?: OrderRule | null;
   orderKey?: string;
   sharedOrder?: SharedOrder;
@@ -328,6 +330,7 @@ export function FieldControl(props: FieldControlProps) {
 
     default:
       if (props.setsClock) return <ClockText {...props} />;
+      if (d.names) return <NameBox label={d.label} names={d.names} value={String(value)} onChange={onChange} testId={testId} boxKey={props.orderKey} />;
       return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} {...props.box} />;
   }
 }
