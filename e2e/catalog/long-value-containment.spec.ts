@@ -470,10 +470,8 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         const second = sizes();
         if (second.length !== first.length) faults.push(`${variant.id}: a second identical Update leaves ${second.length} lines of ${first.length}`);
         first.forEach((line, i) => {
-          // Two lines that share a row (sb04's, long before this test) may settle about a pixel of size
-          // apart, which nobody sees; a row more or less is far past what is let through here.
           const now = second[i]?.size ?? line.size;
-          if (Math.abs(now[0] - line.size[0]) > 1 || Math.abs(now[2] - line.size[2]) > 4 || Math.abs(now[1] - line.size[1]) > 4) faults.push(`${variant.id} ${line.name}: a second identical Update resizes it from ${line.size.join('/')} to ${now.join('/')}`);
+          if (now.some((n, k) => Math.abs(n - line.size[k]) > 0.5)) faults.push(`${variant.id} ${line.name}: a second identical Update resizes it from ${line.size.join('/')} to ${now.join('/')}`);
         });
         checked.push(variant.id);
       }
