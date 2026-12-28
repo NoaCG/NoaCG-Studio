@@ -5,7 +5,7 @@
 .end-words .end-plate { background: none; }
 .end-low { position: absolute; left: 0; bottom: 0; padding-left: 120px; border-radius: 0 S(120) 0 0; }
 .end-logo { position: absolute; right: 120px; top: 0; background: var(--panel-bg); padding: S(56) S(40) S(36); border-radius: 0 0 0 S(48); }
-.end-logo img { height: S(120); }
+.end-logo img { height: S(120); max-width: S(560); }
 .end-words { bottom: 400px; }
 .end-name { font-size: T(176); font-weight: 700; line-height: 1.02; letter-spacing: -0.035em; padding-bottom: 0.08em; }
 .end-low { padding: S(96) S(120) S(104) 120px; }

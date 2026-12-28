@@ -350,7 +350,7 @@ h2 { font-size: 14px; font-weight: 600; }
 #kits .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 #kits .grid > * { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 0; border: 0; border-radius: 8px; text-align: left; font-size: 13px; cursor: pointer; }
 #kits i { display: block; aspect-ratio: 1200 / 630; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; background: #1c2531; }
-#kits .four { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 2px; }
+#kits .four { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 2px; padding: 0 3.5%; }
 #kits i.drawing { aspect-ratio: 16 / 9; }
 #kits .look { display: flex; align-items: center; gap: 12px; padding: 6px 6px 16px; }
 #kits .look input { flex: none; width: 30px; height: 30px; padding: 0; border: 1px solid var(--edge); border-radius: 50%; appearance: none; cursor: pointer; }

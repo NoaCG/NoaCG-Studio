@@ -8,5 +8,5 @@
 .corner-mask { max-width: 640px; }
 .corner-text { font-size: T(28); font-weight: 600; line-height: 1.25; }
 .corner-word { font-size: T(28); font-weight: 700; line-height: 1.25; }
-.corner-logo img { height: S(40); margin-right: S(18); }
+.corner-logo img { height: S(40); max-width: S(240); margin-right: S(18); }
 .corner-low.is-empty:has(.has-image) { display: flex; }

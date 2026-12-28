@@ -29,5 +29,5 @@
 .G-mask.is-empty, .G-plate.is-empty { display: none; }
 .G-logo { display: none; }
 .G-logo.has-image { display: block; }
-.G-logo img { display: block; width: auto; }
+.G-logo img { display: block; width: auto; object-fit: contain; }
 .noacg-data-source { display: none; }  /* read by the template, never drawn */

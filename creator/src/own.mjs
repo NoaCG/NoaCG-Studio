@@ -1285,8 +1285,7 @@ export class Own {
     try {
       const { sources } = await this.#write(scratch, graphics, tables);
       if (cues) await writeRundown(scratch, { cues });
-      const project = await this.bench.projects.create(title);
-      await fs.cp(scratch, project.folder, { recursive: true });
+      const project = await this.bench.projects.create(title, scratch);
       await this.bench.projects.update(project.id, { ...about, sources });
       await this.bench.open(project.id);
     } finally {

@@ -47,5 +47,6 @@ export async function load(act, { name, file, weights }) {
   const bytes = await act('letters', file);
   // Until it can be had the pictures stand in Arial, and the next look asks again.
   if (!bytes) return void loaded.delete(name);
-  document.fonts.add(await new FontFace(name, bytes, { weight: weights }).load());
+  const face = await new FontFace(name, bytes, { weight: weights }).load().catch(() => loaded.delete(name) && null);
+  if (face) document.fonts.add(face);
 }

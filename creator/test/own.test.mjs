@@ -1714,6 +1714,8 @@ test('the very first start opens a finished show in its order, and only that one
   await assert.rejects(bench.own.begin(), /Not now/);
   assert.equal((await bench.view()).begins, true);
   bench.own.make = make;
+  await assert.rejects(bench.projects.create('My first show', path.join(bench.projects.documents, 'not there')));
+  assert.deepEqual([fs.existsSync(path.join(bench.projects.documents, 'My first show')), (await bench.view()).begins], [false, true]);
   await bench.own.begin();
   await bench.settled();
   const now = await bench.view();

@@ -68,8 +68,10 @@ export class Projects {
     return found.sort((a, b) => b.opened.localeCompare(a.opened));
   }
 
-  /** Makes a project with a folder of its own. */
-  async create(name) {
+  /** Makes a project with a folder of its own.
+   *  @param {string} name
+   *  @param {string} [from] a folder with what it begins with. When that cannot be copied, nothing is left of the project. */
+  async create(name, from) {
     await fs.mkdir(this.documents, { recursive: true });
     const wanted = folderName(name);
     for (let n = 1; ; n += 1) {
@@ -81,6 +83,14 @@ export class Projects {
       } catch (error) {
         if (error.code === 'EEXIST') continue;
         throw error;
+      }
+      if (from) {
+        try {
+          await fs.cp(from, folder, { recursive: true });
+        } catch (error) {
+          await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+          throw error;
+        }
       }
       return this.#add(name.trim() || wanted, await fs.realpath(folder));
     }
