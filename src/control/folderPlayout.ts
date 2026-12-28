@@ -43,6 +43,7 @@ import { controlReadOnly, isControlCue, isGraphicCue, isServerCue } from '../mod
 import { hasOscOut } from './oscSend.ts';
 import { storePart, type StorePart } from './storePart.ts';
 import { notTakenNote } from './offOutputs.ts';
+import { slotAddress } from './playoutSlots.ts';
 
 /** Why a run stopped: Out on its folder, All out (what lands after is cut), or the session's end
  *  (nothing more is sent at all). */
@@ -50,6 +51,10 @@ export type StopReason = 'out' | 'all-out' | 'ended';
 
 interface Run {
   stop: null | StopReason;
+  /** What the Outs that stopped it came to, oldest first: the slot each cleared, or its note when it did not. */
+  outs: { at: string; failed: string | null }[];
+  /** The run is over, its late Outs answered. */
+  ended: Promise<void>;
 }
 
 type Sent = ({ ok: true } & VerbSent) | { ok: false; note: string };
@@ -311,7 +316,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
    *  session has ended. */
   const runFolder = async (folderId: string, work: (run: Run) => Promise<void>) => {
     if (!session.alive()) return;
-    const run: Run = { stop: null };
+    let end = () => {};
+    const run: Run = { stop: null, outs: [], ended: new Promise((resolve) => { end = resolve; }) };
     runs.set(folderId, run);
     writeFolders(session, (f) => ({ ...f, sending: new Set(f.sending).add(folderId) }));
     try {
@@ -323,19 +329,32 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         sending.delete(folderId);
         return { ...f, sending };
       });
+      end();
     }
+  };
+
+  /** Where a cue's item is on air now, before its Out lets it go. */
+  const heldAt = (p: FolderPage, itemId: string) => {
+    const live = p.ownership().onAir[itemId];
+    return live ? slotAddress(live.slot) : '';
+  };
+  /** Keep what an Out came to for the folder's own note. One that found its clip already gone says nothing. */
+  const heard = (run: Run | undefined, at: string, off: ServerVerbOutcome | null) => {
+    if (run && at && off && !off.unheld) run.outs.push({ at, failed: off.ok ? null : off.note });
   };
 
   /** Take back off a member whose take landed after Out or All out stopped its folder's Take. After
    *  the session's end nothing is sent: what the server accepted stands. `at`: where a Take that may
    *  still air was sent, since the page knows nothing of it up there. */
-  const offLate = async (p: FolderPage, m: SequenceMember | GraphicMember, reason: StopReason | null, at?: Slot) => {
-    if (reason === 'ended' || !session.alive()) return;
-    const cut = reason === 'all-out';
+  const offLate = async (p: FolderPage, m: SequenceMember | GraphicMember, run: Run, at?: Slot) => {
+    if (run.stop === 'ended' || !session.alive()) return;
+    const cut = run.stop === 'all-out';
     if ('item' in m) {
+      const where = at ? slotAddress(at) : heldAt(p, m.item.id);
       const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', { late: true, ...(cut ? { cut: true } : {}), ...(at ? { at } : {}) });
       // The Out or All out that stopped the Take may have taken this off already, or said why not:
       // that stands, and this second one adds nothing (#4692).
+      heard(run, where, off);
       if (off && !off.ok && !off.unheld) p.note(off.note);
       return;
     }
@@ -364,8 +383,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
           // Out came while the Take was on its way: what it put up goes back off. A Take the server
           // did not answer in time may still air (#2811): its Out goes too, and the server runs it
           // after the Take, so the clip leaves once it is up.
-          if (outcome.ok) for (const m of members) if (onAirNow(p, m)) await offLate(p, { cue: m, item: p.itemOf(m)! }, run.stop);
-          if (outcome.uncertain) await offLate(p, { cue: members[0], item: p.itemOf(members[0])! }, run.stop, outcome.sentTo);
+          if (outcome.ok) for (const m of members) if (onAirNow(p, m)) await offLate(p, { cue: m, item: p.itemOf(m)! }, run);
+          if (outcome.uncertain) await offLate(p, { cue: members[0], item: p.itemOf(members[0])! }, run, outcome.sentTo);
           return;
         }
         p.note(outcome.note);
@@ -397,7 +416,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
             return r;
           },
         } : {}),
-        off: (m, at) => offLate(p, m, run.stop, at),
+        off: (m, at) => offLate(p, m, run, at),
         stopped: () => run.stop !== null,
       });
       if (run.stop) return;
@@ -430,13 +449,31 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     // The lights go back with the graphics, not after them.
     const outs = sendOuts(p, folder.id);
     const notes: string[] = [];
-    for (const cue of members.filter((c) => isServerCue(c) && onAirNow(p, c))) {
+    // An Out that found its clip already gone from its player (vMix), because the Take this press
+    // stopped put another clip of the folder there: that run's late Out has the answer (#4697).
+    const stopped = run?.stop === 'out' ? run : undefined;
+    const unheld: { at: string; note: string }[] = [];
+    const up = members.filter((c) => isServerCue(c) && onAirNow(p, c)).map((cue) => ({ cue, at: heldAt(p, p.itemOf(cue)?.id ?? '') }));
+    for (const { cue, at } of up) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
-      if (off && !off.ok) notes.push(off.note);
+      heard(stopped, at, off);
+      if (stopped && off?.unheld) unheld.push({ at, note: off.note });
+      else if (off && !off.ok) notes.push(off.note);
     }
     const graphicsFailed = await graphicsOff(p, members.filter((c) => isGraphicCue(c) && onAirNow(p, c)));
     if (graphicsFailed) notes.push(graphicsFailed);
     notes.push(...(await outs));
+    if (stopped && unheld.length) {
+      await stopped.ended;
+      // All out, pressed since, has cut it and says so itself.
+      if (stopped.stop === 'out') {
+        for (const { at, note } of unheld) {
+          const last = stopped.outs.filter((o) => o.at === at).pop();
+          const failed = last ? last.failed : note;
+          if (failed) notes.push(failed);
+        }
+      } else if (!notes.length) return;
+    }
     p.note(notes.length ? `Out: ${p.folderName(folder)} did not take all of it off. ${notes.join(' ')}` : `✓ Out: ${p.folderName(folder)}`);
   };
 
@@ -508,10 +545,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       const item = p.itemOf(cue);
       if (item) {
         // A Take not answered in time may still air (#2811): its Out is owed too, on its own slot.
-        if (took === 'uncertain' || onAirNow(p, cue)) await offLate(p, { cue, item }, run.stop);
+        if (took === 'uncertain' || onAirNow(p, cue)) await offLate(p, { cue, item }, run);
       } else {
         const graphic = p.graphicOf(cue);
-        if (graphic) await offLate(p, { cue, graphic, layer: 0 }, run.stop);
+        if (graphic) await offLate(p, { cue, graphic, layer: 0 }, run);
       }
       steps((m) => ({ ...m, [folder.id]: null }));
     }));

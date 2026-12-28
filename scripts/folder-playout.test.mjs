@@ -591,7 +591,8 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       entry.done = true;
       entry.resolve(result);
     },
-    up: (cueId, itemId) => (ownership = { ...ownership, onAir: { ...ownership.onAir, [itemId]: { cueId, slot: slot(2, 10) } } }),
+    up: (cueId, itemId, at = slot(2, 10)) => (ownership = { ...ownership, onAir: { ...ownership.onAir, [itemId]: { cueId, slot: at } } }),
+    down: (itemId) => (ownership = { ...ownership, onAir: Object.fromEntries(Object.entries(ownership.onAir).filter(([id]) => id !== itemId)) }),
     live: (map) => (liveCue = { ...liveCue, ...map }),
     liveCue: () => liveCue,
     folders: () => session.folders.get(),
@@ -784,6 +785,34 @@ test('a Play-through folder taken again, then Out or All out: one press takes it
   const lost = await again('out', { ok: false, note: 'Out was sent but not confirmed. Check the output.', accepted: [] });
   assert.equal(lost.length, 1);
   assert.match(lost[0], /not confirmed/);
+});
+
+test('Out waits for the late Out only on the slot that refused as no longer held (#4697)', async () => {
+  const gone = { ok: false, note: 'Out of BED was not sent: This cue is no longer on its vMix player.', accepted: [], unheld: true };
+  const run = async (first, late, at) => {
+    const r = folderRig({ folders: [THROUGH], cues: throughCues });
+    r.up('bed', 'bed', at);
+    r.hold();
+    const taking = r.fp.take(THROUGH);
+    await settle();
+    const out = r.fp.out(THROUGH);
+    await settle();
+    r.answer('take vt');
+    r.down('bed');
+    r.answer('out bed', first);
+    await settle();
+    const before = [...r.notes];
+    r.answer('out vt', late);
+    await Promise.all([taking, out]);
+    return { before, last: r.notes.at(-1) };
+  };
+  assert.deepEqual(await run(gone), { before: [], last: '✓ Out: Clips' });
+  // The late Out took off another slot, or found nothing: the refusal stands.
+  assert.match((await run(gone, undefined, slot(3, 10))).last, /no longer on its vMix player/);
+  assert.match((await run(gone, gone)).last, /no longer on its vMix player/);
+  // Any other failure is said at once, as before, and a late Out that works does not take it back.
+  const lost = await run({ ok: false, note: 'Out was sent but not confirmed.', accepted: [] });
+  assert.deepEqual([lost.before.length, lost.last], [1, lost.before[0]]);
 });
 
 test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {
