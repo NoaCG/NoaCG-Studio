@@ -1273,6 +1273,20 @@ test('the exported controller: an emptied clock box sends what the cue held, and
   await minutes.fill('');
   await minutes.press('Tab');
   await expect(minutes).toHaveValue('30');
+  // Emptied, then set in another window: an unclear figure goes back to the new length (#4944).
+  await update('f1');
+  await minutes.press('ControlOrMeta+a');
+  await minutes.press('Delete');
+  const desk = await open();
+  await pick(desk, 0);
+  await field(desk, 'Timer (minutes)').fill('25');
+  await desk.locator('#v-update').click();
+  await expect(minutes).toHaveAttribute('data-value', '25');
+  await minutes.pressSequentially('1,234');
+  await expect(minutes).toHaveValue('25');
+  await minutes.press('Tab');
+  await expect(minutes).toHaveValue('25');
+  await desk.close();
 
   // A clock, moved by another window while the box stands empty.
   await pick(ctl, 1);
