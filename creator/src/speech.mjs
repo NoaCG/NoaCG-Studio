@@ -12,6 +12,13 @@ const ANSWERS = 60_000;
 /** So long after the last use it ends, and its memory is free again. */
 const RESTS = 300_000;
 
+/** Whether a wish for a permission is the one that a press on the microphone brings: this page itself, never a frame in
+ *  it, for sound alone.
+ *  @param {object} own the contents of Creator's window
+ *  @param {string} origin of its page */
+export const isPress = (own, origin) => (contents, permission, { isMainFrame, requestingUrl, mediaTypes = [] } = {}) => contents === own && permission === 'media' && isMainFrame === true
+  && `${requestingUrl}`.startsWith(`${origin}/`) && mediaTypes.length === 1 && mediaTypes[0] === 'audio';
+
 export class Speech {
   #start;
   #tell;
@@ -76,7 +83,8 @@ export class Speech {
       real.onEnd(() => gone('ended'));
       real.onMessage((message) => { if (this.#engine === own) this.#hear(message); });
       for (const message of own.waits) real.post(message);
-      Object.assign(own, real);
+      own.post = (message) => real.post(message);
+      own.end = () => real.end();
     } catch (error) { gone(error.message); }
   }
 

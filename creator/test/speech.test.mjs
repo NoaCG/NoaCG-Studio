@@ -1,7 +1,8 @@
 // Dictation from the press to the words, with a stand-in for the engine. The microphone is the page's.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Speech } from '../src/speech.mjs';
+import { fitted } from '../app/ui/words.mjs';
+import { isPress, Speech } from '../src/speech.mjs';
 
 const soon = () => new Promise(setImmediate);
 /** @param {(message: object, say: (message: object) => void) => void} [hears] what the engine does with a message */
@@ -157,4 +158,20 @@ test('a press while the last words are written changes nothing', async (t) => {
   speech.end();
   assert.equal(speech.begin(), number);
   assert.equal(speech.state, 'writing');
+});
+
+test('only the page of the window itself may open the microphone, and nothing else', () => {
+  const [own, hidden] = [{}, {}];
+  const yes = isPress(own, 'noacg-creator://app');
+  const wish = { isMainFrame: true, requestingUrl: 'noacg-creator://app/', mediaTypes: ['audio'] };
+  assert.equal(yes(own, 'media', wish), true);
+  for (const [contents, permission, details] of [
+    [hidden, 'media', wish], [null, 'media', wish], [own, 'geolocation', wish], [own, 'display-capture', wish], [own, 'media'],
+    [own, 'media', { ...wish, isMainFrame: false }], [own, 'media', { ...wish, requestingUrl: 'http://127.0.0.1:5000/index.html' }], [own, 'media', { ...wish, requestingUrl: 'noacg-creator://other/' }], [own, 'media', { ...wish, requestingUrl: '' }],
+    [own, 'media', { ...wish, mediaTypes: ['video'] }], [own, 'media', { ...wish, mediaTypes: ['audio', 'video'] }], [own, 'media', { ...wish, mediaTypes: [] }],
+  ]) assert.equal(yes(contents, permission, details), false, JSON.stringify([permission, details]));
+});
+
+test('words get a space where one is needed', () => {
+  for (const [before, words, after, whole] of [['', 'Hei.', '', 'Hei.'], ['Tee', 'uusi.', '', 'Tee uusi.'], ['Tee ', 'uusi', ' heti', 'Tee uusi heti'], ['Tee ', 'uusi', 'heti', 'Tee uusi heti'], ['(', 'uusi', ')', '(uusi)'], ['Yksi.\n', 'Kaksi.', '', 'Yksi.\nKaksi.'], ['Tee', 'uusi', '.', 'Tee uusi.']]) assert.equal(before + fitted(before, words, after) + after, whole);
 });

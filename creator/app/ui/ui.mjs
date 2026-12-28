@@ -5,6 +5,7 @@ import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
+import { busy as speaking, drawSpeaking, keepsUndo, leave as leaveSpeech, sent as spokenSent, startSpeaking, stop as stopListening } from './speak.mjs';
 import { drawStudio, startStudio } from './studio.mjs';
 import { drawTune, heard, startTune, tuneKept } from './tune.mjs';
 
@@ -980,6 +981,7 @@ function draw() {
   by('release').classList.toggle('bad', withdrawn);
   by('release').querySelector('span').textContent = withdrawn ? `This version, ${view.version}, was withdrawn because of a fault.` : `Version ${newer} is ready.`;
   by('getnewer').textContent = newer ? 'Get it' : 'Read more';
+  drawSpeaking(view);
   if (!project) {
     drawProjects();
     drawMaterial(view, null);
@@ -1027,6 +1029,7 @@ creator.onView((next) => {
   // Another project: nothing of the last one stays.
   const other = project !== view.project?.id;
   if (other) {
+    leaveSpeech();
     // What is written stays with its project.
     if (project) drafts.set(project, by('message').value);
     project = view.project?.id;
@@ -1097,11 +1100,15 @@ function drawThree() {
 by('versions').addEventListener('click', () => { wantVersions(!versions); by('message').focus(); });
 
 const send = async () => {
+  // What was said is read before it goes: this press only ends listening, and the next one sends.
+  if (speaking()) return stopListening();
   // With only the button pressed it is about the graphic on the picture.
   const text = by('message').value.trim() ? by('message').value : versions && current() ? `Make versions of “${current().title}”.` : '';
   if (!text) return;
   if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
   by('message').value = '';
+  spokenSent();
+  const of = project;
   const who = chosenMakers();
   const three = versions && (who.every((one) => one === usual()) || who.map((one) => { const [agent, model] = JSON.parse(one); return { agent, model }; }));
   wantVersions(false);
@@ -1109,9 +1116,11 @@ const send = async () => {
   const about = { fresh: blank === 'new', ...(!together && view.graphics.length > 1 && { on: shown }) };
   if (blank) { blank = 'sent'; draw(); }
   by('talk').scrollTop = by('talk').scrollHeight;
-  const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })), three, about);
-  // It was refused before it was sent: the words are not lost.
-  if (sent !== true && !by('message').value) { by('message').value = text; wantVersions(Boolean(three), three); if (about.fresh) clear(); }
+  const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })), three, about, of);
+  if (sent === true) return;
+  // It was refused before it was sent: the words are not lost, and stay with their project.
+  if (of !== project) { drafts.set(of, [text, drafts.get(of)].filter(Boolean).join('\n')); return; }
+  if (!by('message').value) { by('message').value = text; wantVersions(Boolean(three), three); if (about.fresh) clear(); }
 };
 // A press beside the text is meant for the text.
 by('write').addEventListener('mousedown', (event) => { if (event.target.closest('button, select, textarea')) return; event.preventDefault(); by('message').focus(); });
@@ -1157,6 +1166,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     return void act('press', shown, event.key === ' ' && (current()?.elsewhere?.on ?? frames.get(shown)?.onAir) ? 'Stop' : name);
   }
+  if ('zyZY'.includes(event.key) && keepsUndo(event.target)) return;
   // In a field these keys belong to its text. An empty message has none.
   if (!(event.ctrlKey || event.metaKey) || (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) && !(event.target.id === 'message' && !event.target.value) && !tuneKept(event.target))) return;
   const key = event.key.toLowerCase();
@@ -1171,6 +1181,7 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('focus', () => { if (view?.agents.length && !signing && (!view.agent || (first === 'agents' && view.agents.some((one) => one.problem)))) void act('agents'); });
 
 startMaterial(act, (files) => told(() => creator.add(files)));
+startSpeaking(act, say);
 startStudio(act);
 startElsewhere(act);
 startTune(act, tell, (name, hidden) => frames.get(name)?.element.classList.toggle('entering', hidden), draw);

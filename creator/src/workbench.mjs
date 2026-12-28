@@ -326,6 +326,10 @@ export class Workbench {
   /** Whether small messages come, or sounds, when an agent is done or waits. */
   async setNews(what, on) { if (['messages', 'sounds'].includes(what)) await this.#choose({ [what]: on }); }
 
+  /** How the microphone writes: 'here' with Creator's own engine, 'computer' with the dictation of the computer. */
+  get dictates() { return this.#choices.dictates; }
+  async setDictates(how) { await this.#choose({ dictates: how }); }
+
   /** What the person chose for an agent. The key on this computer counts only while it is there. */
   #pays(id) {
     const pays = this.#choices.pays[id];
@@ -665,9 +669,11 @@ export class Workbench {
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
    *  @param {boolean|{ agent: string, model?: string }[]} versions three versions to choose from, and who makes each when that was chosen
-   *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture */
-  async send(text, points = [], versions = false, { fresh = false, on = null } = {}) {
+   *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture
+   *  @param {string} [project] the one it was written in */
+  async send(text, points = [], versions = false, { fresh = false, on = null } = {}, project = this.project?.id) {
     const open = this.#need();
+    if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
     this.#mustWork(open);
     if (!text.trim()) return;
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));

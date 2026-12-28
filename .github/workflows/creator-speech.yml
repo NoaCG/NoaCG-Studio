@@ -1,0 +1,62 @@
+# NoaCG Creator's dictation with the real speech engine and model, in the real window, with a recording as the
+# microphone. The download is about half a gigabyte, so it runs by hand, and when the engine or its list changes.
+# The rest of dictation is in creator.yml, with a stand-in.
+name: Creator dictation
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main, 'gh-readonly-queue/**']
+    paths:
+      - 'creator/src/speech-engine.mjs'
+      - 'creator/src/speech.json'
+      - 'creator/test/speech-real.mjs'
+      - '.github/workflows/creator-speech.yml'
+
+concurrency:
+  group: creator-speech-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  speech:
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install, with the noacg command of this repository
+        run: |
+          (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
+          npm ci --omit=optional --no-audit --no-fund
+          npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+          node scripts/build-shared.mjs
+      - name: The model, as its makers publish it
+        run: |
+          FROM=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+          mkdir -p "$RUNNER_TEMP/model"
+          curl -fsSL --retry 3 "$FROM/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2" | tar -xj --strip-components=1 -C "$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/model"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/model/silero_vad.onnx" "$FROM/silero_vad.onnx"
+          node scripts/speech-parts.mjs "$RUNNER_TEMP/model" "$RUNNER_TEMP/files"
+          git diff --stat -- src/speech.json
+      - name: Downloaded, started and heard
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            xvfb-run -a node test/speech-real.mjs "$RUNNER_TEMP/files" "$RUNNER_TEMP/model/test_wavs/en.wav" country
+          else
+            node test/speech-real.mjs "$RUNNER_TEMP/files" "$RUNNER_TEMP/model/test_wavs/en.wav" country
+          fi

@@ -1,4 +1,4 @@
-// What a person brings: files beside the message, templates, tables for the fields, speech, and
+// What a person brings: files beside the message, templates, tables for the fields, and
 // projects from earlier test versions.
 import { above, by, fresh, icon, make } from './dom.mjs';
 
@@ -133,8 +133,6 @@ export function startMaterial(ask, add) {
     document.execCommand('insertText', false, text);
   } }, text)));
   above(by('more'), by('add'));
-  // The words go to where the cursor is.
-  by('transcribe').addEventListener('click', () => { by('message').focus(); void act('dictate'); });
 
   const take = (files) => { if (files.length && view?.project) void add([...files]); };
   by('message').addEventListener('paste', (event) => {
@@ -162,7 +160,6 @@ export function drawMaterial(next, graphic) {
     if (fresh('earlier', view.old, view.busy)) by('earlier').querySelector('ul').replaceChildren(...view.old.map((one) => make('li', {}, make('button', { disabled: Boolean(view.busy), onclick: () => act('earlier', one.id) }, one.name, make('small', {}, new Date(one.opened).toLocaleDateString())))));
     return;
   }
-  by('transcribe').hidden = !view.dictation;
   by('fields').dataset.of = graphic?.name ?? '';
   drawGiven();
   void drawData(graphic);

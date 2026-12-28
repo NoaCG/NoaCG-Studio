@@ -1,7 +1,8 @@
 # Dictation in Creator, on the person's own computer
 
-Status, 28 December 2026: rules agreed in outline, nothing built. Decided before: NVIDIA's Parakeet v3, on the person's own
-computer, built late. The first thing to be cut when time runs out.
+Status, 28 December 2026: built for Windows and Linux, and switched off. `src/speech.json` has no address for the model yet, and
+as long as it has none the microphone button is what it was: the dictation of the computer. The address and the new privacy text
+come together, in one small change. The engine is NVIDIA's Parakeet v3, on the person's own computer.
 
 ## Problem
 
@@ -36,6 +37,10 @@ On a cloud machine (Xeon at 2.1 GHz), two threads, the model in its small form (
 Seven sentences by computer voices, as a first look and no proof: English, German and French came out right, and one of the
 Finnish and one of the Swedish ones. The others had one or two wrong words each: "lupee" for "lukee", "ilmes" for "Ilves",
 "annöld" for "namnskylt". Names and terms of the trade need a look before sending. Real voices are still to be tried.
+
+Through the whole window, with the seven sentences as the microphone: one or two wrong words in most, and the last words stand there
+0.1 seconds after the second press. The help that browsers give to calls (against echo and noise) is off: it took the beginnings of
+words away.
 
 Licences: the model is CC BY 4.0 (the card of the export says so; the page of NVIDIA itself could not be opened from the
 cloud and has to be read before release). The engine is Apache 2.0. Both allow this use. CC BY asks that NVIDIA is named.
@@ -113,7 +118,7 @@ after a no counts only after a new start, and the window says that. The text tha
 | A graphic, a control panel and the hidden window ask for it, before, during and after | window walk, with Chromium's pretend microphone, without its switch that says yes to everything |
 | A late microphone after a second press, after leaving, after closing | window walk with a delayed one |
 | Press, speak, words at the cursor, typing meanwhile, an open dialog, two times Ctrl+Z after the last words, leaving, two quick presses on Send, a refused message after a change of project | window walk, with a stand-in engine |
-| The real engine inside Electron, from the real address, on Windows and Linux: Finnish, Swedish, English | started by hand on GitHub, since the download is large |
+| The real engine inside Electron on Windows and Linux | `creator-speech.yml`, by hand and when the engine changes, since the download is large. From the real address once there is one |
 | A real microphone, real voices, an ordinary laptop, Windows' own switch for the microphone | a person's own computer |
 
 ## Accepted when
