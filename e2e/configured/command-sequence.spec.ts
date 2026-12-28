@@ -449,6 +449,8 @@ test("a press meant for the Take button as it stood before another screen turned
   await b.getByTestId('verb-take').click();
   await expect(b.getByTestId('live-cue-chip')).toContainText('nothing on air');
   await expect.poll(on, { timeout: 30_000 }).toBe(false);
+  // B's Take off turned A's button too, so A presses once that is past.
+  await a.waitForTimeout(1_500);
   const out = b.getByTestId('verb-out').evaluate((button) => new Promise<void>((done) => {
     const wait = setInterval(() => {
       if ((button as HTMLButtonElement).disabled) return;

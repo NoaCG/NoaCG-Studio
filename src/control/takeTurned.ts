@@ -29,8 +29,10 @@ export const takeMeaning = (up: boolean, step: FolderStep | null): TakeMeaning =
 export interface TakeTurned {
   /** The button as this render drew it, for the selected cue or held folder. */
   drew: (target: string | null, meaning: TakeMeaning) => void;
-  /** This page's operator pressed something that can turn it: to `on`, to `off`, or, unnamed, any way. */
-  asked: (to?: 'on' | 'off') => void;
+  /** This page's operator pressed something that leads the button drawn now to `to`. The first such
+   *  change uses it up, and another target drops it. A One-by-one step is drawn in several changes, so
+   *  there it stands for its whole time: another page's step inside it is the one case missed. */
+  asked: (to: 'on' | 'off') => void;
   /** What a press of `target` made at `at` (an event's timeStamp) would answer wrongly, else null. */
   held: (target: string, at: number) => 'on' | 'off' | 'step' | null;
 }
@@ -38,13 +40,16 @@ export interface TakeTurned {
 export function takeTurned(now: () => number): TakeTurned {
   let drawn: { target: string | null; meaning: TakeMeaning } | null = null;
   let turnedAt: number | null = null;
-  let own: { at: number; to?: 'on' | 'off' } | null = null;
+  let own: { at: number; to: 'on' | 'off' } | null = null;
   return {
     drew: (target, meaning) => {
       if (drawn && drawn.target === target && drawn.meaning === meaning) return;
       const same = drawn !== null && drawn.target === target;
       drawn = { target, meaning };
-      const mine = own !== null && now() - own.at < OWN_TURN_MS && (own.to === undefined || own.to === meaning);
+      if (!same) own = null;
+      const stepped = meaning !== 'on' && meaning !== 'off';
+      const mine = own !== null && now() - own.at < OWN_TURN_MS && (stepped || own.to === meaning);
+      if (mine && !stepped) own = null;
       turnedAt = same && !mine ? now() : null;
     },
     asked: (to) => { own = { at: now(), to }; },
@@ -57,7 +62,7 @@ export function takeTurned(now: () => number): TakeTurned {
 
 /** Why the press did nothing, and what to press instead. */
 export function turnedNote(name: string, now: 'on' | 'off' | 'step'): string {
-  if (now === 'on') return `${name} had just gone on air, so that press did nothing. Press again to take it off, or press Out.`;
-  if (now === 'off') return `${name} had just gone off air, so that press did nothing. Press again to take it.`;
+  if (now === 'on') return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
+  if (now === 'off') return `${name} had just gone off air, so that press did nothing. Press again to bring it back.`;
   return `${name} had just moved on, so that press did nothing. Press again for its next step.`;
 }

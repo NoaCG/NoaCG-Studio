@@ -816,8 +816,12 @@ function entitiesIn(recipe: CollectionRecipe, tree: object): ReturnType<typeof c
   return byRecipe.get(key)!;
 }
 const airedOf = (air: AirPart) => air.aired;
-/** The presses that can turn the Take button beside a cue's own Take and Out. */
-const AIRS = new Set(['trigger', 'all-out', 'take-off', 'folder-step', 'folder-out', 'folder-take', 'folder-out-and-stage']);
+/** The Take button's next meaning after each press that sends it there (control/takeTurned.ts). A
+ *  cue's own Take is asked by the cue it names. */
+const LEADS_TO = new Map<string, 'on' | 'off'>([
+  ['out', 'off'], ['out-and-stage', 'off'], ['all-out', 'off'], ['folder-out', 'off'], ['folder-out-and-stage', 'off'],
+  ['folder-take', 'on'], ['folder-step', 'on'],
+]);
 const NO_LOOKS: AppliedLooks = {};
 /** The unsent entry a waiting place-and-size change adds: no field has this id. */
 const PLACE_UNSENT = '@place';
@@ -5777,6 +5781,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     airLabel: view.airCue?.label,
   });
 
+  /** This operator's own Take of a cue leads the button to TAKE OFF when it is the button's cue, or one
+   *  of its folder's; another cue's can only replace it. */
+  const askedTake = (cue: ShowCue) => turned.asked((selectedFolder ? cue.folderId === selectedFolder.id : cue.id === selectedCue?.id) ? 'on' : 'off');
+
   /**
    * ONE dispatcher for the verbs, from a key or from the button that wears the key.
    *
@@ -5822,9 +5830,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       taking: serverTakes.has,
     });
     // What this page's operator asked for does not surprise them when it is drawn; a panel's key does.
-    if (!press?.panel && decision.do !== 'none' && decision.do !== 'note') {
-      const cueTurns = decision.do === 'take' ? 'on' : decision.do === 'out-and-stage' || decision.do === 'out' ? 'off' : undefined;
-      if (cueTurns || AIRS.has(decision.do)) turned.asked(cueTurns);
+    if (!press?.panel) {
+      const leadsTo = LEADS_TO.get(decision.do);
+      if (leadsTo) turned.asked(leadsTo);
+      else if (decision.do === 'take' || (decision.do === 'trigger' && !decision.refused)) askedTake(decision.cue);
     }
     if (decision.do === 'take') bounce.took(decision.cue.id);
     if (decision.do === 'folder-take') bounce.took(decision.folderId);
@@ -6203,7 +6212,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     // After a Take that was never answered it may be up though nothing marks it, so its Out is offered too (#4685).
     const unanswered = () => takesOut.get().get(b.graphic) === 'unanswered';
-    const out = b.pinned ? { live: !!cueId || takesNow.get(b.graphic) === 'unanswered', press: () => { turned.asked(); void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)); } } : undefined;
+    const out = b.pinned ? { live: !!cueId || takesNow.get(b.graphic) === 'unanswered', press: () => { turned.asked('off'); void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)); } } : undefined;
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
     const plays = liveCardTrial && b.pinned && poolMachines.has(b.graphic)
       ? {
@@ -6344,6 +6353,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
    *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
   const pressDockCue = async (cue: ShowCue, action: DockAction, retake = false) => {
+    if (action === 'out') turned.asked('off');
+    else askedTake(cue);
     let outcome: DockOutcome | null = null;
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
@@ -6374,7 +6385,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const onNow = session.air.get().liveCue[graphic] || null;
     const moved = outMoved(seen, onNow, cueLabelOf);
     if (moved) return setNote(moved);
-    turned.asked();
+    turned.asked('off');
     void cardOutPresses.press(graphic, 'out', { onAir: !!onNow, takeRefusal: null }, () => verbs.outGraphic(graphic)).then((judged) => 'refused' in judged && setNote(`${graphic}: ${judged.refused}`));
   };
   /** THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2): each pinned cue or
@@ -6406,12 +6417,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     playRefusal: cuePlayRefusal,
     folderRefusal,
   });
-  const pressAllOut = () => { turned.asked(); void outAll(); };
+  const pressAllOut = () => { turned.asked('off'); void outAll(); };
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
     // A chip press holds the rundown where the operator left it, as a cue shortcut does.
     window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
-    turned.asked();
+    if (action === 'out' || chip.kind === 'folder') turned.asked(action === 'out' ? 'off' : 'on');
     if (chip.kind === 'folder') {
       const folder = folders.find((f) => f.id === chip.id);
       if (folder) void (action === 'play' ? takeFolder(folder) : outFolder(folder));

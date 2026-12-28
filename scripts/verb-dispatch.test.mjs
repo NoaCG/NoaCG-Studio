@@ -340,6 +340,26 @@ test('a press on a Take button that something else turned does nothing and says 
   s.t.drew('c1', 'on');
   assert.equal(decide(live, s.t, s.pass(10)).do, 'note');
 
+  // The note is used up by the change it asked for, and belongs to the target it was pressed on.
+  s = setup();
+  s.t.asked('on');
+  for (const meaning of ['on', 'off', 'on']) { s.pass(200); s.t.drew('c1', meaning); }
+  assert.equal(decide(live, s.t, s.pass(60)).do, 'note');
+  s = setup('off', 'c2');
+  s.t.asked('on');
+  s.t.drew('c2', 'on');
+  s.t.asked('on');
+  s.t.drew('c1', 'off');
+  s.pass(300);
+  s.t.drew('c1', 'on');
+  assert.equal(decide(live, s.t, s.pass(60)).do, 'note');
+  // An Out of something else does not explain a cue that came on.
+  s = setup();
+  s.t.asked('off');
+  s.pass(500);
+  s.t.drew('c1', 'on');
+  assert.equal(decide(live, s.t, s.pass(60)).do, 'note');
+
   // Another target starts nothing: what it says when first drawn is what the operator sees.
   s = setup('off', 'c2');
   s.t.drew('c1', 'on');
@@ -357,7 +377,7 @@ test('a press on a Take button that something else turned does nothing and says 
   assert.match(held({ up: true, step: step('c2') }, s.pass(60)).text, /moved on/);
   assert.deepEqual(held({ up: true, step: step('c2') }, s.pass(TURN_HOLD_MS)), { do: 'folder-step', folderId: 'F' });
   // This page's own step moves it in several drawings; the next quick press goes.
-  s.t.asked();
+  s.t.asked('on');
   s.t.drew('F', takeMeaning(true, step('v1')));
   s.pass(200);
   s.t.drew('F', takeMeaning(false, step('v1')));
