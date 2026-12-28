@@ -1,6 +1,6 @@
 # Dashboard pages
 
-Status: a plan, not agreed yet, corrected after an internal and an outside second opinion (28 December 2026). No product code is written before the owner agrees to it, and nothing
+Status: a plan, not agreed yet, corrected after three second opinions, one of them from outside (28 December 2026). No product code is written before the owner agrees to it, and nothing
 reaches everybody before a second yes. Parent: [show control](../show-control-surfaces/spec.md). It
 replaces the design of the [prototype](../operator-dashboards/spec.md), whose measurements and trial it
 builds on. Outcome served: production, rundown and playout (docs/GOALS.md, outcome 5).
@@ -77,7 +77,8 @@ first three are repaired in a task of their own; this plan waits for them and ne
 2. Out names a graphic, not the cue that was meant (`press` and `clearOne` in `src/control/graphicVerbs.ts`). If another person's cue
    holds that graphic by then and this page has seen it, theirs goes off.
 3. Out of a clip that this page does not know to be on is sent to the layer (`runServerVerb` in `serverPlayout.ts`, `STOP` in
-   `cli/src/playout/adapters/casparcgLogic.ts`), where another clip may be by then.
+   `cli/src/playout/adapters/casparcgLogic.ts`), where another clip may be by then. The page alone cannot repair it: the Bridge has to
+   compare the playback and its cue before it stops (it can for OGraf and vMix, not for CasparCG), so it needs a Bridge release.
 4. The click just after another person's Take, in the table above.
 
 **One button for many graphics exists, delays included.** A folder set to All together starts all its cues with one
@@ -116,9 +117,10 @@ none. None means the colour the cue has in the rundown today (`cueColor`). That 
 a clearly coloured hue between pink-red and yellow (330 to 60 degrees, saturation above 45%) is not used and the button
 is plain. The six pass that rule, tested. There is no free picker, so nobody can make a button that looks live.
 
-**D5. Red means on air and nothing else.** A cue's states and words are those of `pinState`
-(`src/control/pinChips.ts`), a folder's those of `folderAirWords` (`src/control/folderAir.ts`), as its row has them. Today a pin says "On air" where the
-folder's row says "1 OF 2 ON AIR", so the pin takes the folder's words too. Then a button, a pin and a row never disagree:
+**D5. Red means on air and nothing else.** `pinState` (`src/control/pinChips.ts`)
+decides the state and colour of cues and folders. While a folder is up its words are those of `folderAirWords` (`src/control/folderAir.ts`), as its row has them. Today a pin says "On air" where the
+folder's row says "1 OF 2 ON AIR", so the pin takes the folder's words too. `pinState` hears of a Take on its way for graphics only; clips and
+device cues get the same sending, not confirmed and refused, or they would read "Off air" while a file opens. Then a button, a pin and a row never disagree:
 
 | State | Button | Rundown row, as today |
 |---|---|---|
@@ -126,7 +128,8 @@ folder's row says "1 OF 2 ON AIR", so the pin takes the folder's words too. Then
 | Up, not live (not published, or its scene is not on program) | dark, red dashes, "NOT LIVE" (grey dashes for the scene) | the same dashes |
 | Last heard on air, or not confirmed | dark, red edge, "ON AIR?" | as the row says |
 | Part of a folder on air | bright red, "2 OF 3 ON AIR" | as the folder row's own words |
-| Folder that is off but still owes a device its Out message | dark, "OUT OWED", offers Out | as today |
+| Light or folder that still owes a device its Out message | dark, "OUT OWED", offers Out | as today |
+| Folder whose last Take put nothing up | dark, "NOT TAKEN" | as today |
 | Sending, no reply | dark, with the word; offers Out as soon as the cue may be up | as today |
 | Unknown, checking (a clip on a computer without Bridge) | dark, with the word, never drawn as off | as today |
 | Practice run | blue in place of red | blue |
@@ -144,7 +147,11 @@ the Live dock and is extended, not copied.
 
 *Out belongs to an airing.* It takes off this cue's own airing, or cancels this cue's own Take that has not been answered. If another cue
 or another person's Take holds the graphic by then, nothing is sent and the button says so. A press is reported as done only when its own airing went off, never merely because the
-graphic is gone. This rule comes from the repair of fault 2 above.
+graphic is gone. Changed text or a score is not a new airing.
+
+*Unknown never means no Out.* After a reload the page knows which cue is on, but not which Take put it there (`LiveCueMap` holds the cue only, and so
+does the server's summary, `HeadSummary` in `src/control/seqFollow.ts`). The repair of fault 2 should give each Take an id that survives a reload. Where it is
+still not known, and this page shows this cue on air, Out goes as today's does, on the state this page saw.
 
 *Take plays this cue only.* A button uses the direct Take that pins and shortcuts use (`trigger-cue`, `directCue` in
 `src/model/cueShortcuts.ts`): a timed end still takes the cue off, but it never starts the next cue of the rundown. The row's own Take
@@ -153,9 +160,10 @@ graphic is gone. This rule comes from the repair of fault 2 above.
 | What the button points at | Off | On air | While sending |
 |---|---|---|---|
 | Graphic | direct Take | Out of its airing | Out cancels that Take; a second Take is held back |
-| Clip, sound, picture on a playout server | direct Take | Out, only when this page knows which playback is its own; otherwise the button says "Use All out" and sends nothing | the same |
+| Anything on a playout server (CasparCG clip, sound, picture or template, vMix, an OBS source, an OGraf server's graphic; one line for each system in step 4) | direct Take | Out of the playback that belongs to this cue. With a Bridge from before the repair of fault 3, Out as the rundown's own does today. Where the page cannot tell which playback is this cue's, the button says "Use All out" | Out cancels this one Take, as All out does for all of them today (`mayLeave`, `cutTakes` in `src/control/serverTakesOut.ts`); a second Take is held back |
 | OBS scene | Take | no Out exists, so the button never offers one | held back |
-| Message to a device (lights) | Send | does not apply | held back |
+| Message to a device (lights) | Send | Out, if it has an Out message of its own that is still owed; else only Send | held back |
+| Anything not in this table | cannot be a button; Fill counts it and says so | | |
 | Folder, Play through | its own Take | its own Out | Out, which also stops what has not started |
 | Folder, All together | its own Take; with delays in it, it cannot be a button until fault 1 is repaired | its own Out | the same |
 | Folder, One by one | cannot be a button: each press would mean something else. Its cues can, and the add list says so | | |
@@ -168,8 +176,8 @@ page draws it. The wait is kept per button's cue, not only for the last one pres
   someone else just now. Press again." The same holds for the cue that another cue of its graphic replaced;
 - after it, Out works even while the Take is unanswered. TAKE's own Out and All out beside the monitors are never delayed.
 
-*Keys.* A click leaves no focus on the button, so Space keeps its one meaning on this page: it takes the cue selected in the rundown, whose name
-stands on PREVIEW also when the rundown is folded away. A button pressed by keyboard (Tab, then Enter) follows the same rules, and a held key counts once.
+*Keys.* A click leaves no focus on the button, so Space does exactly what it does in the rundown, to what is selected there. Its
+name stands on PREVIEW also when the rundown is folded away. A button pressed by keyboard (Tab, then Enter) follows the same rules, and a held key counts once.
 
 *What is left:* another computer's change that has not reached this page. For graphics of a published show the server refuses a press
 made on an older state (`src/control/seqSend.ts`). Clips and unpublished shows have no such check, today or here.
@@ -186,7 +194,8 @@ profile, where the prototype had it, for two reasons that were checked:
   not know is left as it is (`readShape`, `mergeTeamShow`).
 - `mergeTeamShow` merges a list of items with ids item by item already. Tried on `main`: two people who add a page
   each keep both, and edits to two pages both stand. Two edits to **one** page keep the first saved and name the loss. Phase 1
-  adds a merge by group and button, so two people can arrange one page. A button that both moved to different groups ends in one place, never two.
+  adds a merge by group and button, so two people can arrange one page. After a merge each button and each group stands once
+  across all pages, also when one person moved it to another page while the other changed it: the saved side's place wins and the loss is named.
 - The first page always gets the same id, whoever makes it. So if two people press Fill at once, the first saved page stands and the
   other person is told. Tried on `main`: with random ids both sets were kept.
 
@@ -230,14 +239,14 @@ D1 to D12 for cues and folders, behind an address nobody is linked to (as `?live
 accident. **Useful alone:** a whole show can be run from pages. Six small pull requests, in this order:
 
 1. **Saving.** The record, its merge, the publish check. Nothing to see.
-2. **Presses and states.** D5 and D6 as one module without a screen, with every failure case below as a test. Waits for the repairs of faults 2 and 4.
+2. **Presses and states.** D5 and D6 as one module without a screen, with its failure cases as tests. Waits for the repairs of faults 2 and 4.
 3. **The board for graphics.** The switch, the page strip, *Fill from the rundown*, and a basic Arrange: add, earlier, later, move, groups, sizes, colours, Undo.
    Fill leaves out what cannot be a button yet and says how many. Before this one is built, AC-5 is tried on the clickable page.
-4. **Clips, sound, OBS scenes and lights.** Waits for the repair of fault 3.
+4. **Clips, sound, OBS scenes and lights.** Waits for the repair of fault 3 and the Bridge release that carries it.
 5. **Folders.** Those with delays wait for the repair of fault 1.
 6. **Dragging.**
 
-The owner can look at it from step 3. It is tried on a real show after step 4, when the two-computer tests (AC-2) have passed, since the owner's own shows
+The owner can look at it from step 3. It is tried on a real show after step 4, when AC-2's tests for graphics and clips have passed (those for folders belong to step 5), since the owner's own shows
 use clips and lights. Left out until somebody misses them: a fixed width for a group and duplicating a page.
 
 *Then the owner tries it on a real show. Showing it to everybody is a separate yes.*
@@ -310,7 +319,7 @@ colour gives a button that can be taken for live. Layer: Node test of the states
 
 Phase 1. Two people add a page each and change one page together: nothing is lost without a word. A tab from before the
 feature pins a cue, saves and syncs: all pages remain. A duplicated production keeps its pages. A page edit does not say "Unpublished changes". Two people
-who press Fill at once get one set of pages. Two people move one button to different groups: it is there once. The two cases in D8 where "Unpublished changes" may still show are tested. Layer: Node tests on the merge and the publish check, with the old build's own code for the old tab.
+who press Fill at once get one set of pages. Two people move one button to different groups: it is there once. One moves a button to another page while the other colours it: it is there once. The two cases in D8 where "Unpublished changes" may still show are tested. Layer: Node tests on the merge and the publish check, with the old build's own code for the old tab.
 
 ### AC-5: Someone who has not seen it builds a page
 
@@ -350,6 +359,9 @@ and a real or emulated Companion; AC-11 a cloud machine.
 
 ## Failure cases tested before phase 1 lands
 
+Each is tested in the step that can meet it: 7, 9, 12 in step 1; 1, 4, 10, 11, 16, 17, 19, 20, 21, 23 and 24 in step 2; 2, 3, 5, 6, 8, 13 and 22 in step 3; 18, 25 and
+26 in step 4; 14 and 15 in step 5. The drag in 3 is tested in step 6.
+
 1. A double click, or a click just after another person's press, takes something off.
 2. Space or Enter presses a button again after a click.
 3. A press in Arrange goes on air, or a drag ends as a press.
@@ -373,6 +385,9 @@ and a real or emulated Companion; AC-11 a cloud machine.
 21. The button changes away and back between press and release.
 22. Page Down is a cue's own shortcut: the cue is taken and the page stays.
 23. A tab that slept, or lost its connection, wakes and a press is made on what it showed before.
+24. The page was reloaded while a graphic is on air: Out must still work.
+25. The wrong clip was pressed and its file is still opening: Out must stop that one clip, not the show.
+26. A light was changed and its Out message is owed: the button must offer the way back.
 
 ## Risks
 
