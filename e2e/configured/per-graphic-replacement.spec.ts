@@ -380,7 +380,7 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
   await unpublishForCleanup(page);
 });
 
-test('a replaced brand logo leaves the old one on air until its slow publish is done, on the output, on an OBS scene link and in PROGRAM', async ({ page, browser }) => {
+test('a replaced brand logo leaves the old one on air until its slow publish is done, on the output, on an OBS scene link and in the multiview', async ({ page, browser }) => {
   test.setTimeout(420_000);
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -450,13 +450,18 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
     await loaded(air);
     airs.push(air);
   }
+  const tab = await page.context().newPage();
+  await tab.goto(`/app#/multiview/${showId}`);
+  await expect(tab.getByTestId('multiview')).toBeVisible({ timeout: 30_000 });
+  await page.bringToFront();
   await page.locator('.pd-cue').first().click();
   await page.getByTestId('verb-take').click();
   const mark = (at: Page, frame = 'iframe[title="Glass Mark"]:not([data-prepared])') => at.frameLocator(frame).first().locator('img[class*="-logo"]').first();
-  const onAir = () => [...airs.map((air) => mark(air)), mark(page, '[data-testid="program-stage"] iframe')];
+  const onAir = () => [...airs.map((air) => mark(air)), ...[page, tab].map((at) => mark(at, '[data-testid="mv-stage"] iframe'))];
+  const NAMES = ['the output', 'the scene link', 'the multiview on the production page', 'the multiview tab'];
   const everywhere = async (picture: string, why: string) => {
     for (const [i, img] of onAir().entries()) {
-      const where = `${why}: ${['the output', 'the scene link', 'PROGRAM'][i]}`;
+      const where = `${why}: ${NAMES[i]}`;
       await expect(img, where).toHaveAttribute('src', picture, { timeout: 60_000 });
       await expect(img, where).toBeVisible();
     }
