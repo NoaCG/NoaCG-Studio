@@ -586,6 +586,12 @@ ${hiddenSource('f3', BRACKET_FIELDS[3].value, 'The champion (f3) — named by th
  */
 export const BRACKET_RUNTIME_JS = `${ESCAPE_HTML_JS}
 
+// keepScore(): a side as safe HTML, its score held to the last word of the name. When a long name
+// wraps, the score goes to the second row with it instead of standing there alone.
+function keepScore(side) {
+  return escapeHtml(side).replace(/ +(?=(?:\\d+|[\\u2013\\u2014-])$)/, '\\u00a0');
+}
+
 // compRebuild(): parse the hidden #f1 source and rebuild the round columns. Ties are grouped
 // by their round name IN THE ORDER THE ROUNDS FIRST APPEAR — so quarter-finals stay left of
 // semi-finals without the operator declaring a structure anywhere.
@@ -610,8 +616,8 @@ function compRebuild() {
   order.forEach(function (round) {
     var ties = byRound[round].map(function (tie) {
       return '<div class="${P}-tie">'
-           +   '<span class="${P}-tie-side">' + escapeHtml(tie.a) + '</span>'
-           +   '<span class="${P}-tie-side">' + escapeHtml(tie.b) + '</span>'
+           +   '<span class="${P}-tie-side">' + keepScore(tie.a) + '</span>'
+           +   '<span class="${P}-tie-side">' + keepScore(tie.b) + '</span>'
            + '</div>';
     }).join('');
     html += '<div class="${P}-round" data-round="' + escapeHtml(round).toUpperCase() + '">'
