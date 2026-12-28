@@ -96,7 +96,7 @@ test('a button on air follows both computers and the output, waits for the log a
   await button(page, 'Goal! Team 2').click();
   letLog();
   await looks(page, 'Goal! Team 2', 'air', 30_000);
-  // The same after a tab that was hidden is looked at again.
+  // A tab that was hidden asks again too: what was up reads "On air?" and what was off "Checking".
   logOpen = new Promise<void>((go) => { letLog = go; });
   await page.evaluate(() => {
     for (const now of ['hidden', 'visible']) {
@@ -104,8 +104,8 @@ test('a button on air follows both computers and the output, waits for the log a
       document.dispatchEvent(new Event('visibilitychange'));
     }
   });
-  await looks(page, 'Goal! Team 2', 'checking');
-  await button(page, 'Goal! Team 2').click();
+  await looks(page, 'Goal! Team 2', 'last');
+  await looks(page, 'Goal! Team 1', 'checking');
   letLog();
   await looks(page, 'Goal! Team 2', 'air');
   expect(sent, 'a press while the page did not know').toBe(0);
