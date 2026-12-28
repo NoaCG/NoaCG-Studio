@@ -1,0 +1,152 @@
+# Draw on a picture
+
+Status: step 1 agreed on 28 December 2026. Later steps each need their own approval.
+
+## Problem
+
+A person who explains a moment of a game, a map or a photo wants to freeze the picture, draw on it and
+show it. A production can hold prepared pictures, but nothing can be frozen from a video source and
+drawn on during a show.
+
+## Authority
+
+28 December 2026: Mirko approved step 1, a page at an address nothing links to, after a trial page. The
+first job is a try of that trial page on a real Windows computer and a Mac: a mixer must receive the
+picture window after a Take, also when the window is covered.
+
+## Goal
+
+One person freezes a picture, draws on it with a mouse, finger or pen, and a second browser window
+shows the finished picture. The video mixer takes that window as a source, by window capture or from a
+second screen, and decides when viewers see it.
+
+## Not in step 1
+
+Saving, a cue in the rundown, NoaCG's own output, sending anything to a server, marks over running or
+paused video, a tablet as the pen, reading a mixer directly, recording video, a switch in Setup.
+
+## What stays unchanged
+
+ProductionPage, the output page, the control log, publishing, saved data and every existing route. No
+migration. The code is a folder of its own, loaded only by its route.
+
+## Rules
+
+Derived choices, all reversible.
+
+### The picture
+
+- R1. Three ways in, in this order on the page: Camera (any video input the browser lists, with a pick
+  when there are several), Share a window, Paste or open a picture. A refused or missing source says why
+  in one line and changes nothing else.
+- R2. The live picture is only on the drawing page. Freeze (button, or Space when no field or button has
+  the focus) copies the current frame at the source's full size, at most 3840 wide.
+- R3. "Trim" sets the edges of a shared window once. It is used for every later freeze of the same
+  source size, and dropped when that size changes, with one line that says so.
+- R4. A source that ends (unplugged, sharing stopped) leaves the frozen picture, the marks and the
+  picture window as they are, and the page says that the source ended.
+
+### Drawing
+
+- R5. Tools: Circle (press in the middle, drag out), Arrow (press at the start, drag to the tip), Free
+  line, Tidy my drawing (the page guesses circle or arrow and keeps anything else as drawn). A drawn mark
+  can be moved, changed and deleted. Undo, Clear, four colors. One pointer draws at a time; a second
+  finger or a palm is ignored.
+- R6. A new freeze starts with no marks. The marks of the frame before are gone; nothing asks.
+
+### The picture window
+
+- R7. It is a small page of its own, `#/draw/picture`, opened apart from the drawing page (`noopener`),
+  so a crash of the drawing page does not take it along. The two talk only inside the browser, over a
+  BroadcastChannel. It holds the clean still, the finished still and the time of the Take.
+- R8. What it shows changes on exactly two presses: Take (this frozen picture with these marks) and
+  Marks off (the picture it already holds, without its marks). Freeze, drawing, Undo, Clear, a new or
+  ended source, Trim, opening it again, and closing, reloading or crashing the drawing page never change
+  it. One exception: a picture window that was itself reloaded asks for what it held, and is given
+  exactly that again by the drawing page, with the same time. The window keeps only the number of its
+  Take in `sessionStorage`; a window with no such number (new, or opened after one was closed) stays
+  black until the next Take. A drawing page that starts first copies the stills, the shown state and the
+  number from the window, or it would have nothing to give back. Without a drawing page it stays black.
+- R9. Space and Enter never press Take or Marks off, also when that button was clicked last.
+- R10. A Take is prepared whole and then put up in one drawing step: no half picture, no empty frame. The
+  picture window answers with the number of the Take it put up. With no answer in two seconds the page
+  says "The picture window did not answer", never that it worked; a late answer corrects the line. The
+  answer never waits for an animation frame, which a browser may pause in a covered window.
+- R11. "Open the picture window" opens one when none answers. When one answers, the page says it is open
+  and opens nothing. When several answer, each shows the same Take and the page says how many are open.
+  When none answers after opening, the line says to allow pop-ups for this address.
+- R12. A new window is black. A double-click in it switches full screen, handled by the window itself. It
+  shows no text, controls or pointer, and none of the app's own notices, banners or dialogs: it is drawn
+  without the app shell. When the still is not 16:9 the rest is black. Outside full screen
+  a mixer may also capture the title and address bar, so the drawing page says while that is so: "Not in
+  full screen. Double-click the picture window, or crop it in your mixer."
+- R13. Take and Marks off are shut while no picture window answers.
+- R14. The drawing page shows a small copy of what the window says it holds, with the time of the Take,
+  headed "In the picture window". It never says "On air": the page cannot see the mixer.
+- R15. The picture window keeps the screen awake while it is visible, and asks again when it comes back.
+- R16. One drawing page of a browser sends. A second one loads shut and says that another page is
+  drawing, with "Take over here". The one that lost says the same, with the same way back. Loading a
+  page never takes over by itself.
+- R17. An automatic reload after a deploy waits (`holdReload`) on the drawing page while a picture is
+  frozen, and in the picture window while it holds one.
+
+### Privacy
+
+- R18. Pictures and marks stay in the browser's memory. Nothing is stored, sent or put in analytics or
+  error reports. The camera and the shared window stop when the page closes or another source is chosen.
+
+## Failure cases and what airs
+
+| What happens | The picture window | The page says |
+|---|---|---|
+| The network goes | unchanged | nothing, the page needs none once loaded |
+| The drawing page is reloaded, closed or crashes | unchanged | what the window holds, once it is open again |
+| The picture window is reloaded | black for a moment, then the same picture | nothing |
+| The picture window is reloaded with no drawing page | black | "The picture window is empty" |
+| The picture window is closed | the mixer loses its source | the window is closed, Take is shut |
+| Escape in full screen | the title bar shows on that screen | the picture window is not in full screen |
+| The window is covered or minimised | decided by the try on Windows and Mac | see AC-7 |
+| The source is the programme picture | an old drawing can be frozen again | the guide says to use a clean feed |
+| A sleeping screen | kept awake while the browser allows it | nothing |
+
+## Acceptance criteria
+
+### AC-1: The picture window changes only on Take and Marks off
+A browser test does every other action of the page after a Take and compares the window's pixels.
+
+### AC-2: A Take puts up the frozen picture and the marks together
+Same test: size of the still, a pixel inside a mark, a pixel outside, and no empty frame between two Takes. Also: with no answer the page does not claim success (R10).
+
+### AC-3: Opening again, reloading and closing are safe
+Same test: R8's exception, R9, R11, R13, R14 and R16, with the drawing page crashed as well as reloaded,
+two picture windows, and a fresh browser profile, where the app would show its notices (R12).
+
+### AC-4: The tools draw what the hand meant
+A Node test holds the strokes of a real first try and the edge cases: a short press, a stroke out of the
+picture, a circle drawn backwards, an arrowhead drawn apart.
+
+### AC-5: A source that is refused, missing or ends never touches the window
+Browser test with a simulated camera, and Trim across a size change.
+
+### AC-6: Nothing leaves the browser
+Browser test: after loading, no request of a whole round of use carries picture or marks, by its body and address.
+
+### AC-7: Real mixers receive it
+On Windows and on a Mac, with OBS: Take arrives with the picture window in front, covered, on another
+desktop and in full screen on a second display. What does not work is said on the page or in the guide.
+A second mixer is tried when one is at hand. From the press of Freeze to the picture in the mixer, with
+two circles and an arrow, 15 seconds or less in 9 of 10 tries after five minutes of practice.
+
+### AC-8: Existing pages are unchanged
+The production page and the output page load no code of this page, shown by the built files. The routes load with `lazy()`.
+
+## Later steps, not approved
+
+2. Marks only, over a picture that is paused in the mixer, through an output link of their own: they
+   end by themselves after a set time, decided by the output; strokes of an older freeze are refused;
+   the ordinary output leaves them out; All out clears them. Reuse the scene link's scope where it fits.
+3. A tablet as the pen.
+
+Idea, left for now on 28 December 2026: go back a few seconds. The page would keep small copies of the live
+picture in memory, about ten a second for ten seconds, and a slider after Freeze would pick one of them.
+Nothing would be recorded to disk. It needs a trial of memory use and sharpness first.
