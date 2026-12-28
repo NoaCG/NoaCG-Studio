@@ -3324,11 +3324,11 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await expect(ctl.locator('#mode')).toContainText('SHOW');
 
   // THE STACK: one pinned block, above the editor, greyed until its graphic is on air.
-  const block = ctl.locator('#live-stack .live-block');
+  const block = ctl.getByTestId('live-block');
   await expect(block).toHaveCount(1);
-  await expect(block.locator('.lb-name')).toHaveText('House Score');
-  await expect(block.locator('.lb-cue')).toHaveText('not on air');
-  const goalA = block.getByRole('button', { name: '⚡ Goal A' });
+  await expect(block.getByTestId('live-block-name')).toHaveText('House Score');
+  await expect(block.getByTestId('live-card-state')).toHaveText('Off air');
+  const goalA = block.getByRole('button', { name: 'Goal A' });
   await expect(goalA).toBeDisabled();
   expect(
     await ctl.evaluate(() => !!(document.getElementById('live-stack')!.compareDocumentPosition(document.getElementById('editor')!) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -3339,7 +3339,8 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await ctl.locator('.cue', { hasText: 'Score up' }).click();
   await expect(ctl.locator('#editor-events button', { hasText: 'Goal A' })).toHaveCount(0);
   await ctl.locator('#v-take').click();
-  await expect(block.locator('.lb-cue')).toHaveText('Score up', { timeout: 10_000 });
+  await expect(block.getByTestId('live-card-state')).toHaveText('On air', { timeout: 10_000 });
+  await expect(block.locator('.pd-card-cue')).toHaveText('Score up');
   await expect(goalA).toBeEnabled();
 
   // A correction typed into the score's cue and NOT aired: never the base of a pinned press.
@@ -3362,12 +3363,12 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   expect((program()[before + 1].msg as { payload: Record<string, string> }).payload).toEqual({ f1: '2' });
 
   // The ± pair on the pinned block is the editor's partial update, on the pinned graphic.
-  await block.locator('.lb-number[data-field="f3"] button', { hasText: '+' }).click();
+  await block.getByTestId('live-number-f3-up').click();
   await expect.poll(() => program().length).toBe(before + 3);
   expect(program()[before + 2]).toMatchObject({ graphic: 'House Score', msg: { t: 'update', data: { f3: '1' } } });
   // A second quick press waits until the first is answered (#1727). Sends that never reach the relay
   // hold nothing: both failing, one after the other, leave the next press counting from air (1).
-  const plus = block.locator('.lb-number[data-field="f3"] button', { hasText: '+' });
+  const plus = block.getByTestId('live-number-f3-up');
   const held: Route[] = [];
   await ctl.route(`${origin}/relay/send`, (route) => void held.push(route), { times: 2 });
   await plus.click();
@@ -3480,13 +3481,13 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   await expect(ctl.locator('#mode')).toContainText('SHOW');
   const drawn = () =>
     ctl.evaluate(() =>
-      Array.from(document.querySelectorAll('#live-stack button:not(.step), #editor-events button')).map((b) => {
+      Array.from(document.querySelectorAll('#live-stack .pd-action, #editor-events button')).map((b) => {
         const el = b as HTMLButtonElement;
         return [el.textContent, el.disabled || (el.getAttribute('aria-disabled') === 'true' && 'grey'), el.title, el.getAttribute('aria-pressed')].join(' | ');
       }),
     );
   const offAir = 'The graphic is not on air. Take the cue first.';
-  const pinnedOff = ['⚡ Goal A', '⚡ Goal B', '⚡ Clear flag', '⚡ Full time'].map((t) => `${t} | true | ${offAir} | `);
+  const pinnedOff = ['Goal', 'Goal', 'Clear flag', 'Full time'].map((t) => `${t} | true | ${offAir} | `);
   // The quiz's controls, those named in `illegal` greyed because the machine ignores them where it is.
   const quiz = (pressed: [string, string], illegal: string[] = []) => {
     const said = (name: string, fires: string) =>
