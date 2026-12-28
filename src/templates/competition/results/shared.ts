@@ -353,8 +353,8 @@ function levelRows() {
   litPressed = false;
 }
 
-// spotlightRow(): the state's call. A press asks the field again; a snap to the state the board is
-// in (OGraf's skipAnimation settles that way) keeps the light with its competitor. The board is in
+// spotlightRow(): the state's call. The light goes to whom the press found, and stays there at a snap
+// to the state the board is in (OGraf's skipAnimation settles that way). The board is in
 // focus even with nobody to light yet, so the rows an update brings in next light the one the field
 // names (#2271).
 function spotlightRow() {
