@@ -454,7 +454,7 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   await tab.goto(`/app#/multiview/${showId}`);
   await expect(tab.getByTestId('multiview')).toBeVisible({ timeout: 30_000 });
   await page.bringToFront();
-  await page.locator('.pd-cue').first().click();
+  await page.getByTestId('select-cue').filter({ hasText: 'Glass Mark' }).first().click();
   await page.getByTestId('verb-take').click();
   const mark = (at: Page, frame = 'iframe[title="Glass Mark"]:not([data-prepared])') => at.frameLocator(frame).first().locator('img[class*="-logo"]').first();
   const onAir = () => [...airs.map((air) => mark(air)), ...[page, tab].map((at) => mark(at, '[data-testid="mv-stage"] iframe'))];
@@ -502,7 +502,7 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   await openPage();
   await everywhere(FIRST, 'reloaded before the publish');
   await watch(airs[0]);
-  await page.locator('.pd-cue').first().click();
+  await page.getByTestId('select-cue').filter({ hasText: 'Glass Mark' }).first().click();
   await sent(() => page.getByTestId('verb-take').click());
   await everywhere(FIRST, 'taken again before the publish');
   await page.screenshot({ path: test.info().outputPath('sent-before-publish.png') });
