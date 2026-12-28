@@ -89,7 +89,7 @@ async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: Pl
     }
     if (judged !== true) return undefined;
     const where = `${slot.channel}-${slot.layer}`;
-    return { hop: 'agent', code: 'replaced', detail: read === null || (read && !read.file) ? `Another Take on ${where} has no answer yet.` : `Another clip is on ${where} now.` };
+    return { hop: 'agent', code: 'replaced', detail: memory.takeUnanswered(target, slot) && !read?.file ? `Another Take on ${where} has no answer yet.` : `Another clip is on ${where} now.` };
   };
   const early = notOurs();
   if (early) {

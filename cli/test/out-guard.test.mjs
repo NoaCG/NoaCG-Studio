@@ -236,6 +236,7 @@ test('beside an unanswered Take a slow reading is waited for longer, and none at
   ms = 1_600;
   const { error } = await b.out('a', instance);
   assert.deepEqual([error.code, error.detail], ['replaced', 'Another Take on 2-10 has no answer yet.']);
+  assert.equal((await b.out('c')).error.detail, 'Another Take on 2-10 has no answer yet.', 'a cue this Bridge never had there');
   ms = 500;
   assert.equal((await b.out('a', instance)).ok, true, 'A is on');
 });
