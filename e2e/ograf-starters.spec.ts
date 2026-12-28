@@ -145,15 +145,18 @@ test('a renamed copy keeps its name, and a hand edit or a production\'s place ke
     const copy = await open(await ografTarget.build(made));
     const zip = await ografTarget.build(made);
     const [at] = Object.keys(zip.files).filter((n) => n.endsWith('/graphic.mjs'));
-    zip.file(at, (await zip.file(at)!.async('string')).replace('font-weight: 400', 'font-weight: 900'));
+    const written = await zip.file(at)!.async('string');
+    zip.file(at, written.replace(/\n/g, '\r\n'));
+    const fromWindows = await open(zip);
+    zip.file(at, written.replace('font-weight: 400', 'font-weight: 900'));
     const byHand = await open(zip);
     const placed = await ografTarget.build(made, { appearance: { frame: { x: 40, y: 0, scale: 1.2, ox: 0, oy: 0 } } } as never);
     return {
       name: copy.name,
-      foreign: [copy, byHand, await open(placed)].map(isForeignGraphic),
+      foreign: [copy, fromWindows, byHand, await open(placed)].map(isForeignGraphic),
     };
   });
-  expect(read).toEqual({ name: 'House & <Ident> 2', foreign: [false, true, true] });
+  expect(read).toEqual({ name: 'House & <Ident> 2', foreign: [false, false, true, true] });
 });
 
 test('the page and its downloads need no third-party host', async ({ page }) => {

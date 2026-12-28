@@ -203,6 +203,10 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       const files = await packageEntries(bytes);
       const result = await ografBench(bridge, read, files, { screenshot: !!shotsDir, background });
       const errors = [...read.errors.map((e) => `ograf-manifest: ${e}`), ...result.errors];
+      // One of ours, read this way because its component is not the one that was written.
+      const warnings = read.noacg?.source
+        ? ['graphic.mjs was changed by hand, so it was checked as it is and not made again from the html, css and js files. To work on those instead, remove "componentHash" from "v_noacg" in the manifest: the next validate then writes graphic.mjs again.']
+        : [];
       // A frame this branch wrote has to be NAMED, in the text and in --json alike: the NoaCG
       // branch below prints its `Screenshots:` line, and a caller that only gets one on the other
       // path cannot tell "no frame was written" from "a frame was written somewhere".
@@ -212,10 +216,11 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
         await fs.mkdir(path.resolve(shotsDir), { recursive: true });
         await fs.writeFile(shot, result.screenshot);
       }
-      Object.assign(report, { ok: errors.length === 0 && !rundownFailed, errors, steps: result.steps, contract: read.contract, manifest: read.manifest, ...(shot ? { screenshots: { onair: shot } } : {}) });
+      Object.assign(report, { ok: errors.length === 0 && !rundownFailed, errors, ...(warnings.length ? { warnings } : {}), steps: result.steps, contract: read.contract, manifest: read.manifest, ...(shot ? { screenshots: { onair: shot } } : {}) });
       out.result(report);
       out.say(`${errors.length ? 'FAIL' : 'OK'} - ${errors.length} error(s)`);
       for (const e of errors) out.say(`- ERROR ${e}`);
+      for (const w of warnings) out.say(`- WARN ${w}`);
       out.say(`Host: ${result.steps.map((s) => `${s.action} -> ${s.statusCode}`).join(', ')}`);
       if (shot) out.say(`Screenshots: ${shot}`);
       out.say(`Operator surface: ${read.contract.descriptors.length} input(s), ${read.contract.buttons.length} button(s), steps ${read.contract.steps.count}`);

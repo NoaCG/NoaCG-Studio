@@ -12,6 +12,9 @@ internal names.
 
 ## Unreleased
 
+- **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
+  html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
+  write over it, and says how to go back to working on the html, css and js files.
 - **A clock that counts up can say where it stops.** A period that ends at 20:00 stood still in the picture while the
   controls counted on, and the next press could put 20:14 on air. The guide now tells agents to write
   `data-stop-at="20:00"` on such a clock: the picture and the controls then stop together. A clock without it runs on

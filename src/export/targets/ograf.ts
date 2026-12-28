@@ -26,7 +26,7 @@ import { hasProductionSound, upgradeSoundRuntime } from '../../assets/production
 import { eventButtons, kindForField, type ControlButton } from '../../control/controlModel';
 import { stripLiveData } from '../../control/liveData';
 import { stripRealtimeControl } from '../../control/realtimeControl';
-import { contentHash, sourceHash } from '../../model/contentHash';
+import { sourceHash } from '../../model/contentHash';
 import type { Ftype, SpxField, SpxTemplate, TemplateType } from '../../model/types';
 import { RENDER_RUNTIME_JS, GSAP_DETACH_JS } from '../../render/runtimeScript';
 import { addReferencedFonts, projectFormatReadme } from '../common';
@@ -34,6 +34,7 @@ import { slug } from '../../model/slug';
 import { fieldReferenceMd } from '../fieldReference';
 import type { ControlEntry } from '../../model/library';
 import type { ExportTarget, GraphicUsage } from '../registry';
+import { componentHashOf } from './ografImport';
 import { buildStarterInto, spxLayerFor, withPlayoutLayer } from './spxStarter';
 import { SPX_TYPED_JS } from '../spxText';
 import { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage } from './ografSchema';
@@ -2411,7 +2412,7 @@ export async function addOgrafPackage(
     : [];
   const component = graphicModule(template, lib, opts.appearance);
   // Not in the CLI's folder (`lib` given), whose component is rebuilt on every validate.
-  const noacg = opts.noacg && !opts.lib ? { ...opts.noacg, componentHash: contentHash(component) } : opts.noacg;
+  const noacg = opts.noacg && !opts.lib ? { ...opts.noacg, componentHash: componentHashOf(component) } : opts.noacg;
   const manifest = buildOgrafManifest(template, usage, { noacg, thumbnails });
   const errors = validateOgrafManifest(manifest);
   if (errors.length) throw new Error(`OGraf manifest invalid: ${errors.join(' ')}`);
@@ -2563,7 +2564,7 @@ function spxReadmeMd(template: SpxTemplate, manifest: Record<string, unknown>): 
  *  a production calls "Ident 2" would otherwise come back as "Ident", with the first one's id. */
 function titled(template: SpxTemplate): SpxTemplate {
   const name = template.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return { ...template, html: template.html.replace(/(<title[^>]*>)[^<]*(<\/title>)/i, (_, open: string, close: string) => open + name + close) };
+  return { ...template, html: template.html.replace(/(<head\b(?:(?!<\/head>)[\s\S])*?<title[^>]*>)[^<]*(<\/title>)/i, (_, open: string, close: string) => open + name + close) };
 }
 
 /** The README's word on the sources, for whoever wants to change the graphic. */

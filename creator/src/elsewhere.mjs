@@ -49,8 +49,9 @@ const OURS = /name=["']noacg-project-format["']|id=["']spx-template-definition["
 /** The form that NoaCG writes. Somebody who copies the mark and this gets a graphic that is treated as NoaCG's: they
  *  tell what a graphic is, and not whether its maker can be trusted. */
 const inOurForm = (beside) => beside('css/template.css') && beside('js/template.js');
-/** What NoaCG writes about a script in its manifest: `contentHash` in Studio's src/model/contentHash.ts. */
-export function hashOf(text) {
+/** What NoaCG writes about a script in its manifest: `componentHashOf` in Studio's src/export/targets/ografImport.ts. */
+export function hashOf(script) {
+  const text = script.replace(/\r\n/g, '\n'); // as Git can leave them on Windows
   let [a, b] = [0x811c9dc5, 0xcbf29ce4];
   for (let i = 0; i < text.length; i += 1) {
     a = Math.imul(a ^ text.charCodeAt(i), 0x01000193) >>> 0;
