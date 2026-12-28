@@ -594,7 +594,7 @@ export function useRundownHistory(
         seen = presses.length;
         result = await restorePersonalRundown(current.id, expected, replacement, valid);
       }
-      if (scope !== owner.current || generation !== epoch.current.value) return false;
+      if (scope !== owner.current || generation !== epoch.current.value) { callbacks.current.restoring?.(null); return false; }
       callbacks.current.update(loadShows());
       const accepted = fresh();
       if (result.status !== 'saved') {

@@ -544,17 +544,6 @@ function pressGate() {
 function cueRow(cue, stream) {
   return { graphic: cue.graphic, stream: stream, cue: cue };
 }
-// EVERY SEND GOES AT ONCE, whatever is still out: a Take, an Out, All out and ✎ Update never wait
-// for a press. A live press (pressLive) and » Next wait for them. The promise ends with the relay's
-// answer, or when the send's window ends without one, and so lets the next press go (of a send held
-// for the boot read it says nothing).
-// press.cue: the cue the press was made for, which its rows name (named).
-// press.then(ok, stamp): the relay's own answer to the POST, with the press number the send took. It
-// is not cut off by the send's window: a late success still keeps a press's figures in the cue.
-// press.unheard(): the window ended with no answer. A send with a press is at its turn (inTurn), past
-// the boot read's hold, so it goes at once.
-// more(): rows known only once the boot read is over, for a send held until then; they go ahead of it.
-// said: what the press did, for the Activity line, and once more if it did not reach the relay.
 // ── A PRESS ON TAKE JUST AFTER SOMETHING ELSE TURNED IT DOES NOTHING (#4915): the production page's own
 // rule (control/takeTurned.ts) and its double click (control/takeBounce.ts), carried as their source.
 // The button is told once per read of the log, never per row: this page's own Take and Out answered in
@@ -587,6 +576,17 @@ function noteOwn(items) {
     } catch (e) { /* no machine to ask: nothing is claimed */ }
   });
 }
+// EVERY SEND GOES AT ONCE, whatever is still out: a Take, an Out, All out and ✎ Update never wait
+// for a press. A live press (pressLive) and » Next wait for them. The promise ends with the relay's
+// answer, or when the send's window ends without one, and so lets the next press go (of a send held
+// for the boot read it says nothing).
+// press.cue: the cue the press was made for, which its rows name (named).
+// press.then(ok, stamp): the relay's own answer to the POST, with the press number the send took. It
+// is not cut off by the send's window: a late success still keeps a press's figures in the cue.
+// press.unheard(): the window ended with no answer. A send with a press is at its turn (inTurn), past
+// the boot read's hold, so it goes at once.
+// more(): rows known only once the boot read is over, for a send held until then; they go ahead of it.
+// said: what the press did, for the Activity line, and once more if it did not reach the relay.
 function send(items, said, at, press, more) {
   if (!relayOk) {
     if (said) feed('Nothing sent, no relay: ' + said);
@@ -1873,11 +1873,12 @@ function allOut() {
 // gesture - and the button says which of the two it is about to do. Re-take (replaying a live
 // cue's entrance) is a separate control with its own key, never this one wearing a second
 // meaning while a cue happens to be live.
-// e: the click or the key. Only a click bounces, as on the production page.
+// e: the click or the key. Only a click bounces, and only while the layer holds the cue or this page's
+// own Take of it is still out.
 function toggleProgram(e) {
   var cue = cueById(selectedId);
   if (!cue) return;
-  if (e.type === 'click' && bounce.justTook(cue.id)) return;
+  if (e.type === 'click' && layerCue(cue.graphic) === cue.id && bounce.justTook(cue.id)) return;
   var stale = turned.held(cue.id, e.timeStamp);
   if (stale) { feed(turnedNote(cue.label, stale)); return; }
   var next = spaceAction(spaceMode, { live: pgmLive[cue.graphic] === cue.id, previewed: stagedId === cue.id });

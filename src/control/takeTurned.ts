@@ -83,7 +83,8 @@ export function takeTurned(now: () => number, times = TURN_TIMES): TakeTurned {
   let turnedAt: number | null = null;
   let own: { at: number; to: 'on' | 'off'; ms: number } | null = null;
   let editing: FolderList = null;
-  /** The same next cue with fewer graphics to take off: one went off meanwhile, and a press does what it did. */
+  /** The same next cue with fewer graphics to take off: one went off meanwhile, and a press does what it did.
+   *  No turn of its own, and a hold already running stays. */
   const lessToTakeOff = (was: TakeMeaning, is: TakeMeaning): boolean => {
     if (was.charAt(0) !== '{' || is.charAt(0) !== '{') return false;
     const a = JSON.parse(was) as { kind: string; cueId?: string; off?: string[] };

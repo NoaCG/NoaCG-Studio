@@ -5689,7 +5689,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, savedShow, editIds, removeCues, cutIds,
     newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
-    id, show, setShows: setOwnShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
+    id, show, setShows, setOwnShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
     // Before its row goes, a vMix clip is cut: the answer is then the player read empty, while a fade

@@ -12,6 +12,7 @@ import { HIDEABLE } from './_hidden';
 import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { installDoor } from './_door';
+import { takeSettled } from './_takeSettled';
 import { SHOT_FIELD, boardWithShotClock } from './_shotClock';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
@@ -429,6 +430,25 @@ test('the exported controller: a press just after something else turned TAKE doe
   await ctl.waitForTimeout(500);
   await expect(take).toContainText('TAKE OFF');
   expect(rows.filter((r) => r.stream === 'program').slice(before).map((r) => (r.msg as { t: string }).t)).not.toContain('stop');
+
+  // Take, Out and Take again, faster than a double click: the button says Take, so the click takes.
+  await ctl.locator('#v-out').click();
+  await expect(take).not.toContainText('TAKE OFF');
+  await ctl.waitForTimeout(500);
+  const quick = program();
+  await ctl.evaluate(() => {
+    document.getElementById('v-take')!.click();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true }));
+    document.getElementById('v-take')!.click();
+  });
+  await expect.poll(() => rows.filter((r) => r.stream === 'program').slice(quick).map((r) => (r.msg as { t: string }).t).filter((t) => t === 'play' || t === 'stop')).toEqual(['play', 'stop', 'play']);
+  await expect(take).toContainText('TAKE OFF');
+  // The three came back in one read or in several; either way they were this page's own.
+  await ctl.waitForTimeout(500);
+  await take.click();
+  await expect(take).not.toContainText('TAKE OFF');
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
 
   // A key held down is one press.
   const took = program();
@@ -1081,6 +1101,7 @@ test('a note taken off air in another log does not hide what is on air in this o
   await expect(board).toHaveCSS('opacity', '1', { timeout: 10_000 });
   // The board can be drawn before the controller reads its own Take back; a press before that Takes again.
   await expect(ctl.locator('#v-take')).toContainText('TAKE OFF', { timeout: 10_000 });
+  await ctl.waitForTimeout(500); // sooner it would be the second click of a double click
   await ctl.locator('#v-take').click();
   await expect(board).toHaveCSS('opacity', '0', { timeout: 10_000 });
   const note = () => air.evaluate(() => JSON.parse(localStorage.getItem('noacg.relay.baseline.House Match Board.program') ?? '{}') as { cursor: number; from: number });
@@ -1331,6 +1352,7 @@ test('relay recovery is never watchable, and a graphic that was never on air sta
   await expect(air.locator('#f5')).toHaveText('10:00', { timeout: 10_000 });
   // The take button IS the off switch once its cue is live - the controller relabels it.
   await expect(ctl.locator('#v-take')).toContainText('TAKE OFF', { timeout: 10_000 });
+  await ctl.waitForTimeout(500); // sooner it would be the second click of a double click
   await ctl.locator('#v-take').click();
   await expect(air.locator('.scoreboard')).toHaveCSS('opacity', '0', { timeout: 10_000 });
 
@@ -1844,6 +1866,7 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
 
   // Another cue there and the first one back, taken by the other window with no Out between.
   await take(a, 'c2');
+  await takeSettled(b);
   await take(b, 'c1');
   await a.locator('#cue-c1').click();
   await expect(field(a, 'F0')).toHaveValue('ONE');
@@ -1914,6 +1937,7 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
     holdReads();
     await a.waitForTimeout(300);
     await b.locator('#cue-c2').click();
+    await takeSettled(b);
     await b.locator('#v-take').click();
     await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
     const at = rows.length;

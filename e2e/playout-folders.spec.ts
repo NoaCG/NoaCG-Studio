@@ -1631,6 +1631,11 @@ test("One by one: SPACE right after the operator's own move or Undo takes the ne
     graphics: [{ name: 'Strap A' }, { name: 'Strap B' }, { name: 'Strap C' }],
     folders: [{ labels: ['Strap A', 'Strap B', 'Strap C'], name: 'Straps' }],
   });
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Bumper' });
+  });
   await holdFolder(page, 'Straps');
   const take = page.getByTestId('verb-take');
   /** SPACE as soon as the button names `next`, faster than any hand. */
@@ -1668,6 +1673,20 @@ test("One by one: SPACE right after the operator's own move or Undo takes the ne
   await page.keyboard.press('ControlOrMeta+z');
   await pressed;
   await expect(cue(page, 'Strap A').getByTestId('cue-up-here')).toBeVisible();
+
+  // Something added to the held folder is the operator's own edit too.
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap B').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  pressed = spaceOnceNext('Take Bumper');
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Bumper' });
+  await page.getByTestId('add-graphic').click();
+  await pressed;
+  await expect(cue(page, 'Bumper').getByTestId('cue-up-here')).toBeVisible();
 });
 
 test('One by one never stops a clip: a step past it leaves it playing, a cue taken by hand moves the step, and 0 stops the folder', async ({ page }) => {
