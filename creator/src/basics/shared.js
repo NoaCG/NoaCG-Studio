@@ -1,0 +1,81 @@
+/* ── Basics: what every graphic of the set does ── */
+// The letters on the accent color are whichever of the graphic's two inks reads best on it, so a
+// new accent color never needs a second choice. An empty line takes its plate with it, and a long
+// one grows sideways, then takes a second row, then gets smaller.
+function basicsLight(css) {
+  var parts = /rgba?\(([^)]+)\)/.exec(css);
+  if (!parts) return null;
+  var rgb = parts[1].split(/[ ,\/]+/);
+  var sum = 0;
+  for (var i = 0; i < 3; i++) {
+    var c = Number(rgb[i]) / 255;
+    sum += [0.2126, 0.7152, 0.0722][i] * (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  }
+  return sum;
+}
+function basicsContrast(a, b) { return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+
+function basicsInk() {
+  var root = document.querySelector(BASICS_ROOT);
+  var plate = root.querySelector('.' + BASICS_ROOT.slice(1) + '-ink');
+  if (!plate) return;
+  var seen = getComputedStyle(plate);
+  var accent = basicsLight(seen.backgroundColor);
+  var dark = basicsLight(seen.outlineColor);
+  var light = basicsLight(seen.borderTopColor);
+  if (accent === null || dark === null || light === null) return;
+  root.style.setProperty('--on-accent', basicsContrast(accent, light) >= Math.min(3.4, basicsContrast(accent, dark)) ? 'var(--panel-bg)' : 'var(--text-color)');
+}
+
+// A line of text: data-rows is the most rows it may take, data-floor the smallest share of its size.
+function basicsFit(line) {
+  var mask = line.parentNode;
+  var plate = mask.parentNode;
+  var empty = !line.textContent.replace(/\s+/g, '');
+  mask.classList.toggle('is-empty', empty);
+  var masks = plate.querySelectorAll('[data-rows]');
+  var left = 0;
+  for (var i = 0; i < masks.length; i++) if (!masks[i].parentNode.classList.contains('is-empty')) left++;
+  plate.classList.toggle('is-empty', !left);
+  if (empty) return;
+  line.style.fontSize = '';
+  mask.style.width = '';
+  var size = parseFloat(getComputedStyle(line).fontSize);
+  var most = Number(line.getAttribute('data-rows'));
+  var floor = size * Number(line.getAttribute('data-floor') || 0.6);
+  var rows = function () { return Math.round(line.offsetHeight / parseFloat(getComputedStyle(line).lineHeight)); };
+  while (size > floor && (rows() > most || line.scrollWidth > mask.clientWidth + 1)) {
+    size = Math.max(floor, size - 2);
+    line.style.fontSize = size + 'px';
+  }
+  // Past that it takes more rows, and gets as small as it must to stay in the picture.
+  var high = Number(line.getAttribute('data-high'));
+  while (high && size > 24 && line.offsetHeight > high) { size = Math.max(24, size - 2); line.style.fontSize = size + 'px'; }
+  if (rows() < 2 || line.hasAttribute('data-wide')) return;
+  // Two rows leave the plate as wide as it may be. It closes round the longer one.
+  var range = document.createRange();
+  range.selectNodeContents(line);
+  var boxes = range.getClientRects();
+  var from = Infinity;
+  var to = -Infinity;
+  for (var j = 0; j < boxes.length; j++) { from = Math.min(from, boxes[j].left); to = Math.max(to, boxes[j].right); }
+  if (to > from) mask.style.width = Math.ceil(to - from + 2) + 'px';
+}
+
+function basicsDress() {
+  if (!document.querySelector(BASICS_ROOT)) return;
+  basicsInk();
+  if (typeof basicsRows === 'function') basicsRows();
+  var lines = document.querySelectorAll('[data-rows]');
+  for (var i = 0; i < lines.length; i++) basicsFit(lines[i]);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', basicsDress); else basicsDress();
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(basicsDress);
+  // An accented letter can bring a file of its own, later.
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', basicsDress);
+}
+// A reset clears every size that was set here.
+if (typeof noacgResetGraphic === 'function') {
+  (function (reset) { noacgResetGraphic = function () { reset.apply(this, arguments); basicsDress(); }; })(noacgResetGraphic);
+}

@@ -538,7 +538,7 @@ function drawPicture() {
   const graphic = current();
   const layered = graphic ? layers() : [];
   if (layered.length < 2 && !opening) together = false;
-  by('empty').hidden = Boolean(graphic);
+  by('empty').hidden = Boolean(graphic) || making;
   by('empty').querySelector('p').textContent = blank === 'new' ? 'The new graphic appears here.' : view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That can take a few minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
   by('another').hidden = !graphics.length;
@@ -905,6 +905,8 @@ function drawProjects() {
 /** 'agents' is the page to sign in on, 'projects' the list. Null until it is known which one this start needs. */
 let first = null;
 let late = false; // the agents' programs took too long to say anything
+let began = false; // the first show was asked for
+let making = false; // and is not there yet
 function goTo(where) {
   first = where;
   draw();
@@ -962,9 +964,11 @@ function draw() {
   const before = first;
   first = chooseFirst(view, first, late);
   const needed = first === 'agents';
-  by('wait').hidden = Boolean(first);
+  // The very first start: a finished show opens by itself.
+  if (first === 'projects' && view.begins && !began) { began = true; making = true; void act('begin').finally(() => { making = false; draw(); }); }
+  by('wait').hidden = Boolean(project) || (Boolean(first) && !making);
   by('needed').hidden = !needed;
-  by('projects').hidden = Boolean(project) || first !== 'projects';
+  by('projects').hidden = Boolean(project) || first !== 'projects' || making;
   by('tosignin').hidden = ready(view) || !view.agents.length || view.agents.some((one) => one.asking);
   by('work').hidden = !project;
   by('title').textContent = project?.name ?? 'NoaCG Creator';

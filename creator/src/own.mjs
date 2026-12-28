@@ -8,10 +8,11 @@ import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
+import { BASICS } from './basics.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { follow, rewritten } from './show.mjs';
-import { freeName, KITS, maker, oldProjects, put, readPackage, readSet, write } from './starts.mjs';
+import { follow, rewritten, writeRundown } from './show.mjs';
+import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
@@ -64,15 +65,16 @@ export class Own {
    * @param {import('./workbench.mjs').Workbench} bench
    * @param {object} [options]
    * @param {string} [options.old] where earlier test versions kept their projects
+   * @param {boolean} [options.first] whether the very first start opens a show
    * @param {typeof fetch} [options.request] for Google Sheets
    * @param {typeof maker} [options.make] opens NoaCG's own maker
    */
-  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker } = {}) {
-    Object.assign(this, { bench, old, request, make });
+  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker, first = true } = {}) {
+    Object.assign(this, { bench, old, request, make, first });
   }
 
   async view(project) {
-    if (!project) return { busy: this.#busy, old: await this.#earlier() };
+    if (!project) return { busy: this.#busy, old: await this.#earlier(), begins: await this.#begins() };
     const [tables, given, dropped, brand] = await Promise.all([this.#tables(project), this.#there(project), this.#there(project, this.#dropped ? [this.#dropped] : []), this.brand(project)]);
     return {
       busy: this.#busy,
@@ -914,17 +916,29 @@ export class Own {
   kits() { return KITS; }
 
   /** @param {string} id of a kit
-   *  @param {string[]} designs which of its graphics */
-  async start(id, designs) {
+   *  @param {string[]} designs which of its graphics
+   *  @param {object} [look] the colors and the typeface, for a kit that takes them */
+  async start(id, designs, look) {
     const kit = KITS.find((one) => one.id === id);
     const wanted = kit?.graphics.filter(({ design }) => designs.includes(design)) ?? [];
     if (!wanted.length) throw new Error('Choose a graphic first.');
     const label = wanted.length === 1 ? `Added ${wanted[0].name}` : `Added ${wanted.length} graphics from ${kit.name}`;
+    if (kit.looks) return this.#build(label, readBasics(designs, look));
     if (!kit.set) return this.#build(label, wanted.map((one) => ({ ...one, palette: kit.palette })));
     const { project } = this.bench;
     const { graphics, workbook } = await this.during(`Loading ${kit.name}`, () => readSet(kit, wanted.map(({ name }) => name), this.request));
     this.#here(project);
-    await this.#build(label, graphics, { workbook: { name: kit.name, bytes: workbook } });
+    await this.#build(label, graphics, workbook && { workbook: { name: kit.name, bytes: workbook } });
+  }
+
+  /** Whether nobody has had a project in this Creator yet, also none that is off the list now. */
+  async #begins() { return this.first && !(await this.#earlier()).length && !(await this.bench.projects.list({ removed: true })).length; }
+
+  /** The very first start: a small finished show, as an ordinary project. */
+  async begin() {
+    if (this.bench.project || !await this.#begins()) return;
+    await this.during('Making your first show', () => this.bench.create('My first show'));
+    await this.#build('Added your first show', readBasics(BASICS.graphics.map(({ design }) => design)), { cues: BASICS.show.map((graphic) => ({ graphic })) });
   }
 
   /** A graphic that was made elsewhere. Of several in one ZIP the person chooses one. */
@@ -966,7 +980,7 @@ export class Own {
     if (note && done) this.bench.say(note);
   }
 
-  async #build(label, graphics, { tables = [], note, workbook } = {}) {
+  async #build(label, graphics, { tables = [], note, workbook, cues } = {}) {
     let done = false;
     try {
       await this.bench.step(label, async ({ project }) => {
@@ -974,6 +988,7 @@ export class Own {
         const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
         if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
+        if (cues) await writeRundown(project.folder, { cues });
         done = true;
         // What NoaCG makes is checked already. A package from elsewhere is not.
         return made.filter((_, i) => graphics[i].files);

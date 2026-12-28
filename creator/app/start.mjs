@@ -293,7 +293,7 @@ export async function start(options = {}) {
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
     /** What can be changed of a graphic with sliders and lists, and one such change. */
     tuned: (graphic) => bench.tuned(String(graphic)),
-    tune: async (graphic, change) => { await bench.tune(String(graphic), Object(change)); return true; },
+    tune: async (graphic, change, everywhere) => { await bench.tune(String(graphic), Object(change), everywhere === true); return true; },
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
   const answer = async (event, work, ...args) => {

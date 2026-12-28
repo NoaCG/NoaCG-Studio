@@ -5,6 +5,7 @@ import path from 'node:path';
 import { dialog, Menu, net, shell } from 'electron';
 import { dictation } from '../src/dictate.mjs';
 import { USES } from '../src/material.mjs';
+import { typefaceIn } from '../src/page.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 
 const SETS = new Set(KITS.map((kit) => kit.set).filter(Boolean));
@@ -73,7 +74,10 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
       refreshfrom: (graphic) => own.refreshFrom(String(graphic)),
       kits: () => own.kits(),
       pictures: async (designs) => Object.fromEntries(await Promise.all(designs.slice(0, ONCE).map(async (design) => [design, await pictureOf(design)]))),
-      start: (kit, designs) => own.start(String(kit), designs.map(String)),
+      begin: () => own.begin(),
+      /** The letters for the small pictures that the page draws itself. */
+      letters: (file) => typefaceIn(String(file)),
+      start: (kit, designs, look) => own.start(String(kit), designs.map(String), look && Object(look)),
       choose: (at) => own.choose(at === null ? null : String(at)),
       earlier: (id) => own.openEarlier(String(id)),
       dictate: () => start?.(),
