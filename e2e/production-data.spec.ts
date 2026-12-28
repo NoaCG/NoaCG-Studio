@@ -23,6 +23,7 @@ import { letPass } from './_clock';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { quietRpcBody } from './_quietLog';
 import { parkFocusOffControls } from './_keys';
+import { listRows } from './_list';
 import { PRODUCTION_DATA_KEY } from '../src/model/productionState';
 import { armStorageFailure, fillStorage, freeStorage, refuseNextProductionSave } from './_storage';
 
@@ -1403,7 +1404,7 @@ test('Paste rows fills a ticker, a schedule, standings and credits, flags malfor
   await expect(menu.getByTestId('cue-rows-flag')).toHaveCount(1);
   await expect(menu.getByTestId('cue-rows-flag')).toContainText('21:00');
   await menu.getByTestId('cue-rows-fill').click();
-  await expect(page.getByTestId('cue-field-f0')).toHaveValue('20:00 | News at Eight\n21:00 |\n22:00 | Q | A live');
+  await expect.poll(() => listRows(page.getByTestId('cue-field-f0'))).toEqual([['20:00', 'News at Eight'], ['21:00', ''], ['22:00', 'Q | A live']]);
   // The board drops the half row on air, as its own parser always has.
   await expect(preview.locator('.infographic-row')).toHaveCount(2);
   await expect(preview.locator('.infographic-row').nth(1)).toContainText('Q | A live');
@@ -1416,7 +1417,7 @@ test('Paste rows fills a ticker, a schedule, standings and credits, flags malfor
   await expect(menu.getByTestId('cue-rows-flag')).toContainText('4 values for 3 columns');
   await menu.getByTestId('cue-rows-fill').click();
   await expect(page.getByTestId('cue-field-f3')).toHaveValue('P | W | PTS');
-  await expect(page.getByTestId('cue-field-f2')).toHaveValue('Liquid | 5 | 4 | 12\nNAVI | 5 | 3 | 9 | +6');
+  await expect.poll(() => listRows(page.getByTestId('cue-field-f2'))).toEqual([['Liquid', '5', '4', '12'], ['NAVI', '5', '3', '9 | +6']]);
   await expect(preview.locator('.results-board-col')).toHaveText(['P', 'W', 'PTS']);
   await expect(preview.locator('.results-board-row')).toHaveCount(2);
   expect((await starter()).text).toBe('Name,P,W,PTS\r\nLiquid,5,4,12\r\nNAVI,5,3,9,+6\r\n');
@@ -1442,7 +1443,7 @@ test('Paste rows fills a ticker, a schedule, standings and credits, flags malfor
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await cues.nth(1).locator('.pd-cue-label').click();
-  await expect(page.getByTestId('cue-field-f0')).toHaveValue('20:00 | News at Eight\n21:00 |\n22:00 | Q | A live');
+  await expect.poll(() => listRows(page.getByTestId('cue-field-f0'))).toEqual([['20:00', 'News at Eight'], ['21:00', ''], ['22:00', 'Q | A live']]);
   await page.getByTestId('verb-take').click();
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Schedule Board"]');
   await expect(program.locator('.infographic-row')).toHaveCount(2);
