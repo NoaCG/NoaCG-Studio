@@ -1,4 +1,4 @@
-// covers: src/control/removalAir.ts, src/components/home/{RemovalQuestion,CueRundown,ProductionPage}.tsx
+// covers: src/control/removalAir.ts, src/control/removalRun.ts, src/components/home/{RemovalQuestion,CueRundown,ProductionPage}.tsx
 // covers: src/components/home/useRundownAuthoring.ts, src/styles/playout-dashboard.css
 //
 // A DELETE THAT TAKES SOMETHING OFF AIR ASKS FIRST (issue #4924), over a faked NoaCG Bridge: a server clip

@@ -6,7 +6,7 @@
 // question, the last one asks whoever took it, an Out that is not answered keeps the cue, and the yes
 // sends the Out before the cue goes, here and on the page that was still being asked. A server clip's
 // half is e2e/delete-on-air.spec.ts; the rules are scripts/removal-air.test.mjs.
-// covers: src/control/removalAir.ts, src/components/home/{RemovalQuestion,ProductionPage}.tsx
+// covers: src/control/removalAir.ts, src/control/removalRun.ts, src/components/home/{RemovalQuestion,ProductionPage}.tsx
 // covers: src/components/home/useRundownAuthoring.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
