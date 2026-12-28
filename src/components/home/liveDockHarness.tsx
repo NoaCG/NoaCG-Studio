@@ -63,6 +63,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
    *  dock asked to go. */
   let refusal: string | null = null;
   let noLinks = false;
+  let panel = PANEL;
   const switchedTo: string[] = [];
   const choices = [
     { id: show.id, name: show.name, teamId: null, owner: 'Personal' },
@@ -77,7 +78,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           store={store}
           currentMatch={{ get: () => null, pick: () => {} }}
           ownReaders={[]}
-          panel={PANEL}
+          panel={panel}
           published
           owner="Personal"
           selected={null}
@@ -160,9 +161,15 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       move(cueId);
       render();
     },
-    /** Why a switch is refused from now on (null: allowed), read at the press and at the confirm. */
+    /** Why a switch is refused from now on (null: allowed), drawn at once as the page's clock would. */
     refuseSwitch(why: string | null) {
       refusal = why;
+      render();
+    },
+    /** The panel lease as other pages take and let go of it: this page answers, another holds it, or none. */
+    panel(state: 'here' | 'held' | 'off') {
+      panel = { ...PANEL, on: state === 'here', holder: state === 'held' ? 'The production page' : null };
+      render();
     },
     /** No link of the production reports. */
     noLinks(on: boolean) {
