@@ -12,7 +12,7 @@ import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTabl
 import { folderName, SPREADSHEETS } from './projects.mjs';
 import { freeName, KITS, maker, oldProjects, put, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isSetSheet, isValueSheet, manyValues, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -56,7 +56,7 @@ export class Own {
   #old = null;
   /** ZIPs with several graphics from elsewhere, of which the person chooses one. */
   #choosing = [];
-  /** The first rows of tables, for as long as their files stay the same. */
+  /** The names in tables, for as long as their files stay the same. */
   #heads = new Map();
 
   /**
@@ -276,7 +276,7 @@ export class Own {
       const about = await graphicAbout(folder, entry);
       const rows = await this.#rows(project, table);
       const was = links[graphic];
-      const before = was && was.table !== table && await this.#rows(project, was.table).catch(() => rows.slice(0, 1));
+      const before = was && was.table !== table && await this.#rows(project, was.table).catch(() => [[]]);
       // A newer table with the columns of the one before takes its place, and the connection stays.
       if (before && fits(rows, about, was)) {
         links[graphic] = { ...was, table };
@@ -595,10 +595,16 @@ export class Own {
       const olds = (await this.#matches(project, [mine])).flatMap(({ name, instead }) => instead.map((old) => ({ ...old, by: name })));
       // One that fits nothing leaves the question about another file open.
       if (olds.some(({ differs }) => !differs.length)) {
+        // It takes the place of the questions about the same files. One about another file stays.
+        const known = project.newer ?? [];
+        const asked = (all) => all.flatMap(({ instead }) => instead).filter(({ differs }) => !differs.length).map(({ id }) => id);
+        const now = asked(await this.#matches(project, [mine]));
+        const others = [];
+        for (const one of known) if (batch.includes(one) || asked(await this.#matches(project, [one])).some((id) => !now.includes(id))) others.push(one);
         batch.push(mine);
-        await this.bench.rememberFor(project.id, { newer: [...batch] });
+        await this.bench.rememberFor(project.id, { newer: [...others, mine] });
       }
-      for (const { name, by, differs } of olds) if (differs.length) said.push(`The graphics still follow ${name}. In ${by} these sheets are missing or have other columns: ${list(differs)}.`);
+      for (const { name, by, differs } of olds) if (differs.length) said.push(`The graphics still follow ${name}. In ${by} these sheets are missing or have other names: ${list(differs)}.`);
     }
     for (const { name, label, read } of goes) if (name) this.#give({ name, label, kind: 'table', columns: read.rows[0].filter((one) => one.trim()), rows: read.rows.length - 1 });
     if (said.length) this.bench.say(said.join(' '));
@@ -646,7 +652,7 @@ export class Own {
         continue;
       }
       await this.#from(name, source, project.sources[name].label);
-      const before = await this.#rows(project, name).catch(() => read.rows.slice(0, 1));
+      const before = await this.#rows(project, name).catch(() => [[]]);
       const text = toCsv(read.rows);
       if (text === toCsv(before)) continue;
       fresh = true;
@@ -708,7 +714,7 @@ export class Own {
     const followed = (name) => links.some(([, { table }]) => table === name);
     if (!added.some(({ before }) => before.some(followed))) return [];
     const there = (await this.#tables(project)).map((one) => ({ ...project.sources?.[one.name], ...one }));
-    const headed = (all) => Promise.all(all.map(async (one) => ({ ...one, head: await this.#head(project, one) })));
+    const headed = (all) => Promise.all(all.map(async (one) => ({ ...one, ...await this.#names(project, one) })));
     const nameOf = ({ file, tab, label }) => (file ? path.basename(file) : tab === undefined ? label : label.replace(`, ${tab}`, ''));
     const found = [];
     for (const { tables, before } of added) {
@@ -719,7 +725,10 @@ export class Own {
       const twice = olds.some(([, [old]]) => nameOf(old) === nameOf(sheets[0]));
       const clear = (one) => (twice && one.file && nameOf(one) === nameOf(sheets[0]) ? `${nameOf(one)} (${path.basename(path.dirname(one.file))})` : nameOf(one));
       const instead = olds.flatMap(([, used]) => {
-        const pairs = used.map((old) => ({ from: old, to: sheets.find((one) => sheetLike(old, one) && sameColumns(old.head, one.head)) }));
+        // The first row of a sheet with names beside its values can be a heading that changes with the time.
+        const taken = (old) => links.filter(([, { table }]) => table === old.name).map(([, link]) => link);
+        const fit = (old, one) => (sameColumns(old.head, one.head) || taken(old).every(({ cells, columns, lists }) => cells && !columns && !lists)) && taken(old).every((link) => hasNames(one.names, link));
+        const pairs = used.map((old) => ({ from: old, to: sheets.find((one) => sheetLike(old, one) && fit(old, one)) }));
         // Two files with one sheet each and other columns have nothing to do with each other.
         if (!pairs.some(({ from, to }) => to || sheets.some((one) => sameName(from, one) && !(alone(from) && alone(one))))) return [];
         return [{ id: used[0].name, name: clear(used[0]), pairs, followers: links.filter(([, { table }]) => used.some(({ name }) => name === table)).map(([graphic]) => graphic), differs: pairs.filter(({ to }) => !to).map(({ from }) => from.tab ?? from.label) }];
@@ -729,11 +738,15 @@ export class Own {
     return found;
   }
 
-  /** The names of a table's columns. The window asks often, and a table can be large. */
-  async #head(project, { name, stamp }) {
+  /** The names over the columns of a table and in front of its rows. The window asks often, and a table can be large. */
+  async #names(project, { name, stamp }) {
     const at = path.join(project.folder, name);
-    if (this.#heads.get(at)?.stamp !== stamp) this.#heads.set(at, { stamp, head: (await this.#rows(project, name).catch(() => []))[0] ?? [] });
-    return this.#heads.get(at).head;
+    if (this.#heads.get(at)?.stamp !== stamp) {
+      const rows = await this.#rows(project, name).catch(() => []);
+      this.#heads.set(at, { stamp, head: rows[0] ?? [], names: namesIn(rows) });
+    }
+    const { head, names } = this.#heads.get(at);
+    return { head, names };
   }
 
   /** The person's answer. All graphics change in one step, and what they followed before stays in the project.

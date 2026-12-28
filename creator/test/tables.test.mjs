@@ -145,6 +145,33 @@ test('a graphic that lists rows takes the whole table', () => {
   assert.throws(() => valuesFrom([['Club', 'Points'], ['Home', '12']], about, link), /no column "Team"/);
 });
 
+test('a field takes the value beside a name, and a name that is gone or there twice is told', () => {
+  const at = (...rows) => [['REHEARSAL'], ...rows];
+  const now = at(['Counted %', '38,4'], ['', 'Updated', '20:15'], ['Seats', '200']);
+  const link = { cells: { f0: 'counted %', f1: 'Updated' } };
+  assert.deepEqual(valuesFrom(now, STRAP, link), { f0: '38,4', f1: '20:15' });
+  assert.deepEqual(fill(now, STRAP, link).rows, []);
+  // Also when the sheet has no heading, and when the rows changed places.
+  const later = [['Updated', '22:40'], ['Counted %', '97,9']];
+  assert.deepEqual(changedValues(now, later, STRAP, link, { f0: '38,4', f1: '20:15' }), { values: { f0: '97,9', f1: '22:40' }, kept: [] });
+  assert.throws(() => valuesFrom(at(['Counted %', '1']), STRAP, link), /no "Updated" any more/);
+  assert.throws(() => valuesFrom([...now, ['Updated', '1']], STRAP, link), /"Updated" more than once/);
+  // A name that no field has now changes nothing for the others, and one row can fill the rest.
+  assert.deepEqual(fill(PLAYERS, STRAP, { cells: { f9: '7' } }), fill(PLAYERS, STRAP));
+  assert.deepEqual(valuesFrom(PLAYERS, STRAP, { cells: { f0: '9' }, row: { column: 'Nr', value: '7' } }), { f0: 'Lee Taylor', f1: 'Goalkeeper' });
+  // Read as the cells of a row are: a menu by its words, and a number that is none is refused.
+  const typed = { ...STRAP, fields: [{ field: 'f0', ftype: 'dropdown', title: 'Team', value: 'a', items: [{ text: 'Alpha', value: 'a' }, { text: 'Beta', value: 'b' }] }, { field: 'f1', ftype: 'number', title: 'Points', value: '1' }] };
+  const both = { cells: { f0: 'Team', f1: 'Points' } };
+  assert.deepEqual(valuesFrom([['Team', 'Beta'], ['Points', '3']], typed, both), { f0: 'b', f1: '3' });
+  assert.throws(() => valuesFrom([['Team', 'Beta'], ['Points', 'n/a']], typed, both), /^Error: Points cannot be "n\/a"/);
+  assert.throws(() => valuesFrom([['Team', 'Gone'], ['Points', '3']], typed, both), /^Error: Team cannot be "Gone"/);
+  assert.deepEqual(valuesFrom([['Team', ''], ['Points', '']], typed, both), { f1: '' });
+  // The list of a graphic is left alone when only another field is named.
+  const ticker = { ...STRAP, type: 'ticker' };
+  assert.deepEqual(valuesFrom(now, ticker, { cells: { f1: 'Updated' } }), { f1: '20:15' });
+  assert.deepEqual(readLinks(JSON.stringify({ a: { table: 'a.csv', ...link } })), { a: { table: 'a.csv', ...link } });
+});
+
 test('what an agent wrote about the tables is read with care', () => {
   assert.deepEqual(readLinks('not json'), {});
   assert.deepEqual(readLinks('[]'), {});

@@ -224,15 +224,45 @@ function asLines([header, ...rows], line) {
   return rows.map((row) => line.replace(LINE, (_, name) => (row[at(name)] ?? '').replace(/\s*\n\s*/g, ' ').trim())).join('\n');
 }
 
+/** The first cell of a row that has something in it, where such a sheet has its names. */
+const nameAt = (row) => row.findIndex((cell) => cell.trim());
+/** The names in a sheet that has a value beside each of them, instead of names over its columns. */
+export const namesIn = (rows) => rows.filter((row) => nameAt(row) >= 0).map((row) => norm(row[nameAt(row)]));
+export const hasNames = (names, { cells }) => !cells || Object.values(cells).some((name) => names.includes(norm(name)));
+
+function beside(rows, name) {
+  const fits = rows.filter((row) => nameAt(row) >= 0 && norm(row[nameAt(row)]) === norm(name));
+  if (fits.length !== 1) throw new Error(fits.length ? `The table has "${name}" more than once.` : `The table has no "${name}" any more.`);
+  return (fits[0][nameAt(fits[0]) + 1] ?? '').trim();
+}
+
+/** The fields that take a value beside a name, read as the cells of a row are: a menu, a color or a number too. */
+function cellsOf(rows, { fields, assets }, cells) {
+  const table = [fields.map(({ field }) => field), fields.map(({ field }) => beside(rows, cells[field]))];
+  // Without anything to read there is nothing to refuse either.
+  if (!table[1].some(Boolean)) return Object.fromEntries(fields.filter(({ ftype }) => ['textfield', 'textarea', 'number'].includes(ftype)).map(({ field }) => [field, '']));
+  const read = readGraphicSheet(table, { fields: fields.map((one) => ({ ...one, title: one.field })), assets });
+  if (!read.ok) throw new Error(fields.reduce((text, { field, title }) => text.replace(`: ${field} cannot`, `: ${title} cannot`), read.error).replace(/^Row 2: /, ''));
+  return read.cues[0].values;
+}
+
 /**
  * What a table gives a graphic.
  * @param {string[][]} rows
  * @param {Awaited<ReturnType<typeof graphicAbout>>} about
- * @param {{ columns?: Record<string, string>, lists?: Record<string, string> }} link
+ * @param {{ columns?: Record<string, string>, lists?: Record<string, string>, cells?: Record<string, string> }} link
  * @returns {{ values: Record<string, string>, rows: { label: string, mark: object, values: Record<string, string> }[] }}
  *   `values` come from the whole table, and each of `rows` adds those of one row
  */
 export function fill(rows, about, link = {}) {
+  const besides = about.fields.filter(({ field }) => link.cells?.[field] !== undefined);
+  if (besides.length) {
+    const values = cellsOf(rows, { ...about, fields: besides }, link.cells);
+    // The first row of such a sheet is a heading or a value, and names no columns. So no other field is guessed.
+    if (!link.columns && !link.lists && !link.row) return { values, rows: [] };
+    const rest = fill(rows, { ...about, fields: about.fields.filter((one) => !besides.includes(one)) }, { ...link, cells: undefined });
+    return { ...rest, values: { ...rest.values, ...values } };
+  }
   const format = graphicListFormat(about);
   if (format) {
     const { values, rows: lines } = fillList(format, rows);
@@ -303,10 +333,11 @@ export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
   const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
-  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, row, last, hand }]) => [graphic, {
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
     ...(words(lists) && { lists }),
+    ...(words(cells) && { cells }),
     ...(words(last) && { last }),
     ...(words(hand) && { hand }),
     ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),

@@ -542,12 +542,61 @@ test('the numbers of a rehearsed election evening all follow the newer file, in 
   assert.deepEqual(await values(two), { f0: 'Lee', f1: '3' });
 });
 
+test('a value beside its name follows a refresh and a newer file, also when the heading has the time in it', async () => {
+  const [one, two] = await graphics();
+  const status = (time, share, more = {}) => workbook({ Status: [[`Rehearsal ${time}`], ['Counted %', share], ['Updated', time]], People: PEOPLE, ...more });
+  const at = file('at-20.xlsx', await status('20:15', '38,4'));
+  await bench.own.add([at]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ [one]: { table: 'at-20 Status.csv', cells: { f0: 'Counted %', f1: 'Updated' } } }));
+  await bench.own.follow(two, 'at-20 People.csv');
+  fs.writeFileSync(at, await status('20:20', '40,1'));
+  await bench.own.refresh('at-20 Status.csv');
+  assert.deepEqual(await values(one), { f0: '40,1', f1: '20:20' });
+  await bench.own.add([file('at-22.xlsx', await status('22:40', '97,9'))]);
+  const { newer } = await bench.view();
+  assert.equal(newer.instead[0].graphics, 2);
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  assert.deepEqual(await values(one), { f0: '97,9', f1: '22:40' });
+  // Without the name the file is not offered.
+  await bench.own.add([file('at-23.xlsx', await workbook({ Status: [['Rehearsal'], ['Counted', '99']], People: PEOPLE }))]);
+  assert.equal((await bench.view()).newer, null);
+  assert.match((await bench.view()).notice, /other names: Status\./);
+});
+
+test('two files that come one after the other are each asked about', async () => {
+  const [one, two] = await graphics();
+  const votes = (count) => `Title,Votes\n1,${count}\n`;
+  await bench.own.add([file('people-1.csv', CSV), file('votes-1.csv', votes(5))]);
+  await bench.own.follow(one, 'people-1.csv');
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ ...linked(), [two]: { table: 'votes-1.csv', columns: { f0: 'Votes' }, row: { column: 'Title', value: '1' } } }));
+  await bench.own.add([file('people-2.csv', CSV.replace('Coach', 'Judge'))]);
+  await bench.own.add([file('votes-2.csv', votes(9))]);
+  const asked = async () => (await bench.view()).newer;
+  assert.equal((await asked()).name, 'people-2.csv');
+  // A still newer one takes the place of that question.
+  await bench.own.add([file('people-3.csv', CSV.replace('Coach', 'Mayor'))]);
+  assert.equal((await asked()).name, 'votes-2.csv');
+  await bench.own.takeNewer((await asked()).id, (await asked()).instead[0].id);
+  assert.equal((await asked()).name, 'people-3.csv');
+  await bench.own.takeNewer((await asked()).id, (await asked()).instead[0].id);
+  assert.deepEqual([(await values(one)).f1, await asked()], ['Mayor', null]);
+});
+
+test('a value beside its name is told as unknown when the table before it is gone', async () => {
+  const [one] = await graphics();
+  await bench.own.add([file('a.csv', 'Updated,20:15\nSeats,200\n'), file('b.csv', 'Updated,22:40\nSeats,200\n')]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ [one]: { table: 'a.csv', cells: { f0: 'Updated', f9: 'Gone' } } }));
+  fs.rmSync(path.join(project, 'material', 'a.csv'));
+  await bench.own.follow(one, 'b.csv');
+  assert.deepEqual(await values(one), { f0: '22:40', f1: 'Host' });
+});
+
 test('a file of which only some sheets fit is not offered, and says which', async () => {
   const { one } = await evening();
   await bench.own.add([file('odd.xlsx', await workbook(results({ heads: ['Party', 'Seats'] })))]);
   const view = await bench.view();
   assert.equal(view.newer, null);
-  assert.match(view.notice, /still follow results-20-15\.xlsx\. In odd\.xlsx these sheets are missing or have other columns: Parties\./);
+  assert.match(view.notice, /still follow results-20-15\.xlsx\. In odd\.xlsx these sheets are missing or have other names: Parties\./);
   assert.equal(linked()[one].table, 'results-20-15 Parties.csv');
   // Also when none of them fits.
   await bench.own.add([file('all-odd.xlsx', await workbook({ Parties: GUESTS, People: GUESTS }))]);
