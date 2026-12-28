@@ -1951,6 +1951,31 @@ test('the dock\'s Update sends nothing when the text was saved again, the cue wa
   }
 });
 
+test('the dock\'s Update that waits behind an unanswered goal sends nothing after this page\'s own Out, All out or Take', async () => {
+  const meanwhile = {
+    Out: (r) => r.verbs.outGraphic('Strap'),
+    'All out': (r) => r.verbs.allOut(),
+    Take: (r) => r.verbs.takeGraphic(graphicCue('c2', 'Strap', { name: 'Eri' }), 'Take'),
+  };
+  for (const [what, press] of Object.entries(meanwhile)) {
+    const r = dockUpdate();
+    void r.verbs.bump(r.view, 'home', 1);
+    await settle();
+    const update = r.verbs.updateText(r.view, { name: 'Anna Berg' });
+    await settle();
+    void press(r);
+    for (let i = 0; i < 5; i++) await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    for (let i = 0; i < 5; i++) await settle();
+    const texts = r.sends.flatMap((x) => x.batches.flat()).filter(({ msg }) => msg.data?.name === 'Anna Berg');
+    assert.deepEqual(texts, [], what);
+    assert.ok(r.sends.length > 1 || what === 'All out', `${what} was sent`);
+    const done = await update;
+    assert.equal(done.outcome, 'refused', what);
+    assert.ok(done.note, what);
+  }
+});
+
 test('the dock\'s Update sends no text to a field where the layer follows a live candidate (E7.1)', async () => {
   const r = dockUpdate({ airedFields: { Strap: ['name'] } });
   const done = await r.verbs.updateText(r.view, { name: 'Anna Berg' });

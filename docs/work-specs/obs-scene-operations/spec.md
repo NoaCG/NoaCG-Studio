@@ -396,7 +396,7 @@ system.
 - The card is the production page's own (`LiveCard`) in the phone page's compact form: no Reset of the
   graphic, no Edit buttons, no Pin, and no Play or Out, which are in the cue rows. It is unlocked.
 - A second press on the same button within 400 ms is ignored. A button the graphic declares destructive
-  takes a one second hold, as on the phone page.
+  and the built-in Reset clock take a one second hold, as on the phone page.
 - A press starts only with a connection and with the air known. Its age is checked before every attempt,
   and it ends after ten seconds as "Not confirmed. Look at the output." Nothing sends it again; a copy
   already on its way may still land. A figure moves only with the server's answer.
