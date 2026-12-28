@@ -5,6 +5,22 @@ import { useRouter } from '../../app/router';
 import { modalOpen } from '../spaceKey';
 import { validateProjectFormat } from '../../model/projectFormat';
 
+/** A field writes what was typed when it is left, so a save by keys leaves it first and then goes on
+ *  in it. A field that the write redraws is another element, so typing goes on in that one. */
+function finishField() {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+  const label = field.getAttribute('aria-label'), caret = field.selectionStart;
+  field.blur();
+  field.focus();
+  setTimeout(() => {
+    if (!label || field.isConnected || document.activeElement !== document.body) return;
+    const redrawn = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(field.localName + '[aria-label=' + JSON.stringify(label) + ']');
+    redrawn?.focus();
+    if (caret !== null) redrawn?.setSelectionRange(caret, caret);
+  });
+}
+
 /**
  * The topbar SAVE control (docs/SAVED_CONTENT_MODEL.md §2): one primary Save button, an
  * honest status word next to it, and a ⌄ menu for Save As / Duplicate. First save opens
@@ -33,9 +49,7 @@ export default function SaveControls() {
       if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         if (modalOpen()) return;
-        // A field writes what was typed when it is left, so leave it before saving, then go on in it.
-        const field = document.activeElement;
-        if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) { field.blur(); field.focus(); }
+        finishField();
         void saveCurrentGraphic().then((r) => {
           if (r === 'needs-name') useSaveUi.getState().openSaveDialog('first');
         });

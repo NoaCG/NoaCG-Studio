@@ -161,7 +161,7 @@ test('B04 typed text is kept when the text is left without Apply, and dropped by
   await text.fill('Kept by Alt');
   await page.keyboard.down('Alt'); await page.mouse.click(...middle); await page.keyboard.up('Alt');
   await expect.poll(title).toBe('Kept by Alt');
-  await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts[0])).not.toBe('#f0');
+  await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts)).toEqual(['.lower-third-box']);
   await ready(page);
 });
 
@@ -183,6 +183,21 @@ test('B04 saving while text is being typed saves what is typed', async ({ page }
     await expect((await preview(page)).locator('#f0')).toHaveText(typed);
     await page.locator('.ef-track[data-selector="#f0"] .ef-layer').click();
   }
+  // Typing goes on where it was, from the panel and from the editor over the canvas.
+  await text.fill('Late');
+  await text.press('Control+s');
+  await ready(page);
+  await page.keyboard.type(' news');
+  await expect(text).toHaveValue('Late news');
+  await text.press('Control+Enter');
+  await ready(page);
+  const shown = (await page.locator('.ef-selection rect').boundingBox())!;
+  await page.mouse.dblclick(shown.x + shown.width / 2, shown.y + shown.height / 2);
+  await page.locator('.ef-inline-text textarea').fill('Over the canvas');
+  await page.keyboard.press('Control+s');
+  await ready(page);
+  await page.keyboard.type(' too');
+  await expect(text).toHaveValue('Over the canvas too');
 });
 
 for (const name of ['catalog', 'svg']) test('B04 artwork content, appearance and structure on ' + name, async ({ page }) => {
