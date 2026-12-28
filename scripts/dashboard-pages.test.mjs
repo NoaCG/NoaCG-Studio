@@ -107,6 +107,11 @@ test('two people who fill an empty dashboard at once get one page, the saved one
   expect(merge(undefined, mine, hers), [`${FIRST_PAGE_ID}: g9[x y]`], true);
   expect(merge(undefined, mine, structuredClone(mine)), [`${FIRST_PAGE_ID}: g1[a b]`]);
   expect(merge(undefined, [...mine, ...pages('p2: g2[c]')], hers), [`${FIRST_PAGE_ID}: g9[x y]`, 'p2: g2[c]'], true);
+  // A button from before that we moved onto it goes back to its saved place.
+  expect(merge(pages('p1: g1[a b]'), [...pages('p1: g1[b]'), ...pages(`${FIRST_PAGE_ID}: n[a]`)], [...pages('p1: g1[a b]'), ...hers]), ['p1: g1[a b]', `${FIRST_PAGE_ID}: g9[x y]`], true);
+  // The database hands a record back with its keys in another order.
+  const reordered = mine.map(({ id, name, groups }) => ({ groups, name, id }));
+  expect(merge(undefined, mine, reordered), [`${FIRST_PAGE_ID}: g1[a b]`]);
 });
 
 test('whatever two people do, each button is there once and none that both kept is lost', () => {
@@ -168,6 +173,9 @@ test('a team save and a sync of one person’s two computers merge pages, and na
   const clash = mergeTeamShow(base, ours, show({ dashboardPages: change(BASE, 'a', { color: 'teal' }) }), AT);
   assert.deepEqual(clash.lost, ['the dashboard pages']);
   assert.deepEqual(putOver(base, ours, theirs, mergeTeamShow(base, ours, theirs, AT).doc), ['the dashboard pages']);
+  const moved = show({ dashboardPages: pages('p1: g1[b] g2[c]', 'p2: g3[d a]') });
+  assert.deepEqual(putOver(base, ours, moved, mergeTeamShow(base, ours, moved, AT).doc), ['the dashboard pages'], 'our colour on a button they moved');
+  assert.deepEqual(putOver(base, base, moved, moved), []);
   const none = mergeTeamShow(base, show(), show({ name: 'Hers', dashboardPages: BASE }), AT);
   assert.equal('dashboardPages' in none.doc, false, 'no page left leaves no list');
 });
@@ -199,4 +207,18 @@ test('the stored production and its duplicate keep the pages, and a pin leaves t
   assert.equal(m.setShowProfile(made.id, { v: 1, arrange: {}, pinnedGraphics: ['Clock'] }).error, null);
   const { id } = m.duplicateShowChecked(made.id).show;
   for (const show of m.loadShows()) assert.deepEqual([show.dashboardPages, show.profile.pinnedGraphics], [BASE, ['Clock']], show.id === id ? 'the copy' : 'the original');
+});
+
+test('ninety-nine full pages merge without a stop', () => {
+  const full = pages(...Array.from({ length: 99 }, (_, p) => `p${p}:` + Array.from({ length: 10 }, (_, g) => ` p${p}g${g}[${[0, 1, 2, 3].map((b) => `p${p}g${g}b${b}`).join(' ')}]`).join('')));
+  const [ours, theirs] = [change(full, 'p1', { name: 'Ours' }), change(full, 'p2', { name: 'Theirs' })];
+  const { merged, lost } = merge(full, ours, theirs);
+  // The best of three, so a busy machine does not decide.
+  const took = Math.min(...[1, 2, 3].map(() => {
+    const start = performance.now();
+    mergeDashboardPages(full, ours, theirs);
+    return performance.now() - start;
+  }));
+  assert.deepEqual([find(merged, 'p1').name, find(merged, 'p2').name, lost], ['Ours', 'Theirs', false]);
+  assert.ok(took < 300, `${Math.round(took)} ms`);
 });

@@ -573,6 +573,12 @@ export function putOver(base: Show, ours: Show, theirs: Show, result: Show): str
   if (tookOrder(lists)) names.push('the order of the rundown');
   for (const key of new Set([...Object.keys(b), ...Object.keys(o)])) {
     if (key === 'cues' || SHOW_STAMPS.has(key)) continue;
+    if (key === 'dashboardPages') {
+      // A button's place is any page, so a list-by-list look misses our change on one they moved. What the
+      // merge holds beyond theirs is ours.
+      if (!same(o[key], b[key]) && !same(r[key] ?? [], t[key] ?? [])) names.push(FIELD_LABEL[key]);
+      continue;
+    }
     if (tookOurs(b[key], o[key], t[key], r[key], key === 'graphics' ? GRAPHIC_STAMPS : undefined)) names.push(FIELD_LABEL[key] ?? 'the production');
   }
   return [...new Set(names)];

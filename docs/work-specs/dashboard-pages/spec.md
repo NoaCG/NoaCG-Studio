@@ -426,4 +426,6 @@ Phase 1, step 1, 28 December 2026. The record, its merge and the publish check; 
 - Step 3 gives the first page `FIRST_PAGE_ID`, also after every page was deleted.
 - Moving a button keeps its id. A removal and an addition with a new id would lose the other person's change of it.
 - What a person deleted comes back, and the loss is named, if the other changed it, moved it or put something in it.
+- The old tab in the test is a record made by hand. The code of `main` before this step was run once against the same case, and kept the
+  pages through a pin, a duplicate and its own merge.
 - Dashboard pages do not travel in a production file (a pack names its fields); a duplicate and a conflict copy keep them.

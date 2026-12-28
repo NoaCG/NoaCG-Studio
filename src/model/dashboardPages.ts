@@ -79,6 +79,17 @@ function takeApart(list: unknown): Levels | null {
   return read(list ?? [], 0, '') ? levels : null;
 }
 
+/** What stands in each page or group, in order. Made once a level: 99 full pages merge while presses go on. */
+function idsByParent(level: Level): Map<string, string[]> {
+  const ids = new Map<string, string[]>();
+  for (const [id, { parent }] of level) {
+    const beside = ids.get(parent);
+    if (beside) beside.push(id);
+    else ids.set(parent, [id]);
+  }
+  return ids;
+}
+
 /** Key order is no difference: the database hands a record back with its keys in another order. */
 const text = (value: unknown): string =>
   JSON.stringify(value, (_key, v: unknown) =>
@@ -95,6 +106,8 @@ const TOGETHER: Record<string, string> = { kind: 'target', target: 'kind' };
 export function mergeDashboardPages(base: unknown, ours: unknown, theirs: unknown): { pages: DashboardPage[]; lost: boolean } | null {
   const [b, o, t] = [takeApart(base), takeApart(ours), takeApart(theirs)];
   if (!b || !o || !t) return null;
+  // Before anything of ours is put back: that is no order we gave.
+  const ourOrder = o.map(idsByParent);
   let lost = dropPagesBothMade(b, o, t) && !same(ours, theirs);
 
   // WHAT STAYS, from the buttons up: a page or group stays while anything that stays is in it.
@@ -126,9 +139,10 @@ export function mergeDashboardPages(base: unknown, ours: unknown, theirs: unknow
     needed = new Set([...kept[depth].values()].map((part) => part.parent));
   }
 
+  const [wasOrder, theirOrder, keptOrder] = [b, t, kept].map((levels) => levels.map(idsByParent));
   const build = (depth: number, parent: string): Record<string, unknown>[] => {
-    const inside = (level: Level) => [...level].filter(([, part]) => part.parent === parent).map(([id]) => id);
-    const order = mergeOrder(inside(b[depth]), inside(o[depth]), inside(t[depth]), inside(kept[depth]));
+    const inside = (levels: Map<string, string[]>[]) => levels[depth].get(parent) ?? [];
+    const order = mergeOrder(inside(wasOrder), inside(ourOrder), inside(theirOrder), inside(keptOrder));
     lost ||= order.lost;
     return order.ids.map((id) => {
       const { members } = kept[depth].get(id)!;
@@ -197,6 +211,5 @@ function mergeOrder(base: string[], ours: string[], theirs: string[], kept: stri
     const after = ours.slice(at).find((later) => ids.includes(later));
     ids.splice(before !== undefined ? ids.indexOf(before) + 1 : after !== undefined ? ids.indexOf(after) : ids.length, 0, id);
   });
-  ids.push(...kept.filter((id) => !ids.includes(id)));
   return { ids, lost };
 }
