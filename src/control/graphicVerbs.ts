@@ -1318,10 +1318,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Its cue. */
   const lastTaken = new Map<string, string>();
   const handTakes = new Map<string, number>();
+  /** Each graphic's newest Take, sent or not. */
+  const takesMade = new Map<string, number>();
   const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>, joined = false): Promise<GraphicTake> => {
     // A graphic the outputs do not have yet is not taken (#4120): they would drop it while every page
     // read ON AIR. The page's own note says so, and the press is made again once they have it.
     const order = s.press ?? 0;
+    takesMade.set(graphic, Math.max(order, takesMade.get(graphic) ?? 0));
     const missing = s.published ? (s.offOutputs?.(graphic) ?? null) : null;
     const behindOthers = !!missing || !!after;
     if (behindOthers) {
@@ -1376,8 +1379,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // it (#4878): an Out of it or of its cue, or a Take of it or of its layer that was sent.
     const over = Math.max(outs.all, outs.graphics.get(graphic) ?? 0, outs.cues.get(cue.id) ?? 0, ...[graphic, ...layer].map((g) => handTakes.get(g) ?? 0));
     if (over > order) return { ok: false, note: REPLACED_NOTE, replaced: true };
-    // Another screen's Out, as the server answers a Take that was on its way.
-    if ((outs.heard.get(graphic) ?? 0) > order) return { ok: false, note: staleSentence(staleError([graphic])), stale: true };
+    // Another screen's Out, as the server answers a Take that was on its way. Taken again since, that
+    // press answers for it.
+    if ((outs.heard.get(graphic) ?? 0) > order) return (takesMade.get(graphic) ?? 0) > order ? { ok: false, note: REPLACED_NOTE, replaced: true } : { ok: false, note: staleSentence(staleError([graphic])), stale: true };
     const peers = layer.filter((g) => isUp(g) || heard[g] || takesOut.has(g));
     // Its Outs would take a graphic of another OBS scene off: refused whole, nothing sent (AC-2).
     const clash = p.sceneOf ? (crossSceneLayerMates(graphic, peers, p.sceneOf)[0] ?? null) : null;

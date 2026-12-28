@@ -6220,7 +6220,7 @@ test('#4864: a Take of the cue pressed after a waiting Out stands', async () => 
   assert.equal(stopsOf(r), 0);
 });
 
-// ── A Take that waited never follows a later Out (#4878, evidence/fix-4878.md T1 to T7) ─────────
+// ── A Take that waited never follows a later Out (#4878, evidence/fix-4878.md T1 to T8) ─────────
 
 const TYPED = { schemaId: 's', values: {} };
 /** Cues whose save is waited for before their Take is sent. */
@@ -6380,6 +6380,8 @@ test('#4878: another screen\'s Out heard while a Take waits ends it and says why
   ]) assert.equal((await run(hear, more)).took.ok, true, why);
   const booting = await run((x) => { const boot = beginBootRead(x.session); x.verbs.heard(stop()); boot.answer({}); boot.end(); });
   assert.equal(booting.took.ok, true, 'rows read while a reloaded page catches up');
+  const again = await run((x) => { x.verbs.heard(stop()); void x.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take'); });
+  assert.deepEqual([again.took.replaced, plays(again.r).length], [true, 1], 'taken again since: that press answers');
   const before = slowRig();
   before.verbs.heard(stop());
   void before.verbs.takeGraphic(slowCue('c1', 'Strap'), 'Take');

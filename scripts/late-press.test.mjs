@@ -450,7 +450,7 @@ test('Stop sending before 4 s ends it as today, and nothing is asked afterwards'
   assert.deepEqual(net.log, []);
 });
 
-// ── An Out of one graphic leaves another graphic's Take alone (#4878, evidence/fix-4878.md L1 to L3) ──
+// ── An Out of one graphic leaves another graphic's Take alone (#4878, evidence/fix-4878.md L1 to L5) ──
 
 test('#4878: a Take of B that takes A off its layer goes on being sent after an Out of A, and B airs once', async () => {
   const p = await page();
