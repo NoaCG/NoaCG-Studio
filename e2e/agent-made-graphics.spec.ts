@@ -66,11 +66,11 @@ test('an agent-authored machine brings its own button, greyed until the cue is o
   // The first cue is the votes board, so the ⚡ block is already showing its one control.
   const reveal = page.getByTestId('cue-action-reveal');
   await expect(reveal).toBeVisible();
-  await expect(reveal).toHaveText('⚡ Reveal performer');
+  await expect(reveal).toHaveText('Reveal performer');
 
   // THE SECTION IS THE AUTHOR'S WORD. Nothing in the studio knows what "Song" means; the heading
   // is `machine.controls[0].section` read back out of the graphic's own NOACG_ANIM block.
-  await expect(page.getByTestId('cue-actions').locator('.pd-actions-section h4')).toHaveText('Song');
+  await expect(page.getByTestId('cue-actions').getByRole('group')).toHaveAccessibleName('Song');
 
   // GREY BEFORE TAKE, and it says why. A ⚡ button fires on the layer that is on air, so off air
   // there is nothing for it to fire at - and the surface has to say that rather than look broken.
@@ -112,14 +112,14 @@ test('the totals board declares eleven controls and every one of them renders in
   await page.getByTestId('cue-list').locator('.pd-cue').nth(1).click();
   const actions = page.getByTestId('cue-actions');
   await expect(actions.locator('.pd-action')).toHaveCount(11);
-  await expect(actions.locator('.pd-actions-section h4')).toHaveText([
-    'Panelist 1',
-    'Panelist 2',
-    'Panelist 3',
-    'Panelist 4',
-    'Panelist 5',
-    'Game',
-  ]);
+  // A panelist is a row under their own name, with the figure and its two presses; the game's one press is no panelist's.
+  const panelists = actions.getByTestId('live-card-team');
+  await expect(panelists).toHaveCount(5);
+  for (const n of [1, 2, 3, 4, 5]) {
+    await expect(panelists.nth(n - 1).getByTestId(`cue-action-plus${n}`)).toBeVisible();
+    await expect(panelists.nth(n - 1).locator('.pd-action')).toHaveCount(2);
+  }
+  await expect(panelists.getByTestId('cue-action-newGame')).toHaveCount(0);
 
   // `destructive: true` is the author's own flag, and it is the only thing that makes New game
   // read differently from the ten presses beside it.

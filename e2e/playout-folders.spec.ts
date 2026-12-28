@@ -3891,10 +3891,9 @@ test('a pinned All together folder airs and clears with one press each while a c
   const chip = (name: string) => strip.getByTestId('pin-chip').filter({ hasText: name });
   // Nothing pinned takes no room (D4).
   await expect(strip).toHaveCount(0);
-  // A lower third has no live controls, so its menu offers no "Pin live controls" (AC-1).
+  // One word pins a cue, whether or not its graphic has live controls (#4685).
   await cue(page, 'Weather').getByTestId('cue-menu').click();
-  await expect(page.getByRole('menuitem', { name: 'Pin cue' })).toBeVisible();
-  await expect(page.getByTestId('cue-pin-live')).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Pin', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
   for (const name of ['Results', 'Steps']) {
@@ -3902,6 +3901,7 @@ test('a pinned All together folder airs and clears with one press each while a c
     await page.getByRole('menuitem', { name: 'Pin folder' }).click();
   }
   await expect(chip('Results')).toHaveAttribute('data-kind', 'folder');
+  await expect(folder(page, 'Results').getByRole('img', { name: 'Pinned' })).toBeVisible();
   await expect(chip('Results').getByTestId('pin-play')).toBeVisible();
   await expect(chip('Results').getByTestId('pin-out')).toBeDisabled();
   // One by one takes nothing by itself, so its chip is Out only.

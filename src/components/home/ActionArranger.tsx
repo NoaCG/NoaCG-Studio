@@ -1,6 +1,6 @@
 // ARRANGING THE ⚡ BLOCK IN PLACE. A production authors the ARRANGE half of its control profile
 // (docs/CONTROL_PANEL_ANY_GRAPHIC.md §6e; the format is src/model/profile.ts) on the live buttons
-// themselves: the block's Arrange toggle swaps each ⚡ button for a chip that pins, hides or
+// themselves: the card's Edit buttons toggle swaps each ⚡ button for a chip that pins, hides or
 // renames it, in the very place it will sit. It replaced the separate Controls panel on
 // 2026-10-02 (docs/research/control-surfaces-review-2026-10-02 slice 4): a second panel under the
 // buttons, about the buttons, was one more thing between the operator and the controls that go
@@ -160,9 +160,8 @@ export default function ActionArranger({
   return (
     <div className="pd-arrange" data-testid="cue-actions-arranging">
       <p className="hint pd-actions-help">
-        Arranging how this production shows these actions. ☆ pins one to the top row, Hide puts it
-        behind &ldquo;More&rdquo;, and the box renames it. The buttons do not fire until you press
-        Done, and what each one does stays as the graphic declared it.
+        Choose how this production shows these buttons. ☆ puts one in the top row, Hide puts it behind
+        &ldquo;More&rdquo;, and the box renames it. None of them fires until you press Done.
       </p>
       {arranged.pinned.length > 0 && (
         <div className="pd-actions-row pd-actions-pinned">{arranged.pinned.map((c) => chip(c, 'pinned'))}</div>

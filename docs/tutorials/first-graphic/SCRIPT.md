@@ -110,8 +110,8 @@ That is your drawing, on air.
 ## Beat 9 - the scores act at once
 `step-9-score-bumped.png`
 
-Now the part a scoreboard exists for. Under the fields is a strip called live numbers, and it says
-what it does: one press changes the figure on the live graphic, and no update is needed.
+Now the part a scoreboard exists for. Under the monitors is the graphic's own card, with a plus and
+a minus for each score: one press changes the figure on the live graphic, and no update is needed.
 
 HJK score twice. And that away goal was offside, so take it back. Four nil, and every press was
 already on air.

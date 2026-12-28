@@ -16,8 +16,8 @@
 // operator's intent.
 //
 // PHASE A'S WAYS ARE ALREADY HERE. Each helper below takes the way phase A adds when the page offers
-// it, by the names the spec gives (a pinned chip with Play and Out, Out on a pinned live-controls
-// block, the rundown's find box, "Pin cue" in a cue's menu), and today's way when it does not. So
+// it, by the names the spec gives (a pinned chip with Play and Out, Play and Out on a pinned graphic's
+// card, the rundown's find box, "Pin" in a cue's menu), and today's way when it does not. So
 // the script runs unchanged before and after each step, and each task records which way it took.
 
 import { execFileSync } from 'node:child_process';
@@ -65,14 +65,16 @@ test.beforeEach(async ({ page }) => {
 // ── Phase A's ways, by the spec's names (absent today) ───────────────────────────────────────
 
 const chip = (page: Page, label: string) => page.getByTestId('pin-strip').getByTestId('pin-chip').filter({ hasText: label });
+/** A pinned cue's Play on its graphic's card, where the graphic has live controls. */
+const cardPlay = (page: Page, label: string) => page.getByTestId('live-block').filter({ hasText: label }).getByTestId('live-block-play').first();
 const findBox = (page: Page) => page.getByTestId('rundown-find');
 const blockOut = (page: Page, graphic: string) => page.locator(`[data-testid="live-block"][data-graphic="${graphic}"]`).getByTestId('live-block-out');
 const offered = async (locator: Locator) => (await locator.count()) > 0;
 
-/** A set-up act, uncounted: pin a cue from its ⋯ menu. Says whether the page offered "Pin cue". */
+/** A set-up act, uncounted: pin a cue from its ⋯ menu. Says whether the page offered "Pin". */
 async function pinCue(page: Page, label: string): Promise<boolean> {
   await rowOf(page, label).getByTestId('cue-menu').click();
-  const item = page.getByRole('menuitem', { name: /^Pin cue$/ });
+  const item = page.getByRole('menuitem', { name: /^Pin$/ });
   const offeredHere = (await item.count()) > 0;
   if (offeredHere) await item.click();
   else await page.keyboard.press('Escape');
@@ -111,12 +113,15 @@ async function select(op: Operator, page: Page, plan: Plan, label: string, query
   expect(await selectedLabel(page)).toBe(label);
 }
 
-/** Put a cue on air: its pinned chip, the operator's shortcut, or select it and Take. */
+/** Put a cue on air: its pinned Play on a card or a chip, the operator's shortcut, or select it and Take. */
 async function air(op: Operator, page: Page, plan: Plan, label: string, slips: string[], opts: { query?: string; shortcut?: string } = {}) {
   op.decide();
   if (await offered(chip(page, label))) {
     op.way('pin chip');
     await op.click(chip(page, label).getByTestId('pin-play'));
+  } else if (await offered(cardPlay(page, label))) {
+    op.way('pinned card Play');
+    await op.click(cardPlay(page, label));
   } else if (opts.shortcut && !op.pointerOnly) {
     op.way('shortcut');
     await op.key(opts.shortcut);
@@ -408,7 +413,7 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await openElection(page, info.outputDir);
     // More one-press moments than the gate allows: the standing cues and thirteen candidates.
-    // Today's page offers no "Pin cue": the first menu says so, and the rest are not opened.
+    // Today's page offers no "Pin": the first menu says so, and the rest are not opened.
     for (const label of electionLabels().slice(0, CAPACITY)) if (!(await pinCue(page, label))) break;
     const pinned = await page.getByTestId('pin-strip').getByTestId('pin-chip').count();
     await page.getByTestId('select-cue').nth(10).click();
@@ -464,7 +469,7 @@ function markdown(meta: { revision: string; date: string; browser: string; scrip
     lines.push('### Pin strip capacity (election night, the dashboard gate\'s first test)', '');
     for (const c of caps) {
       const fit = c.fold.map((f) => `${f.control} ${f.above ? 'above the fold' : `${f.below} px below`}`).join(', ');
-      lines.push(`- ${c.size}: ${c.asked} cues asked to be pinned, ${c.pinned} chips drawn${c.pinned ? '' : ' (the page offers no "Pin cue")'}; ${fit}.`);
+      lines.push(`- ${c.size}: ${c.asked} cues asked to be pinned, ${c.pinned} chips drawn${c.pinned ? '' : ' (the page offers no "Pin")'}; ${fit}.`);
     }
     lines.push('');
   }

@@ -40,7 +40,7 @@
 @import './save-controls.css';      /* the topbar save controls */
 @import './home.css';               /* home (the routed dashboard) + the per-graphic control panel page */
 @import './playout-dashboard.css';  /* the playout dashboard (#/production/<id>) */
-@import './live-card.css';           /* the production page's live card (on trial) */
+@import './live-card.css';           /* the production page's live card */
 @import './wizard-entry.css';       /* wizard entry: Continue working + the video strip */
 @import './import-graphic.css';     /* Import Graphic: the placement canvas + the font picker */
 @import './create-with-ai.css';     /* Create with AI: the "More control" setup */

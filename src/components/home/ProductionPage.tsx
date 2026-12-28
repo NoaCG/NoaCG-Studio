@@ -380,7 +380,7 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
-import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
+import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
 import { createPhonePresses, phonePressLine, phoneStopOf } from '../../control/phonePresses';
 import { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
@@ -402,7 +402,6 @@ import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
 import { pictureMode, pictureTrial, setPictureMode } from '../../model/pictureTrial';
-import { liveCardTrial } from '../../model/liveCardTrial';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PracticeBand, PracticeList } from './PracticePage';
 import { createPracticeStart } from '../../control/practiceStart';
@@ -1658,14 +1657,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const cardOutPresses = useMemo(() => createDockPresses(DOCK_PRESS_IO), [id]);
   useEffect(() => () => cardOutPresses.dispose(), [cardOutPresses]);
-  /** The Takes a live card's Play is held by (control/takesOut.ts, #4685), followed on trial only. */
+  /** The Takes a live card's Play is held by (control/takesOut.ts, #4685). */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const takesOut = useMemo(() => createTakesOut(DOCK_PRESS_IO), [id]);
   useEffect(() => () => takesOut.dispose(), [takesOut]);
   const takesNow = useSyncExternalStore(takesOut.subscribe, takesOut.get);
   useEffect(() => takesOut.reconcile(liveCue), [takesOut, liveCue]);
-  /** The compact card is drawn: on trial, and always on the phone page. */
-  const cardDrawn = liveCardTrial || phone;
   /** The phone page was away, and has not read the log since: what it shows is what it last heard. */
   const [phoneBehind, setPhoneBehind] = useState(false);
   const wokeUp = useRef(() => {});
@@ -4976,6 +4973,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Reading an OBS source back says it is up (control/obsTally.ts), never a clip's time.
       readable: !obs && stateReadable(bridgeStatus),
       rundown: takeContext,
+      mayBeOn: () => outTakes.mayBeOn(cue.id),
     };
     let passed = false;
     const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent, (accepted) => {
@@ -5313,7 +5311,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const cueInRecord = (taken: ShowCue, record: Show | null) =>
     record?.cues?.find((c) => c.id === taken.id) ?? cuesRef.current.find((c) => c.id === taken.id) ?? taken;
   verbPage.current = {
-    ...(cardDrawn ? { takeOut: takesOut.follow } : {}),
+    takeOut: takesOut.follow,
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
@@ -5658,6 +5656,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     takeGraphic: verbs.pressGraphic,
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,
+    judgeOut: verbs.judgeOut,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,
@@ -5701,11 +5700,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return editingCue ? lockedTests.saving(editingCue.id, save) : save;
   };
 
-  // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
+  // The number fields the live card's − and + bump: operator-visible `number` fields that no
   // ⚡ event carries as payload. A payload field (the spotlight index, a focused row) is set by
   // its own action — a second road to it would air a value without the state that gives it
   // meaning. Derived from the template alone, like everything else here: any graphic with a
-  // number field gets the block, and no category is ever consulted.
+  // number field gets the pair, and no category is ever consulted.
   // A live candidate's fields come from its source, so they get no ± (E7.1).
   const liveNumberFields = liveNumbersOf(descriptors, events, editingCue ? candidateFields(editingCue) : []);
 
@@ -5806,7 +5805,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     }
     writeProfile(withPinnedItem(show.profile, item, pinned));
   };
-  /** The one Pin (#4685, on trial): a cue and its graphic's live controls together. Unpinning a cue keeps
+  /** The one Pin (#4685): a cue and its graphic's live controls together. Unpinning a cue keeps
    *  its graphic's pin while another cue of it is pinned; unpinning a card takes its cues' pins too. */
   const cuesOf = (graphic: string | null) => (graphic ? cues.filter((c) => isGraphicCue(c) && cueGraphicName(c) === graphic) : []);
   const writePins = async (pins: { cues: string[]; graphic: string | null }, pinned: boolean, names: string[]) => {
@@ -5822,18 +5821,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     else if (!pinned) setNote(`✓ Unpinned ${names.join(', ')}`);
   };
   const isCuePinned = (cueId: string) => pinnedItemsOf(show.profile).some((p) => p.kind === 'cue' && p.id === cueId);
-  const onePin = {
-    pinned: (cue: ShowCue) => {
-      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-      return onePinned(cue.id, cuesOf(graphic).map((c) => c.id), pinnedItemsOf(show.profile), !!graphic && pinnedGraphicsOf(show.profile).includes(graphic));
-    },
-    press: (cue: ShowCue, pinned: boolean) => {
-      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-      if (pinned) return void writePins({ cues: [cue.id], graphic: graphic && liveGraphics.has(graphic) ? graphic : null }, true, []);
-      const others = cuesOf(graphic).some((c) => c.id !== cue.id && isCuePinned(c.id));
-      const card = !others && graphic && pinnedGraphicsOf(show.profile).includes(graphic) ? graphic : null;
-      void writePins({ cues: [cue.id], graphic: card }, false, [...new Set([...(isCuePinned(cue.id) ? [cue.label] : []), ...(card ? [card] : [])])]);
-    },
+  const onePin = (cue: ShowCue, pinned: boolean) => {
+    const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
+    if (pinned) return void writePins({ cues: [cue.id], graphic: graphic && liveGraphics.has(graphic) ? graphic : null }, true, []);
+    const others = cuesOf(graphic).some((c) => c.id !== cue.id && isCuePinned(c.id));
+    const card = !others && graphic && pinnedGraphicsOf(show.profile).includes(graphic) ? graphic : null;
+    void writePins({ cues: [cue.id], graphic: card }, false, [...new Set([...(isCuePinned(cue.id) ? [cue.label] : []), ...(card ? [card] : [])])]);
   };
   const pinCard = (graphic: string, pinned: boolean) => {
     if (pinned) return writePin(graphic, true);
@@ -6267,7 +6260,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const pinned = pinnedGraphicsOf(show.profile);
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
-  const liveFirst = ((events.length > 0 || !!selectedSteps || (liveCardTrial && liveNumberFields.length > 0)) && !!selectedGraphic) || stacked;
+  // By what its card is drawn for (`cardFacts` below): a figure its live candidate supplies counts too.
+  const selectedMachine = selectedGraphic ? poolMachines.get(selectedGraphic) : undefined;
+  const liveFirst = (!!selectedMachine && (events.length > 0 || !!selectedSteps || liveNumbersOf(selectedMachine.descriptors, selectedMachine.buttons).length > 0)) || stacked;
   const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id);
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
@@ -6327,12 +6322,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   phonePage.current = { away: !!phoneAway, airKnown: airKnown.current, cues, graphicOf: cueGraphicName, sameLayer, judge: judgePlay, takes: takesNow, allOut: async () => { await outAll(); } };
   /** What this phone's presses hold back or have out (control/phoneVerbs.ts). */
   const phoneHeldFor = (graphic: string) => phoneHeld(phoneState.marks, takesNow, graphic, sameLayer(graphic));
-  /** The compact card's facts (home/LiveCard.tsx, on trial). Off air its names and figures are what a
+  /** The compact card's facts (home/LiveCard.tsx). Off air its names and figures are what a
    *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
    *  pinned cue, else its only cue. With several cues none is meant, and nothing is shown. */
-  const cardFacts = (b: { graphic: string; pinned: boolean }): LiveBlockView['card'] => {
+  const cardFacts = (b: { graphic: string; pinned: boolean }): LiveBlockView['card'] | null => {
     const m = poolMachines.get(b.graphic);
-    if (!cardDrawn || !m) return undefined;
+    if (!m) return null;
     const own = cuesOf(b.graphic);
     const played = playedCues(own, pinnedItemsOf(show.profile));
     const meant = !b.pinned ? selectedCue : played.length === 1 ? played[0] : null;
@@ -6380,7 +6375,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const card = cardFacts(b);
     // A graphic with no live controls draws no block, pinned or not. A card stays for the figures its live
     // candidate supplies, greyed, so its Out does not go as the graphic comes on air.
-    if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0 && !card?.figures.length && !actions.steps)) return [];
+    if (!actions || !card || (actions.events.length === 0 && card.figures.length === 0 && !actions.steps)) return [];
     const cueId = liveCue[b.graphic];
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     // After a Take that was never answered it may be up though nothing marks it, so its Out is offered too (#4685).
@@ -6392,7 +6387,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         ? { live: !!cueId || !!taking || phoneOuting(phoneState.marks, b.graphic) === 'unanswered', press: () => phoneVerbs.out(b.graphic) }
         : { live: !!cueId || taking === 'unanswered', press: () => { askedPress('out', partyOnAir(b.graphic)); void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)); } };
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
-    const plays = cardDrawn && b.pinned && poolMachines.has(b.graphic)
+    const plays = b.pinned && poolMachines.has(b.graphic)
       ? {
           list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: phone ? phoneHeldFor(b.graphic) : taking, refusal: cuePlayRefusal }).map((p) => (phone && !cues.some((c) => c.id === p.cueId && preparedCue(c)) ? { ...p, elsewhere: ON_COMPUTER } : p)),
           press: (playId: string) => {
@@ -6402,11 +6397,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           },
         }
       : undefined;
-    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected && !phone, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card }];
+    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected && !phone, out, actions, card }];
   });
-  const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={liveCardTrial ? pinCard : writePin} readOnly={readOnlyProfile} />;
-  /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
-  /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
+  const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={pinCard} readOnly={readOnlyProfile} />;
+  /** The pool graphics with live controls, judged as a pinned card judges whether to draw: pinning
+   *  a cue of one pins its card too (AC-1). */
   const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || m.steps !== null || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
 
 
@@ -6581,9 +6576,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       serverDown: bridgeDown && !(bridgeAnswers && allAnswerForThemselves(members, playoutItemFor)),
     });
   };
-  /** A pinned cue played from its graphic's card is not a chip as well (#4685). While a card's buttons
-   *  are being edited it is today's block, which has no Play. */
-  const onCard = new Set(blockViews.flatMap((b) => (b.actions.arranging ? [] : (b.plays?.list.map((p) => p.cueId) ?? []))));
+  /** A pinned cue played from its graphic's card is not a chip as well (#4685). */
+  const onCard = new Set(blockViews.flatMap((b) => b.plays?.list.map((p) => p.cueId) ?? []));
   const chips = pinChips(pinnedItemsOf(show.profile).filter((p) => p.kind !== 'cue' || !onCard.has(p.id)), {
     cues,
     folders,
@@ -6628,7 +6622,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (
-    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} warnings={pinsEmpty} />
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={chipState} warnings={pinsEmpty} />
   );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
@@ -7506,7 +7500,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
-        {pinStrip && (liveCardTrial ? <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div> : <PanelBoundary name="pins">{pinStrip}</PanelBoundary>)}
+        {pinStrip && <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div>}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook
@@ -7983,9 +7977,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         offOutputs={offOutputs}
         offlineItems={offlineItems}
         pinnedGraphics={pinned}
-        onPin={writePin}
-        onePin={liveCardTrial ? onePin : undefined}
-        liveGraphics={liveGraphics}
+        onPin={onePin}
         pinnedItems={pinnedItemsOf(show.profile)}
         onPinItem={writePinItem}
         takeValues={takeValuesOf}
