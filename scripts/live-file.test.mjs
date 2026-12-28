@@ -226,6 +226,9 @@ test('more than one write can carry is said before the save', async () => {
   const over = async (show, typed = false) => { const book = await made(show); return tooMuch(book, book.read, 's1234567890', typed); };
   assert.equal(await over(many(40, 10)), false);
   assert.equal(await over(many(41, 10)), true);
+  // What has to be escaped is escaped twice in what the reader keeps.
+  const slashes = async (size) => over(showOf(['One', 'Two'].map((name) => graphic(name, [field('f0', 'textfield', 'Name', '\\'.repeat(size))]))), true);
+  assert.deepEqual([await slashes(14_000), await slashes(17_000)], [false, true]);
   assert.equal(await over(many(2, 12_000)), false);
   assert.equal(await over(many(2, 13_000)), true);
   // Many short values: each goes with its path.

@@ -423,9 +423,9 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
 
 /** Whether a file is more than one write to a published production, or one read of a file, can carry. */
 export function tooMuch(book: LiveBook, read: Rows, id: string, typed: boolean): boolean {
-  // A row goes as a write, in the snapshot and in the content the reader keeps.
+  // A row goes as a write, in the snapshot and in the content the reader keeps, which is text in the text.
   const row = [...liveValues(read, id, book.rows).values()];
-  const bytes = new TextEncoder().encode(JSON.stringify([row, row, row])).length;
+  const bytes = new TextEncoder().encode(JSON.stringify([row, row, JSON.stringify(row)])).length;
   return new Set(book.rows.map((r) => r.graphic)).size > MAX_GRAPHICS || bytes > (typed ? MAX_WRITE : ROOM_TO_TYPE) || book.bytes.byteLength > FILE_MAX_BYTES;
 }
 
