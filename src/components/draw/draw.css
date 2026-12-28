@@ -8,7 +8,7 @@
 .draw-page button, .draw-page select { min-height: 40px; }
 .draw-line { flex: 1; min-width: 0; color: var(--text-mid); font-size: 13px; }
 /* The app's own label rule is a field's small caption; this one is a button. */
-.draw-page .draw-file { position: relative; margin: 0; font-size: inherit; color: var(--text); display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-3); cursor: pointer; }
+.draw-page .draw-file { position: relative; margin: 0; font-size: 13px; color: var(--text); display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-3); cursor: pointer; }
 .draw-file:focus-within { outline: 2px solid var(--accent); }
 .draw-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 
