@@ -1016,12 +1016,10 @@ test('a score bug on air shows the same time and the same digits in PREVIEW as i
     return m * 60 + s;
   };
   const cue = (name: string) => page.getByTestId('cue-list').locator('.pd-cue .pd-cue-label', { hasText: name }).first();
-  /** Press the bug's own button, then look at it behind the other cue. */
-  const press = async (event: string) => {
-    await cue(BUG).click();
-    await page.getByTestId(`cue-action-${event}`).click();
-    await cue('Line-ups').click();
-  };
+  // The bug's own buttons, from its pin: the other cue stays selected, so PREVIEW draws the bug again
+  // and again in one document.
+  const pin = page.locator(`[data-testid="live-block"][data-graphic="${BUG}"]`);
+  const press = (event: string) => pin.getByTestId(`cue-action-${event}`).click();
   const same = async (message: string) => {
     await expect.poll(async () => Math.abs((await left(behind)) - (await left(air))), { timeout: 20_000, message }).toBeLessThanOrEqual(1);
     await page.waitForTimeout(2_500);
@@ -1033,6 +1031,7 @@ test('a score bug on air shows the same time and the same digits in PREVIEW as i
 
   await cue(BUG).click();
   await page.getByTestId('verb-take').click();
+  await cue('Line-ups').click();
   await press('clockStart');
   await expect.poll(() => left(air), { timeout: 20_000 }).toBeGreaterThanOrEqual(6);
   await same('running');
