@@ -25,6 +25,7 @@ const LOOK = `
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
   .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
   .actions button { min-height:39px; padding:8px 16px; }
+  .creator-off .actions button:not(.primary) { opacity:.45; }
   .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
 `;
 
@@ -67,6 +68,8 @@ function panel(look, files) {
     setInterval(() => {
       tell();
       const on = document.querySelector('.card.on-air') !== null;
+      // As in Studio: only Play brings a graphic in. A graphic that never says whether it is there keeps all its buttons.
+      document.body.classList.toggle('creator-off', answers && !on && !run);
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
       // The next load can come before this one is through.
