@@ -422,3 +422,32 @@ stayed blank there. Productions were published from the site's own pages to a lo
   A Shared collection mark set in another browser reached the dock in 4 s, and its removal in 13 s,
   with no reload. On this Linux window manager a click in the dock did not give it keyboard focus,
   so the test gave the focus itself.
+
+## 14. NoaCG's own pages as docks in OBS 32.2.2, 2026-12-28
+
+The official Ubuntu build of OBS Studio 32.2.2 on Linux with an X11 display and software graphics.
+A production of four graphics, published from the site's own pages to a local test database, with its
+overlay link as a browser source. Every press was a real mouse click or key in the OBS window. The
+steps that came out of it are in `docs/OBS_SCENES.md`, "Take and Out inside OBS".
+
+- **Adding and docking.** Docks, Custom Browser Docks, a name, `#/dock` and Apply opened the Live
+  dock as a floating window. Dragged to the right edge, OBS made it about 80 pixels wide: the names
+  were gone and only the Take buttons showed. At 328 pixels everything read.
+- **Sign-in** with email and password worked in the dock. It was still signed in, on the same
+  production and in the same place, after OBS was closed and started again (the dock had its buttons
+  back 5 s after the start), and after OBS was killed.
+- **When OBS saves a dock.** A dock added since OBS started was gone after OBS was killed, and there
+  after a normal close. The sign-in was kept both times.
+- **Take and Out** reached the picture. A click gave the floating dock keyboard focus; docked, Tab
+  moved to the next button and Enter pressed it.
+- **The production page** in the same 328 pixel dock is one column. Typing a team name and pressing
+  Update changed it on air, but Update is far down the column. From about 1000 pixels it is the page
+  a browser shows. Both docks open together shared the one sign-in.
+- **The Operate page** at 328 pixels shows the pictures, the text with Update and Next, and Take and
+  Out for each cue, with 4 pixels of sideways scroll.
+
+Not covered: Windows, macOS, browser hardware acceleration, OBS on Wayland.
+
+**The pictures.** `public/docs/obs-dock.png` and `public/docs/obs-dock-add.png` are captures of that
+OBS at twice the scale (`QT_SCALE_FACTOR=2`), with the dock page zoomed to match. The Studio scene
+holds the overlay link over `research/obs-real-host-2026-10-02/landing-background.html`.

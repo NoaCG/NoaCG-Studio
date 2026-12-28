@@ -1311,6 +1311,48 @@ Storm warning issued</code></pre>
             A browser source paints nothing until OBS first shows it, on preview or program. To
             check a scene before the show, put it on preview once.
           </p>
+          <h4 id="obs-dock">Take and Out inside OBS</h4>
+          <p>
+            OBS can show NoaCG's buttons in a panel of its own window, which OBS calls a dock. You
+            add it once, and it works for every production in your account.
+          </p>
+          <ol>
+            <li>Publish the production.</li>
+            <li>In OBS, choose <strong>Docks &rarr; Custom Browser Docks</strong>. Type a name, such
+              as NoaCG, paste <code>https://noacg.studio/app#/dock</code> as the URL and click
+              <strong>Apply</strong>, then <strong>Close</strong>.</li>
+            <li>The dock opens as a small window. Sign in with your NoaCG email and password and
+              pick the production.</li>
+            <li>Drag the dock by its title to the left or right edge of the OBS window and let go
+              when OBS marks the place. OBS can make it so narrow that only the buttons show. Drag
+              its inner edge until you can read every name.</li>
+            <li><strong>Take</strong> puts a graphic on air and <strong>Out</strong> takes it
+              off.</li>
+            <li>Close OBS once the normal way before the show, because OBS saves a new dock only
+              then. After that the dock comes back in its place, signed in, each time OBS starts.</li>
+          </ol>
+          <div class="doc-shots">
+            <figure class="doc-shot">
+              <img src="/docs/obs-dock-add.png" width="1566" height="704" loading="lazy"
+                alt="The Custom Browser Docks window in OBS, with the name NoaCG and the address https://noacg.studio/app#/dock." />
+              <figcaption><strong>Adding the dock.</strong> One name and one address.</figcaption>
+            </figure>
+            <figure class="doc-shot">
+              <img src="/docs/obs-dock.png" width="1680" height="871" loading="lazy"
+                alt="OBS with a scoreboard and a name on the picture, and the NoaCG dock at the right edge with Take and Out for Scoreboard, Host and Guest." />
+              <figcaption><strong>The dock in OBS.</strong> Red rows are on air.</figcaption>
+            </figure>
+          </div>
+          <p>
+            <strong>To change text or the score inside OBS</strong>, add the production page as a
+            second dock: open the production in your browser, copy its address and add it the same
+            way under another name. Leave that one as a wide window of its own, on a second screen
+            for example. In a narrow dock it becomes one column that you scroll.
+          </p>
+          <p>
+            If you close a dock, its name in OBS's <strong>Docks</strong> menu opens it again.
+          </p>
+
           <h4 id="obs-bridge">With NoaCG Bridge</h4>
           <p>
             <a href="/tools#bridge">NoaCG Bridge</a> 0.15.0 or later, running on the OBS computer,
