@@ -12,7 +12,7 @@ set statement_timeout = '30s';
 -- raise through it, and a replay or a conflict writes nothing, the copy included.
 --
 -- THE SAME DESIGN SENT AGAIN KEEPS THE COPY THAT IS THERE, or a repeated save would push out the
--- version worth having. graphic_design_sent_again compares the whole template apart from its name,
+-- version worth having. agent_same_design_sent compares the whole template apart from its name,
 -- and each file by content: the studio stores a file the agent sent under another name (its sha-256
 -- or a 32-bit hash, src/backend/assets.ts), and `origin.design` (api/_lib/me/designStamp.ts) holds
 -- both names of each file sent. What cannot be decided counts as another design, which is then kept.
@@ -30,7 +30,7 @@ set statement_timeout = '30s';
 -- 0145 writes. Revert: drop the two new functions (the API then saves through 0145 and 0203) and
 -- leave the other two as they are.
 
-create or replace function public.graphic_design_sent_again(p_stored jsonb, p_sent jsonb, p_files jsonb)
+create or replace function public.agent_same_design_sent(p_stored jsonb, p_sent jsonb, p_files jsonb)
 returns boolean language sql immutable security invoker set search_path = '' as $$
   with stored as (
     select f.e, f.e ->> 'data' as data, f.n
@@ -54,8 +54,8 @@ returns boolean language sql immutable security invoker set search_path = '' as 
                      else false
                    end)), false));
 $$;
-revoke all on function public.graphic_design_sent_again(jsonb, jsonb, jsonb) from public, anon, authenticated;
-grant execute on function public.graphic_design_sent_again(jsonb, jsonb, jsonb) to service_role;
+revoke all on function public.agent_same_design_sent(jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.agent_same_design_sent(jsonb, jsonb, jsonb) to service_role;
 
 create or replace function public.agent_replace_graphic_kept(
   p_user_id uuid,
@@ -85,7 +85,7 @@ begin
   end if;
 
   if v_answer ->> 'outcome' = 'replaced' and jsonb_typeof(v_before -> 'template') = 'object'
-     and not public.graphic_design_sent_again(v_before -> 'template', p_design -> 'template', p_design -> 'origin' -> 'design' -> 'files') then
+     and not public.agent_same_design_sent(v_before -> 'template', p_design -> 'template', p_design -> 'origin' -> 'design' -> 'files') then
     update public.documents d
        set body = d.body || jsonb_build_object('previous',
              jsonb_build_object('template', v_before -> 'template', 'replacedAt', v_answer ->> 'updatedAt')
@@ -182,7 +182,7 @@ declare
 begin
   if has_function_privilege('anon', v_sig, 'execute') or has_function_privilege('authenticated', v_sig, 'execute')
      or not has_function_privilege('service_role', v_sig, 'execute')
-     or has_function_privilege('authenticated', 'public.graphic_design_sent_again(jsonb, jsonb, jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'public.agent_same_design_sent(jsonb, jsonb, jsonb)', 'execute')
      or has_function_privilege('anon', 'public.review_share(uuid, text, text)', 'execute')
      or not has_function_privilege('authenticated', 'public.review_share(uuid, text, text)', 'execute')
      or has_function_privilege('authenticated', 'public.agent_review_item(uuid, uuid)', 'execute')
