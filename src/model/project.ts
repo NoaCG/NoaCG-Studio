@@ -428,8 +428,8 @@ function detachDocuments(workspace: AuthoringWorkspace, graphicId: string, copy:
   });
   return changed ? { ...workspace, documents } : workspace;
 }
-/** Another tab took its documents off the record and wrote the slot. This tab's own view of them
- *  takes the same step, or that write reads as somebody else's change to the document open here,
+/** Another tab took its documents off the record, and storage kept the slot it wrote. This tab's
+ *  own view of them takes the same step, or that write reads as somebody else's change to the document open here,
  *  and every autosave after it is refused. */
 function supersededElsewhere(graphicId: string, copy: ConflictCopy | null, only = false): void {
   const stage = workspaceStage();
@@ -438,7 +438,6 @@ function supersededElsewhere(graphicId: string, copy: ConflictCopy | null, only 
   if (base !== stage.base || value !== stage.value) {
     stage.base = base; stage.value = value; stage.generation++;
   }
-  forgetSuperseded(graphicId, copy, only);
 }
 function forgetSuperseded(graphicId: string, copy: ConflictCopy | null, only = false): void {
   const lost = lostLinks(graphicId, only);
@@ -454,7 +453,6 @@ const supersededChannel = typeof window !== 'undefined' && typeof BroadcastChann
 if (supersededChannel) {
   supersededChannel.onmessage = (event: MessageEvent<{ graphicId?: unknown; copy?: ConflictCopy | null; only?: boolean; written?: boolean }>) => {
     if (typeof event.data?.graphicId !== 'string') return;
-    // Without the slot written there is nothing to step beside; the live link alone lets go.
     (event.data.written ? supersededElsewhere : forgetSuperseded)(event.data.graphicId, event.data.copy ?? null, event.data.only);
   };
 }
@@ -484,7 +482,6 @@ export function isGraphicSuperseded(graphicId: string): boolean {
 export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null = null, only = false): boolean {
   rememberDeviceId(SUPERSEDED_KEY, graphicId);
   const tell = (written: boolean) => {
-    forgetSuperseded(graphicId, copy, only);
     try {
       supersededChannel?.postMessage({ graphicId, copy, only, written });
     } catch {
@@ -493,11 +490,12 @@ export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null =
   };
   if (workspaceRefusal()) {
     // The restore is written already, so the live drafts let go of it even where the slot cannot say so.
-    if (only) tell(false);
+    if (only) { forgetSuperseded(graphicId, copy, only); tell(false); }
     return false;
   }
   const p = loadProject();
   const workspace = authoringWorkspace();
+  const earlier = lastDurableWrite(STORAGE_KEY);
   let workspaceChanged = false;
   if (workspace && readableWorkspace(workspace)) {
     const detached = detachDocuments(workspace, graphicId, copy, only);
@@ -526,7 +524,14 @@ export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null =
   if (!rewritten && workspaceChanged && authoringWorkspace() && p) {
     try { writeAuthoringWorkspace(authoringWorkspace()!); rewritten = true; } catch { /* next autosave retains the repair */ }
   }
-  tell(rewritten);
+  forgetSuperseded(graphicId, copy, only);
+  tell(false);
+  if (rewritten) {
+    // Told a second time once the slot is kept: a refused write rolls back, and a tab that had
+    // stepped beside it would then stand apart from the slot it adopted.
+    const receipt = lastDurableWrite(STORAGE_KEY);
+    void (receipt && receipt !== earlier ? receipt.settled : Promise.resolve(null)).then((error) => { if (!error) tell(true); });
+  }
   return rewritten;
 }
 

@@ -286,7 +286,8 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   await expect.poll(() => draft(other)).toMatchObject({ graphicId: id, dirty: true, mine: true });
   await settleDurableWrites(other);
 
-  await page.goto('/app#/home/graphics');
+  // By the hash: a new load would open whichever tab's draft was written last.
+  await page.evaluate(() => { location.hash = '#/home/graphics'; });
   await page.getByTestId('home-search').fill('Weekend');
   const row = page.getByTestId(`graphic-row-${id}`);
   const before = await records(page);
@@ -299,7 +300,7 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   await expect(page.getByTestId('bulk-note')).toContainText('“Weekend shared” was not restored.');
   await freeStorage(page);
   expect(await records(page)).toEqual(before);
-  expect(await draft(page)).toMatchObject({ graphicId: id, dirty: false, agent: true });
+  expect(await draft(page)).toMatchObject({ graphicId: id, dirty: false, agent: true, mine: false });
   expect(await draft(other)).toMatchObject({ graphicId: id, dirty: true });
 
   await row.getByTestId('row-menu').click();

@@ -212,12 +212,13 @@ for (const edited of [false, true]) test(`a restore in another tab leaves the ${
   p.authoringWorkspace();
   if (edited) p.stageAuthoringWorkspace({ ...base, documents: base.documents.map(d => d.id === 'd1' ? { ...d, template: template('Local draft'), saved: { graphicId: 'master', dirty: true } } : d) });
   // The other tab: the same step, written to the slot this tab then adopts.
-  let sent;
-  const Sender = class { postMessage(data) { sent = data; } };
+  const sent = [];
+  const Sender = class { postMessage(data) { sent.push(clean(data)); } };
   const other = harness(base, { window, BroadcastChannel: Sender, CustomEvent, Event }); other.model.graphicSuperseded('master', null, true); await other.settle();
   h.adopt(other.stored().workspace);
   assert.match(p.workspaceRefusal(), /changed in another tab/, 'until the message says whose change it is');
-  channel.onmessage({ data: sent });
+  assert.deepEqual(sent.map(m => m.written), [false, true]);
+  for (const data of sent) channel.onmessage({ data });
   assert.equal(p.workspaceRefusal(), null);
   p.saveProject(template('Later autosave')); await h.settle();
   const d1 = h.stored().workspace.documents[0];
@@ -231,4 +232,12 @@ test('a restore that could not write the drafts tells the other tabs to let go, 
   p.authoringWorkspace(); p.onGraphicSuperseded(lost => heard.push(clean(lost)));
   channel.onmessage({ data: { graphicId: 'master', copy: null, only: true, written: false } });
   assert.deepEqual(heard, [['master']]); assert.equal(p.workspaceRefusal(), null);
+});
+test('a detach storage refuses is never told as written', async () => {
+  const sent = [];
+  const BroadcastChannel = class { postMessage(data) { sent.push(clean(data)); } };
+  const h = harness(linkedTo(original(), false), { window: { addEventListener() {}, dispatchEvent() {} }, BroadcastChannel, CustomEvent, Event }); h.held = true;
+  h.model.graphicSuperseded('master', null, true);
+  h.writes.at(-1).release('full'); await h.settle(); await Promise.resolve();
+  assert.deepEqual(sent.map(m => m.written), [false]);
 });
