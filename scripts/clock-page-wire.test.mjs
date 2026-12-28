@@ -44,7 +44,7 @@ const ROWS = [
   ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal', 'interval', 'final', 'nextPeriod', 'shotStart', 'shotStop', 'shotReset', 'shotNew'].map((event) => ({ t: 'event', event })),
   { t: 'event', event: 'nextPeriod', payload: { f5: '5:00' } }, { t: 'event', event: 'nextPeriod', payload: { f6: '2' } },
 ];
-const INCOMING = ['20:00', '25:00', '0:30', '0:25', '0:18', '1:10', '0:30@1800000005000', '0:20@/0:30/0:20'];
+const INCOMING = ['0:00', '20:00', '25:00', '0:30', '0:25', '0:18', '1:10', '0:30@1800000005000', '0:20@/0:30/0:20'];
 
 test('an off-air duration Take counts the field even after the same value was an on-air correction (#1884)', () => {
   const held = '0:24@out/0:05/0:30';
