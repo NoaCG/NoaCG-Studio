@@ -107,7 +107,8 @@ function asOgraf({ offer }, { main, width, height }) {
       if (on) good(await element.stopAction({ skipAnimation: true }));
       if (!first) good(await element.updateAction({ data, skipAnimation: true }));
       on = true;
-      good(await element.playAction({}));
+      // From its first step, also after a Stop: that leaves a graphic behind its last one.
+      good(await element.playAction({ goto: 0 }));
     },
     async update(data) { await ready(data); good(await element.updateAction({ data })); },
     async next(data) { await ready(data); on = true; good(await element.playAction({ delta: 1 })); },

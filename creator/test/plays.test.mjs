@@ -225,19 +225,35 @@ test('its files are served as they are, and nothing else', async () => {
   await assert.rejects(get('/js/x.js'));
 });
 
-test('an OGraf graphic has loaded before anything else is asked of it', async () => {
-  const calls = [];
-  const window = { addEventListener() {}, setTimeout, customElements: { define() {} }, document: { body: { append() {} }, createElement: () => ({ style: {}, ...Object.fromEntries(['load', 'playAction', 'updateAction', 'stopAction', 'customAction'].map((name) => [name, async (about) => { calls.push([name, about.data ?? about.id ?? about.delta]); return { statusCode: 200 }; }])) }) } };
+/** The player of an OGraf graphic, with these functions in place of the graphic. */
+function ografPage(graphic) {
+  const window = { addEventListener() {}, setTimeout, customElements: { define() {} }, document: { body: { append() {} }, createElement: () => ({ style: {}, ...graphic }) } };
   window.window = window;
   const context = vm.createContext(window);
   const run = (script) => vm.runInContext(script, context);
   // The page of the frame is a module. Here it gets its graphic without one.
   run(`(${ografPlayer.replace('await import(main)', '{ default: class {} }')})({ main: 'x', width: 1, height: 1 })`);
+  return run;
+}
+
+test('an OGraf graphic has loaded before anything else is asked of it', async () => {
+  const calls = [];
+  const run = ografPage(Object.fromEntries(['load', 'playAction', 'updateAction', 'stopAction', 'customAction'].map((name) => [name, async (about) => { calls.push([name, about.data ?? about.id ?? about.delta]); return { statusCode: 200 }; }])));
   await run(presses('stop', { a: 1 }));
   assert.deepEqual(calls, []);
   await run(presses('action', { a: 1 }, 'goal'));
   await run(presses('next', { a: 2 }));
   assert.deepEqual(structuredClone(calls), [['load', { a: 1 }], ['customAction', 'goal'], ['playAction', 1]]);
+});
+
+test('Play begins an OGraf graphic at its first step, also after a Stop, and Continue goes on from there', async () => {
+  const steps = [];
+  let at = -1;
+  const to = (step) => { at = step < 2 ? step : 2; return { statusCode: 200, ...(at < 2 && { currentStep: at }) }; };
+  // As the specification has it: without a word on the step it goes one on, and a Stop takes it to its end.
+  const run = ografPage({ load: async () => {}, updateAction: async () => {}, stopAction: async () => { at = 2; }, playAction: async ({ goto = -1, delta = 1 }) => { const told = to(goto >= 0 ? goto : at + delta); steps.push(told.currentStep); return told; } });
+  for (const what of ['play', 'next', 'stop', 'play', 'play', 'next', 'next']) await run(presses(what, {}));
+  assert.deepEqual(steps, [0, 1, 0, 0, 1, undefined]);
 });
 
 test('an OGraf graphic gets a player around it, and keeps its own files', async () => {
