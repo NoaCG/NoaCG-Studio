@@ -767,13 +767,22 @@ test('values SPX 1.4.1 escaped reach the graphic as typed, and values from any o
     const afterLoad = read(spx);
     await spx.updateAction({ data: updated });
     const afterUpdate = read(spx);
+    // The file list back on "-", which SPX sends as `none`: no picture. The caption keeps the word.
+    await spx.updateAction({ data: { f0: 'none', f1: 'none' } });
+    const cleared = read(spx);
+    const empty = read(await mount({ data: { f0: 'none', f1: 'none' }, rundownData: { fields: [] } }));
     // Any other renderer sends no rundownData: what it sends is what the graphic gets.
     const other = await mount({ data: loaded });
-    return { afterLoad, afterUpdate, other: read(other) };
+    const otherRead = read(other);
+    await other.updateAction({ data: { f1: 'none' } });
+    return { afterLoad, afterUpdate, cleared, empty, other: otherRead, otherNone: read(other).logo };
   }, { origin: mark.origin, loaded, updated: updatedSent });
   expect(result.afterLoad).toEqual({ caption: typed.f0, logo: `${mark.origin}/images/Q&A.png` });
   // Undone once only, so text typed as entities comes back as typed.
   expect(result.afterUpdate).toEqual({ caption: updated.f0, logo: `${mark.origin}/images/Q&A.png` });
+  expect(result.cleared).toEqual({ caption: 'none', logo: null });
+  expect(result.empty).toEqual({ caption: 'none', logo: null });
+  expect(result.otherNone).toBe('none');
   expect(result.other).toEqual({ caption: loaded.f0, logo: `${mark.origin}/images/Q&amp;A.png` });
 });
 
