@@ -52,8 +52,10 @@ test('a program that a walk leaves behind keeps nobody waiting', { skip: noScree
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-walks-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const file = path.join(folder, 'walk.mjs');
+  // Detached: on Windows the others end with the program that started them.
   fs.writeFileSync(file, `import { spawn } from 'node:child_process';
-const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' });
+const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit', detached: true, windowsHide: true });
+left.unref();
 console.log('left ' + left.pid);
 process.exit(0);`);
   const pipes = () => process.getActiveResourcesInfo().filter((one) => one === 'PipeWrap').length;
