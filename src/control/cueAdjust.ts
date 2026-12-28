@@ -843,3 +843,16 @@ export function publishedAppearance(
 
 /** The qualification a measuring frame applies (preview/measureDocument.ts `Qualify`). */
 export const MEASURE_QUALIFY = { read: readMeasurement, step: qualifyStep, gapMs: QUALIFY_GAP_MS };
+
+/** How many comparisons a frame that nobody waits for gets to find the words at rest. */
+export const PATIENT_TRIES = 12;
+/** The same with patience, for a page that shows no PREVIEW and so never measures the cue again: a
+ *  design whose words move for a second or two is asked until they rest. Then what did rest counts. */
+export const MEASURE_PATIENTLY = {
+  ...MEASURE_QUALIFY,
+  step: (first: Measurement | null, m: Measurement, tries: number): ReturnType<typeof qualifyStep> => {
+    const step = qualifyStep(first, m, 0);
+    if (tries + 1 >= PATIENT_TRIES) return 'done' in step ? step : { giveUp: true };
+    return 'done' in step && step.done.info ? step : { again: m, tries: first ? tries + 1 : tries };
+  },
+};
