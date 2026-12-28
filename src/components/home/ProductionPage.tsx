@@ -145,7 +145,7 @@ import LockedCuesDialog from './LockedCuesDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
-import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp } from '../../control/ografCues';
+import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp, ografSure } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
@@ -370,7 +370,7 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
-import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
+import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
 import { createTakesOut } from '../../control/takesOut';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
@@ -6391,10 +6391,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
     else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
   };
-  const chipState = (chip: PinChip) => {
-    const members = chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []) : cues.filter((c) => c.id === chip.id);
-    return pinState(chip, members.map((c) => ({ graphic: isGraphicCue(c), up: cueOnAirNow(c) })), { published: !!hostedSlug, airKnown: airKnown.current });
+  /** A chip's cues as their rows judge them: a server cue plays through NoaCG Bridge whether or not the
+   *  production is published, so publishing and the show's log say nothing of it. */
+  const pinMember = (c: ShowCue): PinMember => {
+    if (isControlCue(c)) return { up: false, known: true };
+    const up = cueOnAirNow(c);
+    if (isGraphicCue(c)) return { up, known: airKnown.current, held: started ? undefined : 'local', taking: takesOut.of(c.id) };
+    const on = serverOnAir[c.sourceId];
+    return { up, known: !playoutIsConfigured || bridgeOk || (bridgeAnswers && answersForItself(c, playoutItemFor)), held: on?.offProgram ? 'offProgram' : ografSure(on) ? undefined : 'unsure' };
   };
+  const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (
     <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} />
   );

@@ -21,14 +21,14 @@
 /* Out of hearing it is what was last heard, which is no sure thing: the same red, not filled. */
 .pd-card.live.unheard:not(.local) .pd-card-state { background: none; color: var(--text); text-transform: none; letter-spacing: 0; }
 .pd-pin-state { width: 53px; height: 20px; font-size: 11px; flex: 0 0 auto; }
-.pd-pin-chip:is(.is-local, .is-unsure, .is-sending).live .pd-pin-state { border-color: var(--quiet); color: var(--text); }
-.pd-pin-chip.is-unsure.live .pd-pin-state { border-color: var(--up); }
+.pd-pin-chip:is(.is-up, .is-last) .pd-pin-state { border-color: var(--quiet); color: var(--text); }
+.pd-pin-chip.is-last .pd-pin-state { border-color: var(--up); }
 .pd-card-stack .pd-pin-chip { padding: 2px 3px 2px 4px; gap: 5px; }
-.pd-card-stack .pd-pin-chip.live { border-color: var(--up); }
-.pd-card-stack .pd-pin-chip.live:is(.is-local, .is-sending) { border-color: var(--quiet); background: var(--bg-2, #14161c); }
+.pd-card-stack .pd-pin-chip:is(.is-air, .is-last) { border-color: var(--up); }
+.pd-card-stack .pd-pin-chip.is-up { border-color: var(--quiet); background: var(--bg-2, #14161c); }
 .pd-card-stack .pd-pin-chip button { padding: 0 8px; }
 /* What is up is taken off here: the one lit button of the pair. */
-:is(.pd-card.live:not(.local) .pd-card-out, .pd-card-stack .pd-pin-chip.live:not(.is-local) .pd-pin-out):not(:disabled) { border-color: var(--up); background: color-mix(in srgb, var(--up) 22%, transparent); }
+:is(.pd-card.live:not(.local) .pd-card-out, .pd-card-stack .pd-pin-chip:is(.is-air, .is-last) .pd-pin-out):not(:disabled) { border-color: var(--up); background: color-mix(in srgb, var(--up) 22%, transparent); }
 
 .pd-card-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
 .pd-card-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }

@@ -133,21 +133,21 @@ test('the one Pin reads Unpin for a pinned cue, and for a pinned graphic none of
   assert.equal(onePinned('h1', own, [pin('deleted')], true), true);
 });
 
-test('a chip says what is known: red only for what airs, never off air out of hearing, nothing for a deleted cue', () => {
-  const g = (up) => ({ graphic: true, up });
-  const clip = (up) => ({ graphic: false, up });
-  const state = (live, members, over = {}) => pinState({ live, gone: null }, members, { published: true, airKnown: true, ...over })?.words ?? null;
-  assert.equal(state(true, [g(true)]), 'On air');
-  assert.equal(state(false, [g(false)]), 'Off air');
-  // Not published, a graphic is up on this page only; a clip plays through NoaCG Bridge either way.
-  assert.equal(state(true, [g(true)], { published: false }), 'Up, not live');
-  assert.equal(state(true, [clip(true)], { published: false }), 'On air');
-  assert.equal(state(true, [g(true), clip(false)], { published: false }), 'Up, not live');
-  assert.equal(state(true, [g(true), clip(true)], { published: false }), 'On air');
-  // The show's log is not heard: it says nothing of a clip.
-  assert.equal(state(true, [g(true)], { airKnown: false }), 'Last heard on air');
-  assert.equal(state(false, [g(false), clip(false)], { airKnown: false }), 'Checking what is on air');
-  assert.equal(state(false, [clip(false)], { airKnown: false }), 'Off air');
-  assert.equal(state(true, [g(false)]), 'Sending', "a folder's Take with nothing up yet");
-  assert.equal(pinState({ live: false, gone: CUE_GONE }, [], { published: true, airKnown: true }), null);
+test('a chip says what is known: on air only for what surely airs, off air only when every cue is heard', () => {
+  const m = (over = {}) => ({ up: false, known: true, ...over });
+  const state = (members, live = members.some((x) => x.up)) => pinState({ live, gone: null }, members).words;
+  assert.equal(state([m({ up: true })]), 'On air');
+  assert.equal(state([m()]), 'Off air');
+  assert.equal(state([m({ up: true, known: false })]), 'Last heard on air');
+  assert.equal(state([m(), m({ known: false })]), 'Checking what is on air');
+  // Up, and no viewer sees it for certain.
+  assert.equal(state([m({ up: true, held: 'local' })]), 'Up, not live');
+  assert.equal(state([m({ up: true, held: 'offProgram' })]), 'Scene not on program');
+  assert.equal(state([m({ up: true, held: 'local' }), m({ up: true, held: 'unsure' })]), 'May be on air');
+  assert.equal(state([m({ up: true, held: 'local' }), m({ up: true })]), 'On air', 'a clip airs beside a graphic that is not published');
+  // On its way, or never answered.
+  assert.equal(state([m({ taking: 'sending' })]), 'Sending');
+  assert.equal(state([m()], true), 'Sending', "a folder's Take with nothing up yet");
+  assert.equal(state([m({ taking: 'unanswered', known: false })]), 'Not answered yet');
+  assert.equal(pinState({ live: false, gone: CUE_GONE }, []), null);
 });
