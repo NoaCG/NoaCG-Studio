@@ -240,11 +240,11 @@ function differingShifted(a: Buffer, b: Buffer): number {
  * A baked file against the same target's file framed by the stage, once landed; `other` is a file
  * that must differ, read against the same frame.
  *
- * Newer Chromiums (seen on 159 and 161, not on 149) let a mount without any transform land in either raster state now and
- * then (sb14: every line of text the same, its edges up to a pixel row apart, 238 to 1,099 px this
- * way in 7 of 43 pairs). Both files do it, so a pair over the bound is mounted again, twice at
- * most, and the baked file has to paint what SOME mount of the framed one paints. A file that
- * paints something else does so on every mount.
+ * Newer Chromiums (seen on 159 and 161, not on 149) let a mount without any transform land in
+ * either raster state too (sb14: every line of text the same, its edges up to a pixel row apart,
+ * 238 to 1,099 px this way in 7 of 43 pairs). Both files do it, so a pair over the bound is mounted
+ * again, twice at most, and the baked file has to paint what SOME mount of the framed one paints.
+ * A file that paints something else does so on every mount.
  */
 async function landedBoth(page: Page, framed: string, baked: string, other: string | null, look: AppliedAppearance | null, start: Start) {
   const landing = async (file: string, by: AppliedAppearance | null) => (await framesOf(page, file, by, start, [4_000]))[0];
