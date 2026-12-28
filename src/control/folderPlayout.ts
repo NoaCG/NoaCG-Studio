@@ -602,9 +602,18 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       const members = p.stepMembers(folder.id);
       const before = cue && members[members.findIndex((m) => m.id === cue.id) - 1];
       if (before) steps((m) => (m[folder.id] === before.id ? m : { ...m, [folder.id]: before.id }));
-      if (!(await offWith(p, off, cue && { next: cue, send: makeWay }))) return;
-      // One of them is up again: it was taken after this press, and what is pressed last stands.
-      if (cue && off.some((c) => isGraphicCue(c) && p.isUp(p.graphicOf(c) ?? ''))) return;
+      let again = false;
+      const send: FolderPage['send'] = async (batches, label) => {
+        const sent = await makeWay(batches, label);
+        if (sent.ok) again = leftAlone(sent).length > 0;
+        return sent;
+      };
+      if (!(await offWith(p, off, cue && { next: cue, send }))) return;
+      // One of them was pressed again after this press, or is up again: what is pressed last stands.
+      if (cue && (again || off.some((c) => isGraphicCue(c) && p.isUp(p.graphicOf(c) ?? '')))) {
+        if (!run.stop) p.note(`${cue.label} was not taken: what it replaces was pressed again.`, cue.id);
+        return;
+      }
       if (!cue) {
         steps((m) => ({ ...m, [folder.id]: null }));
         const failed = await sendOuts(p, folder.id);

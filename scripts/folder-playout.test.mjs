@@ -1064,7 +1064,19 @@ test('a step dropped with its Outs, or after them, stays where it stood: pressed
   await settle();
   retaken.answer('step', { ok: true, skipped: ['One'], superseded: [], pressedAgain: [] });
   await older;
-  assert.deepEqual([retaken.liveCue(), retaken.log.some((l) => l.startsWith('graphic')), retaken.notes], [{ One: 'g1' }, false, []]);
+  const stands = ['G2 was not taken: what it replaces was pressed again.'];
+  assert.deepEqual([retaken.liveCue(), retaken.log.some((l) => l.startsWith('graphic')), retaken.notes], [{ One: 'g1' }, false, stands]);
+  // Another graphic took its place meanwhile, or another screen has it up: the same.
+  for (const [answer, up] of [[{ ...SENT, pressedAgain: ['One'] }, { Bug: 'b' }], [SENT, { One: 'other' }]]) {
+    const replaced = rigged();
+    replaced.page.setLiveCue = () => {};
+    const step = replaced.fp.step(MANUAL);
+    await settle();
+    replaced.live(up);
+    replaced.answer('step', answer);
+    await step;
+    assert.deepEqual([replaced.log.some((l) => l.startsWith('graphic')), replaced.notes], [false, stands]);
+  }
   // Off the end there is no Take: the Outs are Outs.
   const end = rigged();
   end.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'vt' } } }));
