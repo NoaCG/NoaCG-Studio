@@ -91,6 +91,25 @@ function rig() {
   return { items, clock, page, store, takes, sent, plays, holds, answers, press, allOut, up, hold: (name) => (holds[name] = Promise.withResolvers()) };
 }
 
+test('a Take may be on from its press until it is answered, and while it is not confirmed (#4863)', async () => {
+  const r = rig();
+  const held = r.hold('ONE');
+  assert.equal(r.takes.mayBeOn('c-one'), false);
+  const take = r.press('one');
+  assert.deepEqual([r.takes.mayBeOn('c-one'), r.takes.mayBeOn('c-two')], [true, false]);
+  await settle();
+  held.resolve();
+  await take;
+  r.takes.drawn();
+  assert.equal(r.takes.mayBeOn('c-one'), false, 'answered: the page has it on air');
+  r.answers.TWO = { state: 'server', detail: 'no answer', uncertain: true };
+  await r.press('two');
+  r.takes.drawn();
+  assert.equal(r.takes.mayBeOn('c-two'), true);
+  r.clock.run(UNCERTAIN_TAKE_MS);
+  assert.equal(r.takes.mayBeOn('c-two'), false);
+});
+
 test('a Take still out at All out is cut in the press itself, on its own layer, and is off once both are answered', async () => {
   const r = rig();
   const held = r.hold('ONE');

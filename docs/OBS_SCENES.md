@@ -50,8 +50,8 @@ and use it for all your productions.
 3. The dock opens as a small window. Sign in with your NoaCG email and password and pick the
    production.
 4. Drag the dock by its title to the left or right edge of the OBS window and let go when OBS marks
-   the place. OBS can make it so narrow that only the buttons show. Drag its inner edge until you can
-   read every name, about 300 pixels.
+   the place. OBS can make it very narrow. Drag its inner edge until each cue is one line, about 300
+   pixels.
 5. **Take** puts a graphic on air and **Out** takes it off.
 6. Close OBS once the normal way before the show, because OBS saves a new dock only then. After that
    the dock comes back in its place, signed in and on the same production, each time OBS starts.

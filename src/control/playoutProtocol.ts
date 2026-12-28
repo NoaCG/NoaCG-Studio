@@ -189,8 +189,11 @@ export type PlayoutAction =
    *  after a Bridge restart it still has to reach the graphic. */
   | { verb: 'update'; slot: Slot; data: SlotData; expectedInstance?: string }
   | { verb: 'next' | 'pause' | 'resume'; slot: Slot; item?: ItemRef; expectedPlayerInstance?: string; expectedInstance?: string }
-  /** `fadeOut` fades a clip to nothing. A vMix panel Out carries the displayed input key. */
-  | { verb: 'out'; slot: Slot; item?: ItemRef; fadeOut?: number; expectedOverlayInput?: string; expectedPlayerInstance?: string; expectedInstance?: string }
+  /** `fadeOut` fades a clip to nothing. A vMix panel Out carries the displayed input key. On a CasparCG
+   *  slot `expectedInstance` and `expectedCue` name the playback the page means, by its instance id and
+   *  its cue: when the Bridge knows something else plays there, nothing is sent (`replaced`). Needs the
+   *  `out-guard` feature: an older Bridge refuses `expectedInstance` there. */
+  | { verb: 'out'; slot: Slot; item?: ItemRef; fadeOut?: number; expectedOverlayInput?: string; expectedPlayerInstance?: string; expectedInstance?: string; expectedCue?: string }
   /** Remove whatever is in the slot at once, with no exit: the All out an OGraf server offers. On
    *  vMix it names the output (`item`) and removes only that from its channel. */
   | { verb: 'clear'; slot: Slot; item?: ItemRef }
@@ -236,6 +239,8 @@ export type AgentErrorCode =
   | 'not-found'
   | 'unsupported'
   | 'usage'
+  /** A named CasparCG Out: something else plays on the slot now, so nothing was sent. */
+  | 'replaced'
   /** The command was sent and no clear answer came back: it may or may not have happened.
    *  Look at the output before repeating it - the Bridge never retries one by itself. */
   | 'uncertain';
@@ -288,8 +293,9 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  `data-file` is `/data-file/choose`, `/read` and `/forget`: a file on the Bridge's computer that a
  *  production reads its data from, listed only where there is a window to choose it in.
  *  `obs-scenes` is `/obs/scenes` and `/obs/scene`: a scene change in OBS for a cue made for it
- *  (docs/work-specs/obs-scene-cues). */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file' | 'obs-scenes';
+ *  (docs/work-specs/obs-scene-cues). `out-guard` is a CasparCG Out that names its playback
+ *  (`expectedInstance`, `expectedCue`). */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file' | 'obs-scenes' | 'out-guard';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */

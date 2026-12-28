@@ -195,7 +195,7 @@ export interface BridgeWatchAdapters {
     folderSlot: (settings: PlayoutSettings, folder: Pick<ShowFolder, 'id' | 'slot'>, rundown: { cues: readonly ShowCue[]; items: readonly PlayoutItem[] }) => CasparSlot | VmixPlayerSlot;
   };
   /** The server's ownership and timing, which each reading folds into. */
-  serverPlayout: Pick<ServerPlayoutStore, 'ownership' | 'apply' | 'bindVmix' | 'observeVmix'>;
+  serverPlayout: Pick<ServerPlayoutStore, 'ownership' | 'apply' | 'bindVmix' | 'observeVmix'> & Partial<Pick<ServerPlayoutStore, 'noteRead'>>;
   /** Current saved rundown, only for this mounted production while it still uses vMix. */
   vmixRundown: (showId: string) => { cues: readonly ShowCue[]; playoutItems: readonly PlayoutItem[] } | null;
   /** The Bridge's studio setup changed this browser's: the page re-reads its settings. */
@@ -904,6 +904,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         adapters.serverPlayout.apply((parts) =>
           applyReading(parts, reply, { channel, now: receivedAt, cues, items: items.filter(casparRouted), slotOf: (i) => adapters.slots.itemSlot(settings, i), alsoSlots: folderSlots(settings) }),
         );
+        adapters.serverPlayout.noteRead?.(channel, receivedAt);
       },
     });
     return followState(poll);

@@ -61,6 +61,8 @@ export interface ServerTakesOut {
   drawn: () => void;
   /** The server accepted something newer on this slot: a Take not confirmed there cannot be what plays. */
   replaced: (slot: Slot) => void;
+  /** A Take of this cue that is not answered, or not confirmed, so it may be on or still land. */
+  mayBeOn: (cueId: string) => boolean;
   /** All out was pressed: every Take here, those that never left the page included. */
   stop: () => ServerTakeOut[];
 }
@@ -117,6 +119,7 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
     replaced: (slot) => {
       for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) drop(take);
     },
+    mayBeOn: (cueId) => [...out].some((take) => take.cue.id === cueId),
     stop: () => {
       const all = [...out];
       for (const take of all) take.stopped = true;
