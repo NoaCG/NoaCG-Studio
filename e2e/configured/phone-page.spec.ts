@@ -220,7 +220,18 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${SCORE}"]`).locator('#much1')).toHaveText('2');
 
   // AC-4: a tap on what takes a hold sends nothing; a full hold sends one command.
+  await card(phone).getByTestId('cue-action-clockStart').click();
+  await expect(card(phone).getByTestId('cue-action-clockReset')).toBeEnabled();
   let before = commands();
+  await card(phone).getByTestId('cue-action-clockReset').click();
+  await phone.waitForTimeout(700);
+  expect(commands()).toBe(before);
+  await hold(phone, 'cue-action-clockReset');
+  await expect(card(phone).getByTestId('cue-action-clockReset')).toBeDisabled();
+  expect(commands()).toBe(++before);
+  await expect(card(phone).getByTestId('cue-action-clockReset')).toHaveText('Hold: Reset clock');
+  await expect(card(phone).getByTestId('cue-action-clockReset')).toHaveAttribute('data-press', 'sent');
+  expect(await misplaced(phone)).toEqual([]);
   await phone.getByTestId('verb-out-all').click();
   await hold(phone, 'verb-out-all', 600);
   await phone.waitForTimeout(700);
