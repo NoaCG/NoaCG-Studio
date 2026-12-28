@@ -287,8 +287,11 @@ function svgSqueeze(el, budget) {
     }
     svgFitLines[el.id] = lines;
     // The FIRST step, not an average: a designer who set one leading set it for every line, and
-    // a block whose steps differ is doing something this rule has no reading of.
-    if (steps.length) svgFitStep[el.id] = steps[0];
+    // a block whose steps differ is doing something this rule has no reading of. Lines that stay
+    // lines share the height they were drawn in, so an uneven list ends where it was drawn to.
+    var sum = 0;
+    for (var s = 0; s < steps.length; s++) sum += steps[s];
+    if (steps.length) svgFitStep[el.id] = lines.breaks ? sum / steps.length : steps[0];
   }
 })();
 

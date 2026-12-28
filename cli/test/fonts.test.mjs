@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { addGoogleFont } from '../dist/commands/fonts.js';
-import { facesUsed, declaresFamily, FontRefused, parseMetadata } from '../dist/googleFonts.js';
+import { slantedWeights, declaresFamily, FontRefused, parseMetadata } from '../dist/googleFonts.js';
 import { UsageError } from '../dist/output.js';
 
 const exec = promisify(execFile);
@@ -160,26 +160,26 @@ test('a static family asks for its upright weights and names a file per weight',
   assert.deepEqual((await listFiles(dir)).filter((f) => f.endsWith('.woff2')), ['fonts/lexend-400-latin.woff2', 'fonts/lexend-700-latin.woff2']);
 });
 
-test('a static family brings only the faces the artwork is set in, the slanted one too', async () => {
+test('a drawing with a slanted text brings that face beside every upright one', async () => {
   const dir = await packageDir();
-  const text = (style) => `<text font-family="'Lexend', Arial" ${style}>A</text>`;
-  await fs.writeFile(path.join(dir, 'template.html'), `${text('font-weight="700"')}${text('font-weight="800" font-style="italic"')}<text font-family="Inter" font-weight="100">B</text>`);
-  const slanted = (file) => face('latin', '750', file).replace('font-style: normal', 'font-style: italic');
+  await fs.writeFile(path.join(dir, 'template.html'), `<text font-family="'Lexend', Arial"><tspan font-weight="700">A</tspan><tspan font-weight="800" font-style="italic">B</tspan></text>`);
+  const slanted = face('latin', '750', 'c').replace('font-style: normal', 'font-style: italic');
   const routes = {
     [`${REPO}/ofl/lexend/METADATA.pb`]: metadata({ variable: false, weights: [400, 700] }),
     [`${REPO}/ofl/lexend/OFL.txt`]: OFL,
-    'https://fonts.googleapis.com/css2?family=Lexend:ital,wght@0,700;1,750&display=swap': [face('latin', '700', 'a'), slanted('b')].join('\n'),
-    'https://fonts.gstatic.com/s/lexend/v26/a.woff2': new Uint8Array([1]),
-    'https://fonts.gstatic.com/s/lexend/v26/b.woff2': new Uint8Array([2]),
+    'https://fonts.googleapis.com/css2?family=Lexend:ital,wght@0,400;0,700;1,750&display=swap': [face('latin', '400', 'a'), face('latin', '700', 'b'), slanted].join('\n'),
+    ...Object.fromEntries(['a', 'b', 'c'].map((n, i) => [`https://fonts.gstatic.com/s/lexend/v26/${n}.woff2`, new Uint8Array([i])])),
   };
   const { css } = await addGoogleFont('Lexend', dir, fixture(routes).fetchFn);
-  assert.deepEqual((await listFiles(dir)).filter((f) => f.endsWith('.woff2')), ['fonts/lexend-700-latin.woff2', 'fonts/lexend-750-italic-latin.woff2']);
+  assert.deepEqual((await listFiles(dir)).filter((f) => f.endsWith('.woff2')), ['fonts/lexend-400-latin.woff2', 'fonts/lexend-700-latin.woff2', 'fonts/lexend-750-italic-latin.woff2']);
   assert.match(css, /font-style: italic;\n {2}font-weight: 750;[^}]*lexend-750-italic-latin/);
 });
 
-test('facesUsed reads weights and slant off the drawing, and nothing where the family is not named', () => {
-  assert.deepEqual(facesUsed('<text font-family="&quot;Roboto Mono&quot;, x" font-weight="bold"/><tspan font-family=\'Roboto Mono\' font-style="oblique">', 'roboto mono'), [{ weight: 700, italic: false }, { weight: 400, italic: true }]);
-  assert.deepEqual(facesUsed('<text font-family="Inter">', 'Roboto Mono'), []);
+test('slantedWeights reads a slant off the text, its runs, its group and its style', () => {
+  const of = (html) => slantedWeights(html, 'roboto mono');
+  assert.deepEqual(of(`<text font-family="&quot;Roboto Mono&quot;, x" font-weight="bold">a<tspan font-style="oblique">b</tspan></text>`), [700]);
+  assert.deepEqual(of(`<g font-weight="900" style="font-style: italic"><text style="font-family:'Roboto Mono'">a</text></g><text font-family="Roboto Mono">b</text>`), [900]);
+  assert.deepEqual(of(`<text font-family="Roboto Mono"><tspan font-style="italic" font-family="Inter">a</tspan><tspan>b</tspan></text>`), []);
 });
 
 test('parseMetadata reads the licence, the wght axis and only the upright weights', () => {

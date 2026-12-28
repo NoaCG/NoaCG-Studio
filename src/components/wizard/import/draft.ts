@@ -258,7 +258,8 @@ export interface SvgFieldDraft {
   align?: DesignSvgAlign;
   /**
    * KEEP THE NUDGE THE FILE RECORDED - the checkbox under the grid, offered only where the
-   * drawing has one. Absent = false: the block snaps onto its anchor, the owner's default.
+   * drawing has one. Absent = false: the block snaps onto its anchor, the owner's default. A
+   * Photoshop file's texts start with it set, since its artwork is to stand as it was drawn.
    */
   keepNudge?: boolean;
   /** STAYS ON ONE LINE - the too-long answer of a row with no box of its own, where nothing can
@@ -1945,6 +1946,7 @@ function svgDropAnswers(result: SvgImportResult): Pick<SvgImportDraft, 'svgField
         clock: c.clock,
         // Text until the user says otherwise — "22:40" may be the time of day.
         kind: 'text',
+        ...(c.place ? { keepNudge: true, ...c.place } : {}),
       })),
       proposed,
     ),

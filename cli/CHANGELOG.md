@@ -18,8 +18,8 @@ internal names.
   not as it was in Photoshop (clipping, drawn masks, shadows and other effects are not kept yet) and compares the
   graphic with the finished picture inside the file. PSD and PSB, up to 200 MB and 300 layers. The file is read on your
   computer and is not sent anywhere. An agent on an MCP server started with `--root` has it as `psd`.
-- **`noacg fonts add` brings the faces your artwork is set in.** A text in a slanted face got a tilted upright one, which
-  is wider. Now the slanted file comes too, and a family with a file per weight brings only the weights that are used.
+- **`noacg fonts add` brings the slanted faces your artwork uses.** A text in a slanted face got a tilted upright one,
+  which is wider.
 - **Tightly set lines stay tight.** A title on two lines, set closer than its own size, was pulled apart on air.
 - **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
   block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in

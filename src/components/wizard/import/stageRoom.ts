@@ -175,15 +175,18 @@ export function figureTurn(el: SVGGraphicsElement, boxEl: SVGGraphicsElement, re
 export function drawnStep(el: Element): number {
   const kids = [...el.children];
   if (!kids.length || !kids[0].hasAttribute(SVG_WRAPPED_LINE_ATTR)) return 0;
+  const steps: number[] = [];
   let prevY: number | null = null;
   for (let k = 0; k < kids.length; k++) {
     const y = parseFloat(kids[k].getAttribute('y') ?? '');
     const dy = parseFloat(kids[k].getAttribute('dy') ?? '');
-    if (Number.isFinite(y) && prevY !== null && y > prevY) return y - prevY;
-    if (k > 0 && Number.isFinite(dy) && dy > 0) return dy;
+    if (Number.isFinite(y) && prevY !== null && y > prevY) steps.push(y - prevY);
+    else if (k > 0 && Number.isFinite(dy) && dy > 0) steps.push(dy);
     if (Number.isFinite(y)) prevY = y;
   }
-  return 0;
+  // Lines that stay lines share the height they were drawn in, as in the runtime.
+  if (kids.some((kid) => kid.getAttribute(SVG_WRAPPED_LINE_ATTR) === 'break')) return steps.reduce((sum, step) => sum + step, 0) / (steps.length || 1);
+  return steps[0] ?? 0;
 }
 
 /** How far a line's box overhangs its EM box at top and bottom, in screen px - the runtime's

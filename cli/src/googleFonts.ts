@@ -64,25 +64,44 @@ export interface FamilyMetadata {
   italics: number[];
 }
 
-/** A face the package's own artwork asks for. */
-export interface UsedFace { weight: number; italic: boolean }
-
-/** The faces of `family` that the elements of a package's page name by attribute, as an imported
- *  drawing's texts do. Empty where the page does not say, and then every upright weight is added. */
-export function facesUsed(html: string, family: string): UsedFace[] {
-  const used = new Map<string, UsedFace>();
-  for (const [tag] of html.matchAll(/<(?:text|tspan|textPath)\b[^>]*>/gi)) {
-    const say = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag)?.slice(1).find((v) => v !== undefined);
-    const first = (say('font-family') ?? '').split(',')[0].replace(/&quot;|&#39;|&apos;|["']/g, '').trim();
-    if (first.toLowerCase() !== family.trim().toLowerCase()) continue;
-    const weight = say('font-weight') ?? '400';
-    const face = { weight: weight === 'bold' ? 700 : Number(weight) || 400, italic: /^(?:italic|oblique)/.test(say('font-style') ?? '') };
-    used.set(`${face.weight} ${face.italic}`, face);
+/** The weights the drawn texts of a package's page want `family` SLANTED in, inherited values
+ *  included. A slant that only a class gives is not seen, and is tilted as before. */
+export function slantedWeights(html: string, family: string): number[] {
+  const found = new Set<number>();
+  type Look = { tag: string; family: string; weight: number; italic: boolean };
+  const open: Look[] = [];
+  for (const [, close, name, attrs, single] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)(svg|g|a|text|tspan|textPath)\b((?:"[^"]*"|'[^']*'|[^"'>])*?)(\/?)>/gi)) {
+    const tag = name.toLowerCase();
+    if (close) {
+      const at = open.map((look) => look.tag).lastIndexOf(tag);
+      if (at >= 0) open.length = at;
+      continue;
+    }
+    const attr = (key: string) => new RegExp(`(?:^|\\s)${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(attrs)?.slice(1).find((v) => v !== undefined)?.replace(/&quot;|&#39;|&apos;/g, "'");
+    const style = attr('style') ?? '';
+    const say = (key: string) => (new RegExp(`(?:^|;)\\s*${key}\\s*:\\s*([^;]+)`, 'i').exec(style)?.[1] ?? attr(key))?.trim();
+    const up = open[open.length - 1];
+    const [face, weight, slant] = [say('font-family'), say('font-weight'), say('font-style')];
+    const look: Look = {
+      tag,
+      family: face === undefined ? (up?.family ?? '') : face.split(',')[0].replace(/["']/g, '').trim().toLowerCase(),
+      weight: weight === undefined ? (up?.weight ?? 400) : weight === 'bold' ? 700 : Number(weight) || 400,
+      italic: slant === undefined ? (up?.italic ?? false) : /^(?:italic|oblique)/.test(slant),
+    };
+    if (look.italic && look.family === family.trim().toLowerCase() && /^t/.test(tag)) found.add(look.weight);
+    if (!single) open.push(look);
   }
-  return [...used.values()];
+  return [...found].sort((a, b) => a - b);
 }
 
-const nearest = (weights: number[], wanted: number) => weights.reduce((best, w) => (Math.abs(w - wanted) < Math.abs(best - wanted) ? w : best));
+/** The weight a browser would take for `wanted` (CSS Fonts, "font style matching"). */
+function nearest(weights: number[], wanted: number): number {
+  const above = weights.filter((w) => w >= wanted);
+  const below = weights.filter((w) => w < wanted).reverse();
+  if (above[0] === wanted) return wanted;
+  if (wanted >= 400 && wanted <= 500) return [...above.filter((w) => w <= 500), ...below, ...above][0];
+  return (wanted < 400 ? [...below, ...above] : [...above, ...below])[0];
+}
 
 /** The fields of a METADATA.pb (protobuf text format) this command reads. */
 export function parseMetadata(text: string): FamilyMetadata {
@@ -172,7 +191,7 @@ async function getText(fetchFn: Fetch, url: string): Promise<string | null> {
 /** `refPrefix` is the way from the stylesheet to the package root: `../` for the contract's
  *  `css/template.css`, '' for a stylesheet at the root. `used`: the faces the artwork names, so that a
  *  slanted text gets the drawn slanted face and a family of static files brings only what is used. */
-export async function planGoogleFont(family: string, fetchFn: Fetch, refPrefix = '', used: UsedFace[] = []): Promise<FontPlan> {
+export async function planGoogleFont(family: string, fetchFn: Fetch, refPrefix = '', slanted: number[] = []): Promise<FontPlan> {
   const slug = repoSlug(family);
   if (!slug) throw new FontRefused(`"${family}" is not a font family name.`);
   // 1. The licence, before anything else.
@@ -204,14 +223,11 @@ export async function planGoogleFont(family: string, fetchFn: Fetch, refPrefix =
   }
   const copyright = meta.copyright || (licenceText.split('\n').map((l) => l.trim()).find((l) => /^copyright/i.test(l)) ?? '');
 
-  // 2. The files: one variable file per subset, or one per static weight.
-  const upright = meta.weights.length ? meta.weights : [400];
-  const slanted = used.filter((u) => u.italic && meta.italics.length);
-  const plain = used.filter((u) => !slanted.includes(u));
+  // 2. The files: one variable file per subset, or one per static weight, and the slanted ones the artwork uses.
   const range = meta.wght && `${meta.wght[0]}..${meta.wght[1]}`;
-  const pick = (from: number[], faces: UsedFace[]) => [...new Set(faces.map((u) => nearest(from, u.weight)))].sort((a, b) => a - b);
-  const uprights: Array<number | string> = used.length && !plain.length ? [] : range ? [range] : used.length ? pick(upright, plain) : upright;
-  const italics: Array<number | string> = !slanted.length ? [] : range ? [range] : pick(meta.italics, slanted);
+  const uprights: Array<number | string> = range ? [range] : meta.weights.length ? meta.weights : [400];
+  const wanted = meta.italics.length ? slanted : [];
+  const italics: Array<number | string> = range && wanted.length ? [range] : [...new Set(wanted.map((w) => nearest(meta.italics, w)))].sort((a, b) => a - b);
   const axis = italics.length ? `ital,wght@${[...uprights.map((w) => `0,${w}`), ...italics.map((w) => `1,${w}`)].join(';')}` : `wght@${uprights.join(';')}`;
   const name = encodeURIComponent(meta.name).replace(/%20/g, '+');
   const cssRes = await get(fetchFn, `https://fonts.googleapis.com/css2?family=${name}:${axis}&display=swap`, { 'User-Agent': BROWSER_UA });

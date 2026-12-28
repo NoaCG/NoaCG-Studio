@@ -1592,12 +1592,23 @@ export default function MapSvgFieldsStep({
                   </label>
                   <label className="save-field grow map-svg-sample">
                     <span>Text{f.numeric ? ' (number)' : ''}</span>
-                    <input
-                      value={f.sample}
-                      disabled={!f.on}
-                      onChange={(e) => patchField(f.candidateId, { sample: e.target.value })}
-                      data-testid={`map-svg-sample-${f.candidateId}`}
-                    />
+                    {/* A one-line box takes the line breaks out of a list. */}
+                    {f.sample.includes('\n') ? (
+                      <textarea
+                        value={f.sample}
+                        disabled={!f.on}
+                        rows={2}
+                        onChange={(e) => patchField(f.candidateId, { sample: e.target.value })}
+                        data-testid={`map-svg-sample-${f.candidateId}`}
+                      />
+                    ) : (
+                      <input
+                        value={f.sample}
+                        disabled={!f.on}
+                        onChange={(e) => patchField(f.candidateId, { sample: e.target.value })}
+                        data-testid={`map-svg-sample-${f.candidateId}`}
+                      />
+                    )}
                   </label>
                   {fit && now && (
                     /* HOW THE BLOCK SITS IN ITS BOX (docs/TEXT_BOX_BINDING.md, "Alignment"): the

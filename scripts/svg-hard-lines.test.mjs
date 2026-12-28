@@ -202,3 +202,17 @@ test('drawn breaks: a list whose file states them keeps them, at a leading tight
   assert.deepEqual(got.typed, ['One', 'Two']);
   assert.deepEqual(got.again, names);
 });
+
+test('drawn breaks: a list with a wider gap ends where it was drawn to end', async () => {
+  const own = await browser.newPage({ viewport: { width: 1100, height: 500 } });
+  const lines = [150, 230, 270, 310].map((y, i) => `<tspan x="85" y="${y}" data-noacg-line="${i ? 'break' : ''}">Name ${i}</tspan>`).join('');
+  await own.setContent(PAGE.replace(/<text .*<\/text>/s, `<text x="85" y="150" font-size="34" id="f1">${lines}</text>`));
+  await own.addScriptTag({ content: FIT });
+  const steps = await own.evaluate(() => {
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    return [...document.querySelectorAll('#f1 tspan')].slice(1).map((t) => parseFloat(t.getAttribute('dy')));
+  });
+  await own.close();
+  assert.ok(Math.abs(steps.reduce((a, b) => a + b, 0) - 160) < 1, String(steps));
+});
