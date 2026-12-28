@@ -179,7 +179,7 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
   const word = (name: string, said: string, y: number, more: Partial<Layer> = {}, style: object = {}) => text(name, said, { x: 50, y, size: 40, fill: '#ffffff' }, {}, more, style);
   const runs = (l: Layer, ...of: Array<[number, object]>): Layer => ({ ...l, text: { ...l.text!, styleRuns: of.map(([length, style]) => ({ length, style })) } });
   const grey = (left: number, value: (x: number) => number[]) => ({ left, top: 400, right: left + 100, bottom: 450, imageData: { width: 100, height: 50, data: new Uint8ClampedArray(100 * 50 * 4).map((_, i) => value((i >> 2) % 100)[i % 4]) } });
-  const high = await paint(page, [{ text: 'High', x: 400, y: 20, size: 40 }]);
+  const high = await paint(page, [{ text: 'High', x: 400, y: 100, size: 40 }]);
   const layers: Layer[] = [
     { name: 'Ground', vectorFill: { type: 'color', color: { r: 0, g: 0, b: 120 } } },
     { name: 'Haze', ...grey(100, (x) => [255, 255, 255, x + 1]) },
@@ -194,7 +194,7 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
     runs(word('Raised', '10m2', 60, red), [3, {}], [1, { fontBaseline: 1 }]),
     runs(word('Uneven', 'One\nTwo\nThree', 120), [4, { autoLeading: false, leading: 40 }], [9, { autoLeading: false, leading: 90 }]),
     word('Spaced', 'HOME   2     AWAY', 380),
-    { ...word('High', 'High', 0, { ...high, top: high.top - 20, bottom: high.bottom - 20 }), text: { ...word('High', 'High', 0).text!, transform: [1, 0, 0, 1, 400, -20], shapeType: 'box', boxBounds: [0, 0, 400, 60] } },
+    { ...word('High', 'High', 0, { ...high, top: high.top - 88, bottom: high.bottom - 88 }), text: { ...word('High', 'High', 0).text!, transform: [1, 0, 0, 1, 400, -20], shapeType: 'box', boxBounds: [0, 0, 400, 60] } },
   ];
   const made = await convert(page, psd(layers, await paint(page, [], { whole: true })));
   expect(made.refused).toBeUndefined();
@@ -226,8 +226,8 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
   expect(Math.abs(drawn.half - 128)).toBeLessThan(4);
   // Pure red, as Photoshop says it in Lab.
   expect(drawn.lab.every((v, i) => Math.abs(v - [255, 0, 0][i]) <= 8), String(drawn.lab)).toBe(true);
-  // Its letters stand on 0: 20 pixels of it are above the picture.
-  expect(Math.abs(drawn.high)).toBeLessThan(1);
+  // The upper part of its letters is above the picture; the line they stand on is where it was.
+  expect(Math.abs(drawn.high - 12)).toBeLessThan(1);
   // The spaces reach the graphic.
   expect(await page.evaluate(async (svg) => ((await (window.noacgBridge as unknown as Bridge).scaffold({ svg, fileName: 'a.svg' })) as { template: { fields: Array<{ value?: string }> } }).template.fields.map((f) => f.value), made.svg)).toContain('HOME   2     AWAY');
 });
