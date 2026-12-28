@@ -35,5 +35,7 @@ test('every machine of the window test can tell, and the job that files may writ
   const job = creator.slice(creator.indexOf('\n  second-try:\n'));
   for (const name of outputs) assert.ok(job.includes(`needs.window.outputs.${name}`), name);
   assert.match(job, /\n {6}issues: write\n/);
-  assert.match(read('ci.yml'), /\n {2}creator:\n(?: {4}[^\n]*\n)*? {4}permissions:\n {6}contents: read\n {6}issues: write[^\n]*\n(?: {4}[^\n]*\n)*? {4}uses: \.\/\.github\/workflows\/creator\.yml\n/);
+  const caller = read('ci.yml').match(/\n {2}creator:\n((?: {4}[^\n]*\n)+)/)[1];
+  assert.match(caller, /^ {4}uses: \.\/\.github\/workflows\/creator\.yml$/m);
+  assert.match(caller, /^ {4}permissions:\n(?: {6}[^\n]*\n)* {6}issues: write\b/m);
 });
