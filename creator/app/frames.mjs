@@ -182,12 +182,16 @@ function shapes() {
   };
   for (const element of document.body?.querySelectorAll('*') ?? []) {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-    const { backgroundColor, backgroundImage, borderTopLeftRadius } = getComputedStyle(element);
-    const [r, g, b, a = 1] = (backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
     const box = element.getBoundingClientRect();
-    if (a > 0.05 || backgroundImage !== 'none' || element.matches('img, video, canvas, svg')) {
-      const round = Math.abs(box.width - box.height) < 4 && (borderTopLeftRadius.endsWith('%') ? Number.parseFloat(borderTopLeftRadius) >= 50 : Number.parseFloat(borderTopLeftRadius) >= box.width * 0.45);
-      add(round ? 'dot' : 'box', a > 0.05 && Math.max(r, g, b) - Math.min(r, g, b) > 70 ? 1 : 0, box);
+    // The ground of a box is often drawn by its own ::before or ::after, as large as the box.
+    const own = getComputedStyle(element);
+    const grounds = [own, ...['::before', '::after'].map((part) => getComputedStyle(element, part)).filter(({ content, position, width, height }) => content !== 'none' && position === 'absolute' && Number.parseFloat(width) >= element.offsetWidth * 0.9 && Number.parseFloat(height) >= element.offsetHeight * 0.9)];
+    const color = grounds.map(({ backgroundColor }) => (backgroundColor.match(/[\d.]+/g) ?? []).map(Number)).find(([, , , a = 1]) => a > 0.05);
+    if (color || grounds.some(({ backgroundImage }) => backgroundImage !== 'none') || element.matches('img, video, canvas, svg')) {
+      const corner = Number.parseFloat(own.borderTopLeftRadius);
+      const round = Math.abs(box.width - box.height) < 4 && (own.borderTopLeftRadius.endsWith('%') ? corner >= 50 : corner >= box.width * 0.45);
+      const [r, g, b] = color ?? [0, 0, 0];
+      add(round ? 'dot' : 'box', Math.max(r, g, b) - Math.min(r, g, b) > 70 ? 1 : 0, box);
     }
     for (const node of element.childNodes) {
       if (node.nodeType !== 3 || !node.data.trim()) continue;
