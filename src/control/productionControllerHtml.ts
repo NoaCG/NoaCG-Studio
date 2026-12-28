@@ -1396,6 +1396,12 @@ function keepPressed(cue, pressed, stamp, was) {
 function repaintFields(cue, figures) {
   var values = cueValues(cue);
   for (var k in figures) if (has(figures, k) && repaint[k]) repaint[k](values[k]);
+  repaintNames(cue, figures);
+}
+// The boxes that name a row of a changed list: a number there can mean another name now.
+function repaintNames(cue, changed) {
+  var g = graphicByName(cue.graphic);
+  (g ? g.controls : []).forEach(function (c) { if (c.names && has(changed, c.names.list) && repaint[c.key]) repaint[c.key](); });
 }
 
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
@@ -2224,16 +2230,15 @@ function withNames(cue, values) {
 // What is typed into a cue's boxes, or emptied by Clear all: staged, on every value it holds at once.
 function stageValues(cue, values) {
   if (!drafts[cue.id]) drafts[cue.id] = {};
-  var typed = values;
-  values = withNames(cue, typed);
+  values = withNames(cue, values);
   for (var key in values) {
     noteTyped(cue, key, values[key], cueValues(cue)[key]);
     if (undoClears[cue.id] && !listOf(cue, key)) delete undoClears[cue.id][key];
     drafts[cue.id][key] = values[key];
     (typedHere[cue.id] || (typedHere[cue.id] = {}))[key] = true;
     keepTyped(cue.id, key);
-    if (!has(typed, key) && editorCueId === cue.id && repaint[key]) repaint[key](values[key]);
   }
+  if (editorCueId === cue.id) repaintNames(cue, values);
   // Live-edit the PREVIEW: editing refreshes the PVW monitor without touching air. A cue
   // that is on both streams (the usual case after a Take) shows the staged version on PVW
   // and the aired one on PGM — which is what makes the pair worth having.

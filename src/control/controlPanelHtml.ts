@@ -700,7 +700,7 @@ GRAPHICS.forEach(function (g) {
     state[field] = value;
     g.controls.forEach(function (c) {
       if (!c.names || c.names.list !== field) return;
-      state[c.key] = litBoxes.follow(c.key, String(was || ''), String(value || ''), String(state[c.key] || ''), c.names.reading, onAirHere());
+      state[c.key] = litBoxes.follow(g.channel + ':' + c.key, String(was || ''), String(value || ''), String(state[c.key] || ''), c.names.reading, onAirHere());
       if (repaint[c.key]) repaint[c.key]();
     });
   }
@@ -1088,7 +1088,7 @@ GRAPHICS.forEach(function (g) {
       isel.onchange = function () { paint(isel.value); onChange(c.key, isel.value); };
       wrap.appendChild(el('div', { class: 'row' }, [isel, img]));
     } else if (c.names) {
-      var names = nameBox(c, c.key, function () { return String(state[c.names.list] || ''); }, function () { return String(state[c.key] || ''); }, function (value) { onChange(c.key, value); }, holds);
+      var names = nameBox(c, g.channel + ':' + c.key, function () { return String(state[c.names.list] || ''); }, function () { return String(state[c.key] || ''); }, function (value) { onChange(c.key, value); }, holds);
       repaint[c.key] = names.paint;
       wrap.appendChild(names.element);
     } else {

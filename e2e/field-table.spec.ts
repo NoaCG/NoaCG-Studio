@@ -1602,10 +1602,19 @@ test('who is lit, by name (#4759): a round in the initiative order in the cue ed
   await routeOrigin(ctl, 'http://dungeon-host.local', serve);
   await ctl.goto('http://dungeon-host.local/controller.html', { waitUntil: 'load' });
   await expect(ctl.locator('#mode')).toContainText('SHOW');
-  await ctl.locator('#v-take').click();
-  await expect(ctl.locator('#editor')).toHaveClass(/live/);
   const program = ctl.frameLocator('#stage-pgm iframe');
   const field = ctl.locator('.field', { hasText: 'F3 ·' }).first();
+  // Before the Take a number is a place: the box shows who stands there now.
+  await expect(field.locator('input')).toHaveValue('CAPTAIN ALDRIC VON STURM');
+  await ctl.locator('.flist').getByRole('button', { name: 'Remove row 1', exact: true }).click();
+  await expect(field.locator('input')).toHaveValue('ANCIENT CRIMSON OWLBEAR');
+  await ctl.reload({ waitUntil: 'load' });
+  await ctl.evaluate(() => localStorage.clear());
+  await ctl.reload({ waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  await expect(field.locator('input')).toHaveValue('CAPTAIN ALDRIC VON STURM');
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#editor')).toHaveClass(/live/);
   await round({
     at: ctl,
     box: field.locator('input'),
@@ -1620,9 +1629,10 @@ test('who is lit, by name (#4759): a round in the initiative order in the cue ed
 test('the exported panel with Live on (#4759): a name half typed reaches nobody', async ({ page, context }) => {
   await bootstrapGraphic(page, { name: 'Initiative Order' });
   const html = await page.evaluate(async () => {
-    const { renderControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderControlPanelHtml, renderShowControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
-    return renderControlPanelHtml(variantById('rs04')!.create({}), null, {});
+    const template = variantById('rs04')!.create({});
+    return { one: renderControlPanelHtml(template, null, {}), two: renderShowControlPanelHtml('Night', ['First Order', 'Second Order'].map((name) => ({ template: { ...template, name } }))) };
   });
   const panel = await context.newPage();
   await panel.addInitScript(() => {
@@ -1634,7 +1644,10 @@ test('the exported panel with Live on (#4759): a name half typed reaches nobody'
     };
   });
   const origin = 'http://names-panel.local';
-  await panel.route(`${origin}/**`, (r) => r.fulfill(r.request().url() === `${origin}/` ? { contentType: 'text/html', body: html } : { status: 404, body: '' }));
+  await panel.route(`${origin}/**`, (r) => {
+    const body = { [`${origin}/`]: html.one, [`${origin}/two`]: html.two }[r.request().url()];
+    return r.fulfill(body ? { contentType: 'text/html', body } : { status: 404, body: '' });
+  });
   await panel.goto(`${origin}/`);
   // Who each send names, and how many are on its list.
   const sent = () => panel.evaluate(() => (window as unknown as { __sent: { t: string; event?: string; data?: Record<string, string>; payload?: Record<string, string> }[] }).__sent
@@ -1663,4 +1676,17 @@ test('the exported panel with Live on (#4759): a name half typed reaches nobody'
     'update SERAPHINA MOONWHISPER 4', 'update CAPTAIN ALDRIC VON STURM 4',
     'update CAPTAIN ALDRIC VON STURM 3', 'update CAPTAIN ALDRIC VON STURM 2', 'update ANCIENT CRIMSON OWLBEAR 2',
   ]);
+
+  // Two graphics on one panel, each with one who left: plus goes on in the list of its own.
+  await panel.goto(`${origin}/two`);
+  const cards = [0, 1].map((i) => panel.locator('.card').nth(i));
+  const name = (i: number) => cards[i].locator('.field[data-key="f3"]');
+  for (const [i, presses, row] of [[0, 1, 3], [1, 3, 1]]) {
+    await cards[i].getByRole('button', { name: 'Play' }).click();
+    for (let n = 0; n < presses; n++) await name(i).getByTitle('Next name').click();
+    await cards[i].locator('.flist').getByRole('button', { name: `Remove row ${row}`, exact: true }).click();
+  }
+  await expect(name(0).locator('input')).toHaveValue('ANCIENT CRIMSON OWLBEAR');
+  await name(0).getByTitle('Next name').click();
+  await expect(name(0).locator('input')).toHaveValue('THANE IRONHEART');
 });
