@@ -17,6 +17,8 @@
 //   packs/evening-talk           -> the talk show set that NoaCG Creator offers;
 //   packs/duel-cup, packs/toon-cup -> the two cup sets the wizard's kit step offers, and the sheet
 //                                   that fills both in public/packs/duel-cup/;
+//   packs/election-night         -> the election set that NoaCG Creator offers, and its sheet in
+//                                   public/packs/election-night/;
 //   packs/squad-cup              -> the kit step's Counter-Strike set, and its sheet in
 //                                   public/packs/squad-cup/;
 //   packs/home-ice               -> the kit step's ice hockey set, and its sheet in
@@ -263,6 +265,7 @@ if (process.argv[2]) {
   buildOne(join(repo, 'packs', 'evening-talk'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'toon-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'squad-cup'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'election-night'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ice'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ground'), join(repo, 'public', 'packs'));
   buildCommunityShelf();

@@ -2,6 +2,7 @@
 // `noacg scaffold`'s own route, by type and design. The sets of NoaCG's own events are packs on
 // noacg.studio, and one Excel file fills all graphics of a set. scripts/build-shared.mjs runs this.
 import duelCup from '../../public/packs/duel-cup.noacgpack.json';
+import electionNight from '../../public/packs/election-night.noacgpack.json';
 import homeGround from '../../public/packs/home-ground.noacgpack.json';
 import homeIce from '../../public/packs/home-ice.noacgpack.json';
 import newsroom from '../../public/packs/newsroom.noacgpack.json';
@@ -26,6 +27,7 @@ const SETS = [
   { set: 'toon-cup', pack: toonCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
   { set: 'evening-talk', pack: eveningTalk },
   { set: 'squad-cup', pack: squadCup, sheet: 'squad-cup/squad-sheet', note: notConnected('Valve') },
+  { set: 'election-night', pack: electionNight, sheet: 'election-night/election-night-sheet' },
   { set: 'home-ground', pack: homeGround, sheet: 'home-ground/home-ground-sheet' },
   { set: 'home-ice', pack: homeIce, sheet: 'home-ice/home-ice-sheet' },
 ];

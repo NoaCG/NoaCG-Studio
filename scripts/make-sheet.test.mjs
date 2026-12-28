@@ -38,6 +38,7 @@ const PACKS = [
   ['home-ice', 'Home Ice'],
   ['home-ground', 'Home Ground'],
   ['squad-cup', 'Squad Cup'],
+  ['election-night', 'Election Night'],
   ['duel-cup', 'Duel Cup'],
   ['toon-cup', 'Duel Cup'],
 ];
