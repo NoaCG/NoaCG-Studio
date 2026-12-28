@@ -451,11 +451,11 @@ test('a session that expires during another pass of the retrying tab gives the t
   assert.equal(browser.held.size, 0, 'the lock is not held by a tab whose retries are over');
 });
 
-function lookup() {
+function lookup(session = 'session') {
   const sync = deferred(), teams = deferred(), window = new EventTarget(), timers = [];
   let doc = null, teamReads = 0;
   const api = load('graphicWhenSynced', {
-    './config': { isBackendConfigured: () => true }, './auth': { getAccessToken: async () => 'session' },
+    './config': { isBackendConfigured: () => true }, './auth': { getAccessToken: async () => session },
     './syncController': { syncNow: () => sync.promise, getSyncState: () => ({ phase: 'syncing' }) },
     './pacing': { backoffDelay: (failures, base, max) => Math.min(max, base * 2 ** (failures - 1)) },
     './teamProductions': { refreshTeams: () => { teamReads += 1; return teams.promise; } },
@@ -529,6 +529,27 @@ test('the asking ends for a production that never comes, and when the page is le
   assert.equal(againOf(left).length, 1);
   stop();
   assert.equal(againOf(left).length, 0);
+
+  // Left while a question is out: its answer is not heard and leaves no timer.
+  const out = lookup(), late = [];
+  const leave = out.api.followProduction('gone', (answer) => late.push(answer.status));
+  await tick(); leave();
+  out.sync.resolve({ completed: true }); out.teams.resolve();
+  await tick(); await tick();
+  assert.deepEqual([late, againOf(out)], [[], []]);
+});
+
+test('a cloud that does not answer, and a reader with no session, are not asked again', async () => {
+  const h = lookup(), heard = [];
+  h.api.followProduction('wanted', (answer) => heard.push(`${answer.status} ${answer.checked}`));
+  await tick(); againOf(h)[0]();
+  await tick(); await tick();
+  assert.deepEqual([heard, againOf(h)], [['unknown true'], []]);
+
+  const out = lookup(null), said = [];
+  out.api.followProduction('wanted', (answer) => said.push(answer.status));
+  await tick(); await tick();
+  assert.deepEqual([said, againOf(out)], [['needs-sign-in'], []]);
 });
 
 for (const outcome of ['skipped', 'thrown']) test(`a ${outcome} pass keeps listening instead of declaring absence`, async () => {

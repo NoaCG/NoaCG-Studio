@@ -81,6 +81,8 @@ test.describe('deep-link boot', () => {
     test.skip(!haveCreds, 'needs E2E_EMAIL/E2E_PASSWORD');
     test.setTimeout(180_000);
     const name = `Early link E2E ${Date.now()}`;
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
     const elsewhere = await browser.newContext();
     const other = await elsewhere.newPage();
     try {
@@ -91,8 +93,6 @@ test.describe('deep-link boot', () => {
       await dismissWizard(page);
       await settleSync(page);
       // The maker's saves are held: a slow connection, or simply a link opened at once.
-      let release = (): void => undefined;
-      const held = new Promise<void>((resolve) => { release = resolve; });
       await other.route(/\/rest\/v1\/documents(?:\?|$)/, async (route) => {
         if (route.request().method() !== 'GET') await held;
         await route.continue().catch(() => undefined);
@@ -126,6 +126,7 @@ test.describe('deep-link boot', () => {
       await expect(page.locator('.pd-name')).toHaveText(name, { timeout: 60_000 });
       await expect(page.getByTestId('production-missing')).toHaveCount(0);
     } finally {
+      release();
       await other.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => undefined);
       await other
         .evaluate(async (n) => {
@@ -315,7 +316,7 @@ test.describe('deep-link boot', () => {
     });
     try {
       await page.goto(`/app#/production/${ABSENT_ID}`);
-      // This budget excludes the unchanged 60-second fallback: a completed read must answer.
+      // This budget excludes the unchanged 60-second fallback: two completed reads must answer (#4840).
       await expect(page.getByTestId('production-missing')).toBeVisible({ timeout: 10_000 });
       await expect.poll(() => writes.length).toBe(2);
       expect(writes).toEqual([{ after: 'pending' }, { after: 'pending' }]);

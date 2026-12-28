@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { followProduction, type ProductionLookup } from '../../backend/graphicWhenSynced';
 import type { AuthStatus } from '../../backend/auth';
 
+const LOOKING: ProductionLookup = { status: 'looking', checked: false };
+
 /**
  * A PRODUCTION LINK OPENED COLD. `noacg save --production` prints `#/production/<id>`, so the reader
  * is very often a browser that has not pulled the record yet, or one nobody has signed into. "Not in
@@ -17,11 +19,12 @@ export function useProductionLookup({ id, hasShow, backendConfigured, authStatus
   onFound: () => void;
 }): { status: ProductionLookup['status']; looking: boolean } {
   const [lookup, setLookup] = useState<ProductionLookup>(() =>
-    backendConfigured ? { status: 'looking', checked: false } : { status: 'unknown', checked: true },
+    backendConfigured ? LOOKING : { status: 'unknown', checked: true },
   );
   useEffect(() => {
-    if (hasShow || !backendConfigured) return;
-    setLookup({ status: 'looking', checked: false });
+    if (!backendConfigured) return;
+    setLookup(LOOKING);
+    if (hasShow) return;
     return followProduction(id, (answer) => {
       if (answer.status === 'found') onFound();
       else setLookup(answer);
