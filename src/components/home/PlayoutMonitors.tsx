@@ -63,7 +63,7 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
   // Composed once per graphic version and library, as PREVIEW's own document is: the template is a
   // fresh lookup each render, and recomposing it would reload the frame on every one.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true }), [frame.key, library]);
+  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true, redrawn: true }), [frame.key, library]);
   const latest = useRef(frame);
   latest.current = frame;
   const draw = useCallback(() => {
@@ -71,7 +71,11 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
     const win = ref.current?.contentWindow;
     postPreviewCmd(win, { cmd: 'style', vars: f.style?.vars ?? null, faces: f.style?.faces ?? '', logo: f.style?.logo });
     postPreviewCmd(win, { cmd: 'settle', data: f.settle });
-    if (f.snap) postPreviewCmd(win, snapCommand(f.snap));
+    if (!f.snap) return;
+    postPreviewCmd(win, snapCommand(f.snap));
+    // The values once more, as PROGRAM's own rebuild ends (control/airState.ts `restoreItems`): a
+    // state's call may have moved the clock they carry (#4828).
+    postPreviewCmd(win, { cmd: 'update', data: f.settle });
   }, []);
   const snapKey = frame.snap ? JSON.stringify(frame.snap) : '';
   useEffect(() => {
