@@ -84,6 +84,8 @@ async function open(more = {}) {
   // A graphic can load while this test still copies its files, and it loads again after that. The window's
   // own scripts cannot be half there: without them nothing below works.
   window.on('pageerror', (error) => { if (error.message !== 'Unexpected end of input') throw error; });
+  // Not before the page is there: it takes the place of an empty one.
+  await window.waitForURL((url) => url.protocol === 'noacg-creator:');
   // Where the last presses arrived, for the report of a walk that failed: one that went into a graphic shows as a blur.
   await window.evaluate(() => {
     window.pressed = [];
