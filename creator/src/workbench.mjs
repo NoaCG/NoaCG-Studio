@@ -1,6 +1,7 @@
 // Everything the window can show and do, without the window: the projects, the open one with its
 // conversation, its graphics, undo and the edits by hand. The window only draws `view()`.
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { rules } from './agents.mjs';
@@ -135,6 +136,7 @@ export class Workbench {
       models: models?.choices.map((one) => (one.value === models.own && !models.choices.some(({ usual }) => usual) ? { ...one, usual: 'default' } : one)) ?? null,
       model: this.#model() ?? null,
       later: project?.later ?? [],
+      draft: project?.draft ?? '',
       style: open && styleFrom(project.style),
       state,
       doing: talk?.doing ?? null,
@@ -676,6 +678,7 @@ export class Workbench {
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
     this.#mustWork(open);
     if (!text.trim()) return;
+    if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
     await this.#job(open, async () => {

@@ -256,6 +256,7 @@ export async function start(options = {}) {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project));
       return true;
     },
+    draft: async (id, text) => { await bench.rememberFor(String(id), { draft: String(text) }); },
     back: (id) => bench.takeBack(String(id)),
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),

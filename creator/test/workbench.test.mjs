@@ -356,6 +356,14 @@ test('a project opens again with its conversation, its agent and its undo', asyn
   assert.deepEqual([entries.find(({ type }) => type === 'person').text, undo, chosen, notice], ['Hello', 'Text: Anna', 'stand-in', null]);
 });
 
+test('a message says in plain words that the folder of the project is gone', async () => {
+  await open();
+  fs.renameSync(project, `${project} moved`);
+  await assert.rejects(bench.send('Hello'), /^Error: The folder of "Evening news" is not there any more/);
+  fs.renameSync(`${project} moved`, project);
+  await bench.send('Hello');
+});
+
 test('look and motion guide the agent, and "Auto" says nothing', async () => {
   const id = await open();
   const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');

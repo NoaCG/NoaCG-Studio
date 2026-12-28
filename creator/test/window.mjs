@@ -707,6 +707,7 @@ async function own() {
   // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.click('#strip button:has-text("Reporter")');
   await window.fill('#message', 'Not sent yet');
+  await window.waitForTimeout(1000);
   await window.click('#home');
   await window.click('#settings');
   await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
@@ -1134,6 +1135,8 @@ try {
   const signedIn = path.join(fs.readFileSync(path.join(root, 'sign-in.txt'), 'utf8'), 'credentials.json');
   fs.mkdirSync(path.dirname(signedIn), { recursive: true });
   fs.writeFileSync(signedIn, '{}');
+  await window.fill('#message', 'Not sent yet');
+  await window.waitForTimeout(1000);
   await app.close();
   await open();
   await window.waitForSelector('#list button:has-text("Evening news")');
@@ -1142,6 +1145,8 @@ try {
   fs.rmSync(signedIn);
   await window.click('#list button:has-text("Evening news")');
   await window.waitForSelector('text=Not allowed');
+  assert.equal(await window.inputValue('#message'), 'Not sent yet');
+  await window.fill('#message', '');
   await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);

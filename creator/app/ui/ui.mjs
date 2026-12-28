@@ -1024,9 +1024,17 @@ function draw() {
 let project = null;
 /** The project that was left last, and what was on the picture. */
 let left = null;
+/** What is written and not sent yet, for each project. The program keeps it too, for the next start. */
 const drafts = new Map();
+let keeping;
+const keepDraft = (id, text) => {
+  if ((drafts.get(id) ?? '') === text) return;
+  drafts.set(id, text);
+  void creator.do('draft', id, text).catch(() => { /* it is still here until Creator closes */ });
+};
+by('message').addEventListener('input', () => { clearTimeout(keeping); keeping = setTimeout(() => { if (project) keepDraft(project, by('message').value); }, 400); });
 /** Puts a text back into the message of a project that is not on the screen any more. */
-const keepFor = (id, text) => { drafts.set(id, [text, drafts.get(id)].filter(Boolean).join('\n')); };
+const keepFor = (id, text) => keepDraft(id, [text, drafts.get(id)].filter(Boolean).join('\n'));
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
 const goBack = () => { if (backTo()) void act('open', left.id); };
 creator.onView((next) => {
@@ -1037,8 +1045,9 @@ creator.onView((next) => {
   if (other) {
     leaveSpeech();
     // What is written stays with its project.
-    if (project) drafts.set(project, by('message').value);
+    if (project) keepDraft(project, by('message').value);
     project = view.project?.id;
+    if (project && !drafts.has(project)) drafts.set(project, view.draft);
     by('message').value = drafts.get(project) ?? '';
     ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
     selected = null;
@@ -1051,6 +1060,8 @@ creator.onView((next) => {
   }
   hearSignIn();
   draw();
+  // Sent, or put back without a key.
+  if (project) keepDraft(project, by('message').value);
   if (other) begin();
 });
 creator.onNews((news) => say(news, () => act('open', news.project)));
