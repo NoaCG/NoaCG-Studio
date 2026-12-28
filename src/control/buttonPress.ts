@@ -216,14 +216,13 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
       for (const [cueId, offer] of offers) {
         const k = kept.get(cueId) ?? fresh();
         now.set(cueId, k);
+        // It offered nothing until now: a press made before this drawing was not of this offer.
+        if (offer && !k.offer) k.holdUntil = Math.max(k.holdUntil, at);
         k.offer = offer;
         if (!offer || offer === k.was) continue;
         const first = k.was === null;
         k.was = offer;
-        if (first) {
-          k.holdUntil = at;
-          continue;
-        }
+        if (first) continue;
         k.turns += 1;
         // The turn that this page's own press asked for is no surprise, unless it comes late.
         const { asked } = k;

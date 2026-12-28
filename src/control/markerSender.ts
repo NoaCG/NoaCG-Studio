@@ -53,7 +53,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
   const toCome = new Map<string, { graphic: string; n: number; over: boolean }>();
   /** Per graphic, the presses not answered yet: a row settles a press for the marker, not for this. */
   const waiting = new Map<string, Set<number>>();
-  /** Per graphic, the cue rows of other screens heard, a null one (an Out) left out. */
+  /** Per graphic, the cue rows of other screens heard, a null one (an Out) left out, since this sender's last press
+   *  there left. */
   const others = new Map<string, number>();
   const landedOn = (graphic: string, n: number) => newestLanded.set(graphic, Math.max(newestLanded.get(graphic) ?? 0, n));
 
@@ -99,6 +100,7 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       for (const m of pressed) {
         markers = pressMarker(markers, live, m.graphic, m.n, m.cue);
         own.set(m.oid, m);
+        others.delete(m.graphic);
         waiting.set(m.graphic, (waiting.get(m.graphic) ?? new Set()).add(m.n));
       }
       for (const old of own.keys()) {
@@ -187,7 +189,7 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       const track = markers[graphic];
       return !track ? (deps.live()[graphic] ?? null) : track.landed ? track.landed.cue : track.before;
     },
-    /** How many cues other screens were heard to put there. */
+    /** How many cues other screens were heard to put there since this sender's last press there left. */
     othersHeard: (graphic: string): number => others.get(graphic) ?? 0,
     /** The graphics a marker press of this page is out on, its answer not back yet. */
     out: (): string[] => [...waiting.keys()],

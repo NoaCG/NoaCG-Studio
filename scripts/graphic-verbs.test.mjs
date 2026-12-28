@@ -6569,6 +6569,21 @@ async function buttonsOn(r, cues) {
 }
 const BUTTON_CUES = () => [graphicCue('c1', 'Strap'), graphicCue('c2', 'Strap')];
 
+test('a dashboard button: another screen\'s cue ends a Take given up only if it was heard after that Take left the page', async () => {
+  for (const [before, word] of [[true, 'No reply'], [false, 'Off air']]) {
+    const r = slowRig({ fast: true, liveCue: {} });
+    const b = await buttonsOn(r, [slowCue('c1', 'Strap'), graphicCue('x', 'Strap')]);
+    await b.press('c1');
+    if (!before) await release(r);
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'x', oid: 'theirs' } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'x' } } }));
+    if (before) await release(r);
+    assert.equal(plays(r).length, 1);
+    await b.answer(0, Object.assign(new Error('no answer'), { unanswered: true, dropped: true, items: r.sends[0].batches[0] }));
+    assert.equal(b.state('c1').word, word);
+  }
+});
+
 test('a dashboard button: Out during the save of its own Take, and the Take is never sent', async () => {
   const r = slowRig({ fast: true, liveCue: {} });
   const cue = slowCue('c1', 'Strap');

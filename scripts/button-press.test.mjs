@@ -230,6 +230,20 @@ test('a press made while the button still said Checking is held, though the brow
     await b.wait(10);
     await b.press('A');
     assert.deepEqual(b.log, [up ? 'out A' : 'take A']);
+    // Checking once more, as after a publish.
+    await b.last()[up ? 'fails' : 'lands']();
+    await b.wait(1000);
+    const shown = b.state('A').offer;
+    b.page.read = false;
+    b.draw();
+    const again = b.now();
+    await b.wait(100);
+    b.page.read = true;
+    b.draw();
+    await b.press('A', 'A', again);
+    assert.equal(b.log.length, 1);
+    await b.press('A');
+    assert.equal(b.log.at(-1), `${shown} A`);
   }
 });
 

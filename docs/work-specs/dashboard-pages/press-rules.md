@@ -11,7 +11,7 @@ waiting Take never follows a later Out, and an Out leaves another graphic's Take
 - `src/control/dockPress.ts` is extended, not copied (R6): it judges, marks and keeps a press's sentence for 6 seconds. The board has a
   `createDockPresses` of its own, as the multiview's cards have, so the dock, Operate and the multiview cannot be affected.
 - `src/control/takesOut.ts` is the one owner of "a Take of this cue has no answer". It gets one method (R4), and asks what was last heard.
-- `src/control/markerSender.ts` gets two read-only methods, `heardUp(graphic)` and `othersHeard(graphic)`, how many cues other screens were heard to put there; `graphicVerbs.ts` hands them on with `onLayer`, the cue there once this page's presses still out land.
+- `src/control/markerSender.ts` gets two read-only methods, `heardUp(graphic)` and `othersHeard(graphic)`, how many cues other screens were heard to put there since this page's last press there left; `graphicVerbs.ts` hands them on with `onLayer`, the cue there once this page's presses still out land.
 - `takeTurned.ts` lends its sentence and its 0.7 s, `takeBounce.ts` its 0.4 s, `pinState` (`pinChips.ts`) its words.
 - No new command, table, server function or timer that sends.
 
@@ -47,7 +47,8 @@ The first line that fits:
 ## R2. What a press holds
 
 - **Down** (pointer, or Enter without auto-repeat) notes the cue, its graphic, the offer *as drawn*, and how many times that offer has turned. One press is held at a time:
-  another finger's down and up are ignored and do not end it. The same finger down again has lost its up, and its new press counts.
+  another finger's down and up are ignored and do not end it. The mouse or the same key down again has lost its up, and its new press counts. A touch has a new
+  `pointerId` each time, so for a finger only an up or a cancel ends the press held.
 - **Up on the same button** runs only if all of it is still true, read from the newest state and not from the last drawing. Otherwise nothing is sent and
   the button and the status line say: "<name> changed while you pressed, so nothing was sent."
 - Up elsewhere, a cancelled pointer, a page turn, Arrange opening, or the window losing focus: nothing, without a word.
@@ -57,7 +58,7 @@ The first line that fits:
 ## R3. Just after a turn
 
 Asked at down, with the time of the event itself, so a press the browser delivers late is judged by when it was made. One made
-before the first drawing that offered anything (on "Checking") is held with the sentence of R2. In this order:
+while the button offered nothing (on "Checking"), delivered after it did, is held with a sentence. In this order:
 
 1. **The second half of a double click.** Less than 0.4 s after the last press of this cue on the board that sent something, or after the turn that press asked for was drawn:
    nothing, without a word. For Take and for Out. In a run of clicks after an own Out each starts this wait again once the button offers Take.
@@ -82,7 +83,7 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 - Never answered: "No reply" for up to 30 s (`UNCONFIRMED_MS`), then the air's state, with dockPress's own sentence.
 - **It ends sooner, for good,** when an Out of the graphic or an All out from this page lands that was pressed after it, or when another cue is heard on the graphic. The Takes
   an Out ends are noted at the Out's press (`takesOut.ending()` returns what to call when it lands, with the graphics taken off), so its answer never ends a Take pressed after it. Another cue heard
-  counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard while the Take was still being sent, once that is given up. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
+  counts from the moment the Take was given up without an answer: what was up before says nothing. Another screen's cue also counts when it was heard after the Take had left the page (not while it waited for its save), once that is given up. It ends only a Take that was never answered, not one still being sent: with B pressed, then A, B's answer must not end A's Take. Without this rule the button would say "No reply" for 30 s after a good Out, and the cue could not be taken.
 
 ## R5. Out
 
@@ -126,7 +127,8 @@ deploys: no effect; no page calls the module until step 3.
 - On the board's own `dockPress`: `reconcile((cue) => heardUp === cue)` (null for a cue that is gone) whenever the air changes, or a Take heard late still ends in "was not confirmed"; `dispose` with the page.
 - `pressGraphic` answers null when the cue or its graphic is gone: `send` turns that into a sentence. It also gives the board's own words to a Take dropped as late, which
   today says "press Play again".
-- The `pointerId` with `down` and `up`, and the key's name for Enter.
+- The `pointerId` with `down` and `up`, and the key's name for Enter. `pointerup`, `pointercancel` and `keyup` are heard on the window, not on the button: one
+  removed under the finger would lose its up, and every later touch on the board would do nothing. With a test of exactly that.
 - `takesOut`'s `heardUp`, `others`, `next` and `ended` where it is made, and `reconcile` also when
   the answer to a press comes.
 - A real click of the mouse or Enter comes after its own up: only one with no down goes to `click`. A lost up is a `cancel`.
