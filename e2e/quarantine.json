@@ -6,6 +6,11 @@
       "since": "2026-12-27",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52166043838"
+    },
+    "e2e/ograf-library.spec.ts": {
+      "since": "2026-12-28",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52190684759"
     }
   },
   "released": {
