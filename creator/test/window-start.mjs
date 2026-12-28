@@ -35,7 +35,11 @@ void start({
     documents: path.join(root, 'documents'),
     home: root,
     agents: [{ id: 'stand-in', name: 'Stand-in', needs: 'Needs a test', ways: [{ name: 'Sign in', is: true }], mode: 'default', auto: 'review', adapter: 'stand-in', asks: 'makes graphics without asking. It asks before every command.', unprotected: 'Nothing holds back a command that you allow.' }],
-    look: async () => (fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' }),
+    // On a slow computer the first answer takes a while.
+    look: async () => {
+      while (fs.existsSync(path.join(root, 'slow.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); });
+      return fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' };
+    },
     // What the agent's own sign-in would do and say.
     signedIn: async () => ({ yes: true, no: false }[fs.readFileSync(path.join(root, 'signed.txt'), { encoding: 'utf8', flag: 'a+' })] ?? null),
     signIn: async () => { fs.writeFileSync(path.join(root, 'signing.txt'), ''); while (fs.existsSync(path.join(root, 'signing.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); }); },

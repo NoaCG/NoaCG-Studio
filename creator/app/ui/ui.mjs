@@ -926,6 +926,8 @@ function stateOf(one, needed) {
 }
 
 let at = null; // the button in the list that the keyboard was on last
+let early = false; // the keyboard is on "Continue" only because the list had no button yet
+for (const press of ['keydown', 'pointerdown']) document.addEventListener(press, () => { early = false; }, true);
 function drawAgents(needed) {
   const list = by('agents');
   const { activeElement } = document;
@@ -948,7 +950,7 @@ function drawAgents(needed) {
     ...(view.agents.some((one) => one.problem) ? [make('button', { class: 'quiet', onclick: () => act('agents') }, 'Look again')] : []),
   );
   // The keyboard stays where it was, though the buttons are new ones.
-  const lost = document.activeElement === document.body;
+  const lost = document.activeElement === document.body || (early && document.activeElement === by('without'));
   if (signing || !lost || !(held || needed) || (needed && document.querySelector('dialog[open]'))) return;
   const buttons = [...list.querySelectorAll('.row button:enabled')];
   (buttons.find((one) => at && one.closest('.row').dataset.id === at.id && one.textContent === at.text) ?? buttons.find((one) => at && one.closest('.row').dataset.id === at.id) ?? (needed ? buttons[0] : null))?.focus();
@@ -1070,7 +1072,8 @@ new ResizeObserver(fit).observe(by('room'));
 function begin() {
   if (document.querySelector('dialog[open]')) return;
   askName(false);
-  if (first === 'agents') (by('agents').querySelector('.row button:enabled') ?? by('without')).focus();
+  early = first === 'agents' && !by('agents').querySelector('.row button:enabled');
+  if (first === 'agents') (early ? by('without') : by('agents').querySelector('.row button:enabled')).focus();
   else by(project ? 'message' : 'newproject').focus();
 }
 /** The name is asked for once a new project is wanted. */
