@@ -8,13 +8,22 @@
 .pd-views button[aria-pressed='true'],
 .pd-strip button[aria-pressed='true'],
 .pd-side button[aria-pressed='true']:not(.pd-swatch) { background: #e8ecf3; border-color: #e8ecf3; color: #0b0d11; font-weight: 600; }
+/* A narrower header has one of the two, the view to go to, in the place of + New graphic (the rundown
+   has that too): ■ All out is never what gives way. */
+@media (max-width: 1365px) {
+  .pd-views { margin-left: 0; }
+  .pd-views button { width: 92px; padding: 5px 0; }
+  .pd-views button:is(:first-child, :last-child) { margin: 0; border-radius: 6px; }
+  .pd-views button[aria-pressed='true'], .pd-header:has(.pd-views) .shell-door:not([data-door='home']) { display: none; }
+}
 
 .pd-board { flex: 1 1 auto; min-height: 200px; min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 
 /* The page strip. It never moves: the name has one width, whatever it says. */
 .pd-strip { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 14px; }
-.pd-strip button { min-height: 36px; font-size: 13px; }
+.pd-strip button { min-height: 36px; font-size: 13px; white-space: nowrap; }
 .pd-strip-space { flex: 1; }
+.pd-strip > button, .pd-strip-arrow { flex: none; }
 .pd-strip-pages { display: flex; gap: 4px; min-width: 0; }
 .pd-strip-arrow { position: relative; min-width: 40px; padding: 0; font-size: 20px !important; line-height: 1; }
 .pd-strip-host { position: relative; min-width: 0; }
@@ -30,7 +39,7 @@
 .pd-strip-list > div > button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; background: transparent; border-color: transparent; }
 .pd-strip-list > div > button:hover { background: var(--bg-3); }
 .pd-strip-list > div > button[aria-current] { background: rgba(207, 216, 230, 0.16); font-weight: 600; }
-.pd-strip-edit { border-top: 1px solid var(--border); margin-top: 6px; padding: 8px 4px 2px; display: grid; gap: 8px; }
+.pd-strip-edit { position: sticky; bottom: -6px; background: var(--bg-2); border-top: 1px solid var(--border); margin-top: 6px; padding: 8px 4px 2px; display: grid; gap: 8px; }
 
 /* The open page: groups side by side where they fit. */
 .pd-board-page { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 6px 10px; padding: 0 14px 12px; }

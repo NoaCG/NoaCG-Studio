@@ -20,9 +20,9 @@ export function readDashboardView(showId: string): DashboardView {
   return { view: saved.view === 'dashboard' ? 'dashboard' : 'rundown', page: typeof saved.page === 'string' ? saved.page : null, folded: saved.folded === true };
 }
 
-export function writeDashboardView(showId: string, view: DashboardView): void {
+export function writeDashboardView(showId: string, patch: Partial<DashboardView>): void {
   try {
-    localStorage.setItem(key(showId), JSON.stringify(view));
+    localStorage.setItem(key(showId), JSON.stringify({ ...readDashboardView(showId), ...patch }));
   } catch {
     // No room, or no storage: it lasts until the page is closed.
   }

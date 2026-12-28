@@ -6,6 +6,7 @@ import { addButton, addGroup, addPage, fillFromRundown, hasButtons, nearestPage,
 import { isGraphicCue } from '../../model/controlCue';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonOffer, type ButtonState } from '../../control/buttonPress';
 import type { DockOutcome } from '../../control/dockPress';
+import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
 import { pressIdentities } from '../../model/cueShortcuts';
 import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
 import { useBoardPresses } from './useBoardPresses';
@@ -61,15 +62,17 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   const drawnPages = useRef<{ ids: string[]; id: string | null; name: string }>({ ids: [], id: null, name: '' });
   /** This page made the last change itself. */
   const ownEdit = useRef(false);
-  const openId = nearestPage(pages, state.page, drawnPages.current.ids);
+  const [kept, setKept] = useState(() => readDashboardView(show.id).page);
+  const keep = (id: string | null) => { setKept(id); writeDashboardView(show.id, { page: id }); };
+  const openId = nearestPage(pages, kept, drawnPages.current.ids);
   const at = pages.findIndex((p) => p.id === openId);
   const page = at < 0 ? null : pages[at];
   useEffect(() => {
     const was = drawnPages.current;
     drawnPages.current = { ids: pages.map((p) => p.id), id: openId, name: page?.name ?? '' };
-    if (was.id && was.id === state.page && openId !== was.id) {
+    if (was.id && was.id === kept && openId !== was.id) {
       if (!ownEdit.current) note(`${was.name || 'The open page'} was deleted on another screen.`);
-      remember({ page: openId });
+      keep(openId);
     }
     ownEdit.current = false;
   });
@@ -99,6 +102,9 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   const [redos, setRedos] = useState<PagesStep[]>([]);
   const [chosen, setChosen] = useState<Chosen>(null);
   const [listed, setListed] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  // A long list opens at the open page.
+  useEffect(() => { if (listed) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [listed]);
   /** The group a cue pressed in the list goes to. */
   const [into, setInto] = useState<string | null>(null);
   useEffect(() => {
@@ -141,7 +147,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   const open = (id: string | null) => {
     setChosen(null);
     setInto(null);
-    remember({ page: id });
+    keep(id);
   };
   const turn = (by: -1 | 1) => {
     const next = pages[at + by];
@@ -203,7 +209,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
               {page && <small>{at + 1} of {pages.length}</small>}
             </button>
             <LibMenu open={listed && !!page} onClose={() => setListed(false)} surface="pd-strip-list" role={arranging ? 'group' : 'menu'} testid="dashboard-pages">
-              <div data-holds-keys="">
+              <div ref={list} data-holds-keys="">
                 {pages.map((p, i) => (
                   <button key={p.id} type="button" role={arranging ? undefined : 'menuitem'} aria-current={p.id === openId ? 'page' : undefined} className={onAir(p) ? 'pd-dot' : undefined} onClick={() => { open(p.id); if (!arranging) setListed(false); }} data-testid="dashboard-page-item">
                     {i + 1}. {nameOf(p)}

@@ -16,7 +16,8 @@ arranging send nothing. No graphic on air is loaded again by any of them.
 
 ## B3. The page that is open
 
-- It belongs to this computer, with the view and the fold, by production.
+- It belongs to this computer, with the view and the fold, by production. It is the board's own state: turning a page draws the board alone.
+- Up to 900 px wide, where the production page is one column, there is no board and no switch.
 - Page Up and Page Down turn the page, not while text is typed, a dialog or a menu is open, or a cue of the show has that key.
 - A press is over when the page turns: a finger that is down then sends nothing.
 - When somebody else deletes the open page, the nearest one shows and the status line says so.

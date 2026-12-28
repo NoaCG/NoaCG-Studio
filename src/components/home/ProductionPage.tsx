@@ -6699,6 +6699,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const board = dashboard?.view === 'dashboard' && (
     <PanelBoundary name="dashboard">
       <Dashboard
+        key={show.id}
         show={show}
         state={dashboard}
         facts={boardFacts}
