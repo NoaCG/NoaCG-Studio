@@ -632,6 +632,7 @@ test('the model of a project never changes by itself, also when the agent begins
   usual({ behind: 'Small' });
   await bench.newConversation();
   assert.deepEqual(await said(), ['large-3', 'large-3']);
+  assert.equal((await bench.view()).notice, null);
   // Another project begins with what the agent takes by itself, and that is said beside its name.
   usual({ own: 'small' });
   await bench.create('Second');

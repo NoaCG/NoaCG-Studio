@@ -407,7 +407,7 @@ export class Workbench {
    *  change at any time, by its settings or for another project. */
   async #stayWith(open, agent) {
     const { project } = open;
-    const model = this.#modelToSend(open, agent);
+    const model = this.#model(open, agent.id);
     // One that is not offered now can come back, as after a change between an account and a key. Only the person changes it.
     if (!model || project.modelNames?.[agent.id]) return;
     await this.rememberFor(project.id, { models: { ...project.models, [agent.id]: model }, modelNames: { ...project.modelNames, [agent.id]: this.#nameOf(agent.id, model) } }).catch(() => { /* the same again with the next message */ });
