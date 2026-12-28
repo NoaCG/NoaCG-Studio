@@ -88,7 +88,8 @@ import { obsSceneWarning, type ObsScenesLook } from '../../control/obsSceneSend'
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 import { said } from '../../control/practiceWords';
-import { IconLayers } from '../icons';
+import { IconLayers, IconPin } from '../icons';
+import { pinnedCues } from '../../control/pinChips';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
 export function nameList(names: string[]): string {
@@ -369,7 +370,7 @@ export default function CueRundown({
   onPinItem: (item: PinnedItem, pinned: boolean) => void;
   onPin: (graphic: string, pinned: boolean) => void;
   /** One Pin for a cue and its graphic's live controls in place of the two (#4685), on trial. */
-  onePin?: { pinned: (cue: ShowCue) => boolean; press: (cue: ShowCue, pinned: boolean) => void };
+  onePin?: (cue: ShowCue, pinned: boolean) => void;
   playoutItemFor: (cue: ShowCue) => PlayoutItem | null;
   /** Where a Play-through folder plays, `2-10`. */
   folderSlotOf: (folder: ShowFolder) => string;
@@ -437,6 +438,7 @@ export default function CueRundown({
   // NEWEST FIRST (a copy): `library` itself feeds the credits and the pool in stored order.
   const libraryNewestFirst = useMemo(() => newestFirst(library), [library]);
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
+  const pinnedIds = pinnedCues(cues, pinnedItems, pinnedGraphics, (cue) => (isGraphicCue(cue) ? cueGraphicName(cue) : null));
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
   const sceneIds = useMemo(() => new Set(sceneCues.keys()), [sceneCues]);
   /** Each cue's further scenes (obs-overlay-default AC-4, D4), by cue id: where else it shows, and
@@ -1376,6 +1378,12 @@ export default function CueRundown({
                     ✥
                   </span>
                 )}
+                {/* PINNED: its Play or its buttons stand on the page beside the rundown. */}
+                {pinnedIds.has(cue.id) && (
+                  <span className="pd-cue-mark pd-cue-pinned" role="img" aria-label="Pinned" title="Pinned" data-testid="cue-pinned-mark">
+                    <IconPin size={11} />
+                  </span>
+                )}
                 {/* The OPERATOR NOTE ("after the intro") is a mark with the note in its tooltip
                     and its accessible name, so it is announced with the row. */}
                 {view.note && (
@@ -1593,10 +1601,10 @@ export default function CueRundown({
                   <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={cueColor(undefined, show.graphicColors?.[cue.sourceId], routeTone)} onPreview={color => onAccentPreview(cue.id, color)} />
                   {/* The PIN STRIP (show-control-surfaces AC-1): this cue as a chip with its own Play and Out. */}
                   {(() => {
-                    const cuePinned = onePin ? onePin.pinned(cue) : pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id);
+                    const cuePinned = onePin ? pinnedIds.has(cue.id) : pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id);
                     if (onePin) {
                       return (
-                        <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onePin.press(cue, !cuePinned); }}>
+                        <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onePin(cue, !cuePinned); }}>
                           {cuePinned ? 'Unpin' : 'Pin'}
                         </button>
                       );

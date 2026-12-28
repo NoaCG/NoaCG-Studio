@@ -2509,6 +2509,7 @@ span.pd-mv-name { cursor: default; }
   color: var(--text-dim);
 }
 .pd-cue-mark { flex: none; font-size: 12px; color: var(--text-dim); }
+.pd-cue-pinned { display: inline-flex; align-self: center; }
 /* A data problem's mark (#2248): amber, at the marks' size rather than the warning text's. */
 .pd-cue-mark.status-warn { font-size: 12px; color: var(--amber); }
 /* NEXT ON SERVER after the name (plan §6.2): the clip waits on its slot behind the one playing. The

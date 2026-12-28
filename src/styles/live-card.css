@@ -63,7 +63,7 @@
 .pd-card .pd-action.destructive:disabled { border-color: #6b4a33; color: var(--quiet); }
 /* A press's mark sits in the button's corner, so it widens nothing. */
 .pd-card .pd-action[data-press] { position: relative; }
-.pd-card .pd-action[data-press]::after { position: absolute; top: 2px; right: 3px; margin: 0; font-size: 9px; line-height: 1; }
+.pd-card .pd-action[data-press]::after { position: absolute; top: 1px; right: 1px; margin: 0; font-size: 8px; line-height: 1; }
 .pd-card .pd-action.pd-action:is([data-press='unheard'], [data-press='unknown']) { border-color: var(--amber); }
 .pd-card .pd-action.pd-action:is([data-press='refused'], [data-press='failed']) { border-color: var(--danger); }
 /* A button that reads a name from air holds its place; beside its team it says only its own word. */

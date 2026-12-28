@@ -153,9 +153,19 @@ export function cardPlays(cues: readonly ShowCue[], now: { several: boolean; up:
   }));
 }
 
-/** Whether the one Pin reads "Unpin" on a cue's row: the cue is pinned, or its graphic is and no cue of
- *  it is. `own`: the graphic's cues as the rundown has them, so a deleted one's pin says nothing. */
-export function onePinned(cueId: string, own: readonly string[], pins: readonly PinnedItem[], graphicPinned: boolean): boolean {
-  const pinned = (id: string) => pins.some((p) => p.kind === 'cue' && p.id === id);
-  return pinned(cueId) || (graphicPinned && !own.some(pinned));
+/** The cues that are pinned, as a row's mark and the one Pin read it: each pinned cue, and every cue of a
+ *  graphic whose live controls are pinned and which has no pinned cue of its own. A deleted cue's pin says
+ *  nothing. One pass, for a rundown of any length. */
+export function pinnedCues(cues: readonly ShowCue[], pins: readonly PinnedItem[], pinnedGraphics: readonly string[], graphicOf: (cue: ShowCue) => string | null): ReadonlySet<string> {
+  const own = new Set(pins.flatMap((p) => (p.kind === 'cue' ? [p.id] : [])));
+  const pinned = new Set<string>();
+  const named = new Set<string | null>();
+  for (const cue of cues) {
+    if (!own.has(cue.id)) continue;
+    pinned.add(cue.id);
+    named.add(graphicOf(cue));
+  }
+  const whole = new Set(pinnedGraphics.filter((graphic) => !named.has(graphic)));
+  if (whole.size > 0) for (const cue of cues) if (whole.has(graphicOf(cue) ?? '')) pinned.add(cue.id);
+  return pinned;
 }

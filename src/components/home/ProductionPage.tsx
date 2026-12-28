@@ -370,7 +370,7 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
-import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
+import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
 import { createTakesOut } from '../../control/takesOut';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
@@ -5678,18 +5678,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     else if (!pinned) setNote(`✓ Unpinned ${names.join(', ')}`);
   };
   const isCuePinned = (cueId: string) => pinnedItemsOf(show.profile).some((p) => p.kind === 'cue' && p.id === cueId);
-  const onePin = {
-    pinned: (cue: ShowCue) => {
-      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-      return onePinned(cue.id, cuesOf(graphic).map((c) => c.id), pinnedItemsOf(show.profile), !!graphic && pinnedGraphicsOf(show.profile).includes(graphic));
-    },
-    press: (cue: ShowCue, pinned: boolean) => {
-      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-      if (pinned) return void writePins({ cues: [cue.id], graphic: graphic && liveGraphics.has(graphic) ? graphic : null }, true, []);
-      const others = cuesOf(graphic).some((c) => c.id !== cue.id && isCuePinned(c.id));
-      const card = !others && graphic && pinnedGraphicsOf(show.profile).includes(graphic) ? graphic : null;
-      void writePins({ cues: [cue.id], graphic: card }, false, [...new Set([...(isCuePinned(cue.id) ? [cue.label] : []), ...(card ? [card] : [])])]);
-    },
+  const onePin = (cue: ShowCue, pinned: boolean) => {
+    const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
+    if (pinned) return void writePins({ cues: [cue.id], graphic: graphic && liveGraphics.has(graphic) ? graphic : null }, true, []);
+    const others = cuesOf(graphic).some((c) => c.id !== cue.id && isCuePinned(c.id));
+    const card = !others && graphic && pinnedGraphicsOf(show.profile).includes(graphic) ? graphic : null;
+    void writePins({ cues: [cue.id], graphic: card }, false, [...new Set([...(isCuePinned(cue.id) ? [cue.label] : []), ...(card ? [card] : [])])]);
   };
   const pinCard = (graphic: string, pinned: boolean) => {
     if (pinned) return writePin(graphic, true);
