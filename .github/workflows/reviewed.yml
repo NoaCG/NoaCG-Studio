@@ -36,6 +36,16 @@ concurrency:
 permissions:
   contents: read
 
+# GitHub's code download sometimes stops without a word, and the job then waits until its own limit: the
+# change leaves the merge queue, and everything behind it starts again (three times on 2026-12-28). With
+# these two, git gives up after 30 seconds without data, and actions/checkout tries again by itself.
+# Git's limit does not cover the opening of a connection, and two downloads still stood for 12 and 20 minutes. So
+# each checkout that a landing waits for has two minutes (the slowest good one of 613 took 35 seconds) and
+# is then done once more by the step after it.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
 jobs:
   # A SKIPPED JOB COUNTS AS PASSED, so the condition below may never leave out a pull request or a
   # merge group. It skips only a dispatch on main, or one that says `require_review=false`; the
@@ -54,6 +64,11 @@ jobs:
       # No `setup-node` and no dependencies: the runner image's own Node runs a script of node
       # builtins that shells out to `gh`, which is the only tool this check needs.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
 
       - name: Wait for the review status on the pull request head
         env:

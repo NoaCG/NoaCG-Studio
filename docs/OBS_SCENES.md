@@ -125,6 +125,8 @@ every production, so OBS needs one dock, set up once.
 - If the picked production was deleted, unpublished, or you are no longer in its team, the dock says
   which and shows the list again. Nothing is sent. A production deleted, or a team left, while its
   dock is open does the same as soon as the dock hears of it.
+- A production published a moment ago in another browser can be in the list before its rundown has
+  reached OBS. The dock says so and keeps it in the list: pick it again in a moment.
 - **Switch production** under the header changes it. It is refused, with the reason, while a command
   is still being sent or is not confirmed, while the dock has not read what is on air since it opened
   or reconnected, or while a link of the production reports Program, or reports no OBS position (the

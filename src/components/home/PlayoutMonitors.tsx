@@ -63,7 +63,7 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
   // Composed once per graphic version and library, as PREVIEW's own document is: the template is a
   // fresh lookup each render, and recomposing it would reload the frame on every one.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true }), [frame.key, library]);
+  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true, redrawn: true }), [frame.key, library]);
   const latest = useRef(frame);
   latest.current = frame;
   const draw = useCallback(() => {
@@ -71,7 +71,11 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
     const win = ref.current?.contentWindow;
     postPreviewCmd(win, { cmd: 'style', vars: f.style?.vars ?? null, faces: f.style?.faces ?? '', logo: f.style?.logo });
     postPreviewCmd(win, { cmd: 'settle', data: f.settle });
-    if (f.snap) postPreviewCmd(win, snapCommand(f.snap));
+    if (!f.snap) return;
+    postPreviewCmd(win, snapCommand(f.snap));
+    // The values once more, as PROGRAM's own rebuild ends (control/airState.ts `restoreItems`): a
+    // state's call may have moved the clock they carry (#4828).
+    postPreviewCmd(win, { cmd: 'update', data: f.settle });
   }, []);
   const snapKey = frame.snap ? JSON.stringify(frame.snap) : '';
   useEffect(() => {
@@ -182,6 +186,7 @@ export default function PlayoutMonitors({
   programClip = null,
   show,
   library,
+  logos,
   programRef,
   onState,
   onWaits,
@@ -245,6 +250,8 @@ export default function PlayoutMonitors({
   programClip?: PlayoutItem | null;
   show: Show;
   library: GraphicDoc[];
+  /** ProgramStage's `logos`. */
+  logos?: ReadonlyMap<string, string>;
   programRef: Ref<ProgramStageHandle>;
   onState: (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => void;
   /** PROGRAM's held lists with a newer one waiting (ProgramStage.onWaits). */
@@ -510,7 +517,7 @@ export default function PlayoutMonitors({
   const rankOf = (z: number) => paint.indexOf(z) + 1;
   const companionFrames = previewCompanions.map((frame) => <CompanionFrame key={frame.key} frame={frame} library={library} rank={rankOf(frame.z)} />);
   const companionStage = previewCompanions.length > 0 && (
-    <div className="pd-pvw-stage" style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
+    <div className="pd-pvw-stage" inert style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
       {companionFrames}
     </div>
   );
@@ -637,6 +644,7 @@ export default function PlayoutMonitors({
             >
               <div
                 className="pd-pvw-stage"
+                inert
                 style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}
               >
                 <iframe
@@ -760,6 +768,7 @@ export default function PlayoutMonitors({
                 ref={programRef}
                 show={show}
                 library={library}
+                logos={logos}
                 empty={liveLayers.length === 0 && !(programClip && programThumb)}
                 emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp}
                 onState={onState}

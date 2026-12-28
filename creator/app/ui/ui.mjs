@@ -242,8 +242,17 @@ function done(entry, open, last) {
   else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   const fields = !offer && !bad.length && buttonsOf(entry);
   if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => draft(`Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `) }, 'Change them')));
+  // Where the person chose little movement or none, more of it is not what they want.
+  if (fields && !lost && !view.cannot.length && !['Static', 'Essential'].includes(view.style.motion)) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
+/** A press that starts a whole piece of work counts once: the button is there until the next view comes. */
+async function once(button, ...what) {
+  button.disabled = true;
+  if (await act(...what) === null) button.disabled = false;
+}
+/** Asked as plainly as this, an agent improves the movement as much as with a motion skill. */
+const betterMovement = (those) => `Make the movement of ${listOf(those.map(({ title }) => `“${title}”`))} better: how ${those.length === 1 ? 'it comes in and goes' : 'they come in and go'} out should look as if a motion designer had made it for television. Keep the look, the texts and the places as they are.`;
 /** The graphics that a message made, once somebody can try their buttons: asked about once, after that message.
  *  Of several versions one is chosen first. */
 function buttonsOf(entry) {
@@ -427,7 +436,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.style.motion, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -905,6 +914,8 @@ function drawProjects() {
 /** 'agents' is the page to sign in on, 'projects' the list. Null until it is known which one this start needs. */
 let first = null;
 let late = false; // the agents' programs took too long to say anything
+let began = false; // the first show was asked for
+let making = false; // and is not there yet
 function goTo(where) {
   first = where;
   draw();
@@ -926,6 +937,8 @@ function stateOf(one, needed) {
 }
 
 let at = null; // the button in the list that the keyboard was on last
+let early = false; // the keyboard is on "Continue" only because the list had no button yet
+for (const press of ['keydown', 'pointerdown']) document.addEventListener(press, () => { early = false; }, true);
 function drawAgents(needed) {
   const list = by('agents');
   const { activeElement } = document;
@@ -948,7 +961,7 @@ function drawAgents(needed) {
     ...(view.agents.some((one) => one.problem) ? [make('button', { class: 'quiet', onclick: () => act('agents') }, 'Look again')] : []),
   );
   // The keyboard stays where it was, though the buttons are new ones.
-  const lost = document.activeElement === document.body;
+  const lost = document.activeElement === document.body || (early && document.activeElement === by('without'));
   if (signing || !lost || !(held || needed) || (needed && document.querySelector('dialog[open]'))) return;
   const buttons = [...list.querySelectorAll('.row button:enabled')];
   (buttons.find((one) => at && one.closest('.row').dataset.id === at.id && one.textContent === at.text) ?? buttons.find((one) => at && one.closest('.row').dataset.id === at.id) ?? (needed ? buttons[0] : null))?.focus();
@@ -960,9 +973,11 @@ function draw() {
   const before = first;
   first = chooseFirst(view, first, late);
   const needed = first === 'agents';
-  by('wait').hidden = Boolean(first);
+  // The very first start: a finished show opens by itself.
+  if (first === 'projects' && view.begins && !began) { began = true; making = true; void act('begin').finally(() => { making = false; draw(); }); }
+  by('wait').hidden = Boolean(project) || (Boolean(first) && !making);
   by('needed').hidden = !needed;
-  by('projects').hidden = Boolean(project) || first !== 'projects';
+  by('projects').hidden = Boolean(project) || first !== 'projects' || making;
   by('tosignin').hidden = ready(view) || !view.agents.length || view.agents.some((one) => one.asking);
   by('work').hidden = !project;
   by('title').textContent = project?.name ?? 'NoaCG Creator';
@@ -1080,7 +1095,8 @@ new ResizeObserver(fit).observe(by('room'));
 function begin() {
   if (document.querySelector('dialog[open]')) return;
   askName(false);
-  if (first === 'agents') (by('agents').querySelector('.row button:enabled') ?? by('without')).focus();
+  early = first === 'agents' && !by('agents').querySelector('.row button:enabled');
+  if (first === 'agents') (early ? by('without') : by('agents').querySelector('.row button:enabled')).focus();
   else by(project ? 'message' : 'newproject').focus();
 }
 /** The name is asked for once a new project is wanted. */

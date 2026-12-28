@@ -33,6 +33,8 @@
 //                          productions list
 //   #/operate/<id>         the production page drawn for operating from its scenes: every scene's
 //                          graphics with their Out, and the shown scene's cues beside PREVIEW
+//   #/phone/<id>           the production page drawn for a phone: the pinned controls and nothing else
+//                          (docs/work-specs/phone-page/spec.md). Linked from nowhere yet
 //   #/join-team/<code>     join a team by its code (docs/TEAMS_PLAN.md §6) — the link a teacher
 //                          pastes in the class chat. The surface under it is Home, and the code
 //                          rides the FRAGMENT, so it is never sent to a server in a request line.
@@ -75,6 +77,7 @@ export type Route =
   | { view: 'dock'; id: string | null }
   | { view: 'multiview'; id: string }
   | { view: 'operate'; id: string }
+  | { view: 'phone'; id: string }
   | { view: 'join-team'; code: string }
   | { view: 'video' }
   | { view: 'new'; design?: string | null; step?: string | null };
@@ -105,6 +108,8 @@ export function parseRoute(hash: string): Route {
       return { view: 'dock', id: parts[1] ?? null };
     case 'operate':
       return parts[1] ? { view: 'operate', id: parts[1] } : { view: 'home', section: 'productions' };
+    case 'phone':
+      return parts[1] ? { view: 'phone', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'multiview':
       return parts[1] ? { view: 'multiview', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'join-team':
@@ -147,6 +152,8 @@ export function routeHash(route: Route): string {
       return route.id ? `#/dock/${encodeURIComponent(route.id)}` : '#/dock';
     case 'operate':
       return `#/operate/${encodeURIComponent(route.id)}`;
+    case 'phone':
+      return `#/phone/${encodeURIComponent(route.id)}`;
     case 'multiview':
       return `#/multiview/${encodeURIComponent(route.id)}`;
     case 'join-team':

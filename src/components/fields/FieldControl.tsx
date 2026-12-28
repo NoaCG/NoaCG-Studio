@@ -12,10 +12,11 @@ import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
 import { adjustedValue } from '../../control/adjustedValue';
 import { noClockValue } from '../../control/matchClockWire';
-import { listColumns, listName } from '../../control/listTable';
+import { listColumns, listLabel, listShape } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';
 import type { SharedOrder } from './handOrder';
 import { ListTable } from './ListTable';
+import { NameBox } from './NameBox';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
 /** One pickable image for an `image` field. */
@@ -47,7 +48,8 @@ export interface FieldControlProps {
    *  emptied box takes its old value back and `onEmpty` is never called. */
   setsClock?: boolean;
   /** `lines` only: the rule of a list that ranks itself, and what this device keeps the operator's
-   *  choice for it under (./ListTable.tsx), or the cue that holds it for everyone. */
+   *  choice for it under (./ListTable.tsx), or the cue that holds it for everyone. A box of names is
+   *  known by the same key (./NameBox.tsx). */
   order?: OrderRule | null;
   orderKey?: string;
   sharedOrder?: SharedOrder;
@@ -246,7 +248,8 @@ export function FieldControl(props: FieldControlProps) {
     // be pasted in at once.
     case 'lines': {
       const columns = listColumns(d);
-      if (columns) return <ListTable label={d.label} columns={columns} value={String(value)} onChange={onChange} testId={testId} order={props.order} orderKey={props.orderKey} shared={props.sharedOrder} />;
+      // Other columns are another table: nothing half typed in the old one goes on in it.
+      if (columns) return <ListTable key={columns.length} label={d.label} columns={columns} shape={listShape(d)} value={String(value)} onChange={onChange} testId={testId} order={props.order} orderKey={props.orderKey} shared={props.sharedOrder} />;
       return (
         <textarea
           rows={3}
@@ -327,6 +330,7 @@ export function FieldControl(props: FieldControlProps) {
 
     default:
       if (props.setsClock) return <ClockText {...props} />;
+      if (d.names) return <NameBox label={d.label} names={d.names} value={String(value)} onChange={onChange} testId={testId} boxKey={props.orderKey} />;
       return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} {...props.box} />;
   }
 }
@@ -349,7 +353,7 @@ export interface FieldRowProps extends FieldControlProps {
 export function FieldRow({ badge, testIdPrefix, overflow, ...props }: FieldRowProps) {
   const { descriptor: d, value, onChange } = props;
   const changed = String(value) !== String(d.defaultValue);
-  const label = listColumns(d) ? listName(d.label) : d.label;
+  const label = listColumns(d) ? listLabel(d) : d.label;
 
   return (
     <div className={`field-row${overflow ? ' field-row-over' : ''}`}>

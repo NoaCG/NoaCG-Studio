@@ -9,7 +9,8 @@ import type { BindingEntry, OfferedValue, ProductionBindings } from '../model/pr
 import { ownReaderHolds } from '../model/ownReaderHolds';
 import { preparedMessageField, ownSheetGraphics, type Show } from '../model/shows';
 import { collectionFields } from '../model/productionData';
-import { eventButtons, fieldDescriptors } from './controlModel';
+import { pressedFields } from './cellWords';
+import { fieldDescriptors } from './controlModel';
 import { fillMatches } from './fillMore';
 import { KIT_SHEETS, type KitSheet } from './kitSheets';
 import { fieldValue } from './sheetSource';
@@ -30,11 +31,6 @@ export interface SheetPlan {
   left: { graphic: string; why: string }[];
   /** Every cue value that would show another text. */
   changes: { graphic: string; cue: string; fieldId: string; from: string; to: string }[];
-}
-
-/** The fields a graphic's own buttons change: the score, a clock, a penalty. */
-export function pressedFields(js: string): Set<string> {
-  return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));
 }
 
 export function sheetView(show: Show): SheetView {

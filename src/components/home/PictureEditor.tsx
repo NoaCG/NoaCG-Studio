@@ -9,7 +9,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { SpxTemplate } from '../../model/types';
 import type { OrderRule } from '../../control/listOrder';
-import { listColumns, listEdits } from '../../control/listTable';
+import { listLines } from '../../control/listShapes';
+import { listColumns, listEdits, listShape } from '../../control/listTable';
 import { composeDocument } from '../../preview/composeDocument';
 import { framingTransform, type GraphicBox } from '../../preview/frameGraphic';
 import { postPreviewCmd, PREVIEW_BOX_TYPE } from '../../preview/previewProtocol';
@@ -35,12 +36,25 @@ export interface PictureField {
 const columnsOf = (d: FieldDescriptor, value: string): string[] =>
   listColumns(d) ?? Array.from({ length: Math.max(1, ...value.split('\n').map((line) => line.split('|').length)) }, (_, i) => `Part ${i + 1}`);
 
+/** A list's rows, and its text with one cell written, as its graphic parts the lines. */
+const editsOf = (d: FieldDescriptor, value: string) => {
+  const columns = columnsOf(d, value).length;
+  const shape = listShape(d);
+  const edits = listEdits(columns, !!shape);
+  if (!shape) return edits;
+  const lines = listLines(columns, shape.reading);
+  return {
+    rows: (text: string) => edits.rows(lines.into(text)),
+    set: (text: string, row: number, col: number, word: string) => lines.out(edits.set(lines.into(text), row, col, word), text),
+  };
+};
+
 const cellsOf = (field: PictureField, value: string): ValueCell[] => {
   const id = field.descriptor.key;
   if (field.descriptor.kind !== 'lines') return [{ field: id, row: 0, col: 0, value }];
-  return listEdits(columnsOf(field.descriptor, value).length).rows(value).flatMap((cells, row) =>
+  return editsOf(field.descriptor, value).rows(value).flatMap((cells, row) =>
     // "# Group A" is a heading: the graphic draws what stands after the mark.
-    /^\s*#/.test(cells[0]) ? [] : cells.map((cell, col) => ({ field: id, row, col, value: cell, inList: true })));
+    !listShape(field.descriptor) && /^\s*#/.test(cells[0]) ? [] : cells.map((cell, col) => ({ field: id, row, col, value: cell, inList: true })));
 };
 
 /** The fields' data with `words` in place of the cells, in their order. */
@@ -48,7 +62,7 @@ const withWords = (fields: PictureField[], values: Record<string, string>, cells
   const data = { ...values };
   for (const field of fields) {
     const id = field.descriptor.key;
-    const edits = field.descriptor.kind === 'lines' ? listEdits(columnsOf(field.descriptor, values[id]).length) : null;
+    const edits = field.descriptor.kind === 'lines' ? editsOf(field.descriptor, values[id]) : null;
     cells.forEach((cell, i) => {
       if (cell.field === id) data[id] = edits ? edits.set(data[id], cell.row, cell.col, words[i]) : words[i];
     });
@@ -108,10 +122,10 @@ type Placed = (cell: { row: number; col: number; value: string }) => { style: CS
 
 function ListBoxes({ field, placed, onDrawn, onKey }: { field: PictureField; placed: Placed; onDrawn: (id: string, value: string) => void; onKey: (e: KeyboardEvent<HTMLInputElement>) => void }) {
   const columns = columnsOf(field.descriptor, field.value);
-  const { around, drawn, drawnValue, enter, set, paste, going } = useListRows({ columns, value: field.value, onChange: field.onChange, order: field.order, orderKey: field.orderKey, shared: field.sharedOrder });
+  const { around, drawn, drawnText, enter, set, paste, going } = useListRows({ columns, shape: listShape(field.descriptor), value: field.value, onChange: field.onChange, order: field.order, orderKey: field.orderKey, shared: field.sharedOrder });
   // The picture shows the rows as they stand under the boxes, before a ranking puts them in order.
   const id = field.descriptor.key;
-  useLayoutEffect(() => onDrawn(id, drawnValue), [id, drawnValue, onDrawn]);
+  useLayoutEffect(() => onDrawn(id, drawnText), [id, drawnText, onDrawn]);
   return (
     <div className="pic-list" {...around}>
       {drawn.map((cells, row) => cells.map((cell, col) => {

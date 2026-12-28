@@ -92,6 +92,11 @@ concurrency:
 permissions:
   contents: read
 
+# Give up on a code download that has stopped, so that actions/checkout tries again (reviewed.yml has why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
 jobs:
   build:
     name: Build
@@ -102,8 +107,15 @@ jobs:
       actions: read # the merge-group run's Build on this commit, below
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           # The E2E protection check below diffs against the change's base.
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
+        with:
           fetch-depth: 0
 
       # BUILD REUSE ON MAIN, an A/B experiment (scripts/ci-build-reuse.mjs; the Rules are in
@@ -278,8 +290,15 @@ jobs:
       surfaceBlind: ${{ steps.surface.outputs.blind }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           # The plan IS a diff, so the default shallow clone has nothing to diff against.
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
+        with:
           fetch-depth: 0
 
       # The trial guided mod (cli/plugin-guide) ships in no package, so nothing else here looks at
@@ -777,6 +796,11 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
 
       - uses: actions/setup-node@v5
         with:
@@ -938,6 +962,13 @@ jobs:
       # checkout that diff fails, the edited-spec refusal goes quiet, and run 37118148332 did exactly
       # that ("Invalid symmetric difference expression").
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           fetch-depth: 0
 
@@ -1047,6 +1078,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
 
       - uses: actions/setup-node@v5
         with:
@@ -1093,6 +1129,11 @@ jobs:
       CLAUDE_CODE_VERSION: ${{ matrix.claude-code }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1129,6 +1170,9 @@ jobs:
     needs: plan
     if: ${{ needs.plan.outputs.creator == 'true' }}
     uses: ./.github/workflows/creator.yml
+    permissions:
+      contents: read
+      issues: write # only its job `second-try` takes it
 
   factory:
     name: Factory gates
@@ -1136,6 +1180,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
 
       - uses: actions/setup-node@v5
         with:
@@ -1231,6 +1280,11 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
 
       - uses: actions/setup-node@v5
         with:
@@ -1309,6 +1363,13 @@ jobs:
       # capacity summary below reads the spec headers and the durations table, and diffs this
       # change against the main it was merged onto.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           fetch-depth: 0
 
@@ -1402,6 +1463,11 @@ jobs:
       SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1437,6 +1503,11 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1517,8 +1588,15 @@ jobs:
       SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           # Production's build commit and the Companion tags are read from history.
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
+        with:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
@@ -1579,6 +1657,13 @@ jobs:
       # rolling issue, the quarantine entry, the revert - is the `after-gate` job below, which
       # carries the write scopes and runs only on main and in the merge group.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           sparse-checkout: scripts
 
@@ -1835,9 +1920,17 @@ jobs:
           permission-statuses: write
 
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           fetch-depth: 60
           # The quarantine and revert pushes use this credential.
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
+        with:
+          fetch-depth: 60
           token: ${{ steps.bot.outputs.token || github.token }}
 
       # THE FLAKE GOES ON THE RECORD. The retry passed, so the gate passed; the specs it re-ran

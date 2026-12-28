@@ -6,11 +6,17 @@ The newest version stands first. Its section is the text of its release page.
 
 The first version for everybody to try. It is an alpha: expect faults, and check every graphic before a show.
 
+- The first start opens a small finished show that you can change right away. The same set, Basics, stands first under
+  Templates: names, a topic, a list, a corner mark, a title, a starting soon screen and a last one. Choose one color and
+  one typeface for all of it.
+- Change a color once, and it changes in every graphic that has the same one.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
+- Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.
 - Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan, and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
 - Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
