@@ -1014,6 +1014,17 @@ test('the lit row stays with its competitor when the order changes, on every sta
       win.noacgSnap({ main: b.state });
       await beat();
       r.instant = lit();
+      // An overtake before the press is drawn: from another light, and from a level board.
+      r.sameFrame = [];
+      for (const state of [b.state, 'enter']) {
+        await start(three, '1');
+        win.noacgSnap({ main: state });
+        await beat();
+        win.noacgDispatch(b.event, { [b.field]: '2' });
+        send(['BEN', 'ANNA', 'CARA']);
+        await beat();
+        r.sameFrame.push(lit());
+      }
       // Another number in an update asks for its place in the list as it is now.
       send(null, '3');
       r.changed = lit();
@@ -1103,7 +1114,7 @@ test('the lit row stays with its competitor when the order changes, on every sta
   expect(Object.keys(run)).toEqual(['st01', 'st02', 'st03', 'st04', 'tt01', 'tt02', 'tt03', 'tt04']);
   for (const [id, board] of Object.entries(run)) {
     expect(board, id).toEqual({
-      first: 'ANNA', overtaken: 'ANNA', settled: 'ANNA', again: 'BEN', instant: 'BEN', changed: 'CARA',
+      first: 'ANNA', overtaken: 'ANNA', settled: 'ANNA', again: 'BEN', instant: 'BEN', sameFrame: ['BEN', 'BEN'], changed: 'CARA',
       left: 'nobody, level', newcomer: 'nobody, level', returned: 'BEN', corrected: 'BENN', replaced: 'FAY',
       refilled: 'BEN', arriving: 'ANNA, level', arrived: 'BEN', pressedFirst: 'GUS', ends: ['CARA', 'ANNA', 'ANNA'], twins: ['TBD', 3],
       named: 'BEN', namedMoved: 'Ben', namedLeft: 'nobody, level', namedBack: 'BEN', unknown: 'nobody, level',

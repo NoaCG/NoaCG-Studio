@@ -366,7 +366,8 @@ function spotlightRow() {
   return lightRow();
 }
 
-// Whether a press waits for that call: an instant one is settled by a snap before its own call comes.
+// That call comes with the next frame, and an update or a snap may come before it. So who a press
+// means is found at the press. True while that is still to be done.
 var litPressed = false;
 if (typeof noacgDispatch === 'function') {
   var litDispatch = noacgDispatch;
@@ -374,7 +375,11 @@ if (typeof noacgDispatch === 'function') {
     if (event !== '${event}') return litDispatch.apply(this, arguments);
     litPressed = true;
     var taken = litDispatch.apply(this, arguments);
-    if (!taken) litPressed = false;  // refused: nothing was pressed
+    if (taken && litPressed) {
+      litPick = null;
+      litRow();
+    }
+    litPressed = false;
     return taken;
   };
 }`;
