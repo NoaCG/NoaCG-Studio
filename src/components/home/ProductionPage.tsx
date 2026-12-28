@@ -119,7 +119,7 @@ import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type C
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSettingFields, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -341,7 +341,6 @@ import { useSignInCarry } from './useSignInCarry';
 import { prepareBring, useBroughtProduction } from './useSignInBring';
 import { takePublishOnOpen } from './signInBringNote';
 import { BRING_REASON, BRING_TO_PUBLISH_REASON, offersBring } from './bringOnSignIn';
-import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { followShowRecord } from '../../backend/savedRevision';
 import { useAuthUi } from '../auth/authUi';
 import ActionLog from './ActionLog';
@@ -420,6 +419,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
+import { useProductionLookup } from './useProductionLookup';
 import { usePublishedMoved } from './usePublishedMoved';
 import { otherDesigns } from '../../control/airDesign';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
@@ -826,6 +826,8 @@ function entitiesIn(recipe: CollectionRecipe, tree: object): ReturnType<typeof c
   return byRecipe.get(key)!;
 }
 const airedOf = (air: AirPart) => air.aired;
+const clocksOf = (air: AirPart) => air.clocks;
+const speakingOf = (air: AirPart) => air.speaking;
 const NO_LOOKS: AppliedLooks = {};
 /** The unsent entry a waiting place-and-size change adds: no field has this id. */
 const PLACE_UNSENT = '@place';
@@ -993,36 +995,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
   const followAs = (dock || runsOnly) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
   useEffect(() => (followAs ? followShowRecord(() => loadShows().find((s) => s.id === id) ?? null) : undefined), [followAs, id]);
-  /**
-   * A PRODUCTION LINK OPENED COLD. `noacg save --production` prints `#/production/<id>`, so the
-   * reader is very often a browser that has not pulled the record yet, or one nobody has signed
-   * into. "Not in this browser" is then not "no such production": ask the cloud first, as the
-   * graphic link does (backend/graphicWhenSynced.ts). Offline there is nowhere else to look.
-   */
-  const hasShow = !!show;
-  const [lookup, setLookup] = useState<'looking' | 'unknown' | 'needs-sign-in'>(() =>
-    backendConfigured ? 'looking' : 'unknown',
-  );
-  useEffect(() => {
-    if (hasShow || !backendConfigured) return;
-    setLookup('looking');
-    let live = true;
-    void productionWhenSynced(id).then((found) => {
-      if (!live) return;
-      if (found.status === 'found') setShows(loadShows());
-      else setLookup(found.status);
-    });
-    return () => {
-      live = false;
-    };
-    // authStatus re-asks once the session resolves, and after a sign-in from the prompt below.
-  }, [id, hasShow, backendConfigured, authStatus]);
+  const readShows = useCallback(() => setShows(loadShows()), []);
+  const lookup = useProductionLookup({ id, hasShow: !!show, backendConfigured, authStatus, onFound: readShows });
   const replaceRoute = useRouter((s) => s.replace);
   const openCarried = useCallback((made: string) => {
     setShows(loadShows());
     replaceRoute({ view: 'production', id: made });
   }, [replaceRoute]);
-  useSignInCarry({ routeId: id, show, backendConfigured, authStatus, user, lookedUp: lookup === 'unknown', open: openCarried });
+  useSignInCarry({ routeId: id, show, backendConfigured, authStatus, user, lookedUp: lookup.status === 'unknown', open: openCarried });
   const [accentPreview, setAccentPreview] = useState<{ productionId: string; cueId: string; color: string } | null>(null);
   /** The account's "Use CasparCG in new productions": it decides the CasparCG switch of a new
    *  production until the operator sets it (model/outputSetup.ts), so only a production whose
@@ -1216,6 +1196,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const pressMarks = useMemo(() => createPressMarks(session.air), [session]);
   useEffect(() => pressMarks.follow(), [pressMarks]);
   const airedData = usePacedPart(session.air, airedOf);
+  const programClocks = usePacedPart(session.air, clocksOf);
+  const programSpeaking = usePacedPart(session.air, speakingOf);
   const airedRef = useRef(airedData);
   airedRef.current = airedData;
   /** When a choice's on-air mark can be trusted: not between this page's send to a graphic and its
@@ -4268,7 +4250,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // (deleted, or its team left) is told to the dock, which names it and shows the list, rather than
   // stranding the operator on "not found" with no way to switch. A record that never arrived is told
   // apart from one that was open here (#4774).
-  const recordGone = !show && lookup === 'unknown' && teamShowsStatus() !== 'loading';
+  const recordGone = !show && lookup.status === 'unknown' && teamShowsStatus() !== 'loading';
   const dockLost = dockSwitch?.lost;
   const recordWasHeld = useRef(false);
   if (show) recordWasHeld.current = true;
@@ -4290,10 +4272,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A TEAM production opened cold - a teammate's link, a reload - arrives with the first team
     // fetch, a moment after this page. Saying "no longer exists" for that moment, or while the
     // cloud is still being asked, tells somebody their work is gone.
+    // A first "no" is asked again before it is said: another browser may still be saving it (#4840).
     // No session token while the auth state is still resolving is not yet an answer either.
     const opening =
-      lookup === 'looking' || teamShowsStatus() === 'loading' || (lookup === 'needs-sign-in' && authStatus === 'loading');
-    const signIn = !opening && lookup === 'needs-sign-in';
+      lookup.looking || teamShowsStatus() === 'loading' || (lookup.status === 'needs-sign-in' && authStatus === 'loading');
+    const signIn = !opening && lookup.status === 'needs-sign-in';
     return (
       <div className="app home-page" data-testid="production-page">
         <header className="topbar">
@@ -4644,20 +4627,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const state = live ? null : adjustStateOf(cue);
     const aired = live ? airedData[graphic] : undefined;
     const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
+    // Its clocks as PROGRAM holds them, not the plain times its cue keeps (#4828).
+    const held = aired && heldClockData(aired, graphic, { clocks: programClocks, speaking: programSpeaking }, clockSpecs);
+    const clocked = clockSpecs.clocks.has(graphic) || clockSpecs.pairs.has(graphic) || !!clockSpecs.declared?.has(graphic);
     const style: PreviewStyle | null = live
       ? applied && hasStyle(applied)
         ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null, applied.logo ?? null, (applied.logo && outputLogos?.has(applied.logo.src)) ?? null]), ...documentStyle(applied, onAirFile) }
         : null
       : previewStyleOf(state);
     return {
-      // A document that counted starts afresh once its graphic is not drawn as on air.
-      key: `${g.id}:${g.savedAt}${live && programCounts[graphic] ? ':up' : ''}`,
+      // A document that counted, or ran a clock, starts afresh once its graphic is not drawn as on air.
+      key: `${g.id}:${g.savedAt}${live && (clocked || programCounts[graphic]) ? ':up' : ''}`,
       graphic,
       live,
       template: templateForSavedGraphic(g, library),
       // What air holds for a graphic up (only these are measured for the overlap line).
       job: overlapJob(cue, g, aired ?? (JSON.parse(settle) as Record<string, string>), style),
-      settle,
+      settle: held ? JSON.stringify(held) : settle,
       snap: live ? snapOf(graphic) : null,
       z: previewZ(graphic),
       look: live ? (applied ?? null) : (state?.look ?? null),
