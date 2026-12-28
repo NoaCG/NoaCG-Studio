@@ -17,8 +17,13 @@ export function run(file, pictures) {
     // Both: xvfb-run puts what goes wrong into the other one.
     for (const from of ['stdout', 'stderr']) child[from].on('data', (more) => { process[from].write(more); said += more; });
     child.on('error', (error) => resolve({ good: false, said: `After "start": ${error.message}` }));
-    // Not `close`: a program that the walk left behind can hold the pipe. What was said last still arrives.
-    child.on('exit', (code) => setTimeout(() => resolve({ good: code === 0, said }), 500));
+    // Not `close`: a program that the walk left behind can hold the pipes. What was said last still
+    // arrives, then they are let go, or this program would wait for that one.
+    child.on('exit', (code) => setTimeout(() => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve({ good: code === 0, said });
+    }, 500));
   });
 }
 
