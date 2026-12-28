@@ -48,3 +48,19 @@ export async function awaitDurableReady(page: Page): Promise<void> {
     await hydrateDurableStore();
   })()`);
 }
+
+/**
+ * Move to `account`'s library (null: the signed-out one) where the move reloads the page, and wait
+ * for the reload. The move starts in a task of its own, so the evaluate has answered before the page
+ * can go: started inside the evaluate, the reload sometimes came first and destroyed it.
+ */
+export async function switchLibraryAndReload(page: Page, account: string | null): Promise<void> {
+  const reloaded = page.waitForEvent('load');
+  await page.evaluate((target) => {
+    setTimeout(async () => {
+      const { bindLibraryToAccount, releaseLibrary } = await __noacgImport('/src/backend/accountLibrary.ts');
+      await (target ? bindLibraryToAccount(target) : releaseLibrary());
+    });
+  }, account);
+  await reloaded;
+}

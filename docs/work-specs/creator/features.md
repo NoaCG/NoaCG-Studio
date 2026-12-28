@@ -98,8 +98,23 @@ question was gone. A helper of Antigravity had made the picture, so the chat sti
 picture shows when it is put in too, which no real agent has tried yet. Claude Code said that it has no
 picture tool of its own.
 
-`noacg picture` puts such a picture into a package without a question (pull request 4043, not on main
-yet). One graphic holds about 9 MB of files; a save sends the large ones in parts.
+`noacg picture` puts such a picture into a package without a question. One graphic holds about 9 MB of
+files; a save sends the large ones in parts. An image model saves a picture as a PNG of two or three
+megabytes, so the command writes a large PNG or JPEG as WebP: a trial picture of 2.5 MB became about
+0.3 MB with no difference to see, and a set of topics fits in one graphic.
+
+What the agent is asked for since 2026-12-28:
+
+- Words are never in the picture. They stay live text on top of it.
+- A picture that somebody may want to change stands in a picture field, so the rundown can bring another
+  one. Several topics are one graphic with a row each, not a graphic each.
+- A field for the source of the picture shows nothing until somebody fills it.
+- Claude Code draws a background and says that it is a drawing, and that the person can add a picture of
+  their own with the plus button.
+
+Tried in Creator's own window with an agent that pretends, on Linux: the picture is a file in the package,
+shows without internet, can be swapped in Controls, goes to Studio with its row, and Undo and Redo take it
+away and bring it back. No real agent has worked with these words yet.
 
 None of the three returns a picture split into layers. The trial does not say whether a flat picture
 under live text was enough. The photo-like brief in phase 4 has to answer that. Vector art that an agent

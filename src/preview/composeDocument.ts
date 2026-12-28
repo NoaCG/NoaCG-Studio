@@ -13,7 +13,8 @@ import gsapSource from '../assets/gsap.min.js?raw';
 import lottieSource from '../assets/lottie.min.js?raw';
 import { flexGapShimTag } from '../assets/flexGapSupport';
 import { soundBridgeJs } from '../assets/soundBridge';
-import { inlineAssetRefs, isDataUrl } from '../assets/assetUtils';
+import { inlineAssetRefs } from '../assets/assetUtils';
+import { namedPicturesTag } from '../assets/namedPictures';
 import { templateUsesLottie } from '../assets/lottieSupport';
 import { settleGraphic, reportGraphicBox, measureGraphic } from './settleGraphic';
 import {
@@ -203,39 +204,10 @@ body { position: relative; overflow: visible !important; margin: ${options.autho
   const lottieTag = templateUsesLottie(template) ? `\n<script id="spx-lottie">\n${lottieSource}\n</script>` : '';
   const jsTag = `<script id="spx-template-js">\nwindow.noacgSoundMode = ${JSON.stringify(options.sound === 'program' ? 'program' : 'silent')};\nwindow.noacgSoundInitialQuiet = ${options.soundQuiet === true};\n${options.sound === 'program' ? soundBridgeJs(template.assets) : ''}\n${inlineAssetRefs(template.js, template.assets.filter(a => !a.audio))}\n</script>`;
 
-  // Preview-only: uploaded assets exist as in-memory data URLs, so an image path the
-  // template sets at RUNTIME (update() writing an <img> src, a rebuild injecting
-  // <img src="images/...">) can't resolve inside the srcdoc iframe. This observer swaps
-  // any known relative path for its data URL the moment it appears. The exported package
-  // has the real files on disk and needs none of this.
-  const runtimeAssets = Object.fromEntries(
-    template.assets.filter((a) => isDataUrl(a.data)).map((a) => [a.path, a.data as string]),
-  );
-  const assetShimTag = Object.keys(runtimeAssets).length
-    ? `<script id="spx-preview-assets">
-(function () {
-  var MAP = ${JSON.stringify(runtimeAssets)};
-  // <img> uses src; an SVG picture slot (<image>, the imported-SVG road) uses href.
-  function fix(el) {
-    var attr = el.tagName === 'IMG' ? 'src' : 'href';
-    var src = el.getAttribute(attr);
-    if (!src) return;
-    var clean = src.replace(/^\\.\\//, '');
-    if (MAP[clean]) el.setAttribute(attr, MAP[clean]);
-  }
-  function isPic(el) { return el.tagName === 'IMG' || el.tagName === 'image'; }
-  new MutationObserver(function (muts) {
-    muts.forEach(function (m) {
-      if (m.type === 'attributes' && isPic(m.target)) fix(m.target);
-      if (m.addedNodes) m.addedNodes.forEach(function (n) {
-        if (n.tagName && isPic(n)) fix(n);
-        else if (n.querySelectorAll) n.querySelectorAll('img, image').forEach(fix);
-      });
-    });
-  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'href'] });
-})();
-</script>\n`
-    : '';
+  // Uploaded assets exist as in-memory data URLs, so an image path the template sets at RUNTIME
+  // (update() writing an <img> src, a rebuild injecting <img src="images/...">) can't resolve
+  // inside the srcdoc iframe.
+  const assetShimTag = namedPicturesTag('spx-preview-assets', template.assets);
 
   // Capture runtime errors and report them to the builder (for the validator / inline feedback).
   // Defined before the template JS so it also catches errors thrown there.
