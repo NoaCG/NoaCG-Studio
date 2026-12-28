@@ -6477,22 +6477,27 @@ test('#4878: of two timed Takes that wait the later one airs last', async () => 
   assert.equal(plays(r).length, 1);
 });
 
-test('#4878: a late Out of a Ready or of an agent\'s All out leaves a graphic taken since, unless that Take failed', async () => {
+test('#4878: a late Out of a Ready or of an agent\'s All out leaves a graphic taken since, unless that Take fails, before or after', async () => {
   for (const out of [(r, made) => r.verbs.press(graphicCue('c0', 'Strap'), 'out', 'ready', made), (r, made) => r.verbs.outGraphic('Strap', undefined, made)]) {
-    for (const failed of [false, true]) {
-      const r = rig({ liveCue: { Strap: 'c0' } });
-      const made = r.verbs.pressed();
-      const take = r.verbs.takeGraphic(graphicCue('c2', 'Strap'), 'Take');
-      await settle();
-      if (failed) {
-        r.sends[0].answer.reject(new Error('refused'));
-        await take;
+    for (const again of ['c2', 'c0']) {
+      for (const answer of ['lands', 'fails', 'failed before', 'none']) {
+        const r = rig({ liveCue: { Strap: 'c0' } });
+        const made = r.verbs.pressed();
+        const take = r.verbs.takeGraphic(graphicCue(again, 'Strap'), 'Take');
+        await settle();
+        const fail = () => r.sends[0].answer.reject(new Error('refused'));
+        if (answer === 'failed before') { fail(); await take; }
+        const done = out(r, made);
+        await settle();
+        const stops = () => sentOf(r).filter((what) => what.includes('stop')).length;
+        if (answer !== 'failed before') assert.equal(stops(), 0, 'it waits for the answer');
+        if (answer === 'lands') r.sends[0].answer.resolve({ ...noneLeft });
+        if (answer === 'fails') fail();
+        if (answer === 'none') r.timers.at(-1)();
+        await settle();
+        assert.equal(stops(), answer === 'lands' ? 0 : 1, `${again} ${answer}`);
+        if (answer === 'lands') assert.equal((await done).replaced, true);
       }
-      const done = out(r, made);
-      await settle();
-      const outs = sentOf(r).filter((what) => what.includes('stop')).length;
-      assert.equal(outs, failed ? 1 : 0);
-      if (!failed) assert.equal((await done).replaced, true);
     }
   }
 });
