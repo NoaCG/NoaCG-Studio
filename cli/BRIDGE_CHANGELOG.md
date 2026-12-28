@@ -17,9 +17,9 @@ usernames, no internal names, nothing about how the program is built.
 
 ## Unreleased
 
-Out leaves another person's clip on also just after your own Take. Before, for a second and a half after
-your Take on CasparCG, Out stopped whatever was on that layer. Now it does so only until the Bridge has
-seen your clip there, normally within half a second.
+Out pressed just after your own Take on CasparCG no longer stops another person's clip. Before, for a
+second and a half after your Take, Out stopped whatever was on that layer. Now it does so only until the
+Bridge has seen your clip there, normally within half a second.
 
 ## 0.20.0 - 2026-12-28
 

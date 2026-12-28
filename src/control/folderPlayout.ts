@@ -463,11 +463,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   };
 
   /** The members' files that play where no cue is marked, by slot: they may be another person's, so
-   *  they are said and not stopped (fix-4919.md M4). `but`: slots an Out goes to already. */
-  const stillOn = (p: FolderPage, members: readonly ShowCue[], but: readonly string[]): Map<string, string> => {
+   *  they are said and not stopped (fix-4919.md M4). */
+  const stillOn = (p: FolderPage, members: readonly ShowCue[]): Map<string, string> => {
     const found = new Map<string, string>();
     for (const { at, file, stoppedCue } of p.unmarked()) {
-      if (but.includes(at)) continue;
       const run = !!stoppedCue && members.some((c) => c.id === stoppedCue);
       const cue = members.find((c) => {
         const item = p.itemOf(c);
@@ -696,13 +695,17 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     // What a Take put up before this press is on air now, or was seen to leave.
     const upBefore = stopped?.taken.length;
     // Read at the press, before an answer moves it (fix-4919.md M1, M4).
-    const openTakes = members.filter(isServerCue).flatMap((cue) => p.openTakes(cue.id).filter((take) => take.unconfirmed || run?.sending !== cue.id).map((take) => ({ cue, take })));
-    const unmarked = stillOn(p, members, openTakes.flatMap(({ take }) => { const at = take.slot(); return at ? [slotAddress(at)] : []; }));
+    const openTakes = members.filter((c) => isServerCue(c) && p.itemOf(c)?.adapter === 'casparcg')
+      .flatMap((cue) => p.openTakes(cue.id).filter((take) => take.unconfirmed || run?.sending !== cue.id).map((take) => ({ cue, take, sentTo: take.slot() })));
+    const unmarked = stillOn(p, members);
+    /** The slots this press has emptied, or sent an Out of its own to. */
+    const emptied = new Set<string>();
     /** The players this note already speaks for. */
     const told = new Set<string>();
     const up = members.filter((c) => isServerCue(c) && onAirNow(p, c)).map((cue) => ({ cue, at: heldAt(p, p.itemOf(cue)?.id ?? '') }));
     for (const { cue, at } of up) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
+      if (off?.ok) emptied.add(at);
       if (off?.ok || off?.gone) stopped?.outs.push({ at, came: off.ok ? 'off' : 'gone' });
       else if (stopped && off?.unheld) unheld.push({ at, note: off.note, since: stopped.outs.length });
       else if (off) {
@@ -711,21 +714,26 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       }
     }
     // Beside the graphics: a Take still opening its file holds up the Out behind it.
-    const late = openTakes.map(async ({ cue, take }) => {
-      if (!take.slot()) await take.settled;
+    const late = Promise.all(openTakes.map(async ({ cue, take, sentTo }) => {
+      if (!sentTo) await take.settled;
       const at = take.slot();
-      const off = at && session.alive() && !take.overtaken() ? await p.serverVerb(cue, 'out', `Out of ${cue.label}`, { at }) : null;
+      // An Out accepted above ran behind a Take sent to that slot before the press, and took it off.
+      if (!at || !session.alive() || take.over() || (sentTo && emptied.has(slotAddress(at)))) return [];
+      emptied.add(slotAddress(at));
+      const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`, { at });
       return off && !off.ok && !off.gone ? [off.note] : [];
-    });
+    }));
+    // Awaited below, after the graphics.
+    late.catch(() => undefined);
     const graphicsFailed = await graphicsOff(p, members.filter((c) => isGraphicCue(c) && onAirNow(p, c)), undefined, ends);
     if (graphicsFailed) notes.push(graphicsFailed);
     let waiting = '';
-    if (late.length) {
+    if (openTakes.length) {
       p.note((waiting = `Out: ${p.folderName(folder)}. Waiting for its Take to end.`));
-      notes.push(...(await Promise.all(late)).flat());
+      notes.push(...(await late).flat());
       if (!session.alive()) return;
     }
-    for (const [at, label] of unmarked) notes.push(`${label} is still on ${at}, and this page cannot tell who put it there. All out takes it off.`);
+    for (const [at, label] of unmarked) if (!emptied.has(at)) notes.push(`${label} is still on ${at}, and this page cannot tell who put it there. All out takes it off.`);
     notes.push(...(await outs));
     const name = p.folderName(folder);
     const said = () => (notes.length ? `Out: ${name} did not take all of it off. ${notes.join(' ')}` : '');

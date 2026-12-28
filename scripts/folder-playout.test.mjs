@@ -1908,7 +1908,18 @@ test('a folder\'s Out reaches a clip whose Take got no answer in time, also wher
     if (marked) r.up('z', 'bed');
     r.live({ Hairline: 'strap' });
     takeOut(r, cues[0]).unsure();
-    await r.fp.out(TOGETHER);
+    if (marked === 'inside') r.hold();
+    const out = r.fp.out(TOGETHER);
+    if (marked === 'inside') {
+      // The Bridge refuses the marked one's Out while the other's Take has no answer.
+      await settle();
+      r.answer('server out z', { ok: false, gone: true, unheld: true, note: 'Another Take on 2-10 has no answer yet.', accepted: [] });
+      await settle();
+      r.answer('send Out');
+      await settle();
+      r.answer('server out vt');
+    }
+    await out;
     assert.deepEqual(outs(r), [...(marked === 'inside' ? ['server out z "Out of Z"'] : []), 'server out vt "Out of VT" to 2-10'], String(marked));
     assert.equal(r.notes.at(-1), '✓ Out: Opening');
   }
@@ -1979,6 +1990,27 @@ test('a cue taken again after the press, or All out, drops the Out that waited f
     await out;
     assert.deepEqual(outs(r), ['server out bed "Out of BED"'], press);
   }
+});
+
+test('a Take already taken off by this press, refused while its Out waited, or on vMix gets no Out of its own', async () => {
+  const cues = WITH_CLIP();
+  const marked = folderRig({ folders: [TOGETHER], cues });
+  marked.up('vt', 'vt');
+  takeOut(marked, cues[0]);
+  await marked.fp.out(TOGETHER);
+  assert.deepEqual(outs(marked), ['server out vt "Out of VT"']);
+  const refused = folderRig({ folders: [TOGETHER], cues });
+  const t = takeOut(refused, cues[0], null);
+  const out = refused.fp.out(TOGETHER);
+  await settle();
+  t.leave(slot(2, 20));
+  refused.outTakes.end(t.take, { ok: false });
+  await out;
+  assert.deepEqual([outs(refused), refused.notes.at(-1)], [[], '✓ Out: Opening']);
+  const vmix = folderRig({ folders: [TOGETHER], cues, items: [vt('vt', 10, { adapter: 'vmix' })] });
+  takeOut(vmix, cues[0], null);
+  await vmix.fp.out(TOGETHER);
+  assert.deepEqual([outs(vmix), vmix.notes], [[], ['✓ Out: Opening']]);
 });
 
 test('the Take a folder is sending is taken back by its own run alone; one made of the cue by itself, or left by a run another page ended, is not', async () => {

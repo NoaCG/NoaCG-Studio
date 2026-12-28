@@ -110,6 +110,11 @@ test('an Out given a place goes there also when its item is marked elsewhere, an
   assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out', options: { at: slot(3, 40) } }))).ok, true);
   assert.deepEqual(h.sent.map(({ action }) => [action.slot.layer, action.expectedInstance, action.expectedCue]), [[40, undefined, 'a']]);
   assert.deepEqual(h.recorded.ownership.get().onAir, onAir);
+  // Another cue of the same item is marked there: this one's Out never carries that one's name.
+  const two = harness({ onAir });
+  const same = rundownOf([cue('a', 'a'), cue('a2', 'a')], [vt('a')]);
+  assert.equal((await runAndRecord(two.recorded, two.io, intentOf(same, same.cues[1], 'out', { label: 'Out', options: { at: slot(2, 10) } }))).ok, true);
+  assert.deepEqual(two.sent.map(({ action }) => [action.expectedInstance, action.expectedCue]), [[undefined, 'a2']]);
 });
 
 test('an Out owed to a Take that may still air goes where that Take went; a Take never moves by it (#2811)', async () => {

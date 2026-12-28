@@ -41,6 +41,8 @@ export interface ServerTakeOut {
   stopped?: true;
   /** Never sent, because All out was pressed first. */
   held?: true;
+  /** Known not to be on: refused, or something newer was accepted there. */
+  off?: true;
   /** Its file was taken again after that All out: its late answer says nothing of the newer Take. */
   again?: true;
   /** Resolved once its outcome is in the page's map. */
@@ -54,9 +56,10 @@ export interface OpenTake {
   /** Its answer did not come in time. False: it is still waited for. */
   unconfirmed: boolean;
   settled: Promise<void>;
-  /** The cue was taken again, or All out was pressed, since this was asked for: an Out made for the
-   *  older Take would stop the newer one. */
-  overtaken: () => boolean;
+  /** An Out made for this Take would stop something newer, or has nothing to stop: since this was asked
+   *  for the cue was taken again, All out was pressed, the server refused the Take, or it accepted
+   *  something newer on the slot of one not confirmed. */
+  over: () => boolean;
 }
 
 export interface ServerTakesOut {
@@ -128,6 +131,9 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       if (outcome?.uncertain && take.slot?.adapter === 'casparcg') {
         unconfirmed.add(take);
         after(UNCERTAIN_TAKE_MS, () => drop(take));
+      } else if (outcome && !outcome.ok && !outcome.uncertain && !take.lost) {
+        take.off = true;
+        drop(take);
       } else if ((outcome?.ok || outcome?.uncertain) && !isDrawn()) undrawn.add(take);
       else drop(take);
     },
@@ -135,13 +141,16 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       for (const take of [...undrawn]) drop(take);
     },
     replaced: (slot) => {
-      for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) drop(take);
+      for (const take of [...unconfirmed]) if (take.slot && slotAddress(take.slot) === slotAddress(slot)) {
+        take.off = true;
+        drop(take);
+      }
     },
     mayBeOn: (cueId) => [...out].some((take) => take.cue.id === cueId),
     open: (cueId) => {
       const last = newest.get(cueId);
       return [...out].filter((take) => take.cue.id === cueId && !take.stopped && !undrawn.has(take) && (!take.slot || take.slot.adapter === 'casparcg'))
-        .map((take) => ({ slot: () => take.slot, unconfirmed: unconfirmed.has(take), settled: take.settled, overtaken: () => !!take.stopped || newest.get(cueId) !== last }));
+        .map((take) => ({ slot: () => take.slot, unconfirmed: unconfirmed.has(take), settled: take.settled, over: () => !!take.stopped || !!take.off || newest.get(cueId) !== last }));
     },
     stop: () => {
       const all = [...out];
