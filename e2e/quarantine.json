@@ -7,6 +7,11 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52359827642"
     },
+    "e2e/draw-on-picture.spec.ts": {
+      "since": "2026-12-28",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52402246480"
+    },
     "e2e/production-controls.spec.ts": {
       "since": "2026-12-28",
       "count": 1,
