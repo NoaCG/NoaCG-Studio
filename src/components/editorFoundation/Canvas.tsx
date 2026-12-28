@@ -104,7 +104,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
   const tool = pathTarget ? 'pen' : gesture.tool;
   const pen = usePenGesture(template, session, drawingSpace, pathTarget, scale, () => { gesture.setTool('select'); onPathEditing(null); });
   const getPreview = useCallback(() => controller.current, []);
-  const keyboard = useArtworkKeyboard(template, session, parts, selection, time, getPreview, pause);
+  const keyboard = useArtworkKeyboard(template, session, parts, selection, time, getPreview, pause, !!status.error);
   const [alignReference, setAlignReference] = useState<{ selection: string; value: 'selection' | 'canvas' } | null>(null);
   const selectionKey = JSON.stringify(selection);
   const reference = alignReference?.selection === selectionKey ? alignReference.value : selection.length === 1 ? 'canvas' : 'selection';
@@ -344,7 +344,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
         if (handle) { if (!finished) gesture.begin({ x, y }, single!, handle); return; }
         const index = event.altKey ? (hits.findIndex(p => p.selector === selection[0]) + 1) % Math.max(1, hits.length) : 0;
         const hit = hits[0], additive = !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey);
-        if (!hit || (containers.has(hit.selector) && !selection.includes(hit.selector) && !event.altKey)) {
+        if (!hit || ((containers.has(hit.selector) || hit.empty) && !selection.includes(hit.selector) && !event.altKey)) {
           marqueeStart.current = { instance: session.instanceId, x, y, selection: [...selection], additive, revision: session.version(), hit: clicked, moved: false };
           if (!additive) setSelection([]);
           return;
@@ -357,6 +357,8 @@ export default function Canvas({ template, sampleData, session, time, selection,
         if (!additive && !event.altKey && selection.includes(hit.selector) && (selection.length > 1 || clicked !== hit.selector)) clickSelection.current = clicked ?? '';
         if (finished) { if (clickSelection.current !== null) select(clickSelection.current || null, false); return; }
         if (!additive) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
+        // A layer that cannot be dragged still gives way to what was clicked.
+        if (!gesture.active() && !event.altKey && clickSelection.current !== null) { select(clickSelection.current || null, false); clickSelection.current = null; }
       }}
       onDoubleClick={event => {
         // The first click may have closed the panel it was on, which leaves the second on the canvas.

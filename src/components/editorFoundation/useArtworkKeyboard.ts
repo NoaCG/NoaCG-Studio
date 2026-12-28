@@ -18,7 +18,7 @@ interface Queue { expected: Revision; selection: string; time: number; cue?: num
 const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 /** Canvas-owned key repeats preview from one immutable snapshot and commit once on release. */
 export function useArtworkKeyboard(template: SpxTemplate, session: EditorSession, parts: RenderedPart[], selection: string[], time: number,
-  preview: () => PreviewController | null, pause: () => void) {
+  preview: () => PreviewController | null, pause: () => void, failed: boolean) {
   const active = useRef<Gesture | null>(null), queued = useRef<Queue | null>(null);
   const [error, setError] = useState('');
   const cancel = (reason = '') => {
@@ -33,7 +33,7 @@ export function useArtworkKeyboard(template: SpxTemplate, session: EditorSession
     if (!sameRevision(g.expected, session.version()) || view.time !== g.time || view.cue !== g.cue || JSON.stringify(view.selectedParts) !== JSON.stringify(g.selection) || JSON.stringify(view.sampleData) !== g.sampleData) throw new Error('The source, selection or playhead changed. Release the arrows and inspect the artwork again.');
   };
   /** The artwork is measured, but on the revision before the last move. */
-  const behind = () => selection.length > 0 && selection.every(selector => parts.some(p => p.selector === selector)) &&
+  const behind = () => !failed && selection.length > 0 && selection.every(selector => parts.some(p => p.selector === selector)) &&
     parts.some(p => selection.includes(p.selector) && p.appearance?.revision && !p.appearance.looping && !p.appearance.exiting && !sameRevision(p.appearance.revision, session.version()));
   const fresh = (q: Queue) => {
     const view = session.port.view();
@@ -80,10 +80,7 @@ export function useArtworkKeyboard(template: SpxTemplate, session: EditorSession
     try {
       if (queued.current && !fresh(queued.current)) queued.current = null;
       if (!active.current && (queued.current || !event.repeat && behind())) {
-        const q = queued.current;
-        // A move and a resize are two edits. The second waits for a press of its own.
-        if (q && q.presses[0].resize !== press.resize) return true;
-        const view = session.port.view();
+        const q = queued.current, view = session.port.view();
         if (!q) { setError(''); queued.current = { expected: session.version(), selection: JSON.stringify(view.selectedParts), time: view.time, cue: view.cue, sampleData: JSON.stringify(view.sampleData), presses: [press], keys: new Set([press.key]) }; }
         else { q.presses.push(press); q.keys.add(press.key); }
         return true;
@@ -113,13 +110,16 @@ export function useArtworkKeyboard(template: SpxTemplate, session: EditorSession
   useEffect(() => {
     const q = queued.current;
     if (!q) return;
-    if (!fresh(q)) { queued.current = null; return; }
+    if (failed || !fresh(q)) { queued.current = null; return; }
     if (behind()) return;
     queued.current = null;
     try {
-      const g = begin(q.presses[0].resize); g.keys = q.keys;
-      move(g, q.presses);
-      if (g.keys.size) show(g); else commit(g);
+      // A move and a resize are two edits: the second waits for the preview to draw the first.
+      const { resize } = q.presses[0], turn = q.presses.findIndex(p => p.resize !== resize), rest = turn < 0 ? [] : q.presses.slice(turn);
+      const g = begin(resize); g.keys = q.keys;
+      move(g, turn < 0 ? q.presses : q.presses.slice(0, turn));
+      if (rest.length) { commit(g); queued.current = { ...q, expected: session.version(), presses: rest }; }
+      else if (g.keys.size) show(g); else commit(g);
     } catch (cause) { fail(cause); }
   });
   // Source/view changes invalidate the draft. Do not restore its old selection or old source.

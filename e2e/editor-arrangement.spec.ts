@@ -371,7 +371,13 @@ test('quick separate arrow presses all count, and the ones made while the previe
   await page.keyboard.press('ArrowRight'); await page.keyboard.down('ArrowRight'); await holdKeyRepeats(page, 3, 'ArrowRight', 'ArrowRight');
   await page.keyboard.up('ArrowRight');
   await expect.poll(async () => (await rects(page, [ids[0]]))[0].x).toBeCloseTo(initial.x + 15, 1); await ready(page);
-  for (let i = 0; i < 12 && !await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled(); i++) {
+  // A move and a resize made at once are two edits, and neither is lost.
+  const [held] = await rects(page, [ids[0]]);
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Control+ArrowRight');
+  await expect.poll(async () => (await rects(page, [ids[0]]))[0].width).toBeCloseTo(held.width + 1, 1); await ready(page);
+  const [both] = await rects(page, [ids[0]]);
+  expect(both.x + both.width / 2).toBeCloseTo(held.x + held.width / 2 + 2, 1);
+  for (let i = 0; i < 16 && !await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled(); i++) {
     if (JSON.stringify(await source(page)) === JSON.stringify(before)) break;
     await undo(page);
   }
@@ -386,6 +392,7 @@ test('on a blank graphic an empty place picks nothing, and a click reaches a lay
     const box = (await page.locator('.ef-artboard').boundingBox())!, { width, height } = (await source(page)).resolution;
     await page.mouse.click(box.x + p.x / width * box.width, box.y + p.y / height * box.height); await ready(page);
   };
+  await press({ x: 900, y: 500 }); expect(await selected()).toEqual([]);
   const id = await evaluateInPage(page, async () => {
     const s = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession();
     return s.execute({ documentId: s.documentId, expected: s.version(), transactionId: crypto.randomUUID(), operations: [{ kind: 'layer.create', geometry: { shape: 'rectangle', x: 300, y: 300, width: 200, height: 120 } }] }).changedTargets[0];
@@ -398,4 +405,24 @@ test('on a blank graphic an empty place picks nothing, and a click reaches a lay
   await press(await at(id)); expect(await selected()).toEqual([id]);
   await select(page, ['.imported-design-box']);
   await press({ x: 1500, y: 900 }); expect(await selected()).toEqual([]);
+});
+test('a click selects a group, and a full-frame layer that paints stays selected', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/app#/new');
+  await page.getByRole('button', { name: 'Blank graphic', exact: true }).click(); await ready(page);
+  const made = await evaluateInPage(page, async () => {
+    const s = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession();
+    const run = (operations: Parameters<typeof s.execute>[0]['operations']) => s.execute({ documentId: s.documentId, expected: s.version(), transactionId: crypto.randomUUID(), operations }).changedTargets;
+    const full = run([{ kind: 'path.create', time: 0, geometry: { closed: true, points: [{ x: 0, y: 0 }, { x: 1920, y: 0 }, { x: 1920, y: 1080 }, { x: 0, y: 1080 }] } }])[0];
+    return { full, pair: run([{ kind: 'layer.create', geometry: { shape: 'rectangle', x: 300, y: 300, width: 200, height: 120 } }, { kind: 'layer.create', geometry: { shape: 'rectangle', x: 700, y: 300, width: 200, height: 120 } }]) };
+  });
+  await ready(page); await select(page, made.pair);
+  await page.getByRole('button', { name: 'Group', exact: true }).click(); await ready(page);
+  const selected = () => evaluateInPage(page, async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts), group = await selected();
+  expect(group).toHaveLength(1);
+  const press = async (x: number, y: number) => {
+    const box = (await page.locator('.ef-artboard').boundingBox())!;
+    await page.mouse.click(box.x + x / 1920 * box.width, box.y + y / 1080 * box.height); await ready(page);
+  };
+  for (let i = 0; i < 2; i++) { await press(1500, 900); expect(await selected()).toEqual([made.full]); }
+  for (let i = 0; i < 2; i++) { await press(400, 360); expect(await selected()).toEqual(group); }
 });
