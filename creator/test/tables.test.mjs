@@ -215,6 +215,8 @@ test('a text that was replaced in one graphic is found in the others, and nothin
   assert.deepEqual(stillThere(...match, old, [['Place', 'Team'], ['1', 'FOXES'], ['2', 'Bears'], ['3', 'Wolves']], ['league']), []);
   // One that was typed by hand and shows the team that left is named.
   assert.deepEqual(stillThere(...match.map((one) => ({ ...one, bug: { f0: 'FOXES' } })), old, [['1', 'Foxes']], ['next', 'league']), [{ text: 'Foxes', graphics: ['bug'] }]);
+  // Another team with the old name in its own is not the old one.
+  assert.deepEqual(stillThere(...match.map((one) => ({ ...one, bug: { f0: 'Foxes II' } })), old, [['1', 'Foxes'], ['2', 'Foxes II']], ['next', 'league']), []);
   assert.deepEqual(stillThere(...match, old), [{ text: 'Foxes', graphics: ['league'] }]);
 });
 

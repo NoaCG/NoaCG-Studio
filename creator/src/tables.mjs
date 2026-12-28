@@ -366,11 +366,13 @@ export function stillThere(before, after, old, rows = [], follow = []) {
       } else for (const text of textsIn(value).map(low)) if (!held.has(text) || !follow.includes(graphic)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
     }
   }
-  const left = [...shown].filter(([text]) => !now.has(text));
-  const all = left.map(([text]) => text).join('\n');
+  // A name that a table holds is that name, also when an old one is a part of it.
+  const names = new Set([...gone].map(low));
+  const left = [...shown].filter(([text]) => !now.has(text) && (!held.has(text) || names.has(text)));
+  const together = left.map(([text]) => text).join('\n');
   // Numbers, times and scores say nothing: they are in other graphics by chance.
-  return [...gone].filter((text) => text.length > 2 && /\p{L}/u.test(text) && !now.has(low(text)) && holds(all, low(text))).map((text) => {
-    const graphics = new Set(left.filter(([one]) => holds(one, low(text))).flatMap(([, names]) => [...names]));
+  return [...gone].filter((text) => text.length > 2 && /\p{L}/u.test(text) && !now.has(low(text)) && holds(together, low(text))).map((text) => {
+    const graphics = new Set(left.filter(([one]) => one === low(text) || (!held.has(one) && holds(one, low(text)))).flatMap(([, all]) => [...all]));
     return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic) && !(held.has(low(text)) && follow.includes(graphic))) };
   }).filter(({ graphics }) => graphics.length);
 }
