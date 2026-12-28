@@ -4409,13 +4409,16 @@ export function setShowHostedSlug(showId: string, slug: string | undefined): Sho
 export function deleteShow(showId: string): Show[] {
   const all = loadAllShows();
   const show = all.find((s) => s.id === showId);
-  if (show) {
-    show.deleted = true;
-    show.graphics = [];
-    show.updatedAt = nowIso();
-  }
+  if (show) buryShow(show);
   saveAll(all);
   return all.filter((s) => !s.deleted);
+}
+
+/** Make a stored production the tombstone `deleteShow` leaves. */
+export function buryShow(show: Show): void {
+  show.deleted = true;
+  show.graphics = [];
+  show.updatedAt = nowIso();
 }
 
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). Answers
