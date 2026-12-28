@@ -103,9 +103,20 @@ async function signInThere(phone: Page, email = E2E_EMAIL, password = E2E_PASSWO
 async function hold(phone: Page, testId: string, ms = 1_300) {
   const box = (await phone.getByTestId(testId).boundingBox())!;
   await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await phone.evaluate((id) => {
+    const w = window as unknown as { __h: unknown[] }; w.__h = [];
+    const t0 = performance.now();
+    const at = () => Math.round(performance.now() - t0);
+    const b = document.querySelector(`[data-testid="${id}"]`)!;
+    for (const t of ['pointerdown', 'pointerup', 'pointerleave', 'pointercancel', 'blur']) b.addEventListener(t, (e) => w.__h.push([t, at(), Math.round(e.timeStamp - t0)]), true);
+    new MutationObserver(() => w.__h.push([(b as HTMLButtonElement).disabled ? 'off' : 'on', b.className.includes('holding') ? 'holding' : '', b.isConnected, at()])).observe(b.parentElement!, { childList: true, subtree: true, attributes: true });
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__h.push(['busy', Math.round(e.startTime - t0), Math.round(e.duration)]))).observe({ entryTypes: ['longtask'] });
+  }, testId);
   await phone.mouse.down();
   await phone.waitForTimeout(ms);
   await phone.mouse.up();
+  await phone.waitForTimeout(200);
+  console.log(testId, 'unlocked', await phone.getByTestId('phone-lock').count(), JSON.stringify(await phone.evaluate(() => (window as unknown as { __h: unknown[] }).__h)));
 }
 
 /** As a phone hides a page: another app, or the screen off. */
@@ -332,6 +343,14 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
   await expect(phone.getByTestId('verb-out-all')).toBeDisabled();
   await phone.context().setOffline(false);
+  for (let i = 0; i < 14; i += 1) {
+    await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 30_000 });
+    await hold(phone, 'phone-unlock');
+    if (await phone.getByTestId('phone-lock').count()) await phone.getByTestId('phone-lock').click();
+    await phone.context().setOffline(true);
+    await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
+    await phone.context().setOffline(false);
+  }
   await unlock(phone);
   await phone.waitForTimeout(30_000);
   expect(await plays(air), 'the celebration never entered').toBe('2');
