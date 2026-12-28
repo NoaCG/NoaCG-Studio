@@ -1,7 +1,7 @@
 {
   "version": "parakeet-3-2.0.4",
   "model": {
-    "from": null,
+    "from": "https://github.com/NoaCG/NoaCG-Studio/releases/download/creator-speech-parakeet-3-2.0.4/",
     "files": [
       {
         "name": "encoder.int8.weights",

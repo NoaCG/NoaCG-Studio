@@ -172,6 +172,11 @@ writes work; the `cloud-queue-merge.yml` dispatch in step 3 stays the fallback w
    with `scripts/pr-description.mjs`, which keeps a description edited since it wrote it.
    Retain the full reviewed SHA. Disposable failure probes stay draft with no `land` label,
    auto-merge or queue entry.
+   **Finish before you open.** GitHub's machines are the slow part, so open the PR only when the
+   work is done: its reviews are answered, the tests for what it touches are green on your own
+   machine, and current `main` is merged in. Codex reads it only once it is open; that round stays.
+   After that, push only for a red check or a real finding. When many jobs wait, changes go in
+   turn, the most important first.
    **One push per review round.** Fix every finding of a round, from every reviewer, in one push.
    Do not push while your head's CI is running; once it has finished red, push one fix for every
    failure it reported (verify.md section 3). Each push cancels the running run and starts anew.

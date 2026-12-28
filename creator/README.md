@@ -82,8 +82,10 @@ A refresh changes the fields whose cells changed. A row is found by a column tha
 When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
 changed by hand stays.
 
-Transcribe presses the Windows key and H, or starts dictation on macOS. The computer types the words
-where the cursor is, and sends nothing. Windows does this with Microsoft's own online service.
+Transcribe writes what is said into the message, and sends nothing. On Windows and Linux Creator does it
+itself, after a download of about 480 MB that the person asks for (`src/speech.json`). The other way is
+the computer's own dictation, and the only one on macOS: Transcribe presses the Windows key and H, or
+starts dictation on macOS. Windows does this with Microsoft's own online service.
 
 ## Traps
 
