@@ -105,6 +105,7 @@ were Sofie's side, not the package's: with the demo blueprints unchanged, a new 
 caption already on air does not reach the graphic (a caption started by hand and played again does
 get it), and a server output page that reloads comes back empty until the caption is cleared and
 played again. Not checked: a station's own blueprints, a video mixer, graphics with several steps.
+The public guide is `sofie.html` (`/sofie`); change a fact there and here together.
 
 ### 3. Drive it
 

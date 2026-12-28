@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<!--
+  THE SOFIE PAGE (/sofie). How to play a NoaCG graphic from a Sofie rundown through an OGraf
+  server. Every claim is the test of 28 December 2026 in docs/OGRAF.md ("From Sofie"): change a
+  fact there and here together, and keep what is not tested on the page.
+  The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Play HTML graphics from Sofie TV Automation - NoaCG Studio</title>
+  <meta
+    name="description"
+    content="Make a caption in NoaCG, upload it to an OGraf server and take it from a Sofie rundown. The settings, the tested versions and what is not tested yet."
+  />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/sofie" />
+  <meta property="og:title" content="Play NoaCG graphics from Sofie TV Automation" />
+  <meta property="og:description" content="Take, change and clear an OGraf caption from a Sofie rundown: the settings, the tested versions and the limits." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/sofie" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>Play NoaCG graphics from Sofie</h1>
+      <p class="lede">
+        <a href="https://sofie-automation.github.io/sofie-core/" rel="noreferrer">Sofie TV Automation</a>
+        can play NoaCG graphics through an OGraf server. NoaCG makes the graphic, the server shows
+        it, and Sofie's rundown takes it on and off air.
+      </p>
+    </div>
+
+    <main class="doc-body">
+      <section id="tested">
+        <h2>What was tested</h2>
+        <p>
+          This guide follows one test, on 28 December 2026, with Sofie's own programs and a
+          two-line guest caption. It has not been tried at a real station yet.
+        </p>
+        <figure class="doc-shot">
+          <img src="/docs/sofie-rundown.png" width="1540" height="148" alt="A Sofie rundown with the caption for the first guest on air and the caption for the second guest next" />
+        </figure>
+        <div class="doc-table"><table>
+          <tr><th>Part</th><th>Version</th></tr>
+          <tr><td>Sofie core and playout gateway</td><td>26.9.3</td></tr>
+          <tr><td>SuperFly.tv's <a href="https://github.com/SuperFlyTV/sofie-demo-blueprints" rel="noreferrer">demo blueprints</a>, the example of a studio's own rules in Sofie</td><td>0.4.0</td></tr>
+          <tr><td><a href="https://github.com/SuperFlyTV/sofie-automation-rundown-editor" rel="noreferrer">Sofie Rundown Editor</a>, a preview version with OGraf</td><td>2.8.0-ograf.4</td></tr>
+          <tr><td>SuperFly.tv's <a href="https://github.com/SuperFlyTV/ograf-server" rel="noreferrer">OGraf server</a></td><td>commit 7a5bc88</td></tr>
+          <tr><td>The Hairline caption from <a href="/ograf">the OGraf page</a></td><td>OGraf v1</td></tr>
+        </table></div>
+      </section>
+
+      <section id="setup">
+        <h2>Set it up</h2>
+        <p>
+          Start with Sofie running, its playout gateway attached to your studio, and the demo
+          blueprints uploaded, assigned and applied. If you use your own blueprints, they need
+          OGraf support first.
+        </p>
+        <h3>1. Put the caption on the OGraf server</h3>
+        <p>
+          Download the caption from <a href="/ograf#try">the OGraf page</a> and upload the zip to
+          the server. Open the server's output page in the program that puts graphics on air:
+        </p>
+        <pre><code>http://localhost:8080/renderer/default/?id=1</code></pre>
+
+        <h3>2. Add the server to Sofie</h3>
+        <p>
+          In the studio's settings, add a playout device with the ID <code>ograf0</code> and the
+          type OGraf, under the playout gateway. Set its server address and press
+          <strong>Save</strong>:
+        </p>
+        <pre><code>http://localhost:8080/api/ograf/v1</code></pre>
+        <p>
+          The address in the example settings has no <code>/api</code> and did not work with this
+          server. If Sofie still says the server is not connected, restart the playout gateway.
+        </p>
+
+        <h3>3. Add a layer mapping</h3>
+        <p>The demo blueprints did not add one in our test. Add it by hand with these values:</p>
+        <div class="doc-table"><table>
+          <tr><th>Setting</th><th>Value</th></tr>
+          <tr><td>Layer ID</td><td><code>ograf_overlay_1</code></td></tr>
+          <tr><td>Device type</td><td>Ograf</td></tr>
+          <tr><td>Device ID</td><td><code>ograf0</code></td></tr>
+          <tr><td>Mapping type</td><td><code>renderTarget</code></td></tr>
+          <tr><td>Renderer ID</td><td><code>renderer-1</code></td></tr>
+          <tr><td>Render target</td><td><code>{"layerId":"layer-1"}</code></td></tr>
+        </table></div>
+
+        <h3>4. Connect the Rundown Editor</h3>
+        <p>
+          Under Settings, Connection, set the OGraf server address, save, and press
+          <strong>Load Ograf graphics</strong>:
+        </p>
+        <pre><code>http://localhost:8080/api/ograf/v1/</code></pre>
+        <p>Hairline appears as a piece type with two fields, Name and Title.</p>
+        <p>
+          In the test everything ran on one computer. If the OGraf server runs on another one, use
+          its address in place of <code>localhost</code>.
+        </p>
+      </section>
+
+      <section id="rundown">
+        <h2>Make the rundown</h2>
+        <ol>
+          <li>Make a rundown and turn on <strong>Sync to Sofie</strong>.</li>
+          <li>Add a part for each guest, put a Hairline piece in it, and fill in Name and
+            Title.</li>
+          <li>Give the piece a start time, and it comes on with the part. Without a start time it
+            is an extra caption that the operator starts by hand.</li>
+        </ol>
+      </section>
+
+      <section id="on-air">
+        <h2>On air</h2>
+        <ul>
+          <li><strong>Take a part with a caption:</strong> the caption comes on.</li>
+          <li><strong>Take the next guest:</strong> if the next part uses the same caption, the
+            name changes in place.</li>
+          <li><strong>Take a part without a caption:</strong> the caption goes off.</li>
+          <li><strong>Clear Graphics:</strong> takes the caption off at any time.</li>
+        </ul>
+        <h3 id="correct">Correct a name that is on air</h3>
+        <p>
+          A caption started by hand: correct it in the Rundown Editor and start it again.
+        </p>
+        <p>
+          A caption that came on with its part: with the demo blueprints as they are, the new name
+          does not reach the screen. It did after we added this to the show style in
+          <code>packages/blueprints/src/base/showstyle/manifest.ts</code>:
+        </p>
+        <pre><code>syncIngestUpdateToPartInstance: (context, existing, newData) =&gt; {
+  for (const piece of newData.pieceInstances) {
+    if (!piece.piece.sourceLayerId.startsWith('ograf_')) continue
+    if (!existing.pieceInstances.some((p) =&gt; p._id === piece._id)) continue
+    context.syncPieceInstance(piece._id)
+  }
+},</code></pre>
+      </section>
+
+      <section id="limits">
+        <h2>Know before a show</h2>
+        <ul>
+          <li>If the server's output page reloads, the caption disappears and Sofie shows no
+            warning. Press <strong>Clear Graphics</strong> and start the caption again.</li>
+          <li>The demo blueprints have no control for graphics with several steps.</li>
+        </ul>
+        <p>
+          Not tested: a station's own blueprints, a video mixer, SDI or NDI output, other NoaCG
+          graphics in a full Sofie rundown, and how long it takes from the press until the caption
+          is on air.
+        </p>
+      </section>
+
+      <section id="more">
+        <h2>More</h2>
+        <ul>
+          <li><a href="/ograf">OGraf</a>: what the format is, and free graphics to download.</li>
+          <li><a href="/casparcg">CasparCG</a>: play NoaCG graphics there without an OGraf server.</li>
+        </ul>
+      </section>
+    </main>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+  <script type="module" src="/src/adMeasurementLanding.ts"></script>
+</body>
+</html>
