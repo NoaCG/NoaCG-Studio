@@ -16,7 +16,7 @@ import { takenNames } from './MakeSheet';
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Excel opens a file that a browser saved for reading only. */
 const ENABLE = 'If Excel shows a yellow bar, press Enable Editing.';
-/** What a new file is called after: not the production alone, as the live file is. */
+/** What a new file is called after: not the production alone, as a kit's live file is. */
 const cuesName = (production: string) => `${production.trim().slice(0, 70)} cues`.trim();
 const shown = (word: string) => (word === '' ? '(empty)' : word.replace(/\n/g, ' / '));
 const quoted = (word: string) => (word === '' ? 'nothing' : `“${shown(word)}”`);

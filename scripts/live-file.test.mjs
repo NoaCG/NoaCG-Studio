@@ -240,7 +240,11 @@ test('another file saved over the live one is one line, and no value moves (#482
 
   // Most of the values gone: another file. One gone, or one in two, is a file being worked on.
   const without = (n) => at(held, { ...book.read, rows: book.read.rows.slice(0, book.read.rows.length - n) }).next.status.problems;
-  assert.deepEqual(without(3), ['This looks like another file: 3 of the 4 values the graphics follow are not in it, and they stay as they are. Save the right file here again']);
+  assert.deepEqual(without(3), ['3 of the 4 values the graphics follow are not in this file, such as “Card: City”, so they keep what they have. If it is another file, save the right one here again. If names were changed in it, change them back']);
+  // What else is wrong is still said.
+  const broken = at(held, { ...book.read, rows: [book.read.rows[0], ['Card: Host', ''], ['1', 'x']], noValue: [{ row: 1, col: 1, why: '#REF!' }] }).next.status.problems;
+  assert.equal(broken.length, 3);
+  assert.match(broken.join(' '), /#REF!.*3 of the 4 values/);
   assert.equal(without(2).length, 2);
   assert.match(without(1)[0], /is missing from the tab, so it keeps its value/);
 });

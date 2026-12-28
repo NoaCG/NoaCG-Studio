@@ -287,7 +287,7 @@ export const problemWords = (status: SheetStatus | undefined): string[] => {
   const all = status?.problems ?? [];
   const more = all.length - PROBLEMS_SHOWN;
   // One more takes the place of its own count.
-  return more > 1 ? [...all.slice(0, PROBLEMS_SHOWN).map((p) => `${p}.`), `And ${more} more like these.`] : all.map((p) => `${p}.`);
+  return more > 1 ? [...all.slice(0, PROBLEMS_SHOWN).map((p) => `${p}.`), `And ${more} more.`] : all.map((p) => `${p}.`);
 };
 
 /** One source's line in the data panel: name, status, stale, the fix when it fails, and Pause. */
