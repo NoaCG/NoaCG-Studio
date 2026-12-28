@@ -461,6 +461,15 @@ test('OBS: an Out never takes off a newer Take of its source, by any cue; behind
     await outA;
     assert.deepEqual(up.sent.slice(2), want);
   }
+  // All out cut A, and B came after it: A's button may still say "Sending", and its Out leaves B alone.
+  const cut = setup();
+  const slow = cut.take('a');
+  cut.takes.stop();
+  const later = cut.take('b');
+  assert.equal(cut.takes.marks.get().get('a'), 'sending');
+  assert.deepEqual([await cut.out('a'), cut.sent], [{ ok: true, note: '' }, ['take a', 'take b']]);
+  cut.takes.end(slow, { ok: true });
+  cut.takes.end(later, { ok: true });
   // With nothing on its way it goes at once, a Re-take of its own included.
   const on = setup();
   on.takes.end(on.take('a'), { ok: true });
@@ -468,6 +477,15 @@ test('OBS: an Out never takes off a newer Take of its source, by any cue; behind
   void on.out('a', slotAddress(slot));
   await settle();
   assert.deepEqual(on.sent, ['take a', 'take a', 'out a']);
+});
+
+test('a file with no name on its folder\'s place gets its Out there, and one that is marked never does', async () => {
+  const there = { adapter: 'casparcg', channel: 3, layer: 10 };
+  for (const [held, want] of [[null, there], ['2-10', undefined]]) {
+    const outs = [];
+    await outServerCue('c', { takes: serverTakesOut(() => true, timers().after), heldAt: () => held, loose: () => there, out: async (at) => { outs.push(at); return { ok: true, note: '', accepted: [] }; } });
+    assert.deepEqual(outs, [want]);
+  }
 });
 
 test('All out: a clip that is still opening reads "Sending" until its answer, since its cut goes behind it', async () => {

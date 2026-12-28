@@ -69,7 +69,7 @@ export interface CueOut {
   /** One was held back, and none that did leave has yet to be answered. */
   onlyWaiting: boolean;
   /** An Out for OBS names nothing, so it waits for the Takes still out on its source: false when what is there
-   *  then is not this cue's, because its own Take was refused or a newer one, of any cue, took the place. */
+   *  then is not this cue's, because its own Take was refused, All out cut it, or a newer one, of any cue, took the place. */
   obs: Promise<boolean> | null;
   /** The server took an Out behind the ones that were sent, so none can stay on: the marks let them go, whatever
    *  `open` still keeps for an All out. */
@@ -147,6 +147,8 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       for (const take of waiting) take.stopped = take.byOut = true;
       mark();
       const mine = sent.filter((take) => take.slot!.adapter === 'obs');
+      // Only Takes that All out stopped: its cut is already behind them, and what is there after it is newer.
+      const cut = held === null && !mine.length && [...out].some((take) => take.cue.id === cueId && take.stopped && settle.has(take) && take.slot?.adapter === 'obs');
       const source = mine.length ? slotAddress(mine[0].slot!) : held;
       const since = mine.length ? Math.max(...mine.map((take) => nth.get(take)!)) : (source !== null && wentOn.get(source)) || 0;
       const newer = () => [...out].find((take) => settle.has(take) && take.slot?.adapter === 'obs' && slotAddress(take.slot) === source && nth.get(take)! > since);
@@ -159,7 +161,7 @@ export function serverTakesOut(isDrawn: () => boolean, after: (ms: number, fn: (
       };
       return {
         onlyWaiting: waiting.length > 0 && !marks.get().has(cueId),
-        obs: newer() || (held === null && mine.some((take) => settle.has(take))) ? stillMine() : null,
+        obs: cut ? Promise.resolve(false) : newer() || (held === null && mine.some((take) => settle.has(take))) ? stillMine() : null,
         passed: () => {
           for (const take of sent) outed.add(take);
           mark();

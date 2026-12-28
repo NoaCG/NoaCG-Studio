@@ -65,6 +65,8 @@ export interface OgrafPlaceState {
   taking?: { press: number; item: string; cue?: string };
   /** The newest Take that went to the Bridge, by its press: an Out pressed after it runs behind it. */
   leftTake?: number;
+  /** The newest Take that changed something here, by its press: accepted, or it may have been. */
+  wentTake?: number;
   /** The last reading found a graphic of this production here that no cue of the rundown can be named
    *  for: its graphic's id, or '' when the server names none. */
   holds?: string;

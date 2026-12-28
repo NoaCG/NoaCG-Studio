@@ -16,6 +16,8 @@ import type { TakeOut } from './takesOut.ts';
 export interface ServerMember extends PinMember {
   /** False while its first answer is on its way: it may be on. */
   read: boolean;
+  /** Its file is there with no name, on its folder's place and not its own: an Out must name that place. */
+  loose?: Slot;
 }
 
 export function serverMember(cue: ShowCue, item: PlayoutItem, env: {
@@ -35,7 +37,7 @@ export function serverMember(cue: ShowCue, item: PlayoutItem, env: {
   const live = own.onAir[item.id];
   const marked = serverCueLive(own.onAir, item, cue);
   // Its file is on its place and nobody says whose it is: the Bridge restarted, or another computer's took
-  // it. The rundown's own Out reaches it there (./serverVerbs.ts `alreadyOff`).
+  // it. The rundown's own Out reaches it on its own place, and on its folder's only when told (`loose`).
   const files = marked ? [] : unmarkedFiles(own, () => true).filter((u) => namesItem(item.name, u.file));
   const nameless = slots.find((s) => files.some((u) => u.at === slotAddress(s)));
   const up = marked || !!nameless;
@@ -55,6 +57,7 @@ export function serverMember(cue: ShowCue, item: PlayoutItem, env: {
     read: unheard || answer !== undefined,
     ...(unheard && !up ? { unheard: true } : {}),
     ...(nameless ? { held: 'unsure' as const } : up && live?.offProgram ? { held: 'offProgram' as const } : up && !ografSure(live) ? { held: 'unsure' as const } : {}),
+    ...(nameless && nameless !== env.slots[0] ? { loose: nameless } : {}),
     ...(taking ? { taking } : {}),
   };
 }

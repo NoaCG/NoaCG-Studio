@@ -53,8 +53,9 @@ New `src/control/serverCueOut.ts`, tested in Node. For **this cue only**:
 2. What is on air of the cue gets the rundown's own Out, which names the playback and the cue.
 3. A Take that was sent to CasparCG gets an Out of its own at the place it went to, naming the cue. The Bridge runs one place's commands in the order they came, so it lands behind the Take.
    One Out for one place: the second is left out when the first was accepted there, as a folder's Out does.
-   An OBS Out names nothing, so it waits for every Take still out on its source. It is not sent when its own Take was refused, or when a newer Take of any cue went on there: what was pressed last stays.
-   An OGraf Out behind a Take that another cue's graphic was under waits for the answer too, and then names what that Take put up, or sends nothing.
+   An OBS Out names nothing, so it waits for every Take still out on its source. It is not sent when its own Take was refused, when All out already cut it, or when a newer Take of any cue went on there: what was pressed last stays.
+   An OGraf Out behind a Take that another cue's graphic was under waits for the answer too, and then names what that Take put up, or sends nothing. A newer Take on that place stays, as in OBS.
+   A file with no name on the place of the clip's folder (C2 line 4) gets the Out there.
 4. All out's cut is never used: it clears the layer whatever is on it.
 
 A second Take of the cue is held back while the first is out (`serverTaking`), as today. An Out ends that hold, so a new press of Take is a new Take and goes behind the Out.

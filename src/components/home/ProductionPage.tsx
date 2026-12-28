@@ -6746,6 +6746,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const done = outServerCue(cue.id, {
         takes: outTakes,
         heldAt: () => (cueOnAirNow(cue) ? slotAddress(serverPlayout.ownership.get().onAir[cue.sourceId].slot) : null),
+        loose: () => serverMemberOf(cue)?.loose,
         out: async (at) => {
           const off = await serverVerb(cue, 'out', `Out of ${cue.label}`, at ? { at } : {});
           if (off?.ok) setNote(off.note);

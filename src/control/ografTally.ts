@@ -116,6 +116,7 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
   const changed = r.state === 'ok' || !!r.uncertain || !!r.ograf?.cleared || !!r.ograf?.loaded;
   const place: OgrafPlaceState = { ...was, out: Math.max(0, was.out - 1), answered: changed ? Math.max(was.answered, p.press) : was.answered };
   if (place.taking?.press === p.press) delete place.taking;
+  if (p.verb === 'take' && changed) place.wentTake = Math.max(place.wentTake ?? 0, p.press);
   const onAir: OnAir = { ...own.onAir };
   const mine = p.item ? onAir[p.item.id] : undefined;
   const mineHere = mine && isUpAt(mine, p.server, address) ? mine : undefined;

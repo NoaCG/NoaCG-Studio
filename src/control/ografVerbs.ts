@@ -165,10 +165,15 @@ async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, 
       return { ok: true, note: `✓ ${label}: ${NEVER_LEFT}`, accepted: [] };
     }
     // Sent, over another cue that is up: this Out could name neither, and behind a refused Take it would take
-    // that one off. It waits for the answer, and then for what that Take put up.
+    // that one off. It waits for the answer, then takes off what that Take put up. A Take pressed here
+    // meanwhile is newer than this Out: once it went on it stays, and only behind a refused one does this go.
     const other = Object.values(store.ownership.get().onAir).some((l) => slotAddress(l.slot) === slotAddress(slot) && l.cueId !== cue.id);
     if (own && !waits && other) {
-      await unanswered.get(store)?.get(takeKey(slot, taking.press));
+      const here = () => store.ownership.get().ograf?.[slotAddress(slot)];
+      for (let press = taking.press, last = 0; press > last; last = press, press = Math.max(press, here()?.lastTake ?? 0)) {
+        await unanswered.get(store)?.get(takeKey(slot, press));
+      }
+      if ((here()?.wentTake ?? 0) > taking.press) return { ok: true, note: `✓ ${label}: a newer Take took its place.`, accepted: [] };
       return store.ownership.get().onAir[item.id]?.cueId === cue.id ? sendVerb(store, io, intent, refused) : { ok: true, note: `✓ ${label}: its Take did not go on.`, accepted: [] };
     }
     action = { verb, slot, item: itemRef, ...(own && !waits ? {} : expected) };

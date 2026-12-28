@@ -81,6 +81,11 @@ test('the rest of a clip\'s button: a gone item, a practice, its refusal, and a 
   assert.deepEqual([heardOn(facts(up)), heardOn(facts()), heardOn(facts({}, 'A', { target: null }))], [true, false, null]);
 });
 
+test('a file with no name says where it is only when that is its folder\'s place, not its own', () => {
+  const on = (at) => member({ slots: [slot, far], ownership: own({ unidentified: [{ slot: at, producer: 'ffmpeg', file: 'FILMS/FILM' }] }) }).loose;
+  assert.deepEqual([on(slot), on(far)], [undefined, far]);
+});
+
 test('a source is late only when it was read before and not for a while, and says so once', () => {
   const store = createServerPlayoutStore();
   const said = [];
