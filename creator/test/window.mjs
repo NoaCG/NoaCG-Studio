@@ -84,6 +84,12 @@ async function open(more = {}) {
   // A graphic can load while this test still copies its files, and it loads again after that. The window's
   // own scripts cannot be half there: without them nothing below works.
   window.on('pageerror', (error) => { if (error.message !== 'Unexpected end of input') throw error; });
+  // Where the last presses arrived, for the report of a walk that failed: one that went into a graphic shows as a blur.
+  await window.evaluate(() => {
+    window.pressed = [];
+    const keep = ({ type, target, clientX, clientY }) => { window.pressed = [...window.pressed.slice(-19), `${Math.round(performance.now())} ${type} ${target.id || target.nodeName || 'window'} ${clientX ?? ''} ${clientY ?? ''}`.trim()]; };
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'blur']) window.addEventListener(type, keep, true);
+  });
 }
 /** Three versions of one design with one press, and one of them is kept. */
 async function versions() {
@@ -1222,6 +1228,7 @@ try {
   console.error(`After "${step}":`, error);
   if (app) {
     await see('failed').catch(() => {});
+    console.error('The last presses:', await window.evaluate(() => [Math.round(performance.now()), ...window.pressed]).catch(() => null));
     console.error(JSON.stringify(await view().catch(() => null), null, 1));
     await app.close().catch(() => {});
   }
