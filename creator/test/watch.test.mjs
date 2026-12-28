@@ -37,6 +37,7 @@ test('a page that loads again is not waited for', { timeout: 5000 }, async () =>
   const answer = answerOf(again, '');
   again.url = 'http://127.0.0.1:1/index.html?v=2';
   assert.equal(await answer, null);
+  assert.equal(await answerOf(one(forEver), '', 50), null);
   const closed = one(forEver);
   const last = answerOf(closed, '');
   closed.isDestroyed = () => true;

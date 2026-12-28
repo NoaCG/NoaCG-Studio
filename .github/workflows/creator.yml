@@ -127,12 +127,15 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-import.mjs "$RUNNER_TEMP/pictures"
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-speak.mjs "$RUNNER_TEMP/pictures"
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
         if: ${{ runner.os == 'Linux' }}
         run: node test/delivery.mjs
       - name: Walk through the window
         if: ${{ runner.os != 'Linux' }}
-        run: node test/window.mjs "$RUNNER_TEMP/pictures"
+        run: |
+          node test/window.mjs "$RUNNER_TEMP/pictures"
+          [ "$RUNNER_OS" = macOS ] || node test/window-speak.mjs "$RUNNER_TEMP/pictures"
       - name: The folder for Windows opens
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |

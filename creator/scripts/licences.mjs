@@ -33,6 +33,7 @@ export function licences(folder) {
     '',
     'Electron and Chromium: LICENSE.electron.txt and LICENSES.chromium.html in this folder.',
     'IBM Plex Sans: resources\\app\\app\\ui\\ibm-plex-sans-LICENSE.txt.',
+    'Dictation, only when it was downloaded: sherpa-onnx and Silero VAD (Apache-2.0 and MIT), and the speech model Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), made smaller by the makers of sherpa-onnx.',
     'The page of noacg.studio: bridge-licences.txt in its folder in resources\\app\\page.',
     '',
     ...all.flatMap(({ name, version, license, text }) => ['-'.repeat(80), `${name} ${version}: ${license}`, '', text || `This package names its licence, ${license}, and brings no text of it.`, '']),

@@ -331,6 +331,12 @@ async function upright() {
   await window.click('#redo');
   await window.waitForSelector('#strip button:has-text("Reporter upright")');
 }
+/** Opens "Add to Studio" with its other ways. The rundown above them comes a moment later and moves them down, so a press waits for it. */
+async function otherWays() {
+  await window.click('#tostudio');
+  await window.waitForSelector('#studiowhere:not([hidden]) ~ #studioplan button');
+  if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
+}
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
@@ -538,8 +544,7 @@ async function studio() {
   await window.keyboard.press('Escape');
   const still = path.join(root, 'strap.png');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
-  await window.click('#tostudio');
-  if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
+  await otherWays();
   await window.click('#still');
   await window.waitForSelector('#saved:has-text("Saved as strap.png")');
   const saved = await app.evaluate(({ nativeImage }, file) => { const image = nativeImage.createFromPath(file); return { ...image.getSize(), corner: image.toBitmap()[3], filled: image.toBitmap().some((byte, i) => i % 4 === 3 && byte === 255) }; }, still);
@@ -558,8 +563,7 @@ async function stinger() {
   await window.click('#folder');
   await until(async () => (await view()).project?.name, 'Stings');
   await until(async () => (await view()).graphics.length, 1);
-  await window.click('#tostudio');
-  if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
+  await otherWays();
   await window.click('#stinger');
   await window.selectOption('#sting [aria-label="Program"]', 'casparcg');
   await window.selectOption('#sting [aria-label="Frame rate of the show"]', '50i');
