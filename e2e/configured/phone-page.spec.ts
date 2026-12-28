@@ -103,19 +103,9 @@ async function signInThere(phone: Page, email = E2E_EMAIL, password = E2E_PASSWO
 async function hold(phone: Page, testId: string, ms = 1_300) {
   const box = (await phone.getByTestId(testId).boundingBox())!;
   await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await phone.evaluate((id) => {
-    const w = window as unknown as { __h: unknown[] }; const mine: unknown[] = []; w.__h = mine;
-    const t0 = performance.now();
-    const at = () => Math.round(performance.now() - t0);
-    const b = document.querySelector(`[data-testid="${id}"]`)!;
-    for (const t of ['pointerdown', 'pointerup', 'pointerleave', 'pointercancel', 'blur']) b.addEventListener(t, (e) => { if (w.__h === mine) w.__h.push([t, at(), Math.round(e.timeStamp - t0)]); }, true);
-    new PerformanceObserver((l) => l.getEntries().forEach((e) => mine.push(['busy', Math.round(e.startTime - t0), Math.round(e.duration)]))).observe({ entryTypes: ['longtask'] });
-  }, testId);
   await phone.mouse.down();
   await phone.waitForTimeout(ms);
   await phone.mouse.up();
-  await phone.waitForTimeout(200);
-  console.log(testId, 'unlocked', await phone.getByTestId('phone-lock').count(), JSON.stringify(await phone.evaluate(() => (window as unknown as { __h: unknown[] }).__h)));
 }
 
 /** As a phone hides a page: another app, or the screen off. */
@@ -297,6 +287,7 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
 
 test('a press cut off never comes late, an Out beside it still lands, and a stranger gets nothing', async ({ page, browser }) => {
   test.setTimeout(240_000);
+  test.setTimeout(290_000);
   const { id, output } = await publishHomeIce(page, true);
   const air = await openOutput(browser, output);
   const { phone } = await openLink(browser, id);
@@ -304,6 +295,32 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await unlock(phone);
   await card(phone).getByTestId('live-block-play').click();
   await expect(card(phone).getByTestId('live-card-state')).toHaveText(/^On air/);
+  await phone.evaluate(() => {
+    const w = window as unknown as { __h: unknown[] }; w.__h = [];
+    const say = (...a: unknown[]) => w.__h.push([Math.round(performance.now()), ...a]);
+    const name = (e: Event) => (e.target as HTMLElement)?.dataset?.testid ?? (e.target as HTMLElement)?.className ?? String(e.target);
+    for (const t of ['pointerdown', 'pointerup', 'pointerleave', 'pointerout', 'pointerover', 'pointercancel', 'blur', 'focus', 'visibilitychange', 'online', 'offline', 'contextmenu']) window.addEventListener(t, (e) => say(t, name(e), t === 'pointerout' ? (e as PointerEvent).relatedTarget && ((e as PointerEvent).relatedTarget as HTMLElement).className : undefined), true);
+    let was = '';
+    new MutationObserver(() => { const b = document.querySelector('[data-testid="phone-unlock"]') as HTMLButtonElement | null; const now = b ? `${b.disabled ? 'off' : 'on'} ${b.className.includes('holding')}` : 'none'; if (now !== was) say(was = now); }).observe(document.body, { childList: true, subtree: true, attributes: true });
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => say('busy', Math.round(e.startTime), Math.round(e.duration)))).observe({ entryTypes: ['longtask'] });
+  });
+  let lost = 0;
+  const until = Date.now() + 200_000;
+  let n = 0;
+  for (; Date.now() < until; n += 1) {
+    await phone.evaluate(() => { (window as unknown as { __h: unknown[] }).__h.length = 0; });
+    await hide(phone, true);
+    await hide(phone, false);
+    await locked(phone);
+    await phone.context().setOffline(true);
+    await expect(phone.getByTestId('phone-line')).toHaveText('No connection. Nothing can be sent.');
+    await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
+    await phone.context().setOffline(false);
+    await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 30_000 });
+    await hold(phone, 'phone-unlock');
+    if (!(await phone.getByTestId('phone-lock').count())) { lost += 1; console.log('LOST', n, JSON.stringify(await phone.evaluate(() => (window as unknown as { __h: unknown[] }).__h))); await phone.waitForTimeout(500); }
+  }
+  console.log('holds', n, 'lost', lost, JSON.stringify(await phone.evaluate(() => (window as unknown as { __h: unknown[] }).__h)));
   await row(phone, 'Penalty').getByTestId('phone-play').click();
   await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('On air');
   await expect.poll(() => plays(air)).toBe('2');
@@ -342,23 +359,6 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
   await expect(phone.getByTestId('verb-out-all')).toBeDisabled();
   await phone.context().setOffline(false);
-  const cdp = await phone.context().newCDPSession(phone);
-  for (let i = 0; i < 24; i += 1) {
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: [1, 4, 8][i % 3] });
-    await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 30_000 });
-    console.log('rate', [1, 4, 8][i % 3]);
-    await hold(phone, 'phone-unlock');
-    if (!(await phone.getByTestId('phone-lock').count())) await hold(phone, 'phone-unlock', 2_500);
-    await phone.route('**/rest/v1/rpc/control_send*', (route) => route.abort());
-    await row(phone, 'Goal').getByTestId('phone-play').click();
-    await hide(phone, true);
-    await hide(phone, false);
-    await locked(phone);
-    await phone.unrouteAll({ behavior: 'ignoreErrors' });
-    await phone.context().setOffline(true);
-    await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
-    await phone.context().setOffline(false);
-  }
   await unlock(phone);
   await phone.waitForTimeout(30_000);
   expect(await plays(air), 'the celebration never entered').toBe('2');
