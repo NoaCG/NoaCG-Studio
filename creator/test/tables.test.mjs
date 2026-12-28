@@ -163,6 +163,9 @@ test('a field takes the value beside a name, and a name that is gone or there tw
   const [left] = Object.values(readLinks(JSON.stringify({ a: { table: 'a.csv', ...link, columns: {}, lists: {}, row: { column: 'Nr', value: '9' } } })));
   assert.deepEqual(valuesFrom(now, STRAP, left), { f0: '38,4', f1: '20:15' });
   assert.deepEqual(valuesFrom(now, STRAP, { ...left, cells: { f0: 'Counted %' } }), { f0: '38,4' });
+  // Emptied, all of it is empty, a picture too.
+  const photo = { ...STRAP, fields: [STRAP.fields[0], { field: 'f1', ftype: 'filelist', title: 'Photo', value: 'images/a.png' }] };
+  assert.deepEqual(valuesFrom([['Name', ''], ['Photo', '']], photo, { cells: { f0: 'Name', f1: 'Photo' } }), { f0: '', f1: '' });
   // Read as the cells of a row are: a menu by its words, and a number that is none is refused.
   const typed = { ...STRAP, fields: [{ field: 'f0', ftype: 'dropdown', title: 'Team', value: 'a', items: [{ text: 'Alpha', value: 'a' }, { text: 'Beta', value: 'b' }] }, { field: 'f1', ftype: 'number', title: 'Points', value: '1' }] };
   const both = { cells: { f0: 'Team', f1: 'Points' } };
