@@ -584,6 +584,31 @@ test('after a refresh the graphics that still show the old name are named', asyn
   assert.match((await bench.view()).notice, /“Icebears” is still in /);
 });
 
+test('the only cue of a graphic says what a refresh, another row and a newer file brought', async () => {
+  const [one, two] = await graphics();
+  await bench.own.add([file('teams.csv', 'Nr,Name,Role\n1,Icebreakers,Visitors\n2,Wolves,Home\n')]);
+  await bench.own.follow(one, 'teams.csv');
+  await bench.own.follow(two, 'teams.csv');
+  const title = (name) => bench.graphics.find((graphic) => graphic.name === name).title;
+  const order = path.join(project, 'rundown.json');
+  const cues = () => JSON.parse(fs.readFileSync(order, 'utf8')).cues.map((cue) => cue.values);
+  // The second graphic has two cues, and nobody can tell which one is meant.
+  fs.writeFileSync(order, JSON.stringify({ cues: [{ graphic: title(one), label: 'Visitors', values: { f0: 'Icebreakers', f1: 'Tonight' } }, { graphic: title(two), label: 'A', values: { f0: 'Icebreakers' } }, { graphic: title(two), label: 'B', values: { f0: 'Lynx' } }] }));
+  file('teams.csv', 'Nr,Name,Role\n1,Icebears,Visitors\n2,Wolves,Home\n');
+  await bench.own.refresh('teams.csv');
+  const others = [{ f0: 'Icebreakers' }, { f0: 'Lynx' }];
+  assert.deepEqual(cues(), [{ f0: 'Icebears', f1: 'Tonight' }, ...others]);
+  await bench.undo();
+  assert.deepEqual([(await values(one)).f0, cues()[0].f0], ['Icebreakers', 'Icebreakers']);
+  await bench.own.refresh('teams.csv');
+  await bench.own.row(one, 2);
+  assert.deepEqual(cues()[0], { f0: 'Wolves', f1: 'Tonight' });
+  await bench.own.add([file('teams-2.csv', 'Nr,Name,Role\n1,Icebears,Visitors\n2,Foxes,Home\n')]);
+  const { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  assert.deepEqual(cues(), [{ f0: 'Foxes', f1: 'Tonight' }, ...others]);
+});
+
 test('another match beside the league table names no graphic, and neither do colors and choices', async () => {
   const [one, two] = await graphics();
   await bench.own.add([file('match.csv', 'Nr,Name,Role\n1,Foxes,Bears\n')]);

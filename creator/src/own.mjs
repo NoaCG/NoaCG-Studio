@@ -10,6 +10,7 @@ import { keepZip } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
+import { follow, rewritten } from './show.mjs';
 import { freeName, KITS, maker, oldProjects, put, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
@@ -293,7 +294,7 @@ export class Own {
       links[graphic] = { ...link, ...(first && { row: first.mark }) };
       const values = { ...filled.values, ...first?.values };
       if (before) said.push(...stays(about, gave(before, about, was), values, await valuesOf(folder, entry)));
-      await setValues(folder, entry, values);
+      await this.#put(graphic, values);
       await this.#keepLinks(project, links);
       return [graphic];
     });
@@ -330,7 +331,7 @@ export class Own {
       links[graphic].row = one.mark;
       delete links[graphic].last;
       delete links[graphic].hand;
-      await setValues(folder, entry, valuesFrom(rows, about, links[graphic]));
+      await this.#put(graphic, valuesFrom(rows, about, links[graphic]));
       await this.#keepLinks(project, links);
       return [graphic];
     });
@@ -455,7 +456,7 @@ export class Own {
     // One that was pasted has no place to read it from again. Then the one from before stays.
     const from = file ? { file, ...sheetIn(at), label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
     if (from) await this.#keepSheet(graphic, { ...from, ...(without && { without }), ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
-    return Boolean(await setValues(folder, entry, values));
+    return this.#put(graphic, values);
   }
 
   /** The person brings such a spreadsheet, as a file or as a Google Sheet.
@@ -699,6 +700,19 @@ export class Own {
     return [...all.slice(0, 3).map(({ text, graphics }) => `“${text}” is still in ${list(graphics.map((one) => this.#titleOf(one)))}.`), ...more];
   }
 
+  /** Puts values into a graphic. Its only cue in the running order says the new ones too, where it said the old: a
+   *  show goes to Studio with the words of its cues. Called inside a step.
+   *  @returns {Promise<boolean>} whether the graphic changed */
+  async #put(graphic, values) {
+    const { folder, entry } = this.bench.graphic(graphic);
+    const was = await valuesOf(folder, entry);
+    if (!await setValues(folder, entry, values)) return false;
+    const title = this.#titleOf(graphic);
+    const is = await valuesOf(folder, entry);
+    if (this.bench.graphics.filter((one) => one.title === title).length === 1) await follow(this.bench.project.folder, (rundown) => rewritten(rundown, title, was, is));
+    return true;
+  }
+
   #titleOf(graphic) { return this.bench.graphics.find((one) => one.name === graphic)?.title ?? graphic; }
 
   /** Puts what a newer reading changed into one graphic. Called inside a step.
@@ -718,7 +732,7 @@ export class Own {
       const now = valuesFrom(after, about, link);
       const { values, kept } = changedValues(before, after, about, link, held);
       delete link.last;
-      const wrote = Boolean(await setValues(folder, entry, values));
+      const wrote = await this.#put(graphic, values);
       // Beside the values of another table, what was typed is named also when both tables say the same.
       if (other) for (const { field, title } of about.fields) if (link.hand?.[field] === String(held[field] ?? '') && now[field] !== undefined && now[field] !== link.hand[field] && !kept.includes(title ?? field)) kept.push(title ?? field);
       if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
