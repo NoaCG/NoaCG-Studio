@@ -818,8 +818,8 @@ test('every graphic gets its own playout layer, typed, and it is what the output
   // the layer chips are gone (§5).
   const rowLayers = page.getByTestId('cue-list').locator('[data-testid="cue-layer"]');
   await expect(rowLayers).toHaveCount(2);
-  await expect(rowLayers.nth(0)).toHaveText('G20');
-  await expect(rowLayers.nth(1)).toHaveText('G21');
+  await expect(rowLayers.nth(0)).toHaveText('20');
+  await expect(rowLayers.nth(1)).toHaveText('21');
 
   // Typing a number is the whole interaction. Selecting a cue points the editor at its graphic,
   // whose layer sits under Advanced, closed with the number in its summary (plan §6.5).
@@ -829,7 +829,7 @@ test('every graphic gets its own playout layer, typed, and it is what the output
   await page.getByTestId('cue-advanced-toggle').click();
   await page.getByTestId('graphic-layer').fill('30');
   await expect.poll(() => layerOf('Bug')).toBe(30);
-  await expect(rowLayers.nth(0)).toHaveText('G30');
+  await expect(rowLayers.nth(0)).toHaveText('30');
   // No shared layer, so no mark anywhere in the rundown.
   await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(0);
 
@@ -887,14 +887,14 @@ test('a cue\'s layer is its own: two cues of one lower third can air together', 
   await expect(rows).toHaveCount(2);
   await page.getByTestId('cue-label').fill('Ben');
   const rowLayers = page.getByTestId('cue-list').locator('[data-testid="cue-layer"]');
-  await expect(rowLayers.nth(0)).toHaveText('G20');
-  await expect(rowLayers.nth(1)).toHaveText('G20');
+  await expect(rowLayers.nth(0)).toHaveText('20');
+  await expect(rowLayers.nth(1)).toHaveText('20');
 
   // Changing Ben's layer moves Ben only: Anna stays on 20.
   await page.getByTestId('cue-advanced-toggle').click();
   await page.getByTestId('graphic-layer').fill('25');
-  await expect(rowLayers.nth(1)).toHaveText('G25');
-  await expect(rowLayers.nth(0)).toHaveText('G20');
+  await expect(rowLayers.nth(1)).toHaveText('25');
+  await expect(rowLayers.nth(0)).toHaveText('20');
   await expect(page.getByTestId('layer-clash')).toHaveCount(0);
 
   // Ben now plays his own copy, so the output carries two graphics on two layers: both can be up.
@@ -912,8 +912,8 @@ test('a cue\'s layer is its own: two cues of one lower third can air together', 
 
   // Ben is the only cue of his copy now, so typing again moves the copy, no further copies.
   await page.getByTestId('graphic-layer').fill('26');
-  await expect(rowLayers.nth(1)).toHaveText('G26');
-  await expect(rowLayers.nth(0)).toHaveText('G20');
+  await expect(rowLayers.nth(1)).toHaveText('26');
+  await expect(rowLayers.nth(0)).toHaveText('20');
   expect(await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows()[0].graphics.length)).toBe(2);
 });
 
@@ -1384,8 +1384,8 @@ test('pictures upload straight into the rundown: one cue each, one layer, and th
     });
   expect(await poolCount()).toBe(1);
   const rowLayers = page.getByTestId('cue-list').locator('[data-testid="cue-layer"]');
-  await expect(rowLayers.nth(0)).toHaveText('G20');
-  await expect(rowLayers.nth(1)).toHaveText('G20');
+  await expect(rowLayers.nth(0)).toHaveText('20');
+  await expect(rowLayers.nth(1)).toHaveText('20');
   await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(0);
 
   // A third upload joins the SAME graphic rather than minting a second picture layer.
