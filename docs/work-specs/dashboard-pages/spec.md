@@ -128,7 +128,7 @@ device cues get the same sending, not confirmed and refused, or they would read 
 | Up, not live (not published, or its scene is not on program) | dark, red dashes, "NOT LIVE" (grey dashes for the scene) | the same dashes |
 | Last heard on air, or not confirmed | dark, red edge, "ON AIR?" | as the row says |
 | Part of a folder on air | bright red, "2 OF 3 ON AIR" | as the folder row's own words |
-| Light or folder that still owes a device its Out message | dark, "OUT OWED", offers Out | as today |
+| Light, or a folder with nothing up, that still owes a device its Out message | dark, "OUT OWED", offers Out | as today |
 | Folder whose last Take put nothing up | dark, "NOT TAKEN" | as today |
 | Sending, no reply | dark, with the word; offers Out as soon as the cue may be up | as today |
 | Unknown, checking (a clip on a computer without Bridge) | dark, with the word, never drawn as off | as today |
@@ -160,7 +160,7 @@ still not known, and this page shows this cue on air, Out goes as today's does, 
 | What the button points at | Off | On air | While sending |
 |---|---|---|---|
 | Graphic | direct Take | Out of its airing | Out cancels that Take; a second Take is held back |
-| Anything on a playout server (CasparCG clip, sound, picture or template, vMix, an OBS source, an OGraf server's graphic; one line for each system in step 4) | direct Take | Out of the playback that belongs to this cue. With a Bridge from before the repair of fault 3, Out as the rundown's own does today. Where the page cannot tell which playback is this cue's, the button says "Use All out" | Out cancels this one Take, as All out does for all of them today (`mayLeave`, `cutTakes` in `src/control/serverTakesOut.ts`); a second Take is held back |
+| Anything on a playout server (CasparCG clip, sound, picture or template, vMix, an OBS source, an OGraf server's graphic; one line for each system in step 4) | direct Take | Out of the playback that belongs to this cue. With a Bridge from before the repair of fault 3, Out as the rundown's own does today. Where the page cannot tell which playback is this cue's, the button says "Use All out" | Out cancels this one Take. Not sent yet: it is never sent (`mayLeave` in `src/control/serverTakesOut.ts`). Sent: the stop names this Take's cue, and the Bridge acts only if that cue is what it last started there; All out's cut clears the layer whatever is on it, so it is not reused. This is part of the repair of fault 3. A second Take is held back |
 | OBS scene | Take | no Out exists, so the button never offers one | held back |
 | Message to a device (lights) | Send | Out, if it has an Out message of its own that is still owed; else only Send | held back |
 | Anything not in this table | cannot be a button; Fill counts it and says so | | |
@@ -180,7 +180,7 @@ page draws it. The wait is kept per button's cue, not only for the last one pres
 name stands on PREVIEW also when the rundown is folded away. A button pressed by keyboard (Tab, then Enter) follows the same rules, and a held key counts once.
 
 *What is left:* another computer's change that has not reached this page. For graphics of a published show the server refuses a press
-made on an older state (`src/control/seqSend.ts`). Clips and unpublished shows have no such check, today or here.
+made on an older state (`src/control/seqSend.ts`). Unpublished shows, and clips with a Bridge from before the repair of fault 3, have no such check.
 
 **D7. No second set of rules for air.** Pages add no command, timer, table or server function. Buttons call the
 page's own verbs. What each button shows is decided in one module without a screen, tested in Node.
@@ -196,8 +196,10 @@ profile, where the prototype had it, for two reasons that were checked:
   each keep both, and edits to two pages both stand. Two edits to **one** page keep the first saved and name the loss. Phase 1
   adds a merge by group and button, so two people can arrange one page. After a merge each button and each group stands once
   across all pages, also when one person moved it to another page while the other changed it: the saved side's place wins and the loss is named.
+  A button or group that neither person removed is never lost: if the page or group it was moved to is gone, it returns to its saved place.
 - The first page always gets the same id, whoever makes it. So if two people press Fill at once, the first saved page stands and the
-  other person is told. Tried on `main`: with random ids both sets were kept.
+  other person is told. Tried on `main`: with random ids both sets were kept. A page that neither side had before is never merged group by group; the saved one
+  stands whole. The name of a loss reads "dashboard pages" (`FIELD_LABEL` in `src/model/teamShowMerge.ts`).
 
 It never travels to the output, so changing a page must not ask for Publish. That needs a line of its own: the check compares every
 top-level field that is not named in `NOT_PUBLISHED` (`src/model/publishedRecord.ts`). Two cases remain, both only words on
@@ -319,7 +321,7 @@ colour gives a button that can be taken for live. Layer: Node test of the states
 
 Phase 1. Two people add a page each and change one page together: nothing is lost without a word. A tab from before the
 feature pins a cue, saves and syncs: all pages remain. A duplicated production keeps its pages. A page edit does not say "Unpublished changes". Two people
-who press Fill at once get one set of pages. Two people move one button to different groups: it is there once. One moves a button to another page while the other colours it: it is there once. The two cases in D8 where "Unpublished changes" may still show are tested. Layer: Node tests on the merge and the publish check, with the old build's own code for the old tab.
+who press Fill at once get one set of pages. Two people move one button to different groups: it is there once. One moves a button to another page while the other colours it: it is there once. One moves a button to a page that the other deletes: it is still there. The two cases in D8 where "Unpublished changes" may still show are tested. Layer: Node tests on the merge and the publish check, with the old build's own code for the old tab.
 
 ### AC-5: Someone who has not seen it builds a page
 
@@ -359,8 +361,9 @@ and a real or emulated Companion; AC-11 a cloud machine.
 
 ## Failure cases tested before phase 1 lands
 
-Each is tested in the step that can meet it: 7, 9, 12 in step 1; 1, 4, 10, 11, 16, 17, 19, 20, 21, 23 and 24 in step 2; 2, 3, 5, 6, 8, 13 and 22 in step 3; 18, 25 and
-26 in step 4; 14 and 15 in step 5. The drag in 3 is tested in step 6.
+Each is tested in the step that can meet it. Step 1: 9, and the merge behind 12. Step 2: 1, 4, 7, 11, 16, 17, 19, 20, 21, 23, 24, and 10 and 15 for graphics.
+Step 3: 2, 3, 5, 6, 8, 12, 13, 22. Step 4: 18, 25, 26, 10 for clips, and 15 for a clip still opening on one computer when another presses All out. Step 5: 14, and
+10 and 15 for folders. Step 6: the drag in 3. So 15 is tested for graphics and clips before the real show.
 
 1. A double click, or a click just after another person's press, takes something off.
 2. Space or Enter presses a button again after a click.
