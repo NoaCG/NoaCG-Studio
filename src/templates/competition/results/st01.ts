@@ -138,11 +138,11 @@ export const st01: TemplateVariant = defineResultsVariant(
 
 /* ── The highlight and the final mark (machine states, never data writes). ── */
 
-.${P}-spotlit .${P}-row {
+.${P}-lit .${P}-row {
   opacity: 0.45;
 }
 
-.${P}-spotlit .${P}-row-on {
+.${P}-lit .${P}-row-on {
   opacity: 1;
   background: rgba(0, 0, 0, 0.62);
 }
