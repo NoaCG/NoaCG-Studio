@@ -21,6 +21,8 @@ export const CONTROLLER_CARDS_CSS = `
   .pd-card .pd-action.active { border-color:var(--amber); color:var(--amber); }
   .pd-actions-more { display:flex; align-items:center; gap:8px; }
   .pd-actions-more > summary { cursor:pointer; white-space:nowrap; font-size:11.5px; color:var(--quiet); padding:3px 0; }
+  @container (max-width: 560px) { .pd-card .pd-card-teams.columns > .pd-card-headings { display:none; } }
+  @media (max-width: 900px) { .live-stack.pd-card-stack { margin:8px 0; } }
 `;
 
 /** The page script: what is up, and the cards and chips drawn from it. It reads the controller's own state

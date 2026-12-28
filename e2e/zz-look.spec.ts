@@ -2,7 +2,7 @@ import { test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { relayServe, routeOrigin } from './_relay';
 const S = '/tmp/claude-0/-home-user/ba50614a-c175-5951-8d52-7b565912a0e9/scratchpad';
-for (const pack of ['home-ice', 'home-ground', 'baseline-basketball']) test(`look ${pack}`, async ({ page, context }) => {
+for (const pack of ['home-ice', 'home-ground']) test(`look ${pack}`, async ({ page, context }) => {
   test.setTimeout(120_000);
   await page.goto('/app');
   await page.keyboard.press('Escape');

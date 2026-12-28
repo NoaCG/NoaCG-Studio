@@ -417,7 +417,8 @@ ${payload.cards?.length ? cardCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s
      and the verbs are pinned to the bottom of the screen. */
   @media (max-width: 900px) {
     main { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; }
-    .stage { border-right:none; overflow:visible; }
+    /* Its own height, or a tall card or editor runs on underneath the rundown. */
+    .stage { border-right:none; overflow:visible; flex:none; }
     .stagehead, .controls { display:contents; }
     .monitors { padding:0; }
     .rail { border-top:1px solid var(--line); }
