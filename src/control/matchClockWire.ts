@@ -69,6 +69,9 @@ export interface ClockSpec {
   /** The other events that take it back to its start, read off the same code: a "Next period" that
    *  resets the clock (#4346). Absent: none. */
   resets?: string[];
+  /** `data-new-run`: the clock times one competitor after another, a cue each, so a Take of another cue
+   *  starts it over (`clockValueAfterUpdate`, #4861). Absent: a Take never moves it, as a match needs. */
+  newRun?: true;
   /** A DECLARED clock's own events (`declaredClocksFromHtml`). Absent: the clock's verbs are its own. */
   on?: DeclaredEvents;
 }
@@ -133,7 +136,7 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
     resetTo: dataStart || '0',
   };
   // An imported clock says so; a native one's spec stays exactly what every page already reads.
-  if (!el.classList.contains(IMPORTED_CLOCK_CLASS)) return withHolds(spec, js);
+  if (!el.classList.contains(IMPORTED_CLOCK_CLASS)) return withHolds({ ...spec, ...newRunOf(el) }, js);
   // A target time ships its instant as a stamped start (phase-10 T6); a count-up or a duration
   // never does, so theirs is exactly the spec it was.
   if (clockOriginOf(dataStart) !== null) return { ...spec, events: IMPORTED_CLOCK_EVENTS, fixedInstant: true };
@@ -149,6 +152,8 @@ function stopOf(el: Element): Pick<ClockSpec, 'stopsAt'> {
   const stopsAt = clockSeconds(text);
   return stopsAt > clockSeconds(el.getAttribute('data-start')) ? { stopsAt } : {};
 }
+
+const newRunOf = (el: Element): Pick<ClockSpec, 'newRun'> => (el.hasAttribute('data-new-run') ? { newRun: true } : {});
 
 /** Which way a clock counts and where it ends by itself: what every reading of a value needs. */
 type ClockEnd = Pick<ClockSpec, 'countsDown' | 'stopsAt'>;
@@ -185,6 +190,7 @@ export function declaredClocksFromHtml(html: string): ClockSpec[] {
       field: el.id,
       countsDown: el.getAttribute('data-count') === 'down',
       ...stopOf(el),
+      ...newRunOf(el),
       seed: dataStart || (el.textContent ?? '').trim(),
       resetTo: dataStart || '0',
       on: { start: names('start'), stop: names('stop'), reset: names('reset') },
@@ -370,7 +376,17 @@ interface Duration {
   time: string;
   slot: string;
   length: string;
+  /** The slot as it stands, which every row carries on: a time, and on a `newRun` clock `~` and the cue. */
   sent: string;
+}
+/** What the cue last sent, without the cue it was sent for. */
+const sentTime = (read: Duration): string => read.sent.split('~', 1)[0];
+
+/** The cue a Take's update names, for a clock that starts over with another one; anything else is none.
+ *  An id is judged, since the log may hold what this build did not write and a slash would end the slot. */
+export function runOf(clock: ClockSpec, msg: ControlEventRow['msg']): string | undefined {
+  const run = clock.newRun && msg.t === 'update' ? msg.run : undefined;
+  return typeof run === 'string' && /^[\w-]{1,64}$/.test(run) ? run : undefined;
 }
 
 /** An imported clock's value read apart, or null for one that is not (a bare time, a native one). */
@@ -408,11 +424,21 @@ function durationValue(time: string, origin: number | string | null, length: str
  * that text, so there is no edit to send), and returning to a known value is `clockReset`'s job.
  *
  * `stopsAt` is the clock's own (`ClockSpec.stopsAt`): a correction is marked with when it ended.
+ *
+ * ANOTHER COMPETITOR (#4861). `run` is the cue a Take names on a clock that starts over with each
+ * (`runOf`), kept beside what it sent: `"0:11@/0:00/0:00~<cue>"`. For another cue than the one there, a
+ * HELD clock takes the time as typed, though it is the one last sent; or the next competitor would air
+ * with the last one's time. One that runs, or ended by itself, does as it always did, and is that cue's
+ * from then on, so taking it again after its Stop is a resend.
  */
-export function clockValueAfterUpdate(held: string | undefined, incoming: string, stopsAt?: number): string {
+export function clockValueAfterUpdate(held: string | undefined, incoming: string, stopsAt?: number, run?: string): string {
   if (clockOriginOf(incoming) !== null) return incoming;         // a stamped value always wins
   if (durationOf(incoming)) return incoming;                     // …and so does any wire value
   const read = durationOf(held);
+  if (run !== undefined && clockOriginOf(held) === null && read?.sent.split('~')[1] !== run) {
+    const time = plainClockValue(incoming);
+    return durationValue(time, '', read?.length ?? time, `${time}~${run}`);
+  }
   if (read) {
     // A clock row has moved it (an imported clock, or a native one since #1889): a resend is the
     // time the cue last sent. A cue edit that happens to equal the time shown changes nothing on air but is what the cue sends from now on. Anything else is
@@ -423,11 +449,13 @@ export function clockValueAfterUpdate(held: string | undefined, incoming: string
     // stamps it with the row's server time.
     const time = plainClockValue(incoming);
     if (read.slot === OFF_AIR) return durationValue(time, OFF_AIR, time, time);
-    if (time === read.sent) return held!;
+    const sentFor = run ?? read.sent.split('~')[1];
+    const sent = sentFor === undefined ? time : `${time}~${sentFor}`;
+    if (time === sentTime(read)) return sent === read.sent ? held! : durationValue(read.time, read.slot, read.length, sent);
     // Held only: a running value's time is the time it STARTED from, not the one on screen, so
     // typing it while it runs sets the clock back to it (#1890).
-    if (time === read.time && clockOriginOf(held) === null) return durationValue(read.time, read.slot, read.length, time);
-    return durationValue(time, clockOriginOf(held) === null ? '' : correctedSlot(held!, stopsAt), read.length, time);
+    if (time === read.time && clockOriginOf(held) === null) return durationValue(read.time, read.slot, read.length, sent);
+    return durationValue(time, clockOriginOf(held) === null ? '' : correctedSlot(held!, stopsAt), read.length, sent);
   }
   if (held === undefined || clockOriginOf(held) === null) return incoming;
   return plainClockValue(held) === plainClockValue(incoming) ? held : incoming;

@@ -17,14 +17,17 @@
 // Pure: runtime imports carry `.ts` so Node resolves them (scripts/agent-operate.test.mjs).
 
 import type { AgentPress, AgentResult, AgentState } from '../backend/agentPass';
+import type { FieldDescriptor } from '../model/fieldModel';
 import type { ShowCue } from '../model/shows';
 import type { GraphicPage, GraphicVerbs } from './graphicVerbs';
 import type { LiveCueMap } from './liveCue';
 import type { PanelCapability, PanelGraphic, PanelOffer } from './panelActions';
 import { cueKind, isGraphicCue } from '../model/controlCue.ts';
 import { playsOut, readAuto } from '../model/cueEnd.ts';
+import { looksLikeColor } from '../model/cssVars.ts';
 import { overlayBoundValues, type JsonValue } from '../model/productionData.ts';
 import { BURST_WINDOW_MS, allOutWaves } from './allOut.ts';
+import { valueFor } from './contentFormats.ts';
 import type { Ending } from './folderEnds.ts';
 import { canonicalJson } from '../model/ografTyped.ts';
 import { contentHash } from '../model/contentHash.ts';
@@ -47,8 +50,8 @@ export interface AgentPage {
   boundNow: GraphicPage['boundNow'];
   /** The cue's connected fields with nothing to show yet: a Take is refused rather than air their saved text. */
   unread: (cue: ShowCue, graphic: string) => readonly string[];
-  /** A graphic's fields, for their titles. */
-  fieldsOf: (graphic: string) => readonly { key: string; label: string }[] | null;
+  /** A graphic's fields, for their titles and what each can hold. */
+  fieldsOf: (graphic: string) => readonly FieldDescriptor[] | null;
   /** Somebody has typed something in this cue that is not saved yet. */
   typing: (cueId: string) => boolean;
   /** The page's own graphic controls, as a hardware panel is offered them. */
@@ -191,6 +194,7 @@ export async function runAgentPress(press: AgentPress, read: () => AgentPage, { 
   const off = press.verb === 'all-out' || press.verb === 'out';
   const refuse = (note: string): AgentResult => ({ n: press.n, outcome: 'refused', note, label: '' });
   if (read().published !== air) return refuse(air ? 'The production is no longer published.' : 'The production is published.');
+  if (press.values !== undefined) return air ? refuse(ONLY_IN_PRACTICE) : givenThenRun(press, read, limit);
   if (!air) return judged(press, read(), (run) => run());
   const unread = () => !off && !read().air?.known();
   const UNREAD = 'The page has lost its live link or is still reading what is on air. Wait, read it again, and tell the user if it lasts.';
@@ -214,6 +218,86 @@ export async function runAgentPress(press: AgentPress, read: () => AgentPage, { 
   // An All out may still be on its way when the agent gives it up: answered then, as not known.
   const done = await Promise.race([judged(press, page, (run) => page.verbs.under(limit, run)), ...(press.verb === 'all-out' ? [givenUp(limit)] : [])]);
   return limit.aborted && done.outcome === 'failed' ? { ...done, n: press.n, outcome: 'unknown', note: 'It was given up before NoaCG heard that it arrived.' } : done;
+}
+
+/** Why a graphic cue's press may not run on the page as it is, or null. */
+function cueRefusal(press: AgentPress, page: AgentPage, cue: ShowCue, graphic: string): string | null {
+  const on = page.liveCue[graphic] === cue.id;
+  if (press.verb === 'take' && on) return 'It is already on. Use retake to play it again.';
+  // An Out goes to its graphic also while the page does not know what is up.
+  if (press.verb !== 'take' && !on && !(press.verb === 'out' && page.air && !page.air.known())) return 'It is not on.';
+  // Two Nexts where one was meant would show what comes after too early (R23).
+  if (press.verb === 'next' && page.air && press.step !== page.movedBy(graphic)) return press.step === undefined ? `You have not read ${graphic} since it went on. Run \`noacg operate\`, then next.` : `Somebody else moved ${graphic}, or the page was reloaded, since you read it. Read it again.`;
+  if (press.verb === 'take' || press.verb === 'retake' || press.verb === 'update') {
+    if (page.typing(cue.id)) return 'Somebody is typing in this cue.';
+    if (press.rev !== cueRevision(cue)) return 'The cue was edited since you read it. Read it again.';
+  }
+  return null;
+}
+
+const ONLY_IN_PRACTICE = 'Values can be given only in a practice, where nothing is saved. Ask the user to press Setup, Practice, then ask again.';
+
+/** How long the page may take to draw a cue with the values it was given. */
+const DRAWN_WAIT_MS = 1_000;
+
+/** The values as the graphic's fields hold them, or why not. Never quotes one: the note is recorded (R13). */
+function readValues(given: unknown, page: AgentPage, cue: ShowCue, graphic: string): Record<string, string> | string {
+  const pairs = given && typeof given === 'object' && !Array.isArray(given) ? Object.entries(given) : [];
+  if (!pairs.length) return 'The values are not ones this page can read.';
+  if (cue.typed !== undefined) return 'This cue has typed data, which takes no values from an agent.';
+  const fields = page.fieldsOf(graphic) ?? [];
+  const fixed = page.practice!.fixed(cue);
+  const values: Record<string, string> = {};
+  for (const [key, raw] of pairs) {
+    const field = fields.find((f) => f.key === key);
+    if (!field) return `The graphic has no such field. It has: ${fields.map((f) => f.key).join(', ')}.`;
+    if (fixed.includes(key)) return `${key} comes from the production's data or a vote, not from the cue.`;
+    if (field.kind === 'image') return `${key} is a picture, which the user chooses.`;
+    const value = typeof raw === 'string' && (field.kind !== 'color' || looksLikeColor(raw)) ? valueFor(field, raw) : null;
+    if (value === null) return `${key} cannot hold that: it is a ${field.kind === 'number' ? 'number' : field.kind === 'color' ? 'colour, such as #0b6e6e' : field.kind === 'toggle' ? 'switch, 1 or 0' : field.options ? `choice of ${field.options.map((o) => o.value).join(', ')}` : 'text'}.`;
+    values[key] = value;
+  }
+  return values;
+}
+
+/** A PRESS THAT BRINGS VALUES (docs/work-specs/practice-run/spec.md Q19), as a person would type them first: only on a page
+ *  that practises. All is judged before anything is written; they are laid over the cue in memory, and
+ *  the press is judged once more on the page that shows them. */
+async function givenThenRun(press: AgentPress, read: () => AgentPage, limit: AbortSignal): Promise<AgentResult> {
+  const { values: given, ...plain } = press;
+  const page = read();
+  const cue = page.cues.find((c) => c.id === press.target);
+  const label = cue?.label ?? '';
+  const refuse = (note: string): AgentResult => ({ n: press.n, outcome: 'refused', note, label });
+  try {
+    if (!page.practice || press.practice === undefined) return refuse(ONLY_IN_PRACTICE);
+    if (press.verb !== 'take' && press.verb !== 'retake' && press.verb !== 'update') return refuse('Only take, retake and update bring values.');
+    const graphic = cue && isGraphicCue(cue) ? page.graphicOf(cue) : null;
+    if (!cue || !graphic) return refuse('Only a cue of a graphic takes values.');
+    const why = cueRefusal(plain, page, cue, graphic);
+    if (why) return refuse(why);
+    const values = readValues(given, page, cue, graphic);
+    if (typeof values === 'string') return refuse(values);
+    page.practice.give(cue.id, values);
+    const drawn = () => {
+      const now = read().cues.find((c) => c.id === cue.id);
+      return !now || Object.entries(values).every(([key, value]) => now.values[key] === value);
+    };
+    const KEPT = 'The values stay in the cue until the practice ends.';
+    // Looked at before the clock: a covered window's timers come late.
+    for (const from = Date.now(); !drawn(); ) {
+      if (Date.now() - from >= DRAWN_WAIT_MS) return refuse(`The page did not show the values in time, so it was not pressed. ${KEPT}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (limit.aborted) return refuse(`It was stopped before it was pressed. ${KEPT}`);
+    const now = read();
+    if (now.published || !now.practice) return refuse('The practice has ended.');
+    // The revision of the cue that was judged, with the values: an edit saved meanwhile is another.
+    const done = await judged({ ...plain, rev: cueRevision({ ...cue, values: { ...cue.values, ...values } }) }, now, (run) => run());
+    return done.outcome === 'ran' ? done : { ...done, note: `${done.note} ${KEPT}`.trim() };
+  } catch {
+    return { n: press.n, outcome: 'unknown', note: 'The page could not say what came of it.', label };
+  }
 }
 
 async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => Promise<T>) => Promise<T>): Promise<AgentResult> {
@@ -280,16 +364,8 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
     if (!isGraphicCue(cue)) return said('refused', `An agent operates graphics only, and this is a ${KIND_WORDS[cueKind(cue)]}.`);
     const graphic = page.graphicOf(cue);
     if (!graphic) return said('refused', 'Its graphic is no longer in the production.');
-    const on = page.liveCue[graphic] === cue.id;
-    if (press.verb === 'take' && on) return said('refused', 'It is already on. Use retake to play it again.');
-    // An Out goes to its graphic also while the page does not know what is up.
-    if (press.verb !== 'take' && !on && !(press.verb === 'out' && page.air && !page.air.known())) return said('refused', 'It is not on.');
-    // Two Nexts where one was meant would show what comes after too early (R23).
-    if (press.verb === 'next' && page.air && press.step !== page.movedBy(graphic)) return said('refused', press.step === undefined ? `You have not read ${graphic} since it went on. Run \`noacg operate\`, then next.` : `Somebody else moved ${graphic}, or the page was reloaded, since you read it. Read it again.`);
-    if (press.verb === 'take' || press.verb === 'retake' || press.verb === 'update') {
-      if (page.typing(cue.id)) return said('refused', 'Somebody is typing in this cue.');
-      if (press.rev !== cueRevision(cue)) return said('refused', 'The cue was edited since you read it. Read it again.');
-    }
+    const why = cueRefusal(press, page, cue, graphic);
+    if (why) return said('refused', why);
     const sel = liveSelection(graphic, page.cues, page.liveCue);
     switch (press.verb) {
       case 'take':

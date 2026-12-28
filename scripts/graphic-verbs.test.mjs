@@ -123,6 +123,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     aired,
     liveLayers: Object.keys(liveCue).map((graphic) => ({ graphic })),
     livePlayoutLayers: [],
+    newRun: () => false,
     graphicOf: (cue) => cue.graphic ?? null,
     cueView: (cue) => ({ values: { ...cue.values, ...(draft[cue.id] ?? {}) } }),
     resolvedOf: (graphic) => resolved[graphic] ?? {},
@@ -1623,6 +1624,24 @@ test('a Take carries the place and size read from memory at the press, with a pl
   assert.equal('place' in r.sends[5].batches[0][0].msg, false);
   r.sends[5].answer.resolve({ ...noneLeft });
   await plain;
+});
+
+test('a Take, and a Re-take, name the cue for a clock that starts over with each; an Update never does (#4861)', async () => {
+  const r = rig();
+  r.page.newRun = (graphic) => graphic === 'Strap';
+  const runs = async (press) => {
+    const n = r.sends.length;
+    const pressing = press();
+    await settle();
+    r.sends[n].answer.resolve({ ...noneLeft });
+    await pressing;
+    return r.sends[n].batches.flat().find((i) => i.msg.t === 'update').msg.run;
+  };
+  const cue = graphicCue('c1', 'Strap', { f0: 'A' });
+  assert.equal(await runs(() => r.verbs.take(cue)), 'c1');
+  assert.equal(await runs(() => r.verbs.take(cue)), 'c1');
+  assert.equal(await runs(() => r.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true }))), undefined);
+  assert.equal(await runs(() => r.verbs.take(graphicCue('c2', 'Score', { f0: 'B' }))), undefined);
 });
 
 test('W1: a Take that takes a package off its layer carries no place hint, so the layer is never left blank while an output measures', async () => {

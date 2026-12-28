@@ -1,0 +1,20 @@
+.P { left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.P-box { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.P-stumps { position: absolute; right: 96px; bottom: 0; width: 440px; height: 939px; }
+.P-team { position: absolute; left: 0; width: 1330px; height: 310px; display: flex; align-items: center; padding: 0 48px 0 96px; }
+.P-first { top: 54px; }
+.P-other { top: 382px; }
+.P-team .P-mask { flex: 0 1 auto; min-width: 0; }
+.P-name { font-size: Z(210); font-weight: 900; line-height: 1.04; padding: 0.04em 0; }
+.P-logo { flex: none; height: S(230); max-width: S(340); margin-right: S(40); }
+.P-logo img { height: 100%; }
+.P-foot { position: absolute; left: 96px; top: 716px; width: 1234px; height: 310px; display: flex; align-items: center; justify-content: space-between; }
+.P-event { flex: 0 1 auto; min-width: 0; }
+.P-event .P-mask { max-width: 580px; }
+.P-league { font-size: Z(62); font-weight: 800; line-height: 1.12; }
+.P-place { font-size: Z(38); font-weight: 600; line-height: 1.25; color: var(--text-dim); }
+.P-start { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 40px; }
+.P-start .P-mask { max-width: 620px; }
+.P-message { font-size: Z(50); font-weight: 700; line-height: 1.15; }
+.P-time { font-size: Z(150); margin-top: S(8); justify-content: flex-start; }
+.P-time .P-mask { max-width: 620px; }

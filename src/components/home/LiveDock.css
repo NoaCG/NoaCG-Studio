@@ -4,7 +4,7 @@
 .live-dock {
   box-sizing: border-box;
   min-height: 100vh;
-  padding: 8px;
+  padding: 8px 8px calc(8px + var(--notice-height));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -134,3 +134,40 @@
 .live-dock-switch-list button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; min-width: 0; }
 .live-dock-switch-name { max-width: 100%; overflow-wrap: anywhere; font-weight: 600; }
 .live-dock-switch-ask .live-dock-note { overflow-wrap: anywhere; }
+/* The refusal and, unseen in the same cell, the words it opened with, which hold its height. */
+/* One size for both tones, or the unseen words wrap anew when the tone changes. */
+.live-dock .live-dock-switch-why { display: grid; font-size: 13px; }
+.live-dock-switch-why > * { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
+.live-dock-switch-held { visibility: hidden; }
+/* A NARROW DOCK: OBS first docks a new browser dock at about 80 px, where the buttons left the name no
+   width at all. The name gets its own row, whole; the state and the Ready line get places of one height
+   whatever they say, so no press and no cut moves a row (K5). The scrollbar's place is kept, since a
+   note at the foot that brings one in would wrap every name again. */
+@media (max-width: 239px) {
+  html:has(.live-dock) { scrollbar-gutter: stable; }
+  /* The panel's line keeps its place while it is empty: it comes and goes as other pages take the panel. */
+  .live-dock .live-dock-head { display: grid; grid-template: auto 28px / minmax(0, 1fr); gap: 4px; justify-items: start; }
+  .live-dock .live-dock-head > .live-dock-id { max-width: 100%; }
+  .live-dock .live-dock-head > .pd-panel-status { display: block; box-sizing: border-box; height: 28px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Its words change without a press when a refusal is over, and take one line or two. */
+  .live-dock .live-dock-switch [aria-expanded] { height: 44px; }
+  .live-dock .live-dock-cue { grid-template-columns: 1fr 1fr; }
+  .live-dock .live-dock-cue-name { grid-column: 1 / -1; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .live-dock .live-dock-cue-name .live-dock-dim { white-space: normal; }
+  .live-dock .live-dock-cue-state { grid-column: 1 / -1; height: 16px; line-height: 16px; }
+  .live-dock .live-dock-ready { display: grid; grid-template: 16px 24px / auto minmax(0, 1fr); gap: 4px 6px; align-content: start; height: 44px; }
+  .live-dock .live-dock-ready button { grid-area: 2 / 1 / 3 / 3; }
+  .live-dock .live-dock-ready .live-dock-dim { grid-area: 1 / 2; }
+}
+@media (max-width: 149px) {
+  html:has(.live-dock) { scrollbar-width: thin; }
+  .live-dock { padding: 8px 3px; overflow-wrap: anywhere; }
+  .live-dock .live-dock-cue { padding: 4px 2px; }
+  .live-dock .live-dock-cue { grid-template-columns: minmax(0, 1fr); }
+  .live-dock button { padding-inline: 2px; }
+  .live-dock .live-dock-switch button { font-size: 11px; }
+  .live-dock .live-dock-cue-state { height: 32px; font-size: 10px; white-space: normal; }
+  .live-dock .live-dock-ready { grid-template: 16px 24px 16px / minmax(0, 1fr); height: 64px; }
+  .live-dock .live-dock-ready button { grid-area: 2 / 1; }
+  .live-dock .live-dock-ready .live-dock-dim { grid-area: 3 / 1; }
+}

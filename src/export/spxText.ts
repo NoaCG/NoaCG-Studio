@@ -26,6 +26,15 @@
 // bundled control panel, a CasparCG client) is decoded too; only text typed as a literal entity or
 // a literal <br> changes there, which is the price of one rule for every caller.
 //
+// NO FILE (issue #4904). SPX's file list has an entry "-" whose value is the word `none`, and every
+// Save stores it, so a picture field nobody filled aired as a picture named "none": the browser's
+// broken picture sign, or an empty logo plate. A CasparCG server driven by SPX gets the text
+// `undefined` for the same field before its first Save. In a filelist field both words are handed
+// over as the empty value, which is how NoaCG says "no picture". A template that compares a value
+// with the word itself keeps it, as SPX's own templates do (`keepsNoFileWord`), unless it has the
+// contract's writer. In a text field both stay words. A CasparCG client's XML passes this script
+// untouched, so an SPX item set to `dataformat: "xml"` is not covered; our packages say json.
+//
 // Every SPX-layout package carries it, and so does the CasparCG single file, whose guide says how
 // to play it from SPX. It is always its own script tag at the end of the body, never part of the
 // template's JS, so the import door strips it by its id and a re-exported graphic carries it once:
@@ -43,9 +52,11 @@ import type { SpxTemplate } from '../model/types';
 
 export const SPX_TEXT_SCRIPT_ID = 'noacg-spx-text';
 
-/** The rule, as one ES5 declaration of the only name it adds: `spxTyped(fields, asText, files)`
+/** The rule, as one ES5 declaration of the only name it adds: `spxTyped(fields, asText, files, keepsWord)`
  *  returns a copy of `fields` with SPX's escaping undone once in every string value when `asText`
- *  (the template writes values as text), and in the `files` (filelist field ids) always. */
+ *  (the template writes values as text), and in the `files` (filelist field ids) always. SPX's words
+ *  for "no file" become empty in the `files`, unless the template reads the word itself
+ *  (`keepsWord`) and is not `asText`. */
 export const SPX_TYPED_JS = `var spxTyped = (function () {
   var CHARS = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039;': "'", '&#92;': '\\\\' };
   function asTyped(value) {
@@ -54,19 +65,37 @@ export const SPX_TYPED_JS = `var spxTyped = (function () {
       .replace(/&(?:amp|lt|gt|quot|#039|#92);/g, function (entity) { return CHARS[entity]; })
       .replace(/<br>/g, '\\n');
   }
-  return function (fields, asText, files) {
+  return function (fields, asText, files, keepsWord) {
     var typed = {};
     for (var key in fields) {
       if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
-      typed[key] = asText || files.indexOf(key) !== -1 ? asTyped(fields[key]) : fields[key];
+      var value = fields[key], file = files.indexOf(key) !== -1;
+      if (file && (asText || !keepsWord) && (value === 'none' || value === 'undefined')) typed[key] = '';
+      else typed[key] = asText || file ? asTyped(value) : value;
     }
     return typed;
   };
 })();`;
 
+/** Asking an element how it looks: `img.style.display === 'none'`, either way round. */
+const LOOK = String.raw`(?:\.(?:display|visibility|transform)\b|\[\s*['"](?:display|visibility|transform)['"]\s*\]|getPropertyValue\([^)]*\))`;
+const LOOK_READ = new RegExp(String.raw`${LOOK}\s*[=!]==?\s*(['"])none\1|(['"])none\2\s*[=!]==?\s*[\w$.()]*${LOOK}`, 'g');
+
+/** Whether the template's own code reads SPX's word `none`: it compares a value with it, has a case
+ *  for it or hands it to a call, as SPX's INFO_LEFT.html does. The animation region is NoaCG's own
+ *  code, and asking whether an element is hidden is not reading a value. A template that hides the
+ *  comparison (a constant, a regular expression) is not seen, and gets the empty value. */
+export function keepsNoFileWord({ html, js }: Pick<SpxTemplate, 'html' | 'js'>): boolean {
+  const own = `${html}\n${js}`
+    .replace(/\/\* == ANIMATION[\s\S]*?== END ANIMATION == \*\//g, '')
+    .replace(LOOK_READ, '');
+  return /(?:[=!]=|\bcase|[([])\s*(['"`])none\1|(['"`])none\2\s*[=!]=/.test(own);
+}
+
 /** The runtime, as the body of a classic script. `fileFields` are the ids of the template's
- *  filelist fields, whose paths are decoded whatever writer the template has. */
-export function spxTextJs(fileFields: string[] = []): string {
+ *  filelist fields, whose paths are decoded whatever writer the template has. `keepsWord` is
+ *  `keepsNoFileWord`. */
+export function spxTextJs(fileFields: string[] = [], keepsWord = false): string {
   // JSON inside a script element: no field id may close the tag.
   const files = JSON.stringify(fileFields).replace(/</g, '\\u003c');
   return `/* SPX sends field values HTML-escaped, with a line break as <br>: hand them over as typed. */
@@ -82,7 +111,7 @@ ${SPX_TYPED_JS.replace(/^/gm, '  ')}
       try { fields = JSON.parse(data); } catch (e) { return update.apply(this, arguments); }
     }
     if (!fields || typeof fields !== 'object') return update.apply(this, arguments);
-    var typed = spxTyped(fields, asText, FILES);
+    var typed = spxTyped(fields, asText, FILES, ${keepsWord});
     return update.call(this, typeof data === 'string' ? JSON.stringify(typed) : typed);
   };
 })();`;
@@ -92,7 +121,7 @@ ${SPX_TYPED_JS.replace(/^/gm, '  ')}
 export const SPX_TEXT_JS = spxTextJs();
 
 /** The script tag a package appends to the end of the template's body, after the template's JS. */
-export function spxTextScript(template: Pick<SpxTemplate, 'fields'>): string {
+export function spxTextScript(template: Pick<SpxTemplate, 'fields' | 'html' | 'js'>): string {
   const files = template.fields.filter((f) => f.ftype === 'filelist').map((f) => f.field);
-  return `<script id="${SPX_TEXT_SCRIPT_ID}">\n${spxTextJs(files)}\n</script>`;
+  return `<script id="${SPX_TEXT_SCRIPT_ID}">\n${spxTextJs(files, keepsNoFileWord(template))}\n</script>`;
 }

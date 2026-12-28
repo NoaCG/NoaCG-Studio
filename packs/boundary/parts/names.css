@@ -1,0 +1,13 @@
+.P { left: 120px; bottom: 262px; width: 1680px; }
+.P-box { width: 1680px; display: flex; align-items: flex-end; justify-content: space-between; }
+.P-unit { max-width: 820px; }
+.P-other { margin-left: auto; }
+.P-top, .P-low { width: -moz-fit-content; width: fit-content; }
+.P-other .P-top, .P-other .P-low { margin-left: auto; text-align: right; }
+.P-top { padding: S(10) S(48) S(13) S(32); }
+.P-other .P-top { padding: S(10) S(32) S(13) S(48); }
+.P-low { padding: S(8) S(40) S(11) S(32); }
+.P-other .P-low { padding: S(8) S(32) S(11) S(40); }
+.P-mask { max-width: 730px; }
+.P-who { font-size: Z(80); font-weight: 900; line-height: 1.1; }
+.P-what { font-size: Z(40); font-weight: 700; line-height: 1.2; }

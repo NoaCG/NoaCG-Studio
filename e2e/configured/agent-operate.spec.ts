@@ -204,6 +204,16 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     expect(inPractice).toContain('Smoke is locked until a person tests or allows it');
     expect((await run(['next', 'Opening'])).text).toBe('next Opening: done. It took Anna.');
     await expect(name.locator('#f0')).toHaveText('Anna Ek');
+    // A value given with a press is in the picture, in no record, and in no show (Q19).
+    expect((await run([])).code).toBe(0);
+    expect(await run(['update', 'Anna', '--set', 'f0=Given Åke'])).toMatchObject({ code: 0, text: 'update Anna: done.' });
+    await expect(name.locator('#f0')).toHaveText('Given Åke');
+    expect((await run(['update', 'Anna', '--set', 'f99=x'])).text).toContain('edited since');
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).toContain('Given Åke');
+    expect((await run(['update', 'Anna', '--set', 'f99=x'])).text).toContain('no such field');
+    const { data: presses } = await admin.from('agent_presses').select('note, press, agent_passes!inner(production_id)').eq('agent_passes.production_id', showId);
+    expect(presses!.length).toBeGreaterThan(0);
+    expect(JSON.stringify(presses)).not.toContain('Given');
     expect((await run(['next', 'Opening'])).text).toBe('next Opening: done. It took Smoke. Outside a practice this press is refused until a person tests or allows Smoke.');
     expect((await run(['take', 'Smoke'])).code).toBe(0);
     await expect(page.getByTestId('practice-row')).toHaveCount(2);
@@ -227,6 +237,8 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     await page.getByTestId('practice-end').click();
     await expect(page.getByTestId('practice-band')).toHaveCount(0);
     await expect(page.getByTestId('production-page')).toBeVisible();
+    await settleSync(page);
+    expect(await page.evaluate(async (id) => JSON.stringify((await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)), showId)).not.toContain('Given');
     expect((await run(['take', 'Smoke'])).text).toContain('pressed Stop');
     await expect(bar).toHaveCount(0);
     expect(devices).toBe(0);
