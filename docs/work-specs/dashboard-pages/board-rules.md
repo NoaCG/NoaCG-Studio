@@ -12,7 +12,8 @@ everybody is in what holds a live card's Play after an unanswered Take: an Out, 
 
 The monitors, TAKE, Out, All out, the status line and every key work as they do beside the rundown. The board stands where the cue editor stands. The editor, the pins and the
 live cards stay mounted and are not shown; *Edit cue* opens them over the rundown's column. The rundown's column can be folded away. Opening the view, turning a page and
-arranging send nothing. No graphic on air is loaded again by any of them.
+arranging send nothing. No graphic on air is loaded again by any of them. While the rundown is folded away or covered, Delete, Cut, Copy, Paste and New folder do nothing:
+they would change cues nobody sees.
 
 ## B3. The page that is open
 
@@ -20,6 +21,7 @@ arranging send nothing. No graphic on air is loaded again by any of them.
 - Up to 900 px wide, where the production page is one column, there is no board and no switch.
 - Page Up and Page Down turn the page, not while text is typed, a dialog or a menu is open, or a cue of the show has that key.
 - A press is over when the page turns: a finger that is down then sends nothing.
+- It is kept from the moment it is drawn, turned or not: a page that is moved on another screen turns none here.
 - When somebody else deletes the open page, the nearest one shows and the status line says so.
 
 ## B4. A button and its press
@@ -37,7 +39,10 @@ arranging send nothing. No graphic on air is loaded again by any of them.
 - While it is on, a press on the board chooses the button to change, sends nothing and says "Arranging: nothing was sent."
 - Each edit is made on the newest saved pages, not on those of the drawing. One that no longer fits (its page, group or button is gone) changes nothing and says so.
 - Undo and Redo go back over this Arrange only. A step is taken back by the merge that two people's edits take (`mergeDashboardPages`): what somebody else changed since stays theirs, and that is said.
+- It ends with *Done* or by leaving the view, and in no other way. A cue's text opened from it stands over the column while Arrange stays on; the next press on the board
+  chooses again. Editing that pauses (signed out) leaves it on: each edit then says why it was not made, and the board does not start to send.
 - Ctrl+Z and Delete never reach the rundown while Arrange is on.
+- Filling is one step to undo.
 - A page always has a group. Removing a page or a group removes buttons, never a cue.
 - Every button, group and page keeps its id wherever it moves. No id is used twice.
 
@@ -55,7 +60,7 @@ arranging send nothing. No graphic on air is loaded again by any of them.
 | 3 a press in Arrange goes on air | B5 | browser |
 | 5 the page changes under a finger | the button's id and the drawn offer at the down | Node and browser |
 | 6 a page turn just before a press | B3 | browser |
-| 8 somebody deletes the open page | B3 | Node |
+| 8 somebody deletes the open page | B3 | Node and browser |
 | 12 two people Fill, or Undo after the other's change | B5, B6 | Node |
 | 13 Arrange left on | B5 | browser |
 | 22 Page Down is a cue's own key | B3 | browser |

@@ -1694,6 +1694,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // A dashboard is pressed without looking at the rundown, so after a hidden tab or a computer that slept its
   // buttons say that what is on air is not known until the log is read again.
   const boardOpen = dashboard?.view === 'dashboard';
+  /** The rundown is folded away or covered: no key adds, moves or removes a cue nobody sees. */
+  const rundownHidden = boardOpen && (dashboard.folded || dashboard.side !== null);
   useEffect(() => {
     if (!boardOpen || !hostedSlug) return;
     let last = Date.now();
@@ -6024,6 +6026,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       return;
     }
     // Editing the rundown (docs/CLIP_PLAYBACK_PLAN.md §20.2): its keys are the editor's, and air nothing.
+    if (rundownHidden && ['copy', 'cut', 'paste', 'folder-new'].includes(key)) return;
     if (editVerb(key)) return;
     const decision = decideVerb(key, press, {
       ...view,
@@ -6710,7 +6713,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         readOnly={!authoringAllowed}
         live={started && practised === null}
         shown={!sub}
-        onEditCue={(cueId) => { selectCue(cueId); dashboard.setSide('cue'); }}
+        onEditCue={(cueId) => { selectCue(cueId); dashboard.setSide('arrange-cue'); }}
         handle={boardHandle}
       />
     </PanelBoundary>
@@ -7338,6 +7341,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
         if (!canAuthorAccount()) return false;
         if (key === 'delete') {
+          if (rundownHidden) return false;
           const ids = editIds();
           if (!ids.length) return false;
           void removeCues(ids); return true;

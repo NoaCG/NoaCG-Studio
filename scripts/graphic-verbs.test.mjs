@@ -6584,6 +6584,16 @@ async function buttonsOn(r, cues) {
     },
   };
 }
+test('a dashboard button starts no next cue, and its marker tells no page to count down to one', async () => {
+  for (const [then, told] of [['out', { then: 'out', ms: 2000 }], ['out-next', { then: 'out', ms: 2000 }], ['next', undefined]]) {
+    const r = slowRig({ fast: true, liveCue: {} });
+    const b = await buttonsOn(r, [graphicCue('c1', 'Strap', {}, { auto: { then, after: 2 } })]);
+    await b.press('c1');
+    await release(r);
+    assert.deepEqual(r.sends[0].batches[0].find((item) => item.msg.t === 'cue').msg.auto, told, then);
+  }
+});
+
 const BUTTON_CUES = () => [graphicCue('c1', 'Strap'), graphicCue('c2', 'Strap')];
 
 test('a dashboard button: another screen\'s cue ends a Take given up only if it was heard after that Take left the page', async () => {

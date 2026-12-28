@@ -372,7 +372,7 @@ test('a pinned cue airs and clears with one press and the selection and its edit
 // The same two graphics run from the dashboard: filled from the rundown, pressed by mouse, key and
 // screen reader, pages turned under a finger, and arranged. What was sent is read from the activity log.
 
-test('a show runs from pages of buttons: each press sends what its button said, and turning, arranging and opening send nothing (AC-1)', async ({ page }) => {
+test('a show runs from pages of buttons: each press sends what its button said, and turning, arranging and opening send nothing (AC-1)', async ({ page, context }) => {
   test.setTimeout(150_000);
   page.setDefaultTimeout(15_000);
   const errors = watchErrors(page);
@@ -410,6 +410,13 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(pageName).toContainText('1 of 1');
   expect(await logRows.count(), 'opening and filling send nothing').toBe(0);
   await shot(page, 'board-1-filled');
+  // Filling is one step to take back.
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('dashboard-undo').click();
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(0);
+  await page.getByTestId('dashboard-redo').click();
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(3);
+  await page.getByTestId('dashboard-arrange').click();
   await settle();
   await score1.click();
   await expect(score1).toHaveAttribute('data-look', 'up');
@@ -507,12 +514,25 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await page.getByTestId('dashboard-undo').click();
   await expect(page.getByTestId('dashboard-button')).toHaveCount(3);
   await expect(page.getByTestId('select-cue'), 'no cue went, by Delete or by Undo').toHaveCount(3);
+  // The text of a cue opened from here: the next press on the board still chooses.
+  await score1.click();
+  await page.getByTestId('arrange-edit-cue').click();
+  await expect(page.getByTestId('control-area')).toBeVisible();
+  await quiz.click();
+  await expect(page.getByTestId('control-area')).toBeHidden();
+  await expect(page.getByTestId('arrange-button')).toContainText('Quiz board');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('select-cue'), 'nothing is pasted under Arrange').toHaveCount(3);
   await page.getByTestId('dashboard-group-name').click();
   await page.getByTestId('arrange-group-name').fill('Score');
   await page.getByTestId('arrange-group-name').press('Enter');
   await pageName.click();
   await page.getByTestId('dashboard-page-name').fill('Show');
-  await page.getByTestId('dashboard-page-name').press('Enter');
+  // Left by a press on the board, as a hand leaves it.
+  await page.getByTestId('dashboard-buttons').click({ position: { x: 400, y: 300 } });
+  await expect(page.getByTestId('dashboard-page-name')).toHaveCount(0);
   await expect(pageName).toContainText('Show');
   await page.getByTestId('dashboard-arrange').click();
   await expect(page.getByTestId('dashboard-group')).toHaveAccessibleName('Score');
@@ -554,5 +574,21 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await page.keyboard.press('PageDown');
   await expect(quiz).toHaveAttribute('data-look', 'up');
   await expect(pageName).toContainText('1 of 2');
+
+  // Another window moves the open page, then deletes it (case 8): it stays open, and then the nearest does.
+  const other = await context.newPage();
+  await other.goto('/app');
+  const elsewhere = (what: 'move' | 'delete') => other.evaluate(async (what) => {
+    const { editDashboardPages, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.name === 'Friday Quiz')!;
+    editDashboardPages(show.id, (pages) => (what === 'move' ? [...pages].reverse() : pages.filter((p) => p.name !== 'Show')));
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, what);
+  await elsewhere('move');
+  await expect(pageName).toContainText('Show');
+  await expect(pageName).toContainText('2 of 2');
+  await elsewhere('delete');
+  await expect(pageName).toContainText('1 of 1');
+  await expect(note).toHaveText('Show was deleted on another screen.');
   expect(errors).toEqual([]);
 });

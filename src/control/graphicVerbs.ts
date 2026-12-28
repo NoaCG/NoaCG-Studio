@@ -81,6 +81,7 @@ import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNo
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { AiredFirst } from '../model/teamShowMerge';
 import type { PressDone } from './panelActions';
+import { directCue } from '../model/cueShortcuts.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
 import type { DockOutcome } from './dockPress.ts';
@@ -1467,9 +1468,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const takeGraphic = (cue: ShowCue, label: string, direct = false, after?: Promise<boolean>) => takeGraphicWith(sender(), page(), cue, label, direct, after);
 
   // A folder's member is taken again on its own row: with another member up, the folder's own Take
-  // would take that one off.
+  // would take that one off. A direct one starts no other cue, whoever asks, and its marker says so.
   const pressGraphic = (cue: ShowCue, label: string, direct = false, folder?: number, again = direct ? 'press Play again' : `take ${cue.label} on its own`) =>
-    takeGraphicWith({ ...sender(), ...(folder === undefined ? {} : { folder }), dropLate: { as: 'play', again } }, page(), cue, label, direct);
+    takeGraphicWith({ ...sender(), ...(folder === undefined ? {} : { folder }), dropLate: { as: 'play', again } }, page(), direct ? directCue(cue) : cue, label, direct);
   const stepOuts = () => {
     const s: VerbSender = { ...sender(), dropLate: { as: 'all', again: 'take it again' } };
     const pressedAt = io.now();

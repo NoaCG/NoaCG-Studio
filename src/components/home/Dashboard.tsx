@@ -52,7 +52,8 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
 }) {
   const pages = show.dashboardPages ?? NO_PAGES;
   const cues = useMemo(() => new Map((show.cues ?? []).map((c) => [c.id, c])), [show.cues]);
-  const arranging = state.side === 'arrange' && !readOnly;
+  // Not `readOnly`: editing that pauses under Arrange must not turn its board into one that sends.
+  const arranging = state.side === 'arrange' || state.side === 'arrange-cue';
   const { change: remember, setSide } = state;
   /** The show's own cue keys, which come before Page Up and Page Down. */
   const shortcuts = useCueShortcutSet(show.cues ?? NO_CUES).bindings;
@@ -70,10 +71,9 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   useEffect(() => {
     const was = drawnPages.current;
     drawnPages.current = { ids: pages.map((p) => p.id), id: openId, name: page?.name ?? '' };
-    if (was.id && was.id === kept && openId !== was.id) {
-      if (!ownEdit.current) note(`${was.name || 'The open page'} was deleted on another screen.`);
-      keep(openId);
-    }
+    if (was.id && !ownEdit.current && !pages.some((p) => p.id === was.id)) note(`${was.name || 'The open page'} was deleted on another screen.`);
+    // Kept as soon as it is drawn: a page moved on another screen turns none here.
+    if (openId !== null && openId !== kept) keep(openId);
     ownEdit.current = false;
   });
 
@@ -103,6 +103,14 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   const [chosen, setChosen] = useState<Chosen>(null);
   const [listed, setListed] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  /** A press outside takes the list away before its box is left, which is when the name is saved. */
+  const closeList = () => {
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && list.current?.contains(at)) at.blur();
+    setListed(false);
+  };
+  /** Also the way back from the text of a cue that Arrange opened. */
+  const choose = (next: Chosen) => { setChosen(next); setSide('arrange'); };
   // A long list opens at the open page.
   useEffect(() => { if (listed) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [listed]);
   /** The group a cue pressed in the list goes to. */
@@ -180,6 +188,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   const fill = () => {
     const { edit: made, left } = fillFromRundown(show.cues ?? [], show.folders, openId, uuid);
     const step = run(made);
+    if (step) { setUndos((all) => (arranging ? [...all, step] : [step])); setRedos([]); }
     if (step && left) note(`${left} ${left === 1 ? 'cue has' : 'cues have'} no button: clips, sound and devices cannot be buttons yet.`);
   };
   const removeOpen = () => {
@@ -196,22 +205,22 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   const empty = !hasButtons(pages);
   const canFill = empty && !readOnly && (show.cues ?? []).some(isGraphicCue);
   const nameOf = (p: DashboardPage | null) => p?.name || 'Untitled page';
-  const dotted = (side: readonly DashboardPage[]) => (side.some(onAir) ? ' pd-dot' : '');
+  const dotted = (side: readonly DashboardPage[]) => (side.some(onAir) ? ' pd-airs' : '');
 
   return (
     <section className={`pd-board${arranging ? ' arranging' : ''}`} aria-label="Dashboard" data-testid="dashboard" data-page={openId ?? undefined}>
       <header className="pd-strip">
         <div className="pd-strip-pages">
-          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(0, Math.max(at, 0)))}`} disabled={at <= 0} onClick={() => turn(-1)} aria-label="Previous page" title="Previous page (Page Up)" data-testid="dashboard-prev">‹</button>
+          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(0, Math.max(at, 0)))}`} disabled={at <= 0} onClick={() => turn(-1)} aria-label={`Previous page${dotted(pages.slice(0, Math.max(at, 0))) && ', on air there'}`} title="Previous page (Page Up)" data-testid="dashboard-prev">‹</button>
           <div className="pd-strip-host">
-            <button type="button" className={`pd-strip-name${page && onAir(page) ? ' pd-dot' : ''}`} aria-haspopup="menu" aria-expanded={listed} disabled={!page} onClick={() => setListed((o) => !o)} data-testid="dashboard-page">
+            <button type="button" className={`pd-strip-name${page && onAir(page) ? ' pd-airs' : ''}`} aria-label={page ? `${nameOf(page)}, ${at + 1} of ${pages.length}${onAir(page) ? ', on air' : ''}` : undefined} aria-haspopup="menu" aria-expanded={listed} disabled={!page} onClick={() => setListed((o) => !o)} data-testid="dashboard-page">
               <span>{page ? nameOf(page) : 'No page yet'}</span>
               {page && <small>{at + 1} of {pages.length}</small>}
             </button>
-            <LibMenu open={listed && !!page} onClose={() => setListed(false)} surface="pd-strip-list" role={arranging ? 'group' : 'menu'} testid="dashboard-pages">
+            <LibMenu open={listed && !!page} onClose={closeList} surface="pd-strip-list" role={arranging ? 'group' : 'menu'} testid="dashboard-pages">
               <div ref={list} data-holds-keys="">
                 {pages.map((p, i) => (
-                  <button key={p.id} type="button" role={arranging ? undefined : 'menuitem'} aria-current={p.id === openId ? 'page' : undefined} className={onAir(p) ? 'pd-dot' : undefined} onClick={() => { open(p.id); if (!arranging) setListed(false); }} data-testid="dashboard-page-item">
+                  <button key={p.id} type="button" role={arranging ? undefined : 'menuitem'} aria-current={p.id === openId ? 'page' : undefined} aria-label={onAir(p) ? `${i + 1}. ${nameOf(p)}, on air` : undefined} className={onAir(p) ? 'pd-airs' : undefined} onClick={() => { open(p.id); if (!arranging) setListed(false); }} data-testid="dashboard-page-item">
                     {i + 1}. {nameOf(p)}
                   </button>
                 ))}
@@ -228,12 +237,13 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
               </div>
             </LibMenu>
           </div>
-          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label="Next page" title="Next page (Page Down)" data-testid="dashboard-next">›</button>
+          <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label={`Next page${dotted(pages.slice(at + 1)) && ', on air there'}`} title="Next page (Page Down)" data-testid="dashboard-next">›</button>
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
         <span className="pd-strip-space" />
         {arranging ? (
           <>
+            {state.side === 'arrange-cue' && <button type="button" aria-pressed onClick={() => setSide('arrange')} data-testid="dashboard-edit-cue">Edit cue</button>}
             <button type="button" disabled={!undos.length} onClick={undo} title="Undo (Ctrl+Z)" data-testid="dashboard-undo">Undo</button>
             <button type="button" disabled={!redos.length} onClick={redo} title="Redo (Ctrl+Y)" data-testid="dashboard-redo">Redo</button>
           </>
@@ -243,7 +253,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
             <button type="button" className="pd-strip-fold" onClick={() => remember({ folded: !state.folded })} data-testid="dashboard-fold">{state.folded ? 'Show rundown' : 'Hide rundown'}</button>
           </>
         )}
-        {!readOnly && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page} onClick={() => { setListed(false); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
+        {(arranging || !readOnly) && <button type="button" className="pd-strip-arrange" aria-pressed={arranging} disabled={!page && !arranging} onClick={() => { setListed(false); setSide(arranging ? null : 'arrange'); }} data-testid="dashboard-arrange">{arranging ? 'Done' : 'Arrange'}</button>}
       </header>
       <div
         className="pd-board-page"
@@ -262,7 +272,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
               style={group.color ? ({ '--pd-group': BUTTON_COLORS[group.color] } as CSSProperties) : undefined}
               aria-label={group.name || `Group ${g + 1}`}
               data-testid="dashboard-group"
-              onClick={arranging ? () => { setChosen({ kind: 'group', id: group.id }); setInto(group.id); } : undefined}
+              onClick={arranging ? () => { choose({ kind: 'group', id: group.id }); setInto(group.id); } : undefined}
             >
               {name && (arranging
                 ? <button type="button" className="pd-group-name" aria-pressed={chosenHere} data-testid="dashboard-group-name">{name}</button>
@@ -279,14 +289,14 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
                     edge={(() => { const cue = cues.get(b.target); return cue && !b.color ? colorOf(cue) : null; })()}
                     said={presses.marks.get(b.target)?.note ?? null}
                     chosen={chosen?.kind === 'button' && chosen.id === b.id}
-                    onChoose={arranging ? () => { setChosen({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
+                    onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
                   />
                 ))}
               </div>
             </section>
           );
         })}
-        {arranging && page && <button type="button" className="pd-group-add" onClick={() => { const id = uuid(); if (change(addGroup(page.id, id))) { setChosen({ kind: 'group', id }); setInto(id); } }} data-testid="dashboard-add-group">+ Add group</button>}
+        {arranging && page && <button type="button" className="pd-group-add" onClick={() => { const id = uuid(); if (change(addGroup(page.id, id))) { choose({ kind: 'group', id }); setInto(id); } }} data-testid="dashboard-add-group">+ Add group</button>}
         {empty && (
           <div className="pd-board-empty" data-testid="dashboard-empty">
             <p>{page ? 'This page is empty.' : 'No buttons yet.'}</p>
@@ -296,7 +306,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
         )}
         {!empty && page && !arranging && page.groups.every((g) => g.buttons.length === 0) && <p className="pd-board-empty">This page is empty.</p>}
       </div>
-      {arranging && page && (
+      {state.side === 'arrange' && page && (
         <DashboardArrange
           show={show}
           pages={pages}
