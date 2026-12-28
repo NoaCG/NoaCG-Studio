@@ -26,7 +26,8 @@ const SHEETS = 'https://docs.google.com/**';
 
 /** Home Ice published from the computer. Its score card and four cues are pinned as it comes. The second
  *  celebration ends by itself and a graphic follows a Google Sheet, so a phone that ended or read anything
- *  would show it. A cue that is not pinned is made smaller, so a page that measures ahead loads its graphic.
+ *  would show it. A cue that is not pinned is made smaller, so a page that measures ahead loads its graphic,
+ *  and a pinned one has a place of its own.
  *  `bound` connects the first team's score to the production's data. */
 async function publishHomeIce(page: Page, bound = false) {
   await signIn(page);
@@ -52,6 +53,7 @@ async function publishHomeIce(page: Page, bound = false) {
     if (error || refused.length) throw new Error(error ?? 'the sheet was refused');
     m.setCueAuto(id, show.cues!.find((c) => c.label === 'Goal! Team 2')!.id, { after: 2, then: 'out' });
     m.setCueAdjust(id, show.cues!.find((c) => c.sourceId === show.graphics.find((g) => g.name === 'Player')!.id)!.id, { scale: 0.9 });
+    m.setCueAdjust(id, show.cues!.find((c) => c.label === 'Penalty')!.id, { place: 'tr' });
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
   }, { graphic: SCORE, bound });
@@ -80,8 +82,11 @@ async function openLink(browser: Browser, id: string) {
   const sent: string[] = [];
   phone.on('request', (r) => { if (r.url().startsWith('https://docs.google.com/')) sent.push('sheet'); });
   phone.on('request', (r) => { if (r.method() !== 'GET' && WRITES.test(r.url())) sent.push(r.url().replace(/.*\/v1\//, '')); });
-  // D2: no graphic is loaded there, to look at or to measure.
-  phone.on('frameattached', () => sent.push('graphic'));
+  // D2: a graphic is loaded there only to measure a cue it can play. This one is not pinned.
+  await phone.exposeFunction('__unpinnedLoaded', () => sent.push('graphic'));
+  await phone.addInitScript(() => new MutationObserver((seen) => {
+    for (const node of seen.flatMap((m) => [...m.addedNodes])) if (node instanceof HTMLIFrameElement && node.srcdoc.includes('Shots against')) (window as unknown as { __unpinnedLoaded: () => void }).__unpinnedLoaded();
+  }).observe(document, { childList: true, subtree: true }));
   await phone.goto(`/app#/phone/${encodeURIComponent(id)}`);
   await expect(phone.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible({ timeout: 60_000 });
   return { phone, sent };
@@ -223,6 +228,18 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await expect(card(phone).getByTestId('machine-state-chip')).toHaveText('Off air');
   await expect(onAir(page)).toContainText('nothing on air');
   expect(commands()).toBe(before + 1);
+
+  // A cue with a place of its own goes there, also when it takes another graphic off its layer.
+  await row(phone, 'Goal').getByTestId('phone-play').click();
+  await expect(row(phone, 'Goal').getByTestId('phone-row-state')).toHaveText('On air');
+  const placed = phone.waitForRequest((q) => /rpc\/control_send/.test(q.url()) && /"place"|"appearance"/.test(q.postData() ?? ''));
+  await row(phone, 'Penalty').getByTestId('phone-play').click();
+  const [, dx, dy] = /"frame":\{"dx":(-?[\d.]+),"dy":(-?[\d.]+)/.exec((await placed).postData() ?? '') ?? [];
+  expect(Number(dx), 'right').toBeGreaterThan(100);
+  expect(Number(dy), 'up').toBeLessThan(-100);
+  await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('On air');
+  await row(phone, 'Penalty').getByTestId('phone-out').click();
+  await expect(onAir(page)).toContainText('nothing on air');
 
   // AC-3: Out while Play has no answer. The Play is held on its way and answered after the Out.
   await phone.route('**/rpc/control_send_seq', async (route) => {

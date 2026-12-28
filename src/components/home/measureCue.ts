@@ -20,12 +20,12 @@ export interface PreviewStyle extends DocumentStyle {
   id: string;
 }
 
-export function measureCue(template: SpxTemplate, values: Record<string, string>, style: PreviewStyle | null = null): Promise<Measurement | null> {
+export function measureCue(template: SpxTemplate, values: Record<string, string>, style: PreviewStyle | null = null, qualify = MEASURE_QUALIFY): Promise<Measurement | null> {
   return measureDocument({
     srcdoc: composeDocument(template, { liveControl: true }),
     size: template.resolution,
     values,
     style: style ? { vars: style.vars, faces: style.faces, logo: style.logo } : null,
     capMs: MEASURE_CAP_MS,
-  }, MEASURE_QUALIFY);
+  }, qualify);
 }

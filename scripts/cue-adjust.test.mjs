@@ -436,6 +436,15 @@ describe('measurements: identified and qualified', () => {
     assert.deepEqual(A.qualifyStep(a, a, 0), { done: a });
     assert.deepEqual(A.qualifyStep(a, b, 0), { again: b, tries: 1 });
     assert.deepEqual(A.qualifyStep(a, b, 2), { giveUp: true });
+    // With patience: words still moving are asked again though the shape rests, and at the end what rested counts.
+    const rested = { ...a, paint: { x: 0, y: 0, w: 200, h: 20 } };
+    const moving = { ...rested, info: b.info };
+    const { step } = A.MEASURE_PATIENTLY;
+    assert.deepEqual(step(null, a, 0), { again: a, tries: 0 });
+    assert.deepEqual(step(a, a, 0), { done: a });
+    assert.deepEqual(step(rested, moving, 2), { again: moving, tries: 3 });
+    assert.deepEqual(step(rested, moving, A.PATIENT_TRIES - 1), { done: A.qualify(rested, moving) });
+    assert.deepEqual(step(a, b, A.PATIENT_TRIES - 1), { giveUp: true });
     assert.equal(A.QUALIFY_GAP_MS, 250);
   });
 

@@ -218,10 +218,11 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, MEASURE_PATIENTLY, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
+import { needsBox } from '../../control/exportAppearance';
 import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import { brandIsNewer, lightPanel, lookExceptions, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
 import { asDesignedPatch, assetDataIn, documentStyle, facePickPatch, hasStyle, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
@@ -842,6 +843,8 @@ interface MeasureInput {
 }
 /** Both background measurers compose a cue through measureCue. */
 const MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) };
+/** The phone page's: it has no PREVIEW that would measure the cue again (control/cueAdjust.ts). */
+const PHONE_MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style, MEASURE_PATIENTLY) };
 const bootLiveOf = (air: AirPart) => air.bootLive;
 const entriesOf = (log: LogPart) => log.entries;
 
@@ -3718,8 +3721,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   /** One document at a time measures the adjusted cues PREVIEW has not shown (components/home/measureCue.ts). */
   const measurer = useMemo(
-    () => createMeasurer(session.geometry, MEASURE_IO, session.alive),
-    [session],
+    () => createMeasurer(session.geometry, phone ? PHONE_MEASURE_IO : MEASURE_IO, session.alive),
+    [session, phone],
   );
   /** THE OVERLAP BOXES (issue #3626 AC-2): where the previewed cue and each graphic up behind it
    *  paint, adjusted or not, measured by a measurer of their own into a part of their own. Never the
@@ -3811,17 +3814,26 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return [{ cueId: cue.id, graphicId: g.id, id: identityOf(cue, g, record, lib).id }];
       }),
     );
+  /** The phone page can play this cue, and its place cannot be worked out without its box. The outputs do
+   *  not work it out for a Take that also takes a graphic off its layer, so the page measures it first. */
+  const playsPlaced = (record: Show, cueId: string): boolean => {
+    const cue = record.cues?.find((c) => c.id === cueId);
+    const g = cue && record.graphics.find((x) => x.id === cue.sourceId);
+    if (!g || !needsBox(g.adjust, cue.adjust)) return false;
+    const pins = pinnedItemsOf(record.profile);
+    const own = (record.cues ?? []).filter((c) => isGraphicCue(c) && c.sourceId === g.id);
+    return pins.some((p) => p.kind === 'cue' && p.id === cueId) || (pinnedGraphicsOf(record.profile).includes(g.name) && playedCues(own, pins).includes(cue));
+  };
   // With saves and publishes in parts (live-publishing G4), every graphic as Publish asks, measured
   // in the background from the moment the page opens, so the first publish after a reload has each
   // box and does not drop one it published before (a cue resent for nothing). Otherwise only the
-  // adjusted cues, as before.
+  // adjusted cues, as before. A phone measures only what it can play and has to.
   // Again when a bound value moves (a feed, the data panel): it is part of what a Take airs, so of
   // the identity a cue's box was measured for.
   useEffect(() => {
-    // A phone loads no graphic ahead: its Take lets the output work the place out.
-    if (!show || boxesAhead === null || phone) return;
+    if (!show || boxesAhead === null) return;
     adoptKeptBoxes(show);
-    measurer.want(measureJobs(show, library, boxesAhead));
+    measurer.want(phone ? measureJobs(show).filter((job) => playsPlaced(show, job.cueId)) : measureJobs(show, library, boxesAhead));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, library, stage, measurer, resolved, boxesAhead, phone]);
 
