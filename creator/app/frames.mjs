@@ -10,7 +10,7 @@ const LOOK = `
   header, .nolisten, .card > h2 { display:none !important; }
   main { max-width:none; padding:2px; }
   .card { border:0; padding:0; border-radius:0; box-shadow:none !important; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
-  .card > div:has(> .field) { flex:1 1 380px; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+  .card > div:has(> .field) { flex:1 1 380px; min-width:0; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
   .num-input { min-width:56px; }
   .field:has(.num-input) { flex-basis:250px; }
   .field { flex:1 1 180px; min-width:0; border:0; padding:0; }
@@ -20,7 +20,8 @@ const LOOK = `
   input, textarea, select { background:#0e1014; border-color:#566074; }
   button { background:transparent; color:#c6ccd6; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  .ftable, .card > div:has(> .ftable) { flex:1 1 100%; min-width:0; }
+  .ftable, .card > div:has(> .ftable), .field:has(.ftable) { flex:1 1 100%; min-width:0; }
+  .ftable { overflow-x:auto; }
   .events { flex:1 1 100%; }
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
   .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
@@ -42,11 +43,21 @@ function panel(look, files) {
     const line = new BroadcastChannel(graphics[0].channel);
     const click = (word) => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(word))?.click();
     let [there, answers, run] = [false, false, null];
+    // Many graphics have no states and never say whether they are on air. For those the last press counts, and a
+    // mark on their page tells whether it loaded again since.
+    const silent = graphics[0].stateNames && !Object.keys(graphics[0].stateNames).length;
+    const page = () => {
+      for (let at = 0; at < parent.length; at += 1) {
+        try { if (parent[at] !== window && parent[at].document.readyState === 'complete') return parent[at]; } catch { /* The page of another graphic. */ }
+      }
+      return null;
+    };
+    const lastPress = () => (JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null')?.sent ?? []).findLast(({ msg }) => msg?.t === 'play' || msg?.t === 'stop')?.msg.t;
     const end = () => { sessionStorage.removeItem('creator-press'); run = null; };
     window.creatorRun = () => { run ??= { left: 60, waited: 0, plays: 0, pressed: false }; };
     window.creatorEnd = end;
     line.onmessage = ({ data }) => {
-      if (data?.t === 'state') [there, answers] = [true, true];
+      if (data?.t === 'state') [there, answers] = [true, answers || data.state !== null];
       if (data?.t !== 'graphic-online') return;
       there = true;
       window.creatorRun();
@@ -67,15 +78,24 @@ function panel(look, files) {
     for (const kind of ['input', 'change', 'focusout', 'click', 'keydown']) window.addEventListener(kind, tell);
     setInterval(() => {
       tell();
-      const on = document.querySelector('.card.on-air') !== null;
-      // As in Studio: only Play brings a graphic in. A graphic that never says whether it is there keeps all its buttons.
-      document.body.classList.toggle('creator-off', answers && !on && !run);
+      const on = silent ? lastPress() === 'play' : document.querySelector('.card.on-air') !== null;
+      // As in Studio: only Play brings a graphic in. A graphic that has states and does not tell them keeps all its buttons.
+      document.body.classList.toggle('creator-off', (answers || silent) && !on && !run);
+      const shows = silent && page();
+      if (shows && !run) shows.creatorSeen = true;
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
       // The next load can come before this one is through.
       if (on && word !== 'Stop') sessionStorage.setItem('creator-air', '1');
       run.left -= 1;
-      if (!there) {
+      if (shows) {
+        // A page that loaded again is empty.
+        const again = !shows.creatorSeen && word !== 'Play' && sessionStorage.getItem('creator-air');
+        shows.creatorSeen = true;
+        if (word) click(word);
+        if (again) click('Play');
+        end();
+      } else if (!there) {
         line.postMessage({ t: 'hello' });
         // A graphic without a state never answers.
         if (!run.left) { if (word) click(word); end(); }

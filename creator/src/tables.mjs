@@ -389,7 +389,7 @@ export function changedValues(before, after, about, link, values) {
 }
 
 const textsIn = (value) => String(value ?? '').split(/[\n|]/).map((one) => one.trim()).filter(Boolean);
-const holds = (all, one) => {
+export const holds = (all, one) => {
   const letter = (at) => /[\p{L}\p{N}]/u.test(all[at] ?? '');
   for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + 1)) if (!letter(at - 1) && !letter(at + one.length)) return true;
   return false;
@@ -441,7 +441,7 @@ export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
   const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).length && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
-  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand }]) => [graphic, {
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand, beside }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
     ...(words(lists) && { lists }),
@@ -449,5 +449,23 @@ export function readLinks(text) {
     ...(words(last) && { last }),
     ...(words(hand) && { hand }),
     ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),
+    // A second table gives only the values that are named.
+    ...(typeof beside?.table === 'string' && words(beside.cells) && { beside: { table: beside.table, cells: beside.cells, ...(words(beside.last) && { last: beside.last }), ...(words(beside.hand) && { hand: beside.hand }) } }),
   }]));
+}
+/** The connections of one graphic: that to its table, and that to a second one with values by name. */
+export const partsOf = (link) => [link, ...(link?.beside ? [link.beside] : [])].filter(Boolean);
+/** The fields of a graphic that one of its connections may fill. */
+export function aboutPart(about, link, part = link) {
+  if (!link?.beside) return about;
+  return { ...about, fields: about.fields.filter(({ field }) => Object.hasOwn(link.beside.cells, field) === (part === link.beside)) };
+}
+
+/** The values that stand beside another one for the same name in a newer copy of a sheet: { name, old }. Short ones
+ *  are in a graphic by chance. */
+export function replacedValues(before, after) {
+  const read = (rows) => new Map(rows.map((row) => row.map((one) => one.trim())).filter(([name, value]) => name && value).map(([name, value]) => [norm(name), value]));
+  const now = read(after);
+  const values = new Set(now.values());
+  return [...read(before)].filter(([name, value]) => value.length > 2 && now.has(name) && !values.has(value)).map(([name, value]) => ({ name, old: value }));
 }
