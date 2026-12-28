@@ -1,0 +1,8 @@
+.name { position: absolute; left: 0; bottom: 240px; margin-bottom: calc(186px * var(--scale) - 186px); opacity: 0; }
+.name-box { width: -moz-fit-content; width: fit-content; max-width: 1160px; }
+.name .desk-sheet { padding: S(16) S(56) S(16) 96px; }
+.name-who { max-width: 1008px; font-size: Z(62); font-weight: 700; line-height: 1.14; letter-spacing: -0.012em; }
+.name .desk-rule { height: S(9); border-bottom: 0; border-top: S(3) solid var(--accent); }
+.name .desk-bar { min-height: S(16); padding: S(10) S(56) S(12) 96px; }
+.name .desk-bar.is-bare { padding-top: 0; padding-bottom: 0; }
+.name-what { max-width: 1008px; font-family: var(--font-numeric); font-size: Z(34); font-weight: 600; line-height: 1.25; }

@@ -1,0 +1,16 @@
+.P { left: 120px; bottom: 262px; }
+.P-box { display: flex; align-items: flex-end; }
+.P-ground { flex: none; position: relative; align-self: stretch; width: S(210); min-height: S(250); border-right: S(4) solid var(--text-color); }
+.P-stumps { position: absolute; left: S(38); bottom: 0; width: S(134); height: S(212); overflow: visible; }
+.P-words { flex: none; display: flex; flex-direction: column; align-items: flex-start; }
+.P-top { padding: S(6) S(48) S(9) S(34); }
+.P-top .P-mask { max-width: 1160px; }
+.P-word { font-size: Z(74); font-weight: 900; line-height: 1.1; }
+.P-low { display: flex; align-items: center; padding: S(16) S(40) S(18) S(34); min-height: S(160); }
+.P-who .P-mask { max-width: 840px; }
+.P-name { font-size: Z(78); font-weight: 900; line-height: 1.1; }
+.P-how { font-size: Z(42); font-weight: 600; line-height: 1.2; }
+.P-runs { flex: none; font-size: Z(110); margin-left: S(48); }
+.P-runs .P-mask { max-width: 300px; }
+.P-ball { flex: none; margin-left: S(18); max-width: 200px; }
+.P-balls { font-family: var(--font-numeric); font-size: Z(48); font-weight: 700; line-height: 1.1; }

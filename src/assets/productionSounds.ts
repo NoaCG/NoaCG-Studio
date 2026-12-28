@@ -134,7 +134,9 @@ var noacgSoundVisual = 'graphic', noacgSoundOnAir = false;
   window.update = function (data) {
     var fields = typeof data === 'string' ? JSON.parse(data) : data;
     if (fields && Object.prototype.hasOwnProperty.call(fields,'f0') && Object.keys(NOACG_PRODUCTION_SOUNDS.visuals).some(function (k) { return k.indexOf('picture:') === 0; })) {
+      // SPX writes a dot and a slash before the path of a picture in the package; the binding may not.
       var next = 'picture:' + fields.f0;
+      if (!NOACG_PRODUCTION_SOUNDS.visuals[next]) next = next.replace('picture:./', 'picture:');
       if (next !== noacgSoundVisual) noacgSoundStopAll();
       noacgSoundVisual = next;
     }
