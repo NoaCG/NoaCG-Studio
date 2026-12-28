@@ -587,6 +587,9 @@ test('two files that come one after the other are each asked about', async () =>
   await bench.own.add([file('votes-2.csv', votes(9))]);
   const asked = async () => (await bench.view()).newer;
   assert.equal((await asked()).name, 'people-2.csv');
+  // What names nothing beside the connection changes nothing.
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ ...linked(), [one]: { ...linked()[one], cells: {} } }));
+  assert.equal((await asked()).name, 'people-2.csv');
   // A still newer one takes the place of that question.
   await bench.own.add([file('people-3.csv', CSV.replace('Coach', 'Mayor'))]);
   assert.equal((await asked()).name, 'votes-2.csv');
@@ -653,6 +656,10 @@ test('a question about a newer file never stops the window, and goes away with t
   fs.writeFileSync(at, text);
   const { newer } = await bench.view();
   assert.equal(newer.instead.length, 1);
+  // A refresh brings back a table that something emptied.
+  fs.writeFileSync(at, '');
+  await bench.own.refresh('results-20-15 Parties.csv');
+  assert.equal(fs.readFileSync(at, 'utf8').trim(), String(text).trim());
   await bench.own.takeNewer(newer.id, null);
   await bench.own.takeNewer(newer.id, null);
   assert.deepEqual([(await bench.view()).newer, (await bench.view()).notice], [null, null]);

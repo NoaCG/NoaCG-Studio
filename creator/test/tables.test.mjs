@@ -159,6 +159,10 @@ test('a field takes the value beside a name, and a name that is gone or there tw
   // A name that no field has now changes nothing for the others, and one row can fill the rest.
   assert.deepEqual(fill(PLAYERS, STRAP, { cells: { f9: '7' } }), fill(PLAYERS, STRAP));
   assert.deepEqual(valuesFrom(PLAYERS, STRAP, { cells: { f0: '9' }, row: { column: 'Nr', value: '7' } }), { f0: 'Lee Taylor', f1: 'Goalkeeper' });
+  // What an agent left there from another table does not stop it.
+  const [left] = Object.values(readLinks(JSON.stringify({ a: { table: 'a.csv', ...link, columns: {}, lists: {}, row: { column: 'Nr', value: '9' } } })));
+  assert.deepEqual(valuesFrom(now, STRAP, left), { f0: '38,4', f1: '20:15' });
+  assert.deepEqual(valuesFrom(now, STRAP, { ...left, cells: { f0: 'Counted %' } }), { f0: '38,4' });
   // Read as the cells of a row are: a menu by its words, and a number that is none is refused.
   const typed = { ...STRAP, fields: [{ field: 'f0', ftype: 'dropdown', title: 'Team', value: 'a', items: [{ text: 'Alpha', value: 'a' }, { text: 'Beta', value: 'b' }] }, { field: 'f1', ftype: 'number', title: 'Points', value: '1' }] };
   const both = { cells: { f0: 'Team', f1: 'Points' } };

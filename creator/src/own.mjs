@@ -747,7 +747,7 @@ export class Own {
       const instead = olds.flatMap(([, used]) => {
         // The first row of a sheet with names beside its values can be a heading that changes with the time.
         const taken = (old) => links.filter(([, { table }]) => table === old.name).map(([, link]) => link);
-        const fit = (old, one) => (sameColumns(old.head, one.head) || taken(old).every(({ cells, columns, lists }) => cells && !columns && !lists)) && taken(old).every((link) => hasNames(one.names, link));
+        const fit = (old, one) => taken(old).every((link) => (link.cells && !link.columns && !link.lists && !link.row ? hasNames(one.names, link) : sameColumns(old.head, one.head)));
         const pairs = used.map((old) => ({ from: old, to: sheets.find((one) => sheetLike(old, one) && fit(old, one)) }));
         // Two files with one sheet each and other columns have nothing to do with each other.
         if (!pairs.some(({ from, to }) => to || sheets.some((one) => sameName(from, one) && !(alone(from) && alone(one))))) return [];
@@ -812,7 +812,8 @@ export class Own {
   async #links(project) { return readLinks(await this.#text(project, LINKS)); }
   async #rows(project, name) {
     if (!(await this.#tables(project)).some((one) => one.name === name)) throw new Error('This table is not there any more.');
-    return fromCsv(await this.#text(project, name));
+    const rows = fromCsv(await this.#text(project, name));
+    return rows.length ? rows : [[]];
   }
   async #keepLinks({ folder }, links) {
     await writeWhole(path.join(await folderIn(folder), LINKS), `${JSON.stringify(links, null, 2)}\n`);

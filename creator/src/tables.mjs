@@ -228,7 +228,7 @@ function asLines([header, ...rows], line) {
 const nameAt = (row) => row.findIndex((cell) => cell.trim());
 /** The names in a sheet that has a value beside each of them, instead of names over its columns. */
 export const namesIn = (rows) => rows.filter((row) => nameAt(row) >= 0).map((row) => norm(row[nameAt(row)]));
-export const hasNames = (names, { cells }) => !cells || Object.values(cells).some((name) => names.includes(norm(name)));
+export const hasNames = (names, { cells }) => Object.values(cells).some((name) => names.includes(norm(name)));
 
 function beside(rows, name) {
   const fits = rows.filter((row) => nameAt(row) >= 0 && norm(row[nameAt(row)]) === norm(name));
@@ -260,7 +260,12 @@ export function fill(rows, about, link = {}) {
     const values = cellsOf(rows, { ...about, fields: besides }, link.cells);
     // The first row of such a sheet is a heading or a value, and names no columns. So no other field is guessed.
     if (!link.columns && !link.lists && !link.row) return { values, rows: [] };
-    const rest = fill(rows, { ...about, fields: about.fields.filter((one) => !besides.includes(one)) }, { ...link, cells: undefined });
+    let rest;
+    try { rest = fill(rows, { ...about, fields: about.fields.filter((one) => !besides.includes(one)) }, { ...link, cells: undefined }); } catch (error) {
+      // A row that was left from another table, where no other field finds a column.
+      if (link.columns || link.lists) throw error;
+      return { values, rows: [] };
+    }
     return { ...rest, values: { ...rest.values, ...values } };
   }
   const format = graphicListFormat(about);
@@ -353,7 +358,7 @@ export function stillThere(before, after) {
 export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
-  const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
+  const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).length && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
   return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
