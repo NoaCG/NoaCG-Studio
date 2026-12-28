@@ -578,7 +578,8 @@ counts down rounds up (`Math.ceil`) and stops at 0.
 
 A match clock stops by itself at 0:00, or at its `data-stop-at`, and no event says so. NoaCG then holds every
 clock that names `clockStop` in `data-stop-on` at the time it had, and sends that time with the next
-press or Update. Hold yours at that instant too, or it runs on until then.
+press or Update. Hold yours at that instant too, or it runs on until then. When the operator ends the
+clock by typing (0:00 in a countdown, or a time at or past the stop), NoaCG sends your graphic `clockStop`.
 
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)

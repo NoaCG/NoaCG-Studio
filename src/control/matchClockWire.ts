@@ -619,8 +619,11 @@ export function stoppedAtZero(
   return Object.keys(stopped).length > 0 ? stopped : null;
 }
 
-/** Is this time at or past where a clock that counts up stops? */
-const atStop = (time: string, clock: ClockEnd): boolean => clock.stopsAt !== undefined && clockSeconds(time) >= clock.stopsAt;
+/** Does a clock that is given this time stand at its end, with nothing left to run: a countdown at 0:00,
+ *  or one that counts up at or past its stop? An imported countdown keeps its own reading of 0:00, as
+ *  no other clock stops with it. */
+const standsAtEnd = (time: string, clock: ClockSpec): boolean =>
+  !(clock.events && clock.countsDown) && !noClockValue(time) && runsFor(clockSeconds(time), clock) === 0;
 
 /** A native or declared clock's value as a Stop at `at` leaves it. */
 const heldNow = (clock: ClockSpec, value: string, at: number): string =>
@@ -738,12 +741,13 @@ function slottedRowEffect(
   // A time typed while it runs counts from the update row's server time, on every output and in
   // every replay. AFTER the row, which has already handed the graphic the time to count from.
   // A clock that had already ended by itself has stopped: the time is the next period's, and it waits
-  // for Start (#4175). A time typed at or past a clock's stop ends it there and then. The graphic gets its Stop too, as it may not have painted its zero yet.
+  // for Start (#4175). A time typed at or past a clock's stop, or 0:00 in a countdown (#4743), ends it there and
+  // then. The graphic gets its Stop too, as it may not have painted its zero yet.
   const events = clock.events ?? NATIVE_CLOCK_EVENTS;
   if (msg.t === 'update') {
     if (!read || !isCorrected(read.slot)) return null;
     const over = endsItself(clock) && at >= ranOutAt(read.slot);
-    const ends = !over && atStop(time, clock);
+    const ends = !over && standsAtEnd(time, clock);
     if (over || ends) return { value: durationValue(time, null, length, sent), when: 'after', press: events.stop, ...(ends ? { ends } : {}) };
     return { value: durationValue(time, at, length, sent), when: 'after', ...(endsItself(clock) ? { press: events.start } : {}) };
   }
@@ -1128,7 +1132,7 @@ export function fastEventGraphics(graphics: { key: string; html: string; js: str
  *
  * A NATIVE CLOCK'S CORRECTION STAYS FAST, but for one within ten seconds of where the clock ends by
  * itself: there the instant decides whether the time typed runs on or waits for Start (#4175), and two
- * outputs must not decide it apart. So does a time typed at or past a clock's stop, whose instant is
+ * outputs must not decide it apart. So does a time typed at or past a clock's stop, or 0:00 in a countdown, whose instant is
  * the one the clocks beside it stop at (#4737). Ten seconds covers the sender's own clock being a little off.
  *
  * AN OUT STAYS FAST, a known and safe limit: it banks a running duration off air at each output's
@@ -1141,7 +1145,7 @@ export function needsServerInstant(clock: ClockSpec | undefined, msg: ControlEve
   if (!clock.events) {
     if (msg.t !== 'update' || !endsItself(clock) || msg.data?.[clock.field] === undefined) return false;
     const slot = durationOf(clockValueAfterUpdate(held, msg.data[clock.field], clock.stopsAt))?.slot;
-    return isCorrected(slot) && (atStop(msg.data[clock.field], clock) || Math.abs(now - ranOutAt(slot!)) <= NEAR_ZERO_MS);
+    return isCorrected(slot) && (standsAtEnd(msg.data[clock.field], clock) || Math.abs(now - ranOutAt(slot!)) <= NEAR_ZERO_MS);
   }
   if (msg.t === 'play') return !!clock.startsOnTake;
   if (msg.t !== 'update') return false;

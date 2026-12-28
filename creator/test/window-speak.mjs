@@ -336,10 +336,11 @@ try {
   // ── A refused message goes back to its own project (#4718) ──
   await app.evaluate(({ ipcMain }) => {
     const real = ipcMain._invokeHandlers.get('do');
+    globalThis.held = true;
     ipcMain.removeHandler('do');
     ipcMain.handle('do', async (happened, name, ...args) => {
       if (name !== 'send') return real(happened, name, ...args);
-      await new Promise((done) => { setTimeout(done, 1500); });
+      while (globalThis.held) await new Promise((done) => { setTimeout(done, 50); });
       return real(happened, name, ...args);
     });
   });
@@ -348,6 +349,7 @@ try {
   await window.click('#home');
   await window.click('#list button:has-text("First")');
   await window.waitForSelector('#title:has-text("First")');
+  await app.evaluate(() => { globalThis.held = false; });
   await window.waitForSelector('#notice:has-text("written in another project")');
   assert.equal(await message(), 'Draft of the first');
   await window.click('#home');
