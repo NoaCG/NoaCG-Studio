@@ -158,6 +158,11 @@ jobs:
         working-directory: creator
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -234,6 +239,11 @@ jobs:
         working-directory: creator
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -293,6 +303,13 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           sparse-checkout: scripts
       - env:
