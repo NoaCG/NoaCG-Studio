@@ -20,6 +20,14 @@ internal names.
   the next cue showed the time the last run stopped at. The guide now tells agents to write `data-new-run` on such a
   clock: another cue then starts at its own time, and the same cue keeps its result until another is taken. A match
   clock is as before. A graphic you already have needs it added, and its production published again.
+- **A button says what it sent, and when that was empty.** "Reveal" on a winner graphic answered `done` while its name
+  field was empty, so the picture showed no name and the agent reported it as working. The answer is now `done. It sent
+  f1 Winner (empty).` An agent that tries to give such a button a value is told that it comes from the cue, and in a
+  practice how to change it there.
+- **A browser that a sandbox stops is no longer called missing.** `noacg doctor` told you to install Chrome on a
+  computer that has it. It now says that Chrome is installed but could not start, and that the agent has to ask to run
+  the command outside its sandbox. The README has the two Codex settings that let it ask, and the guide tells agents to
+  say what each command does when they ask you.
 - **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
   block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in
   `--json`, and in the MCP server's answer). It is a hint for the agent that makes the graphic: no error, no warning,

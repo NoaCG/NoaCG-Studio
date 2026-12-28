@@ -79,6 +79,7 @@ test('a refusal is shown in the command’s own words, and an earlier movie stay
     [{ ok: false, errors: ['The picture shows at frame 40.', 'It never ends.'] }, ['The picture shows at frame 40.', 'It never ends.']],
     [{ ok: false, errors: ['The sound is 9000 ms and the stinger 2360 ms.'] }, ['The sound is 9000 ms and the stinger 2360 ms.']],
     [{ ok: false, error: 'No Chromium found' }, ['Google Chrome or Microsoft Edge was not found on this computer. Install one of them, then try again.']],
+    [{ ok: false, error: 'Google Chrome is installed but could not start here. A sandbox around the agent usually does this.' }, ['Google Chrome or Microsoft Edge could not start. Restart the computer, then try again.']],
     [{ ok: false }, ['The movie could not be made.']],
   ];
   // Without the place on the disk, and what the agent can repair goes to it.

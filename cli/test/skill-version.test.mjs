@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { folderSkills, installedPlugins } from '../dist/skillVersion.js';
 import { isBehind } from '../dist/npmLatest.mjs';
+import { BrowserDidNotStart, noBrowser } from '../dist/browser.js';
 
 /** `s` as a regular expression that matches it literally. */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -265,6 +266,23 @@ test('a doctor that is not ready ends with one line naming what failed and the f
   const last = stdout.trimEnd().split('\n').pop();
   // runDoctor points NOACG_BROWSER at a file that does not exist, so the line names that setting.
   assert.match(last, /^NOT READY: NOACG_BROWSER \(.*no-such-browser\) does not start a browser\. Point it at a Chromium executable, or unset it/);
+});
+
+test('a browser that is there and does not start is never called missing (#4893)', () => {
+  const missing = (label) => ({ label, said: label === 'Chromium (Playwright)' ? "browserType.launch: Executable doesn't exist at /x/chrome" : `browserType.launch: Chromium distribution 'x' is not found at /x` });
+  const closed = { label: 'Google Chrome', said: 'browserType.launch: Target page, context or browser has been closed' };
+  const others = [missing('Microsoft Edge'), missing('Chromium (Playwright)')];
+
+  const blocked = noBrowser([closed, ...others], false);
+  assert.ok(blocked instanceof BrowserDidNotStart);
+  assert.match(blocked.message, /^Google Chrome is installed but could not start here\. A sandbox/);
+  assert.doesNotMatch(blocked.message, /Install/);
+  assert.match(blocked.message, /has been closed/, 'the details stay');
+
+  const none = noBrowser([missing('Google Chrome'), ...others], false);
+  assert.match(none.message, /^No Chromium found .*Install Google Chrome/);
+  // NOACG_BROWSER can name a file that is no browser at all.
+  assert.match(noBrowser([{ ...closed, label: 'NOACG_BROWSER (/bin/ls)' }], true).message, /^No Chromium found/);
 });
 
 /** A skill folder as the setup and the trials hand it over: SKILL.md with its front matter, and

@@ -45,6 +45,19 @@ export async function launchBrowser(): Promise<Browser> {
   return browser ?? (launching ??= launch().finally(() => { launching = null; }));
 }
 
+/** A browser that is on this computer and did not start: installing one would not help. */
+export class BrowserDidNotStart extends Error {
+  readonly said: string;
+  constructor(label: string, details: string) {
+    const said = `${label} is installed but could not start here. A sandbox around the agent usually does this.`;
+    super(`${said} Run the command outside it, with the user's permission.\n${details}`);
+    this.said = said;
+  }
+}
+
+/** Playwright's two ways to say that a browser is not on this computer. */
+const NOT_FOUND = /is not found at|Executable doesn't exist/;
+
 async function launch(): Promise<Browser> {
   // The one place Playwright is genuinely needed, so the one place it is loaded.
   const { chromium } = await import('playwright-core');
@@ -56,20 +69,28 @@ async function launch(): Promise<Browser> {
         { label: 'Microsoft Edge', opts: { channel: 'msedge' } },
         { label: 'Chromium (Playwright)', opts: {} },
       ];
-  const errors: string[] = [];
+  const errors: Array<{ label: string; said: string }> = [];
   for (const attempt of attempts) {
     try {
       browser = await chromium.launch({ headless: true, args: LIMITS, ...attempt.opts });
       launchedWith = attempt.label;
       return browser;
     } catch (e) {
-      errors.push(`${attempt.label}: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+      errors.push({ label: attempt.label, said: e instanceof Error ? e.message.split('\n')[0] : String(e) });
     }
   }
-  throw new Error(
+  throw noBrowser(errors, !!exe);
+}
+
+/** Why no browser started. `named`: NOACG_BROWSER, which may name a file that is no browser, so only
+ *  the known ones count as installed. Pure. */
+export function noBrowser(errors: ReadonlyArray<{ label: string; said: string }>, named: boolean): Error {
+  const details = errors.map((e) => `  - ${e.label}: ${e.said}`).join('\n');
+  const installed = named ? undefined : errors.find((e) => !NOT_FOUND.test(e.said));
+  if (installed) return new BrowserDidNotStart(installed.label, details);
+  return new Error(
     'No Chromium found to run the bench in. Install Google Chrome or Microsoft Edge, run ' +
-      '`npx playwright install chromium`, or point NOACG_BROWSER at a Chromium executable.\n' +
-      errors.map((m) => `  - ${m}`).join('\n'),
+      `\`npx playwright install chromium\`, or point NOACG_BROWSER at a Chromium executable.\n${details}`,
   );
 }
 

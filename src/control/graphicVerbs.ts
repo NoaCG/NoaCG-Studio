@@ -1990,7 +1990,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // An agent's press given up moves nothing more (`under`).
     const landed = presses.length > 0 && !(unknown && s.limit?.aborted) ? pressBound(p, presses, s.limit) : null;
     if (!went) return doneOf(outcome, graphic);
-    return landed ? { done: doneOf(outcome, graphic), landed } : doneOf(outcome, graphic);
+    const done: PressDone = { ...doneOf(outcome, graphic), ...(payload ? { sent: payload } : {}) };
+    return landed ? { done, landed } : done;
   };
 
   /**

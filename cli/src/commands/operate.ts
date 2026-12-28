@@ -226,16 +226,23 @@ export function pickCue(cues: OperateCue[], wanted: string): OperateCue | string
   return named.length ? `Several cues are named "${wanted}". Name one by id: ${named.map((c) => c.id).join(', ')}.` : `No cue "${wanted}" in what you last read. \`noacg operate\` lists them.`;
 }
 
+/** Where the values a control sends come from, and in a practice how to give them. Pure. */
+export function controlValues(state: OperateState | undefined, control: OperateControl): string {
+  const cue = state?.practice?.values ? state.cues.find((c) => c.id === control.cue) : undefined;
+  return `What it sends comes from its cue.${cue ? ` To change that in this practice, run \`noacg operate update "${cue.label || cue.id}" --set <field>=<text>\` first, then press it.` : ''}`;
+}
+
 /** The control a graphic and a word name, with the arguments a value stands for. Pure. */
-export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined): { control: OperateControl; args: Record<string, unknown> } | string {
+export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined, state?: OperateState): { control: OperateControl; args: Record<string, unknown> } | string {
   const of = controls.filter((c) => same(c.graphic, graphic));
   if (!of.length) return `"${graphic}" was not on, or has no controls, in what you last read. \`noacg operate\` lists them.`;
   const named = of.filter((c) => c.id === wanted);
   const found = named.length ? named : of.filter((c) => same(c.label, wanted));
   if (found.length !== 1) return found.length ? `Several controls of "${graphic}" are named "${wanted}". Name one by id: ${found.map((c) => c.id).join(', ')}.` : `No control "${wanted}" on "${graphic}". \`noacg operate\` lists them.`;
   const control = found[0];
+  const plain = !control.options && !control.args;
   if (json !== undefined) {
-    if (control.args !== 'json') return `"${control.label}" takes no --args.`;
+    if (control.args !== 'json') return `"${control.label}" takes no --args. ${plain ? controlValues(state, control) : `Give it ${control.options ? `one of: ${control.options.join(', ')}` : '1 or -1'}, without --args.`}`;
     try {
       const args: unknown = JSON.parse(json);
       if (args && typeof args === 'object' && !Array.isArray(args)) return { control, args: args as Record<string, unknown> };
@@ -246,7 +253,7 @@ export function pickControl(controls: OperateControl[], graphic: string, wanted:
   }
   if (control.options) return value !== undefined && control.options.includes(value) ? { control, args: { option: value } } : `"${control.label}" needs one of: ${control.options.join(', ')}.`;
   if (control.args === 'step') return value === '1' || value === '+1' || value === '-1' ? { control, args: { delta: Number(value) } } : `"${control.label}" needs 1 or -1.`;
-  return value === undefined ? { control, args: {} } : `"${control.label}" takes no value.`;
+  return value === undefined ? { control, args: {} } : `"${control.label}" takes no value${plain ? `. ${controlValues(state, control)}` : ', only --args <json>.'}`;
 }
 
 /** The texts of `--set <field>=<text>`, by field id. Pure. */
@@ -349,7 +356,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       const step = verb === 'next' ? held.state?.onAir.find((on) => on.cue === cue.id)?.step : undefined;
       [target, press] = [cue.id, { rev: cue.rev, ...(step ? { step } : {}), ...(values ? { values } : {}) }];
     } else if (verb === 'action') {
-      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'));
+      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'), held.state);
       if (typeof picked === 'string') return say(false, picked);
       const { control } = picked;
       [target, press] = [control.graphic, { control: control.id, cue: control.cue, rev: control.rev, args: picked.args }];

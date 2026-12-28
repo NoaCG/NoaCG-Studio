@@ -164,6 +164,19 @@ test('a cue and a control are found by id or by a name only one has', () => {
   assert.match(pickControl(STATE.controls, 'Name', 'Goal'), /was not on/);
 });
 
+test('a control that takes no value says where its value comes from, and in a practice how to give it (#4894)', () => {
+  const state = { ...STATE, cues: [...STATE.cues, { id: 'c9', label: 'Final', graphic: 'Score', rev: 'r9' }] };
+  const pick = (wanted, value, json, s) => pickControl(s.controls, 'score', wanted, value, json, s);
+  const practice = { ...state, practice: { values: true, folders: [] } };
+  for (const [value, json] of [['x', undefined], [undefined, '{"f1":"x"}']]) {
+    assert.match(pick('Goal', value, json, practice), /comes from its cue\. .*update "Final" --set <field>=<text>/);
+    // Elsewhere --set is refused, so it is not offered.
+    for (const s of [state, { ...practice, practice: { folders: [] } }]) assert.match(pick('Goal', value, json, s), /comes from its cue\.$/);
+  }
+  assert.match(pick('Pick', undefined, '{"option":"a"}', practice), /takes no --args\. Give it one of: a, b/);
+  assert.match(pick('Home', undefined, '{"delta":1}', practice), /takes no --args\. Give it 1 or -1/);
+});
+
 test('how it stands says who has to act', () => {
   assert.match(standingText('News', { status: 'asked' }), /user has to press Allow/);
   assert.match(standingText('News', { status: 'allowed', page: false }), /Ask the user to open/);

@@ -291,6 +291,18 @@ async function givenThenRun(press: AgentPress, read: () => AgentPage, limit: Abo
   }
 }
 
+/** What a button sent, by field, and which were empty: an agent cannot see that nothing showed. Never
+ *  quotes a value, since the note is recorded (R13), and stays inside its 300 characters. */
+function sentNote(sent: Readonly<Record<string, string>> | undefined, fields: readonly FieldDescriptor[] | null): string {
+  const named = Object.entries(sent ?? {})
+    .map(([key, value]) => ({ name: `${key} ${[...shortText(fields?.find((f) => f.key === key)?.label ?? '')].slice(0, 40).join('')}`.trim(), empty: !value.trim() }))
+    // The empty ones first: they are what the agent has to know.
+    .sort((a, b) => Number(b.empty) - Number(a.empty));
+  if (!named.length) return '';
+  const more = named.length - 4;
+  return `It sent ${named.slice(0, 4).map((f) => (f.empty ? `${f.name} (empty)` : f.name)).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
+}
+
 async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => Promise<T>) => Promise<T>): Promise<AgentResult> {
   let label = '';
   const said = (outcome: AgentResult['outcome'], note = ''): AgentResult => ({ n: press.n, outcome, note, label });
@@ -326,7 +338,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       const action = judgeAction(read, now, now);
       if ('refused' in action) return said('refused', action.note === changedNote(press.target) ? `${action.note} Read it again.` : action.note);
       const done = await send(() => page.offer.act(action.run));
-      return said(done.outcome === 'accepted' ? 'ran' : done.outcome, done.note);
+      return done.outcome === 'accepted' ? said('ran', sentNote(done.sent, page.fieldsOf(press.target))) : said(done.outcome, done.note);
     }
 
     const folder = page.practice?.folders.find((f) => f.id === press.target);
