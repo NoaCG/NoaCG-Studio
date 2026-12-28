@@ -170,10 +170,10 @@ import type { OgrafStepsView } from './OgrafSteps';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, typedRowValues, TYPED_VALUES_PART } from '../../control/typedSend';
 import { connectedSince, createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, stillConnected, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { createPublishedSchemas } from '../../control/publishedSchemas';
-import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
+import { getPath, personText, preparedCue, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
 import { orderRuleOf } from '../../control/listOrder';
-import { listColumns } from '../../control/listTable';
+import { withListShapes } from '../../control/listShapes';
 import { pageLocal, pageName, pageSession, practised } from '../../model/practicePage';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -218,10 +218,11 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, appearanceEquals, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, appearanceEquals, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, MEASURE_PATIENTLY, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
+import { needsBox } from '../../control/exportAppearance';
 import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import { brandIsNewer, lightPanel, lookExceptions, lookFiles, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, onAirLookFile, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
 import { createPublishedLogoFiles } from '../../control/publishedLogoFiles';
@@ -230,7 +231,7 @@ import { FONTS } from '../../model/fonts';
 import type { BookAir } from '../../control/cueBook';
 import { getCssVariable } from '../../model/cssVars';
 import type { PreviewStyle } from './measureCue';
-import { measureCue } from './measureCue';
+import { measureCue, PHONE_MEASURE_CAP_MS } from './measureCue';
 import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, setShowLookLogo, stepAdjust } from '../../model/shows';
 import { ADJUST_ROWS, patchWithin, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
 import CueAdjust from './CueAdjust';
@@ -315,6 +316,7 @@ import {
   type CuePublished,
   type LiveCueMap,
   announceSaved,
+  readLogNow,
 } from '../../control/hostedControl';
 import { collectionsRefusal } from '../../control/publishedCollections';
 import { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
@@ -349,6 +351,8 @@ import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
+import Phone, { type PhoneRow } from './Phone';
+import type { PhoneCard } from './LiveCard';
 import OperateText from './OperateText';
 import { rundownRuns, sceneBeside } from '../../control/operate';
 import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
@@ -373,6 +377,9 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
+import { createPhonePresses, phonePressLine, phoneStopOf } from '../../control/phonePresses';
+import { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type PhonePage } from '../../control/phoneVerbs';
+import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
@@ -704,6 +711,8 @@ const GRAPHIC_VERB_IO: GraphicVerbIo = {
   setTimeout: (run, ms) => setTimeout(run, ms),
   clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 };
+/** In place of Play on the phone page, for a cue the computer has to keep up to date. */
+const ON_COMPUTER = 'Use the computer';
 /** What a published production's wire calls (control/sessionWire.ts): the backend's, and the timer. */
 const SESSION_WIRE_IO: SessionWireIo = {
   controlShowBySlug,
@@ -837,6 +846,8 @@ interface MeasureInput {
 }
 /** Both background measurers compose a cue through measureCue. */
 const MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) };
+/** The phone page's: it has no PREVIEW that would measure the cue again (control/cueAdjust.ts). */
+const PHONE_MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style, MEASURE_PATIENTLY, PHONE_MEASURE_CAP_MS) };
 const bootLiveOf = (air: AirPart) => air.bootLive;
 const entriesOf = (log: LogPart) => log.entries;
 
@@ -901,8 +912,14 @@ type ReaderPlan = [
  * `operate`: the same page drawn for running the show from its scenes (./Operate.tsx). It airs as this
  * page does and leaves the preparing to it: it publishes nothing and answers no panel, so it can stay
  * open beside a production page.
+ *
+ * `phone`: the same page drawn for a phone (./Phone.tsx, docs/work-specs/phone-page/spec.md), with only
+ * what was pinned. Like Operate it publishes nothing and answers no panel; besides, it reads no source,
+ * ends no timed cue and sends nothing on its own, because a phone comes and goes.
  */
-export default function ProductionPage({ id, sub, dock = false, operate = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; dockSwitch?: DockSwitchHost }) {
+export default function ProductionPage({ id, sub, dock = false, operate = false, phone = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; phone?: boolean; dockSwitch?: DockSwitchHost }) {
+  /** Preparing the production and answering panels are the production page's (and the dock's). */
+  const runsOnly = operate || phone;
   const navigate = useRouter((s) => s.navigate);
   const goBack = useRouter((s) => s.goBack);
   /** The changes announced before the first read, taken with it. */
@@ -971,10 +988,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const { needsSignIn, status: authStatus, user } = useAuthState();
   // The Live dock runs in OBS's own browser: an edit saved from another browser reaches it only
   // from the server, so it follows its record there (#3377), and so does Operate, whose operator
-  // may sit at another computer. The re-read above draws what arrives.
+  // may sit at another computer, and the phone page. The re-read above draws what arrives.
   // Signed in only: the saved record is the account's, and a signed-out dock reads nothing an
   // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
-  const followAs = (dock || operate) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
+  const followAs = (dock || runsOnly) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
   useEffect(() => (followAs ? followShowRecord(() => loadShows().find((s) => s.id === id) ?? null) : undefined), [followAs, id]);
   /**
    * A PRODUCTION LINK OPENED COLD. `noacg save --production` prints `#/production/<id>`, so the
@@ -1611,7 +1628,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** PROGRAM, or the multiview in its place (obs-scene-operations AC-5): the multiview with OBS scenes
    *  on and a scene, never on the dock, which mounts no monitors (OS6 K9). */
   const monitorMode = multiviewMode(!!show?.obsScenes, obsSceneList);
-  const gridShown = monitorMode === 'grid' && !dock && !MEASURE_GRID_OFF;
+  const gridShown = monitorMode === 'grid' && !dock && !phone && !MEASURE_GRID_OFF;
   // Another monitor stands in PROGRAM's place, and says again what counts.
   useEffect(() => dropCounts(), [gridShown, dropCounts]);
   /** The look's logo files the outputs hold; a production that is not published has no outputs. */
@@ -1646,6 +1663,38 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   useEffect(() => () => takesOut.dispose(), [takesOut]);
   const takesNow = useSyncExternalStore(takesOut.subscribe, takesOut.get);
   useEffect(() => takesOut.reconcile(liveCue), [takesOut, liveCue]);
+  /** The compact card is drawn: on trial, and always on the phone page. */
+  const cardDrawn = liveCardTrial || phone;
+  /** The phone page was away, and has not read the log since: what it shows is what it last heard. */
+  const [phoneBehind, setPhoneBehind] = useState(false);
+  const wokeUp = useRef(() => {});
+  wokeUp.current = () => {
+    setPhoneBehind(true);
+    if (hostedSlug) readLogNow(hostedSlug);
+  };
+  /** The phone page's lock and its presses (control/phonePresses.ts), for this production. */
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
+  const phonePresses = useMemo(() => createPhonePresses({ ...DOCK_PRESS_IO, stopSending: () => { stopSending(); wokeUp.current(); } }), [id]);
+  const phoneState = useSyncExternalStore(phonePresses.subscribe, phonePresses.get);
+  useEffect(() => {
+    if (!phone) return;
+    // Hidden comes before the phone stops the page, so what was started ends while it still can.
+    const seen = () => {
+      if (document.visibilityState === 'hidden') return phonePresses.lock();
+      phonePresses.check();
+      wokeUp.current();
+    };
+    const gone = () => phonePresses.lock();
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('pagehide', gone);
+    const unlook = onBeforeAttempt(phonePresses.check);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('pagehide', gone);
+      unlook();
+      phonePresses.dispose();
+    };
+  }, [phone, phonePresses]);
   /** The last "Play now …" said of a graphic cue that went up. It goes once that cue is off air, or it reads as on air. */
   const playSaid = useRef<{ graphic: string; cueId: string; note: string } | null>(null);
   useEffect(() => {
@@ -1704,7 +1753,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sceneJoinRef = useRef<((published: { version: PayloadVersion; scenes: { before: ObsScene[]; after: ObsScene[] } }) => void) | null>(null);
   const autoPublish = useAutoPublish({
     show,
-    mayPublish: !operate && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
+    mayPublish: !runsOnly && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
     account: user?.id ?? null,
     appearanceFor: appearanceForRef,
     // The same after-publish steps a press's publish runs (useProductionPublish): the stamp, which
@@ -1744,7 +1793,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     show,
     // Only while automatic updates are switched off: with the switch on they are the designed path,
     // and a page whose publisher does not run yet keeps Publish changes (live-publishing G3 section 8).
-    enabled: !operate && !!hostedSlug && autoPublish.switchOn === false && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
+    enabled: !runsOnly && !!hostedSlug && autoPublish.switchOn === false && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
     names: notOnOutputs,
     moves: sceneMoves,
     // A readiness run waits for the outputs to settle on the version it read: a publish in between
@@ -2648,14 +2697,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       cueShare.dispose();
     };
   }, [cueShare]);
+  /** A press on the phone page wrote its figure into the cue. */
+  const phoneWrote = useRef(false);
   // What counts as this page's own save landing is control/cueShare.ts `createSaveWatch`.
   const teamShow = show ? !!show.teamId : null;
   useEffect(() => {
     if (teamShow === null) return;
-    const watch = createSaveWatch(cueShare.saved);
+    // The phone page saves only what a press left in its cue, and opening it announces nothing.
+    const watch = createSaveWatch(() => { if (!phone || phoneWrote.current) cueShare.saved(); });
     if (!teamShow) return onSyncState((s) => watch.syncPhase(s.phase));
     return subscribeTeamState(() => watch.teamSaving(getTeamState().saving[id]));
-  }, [cueShare, id, teamShow]);
+  }, [cueShare, id, teamShow, phone]);
   /** The newest tree and records a selection resolves against; a published tree still unread is
    *  not one to take or judge from (control/selectionAir.ts `readable`). */
   const selectionFacts = useCallback(
@@ -3009,7 +3061,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   // Its YouTube live chat keeps reading while the page is open, and reconnects on reload.
-  useMessageSources(show ?? null, messages);
+  useMessageSources(phone ? null : (show ?? null), messages);
   // Sheet tabs, news feeds (data-sources C4) and local files (#2184) each have one reader; a feed's
   // reads go through the guarded feed route, every 5 minutes (control/feedSource.ts); a file is read
   // through this browser's handle for it, every 5 s like a tab (control/fileSource.ts).
@@ -3019,13 +3071,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sourcesSeen = useRef(new Set<string>());
   const sourceIds = show ? show.sources?.map((s) => s.id).join(' ') ?? '' : null;
   useEffect(() => {
-    if (sourceIds === null) return;
+    if (sourceIds === null || phone) return;
     const now = new Set(sourceIds.split(' '));
     void tidyBridgeFiles(id, now, new Set(sourcesSeen.current));
     for (const source of now) sourcesSeen.current.add(source);
-  }, [id, sourceIds]);
+  }, [id, sourceIds, phone]);
   const readerPlan = JSON.stringify(
-    (show?.sources ?? []).filter(hasReaderLine).map((s) => [s.id, { kind: s.kind, config: s.config }, s.kind !== 'external' && Boolean(s.inbox)] as ReaderPlan),
+    (phone ? [] : (show?.sources ?? [])).filter(hasReaderLine).map((s) => [s.id, { kind: s.kind, config: s.config }, s.kind !== 'external' && Boolean(s.inbox)] as ReaderPlan),
   );
   useEffect(() => {
     const plan = JSON.parse(readerPlan) as ReaderPlan[];
@@ -3174,7 +3226,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   sourcesPlanRef.current = sourcesPlan;
   const sourcesWriter = useRef<ReturnType<typeof latestWriter<string>> | null>(null);
   useEffect(() => {
-    if (!hostedSlug || operate) return;
+    if (!hostedSlug || runsOnly) return;
     let noted = false;
     const writer = latestWriter(
       async (plan: string) => {
@@ -3219,13 +3271,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       writer.stop();
       if (sourcesWriter.current === writer) sourcesWriter.current = null;
     };
-  }, [hostedSlug, id, sourceStatus, operate]);
+  }, [hostedSlug, id, sourceStatus, runsOnly]);
   /** The first value seen for this slug, and whether the page has changed it since: the first
    *  value seen again before any change is no change (an effect run twice, as React does in
    *  development, or a reload), and after one it is (Resume back to it). */
   const firstFor = useRef<{ slug: string; plan: string; changed: boolean } | null>(null);
   useEffect(() => {
-    if (!sourcesPlan || !hostedSlug || operate) return;
+    if (!sourcesPlan || !hostedSlug || runsOnly) return;
     const first = firstFor.current;
     if (first?.slug !== hostedSlug) {
       firstFor.current = { slug: hostedSlug, plan: sourcesPlan, changed: false };
@@ -3238,7 +3290,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (!first.changed && first.plan === sourcesPlan) return;
     first.changed = true;
     sourcesWriter.current?.push(sourcesPlan);
-  }, [sourcesPlan, hostedSlug, operate]);
+  }, [sourcesPlan, hostedSlug, runsOnly]);
   /** A Connect review's values, shown on the PREVIEW monitor while the review is open. */
   const [connectPreview, setConnectPreview] = useState<{ graphic: string; values: Record<string, string> } | null>(null);
 
@@ -3307,6 +3359,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       fastEventGraphicsRef.current = fastEventGraphics(resolved.output?.graphics ?? []);
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
     },
+    level: () => setPhoneBehind(false),
     recovered: (resolved) => {
       // What air holds is now known here: the wire's own answer and the rows after it.
       setLiveRecovered(true);
@@ -3390,8 +3443,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   useEffect(() => {
     if (!hostedSlug || !backendConfigured || !show) return;
-    return startSessionWire(session, SESSION_WIRE_IO, { slug: hostedSlug, showId: show.id, page: () => wirePage.current! });
-  }, [session, hostedSlug, backendConfigured, show?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    return startSessionWire(session, SESSION_WIRE_IO, { slug: hostedSlug, showId: show.id, page: () => wirePage.current!, followArms: phone });
+  }, [session, hostedSlug, backendConfigured, show?.id, phone]); // eslint-disable-line react-hooks/exhaustive-deps
   useClientReport(hostedSlug && backendConfigured ? hostedSlug : null, 'production');
 
   // RECOVERY for the PROGRAM monitor (docs/CLOUD_PLAYOUT.md's recovery discipline). The log
@@ -3687,8 +3740,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   /** One document at a time measures the adjusted cues PREVIEW has not shown (components/home/measureCue.ts). */
   const measurer = useMemo(
-    () => createMeasurer(session.geometry, MEASURE_IO, session.alive),
-    [session],
+    () => createMeasurer(session.geometry, phone ? PHONE_MEASURE_IO : MEASURE_IO, session.alive),
+    [session, phone],
   );
   /** THE OVERLAP BOXES (issue #3626 AC-2): where the previewed cue and each graphic up behind it
    *  paint, adjusted or not, measured by a measurer of their own into a part of their own. Never the
@@ -3780,18 +3833,28 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return [{ cueId: cue.id, graphicId: g.id, id: identityOf(cue, g, record, lib).id }];
       }),
     );
+  /** The phone page can play this cue, and its place cannot be worked out without its box. The outputs do
+   *  not work it out for a Take that also takes a graphic off its layer, so the page measures it first. */
+  const playsPlaced = (record: Show, cueId: string): boolean => {
+    const cue = record.cues?.find((c) => c.id === cueId);
+    const g = cue && record.graphics.find((x) => x.id === cue.sourceId);
+    if (!g || !preparedCue(cue) || !needsBox(g.adjust, cue.adjust)) return false;
+    const pins = pinnedItemsOf(record.profile);
+    const own = (record.cues ?? []).filter((c) => isGraphicCue(c) && c.sourceId === g.id);
+    return pins.some((p) => p.kind === 'cue' && p.id === cueId) || (pinnedGraphicsOf(record.profile).includes(g.name) && playedCues(own, pins).includes(cue));
+  };
   // With saves and publishes in parts (live-publishing G4), every graphic as Publish asks, measured
   // in the background from the moment the page opens, so the first publish after a reload has each
   // box and does not drop one it published before (a cue resent for nothing). Otherwise only the
-  // adjusted cues, as before.
+  // adjusted cues, as before. A phone measures only what it can play and has to.
   // Again when a bound value moves (a feed, the data panel): it is part of what a Take airs, so of
   // the identity a cue's box was measured for.
   useEffect(() => {
     if (!show || boxesAhead === null) return;
     adoptKeptBoxes(show);
-    measurer.want(measureJobs(show, library, boxesAhead));
+    measurer.want(phone ? measureJobs(show).filter((job) => playsPlaced(show, job.cueId)) : measureJobs(show, library, boxesAhead));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, library, stage, measurer, resolved, boxesAhead]);
+  }, [show, library, stage, measurer, resolved, boxesAhead, phone]);
 
   /**
    * EVERY POOL GRAPHIC'S MACHINE, not just the selected one.
@@ -3999,6 +4062,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const verbPage = useRef<GraphicPage | null>(null);
   const verbs = useMemo(() => createGraphicVerbs(session, GRAPHIC_VERB_IO, () => verbSender.current!, () => verbPage.current!), [session]);
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
+  /** What the phone page's buttons do (control/phoneVerbs.ts). */
+  const phonePage = useRef<PhonePage | null>(null);
+  const phoneVerbs = useMemo(
+    () => createPhoneVerbs(phonePresses, { verbs: () => verbs, page: () => phonePage.current!, liveCue: () => session.air.get().liveCue, online: () => navigator.onLine, note: setNote }),
+    [phonePresses, verbs, session],
+  );
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
   // Two people's saves of one field: the figure pressed last stands (#4187).
   useEffect(() => answerFromAir(id, verbs.airedFirst), [id, verbs]);
@@ -4013,7 +4082,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const followOperators = useRef(livePresence.operators);
   followOperators.current = livePresence.operators;
   useEffect(() => {
-    if (!messages || !followShowId) return;
+    if (!messages || !followShowId || phone) return;
     const lead = createFollowLead({
       ask: (granted) => webLockLead(typeof navigator !== 'undefined' ? navigator.locks : undefined, pageName(`noacg-result-follow-${followShowId}`), granted),
       hidden: BRIDGE_IO.hidden,
@@ -4051,7 +4120,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       lead.dispose();
       followPart.set({});
     };
-  }, [messages, followShowId, session, verbs, followPart]);
+  }, [messages, followShowId, session, verbs, followPart, phone]);
   const { send: sendVerb, run: runVerb, runSent } = verbs;
 
   /** PRODUCTION DATA, the dispatch half: the tree's changes go out through this page's sender,
@@ -4085,6 +4154,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     };
   }, [typedFollow, hostedSlug, id]);
   useEffect(() => {
+    // The phone page airs no typed data, so none is its to follow.
+    if (phone) return;
     const published = !!hostedSlug;
     // Unpublished, an untouched seed: only the fields connected since the page started from it.
     seedBindings.current = stillConnected(seedBindings.current, bindings);
@@ -4107,7 +4178,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
       },
     );
-  }, [typedFollow, typedFollowTurn, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, markFactsOf, hostedSlug, id, runVerb, livePresence]);
+  }, [typedFollow, typedFollowTurn, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, markFactsOf, hostedSlug, id, runVerb, livePresence, phone]);
 
   /** LIVE CANDIDATES ON AIR follow their captured selector (control/selectionAir.ts): a newer
    *  revision goes out as one update of every mapped field, anything else holds the picture. An
@@ -4118,8 +4189,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // candidates reads its tree on the connector's own cadence too.
   // Asked at each tick, from the session's own part, so a capture never renders the page.
   useEffect(
-    () => (hostedSlug ? dataSession.poll(CANDIDATE_READ_MS, () => followsCandidates(cuesRef.current, session.selections.get())) : undefined),
-    [dataSession, hostedSlug, session],
+    () => (hostedSlug && !phone ? dataSession.poll(CANDIDATE_READ_MS, () => followsCandidates(cuesRef.current, session.selections.get())) : undefined),
+    [dataSession, hostedSlug, session, phone],
   );
   // What is live is read from the session's part, never the render's paced copy, which can trail a
   // marker a Take has just moved and would forget the card it took.
@@ -4132,20 +4203,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       markersOut: verbs.markersOut(),
     });
   useEffect(() => {
-    followRef.current();
-  }, [selectionIo, liveData, treeRead, liveCue, selectionSeeded, show?.collections, bindings, selectionFacts, runSent]);
+    if (!phone) followRef.current();
+  }, [phone, selectionIo, liveData, treeRead, liveCue, selectionSeeded, show?.collections, bindings, selectionFacts, runSent]);
 
   // A hardware panel (docs/work-specs/hardware-panel-control/): fed below, once the page knows what it
   // shows. A server clip's clock moves in its store without re-rendering this page, so the answer
   // hears that part directly; it publishes only when a key would show a difference.
-  const panel = usePanelAnswer({ slug: operate ? null : hostedSlug, where: 'production', label: dock ? 'Live dock' : 'Production page', runs: PRODUCTION_PANEL_VERBS, auto: true });
+  const panel = usePanelAnswer({ slug: runsOnly ? null : hostedSlug, where: 'production', label: dock ? 'Live dock' : 'Production page', runs: PRODUCTION_PANEL_VERBS, auto: true });
   const [panelOpen, setPanelOpen] = useState(false);
   // An agent operates this production (home/AgentBar.tsx): fed below, as the panel is.
   const agentPass = useAgentPass({
     production: id,
     air: !!hostedSlug,
     // A page that practises answers no pass for air.
-    enabled: !!show && !dock && !operate && backendConfigured && authStatus === 'signed-in' && !(practised !== null && !!hostedSlug),
+    enabled: !!show && !dock && !runsOnly && backendConfigured && authStatus === 'signed-in' && !(practised !== null && !!hostedSlug),
     looks: !sub,
   });
   /** This page has read what is on air and hears every change; true while unpublished. */
@@ -4178,6 +4249,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   useEffect(() => {
     armEngine.current?.update({ published: !!hostedSlug, timedCues });
   }, [session, hostedSlug, timedCues]);
+
+  // What is heard on air ends a phone press that was not confirmed. Read at every render: air can become
+  // known again with nothing changed on it.
+  useEffect(() => {
+    if (phone && airKnown.current) phonePresses.reconcile(liveCue);
+  });
 
   // The editor can move to another cue without a selection change: it follows the cue on air
   // (`editTarget === 'air'`). After a render that moved it, the save of the draft it left starts,
@@ -4747,6 +4824,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   editingCueIdRef.current = editingCue?.id ?? null;
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
   const pressIntoCue = (cueId: string, values: Record<string, string>) => {
+    phoneWrote.current = phone;
     history.cuePress(cueId, values, () => {
       setShows(updateShowCueChecked(id, cueId, { values }).shows);
     });
@@ -5199,7 +5277,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const cueInRecord = (taken: ShowCue, record: Show | null) =>
     record?.cues?.find((c) => c.id === taken.id) ?? cuesRef.current.find((c) => c.id === taken.id) ?? taken;
   verbPage.current = {
-    ...(liveCardTrial ? { takeOut: takesOut.follow } : {}),
+    ...(cardDrawn ? { takeOut: takesOut.follow } : {}),
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
@@ -5362,7 +5440,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     bridgeWatch.current?.wake();
   };
 
-  const descriptors = editorTemplate ? withPressMins(fieldDescriptors(editorTemplate.fields), events) : [];
+  const descriptors = editorTemplate ? withListShapes(withPressMins(fieldDescriptors(editorTemplate.fields), events), editorTemplate) : [];
   /** The edited graphic's layer, and who else is on it when two graphics share it. */
   const editedLayer = poolGraphic ? graphicLayer(poolGraphic) : 0;
   // NEWER DESIGN IN LIBRARY, AND UPDATE (live-publishing O4, designs/G1.md section 2): the copy is
@@ -6047,7 +6125,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   });
   // What an agent's press may touch: graphics, by the verbs themselves, and never a dispatch that also
   // reaches the Bridge or a device (control/agentOperate.ts). Air is the session's, read at the press.
-  airKnown.current = !hostedSlug || (liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting);
+  airKnown.current = !hostedSlug || (!phoneBehind && liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting);
   bookAirRef.current = () => {
     const own = session.air.get().liveCue;
     const up = new Set(Object.values(own).filter((cueId) => !!cueId));
@@ -6116,6 +6194,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id);
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
+  /** Why the phone page can send nothing at all, or null. */
+  const phoneAway = offline ? 'No connection. Nothing can be sent.' : backendConfigured && authStatus !== 'signed-in' ? (authStatus === 'loading' ? 'Checking who is signed in.' : 'Sign in to run this show.') : null;
+  /** What the phone page's cards grey: everything while it is locked or can send nothing, and what starts something while air is not heard. */
+  const phoneCard: PhoneCard = { startOff: phoneState.locked || !!phoneAway || !airKnown.current, outOff: phoneState.locked || !!phoneAway, heard: liveRecovered };
   const pinnedBlock = (graphic: string): LiveBlockView['actions'] | null => {
     const m = poolMachines.get(graphic);
     if (!m) return null;
@@ -6140,29 +6222,40 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
-        fire: (b) => void pressMarked(sel, b),
+        fire: (b) => void (phone ? phoneVerbs.bump(graphic, () => pressMarked(sel, b), b.label, JSON.stringify([b.event, b.set])) : pressMarked(sel, b)),
+        ...(phone ? { phone: { off: phoneCard.startOff } } : {}),
         marks: marksOf(graphic),
         airLabel: sel.airCue?.label,
       }),
       liveNumberFields: [...g.numbers],
       editingIsLive: sel.editingIsLive,
-      bumpLive: (key, delta) => verbs.bump(sel, key, delta),
+      bumpLive: phone
+        ? async (key, delta) => phoneVerbs.bump(graphic, () => verbs.bump(sel, key, delta), `${m.descriptors.find((d) => d.key === key)?.label ?? key} ${delta > 0 ? '+1' : '−1'}`, `${key}:${delta}`)
+        : (key, delta) => verbs.bump(sel, key, delta),
       steps: stepsOf(graphic, sel),
     };
   };
+  const judgePlay = (c: ShowCue) => judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, answersItself: (x) => bridgeAnswers && answersForItself(x, playoutItemFor), taking: serverTakes.has });
   /** Why a chip's Play would not go now, judged as the press itself judges it (D3: greyed with why):
    *  a cue's by the shortcut's own rule (control/verbDispatch.ts `judgeTrigger`), a folder's by its
    *  Take's (control/pinChips.ts `folderPlayRefusal`). */
   const cuePlayRefusal = (c: ShowCue): string | null => {
-    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, answersItself: (x) => bridgeAnswers && answersForItself(x, playoutItemFor), taking: serverTakes.has });
+    const judged = judgePlay(c);
     return judged.held ? TAKE_STILL_OUT : judged.blocked;
   };
+  const sameLayer = (graphic: string): string[] => {
+    const own = show.graphics.find((g) => g.name === graphic);
+    return own ? show.graphics.filter((g) => graphicLayer(g) === graphicLayer(own)).map((g) => g.name) : [graphic];
+  };
+  phonePage.current = { away: !!phoneAway, airKnown: airKnown.current, cues, graphicOf: cueGraphicName, sameLayer, judge: judgePlay, takes: takesNow, allOut: async () => { await outAll(); } };
+  /** What this phone's presses hold back or have out (control/phoneVerbs.ts). */
+  const phoneHeldFor = (graphic: string) => phoneHeld(phoneState.marks, takesNow, graphic, sameLayer(graphic));
   /** The compact card's facts (home/LiveCard.tsx, on trial). Off air its names and figures are what a
    *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
    *  pinned cue, else its only cue. With several cues none is meant, and nothing is shown. */
   const cardFacts = (b: { graphic: string; pinned: boolean }): LiveBlockView['card'] => {
     const m = poolMachines.get(b.graphic);
-    if (!liveCardTrial || !m) return undefined;
+    if (!cardDrawn || !m) return undefined;
     const own = cuesOf(b.graphic);
     const played = playedCues(own, pinnedItemsOf(show.profile));
     const meant = !b.pinned ? selectedCue : played.length === 1 ? played[0] : null;
@@ -6177,11 +6270,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Typed data airs beside the fields and leaves them as they were (graphicVerbs.ts `sendData`): unknown.
       values: !airKnown.current ? null : liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed ? takeValuesOf(meant, meant.values) : null,
       airKnown: airKnown.current,
-      taking: takesNow.get(b.graphic),
+      taking: phone ? (phoneOuting(phoneState.marks, b.graphic) ?? phoneTaking(phoneState.marks, takesNow, b.graphic)) : takesNow.get(b.graphic),
       published: !!hostedSlug,
+      ...(phone ? { phone: phoneCard } : {}),
     };
   };
   const blockViews: LiveBlockView[] = liveOrder.flatMap((b) => {
+    // The phone shows what was pinned, and nothing is selected there.
+    if (phone && !b.pinned) return [];
+    const taking = phone ? phoneTaking(phoneState.marks, takesNow, b.graphic) : takesNow.get(b.graphic);
     const actions =
       // A pinned block always presses its graphic's on-air cue, even while another cue of it is
       // selected for preparing; only an unpinned selected block uses the page's selection.
@@ -6211,18 +6308,24 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     // After a Take that was never answered it may be up though nothing marks it, so its Out is offered too (#4685).
     const unanswered = () => takesOut.get().get(b.graphic) === 'unanswered';
-    const out = b.pinned ? { live: !!cueId || takesNow.get(b.graphic) === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) } : undefined;
+    const out = !b.pinned
+      ? undefined
+      : phone
+        // From the moment Play is pressed: an Out then replaces it.
+        ? { live: !!cueId || !!taking || phoneOuting(phoneState.marks, b.graphic) === 'unanswered', press: () => phoneVerbs.out(b.graphic) }
+        : { live: !!cueId || taking === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) };
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
-    const plays = liveCardTrial && b.pinned && poolMachines.has(b.graphic)
+    const plays = cardDrawn && b.pinned && poolMachines.has(b.graphic)
       ? {
-          list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: takesNow.get(b.graphic), refusal: cuePlayRefusal }),
+          list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: phone ? phoneHeldFor(b.graphic) : taking, refusal: cuePlayRefusal }).map((p) => (phone && !cues.some((c) => c.id === p.cueId && preparedCue(c)) ? { ...p, elsewhere: ON_COMPUTER } : p)),
           press: (playId: string) => {
+            if (phone) return phoneVerbs.play(playId);
             if (takesOut.get().has(b.graphic) || session.air.get().liveCue[b.graphic] === playId) return;
             onVerb('trigger-cue', { repeat: false, cue: playId });
           },
         }
       : undefined;
-    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card }];
+    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected && !phone, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={liveCardTrial ? pinCard : writePin} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
@@ -6630,6 +6733,56 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     );
   }
 
+  if (phone) {
+    const airing = airKnown.current;
+    const row = (id: string, name: string, graphic: string, live: boolean, play: PhoneRow['play']): PhoneRow => {
+      const stop = phoneStopOf(phoneState.marks, [graphic]);
+      const mark = stop && (id === graphic || stop.up![graphic] === id) ? stop : phoneState.marks.find((m) => m.kind === 'play' && m.cueId === id);
+      return { id, name, live, play, outOff: phoneCard.outOff || !(live || mark?.kind === 'play' || mark?.state === 'unconfirmed'), says: mark ? (mark.state === 'sending' ? 'Sending' : 'Not confirmed') : null };
+    };
+    const own = chips.flatMap((c) => {
+      const cue = c.kind === 'cue' && !c.gone ? cues.find((x) => x.id === c.id) : undefined;
+      const graphic = cue && isGraphicCue(cue) ? cueGraphicName(cue) : null;
+      if (!cue || !graphic) return [];
+      const [play] = cardPlays([cue], { several: false, up: liveCue[graphic] || null, out: phoneHeldFor(graphic), refusal: cuePlayRefusal });
+      return [{ graphic, row: row(cue.id, cue.label, graphic, c.live, { off: phoneCard.startOff || !!play.refused, ...(preparedCue(cue) ? {} : { elsewhere: ON_COMPUTER }) }) }];
+    });
+    /** What an Out from here is taking off, still drawn until that is answered. */
+    const stopping: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => m.up));
+    const shown = new Set([...blockViews.map((b) => b.graphic), ...own.filter((r) => r.row.live || stopping[r.graphic] === r.row.id).map((r) => r.graphic)]);
+    const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping)])].filter((g) => !shown.has(g));
+    const unsure = phonePressLine(phoneState.marks);
+    // What went wrong last comes before an older press that was not confirmed: each press clears the note.
+    const wrong = note && !note.startsWith('✓') ? note : null;
+    const text = phoneAway ?? (airing ? (wrong ?? unsure ?? note) : 'Checking what is on air.');
+    return (
+      <Phone
+        name={show.name}
+        instead={!hostedSlug ? 'Publish the show on the computer first.' : null}
+        locked={phoneState.locked}
+        onUnlock={phonePresses.unlock}
+        onLock={phonePresses.lock}
+        unlockOff={!!phoneAway}
+        cards={blockViews}
+        rows={own.map((r) => r.row)}
+        more={chips.some((c) => !c.gone && (c.kind === 'folder' || !own.some((r) => r.row.id === c.id)))}
+        also={others.map((g) => row(g, g, g, !!liveCue[g], null))}
+        airWords={airing ? { on: 'On air', off: 'Off air' } : liveRecovered ? { on: 'Last heard on air', off: 'Last heard off air' } : { on: 'Checking', off: 'Checking' }}
+        onPlay={phoneVerbs.play}
+        onOut={(rowId) => {
+          // A row is a cue's, or the graphic's itself under "Also on air".
+          const cue = cues.find((c) => c.id === rowId);
+          const graphic = cue ? cueGraphicName(cue) : rowId;
+          if (graphic) phoneVerbs.out(graphic);
+        }}
+        onAllOut={phoneVerbs.allOut}
+        allOutOff={phoneCard.outOff || !view.allOutEnabled}
+        clearing={clearing}
+        line={text ? { text, bad: !text.startsWith('✓') } : null}
+      />
+    );
+  }
+
   const monitors = (
     <PlayoutMonitors
       logos={outputLogos}
@@ -6751,9 +6904,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 editingCue && poolGraphic
                   ? fieldGroups.flatMap((g) => g.keys).map((key) => ({
                       descriptor: descriptorByKey.get(key)!,
-                      source: !!boundFields(poolGraphic.name)[key] || !!candidateOf(editingCue)?.fields.has(key),
+                      source: candidateOf(editingCue)?.fields.has(key) ? (candidateOf(editingCue)!.values[key] ?? '') : boundFields(poolGraphic.name)[key] ? String(resolved[poolGraphic.name]?.[key] ?? '') : null,
                       setsClock: clockSetting.includes(key),
-                      order: orderRuleOf(poolGraphic.template.html, key, listColumns(descriptorByKey.get(key)!) ?? []),
+                      order: (columns) => orderRuleOf(poolGraphic.template.html, key, columns),
                     }))
                   : []
               }
@@ -7390,7 +7543,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             overflowKeys={overflowKeys}
             overflowSet={overflowSet}
             descriptors={descriptors}
-            descriptorByKey={descriptorByKey}
             fieldGroups={fieldGroups}
             pickedFields={pickedFields}
             boundFields={boundFields}
