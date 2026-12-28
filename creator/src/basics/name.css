@@ -1,0 +1,7 @@
+.name { position: absolute; left: 120px; bottom: 108px; opacity: 0; }
+.name-box { width: fit-content; max-width: 1300px; }
+.name-top { padding: S(16) S(48) S(18) S(36); border-radius: 0 S(30) 0 0; }
+.name-low { padding: S(13) S(40) S(15) S(36); border-radius: 0 0 S(30) 0; }
+.name-mask { max-width: 1160px; }
+.name-who { font-size: T(68); font-weight: 700; line-height: 1.14; letter-spacing: -0.015em; }
+.name-what { color: var(--text-dim); font-size: T(34); font-weight: 500; line-height: 1.25; }

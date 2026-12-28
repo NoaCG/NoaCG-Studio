@@ -313,6 +313,9 @@ try {
         if (await window.isVisible('#home')) await window.click('#home');
         project = `Agent trial quality ${id} ${more ? 'more' : i + 1} ${new Date().toISOString().slice(11, 16).replace(':', '')}`;
         if (await window.isVisible('#without')) await window.click('#without');
+        // On a new computer a finished show opens first.
+        const { begins, project: there } = await view();
+        if (begins || there) { await window.waitForSelector('#strip button:has-text("Thank you")'); await window.click('#home'); }
         await window.click('#newproject');
         await window.fill('#name', project);
         await window.click('#new button');
