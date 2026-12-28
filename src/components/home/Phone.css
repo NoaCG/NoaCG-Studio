@@ -45,6 +45,9 @@
 .phone .pd-card-stack { margin: 0; }
 .phone .pd-card button { min-height: 44px; min-width: 44px; }
 .phone .pd-card :is(.pd-card-main, .pd-card-body, .pd-card-rest, .pd-card-team, .pd-card-section, .pd-card-figure) { gap: 7px; }
+.phone .pd-card :is(.pd-card-row, .pd-card-teams) { row-gap: 7px; }
+.phone .pd-card .pd-card-teams.cells .pd-card-team { padding-bottom: 7px; }
+.phone .pd-card .pd-card-section { flex-wrap: wrap; }
 .phone .pd-card .pd-action.destructive { margin-left: 0; }
 .phone .pd-card-value { min-width: 24px; }
 .phone .pd-card .pd-action { max-width: 100%; }
