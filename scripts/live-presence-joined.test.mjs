@@ -55,7 +55,7 @@ async function page(t) {
   });
   t.after(() => presence.close());
   await new Promise((done) => setImmediate(done));
-  return { said, channels, ch: channels[0] };
+  return { said, channels, ch: channels[0], close: () => presence.close() };
 }
 
 test('the answer comes first: joined waits for the list, and the outputs are told before it', async (t) => {
@@ -123,4 +123,12 @@ test('a closed channel is opened again, and its new list is waited for', async (
   assert.deepEqual(said, ['down'], 'the old channel says nothing more');
   again.list(output('b'));
   assert.deepEqual(said, ['down', ['b'], 'joined']);
+});
+
+test('a page that closed hears nothing more', async (t) => {
+  const { said, ch, close } = await page(t);
+  ch.status('SUBSCRIBED');
+  close();
+  ch.list(output('a'));
+  assert.deepEqual(said, ['joining']);
 });

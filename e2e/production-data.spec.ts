@@ -2699,7 +2699,7 @@ test('one way to connect a Sheet: a graphic with its own reader still updates on
  * the page's positive evidence (presence joined, the outputs' versions, what is on air) is driven
  * here. `silent` leaves the Presence join unanswered, `noList` answers it and never
  * sends the list; `resolveDelayMs` holds the resolve back so
- * Presence answers first; `resolved` and `presenceSent` count what was answered. Every other
+ * Presence answers first; `resolved`, `joins` and `presenceSent` count what was answered. Every other
  * request answers empty.
  */
 interface LegacyWire {
@@ -2707,6 +2707,7 @@ interface LegacyWire {
   output: { ver: { n: number; h: string }; waiting?: string[] } | null;
   silent?: boolean;
   noList?: boolean;
+  joins?: number;
   resolveDelayMs?: number;
   resolved?: number;
   presenceSent?: number;
@@ -2739,7 +2740,9 @@ async function standInBackend(page: Page, wire: LegacyWire): Promise<void> {
       const changes = event === 'phx_join' ? ((payload.config as { postgres_changes?: object[] } | undefined)?.postgres_changes ?? []) : [];
       const response = event === 'phx_join' ? { postgres_changes: changes.map((c, i) => ({ ...c, id: i + 1 })) } : {};
       ws.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response }]));
-      if (event !== 'phx_join' || !topic.startsWith('realtime:live-') || wire.noList) return;
+      if (event !== 'phx_join' || !topic.startsWith('realtime:live-')) return;
+      wire.joins = (wire.joins ?? 0) + 1;
+      if (wire.noList) return;
       if (!wire.output) {
         ws.send(JSON.stringify([joinRef, null, topic, 'presence_state', {}]));
         return;
@@ -2899,7 +2902,7 @@ test('a library graphic with its own reader on a published production: Stop remo
   wire.silent = false;
   // Off air and joined, but the list of who is there has not come (#4741): that is no empty list.
   wire.noList = true;
-  await stillHeld('Presence without its list', ((r) => () => (wire.resolved ?? 0) > r)(wire.resolved ?? 0));
+  await stillHeld('Presence without its list', ((r, j) => () => (wire.resolved ?? 0) > r && (wire.joins ?? 0) > j)(wire.resolved ?? 0, wire.joins ?? 0));
   wire.noList = false;
   // On air with no output in Presence (one can drop out and keep its frame), and the page reopened:
   // an on-air map is not evidence until the resolve has answered, however late.
