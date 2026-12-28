@@ -293,6 +293,19 @@ test('an update takes the place of a version, also after a lost answer, and othe
   }
 });
 
+test('a graphic that is known by its id counts until that id has another version', () => {
+  const [v1, v2] = ['v1', 'v2'].map((version) => ({ name: 'strap', title: 'Strap', version }));
+  const went = (project, to, graphics, updates) => ({ ...project, ...wentTo(project, false, { id: to, name: to }, graphics, '2026-12-28T10:00:00Z'), ...inLibraryNow(project, 'anna', graphics, '2026-12-28T10:00:00Z', updates) });
+  const state = (project, one) => inLibrary(project, 'anna', [one])[0].state;
+  // It lies in two rundowns, and is updated in the second one. Then the same goes once more, and the answer is lost.
+  const both = went(went({}, 'a', { strap: { id: 'g1', ...v1 } }), 'b', { strap: { id: 'g1', ...v2 } }, ['strap']);
+  assert.deepEqual([state(both, v1), state(both, v2)], ['changed', 'there']);
+  assert.equal(state(went(both, 'c', { strap: v2 }), v1), 'changed');
+  // Its folder had another name when it was updated.
+  const renamed = went(went({}, 'a', { strap: { id: 'g1', ...v1 } }), 'a', { band: { id: 'g1', ...v2 } }, ['band']);
+  assert.notEqual(state(renamed, v1), 'there');
+});
+
 test('what went with a rundown is among the person’s graphics, but only of the account that got it', async () => {
   const studio = model();
   const one = creator(studio);
@@ -628,6 +641,8 @@ async function walk(seed, seenKinds) {
       for (const other of studio.productions) if (name && other.id !== id && onlyNamed.has(other.id) && sameName(other.name, name) && shapes.get(other.id) === shapes.get(id)) forgets(other.id);
     };
     let version = 0;
+    // The answer to an update was lost, and its rundown is gone: nobody can tell any more which version is there.
+    let unsure = false;
     const settle = async () => {
       const { unconfirmed } = one.actions.wentlast();
       if (!unconfirmed) return;
@@ -636,6 +651,7 @@ async function walk(seed, seenKinds) {
       const told = idFree(await one.actions.settle());
       // What was to be a new one never goes into one that somebody made meanwhile.
       if (pending.isNew) for (const [id, count] of before) if (!pending.known.includes(id) && id !== pending.into()) assert.equal(studio.productions.find((now) => now.id === id).graphics.length, count, 'into another one');
+      if (told.reason === 'deleted' && pending.update && pending.landed()) unsure = true;
       seenKinds.add(told.unconfirmed?.asks ? 'asks' : told.ok ? 'found' : 'none');
       if (told.unconfirmed?.asks) {
         assert.deepEqual(studio.productions.map(({ id, graphics }) => [id, graphics.length]), before, 'nothing is sent while nobody knows');
@@ -665,7 +681,7 @@ async function walk(seed, seenKinds) {
       if (where.kind === 'old' && told.plan && !told.plan.production.isNew) { where.kind = 'there'; where.id = told.plan.production.id; }
       let repeat = null;
       // What is said to be there is there, in this very version.
-      for (const { name, title, state } of told.library ?? []) if (state === 'there') assert.ok(studio.library.some((other) => other.account === studio.account && other.name === title && other.text === fs.readFileSync(path.join(one.folder, name, 'index.html'), 'utf8').split('</script>')[1]), 'it is not there');
+      for (const { name, title, state } of told.library ?? []) if (state === 'there' && !unsure) assert.ok(studio.library.some((other) => other.account === studio.account && other.name === title && other.text === fs.readFileSync(path.join(one.folder, name, 'index.html'), 'utf8').split('</script>')[1]), 'it is not there');
       if (told.ask || (told.library && !told.id && random(2))) { repeat = told.library ? 'add' : pick(['add', 'update']); told = idFree(await one.plan(where, { repeat }, upright)); }
       // There is no button when all of it is there.
       if (!told.id || told.plan?.graphics.every(({ action }) => action === 'keep')) continue;
@@ -679,7 +695,7 @@ async function walk(seed, seenKinds) {
       studio.lose = null;
       const landed = studio.operations.size > operations;
       const [made] = studio.productions.filter(({ id }) => !before.productions.some((was) => was.id === id));
-      pending = { landed: () => landed, isNew: Boolean(told.plan?.production.isNew), name: told.plan?.production.name, known: before.productions.map(({ id }) => id), into: () => made?.id };
+      pending = { landed: () => landed, update: repeat === 'update', isNew: Boolean(told.plan?.production.isNew), name: told.plan?.production.name, known: before.productions.map(({ id }) => id), into: () => made?.id };
       if (account !== studio.account) assert.ok(!result.ok && !landed, 'another account');
       seenKinds.add(`${where.kind} ${repeat ?? ''} ${result.ok ? 'ok' : result.unconfirmed ? 'lost' : result.again ? 'again' : 'no'}`);
       // Where it landed. Nobody hears “Added” when nothing came.
@@ -689,7 +705,7 @@ async function walk(seed, seenKinds) {
         assert.deepEqual(changed, []);
         const came = studio.library.slice(before.library);
         if (came.length) assert.deepEqual(came.map(({ name }) => name), told.library.filter(({ goes }) => goes).map(({ title }) => title));
-        if (!repeat) for (const { name, text } of came) assert.ok(!before.went.some((other) => other.account === account && other.name === name && other.text === text), 'twice');
+        if (!repeat && !unsure) for (const { name, text } of came) assert.ok(!before.went.some((other) => other.account === account && other.name === name && other.text === text), 'twice');
       } else {
         assert.ok(changed.length <= 1);
         for (const now of changed) {

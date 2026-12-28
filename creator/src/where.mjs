@@ -79,7 +79,8 @@ export function inLibrary(project, account, graphics) {
  *  @param {string[]} updates those of the graphics that took the place of one */
 export function inLibraryNow(project, account, graphics, at, updates = []) {
   const now = Object.entries(graphics).filter(([, { version }]) => version).map(([graphic, { id, title, version }]) => ({ account, graphic, ...(id && { id }), title, version, at }));
-  // After a lost answer the id of one is not known. Then it can be the one that was updated, and counts no more.
-  const gone = (was) => now.some((one) => was.account === account && was.graphic === one.graphic && (was.id && one.id ? was.id === one.id : was.version === one.version || (!was.id && updates.includes(one.graphic))));
+  // One whose id is known goes only when that id comes again. After a lost answer the id of one is not known: it can be
+  // the one that was updated, and counts no more then.
+  const gone = (was) => now.some((one) => (was.id ? was.id === one.id : was.account === account && was.graphic === one.graphic && (was.version === one.version || updates.includes(one.graphic))));
   return { library: [...(project?.library ?? []).filter((was) => !gone(was)), ...now] };
 }

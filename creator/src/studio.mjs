@@ -382,7 +382,7 @@ export class Studio {
     const production = went && { ...went, name: !went.name || went.name === went.id ? sending.called : went.name };
     const { ok, error, reason, graphics: added = [], updated = [], kept = [], leftOut = [] } = result;
     const nameOf = (one) => path.relative(copy, one.input).split(path.sep).join('/') || '.';
-    const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => [nameOf(one), { id: one.id, ...sending.graphics[nameOf(one)] }]));
+    const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => [nameOf(one), { ...sending.graphics[nameOf(one)], id: one.id }]));
     const about = (production?.id || (sending.what.library && Object.keys(ids).length > 0)) && { about: aboutOf(sending, production, ids) };
     if (!ok) {
       const done = [...added, ...updated].map(({ name }) => name);
