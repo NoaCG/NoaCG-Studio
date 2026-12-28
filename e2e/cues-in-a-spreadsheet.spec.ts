@@ -175,7 +175,7 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   expect(file.suggestedFilename()).toBe(FILE);
   const made = await readFile(await file.path());
   const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is in your downloads. Type in it, save it, then choose it here.`);
+  await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is in your downloads. Type in it, save it, then choose it here. If Excel shows a yellow bar, press Enable Editing.`);
   await expect(page.getByTestId('cue-book-choose')).toBeEnabled();
   await choose(page, { name: FILE, mimeType, buffer: made });
   await expect(page.getByTestId('cue-book-title')).toHaveText('Nothing to change');

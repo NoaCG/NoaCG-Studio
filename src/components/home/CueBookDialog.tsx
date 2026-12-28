@@ -14,6 +14,8 @@ import { useModalGate } from '../spaceKey';
 import { takenNames } from './MakeSheet';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** Excel opens a file that a browser saved for reading only. */
+const ENABLE = 'If Excel shows a yellow bar, press Enable Editing.';
 const shown = (word: string) => (word === '' ? '(empty)' : word.replace(/\n/g, ' / '));
 const quoted = (word: string) => (word === '' ? 'nothing' : `“${shown(word)}”`);
 
@@ -220,13 +222,13 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
       await saveBookName(now.id, kept.handle.name);
       const remembered = await saveBookHandle(now.id, kept.handle);
       setHandle(kept.handle);
-      setSaid({ text: `${kept.handle.name} is saved. Type in it, save it, then press Read again.${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`, ok: true });
+      setSaid({ text: `${kept.handle.name} is saved. Type in it, save it, then press Read again. ${ENABLE}${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`, ok: true });
     } else {
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const link = Object.assign(document.createElement('a'), { href: url, download: `${now.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Cues'}.xlsx` });
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setSaid({ text: `${link.download} is in your downloads. Type in it, save it, then choose it here.`, ok: true });
+      setSaid({ text: `${link.download} is in your downloads. Type in it, save it, then choose it here. ${ENABLE}`, ok: true });
     }
     await saveBookMemory(now.id, made.file, newMemory(made));
   });
