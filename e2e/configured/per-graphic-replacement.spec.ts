@@ -417,7 +417,7 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
     return { showId: show!.id, scene: folder };
   }, `Logo ${Date.now()}`);
   const openPage = async () => {
-    await page.goto(`/app#/productions/${showId}`);
+    await page.goto(`/app#/production/${showId}`);
     await page.reload();
     await expect(page.getByTestId('production-page')).toBeVisible();
   };
