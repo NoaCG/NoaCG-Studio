@@ -101,7 +101,7 @@ test('with nothing else there the Out goes as it always did', async (t) => {
   caspar.advance(3_000);
   assert.equal((await b.out('a', before.instance)).ok, true);
   assert.equal((await b.out('a', before.instance)).ok, true);
-  // A template: the server names no file, so it is never held back for one.
+  // A template.
   const strap = await b.act({ verb: 'take', item: { kind: 'template', name: 'STRAP' }, cueId: 's' });
   caspar.advance(3_000);
   assert.equal((await b.act({ verb: 'out', item: { kind: 'template', name: 'STRAP' }, expectedCue: 's', expectedInstance: strap.instance })).ok, true);
@@ -115,6 +115,42 @@ test('a clip another program started there stays on, and the named one goes once
   replaced(await b.out('a', instance));
   await amcpSend({ adapter: 'casparcg', host: '127.0.0.1', port: caspar.port }, 'PLAY 2-10 "A"');
   assert.equal((await b.out('a', instance)).ok, true);
+});
+
+test('a cue\'s file that another program put where this Bridge had another cue goes; any other stays on', async (t) => {
+  const { caspar, bridges: [b] } = await studio(t);
+  const elsewhere = async (name) => {
+    await b.take('B');
+    caspar.advance(3_000);
+    await amcpSend({ adapter: 'casparcg', host: '127.0.0.1', port: caspar.port }, name === 'STRAP' ? 'CG 2-10 ADD 1 "STRAP" 1' : `PLAY 2-10 "${name}"`);
+  };
+  await elsewhere('A');
+  replaced(await b.out('a'));
+  await b.read();
+  assert.equal((await b.out('a')).ok, true, 'once a reading showed that B is gone');
+  await elsewhere('D');
+  await b.read();
+  replaced(await b.out('a'));
+  assert.equal(outs(caspar).length, 1);
+});
+
+test('an Out for a cue alone, where this Bridge last had another: held back while that one is there, else judged by the file on the layer', () => {
+  let now = 0;
+  const target = { adapter: 'casparcg', host: 'h', port: 1 };
+  const bank = new SlotMemoryBank('b1', () => now);
+  bank.started(target, at, clip('B'), 'b');
+  const ofA = { item: clip('A'), expectedCue: 'a' };
+  assert.equal(bank.outMeansAnother(target, at, ofA), true);
+  now += 5_000;
+  const read = (more) => ({ layer: 10, producer: 'video', paused: false, loop: false, ...more });
+  bank.annotate(target, 2, [read({ file: 'D' })]);
+  assert.equal(bank.outMeansAnother(target, at, ofA), 'read');
+  assert.equal(bank.outMeansAnother(target, at, ofA, read({ file: 'D' })), true);
+  assert.equal(bank.outMeansAnother(target, at, ofA, read({ file: 'A' })), false);
+  assert.equal(bank.outMeansAnother(target, at, ofA, read({ producer: 'other' })), false, 'the server names no file');
+  assert.equal(bank.outMeansAnother(target, at, ofA, null), false, 'no answer in time');
+  assert.equal(bank.outMeansAnother(target, at, { expectedCue: 'a' }, read({ file: 'D' })), false, 'the Out names no file');
+  assert.equal(bank.outMeansAnother(target, at, { ...ofA, expectedInstance: 'b1.0' }), true, 'its own playback was replaced');
 });
 
 test('an Out without a name, and Clear, take off whatever is there', async (t) => {
@@ -200,6 +236,7 @@ test('beside an unanswered Take a slow reading is waited for longer, and none at
   ms = 1_600;
   const { error } = await b.out('a', instance);
   assert.deepEqual([error.code, error.detail], ['replaced', 'Another Take on 2-10 has no answer yet.']);
+  assert.equal((await b.out('c')).error.detail, 'Another Take on 2-10 has no answer yet.', 'a cue this Bridge never had there');
   ms = 500;
   assert.equal((await b.out('a', instance)).ok, true, 'A is on');
 });

@@ -58,17 +58,23 @@ export interface ServerVerbIntent {
 /** How old the page's last reading of a channel may be for an Out to trust that its cue is off. */
 export const READ_LATELY_MS = 7_000;
 
+/** What an Out reads to know what is on its slot. */
+type OutStore = Partial<Pick<ServerPlayoutStore, 'readAt' | 'timing'>>;
+
 /** Whether the page knows the clip an Out was pressed for has left its slot (fix-4863.md C10). */
-function alreadyOff(store: Pick<ServerPlayoutStore, 'ownership'> & Partial<Pick<ServerPlayoutStore, 'readAt'>>, now: () => number, intent: ServerVerbIntent, slot: Slot): boolean {
+function alreadyOff(store: Pick<ServerPlayoutStore, 'ownership'> & OutStore, now: () => number, intent: ServerVerbIntent, slot: Slot): boolean {
   const { item, verb, options = {}, readable } = intent;
   if (verb !== 'out' || slot.adapter !== 'casparcg' || options.cut || options.at || !readable || intent.mayBeOn?.()) return false;
   const read = store.readAt?.(slot.channel);
-  if (read === undefined || now() - read > READ_LATELY_MS) return false;
-  const own = store.ownership.get();
-  // Its file plays there, but not as a take of this Bridge: the Bridge restarted, or another computer took it.
-  const replaced = own.replaced[item.id];
-  if (replaced?.file && slotAddress(replaced.slot) === slotAddress(slot) && namesItem(item.name, replaced.file)) return false;
-  return !own.onAir[item.id] && !own.unidentified.some((u) => slotAddress(u.slot) === slotAddress(slot) && !!u.file && namesItem(item.name, u.file));
+  if (read === undefined || now() - read > READ_LATELY_MS || !store.timing) return false;
+  const at = slotAddress(slot);
+  const { onAir } = store.ownership.get();
+  if (onAir[item.id]) return false;
+  if (Object.values(onAir).some((live) => slotAddress(live.slot) === at)) return true;
+  // Nobody's by name: the Bridge restarted, or another computer took it. Judged by the file the server
+  // shows; one it does not name may be the cue's.
+  const on = store.timing.get()[at];
+  return !on || (!!on.file && !namesItem(item.name, on.file));
 }
 
 export interface VmixAllOutCut {
@@ -355,7 +361,7 @@ export function runVmixAndRecord(
  * from itself to the folder's end - round again with Loop the folder - on the folder's slot.
  */
 export async function runAndRecord(
-  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'> & Partial<Pick<ServerPlayoutStore, 'readAt'>>,
+  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'> & OutStore,
   io: ServerVerbIo,
   intent: ServerVerbIntent,
   verifyReply?: (accepted: ServerVerbOutcome['accepted']) => string | undefined,
@@ -374,7 +380,7 @@ export async function runAndRecord(
 }
 
 async function runVerb(
-  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'> & Partial<Pick<ServerPlayoutStore, 'readAt'>>,
+  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'> & OutStore,
   io: ServerVerbIo,
   intent: ServerVerbIntent,
   verifyReply?: (accepted: ServerVerbOutcome['accepted']) => string | undefined,

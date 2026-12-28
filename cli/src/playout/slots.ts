@@ -417,7 +417,7 @@ export class SlotMemoryBank {
    * back; `'read'`: ask again with a fresh reading of the layer. It changes nothing here, since the Out
    * itself is in flight and a reading taken now judges nothing (`observe`).
    */
-  outMeansAnother(target: Target, slot: Slot, { expectedInstance, expectedCue }: { expectedInstance?: string; expectedCue?: string }, reading?: SlotReading | null): boolean | 'read' {
+  outMeansAnother(target: Target, slot: Slot, { item, expectedInstance, expectedCue }: { item?: ItemRef; expectedInstance?: string; expectedCue?: string }, reading?: SlotReading | null): boolean | 'read' {
     const m = this.memory(target, slot);
     // An id from before a restart, or from another computer's Bridge, says nothing here.
     if (expectedInstance && !expectedInstance.startsWith(`${this.session}.`)) return false;
@@ -433,11 +433,19 @@ export class SlotMemoryBank {
       return reading === undefined ? 'read' : !shows(meant);
     }
     if (!last) return false;
-    if (!meant) return !!expectedInstance || last.entries.every((e) => e.cueId);
-    // Its own playback. Just taken, the layer may still show what it held before.
-    if (this.now() - last.startedAt < LOADING_GRACE_MS) return false;
+    if (!meant) {
+      if (expectedInstance) return true;
+      if (!last.entries.every((e) => e.cueId)) return false;
+      // What this Bridge started since is still there, as far as its readings say.
+      if (m.instance?.id === last.id) return true;
+      // Something took that one's place. The cue's own file may be it, put there by another computer.
+    } else if (this.now() - last.startedAt < LOADING_GRACE_MS) {
+      // Its own playback. Just taken, the layer may still show what it held before.
+      return false;
+    }
     if (reading === undefined) return this.now() < (this.slowUntil.get(targetKey(target)) ?? 0) ? false : 'read';
-    return !!reading?.file && reading.producer !== 'empty' && reading.producer !== 'colour' && !shows(last);
+    const its = meant ? shows(meant) : !item || playsItem(item, reading?.file);
+    return !!reading?.file && reading.producer !== 'empty' && reading.producer !== 'colour' && !its;
   }
 
   /** Whether a Take there has no answer yet and may still land. */
