@@ -62,7 +62,7 @@ function css(color: Color | undefined): string {
 /** A shape says how much ink a grey has, a text how light it is. */
 const shapeCss = (color: Color | undefined) => css(color && 'k' in color && !('c' in color) ? { k: 255 - color.k } : color);
 /** A colour this file can say as it is; the others are said to be close. */
-const exact = (color: Color | undefined) => !!color && ('r' in color || 'fr' in color);
+const exact = (color: Color | undefined) => !!color && ('r' in color || 'fr' in color || 'h' in color);
 
 /** 32-bit colours are measured light. A mask and the see-through part are not. */
 function to8(image: PixelData, mask = false): Pixels {

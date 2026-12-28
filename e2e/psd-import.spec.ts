@@ -175,7 +175,7 @@ test('what the converter cannot do is named, and nothing is left out in silence'
 test('what a file says in an uncommon way is drawn as Photoshop draws it, or named', async ({ page }) => {
   await toBridge(page);
   const red = await paint(page, [{ d: outlineOf(box(700, 20, 100, 50)), fill: '#ff0000' }]);
-  const bar = (name: string, x: number, y: number, more: Partial<Layer> = {}) => shape(name, '#ff0000', [{ at: box(x, y, 60, 40), does: 'combine' }], {}, more);
+  const bar = (name: string, x: number, y: number, more: Partial<Layer> = {}) => ({ ...shape(name, '#ff0000', [{ at: box(x, y, 60, 40), does: 'combine' }], {}), ...more });
   const word = (name: string, said: string, y: number, more: Partial<Layer> = {}, style: object = {}) => text(name, said, { x: 50, y, size: 40, fill: '#ffffff' }, {}, more, style);
   const runs = (l: Layer, ...of: Array<[number, object]>): Layer => ({ ...l, text: { ...l.text!, styleRuns: of.map(([length, style]) => ({ length, style })) } });
   const grey = (left: number, value: (x: number) => number[]) => ({ left, top: 400, right: left + 100, bottom: 450, imageData: { width: 100, height: 50, data: new Uint8ClampedArray(100 * 50 * 4).map((_, i) => value((i >> 2) % 100)[i % 4]) } });
@@ -200,7 +200,7 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
   expect(made.refused).toBeUndefined();
   const lines = Object.fromEntries(made.layers.map((l) => [l.name, `${l.state}: ${l.notes.join('; ')}`]));
   expect(lines).toMatchObject({
-    Ground: 'editable: ', Haze: 'picture: ', Half: 'picture: without its drawn mask', Hsb: 'editable: its colour is close, not exact', Dashed: 'editable: ', Spaced: 'editable: ', Uneven: 'editable: ',
+    Ground: 'editable: ', Haze: 'picture: ', Half: 'picture: without its drawn mask', Hsb: 'editable: ', Lab: 'editable: its colour is close, not exact', Dashed: 'editable: ', Spaced: 'editable: ', Uneven: 'editable: ',
     'In badge': 'editable: without the drop shadow of its group ("Badge"); its group is blended as "normal", not "multiply" ("Badge"); its group is not cut to the layer under it ("Badge")',
     Raised: 'picture: a picture, because the text has several styles',
   });
