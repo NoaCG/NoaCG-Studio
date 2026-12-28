@@ -87,6 +87,8 @@ const labels = (of = show()) => of.cues.map((c) => c.label);
 const line = (list, id) => list.lines.find((l) => l.id === id);
 const said = (list) => list.lines.map((l) => `${list.ticked.includes(l.key) ? '+' : l.locked ? 'x' : '-'} ${l.kind} ${l.name}`);
 
+const without = (of, ...keys) => JSON.stringify(Object.entries(of).filter(([k]) => !keys.includes(k)));
+
 /** THE COMPARISON OF AC-1, made without the code under test: every difference between two records, in words,
  *  must be in the ticked lines or a sentence of the list; and every ticked line must be in the show. */
 function compare(before, after, list) {
@@ -104,8 +106,7 @@ function compare(before, after, list) {
       if (c.values[key] !== now.values[key]) assert.equal(l?.parts.find((p) => p.part === `values.${key}`)?.to, now.values[key], `${c.label} ${key}`);
     }
     if (c.folderId !== now.folderId) assert.equal(l?.move?.to.folder ?? null, folder(after, now.folderId)?.name ?? null, `${c.label}'s folder`);
-    const rest = ({ label: _l, note: _n, values: _v, folderId: _f, ...more }) => more;
-    if (JSON.stringify(rest(c)) !== JSON.stringify(rest(now))) assert.match(words, new RegExp(c.label), `${c.label} became different in silence`);
+    if (without(c, 'label', 'note', 'values', 'folderId') !== without(now, 'label', 'note', 'values', 'folderId')) assert.match(words, new RegExp(c.label), `${c.label} became different in silence`);
   }
   for (const [id, c] of is) {
     if (was.has(id)) continue;
@@ -134,9 +135,8 @@ function compare(before, after, list) {
   const carried = new Set(on.filter((l) => l.kind === 'folder').map((l) => l.id));
   const still = (of) => of.cues.filter((c) => was.has(c.id) && is.has(c.id) && !moved.has(c.id) && !carried.has(was.get(c.id).folderId)).map((c) => c.id);
   if (!list.also.some((a) => /brought together/.test(a))) assert.deepEqual(still(after), still(before), 'a row without a ticked move has moved');
-  const { cues: _1, folders: _2, graphics: _3, playoutItems: _4, updatedAt: _5, ...a } = before;
-  const { cues: _6, folders: _7, graphics: _8, playoutItems: _9, updatedAt: _0, ...b } = after;
-  if (!/gets a copy/.test(words)) assert.deepEqual(b, a, 'something beside the rundown changed');
+  const beside = (of) => without(of, 'cues', 'folders', 'graphics', 'playoutItems', 'updatedAt');
+  if (!/gets a copy/.test(words)) assert.equal(beside(after), beside(before), 'something beside the rundown changed');
 }
 
 /** Look, tick, press: the list, and the show after it. */
