@@ -1043,8 +1043,8 @@ test('a Play-through folder on vMix taken again, then Out or All out: one Out is
 
 /** A folder of two clips on one vMix player, on its page's own verbs: its first clip is up, a Take or step of it is
  *  waiting for its answer, and `press` stops it. `up` is the clip on air by then; `take` and `out` are what the
- *  player says to that Take and to the late Out. */
-async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, press = (r) => r.folders.out(r.T) }) {
+ *  player says to that Take and to the late Out, and `second` to any other Take. */
+async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, second, press = (r) => r.folders.out(r.T) }) {
   const T = { id: 'T', name: 'Opening', mode };
   const items = ['one', 'two'].map(id => vt(id, { adapter: 'vmix', name: id + '.mov' }));
   const cues = items.map(item => cue(item.id, item.id, { folderId: 'T' }));
@@ -1061,7 +1061,7 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, pres
     if (!canSend()) return { state: 'config', detail: 'cancelled' };
     sent.push(`${action.verb} ${action.expectedPlayerInstance ?? ''}`.trim());
     await held;
-    const said = answers.length && (action.verb === 'out' ? out : take);
+    const said = answers.length && (action.verb === 'out' ? out : sent.length > 1 ? second : take);
     if (said) return said;
     const count = ++generation;
     return { state: 'ok', detail: 'accepted', generation: count, session: 'mix', instance: 'mix.' + count };
@@ -1091,7 +1091,7 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, pres
   held = answer.promise;
   const again = go();
   for (let i = 0; i < 50 && !sent.length; i += 1) await tick();
-  const pressed = press({ folders, T });
+  const pressed = press({ folders, T, takeTwo: () => serverVerb(cues[1], 'take', 'Take') });
   await tick();
   answer.resolve();
   await Promise.all([again, pressed]);
@@ -1127,9 +1127,16 @@ test('Out of a vMix folder whose next Take is on its way says what its late Out 
 
 test('Out of a vMix folder pressed twice, or followed by All out, says nothing false (#4697)', async () => {
   const twice = ({ folders, T }) => Promise.all([folders.out(T), folders.out(T)]);
-  for (const take of [undefined, { state: 'refused', detail: 'no' }]) {
-    const r = await vmixFolderStopped({ take, press: twice });
-    assert.deepEqual([r.sent.length, r.notes, r.onAir], [2, ['✓ Out: Opening', '✓ Out: Opening'], []]);
+  const r = await vmixFolderStopped({ press: twice });
+  assert.deepEqual([r.sent, r.notes, r.onAir], [['sequence', 'out mix.2'], ['✓ Out: Opening', '✓ Out: Opening'], []]);
+  // A clip of the folder taken on its own between the two: the first Out's success says nothing of it.
+  for (const second of [undefined, { state: 'unreachable', detail: 'vMix did not answer', playerUncertain: true, uncertain: true }]) {
+    const between = await vmixFolderStopped({
+      up: 'one', second,
+      press: ({ folders, T, takeTwo }) => Promise.all([folders.out(T), takeTwo(), folders.out(T)]),
+    });
+    assert.deepEqual([between.sent, between.onAir], [['sequence', 'out mix.2', 'take'], second ? [] : ['two']]);
+    assert.match(between.notes.at(-1), /did not take all of it off/);
   }
   // All out cuts it and says so itself; the folder's Out adds neither a tick nor a warning after it.
   const cut = await vmixFolderStopped({ press: ({ folders, T }) => { const out = folders.out(T); void folders.stopAll('all-out'); return out; } });

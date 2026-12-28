@@ -789,20 +789,20 @@ test('a Play-through folder taken again, then Out or All out: one press takes it
 
 test('Out waits for the late Out only on the slot that refused as no longer held (#4697)', async () => {
   const gone = { ok: false, note: 'Out of BED was not sent: This cue is no longer on its vMix player.', accepted: [], unheld: true };
-  const run = async (first, late, at) => {
+  const run = async (first, late, at, throws) => {
     const r = folderRig({ folders: [THROUGH], cues: throughCues });
     r.up('bed', 'bed', at);
     r.hold();
-    const taking = r.fp.take(THROUGH);
+    const taking = r.fp.take(THROUGH).catch(() => undefined);
     await settle();
     const out = r.fp.out(THROUGH);
     await settle();
-    r.answer('take vt');
+    r.answer('take vt', throws ? Promise.reject(new Error('gone')) : undefined);
     r.down('bed');
     r.answer('out bed', first);
     await settle();
     const before = [...r.notes];
-    r.answer('out vt', late);
+    if (!throws) r.answer('out vt', late);
     await Promise.all([taking, out]);
     return { before, last: r.notes.at(-1) };
   };
@@ -810,6 +810,9 @@ test('Out waits for the late Out only on the slot that refused as no longer held
   // The late Out took off another slot, or found nothing: the refusal stands.
   assert.match((await run(gone, undefined, slot(3, 10))).last, /no longer on its vMix player/);
   assert.match((await run(gone, gone)).last, /no longer on its vMix player/);
+  // The page declined the late Out (its pairing changed), or the Take threw: nothing took the clip off.
+  assert.match((await run(gone, null)).last, /no longer on its vMix player/);
+  assert.match((await run(gone, undefined, undefined, true)).last, /no longer on its vMix player/);
   // Any other failure is said at once, as before, and a late Out that works does not take it back.
   const lost = await run({ ok: false, note: 'Out was sent but not confirmed.', accepted: [] });
   assert.deepEqual([lost.before.length, lost.last], [1, lost.before[0]]);

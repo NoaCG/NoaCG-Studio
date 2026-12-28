@@ -51,8 +51,8 @@ export type StopReason = 'out' | 'all-out' | 'ended';
 
 interface Run {
   stop: null | StopReason;
-  /** What the Outs that stopped it came to, oldest first: the slot each cleared, or its note when it did not. */
-  outs: { at: string; failed: string | null }[];
+  /** What its late Outs came to, oldest first: the slot each cleared, or its note when it did not. */
+  late: { at: string; failed: string | null }[];
   /** The run is over, its late Outs answered. */
   ended: Promise<void>;
 }
@@ -317,7 +317,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   const runFolder = async (folderId: string, work: (run: Run) => Promise<void>) => {
     if (!session.alive()) return;
     let end = () => {};
-    const run: Run = { stop: null, outs: [], ended: new Promise((resolve) => { end = resolve; }) };
+    const run: Run = { stop: null, late: [], ended: new Promise((resolve) => { end = resolve; }) };
     runs.set(folderId, run);
     writeFolders(session, (f) => ({ ...f, sending: new Set(f.sending).add(folderId) }));
     try {
@@ -338,10 +338,6 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const live = p.ownership().onAir[itemId];
     return live ? slotAddress(live.slot) : '';
   };
-  /** Keep what an Out came to for the folder's own note. One that found its clip already gone says nothing. */
-  const heard = (run: Run | undefined, at: string, off: ServerVerbOutcome | null) => {
-    if (run && at && off && !off.unheld) run.outs.push({ at, failed: off.ok ? null : off.note });
-  };
 
   /** Take back off a member whose take landed after Out or All out stopped its folder's Take. After
    *  the session's end nothing is sent: what the server accepted stands. `at`: where a Take that may
@@ -354,8 +350,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', { late: true, ...(cut ? { cut: true } : {}), ...(at ? { at } : {}) });
       // The Out or All out that stopped the Take may have taken this off already, or said why not:
       // that stands, and this second one adds nothing (#4692).
-      heard(run, where, off);
-      if (off && !off.ok && !off.unheld) p.note(off.note);
+      if (off && !off.unheld) {
+        if (where) run.late.push({ at: where, failed: off.ok ? null : off.note });
+        if (!off.ok) p.note(off.note);
+      }
       return;
     }
     const settle = p.selectionAired ? pressOuts(p.selectionAired, [m.graphic]) : null;
@@ -452,12 +450,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     // An Out that found its clip already gone from its player (vMix), because the Take this press
     // stopped put another clip of the folder there: that run's late Out has the answer (#4697).
     const stopped = run?.stop === 'out' ? run : undefined;
-    const unheld: { at: string; note: string }[] = [];
+    const unheld: { at: string; note: string; since: number }[] = [];
     const up = members.filter((c) => isServerCue(c) && onAirNow(p, c)).map((cue) => ({ cue, at: heldAt(p, p.itemOf(cue)?.id ?? '') }));
     for (const { cue, at } of up) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
-      heard(stopped, at, off);
-      if (stopped && off?.unheld) unheld.push({ at, note: off.note });
+      if (stopped && off?.unheld) unheld.push({ at, note: off.note, since: stopped.late.length });
       else if (off && !off.ok) notes.push(off.note);
     }
     const graphicsFailed = await graphicsOff(p, members.filter((c) => isGraphicCue(c) && onAirNow(p, c)));
@@ -467,8 +464,9 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       await stopped.ended;
       // All out, pressed since, has cut it and says so itself.
       if (stopped.stop === 'out') {
-        for (const { at, note } of unheld) {
-          const last = stopped.outs.filter((o) => o.at === at).pop();
+        for (const { at, note, since } of unheld) {
+          // Only one answered after this refusal: a clip taken in between may have gone up since an earlier one.
+          const last = stopped.late.slice(since).filter((o) => o.at === at).pop();
           const failed = last ? last.failed : note;
           if (failed) notes.push(failed);
         }
