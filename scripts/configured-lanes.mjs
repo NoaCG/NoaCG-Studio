@@ -12,8 +12,14 @@
 // second one beside it nearly halves the time without shortening any wait.
 //
 // NOTHING IS SHARED between two lanes: each has its own stack (its own database, so also its own
-// accounts and `system_settings` switches), its own dev server and port, Vite cache, output folder
-// and blob report. Inside a lane the suite runs as it always did: one worker, files in order.
+// accounts and `system_settings` switches), its own build of the app (a build carries its stack's
+// URL), server and port, Vite cache, output folder and blob report. Inside a lane the suite runs as
+// it always did: one worker, files in order.
+//
+// THE BUILT APP, NOT THE DEV SERVER (NOACG_E2E_ON_BUILD, playwright.live.config.ts), as the browser
+// tests and hosted-latency.yml. On the dev server each cold page asks for about a thousand source
+// files, and the slowest of GitHub's runners could not drive the five-person walk's pages inside its
+// 120 s (run 52236658393, twice; the walk ended 0.3 s into its last check).
 //
 // BINS. The plan (configured-shards.mjs) lists one bin of files per lane. Runner i of n runs bin i
 // and, when there is one, bin i + n beside it. A bin after those holds the plan's
@@ -70,6 +76,8 @@ export function laneEnv({ lane, bin, files }, stack, base = process.env) {
     ...stack,
     DEV_PORT: String(5174 + 10 * (lane - 1)),
     NOACG_VITE_CACHE_DIR: `node_modules/.vite-lane-${lane}`,
+    NOACG_E2E_ON_BUILD: '1',
+    NOACG_E2E_DIST: `dist-e2e-lane-${lane}`,
     NOACG_E2E_EXPECTED_SPECS: files.map((f) => `e2e/configured/${f}`).join(' '),
     PLAYWRIGHT_BLOB_OUTPUT_DIR: `blob-report/bin-${bin}`,
   };
@@ -82,29 +90,22 @@ function output(line) {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
 }
 
-/**
- * One lane's Playwright run, its output prefixed when another runs beside it. `started` resolves when
- * the run's guard has loaded the app (its "Configured backend" line, e2e/_configured-guard.ts) or the
- * run has ended. The guard gives a cold dev server ten seconds and is never retried, so the next
- * lane's server starts after that rather than beside it.
- */
-function runLane(lane, env, args, prefix) {
-  const child = spawn('npx', ['--no-install', 'playwright', 'test', '--config=playwright.live.config.ts', ...args, `--output=test-results/bin-${lane.bin}`, ...lane.files.map(specFilterArg)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  const done = new Promise((resolve) => {
+/** Run a command with a lane's environment, its output prefixed when another runs beside it. */
+function runFor(env, args, prefix) {
+  const child = spawn('npx', ['--no-install', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  for (const stream of [child.stdout, child.stderr]) {
+    createInterface({ input: stream }).on('line', (l) => console.log(`${prefix}${l}`));
+  }
+  return new Promise((resolve) => {
     child.on('error', (e) => { console.error(`${prefix}${e.message}`); resolve(1); });
     child.on('close', (code) => resolve(code ?? 1));
   });
-  const started = new Promise((resolve) => {
-    void done.then(resolve);
-    for (const stream of [child.stdout, child.stderr]) {
-      createInterface({ input: stream }).on('line', (l) => {
-        console.log(`${prefix}${l}`);
-        if (l.startsWith('Configured backend')) resolve();
-      });
-    }
-  });
-  return { done, started };
 }
+
+/** The app built for a lane's stack, into the folder its Playwright run serves (NOACG_E2E_DIST). */
+const buildArgs = (env) => ['vite', 'build', '--mode', 'e2e', '--outDir', env.NOACG_E2E_DIST, '--logLevel', 'warn'];
+
+const testArgs = (lane, args) => ['playwright', 'test', '--config=playwright.live.config.ts', ...args, `--output=test-results/bin-${lane.bin}`, ...lane.files.map(specFilterArg)];
 
 /** Move a lane's blob to the name the verdict looks for. */
 function nameBlob({ bin }) {
@@ -129,12 +130,14 @@ async function main([command, ...args]) {
   // Every lane's environment before any lane starts, so a stack that was never saved runs nothing.
   const runs = lanes.map((l) => ({ lane: l, env: laneEnv(l, JSON.parse(readFileSync(stackFile(l.lane), 'utf8'))) }));
   for (const { lane, bin, files } of lanes) console.log(`::notice title=Configured E2E ${process.env.SHARD_INDEX}, stack ${lane}::bin ${bin}, ${files.length} spec file(s): ${files.join(' ')}`);
+  const prefix = ({ bin }) => (lanes.length > 1 ? `[${bin}] ` : '');
+  // One build for each stack, side by side. The bin that runs alone uses the first stack's.
+  const built = await Promise.all(runs.filter((r) => !r.lane.alone).map((r) => runFor(r.env, buildArgs(r.env), prefix(r.lane))));
+  if (built.some((code) => code !== 0)) throw new Error('the app did not build, so no test ran');
   const running = [];
   for (const { lane, env } of runs) {
     if (lane.alone) await Promise.all(running);
-    const { done, started } = runLane(lane, env, [...args, ...testFilter(bins, total, lane)], lanes.length > 1 ? `[${lane.bin}] ` : '');
-    running.push(done);
-    await started;
+    running.push(runFor(env, testArgs(lane, [...args, ...testFilter(bins, total, lane)]), prefix(lane)));
   }
   const codes = await Promise.all(running);
   lanes.forEach(nameBlob);
