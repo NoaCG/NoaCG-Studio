@@ -50,7 +50,8 @@ const PayloadStage = forwardRef<
      * each graphic's document has loaded its listener.
      */
     onReady?: () => void;
-    /** An imported face's bytes the payload does not hold (output/stage.ts `faceAsset`). */
+    /** An imported face's bytes the payload does not hold (output/stage.ts `faceAsset`). Another
+     *  function once it can answer more: a graphic waiting for its logo is drawn again. */
     faceAsset?: (src: string) => string | null;
     /** Every Take drawn settled, as on a scene link (output/stage.ts `settled`): a multiview card. */
     settled?: boolean;
@@ -83,6 +84,7 @@ const PayloadStage = forwardRef<
   onReadyRef.current = onReady;
   const faceAssetRef = useRef(faceAsset);
   faceAssetRef.current = faceAsset;
+  useEffect(() => stage.current?.restyle(), [faceAsset]);
 
   useEffect(() => {
     const root = host.current;
@@ -154,7 +156,8 @@ const PayloadStage = forwardRef<
   );
 
   return (
-    <div className="prod-monitor-stage" ref={host} data-testid={testId ?? 'program-stage'}>
+    // Inert as soon as it holds frames: Tab into one would take the playout keys along (#4783).
+    <div className="prod-monitor-stage" ref={host} inert={!!payload} data-testid={testId ?? 'program-stage'}>
       {!payload && !error && <p className="hint prod-monitor-note">Building the output…</p>}
       {error && <p className="status-bad prod-monitor-note">Could not build the output: {error}</p>}
       {/* An empty frame is the CORRECT picture with nothing up, and it looks identical to a

@@ -463,7 +463,8 @@ The page:
   writes no row, so the clocks that name `clockStop` are held where they stood at that instant by the
   first event or Update after it (`stoppedAtZero`, #4535; an Update whose row has no time waits until
   10 seconds past the zero), and Start pressed there starts none of
-  them. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
+  them. A typed time that ends the match clock, 0:00 in a countdown (#4743) or one at or past the stop,
+  is a Stop at that Update's instant: the graphic gets `clockStop`, and so does every clock that names it. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from

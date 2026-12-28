@@ -34,7 +34,7 @@ import {
 } from '../preview/previewProtocol';
 import type { ControlEventRow, OutputGraphicSpec, OutputPayload } from '../control/hostedControl';
 import type { ControlMessage } from '../control/controlModel';
-import { frameCss, isIdentity, MEASURE_QUALIFY, placedAppearance, readAppearance, samePlace, styleKey, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
+import { frameCss, isIdentity, MEASURE_QUALIFY, placedAppearance, readAppearance, samePlace, standInLogo, styleKey, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
 import { documentStyle, hasStyle } from '../control/cueStyle';
 import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
@@ -420,6 +420,8 @@ export function createOutputStage(
     }
     return options.faceAsset?.(src) ?? null;
   };
+  /** The logo that was up stays up until a publish brings the new one's file (#4824). */
+  const withStandIn = (graphic: string, look: AppliedAppearance) => standInLogo(look, appearances.get(graphic), (src) => assetData(graphic, src) !== null);
   /** TYPE AND COLOUR (phase 2): unlike the frame transform, style lives in the document, so it is
    *  told to the graphic's current document whenever it changes and to each new one it moves to. */
   /** `alone`: no data update rides with this style (a send to on-air graphics, phase 3), so the
@@ -431,7 +433,7 @@ export function createOutputStage(
     const lacked = frame.lacksLogo === true;
     if ((frame.styled ?? '') === key && !lacked) return;
     const style = documentStyle(look, (src) => assetData(frame.key, src));
-    const lacks = !!look?.logo && !style.logo;
+    const lacks = !!look?.logo && assetData(frame.key, look.logo.src) === null;
     if ((frame.styled ?? '') === key && lacks) return;
     frame.styled = key;
     frame.lacksLogo = lacks;
@@ -1143,7 +1145,8 @@ export function createOutputStage(
         // its own: its style refits at once with the values the document last took.
         const alone = !!sent && !typedData && Object.keys(msg.data ?? {}).length === 0;
         const again = placedAgain.get(graphic);
-        const look = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
+        const asked = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
+        const look = asked && withStandIn(graphic, asked);
         if (look) {
           const before = sentLooks.get(graphic);
           const applied = appearances.get(graphic);
@@ -1217,7 +1220,8 @@ export function createOutputStage(
 
   /** A graphic's box in its current design, with `values` in the style of `look`; null when it could
    *  not be measured within PLACE_CAP_MS. */
-  const measure = async (graphic: string, values: Record<string, string>, look: AppliedAppearance | null): Promise<Measurement | null> => {
+  const measure = async (graphic: string, values: Record<string, string>, sent: AppliedAppearance | null): Promise<Measurement | null> => {
+    const look = sent && withStandIn(graphic, sent);
     const deadline = Date.now() + PLACE_CAP_MS;
     for (;;) {
       const frame = frames.get(graphic);

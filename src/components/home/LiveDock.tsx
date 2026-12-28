@@ -369,9 +369,10 @@ export interface DockSwitchHost {
   choices: DockSwitcher['choices'];
   refresh: () => void;
   go: (to: DockChoice) => void;
-  /** The open production's record is gone from this account (deleted, or its team left): the host
-   *  reads the list again and names the lost pick with the list. */
-  lost: (id: string) => void;
+  /** The open production has no record in this account: `wasHeld`, it was open here and went away
+   *  (deleted, or its team left); otherwise it never arrived. The host reads the list again and names
+   *  the pick with the list. */
+  lost: (id: string, wasHeld: boolean) => void;
 }
 
 type SwitchStep = { step: 'list' } | { step: 'refused'; why: string } | { step: 'ask'; to: DockChoice; words: string };

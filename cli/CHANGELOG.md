@@ -16,6 +16,8 @@ internal names.
   controls counted on, and the next press could put 20:14 on air. The guide now tells agents to write
   `data-stop-at="20:00"` on such a clock: the picture and the controls then stop together. A clock without it runs on
   as before, added time included. A graphic you already have needs it added.
+- **`noacg preview stop` says "stopped" when the preview has stopped.** On a slow computer it said so a moment
+  earlier, and the old preview could still answer once.
 - **A command ends when its work is done.** The browser that checks a graphic can start a helper of its own, such as
   an updater, that lives on after it. `validate` then printed its whole report and did not return until that helper
   ended. It now gives the browser five seconds to close and ends.

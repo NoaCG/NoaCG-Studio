@@ -1,6 +1,7 @@
 // Everything the window can show and do, without the window: the projects, the open one with its
 // conversation, its graphics, undo and the edits by hand. The window only draws `view()`.
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { rules } from './agents.mjs';
@@ -66,6 +67,10 @@ export class Workbench {
   startsWithin = 4000;
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
+  /** Messages that are being written, by their project, until they are on the disk. */
+  #drafts = new Map();
+  #drafting = null;
+  #drafted = Promise.resolve();
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
@@ -138,9 +143,10 @@ export class Workbench {
       runs,
       project: open && { id: project.id, name: project.name },
       // An agent without a row for its own choice: the one it takes by itself.
-      models: models?.choices.map((one) => (one.value === models.own && !models.choices.some(({ usual }) => usual) ? { ...one, usual: 'default' } : one)) ?? null,
+      models: models?.choices.map((one) => (one.value === models.own && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
       model: this.#model() ?? null,
       later: project?.later ?? [],
+      draft: project?.draft ?? '',
       style: open && styleFrom(project.style),
       state,
       // The message that the agent works on. Work begins a moment before its entry is there.
@@ -386,9 +392,38 @@ export class Workbench {
   /** The model for this project's next message, or undefined when the agent decides. */
   #model(open = this.#open, agent = this.#agent) {
     const { own, choices = [] } = this.#models[agent] ?? {};
-    const chosen = open?.project.models?.[agent];
     // An update of the agent can take a model away, its default too.
-    return [chosen, own].find((one) => choices.some(({ value }) => value === one));
+    return this.#sameModel(agent, open?.project.models?.[agent], open?.project.modelNames?.[agent]) ?? choices.find(({ value }) => value === own)?.value;
+  }
+
+  /** A model in the list that the agent offers now. The row "Default" keeps its value when it begins to lead to
+   *  another model, so the name counts first. */
+  #sameModel(agent, value, name) {
+    const { choices = [] } = this.#models[agent] ?? {};
+    return (choices.find((one) => one.value === value && one.name === name) ?? choices.find((one) => name && one.name === name) ?? choices.find((one) => one.value === value))?.value;
+  }
+
+  #nameOf(agent, value) { return this.#models[agent]?.choices.find((one) => one.value === value)?.name; }
+
+  /** From its first message on, a project stays with the model that the button showed. The agent's own default can
+   *  change at any time, by its settings or for another project. */
+  async #stayWith(open, agent) {
+    const { project } = open;
+    const model = this.#model(open, agent.id);
+    // One that is not offered now can come back, as after a change between an account and a key. Only the person changes it.
+    if (!model || project.modelNames?.[agent.id]) return;
+    await this.rememberFor(project.id, { models: { ...project.models, [agent.id]: model }, modelNames: { ...project.modelNames, [agent.id]: this.#nameOf(agent.id, model) } }).catch(() => { /* the same again with the next message */ });
+  }
+
+  /** The model for a message, and a word to the person when it is not the one that the project had. */
+  #modelToSend(open, agent) {
+    const model = this.#model(open, agent.id);
+    const [was, name] = [open.project.modelNames?.[agent.id], this.#nameOf(agent.id, model)];
+    if (was && name && was !== name) {
+      open.notice = `${agent.name} does not offer ${was} now. It goes on with ${name} until you choose another model.`;
+      this.onChange();
+    }
+    return model;
   }
 
   async #hearModels(agent, { value, choices }, fresh) {
@@ -478,11 +513,14 @@ export class Workbench {
   /** Back to the list. An agent that works goes on. */
   close() { return this.#through(() => this.#leave()); }
   /** Ends everything, before the window closes. What agents changed is kept. */
-  end() {
-    return this.#through(async () => {
+  async end() {
+    await this.#writeDrafts();
+    await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
     });
+    // The page can have said something meanwhile.
+    await this.#writeDrafts();
   }
 
   async #enter(id) {
@@ -600,7 +638,7 @@ export class Workbench {
 
   async pickModel(value) {
     const { project } = this.#need();
-    await this.remember({ models: { ...project.models, [this.#agent]: value } });
+    await this.remember({ models: { ...project.models, [this.#agent]: value }, modelNames: { ...project.modelNames, [this.#agent]: this.#nameOf(this.#agent, value) } });
     this.onChange();
   }
 
@@ -690,6 +728,7 @@ export class Workbench {
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
     this.#mustWork(open);
     if (!text.trim()) return;
+    if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
     await this.#job(open, async () => {
@@ -727,6 +766,24 @@ export class Workbench {
       await this.#deliver(open, message);
       await this.#sendLater(open);
     });
+  }
+
+  /** Keeps a message that is not sent yet, for the next start. It comes with every key, and goes to the disk a moment later. */
+  keepDraft(id, draft) {
+    const project = this.#alive.get(id)?.project;
+    if (project) project.draft = draft;
+    this.#drafts.set(id, draft);
+    this.#drafting ??= setTimeout(() => void this.#writeDrafts(), 400);
+  }
+
+  /** Ends when all of them are on the disk, also those that an earlier call began with. */
+  #writeDrafts() {
+    clearTimeout(this.#drafting);
+    this.#drafting = null;
+    const all = [...this.#drafts];
+    this.#drafts.clear();
+    this.#drafted = Promise.allSettled([this.#drafted, ...all.map(([id, draft]) => this.projects.update(id, { draft }))]).then(() => {});
+    return this.#drafted;
   }
 
   /** Takes a waiting message back.
@@ -770,7 +827,10 @@ export class Workbench {
       if (same) same.numbers.push(i + 1);
       else makers.push({ agent, model, numbers: [i + 1] });
     }
-    return makers;
+    return makers.map(({ model, ...one }) => {
+      const name = this.#nameOf(one.agent.id, model);
+      return { ...one, model: () => this.#sameModel(one.agent.id, model, name) ?? model };
+    });
   }
 
   async #hand(open, message) {
@@ -790,10 +850,13 @@ export class Workbench {
       if (open.leaving) return void (waited || await this.#keep(open, message));
       if (waited) await this.rememberFor(project.id, { later: project.later.filter((one) => one !== message) });
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
+      await this.#stayWith(open, agent);
       const brand = await this.own.brand(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
+      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
+      // The first time the agent only now said which models it has.
+      await this.#stayWith(open, agent);
       const said = talk.entries.slice(Math.max(0, talk.entries.findLastIndex(({ type }) => type === 'person')));
       for (const { agent: by, end, kind } of said) {
         // An answer is the best proof. Antigravity's program does not tell it in another way.
@@ -1142,7 +1205,7 @@ export class Workbench {
         open.owed.delete(graphic);
         await this.#keepOwed(open);
         await this.#found(open, [{ graphic, ...result }]);
-        if (!result.ok) this.#say([open.notice, `The check found something in ${graphic}. Ask the agent to look at it.`].filter(Boolean).join(' '));
+        if (!result.ok) this.#say([open.notice, foundIn(this.graphics.find((one) => one.name === graphic)?.title ?? graphic, result.output)].filter(Boolean).join(' '));
       }
     }, { keepNotice: true })));
     open.check = { stop, done };
@@ -1188,6 +1251,14 @@ export class Workbench {
     const { names, elsewhere } = this.#knownOf(open);
     await open.stage.follow(names, writing, elsewhere);
   }
+}
+
+/** What a check that nobody asked for found, in one line: the first fault, in the check's own words. What a template's page
+ *  reports is quoted in it, and can be of any length. */
+export function foundIn(title, output) {
+  const line = /^- ERROR [\w-]+: (.+)/m.exec(output)?.[1] ?? /^Its? .+/.exec(output)?.[0] ?? '';
+  const why = line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line;
+  return [`The check found something in “${title}”.`, why && (/[.!?…]$/.test(why) ? why : `${why}.`), 'Ask the agent to look at it.'].filter(Boolean).join(' ');
 }
 
 const count = ({ added, removed, changed }) => {
