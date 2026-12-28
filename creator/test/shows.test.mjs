@@ -33,6 +33,8 @@ function built(name) {
   return at;
 }
 
+/** As src/stage.mjs: a page that is only being written is empty until it is whole, and is not shown yet. */
+const whole = (name) => Boolean(fs.statSync(path.join(project, name, 'index.html'), { throwIfNoEntry: false })?.size);
 const titleOf = (name) => { try { return /<title>([^<]*)/.exec(fs.readFileSync(path.join(project, name, 'index.html'), 'utf8'))[1]; } catch { return name; } };
 
 async function ask(name, way = '', { watch, pause = 0 } = {}) {
@@ -41,7 +43,7 @@ async function ask(name, way = '', { watch, pause = 0 } = {}) {
     data: path.join(root, 'data'), documents: path.join(root, 'documents'), home: root, agents: [agent], checkAfter: 30, onChange: () => {},
     look: async () => ({ version: '1', problem: null, help: '' }),
     validate: async (folder) => ({ ok: !fs.readFileSync(path.join(folder, 'js', 'template.js'), 'utf8').includes('broken on purpose'), output: '' }),
-    stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((one) => ({ name: one, entry: 'index.html', title: titleOf(one) })); }, shownAlready: (name, work) => work(), async close() {} }),
+    stage: () => ({ graphics: [], async follow(names) { this.graphics = names.filter(whole).map((one) => ({ name: one, entry: 'index.html', title: titleOf(one) })); }, shownAlready: (name, work) => work(), async close() {} }),
     connect: (start) => AgentSession.start({
       ...start, mcpServers: [], stopLimit: 500,
       start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in-show.mjs', import.meta.url))], options: {} },
