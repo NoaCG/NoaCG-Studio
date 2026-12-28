@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { overlayCues, sceneCueMap } from '../../model/obsScenes';
+import { pageLocal } from '../../model/practicePage';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
@@ -339,15 +340,15 @@ export default function LiveDock({
 const FOLDED_KEY = 'spx-gfx-dock-cards-folded';
 const readFolded = (): boolean => {
   try {
-    return localStorage.getItem(FOLDED_KEY) === '1';
+    return pageLocal().getItem(FOLDED_KEY) === '1';
   } catch {
     return false;
   }
 };
 const keepFolded = (folded: boolean) => {
   try {
-    if (folded) localStorage.setItem(FOLDED_KEY, '1');
-    else localStorage.removeItem(FOLDED_KEY);
+    if (folded) pageLocal().setItem(FOLDED_KEY, '1');
+    else pageLocal().removeItem(FOLDED_KEY);
   } catch {
     // A profile that refuses storage keeps the choice for this load only.
   }
