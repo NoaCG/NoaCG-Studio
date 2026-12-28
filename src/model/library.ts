@@ -19,7 +19,7 @@ import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
 import { durable } from './durableStore';
-import { findHeld, heldRecordsOf, readHeld, writeHeld, type DurableValue } from './heldRecords.ts';
+import { findHeld, heldRecordsOf, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
 import { designLocked, newGraphicDoc, type GraphicDocBase, type PackStamp } from './graphicDoc';
@@ -44,9 +44,10 @@ function notifyDataChanged(): void {
   }
 }
 
-function saveAll(list: GraphicDoc[]): string | null {
+const saveAll = (list: GraphicDoc[]) => save(() => writeHeld(GRAPHICS_KEY, list));
+function save(write: () => DurableValue): string | null {
   try {
-    durable.setItem(GRAPHICS_KEY, writeHeld(GRAPHICS_KEY, list));
+    durable.setItem(GRAPHICS_KEY, write());
     notifyDataChanged();
     return null;
   } catch {
@@ -91,8 +92,12 @@ export function loadGraphics(): GraphicDoc[] {
 
 export function graphicById(id: string): GraphicDoc | null {
   migrateEmbeddedGraphics();
+  return storedGraphic((g) => g.id === id && !g.deleted);
+}
+
+function storedGraphic(match: (doc: GraphicDoc) => boolean): GraphicDoc | null {
   try {
-    const doc = findHeld<GraphicDoc>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', (g) => g.id === id && !g.deleted);
+    const doc = findHeld<GraphicDoc>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', match);
     return doc ? normalize(doc) : null;
   } catch {
     return null;
@@ -296,14 +301,15 @@ export function updateGraphic(
   id: string,
   patch: Partial<Pick<GraphicDoc, 'name' | 'packageId' | 'template' | 'baseline' | 'entries' | 'activeEntryId' | 'aiSpec' | 'aiThread' | 'folder' | 'legibility'>>,
 ): { doc: GraphicDoc | null; error: string | null } {
-  const all = rawGraphics();
-  const doc = all.find((g) => g.id === id && !g.deleted);
+  // Only this record is copied and compared, so the edit costs the same in any library.
+  const own = (g: GraphicDoc) => g.id === id && !g.deleted;
+  const doc = storedGraphic(own);
   if (!doc) return { doc: null, error: 'That graphic no longer exists.' };
   Object.assign(doc, patch);
   if (patch.name) doc.template = { ...doc.template, name: patch.name };
   doc.type = doc.template.type;
   doc.updatedAt = nowIso();
-  return { doc, error: saveAll(all) };
+  return { doc, error: save(() => replaceHeld(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', own, doc)!) };
 }
 
 /** Duplicate a graphic (same package), returning the fresh copy under a free name. */

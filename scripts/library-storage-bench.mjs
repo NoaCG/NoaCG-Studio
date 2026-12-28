@@ -12,8 +12,8 @@
 // one text per list, as every library is until it is converted.
 //
 // It measures the model and the storage, not React, playout or the network: "on the page" adds the
-// re-reads the production page makes on a change (every production, and the graphics library for
-// its picker), and a run on the real page is `e2e/configured/measure` (`autopublish`). Rows marked
+// re-reads the production page makes on a change (every production, and the graphics library when it
+// moved), and a run on the real page is `e2e/configured/measure` (`autopublish`). Rows marked
 // "proposed" time the spec's own design on the same data, before it is built: records held parsed,
 // copied without copying their text, compared, and only the changed part written.
 // Sizes are millions of characters (a string holding one character outside Latin-1 takes two bytes each).
@@ -186,7 +186,9 @@ async function measure({ shape, samples, team }) {
   const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
 
   const cueId = 'c-1';
-  const page = () => { shows.loadShows(); library.loadGraphics(); };
+  // The production page reads its productions again on every change, and the library when it moved.
+  let libraryRead = library.libraryStoreText();
+  const page = () => { shows.loadShows(); if (library.libraryStoreText() !== libraryRead) { library.loadGraphics(); libraryRead = library.libraryStoreText(); } };
   const typed = (n) => {
     // The model steps of a typed save (useRundownHistory `perform`): read, copy, write, copy.
     const before = shows.loadEditableShow('s-0', shape.team ? 't' : undefined);
@@ -194,7 +196,7 @@ async function measure({ shape, samples, team }) {
     const cue = before.cues.find((c) => c.id === cueId);
     const r = shows.updateShowCueChecked('s-0', cueId, { label: `Typed ${n}`, note: null, values: cue.values }, rundownHistory.cueTextKey(before, cueId));
     if (r.error) throw new Error(r.error);
-    rundownHistory.rundownSlice(r.shows.find((s) => s.id === 's-0'));
+    rundownHistory.rundownSlice(r.edited);
   };
   const edits = {
     'cue edit': { run: (n) => shows.updateShowCue('s-0', cueId, { label: `Edit ${n}` }) },

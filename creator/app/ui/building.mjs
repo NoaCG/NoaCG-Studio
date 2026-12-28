@@ -1,9 +1,9 @@
 // The canvas while an agent works. Until the first version is there a drawing stands in its place, and turns into
 // it. After that it goes on around the graphic, which stays in sight. sketch.mjs draws; this decides what and when.
+import { creator } from './bridge.mjs';
 import { by, make } from './dom.mjs';
 import { Sketch, kindOf, seedOf } from './sketch.mjs';
 
-const { creator } = window;
 /** What the agent does now, as one of three things that can be drawn. Anything else changes nothing. */
 const PHASE = { Reading: 'plan', 'Looking on the web': 'plan', 'Starting a graphic': 'write', 'Changing files': 'write', 'Making a picture': 'write', 'Putting a picture in': 'write', 'Getting a typeface': 'write', 'Checking the graphic': 'check', 'Looking at a picture': 'check' };
 const phaseOf = ({ state, doing }) => (state === 'starting' ? 'plan' : state === 'checking' ? 'check' : PHASE[doing]);
