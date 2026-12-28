@@ -171,7 +171,7 @@ test('imported scoreboard: a numeric layer is a ± stepper that acts on air, and
 
   // The scores arrived as NUMBER fields, so the panel offers them as steppers — the generic
   // control model doing it, with nothing in this template asking for it.
-  const live = page.getByTestId('live-numbers');
+  const live = page.getByTestId('live-block');
   await expect(live).toContainText('Home score');
   await expect(live).toContainText('Away score');
 
@@ -287,7 +287,7 @@ test('imported score board: four teams are proposed, and one press adds a point 
   // …and the SCORES ARE STILL ± STEPPERS beside them. That is the survey's second correction
   // road - typing the true score, for when the operator has lost track rather than fumbled - and
   // it exists here for free precisely because the behaviour did NOT take the fields over.
-  await expect(page.getByTestId('live-numbers')).toContainText('Score 1');
+  for (const n of [1, 2, 3, 4]) await expect(page.getByTestId('live-block').getByRole('button', { name: new RegExp(`Score ${n}\\b`) })).toHaveCount(2);
 
   await page.getByTestId('verb-take').click();
   await expect(page.getByTestId('action-log')).toContainText('Took');
@@ -531,7 +531,7 @@ test('imported quiz: drawn layers are proposed from their names, and the operato
   await expect(air.locator('[data-noacg-role~="answer.selected/B"]')).toHaveClass(/imported-design-on/);
   await shot(page, '5-quiz-locked');
 
-  await page.getByRole('button', { name: '⚡ Reveal correct', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal correct', exact: true }).click();
   // C is the key: its row lights, the other three take the wrong treatment.
   await expect(air.locator('[data-noacg-role~="answer.correct/C"]')).toHaveClass(/imported-design-on/);
   for (const row of ['A', 'B', 'D']) {
@@ -722,7 +722,7 @@ test('an undrawn quiz moment wears NoaCG’s own look, and a drawn one replaces 
   await expect(made('locked')).toHaveClass(/imported-design-on/);
   await expect(made('locked').locator('text')).toHaveText('LOCKED IN');
 
-  await page.getByRole('button', { name: '⚡ Reveal correct', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal correct', exact: true }).click();
   await expect(made('answer.correct/C')).toHaveClass(/imported-design-on/);
   await expect(made('answer.wrong/A')).toHaveClass(/imported-design-on/);
   await expect(made('answer.wrong/B')).toHaveClass(/imported-design-on/);
@@ -747,9 +747,9 @@ test('the quiz\u2019s first option: no lock, and Reveal correct works straight f
   await page.getByTestId('cue-pick-select-B').click();
   // Legal from the pick, with no lock in between - and the lock is still there for a show that
   // wants it.
-  await expect(page.getByRole('button', { name: '⚡ Reveal correct', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Reveal correct', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: /Lock it in/ })).toBeEnabled();
-  await page.getByRole('button', { name: '⚡ Reveal correct', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal correct', exact: true }).click();
   const air = page.frameLocator('[data-testid="program-stage"] iframe');
   await expect(air.locator('[data-noacg-role~="answer.correct/C"]')).toHaveClass(/imported-design-on/);
 });
@@ -824,7 +824,7 @@ test('the true no-Lock quiz: no lock control, state or look, and a pick goes str
   await expect(look('answer.selected/D')).toHaveClass(/imported-design-on/);
   await expect(look('answer.selected/B')).not.toHaveClass(/imported-design-on/);
 
-  await page.getByRole('button', { name: '⚡ Reveal correct', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal correct', exact: true }).click();
   await expect(look('answer.correct/C')).toHaveClass(/imported-design-on/);
   for (const row of ['A', 'B', 'D']) await expect(look(`answer.wrong/${row}`)).toHaveClass(/imported-design-on/);
   await expect(look('locked')).toBeHidden();
@@ -845,7 +845,7 @@ test('the true no-Lock quiz: no lock control, state or look, and a pick goes str
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
   await page.getByTestId('verb-take').click();
   await expect(look('answer.correct/C')).not.toHaveClass(/imported-design-on/);
-  await page.getByRole('button', { name: '⚡ Reveal correct', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal correct', exact: true }).click();
   await expect(look('answer.correct/C')).toHaveClass(/imported-design-on/);
 });
 
@@ -883,7 +883,7 @@ test('the standard quiz qualified: a hidden pick, reselection, the timer from th
   const select = (row: string) => page.getByTestId(`cue-pick-select-${row}`);
   const lockIn = page.getByRole('button', { name: /Lock it in/ });
   const revealChoice = page.getByRole('button', { name: /Reveal choice/ });
-  const revealCorrect = page.getByRole('button', { name: '⚡ Reveal correct', exact: true });
+  const revealCorrect = page.getByRole('button', { name: 'Reveal correct', exact: true });
 
   // THE HIDDEN PICK: the key and the contestant's answer are set as data, and nothing paints.
   await page.getByTestId('cue-field-f5-opt-C').click();
@@ -1081,7 +1081,7 @@ test('a second author reopens a saved quiz in a fresh browser, makes it a true n
 
   // SELECT → REVEAL → RESET, through the cue, and reset from every state this board can reach.
   const { look, chip, ON, reset } = quizBoard(p2);
-  const revealCorrect = p2.getByRole('button', { name: '⚡ Reveal correct', exact: true });
+  const revealCorrect = p2.getByRole('button', { name: 'Reveal correct', exact: true });
   await p2.getByTestId('verb-take').click();
   await expect(chip).toHaveText('Question', { timeout: 20_000 });
   // The board on air has no lock state at all, not merely no button for one.
@@ -1128,7 +1128,7 @@ test('a meter: the bar the designer drew fills toward the target as the figure g
 
   // The two figures are ± steppers with nothing declared; the percent layer is the vote's, and is
   // no longer a field the operator types.
-  const live = page.getByTestId('live-numbers');
+  const live = page.getByTestId('live-block');
   await expect(live).toContainText('Current');
   await expect(live).toContainText('Target');
   await page.getByTestId('verb-take').click();
@@ -1551,7 +1551,7 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   // …and the LENGTH is an ordinary number field beside them, so an operator can correct it on air
   // with the same stepper every other number gets. That is the whole reason the clock stayed the
   // artwork's own field rather than becoming a behaviour-owned holder.
-  await expect(page.getByTestId('live-numbers')).toContainText('Clock (minutes)');
+  await expect(page.getByTestId('live-block')).toContainText('Clock (minutes)');
   // Five minutes, converted from the "5:00" the designer DREW (assets/svgImport clockSampleMinutes)
   // rather than typed by anybody.
   await expect(page.getByTestId(`cue-field-f1`)).toHaveValue('5');
@@ -3085,7 +3085,7 @@ test('an Illustrator SAVE AS quiz: the answers keep their type on air, lock and 
   await expect(air.locator('[data-noacg-role~="answer.selected/B"]')).toHaveClass(/imported-design-on/);
   await page.getByRole('button', { name: /Lock it in/ }).click();
   await expect(air.locator('[data-noacg-role~="locked"]')).toHaveClass(/imported-design-on/);
-  await page.getByRole('button', { name: '⚡ Reveal correct', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal correct', exact: true }).click();
   await expect(air.locator('[data-noacg-role~="answer.correct/C"]')).toHaveClass(/imported-design-on/);
   for (const row of ['A', 'B', 'D']) {
     await expect(air.locator(`[data-noacg-role~="answer.wrong/${row}"]`)).toHaveClass(/imported-design-on/);
@@ -3317,7 +3317,7 @@ test('the docs example quiz imports as a quiz and runs select, lock and reveal w
   await expect(air.locator('[data-noacg-role~="answer.selected/C"]')).toHaveClass(/imported-design-on/);
   await page.getByRole('button', { name: /Lock it in/ }).click();
   await expect(air.locator('[data-noacg-role~="locked"]')).toHaveClass(/imported-design-on/);
-  await page.getByRole('button', { name: '⚡ Reveal correct', exact: true }).click();
+  await page.getByRole('button', { name: 'Reveal correct', exact: true }).click();
   await expect(air.locator('[data-noacg-role~="answer.correct/A"]')).toHaveClass(/imported-design-on/);
   await expect(air.locator('[data-noacg-role~="answer.wrong/C"]')).toHaveClass(/imported-design-on/);
 

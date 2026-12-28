@@ -30,6 +30,7 @@ import { evaluateInPage } from './_evaluate';
 import { holdKeyRepeats, parkFocusOffControls } from './_keys';
 import { dropSvg } from './_svg-import';
 import { fakeVmix, fakeBridge as installFakeBridge } from './_fakeBridge';
+import { takeSettled } from './_takeSettled';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -573,6 +574,7 @@ test('a reload finds its own clip by instance; another client\'s take is "replac
   await expect(clock(page)).toHaveCount(0);
 
   // Taking it again puts it back as this page's own.
+  await takeSettled(page);
   await page.getByTestId('verb-take').click();
   await expect(row(page, 'OPENER')).toContainText('ON AIR');
   await expect(row(page, 'OPENER').getByTestId('cue-replaced')).toHaveCount(0);

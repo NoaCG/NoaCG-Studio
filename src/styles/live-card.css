@@ -1,4 +1,4 @@
-/* THE LIVE CARD (home/LiveCard.tsx, #4685, on trial behind `?livecard`): one compact card for a graphic's
+/* THE LIVE CARD (home/LiveCard.tsx, #4685): one compact card for a graphic's
    live controls, and the pinned cues' chips in the same shape above it. Every button is one height.
    Nothing here takes its width from a name or a figure, so a change on air moves no button. */
 .pd-card-stack { --up: #d2363b; --quiet: #a3acba; display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
@@ -39,6 +39,8 @@
 .pd-card-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px 12px; min-width: 0; }
 .pd-card-rest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px 12px; min-width: 0; }
 .pd-card-buttons { display: contents; }
+/* Being edited under the card: out of sight and reach, their room kept (home/LiveCard.tsx). */
+.pd-card.arranging .pd-card-row :is(.pd-card-section, .pd-actions-more, .pd-card-reset) { visibility: hidden; }
 .pd-card-section, .pd-card-figure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .pd-card-caption, .pd-card-now { font-size: 11.5px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-card-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; padding-left: 11px; border-left: 1px solid var(--border); }
@@ -63,7 +65,7 @@
 .pd-card .pd-action.destructive:disabled { border-color: #6b4a33; color: var(--quiet); }
 /* A press's mark sits in the button's corner, so it widens nothing. */
 .pd-card .pd-action[data-press] { position: relative; }
-.pd-card .pd-action[data-press]::after { position: absolute; top: 2px; right: 3px; margin: 0; font-size: 9px; line-height: 1; }
+.pd-card .pd-action[data-press]::after { position: absolute; top: 1px; right: 1px; margin: 0; font-size: 8px; line-height: 1; }
 .pd-card .pd-action.pd-action:is([data-press='unheard'], [data-press='unknown']) { border-color: var(--amber); }
 .pd-card .pd-action.pd-action:is([data-press='refused'], [data-press='failed']) { border-color: var(--danger); }
 /* A button that reads a name from air holds its place; beside its team it says only its own word. */
@@ -88,6 +90,13 @@
 .pd-card-teams.cells .pd-card-team { flex-wrap: nowrap; break-inside: avoid; padding-bottom: 3px; }
 .pd-card-teams.cells .pd-card-team-name { flex: 1 1 7em; }
 
+/* Editing the buttons (home/ActionArranger.tsx): under the card's own row, marked off from what fires. */
+.pd-card .pd-arrange { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--amber); }
+.pd-card .pd-arrange .pd-actions-section { margin-top: 6px; }
+/* As wide with either word, so nothing beside it moves. */
+.pd-card .pd-card-edit { min-width: 88px; }
+.pd-card .pd-card-edit[aria-pressed='true'] { color: var(--text); border-color: var(--amber); }
+
 /* THE BAND: name, state, Play and Out in one block; the teams; what is no team's, two lines high; the tools. */
 .pd-card.band .pd-card-main { width: 128px; row-gap: 3px; }
 .pd-card.band .pd-live-name { flex: 0 0 100%; line-height: 16px; }
@@ -105,7 +114,7 @@
   .pd-card.band .pd-card-body:has(> .beside) > .pd-card-teams { flex: 0 1000 auto; min-width: auto; }
   .pd-card.band .beside { flex-wrap: nowrap; padding-left: 11px; border-left: 1px solid var(--border); }
   .pd-card.band .beside > .pd-card-section { display: grid; grid-template-rows: 16px auto; row-gap: 3px; }
-  .pd-card.band .beside .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: 28px 28px; grid-auto-flow: column; gap: 3px 4px; }
+  .pd-card.band .beside .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: auto auto; grid-auto-flow: column; gap: 3px 4px; }
   .pd-card.band .beside .destructive { align-self: end; height: 24px; }
 }
 @container (min-width: 1060px) {
@@ -157,7 +166,21 @@
   /* In the phone's column: with nothing pinned, below the monitors with the editor (playout-dashboard.css). */
   .pd-card-stack { margin: 10px 12px 0; }
   .pd-card-stack.below { order: 3; }
-  /* A finger's height on a phone. */
+  /* Editing the buttons is authoring, like Export: it stands down on the phone, where they are pressed. */
+  .pd-card-edit:not([aria-pressed='true']) { display: none; }
+}
+@media (pointer: coarse) {
+  @container (min-width: 900px) and (max-width: 1059.9px) {
+    /* A finger's plus and minus are wider: with them the clock has the line below the teams, whole. */
+    .pd-card.band .pd-card-body:has(> .beside) { flex-wrap: wrap; }
+    .pd-card.band .beside { padding-left: 0; border-left: 0; }
+    .pd-card.band .beside > .pd-card-section { display: inline-flex; }
+    .pd-card.band .beside .pd-card-buttons { display: contents; }
+    .pd-card.band .beside .destructive { align-self: center; }
+  }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  /* A finger's height, on a phone and on a tablet. */
   .pd-card button, .pd-card-stack .pd-pin-chip button { min-height: 40px; }
   .pd-card .pd-card-step { width: 40px; }
   .pd-card .pd-action { min-width: 40px; }
