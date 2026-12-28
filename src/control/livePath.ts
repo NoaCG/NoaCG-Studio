@@ -634,9 +634,9 @@ export function withAnnouncedOutputs(mine: readonly ExpectedOutput[], entries: r
   return out;
 }
 
-/** Where a page's Presence stands. `joined` means the peers it reports are current; anything else
- *  means they are not, and the health line falls back to `output_seen_at`. `off` is a build with no
- *  backend. */
+/** Where a page's Presence stands. `joined` means the peers it reports are current, so it is said
+ *  only once the server's list has come (#4741); anything else means they are not, and the health
+ *  line falls back to `output_seen_at`. `off` is a build with no backend. */
 export type LivePresenceStatus = 'off' | 'joining' | 'joined' | 'down';
 
 export interface LivePresence {
@@ -667,12 +667,23 @@ export function joinLivePresence(opts: {
    *  graphics are ready. Left out, the first call goes as the page joins. */
   ready?: () => boolean;
   /** Every entry on the topic, this page's own included, on each Presence sync. */
-  onPeers?: (peers: LiveEntry[]) => void;
+  onPeers: (peers: LiveEntry[]) => void;
   onStatus?: (status: LivePresenceStatus) => void;
+  /** The backend client; the tests hand in their own. */
+  client?: typeof getSupabase;
 }): LivePresence {
+  const client = opts.client ?? getSupabase;
   let closed = false;
   let channel: RealtimeChannel | null = null;
+  /** The channel has answered: this page may announce itself. */
   let joined = false;
+  /** The list of who is there has come for this join. The server sends it after its answer, and an
+   *  empty one too, so before it "nobody is here" is not known (#4741). */
+  let listed = false;
+  /** Joined, for the page: the channel has answered AND the list is in, in either order. */
+  const sayJoined = () => {
+    if (joined && listed) opts.onStatus?.('joined');
+  };
   let everJoined = false;
   let retryMs = RETRY_FIRST_MS;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -710,7 +721,7 @@ export function joinLivePresence(opts: {
 
   const open = async () => {
     retryTimer = null;
-    const sb = await getSupabase();
+    const sb = await client();
     if (closed) return;
     if (!sb) {
       opts.onStatus?.('off');
@@ -720,45 +731,49 @@ export function joinLivePresence(opts: {
       config: { private: true, presence: { key: liveInstanceId(), enabled: true } },
     });
     channel = ch;
-    const { onPeers } = opts;
-    if (onPeers) {
-      // THE PEERS ARE KEPT HERE, from the join and leave events, and NOT read off presenceState().
-      // supabase-js's presence adapter up to 2.110.2 rewrote the metas it held when it built its
-      // event payloads - it deleted their `phx_ref` in place - so once an entry had been re-tracked
-      // (an update is a join and a leave on the same key), the leave that should remove the old meta
-      // matched nothing, and presenceState() kept a ghost of every page that ever updated. Seen on
-      // the preview branch: a dashboard went on listing an output for good after it was closed. The
-      // ghosts also grew every page's heap for as long as it stayed on air (#1798); 2.110.9 copies
-      // the metas instead (scripts/realtime-presence-retrack.test.mjs). The events carry intact
-      // refs, so a map of ref to entry stays right either way; a key that presenceState() no longer
-      // has at all is dropped too, which is how a rejoin reconciles.
-      const byRef = new Map<string, { key: string; entry: LiveEntry }>();
-      const positions = createPositions();
-      const emit = () => {
-        const keys = new Set(Object.keys(ch.presenceState()));
-        for (const [ref, held] of byRef) if (!keys.has(held.key)) byRef.delete(ref);
-        onPeers([...byRef.values()].map((held) => positions.over(held.entry)));
-      };
-      ch.on('broadcast', { event: SCENE_EVENT }, (frame: { payload?: unknown }) => {
-        if (positions.hear(frame.payload)) emit();
-      });
-      type PresenceEvent = { key?: string; newPresences?: unknown[]; leftPresences?: unknown[] };
-      const refOf = (meta: unknown) => (meta as { presence_ref?: unknown } | null)?.presence_ref;
-      ch.on('presence', { event: 'join' }, (payload: PresenceEvent) => {
-        for (const meta of payload.newPresences ?? []) {
-          const ref = refOf(meta);
-          const entry = readLiveEntry(meta);
-          if (typeof ref === 'string' && entry) byRef.set(ref, { key: payload.key ?? '', entry });
-        }
-      });
-      ch.on('presence', { event: 'leave' }, (payload: PresenceEvent) => {
-        for (const meta of payload.leftPresences ?? []) {
-          const ref = refOf(meta);
-          if (typeof ref === 'string') byRef.delete(ref);
-        }
-      });
-      ch.on('presence', { event: 'sync' }, emit);
-    }
+    // THE PEERS ARE KEPT HERE, from the join and leave events, and NOT read off presenceState().
+    // supabase-js's presence adapter up to 2.110.2 rewrote the metas it held when it built its
+    // event payloads - it deleted their `phx_ref` in place - so once an entry had been re-tracked
+    // (an update is a join and a leave on the same key), the leave that should remove the old meta
+    // matched nothing, and presenceState() kept a ghost of every page that ever updated. Seen on
+    // the preview branch: a dashboard went on listing an output for good after it was closed. The
+    // ghosts also grew every page's heap for as long as it stayed on air (#1798); 2.110.9 copies
+    // the metas instead (scripts/realtime-presence-retrack.test.mjs). The events carry intact
+    // refs, so a map of ref to entry stays right either way; a key that presenceState() no longer
+    // has at all is dropped too, which is how a rejoin reconciles.
+    const byRef = new Map<string, { key: string; entry: LiveEntry }>();
+    const positions = createPositions();
+    const emit = () => {
+      const keys = new Set(Object.keys(ch.presenceState()));
+      for (const [ref, held] of byRef) if (!keys.has(held.key)) byRef.delete(ref);
+      opts.onPeers([...byRef.values()].map((held) => positions.over(held.entry)));
+    };
+    ch.on('broadcast', { event: SCENE_EVENT }, (frame: { payload?: unknown }) => {
+      // Kept until the list comes: it is no list of its own.
+      if (positions.hear(frame.payload) && listed) emit();
+    });
+    type PresenceEvent = { key?: string; newPresences?: unknown[]; leftPresences?: unknown[] };
+    const refOf = (meta: unknown) => (meta as { presence_ref?: unknown } | null)?.presence_ref;
+    ch.on('presence', { event: 'join' }, (payload: PresenceEvent) => {
+      for (const meta of payload.newPresences ?? []) {
+        const ref = refOf(meta);
+        const entry = readLiveEntry(meta);
+        if (typeof ref === 'string' && entry) byRef.set(ref, { key: payload.key ?? '', entry });
+      }
+    });
+    ch.on('presence', { event: 'leave' }, (payload: PresenceEvent) => {
+      for (const meta of payload.leftPresences ?? []) {
+        const ref = refOf(meta);
+        if (typeof ref === 'string') byRef.delete(ref);
+      }
+    });
+    ch.on('presence', { event: 'sync' }, () => {
+      if (closed || channel !== ch) return;
+      emit();
+      if (listed) return;
+      listed = true;
+      sayJoined();
+    });
     ch.subscribe((status) => {
       if (closed || channel !== ch) return;
       if (status === 'SUBSCRIBED') {
@@ -767,11 +782,12 @@ export function joinLivePresence(opts: {
         retryMs = RETRY_FIRST_MS;
         // A rejoin starts with no entry on the server: send it again even if nothing changed.
         lastSent = '';
-        opts.onStatus?.('joined');
+        sayJoined();
         touch();
         return;
       }
       joined = false;
+      listed = false;
       opts.onStatus?.('down');
       // Once joined, supabase-js rejoins by itself after an error or a timeout. It does not after
       // the server CLOSES the channel, and a join that never succeeded is left alone for a while
@@ -795,7 +811,7 @@ export function joinLivePresence(opts: {
       pagePresenceGate.cancel(gateKey);
       const ch = channel;
       channel = null;
-      if (ch) void getSupabase().then((sb) => sb?.removeChannel(ch));
+      if (ch) void client().then((sb) => sb?.removeChannel(ch));
     },
   };
 }
@@ -862,6 +878,37 @@ const NOT_LOADED_WHY =
 /** A heartbeat this much after the last announced output left counts as a new one, not that
  *  output's last beat: it allows for the two clocks it is compared across. */
 export const LEFT_MARGIN_MS = 5000;
+
+/** How old an output's check-in may be to say that it is still there after it left the live channel
+ *  (`checksInOffChannel`). It checks in every minute, 80 s after a beat that did not answer
+ *  (output/checkin.ts), and this page reads it every 30 s, so one missed beat still fits. One that
+ *  was sent nothing for 24 hours checks in every 5 minutes, and counts for part of that time only. */
+export const OFF_CHANNEL_FRESH_MS = 180_000;
+
+/**
+ * DOES AN OUTPUT STILL ANSWER, THOUGH THE LIVE CHANNEL LISTS NONE (#4740)? An output that lost only
+ * its Realtime connection goes on checking in with the server and takes commands by its 30 s poll,
+ * so a press does reach it. True only when every output this page saw has left the channel and the
+ * server has heard a check-in since. The check-in is the production's, not one output's: it cannot
+ * say which of them it was, so the red "lost" line of each stays as it is.
+ *
+ * The check-in's time is the server's and the leaving is this page's. A page clock that is slow can
+ * take a closed output's last check-in for a new one, so its age is also counted from when this page
+ * first read it (`readAt`), on one clock: the mistake ends after `OFF_CHANNEL_FRESH_MS`.
+ */
+export function checksInOffChannel(input: {
+  presence: LivePresenceStatus;
+  peers: readonly LiveEntry[];
+  seenAt: string | null;
+  /** When this page first read this `seenAt`, on its own clock. */
+  readAt: number;
+  outputLeftAt: number | null;
+  now: number;
+}): boolean {
+  if (input.presence !== 'joined' || input.outputLeftAt === null || input.peers.some((p) => p.kind === 'output')) return false;
+  const seen = input.seenAt ? Date.parse(input.seenAt) : NaN;
+  return seen > input.outputLeftAt + LEFT_MARGIN_MS && Math.max(input.now - seen, input.now - input.readAt) <= OFF_CHANNEL_FRESH_MS;
+}
 
 /**
  * THE HEALTH LINE, decided once for both surfaces.

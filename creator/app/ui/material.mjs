@@ -15,14 +15,14 @@ const EXAMPLES = ['A lower third for the host and guests of a talk show', 'A sco
 const ways = () => [
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void act('files'); } }, 'Files'),
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void openKits(); } }, 'Templates'),
-  make('button', { type: 'button', title: 'A ZIP with a template that was made elsewhere', onclick: () => { by('add').hidePopover(); void act('files', true); } }, 'SPX or OGraf'),
+  make('button', { type: 'button', title: 'A template that was made elsewhere, as a ZIP or an HTML file', onclick: () => { by('add').hidePopover(); void act('files', true); } }, 'SPX, OGraf, CasparCG or HTML'),
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); by('message').focus(); void act('ask', true); } }, 'Ask me questions first'),
 ];
 
 function drawGiven() {
-  const { given, ask, dropped, brand } = view;
-  if (!fresh('given', view.project.id, given, ask, dropped, brand)) return;
-  by('given').hidden = !given.length && !ask && !dropped && brand === null;
+  const { given, ask, dropped, brand, newer } = view;
+  if (!fresh('given', view.project.id, given, ask, dropped, brand, newer)) return;
+  by('given').hidden = !given.length && !ask && !dropped && brand === null && !newer;
   const away = (what, onclick) => make('button', { type: 'button', ariaLabel: `Take ${what} out of the message`, onclick }, '×');
   // What the person opened to read stays open when something else in the message changes.
   const open = by('given').querySelector('details')?.open ?? false;
@@ -33,6 +33,9 @@ function drawGiven() {
     }),
     ...(ask ? [make('span', { class: 'given' }, make('span', {}, 'Ask me questions first'), away('this', () => act('ask', false)))] : []),
     ...(dropped ? [make('span', { class: 'still' }, `${dropped.label} stays in the project.`, make('button', { type: 'button', class: 'quiet', onclick: () => act('erase', dropped.name) }, 'Delete it'))] : []),
+    ...(newer ? [make('span', { class: 'still' },
+      ...newer.instead.flatMap(({ id, name, graphics }) => [`${graphics === 1 ? '1 graphic still follows' : `${graphics} graphics still follow`} ${name}.`, make('button', { type: 'button', onclick: () => act('newer', newer.id, id) }, `Use ${newer.name} instead`)]),
+      make('button', { type: 'button', class: 'quiet', onclick: () => act('newer', newer.id, null) }, 'Keep the old one'))] : []),
     ...(brand === null ? [] : [make('details', { class: 'still', open }, make('summary', {}, 'This folder has its own brand file'), make('pre', {}, brand), make('button', { type: 'button', onclick: () => act('brand', brand) }, 'Follow it'))]),
   );
 }

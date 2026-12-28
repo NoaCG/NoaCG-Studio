@@ -11,6 +11,7 @@ import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typ
 import { writeWhole } from './history.mjs';
 import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
+import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
 import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip } from './show.mjs';
 import { styleFrom } from './style.mjs';
@@ -34,6 +35,9 @@ const CHECKS = 200;
 
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
+
+/** What can stand on the canvas while an agent works. They take turns, and a new person sees the first one first. */
+const LOOKS = ['dots', 'blocks', 'draft'];
 
 const STARTING = 'Starting. The first time can take a minute';
 
@@ -66,7 +70,7 @@ export class Workbench {
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
    *  that turned out to have no auto mode on this computer. */
-  #choices = { auto: true, pays: {}, messages: true, sounds: true, noAuto: {} };
+  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, look: null, noAuto: {} };
   #keeping = Promise.resolve();
 
   /**
@@ -118,6 +122,8 @@ export class Workbench {
       asks: Boolean(open && this.#strange(open)),
       messages: this.#choices.messages,
       sounds: this.#choices.sounds,
+      // Which drawing stands on the canvas while an agent works, or none.
+      building: this.#choices.building && (open?.look ?? this.#choices.look ?? LOOKS[0]),
       agents: this.#agents.map((one) => {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
@@ -137,6 +143,8 @@ export class Workbench {
       later: project?.later ?? [],
       style: open && styleFrom(project.style),
       state,
+      // The message that the agent works on. Work begins a moment before its entry is there.
+      asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
@@ -323,8 +331,14 @@ export class Workbench {
     this.onChange();
   }
 
-  /** Whether small messages come, or sounds, when an agent is done or waits. */
-  async setNews(what, on) { if (['messages', 'sounds'].includes(what)) await this.#choose({ [what]: on }); }
+  /** Whether small messages come, or sounds, when an agent is done or waits, and whether the canvas moves while it works. */
+  async setNews(what, on) { if (['messages', 'sounds', 'building'].includes(what)) await this.#choose({ [what]: on }); }
+
+  /** A new graphic gets another drawing than the one before it, in whatever project that was. */
+  #nextLook(open) {
+    open.look = LOOKS[(LOOKS.indexOf(this.#choices.look) + 1) % LOOKS.length];
+    void this.#choose({ look: open.look }).catch(() => { /* the same one again after a restart */ });
+  }
 
   /** How the microphone writes: 'here' with Creator's own engine, 'computer' with the dictation of the computer. */
   get dictates() { return this.#choices.dictates; }
@@ -766,7 +780,9 @@ export class Workbench {
     open.notice = null;
     // Said at once, so that a second message in this moment waits behind it.
     open.sending = true;
+    talk.asked = null;
     open.halted = false;
+    if (fresh || versions || !open.stage.graphics.length) this.#nextLook(open);
     try {
       this.#stopCheck(open);
       await open.line;
@@ -911,13 +927,28 @@ export class Workbench {
     await this.#follow(open);
   }
 
-  /** A graphic from elsewhere as a ZIP, in the format that it came in. Without `packed` only how it differs. */
+  /** A field that the person names, for a page that does not say it has one. No file changes by it. */
+  nameField(graphic, name, there) {
+    return this.#next(async (open) => {
+      const known = this.#knownOf(open).elsewhere[graphic];
+      if (known?.format !== 'html') return;
+      const wanted = String(name).trim();
+      if (there && !mayName(wanted)) throw new Error('A field cannot have this name.');
+      const fields = [...(known.fields ?? []).filter((one) => one !== wanted), ...(there ? [wanted] : [])].slice(-FIELDS);
+      await this.rememberFor(open.project.id, { elsewhere: { ...open.project.elsewhere, [graphic]: { ...known, fields } } });
+      await this.#follow(open);
+    });
+  }
+
+  /** A graphic from elsewhere as the file that it came as: a ZIP, or a single page. Without `packed` only how it differs. */
   async goesOut(graphic, packed = true) {
     const open = this.#need();
     const { names, elsewhere } = this.#knownOf(open);
     if (!elsewhere[graphic]) throw new Error('This graphic is not there any more');
     const { format, title, file = `${title}.zip` } = elsewhere[graphic];
-    return { format, file, ...await outAgain(path.join(open.project.folder, graphic), elsewhere[graphic], this.projects.came(open.project.id), graphic === '.' ? [...names.filter((name) => name !== '.'), FOLDER, RUNDOWN] : [], packed) };
+    const { page, ...out } = await outAgain(path.join(open.project.folder, graphic), elsewhere[graphic], this.projects.came(open.project.id), graphic === '.' ? [...names.filter((name) => name !== '.'), FOLDER, RUNDOWN] : [], packed);
+    // More files than one do not fit into a page.
+    return { format, file: elsewhere[graphic].single && !page ? `${title}.zip` : file, ...out };
   }
 
   /** The names of these graphics that no other graphic has. */

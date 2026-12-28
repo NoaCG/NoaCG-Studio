@@ -1,5 +1,5 @@
 import { said } from '../../control/practiceWords';
-import type { PinChip } from '../../control/pinChips';
+import type { PinChip, PinState } from '../../control/pinChips';
 
 /**
  * THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2): one compact chip per
@@ -13,27 +13,40 @@ export default function PinStrip({
   onPlay,
   onOut,
   onUnpin,
+  stateOf,
 }: {
   chips: readonly PinChip[];
   onPlay: (chip: PinChip) => void;
   onOut: (chip: PinChip) => void;
   /** Only a gone chip offers it here: a live target is unpinned from its own row's menu. */
   onUnpin: (chip: PinChip) => void;
+  /** Given, a chip says its state in words where the dot was (#4685, on trial). */
+  stateOf?: (chip: PinChip) => PinState | null;
 }) {
   if (chips.length === 0) return null;
   return (
     <div className="pd-pin-strip" data-testid="pin-strip">
-      {chips.map((c) => (
+      {chips.map((c) => {
+        const state = stateOf?.(c);
+        return (
         <div
           key={`${c.kind}:${c.id}`}
-          className={`pd-pin-chip${c.live ? ' live' : ''}${c.gone ? ' gone' : ''}`}
+          className={`pd-pin-chip${c.live ? ' live' : ''}${c.gone ? ' gone' : ''}${state ? ` is-${state.kind}` : ''}`}
           data-testid="pin-chip"
           data-kind={c.kind}
           data-id={c.id}
           data-live={c.live || undefined}
           title={c.gone ?? undefined}
         >
-          <span className="pd-pin-dot" role="img" aria-label={c.live ? said('On air') : 'Off air'} />
+          {stateOf ? (
+            state && (
+              <span className="pd-pin-state" role="img" aria-label={said(state.words)} title={said(state.words)} data-testid="pin-state">
+                {said(state.short)}
+              </span>
+            )
+          ) : (
+            <span className="pd-pin-dot" role="img" aria-label={c.live ? said('On air') : 'Off air'} />
+          )}
           <span className="pd-pin-name">{c.name}</span>
           {c.gone ? (
             <>
@@ -60,7 +73,8 @@ export default function PinStrip({
             </>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

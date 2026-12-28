@@ -182,8 +182,9 @@ test('M5: the walk-through ticks the OBS scene a source goes on program in, a sh
   // Shown inside the scene already on program, no name following: that scene, once the window passed.
   where = { current: 'Break' };
   hear({ type: 'active', on: true });
+  tick(OBS_SHARED_MS - 500);
   assert.equal(where.seen, undefined);
-  tick(OBS_ARRIVAL_MS + 50);
+  tick(600);
   assert.deepEqual(where.seen, ['Break']);
   // A cut away: the name, then the source leaves program. Never ticked.
   hear({ type: 'scene', name: 'Replay' }, 30_000);
@@ -229,6 +230,51 @@ test('M5: the walk-through ticks the OBS scene a source goes on program in, a sh
   }
   assert.equal(where.seen.length, OBS_SEEN_MAX);
   assert.equal(where.seen.at(-1), `S${OBS_SEEN_MAX - 1}`);
+});
+
+test('#4761: a stinger names the scene only when it ends: the scene it leaves is not ticked', () => {
+  let t = 0;
+  let where = {};
+  const hear = (event, after = 30) => {
+    t += after;
+    where = obsEvent(where, event, t);
+  };
+  // As measured in OBS 32.2.2 with a 1.87 s stinger: on program at its start, the name 2.1 s later.
+  for (const length of [1200, 2100, 4200]) {
+    where = { current: 'Gameplay' };
+    hear({ type: 'visible', on: true }, 60_000);
+    hear({ type: 'active', on: true });
+    hear({ type: 'tick' }, OBS_ARRIVAL_MS + 50);
+    hear({ type: 'scene', name: 'Desk' }, length - OBS_ARRIVAL_MS - 50);
+    assert.equal(where.seen, undefined, `${length} ms: nothing before the source has stayed`);
+    hear({ type: 'tick' }, OBS_ARRIVAL_MS + 50);
+    assert.deepEqual(where.seen, ['Desk'], `${length} ms`);
+    assert.equal(where.last, 'Desk');
+    // The stinger away: the name, then the source leaves at once. Nothing new.
+    hear({ type: 'scene', name: 'Break' }, 10_000);
+    hear({ type: 'visible', on: false });
+    hear({ type: 'active', on: false });
+    hear({ type: 'tick' }, OBS_SHARED_MS + 50);
+    assert.deepEqual(where.seen, ['Desk'], `${length} ms, left`);
+  }
+  // Shown inside the scene on program, then cut away two seconds later: that scene, not the next.
+  where = { current: 'Gameplay' };
+  hear({ type: 'active', on: true });
+  hear({ type: 'scene', name: 'Desk' }, 2000);
+  hear({ type: 'active', on: false });
+  assert.deepEqual(where.seen, ['Gameplay']);
+  // Hidden again a while after the stinger, before the tick ran: the scene it arrived in.
+  where = { current: 'Gameplay' };
+  hear({ type: 'active', on: true });
+  hear({ type: 'scene', name: 'Desk' }, 2000);
+  hear({ type: 'active', on: false }, OBS_ARRIVAL_MS + 20);
+  assert.deepEqual(where.seen, ['Desk']);
+  // OBS had named no scene yet.
+  where = {};
+  hear({ type: 'active', on: true });
+  hear({ type: 'scene', name: 'Desk' }, 2000);
+  hear({ type: 'tick' }, OBS_ARRIVAL_MS + 50);
+  assert.deepEqual(where.seen, ['Desk']);
 });
 
 test('M3: scene ids off the wire that name built-in object members are only ids', () => {

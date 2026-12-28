@@ -844,7 +844,8 @@ test('Focus competitor and Spotlight light a row on their first press on every t
       win.noacgDispatch('focus', { f3: '' });
       await settle();
       const blank = lit();
-      // A timing update while a row is in focus keeps the named row lit, held to the new order.
+      // A timing update while a row is in focus keeps the row the field names lit. When its
+      // competitor is gone, nobody is lit: never somebody else (#4753).
       win.update(JSON.stringify({ f2: 'AAA +0.000\\nBBB +1.000\\nCCC +2.000', f3: '2' }));
       await settle();
       const updated = lit();
@@ -942,7 +943,7 @@ test('Focus competitor and Spotlight light a row on their first press on every t
   expect(Object.keys(run.towers)).toEqual(['tt01', 'tt02', 'tt03', 'tt04']);
   for (const [id, tower] of Object.entries(run.towers)) {
     expect(tower.first, `${id}: the first Focus competitor press lights row 1`).toEqual({ state: 'focused', row: '1', spotlit: true });
-    expect(tower, id).toMatchObject({ past: true, below: '1', blank: '1', updated: '2', shrunk: '1', arrived: '2' });
+    expect(tower, id).toMatchObject({ past: true, below: '1', blank: '1', updated: '2', shrunk: null, arrived: '2' });
     expect(tower.back, `${id}: Back from a focused row levels the tower`).toEqual({ target: { main: 'enter' }, state: 'enter', row: null, spotlit: false });
     expect(tower.level, `${id}: an update never starts a focus`).toEqual({ state: 'level', row: null, spotlit: false });
     // Whole field stays for the playout environments that have no Back or Reset.
@@ -955,6 +956,175 @@ test('Focus competitor and Spotlight light a row on their first press on every t
     expect(podium.back, `${id}: Back from a lit podium levels the board`).toEqual({ target: { main: 'enter' }, state: 'enter', podiums: '/' });
     expect(podium.level, id).toEqual({ state: 'level', podiums: '/' });
     expect(podium.controls, id).toEqual(['spotlight', 'clear', 'final']);
+  }
+});
+
+test('the lit row stays with its competitor when the order changes, on every standings and tower (#4753)', async ({ page }) => {
+  // The field holds a name or a number. A number used to light its place again at every change, so
+  // an overtake moved the light to somebody else. Read as text, so a wrong row names itself.
+  test.setTimeout(120_000);
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const boards = [
+      ...['st01', 'st02', 'st03', 'st04'].map((id) => ({ id, event: 'highlight', state: 'highlighted', field: 'f4', cell: ' | 3 | 1' })),
+      ...['tt01', 'tt02', 'tt03', 'tt04'].map((id) => ({ id, event: 'focus', state: 'focused', field: 'f3', cell: ' | +1.0' })),
+    ];
+    const out = {};
+    for (const b of boards) out[b.id] = null;          // reported in this order, whatever ends first
+    await pool(boards.map((b) => async () => {
+      let { win, doc } = await boot(b.id);
+      const list = (...names) => names.map((name) => name + b.cell).join('\\n');
+      const send = (names, text) => win.update(JSON.stringify({ ...(names && { f2: list(...names) }), ...(text !== undefined && { [b.field]: text }) }));
+      const press = async (text) => { win.noacgDispatch(b.event, text === undefined ? undefined : { [b.field]: text }); await beat(); };
+      const beat = () => new Promise((r) => setTimeout(r, 60));
+      const rows = () => Array.from(doc.querySelectorAll('.results-board-row'));
+      // Who is lit, and whether the others fall back: "BEN" or "nobody, level".
+      const lit = () => {
+        const on = rows().filter((row) => row.classList.contains('results-board-row-on'));
+        const dim = rows().some((row) => Number(win.getComputedStyle(row).opacity) < 1);
+        return (on.map((row) => row.querySelector('.results-board-row-name').textContent).join('+') || 'nobody') + (dim ? '' : ', level');
+      };
+      // Only classes and dimming are read, so a press needs a moment, not its whole tween.
+      const start = async (names, text) => { send(names); await press(text); return lit(); };
+      const r = out[b.id] = {};
+      const three = ['ANNA', 'BEN', 'CARA'];
+      win.play();
+      await settle();
+
+      // The first press as the design ships, on somebody's own list, and an overtake after it.
+      send(three);
+      await press();
+      r.first = lit();
+      send(['BEN', 'ANNA', 'CARA']);
+      r.overtaken = lit();
+      // OGraf's skipAnimation: an update, then a snap to the state the board is in. No press.
+      send(['BEN', 'CARA', 'ANNA']);
+      win.noacgSnap({ main: b.state });
+      win.update('{}');
+      await beat();
+      r.settled = lit();
+      // The same number pressed again asks for that place again.
+      await press('1');
+      r.again = lit();
+      // A press settled at once is a press all the same.
+      await start(three, '1');
+      send(['BEN', 'ANNA', 'CARA']);
+      win.noacgDispatch(b.event, { [b.field]: '1' });
+      win.noacgSnap({ main: b.state });
+      await beat();
+      r.instant = lit();
+      // An overtake before the press is drawn: from another light, and from a level board.
+      r.sameFrame = [];
+      for (const state of [b.state, 'enter']) {
+        await start(three, '1');
+        win.noacgSnap({ main: state });
+        await beat();
+        win.noacgDispatch(b.event, { [b.field]: '2' });
+        send(['BEN', 'ANNA', 'CARA']);
+        await beat();
+        r.sameFrame.push(lit());
+      }
+      // Another number in an update asks for its place in the list as it is now.
+      send(null, '3');
+      r.changed = lit();
+
+      // The lit one leaves; a newcomer who comes later at that place is nobody's heir; it returns.
+      await start(three, '2');
+      send(['ANNA', 'CARA']);
+      r.left = lit();
+      send(['ANNA', 'DORA', 'CARA']);
+      r.newcomer = lit();
+      send(['ANNA', 'DORA', 'CARA', 'BEN']);
+      r.returned = lit();
+      // The lit name is corrected, then the whole list replaced: the light stays at its place.
+      await start(three, '2');
+      send(['ANNA', 'BENN', 'CARA']);
+      r.corrected = lit();
+      send(['EVE', 'FAY', 'GUS']);
+      r.replaced = lit();
+      // Emptied and filled again: the number is asked again.
+      win.update(JSON.stringify({ f2: '' }));
+      send(three);
+      r.refilled = lit();
+      // Rows that arrive one by one: a number past the end waits for its place.
+      win.update(JSON.stringify({ f2: '' }));
+      await press('2');
+      send(['ANNA']);
+      r.arriving = lit();
+      send(['ANNA', 'BEN']);
+      r.arrived = lit();
+      // Pressed before the new list is sent.
+      await start(three, '3');
+      send(['EVE', 'FAY', 'GUS']);
+      r.pressedFirst = lit();
+      // Past either end, and nothing typed.
+      r.ends = [await start(three, '99'), await start(three, '-4'), await start(three, '')];
+      // Two rows with one name keep the light on the same one of them.
+      await start(['TBD', 'ANNA', 'TBD'], '3');
+      send(['ANNA', 'TBD', 'TBD']);
+      r.twins = [lit(), rows().findIndex((row) => row.classList.contains('results-board-row-on')) + 1];
+
+      // A NAME, in any case and with spaces round it, through an overtake, an absence and a return.
+      r.named = await start(three, '  ben ');
+      send(['CARA', 'Ben', 'ANNA']);
+      r.namedMoved = lit();
+      send(['CARA', 'ANNA']);
+      r.namedLeft = lit();
+      send(['BEN', 'CARA', 'ANNA']);
+      r.namedBack = lit();
+      r.unknown = await start(three, 'BENNY');
+      r.accents = await start(['ANNA', 'POGA\\u010cAR'], 'poga\\u010dar');
+      // A name that is a number is a name first.
+      r.numberName = [await start(['7', '44', '1'], '1')];
+      send(['7', '44', '63']);
+      r.numberName.push(lit());
+      send(['1', '7', '44', '63']);
+      r.numberName.push(lit());
+      // Who a number found keeps the light when somebody with that number for a name joins.
+      await start(three, '2');
+      send(['ANNA', 'BEN', '2', 'CARA']);
+      r.numberJoins = lit();
+      // Back to the first step levels it, and an update to a level board lights nobody.
+      win.noacgSnap({ main: 'enter' });
+      await beat();
+      send(three, '2');
+      r.levelled = lit();
+
+      // An output loaded in the middle of it: a name finds its competitor, a number its place.
+      const loaded = async (text) => {
+        ({ win, doc } = await boot(b.id));
+        send(['BEN', 'ANNA', 'CARA'], text);
+        win.noacgSnap({ main: b.state });
+        await beat();
+        return lit();
+      };
+      r.loaded = [await loaded('ANNA'), await loaded('1')];
+      if (b.event === 'focus') {
+        // The shorthand a tower is typed in: the name is what is drawn, not the line.
+        win.update(JSON.stringify({ f2: 'MAX VERSTAPPEN +0.0\\nNORRIS +1.2' }));
+        await press('max verstappen');
+        r.shorthand = lit();
+      } else {
+        // A place without a team in it lights nobody.
+        win.update(JSON.stringify({ f2: 'ANNA | 3\\n| 2\\nCARA | 1' }));
+        await press('2');
+        r.gap = lit();
+      }
+    }), 8);
+    return out;
+  })()`) as Record<string, Record<string, unknown>>;
+
+  expect(Object.keys(run)).toEqual(['st01', 'st02', 'st03', 'st04', 'tt01', 'tt02', 'tt03', 'tt04']);
+  for (const [id, board] of Object.entries(run)) {
+    expect(board, id).toEqual({
+      first: 'ANNA', overtaken: 'ANNA', settled: 'ANNA', again: 'BEN', instant: 'BEN', sameFrame: ['BEN', 'BEN'], changed: 'CARA',
+      left: 'nobody, level', newcomer: 'nobody, level', returned: 'BEN', corrected: 'BENN', replaced: 'FAY',
+      refilled: 'BEN', arriving: 'ANNA, level', arrived: 'BEN', pressedFirst: 'GUS', ends: ['CARA', 'ANNA', 'ANNA'], twins: ['TBD', 3],
+      named: 'BEN', namedMoved: 'Ben', namedLeft: 'nobody, level', namedBack: 'BEN', unknown: 'nobody, level',
+      accents: 'POGAČAR', numberName: ['1', 'nobody, level', '1'], numberJoins: 'BEN', levelled: 'nobody, level', loaded: ['ANNA', 'BEN'],
+      ...(id.startsWith('tt') ? { shorthand: 'MAX VERSTAPPEN' } : { gap: 'nobody, level' }),
+    });
   }
 });
 

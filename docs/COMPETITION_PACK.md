@@ -49,7 +49,7 @@ Every branch in the pack is ONE state plus a field:
 
 - one `selected` state + a `winner` field (A/B) — not a state per side;
 - one `judged` state + a `verdict` field (correct/incorrect) — not a state per ruling;
-- one `spotlight` / `highlighted` state + a row number — not a state per row;
+- one `spotlight` / `highlighted` state + the row it names — not a state per row;
 - one reveal step + a `winner` index — not a state per nominee.
 
 Adding an eleventh team, a fifth nominee or a third ruling adds **no states**. The value rides
@@ -174,10 +174,10 @@ Controls: **Focus row** (payload `spotlight`) · **Show all rows**.
 `final` is what turns a standings board into FINAL standings: same rows, same columns, a
 different claim about them (`markFinal`, which clears a highlight: the leader's row is the one
 lit). It is the board's one STEP (`STANDINGS_STEPS`), so » Next and « Back walk the whole table
-and the final one, and Continue alone runs the board. `highlight` carries the 1-based row and
-starts at 1; a number past either end of the table lights the row at that end, so the press
-always shows. An empty table lights nothing until its rows arrive, and then the named row lights
-(#2271). Columns come from the operator's own header line, so one board serves
+and the final one, and Continue alone runs the board. `highlight` carries a team's name or
+its 1-based row, and starts at 1, so the first press shows. Who is lit when the table changes is
+under [the lit row](#the-lit-row). An empty table lights nothing until its rows arrive, and then the
+named row lights (#2271). Columns come from the operator's own header line, so one board serves
 a league table, a medal table and a race result.
 Controls: **Highlight row** (payload `highlight`) · **Final table**.
 
@@ -205,11 +205,10 @@ the session is still live is independent of it (a parallel `session` group), so 
 never disturbs where the caster's focus had got to. The order itself is one hidden textarea —
 one competitor per line, position taken from the line's place in the field, never sorted by the
 graphic — so a twenty-car grid is not twenty fields and nothing here ever disagrees with the
-timing feed over who is third. `focus` carries the competitor's 1-based row number and ships
-naming a row (1), so the first press lights a row; a number past either end of the order lights
-the row at that end. An empty order lights nothing until its rows arrive, and then the named row
-lights. An update while a row is in focus keeps the row the field names lit; an update to a level
-tower lights nothing (#2268). On the production page « Back from a focused row and
+timing feed over who is third. `focus` carries the competitor's name or 1-based row number and
+starts at 1, so the first press lights a row. An empty order lights nothing until its rows arrive,
+and then the named row lights. An update to a level tower lights nothing (#2268). Who is lit when
+the order changes is under [the lit row](#the-lit-row). On the production page « Back from a focused row and
 ⟲ Reset also level the tower, by snapping it to its first step. **Whole field** stays for the
 roster's reason: the per-graphic control page, an exported control panel, OGraf hosts and
 Companion have no Back or Reset.
@@ -220,6 +219,21 @@ The podium scoreboards (sb21, sb22, `podium-score`, outside this pack) follow th
 their **Spotlight** (payload `spotlight`) and keep **All level** for the same reason. The spotlit
 podium ships as 1; a number naming no podium with a contestant lights the nearest named podium
 before it, or the first named one (#2268).
+
+### The lit row
+
+On a standings board and a timing tower the light belongs to a competitor, not to a place in the
+list (`litRowJs`, #4753).
+
+- **A name** is lit wherever it stands, without regard to upper and lower case. When it is not in
+  the list, nobody is lit and no row is dimmed; when it comes back it is lit again. Every output
+  shows the same, one loaded in the middle of it too.
+- **A number** (an empty field reads as 1) is a place when it is asked: at the press, or when the
+  field changes. The light then follows the competitor who stood there. If that one leaves the list,
+  nobody is lit. If its name was corrected, or the whole list replaced, the light stays at the place.
+  A number past either end lights the row at that end, and a place without a team lights nobody.
+- **An output loaded while a number is lit** asks the number again, so after an overtake it can light
+  somebody else than the outputs that stayed up. Use the name when the order changes on air.
 
 ### Nominee reveal (`nominee-reveal`) — nominees → winner
 

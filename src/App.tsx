@@ -489,8 +489,9 @@ export default function App() {
           would unmount before it could be read (the "add to production dumps you in the canvas"
           defect). */}
       <StorageAlertDialog />
-      {/* Not over the Live dock (OS6) nor Operate: it would cover their Take and Out buttons. */}
-      {route.view !== 'dock' && route.view !== 'operate' && <AnalyticsConsentBanner />}
+      {/* Not over the Live dock (OS6), Operate or a production: it would cover their Take and Out
+          buttons. It asks again on Home, and Settings keeps the choice. */}
+      {route.view !== 'dock' && route.view !== 'operate' && route.view !== 'production' && <AnalyticsConsentBanner />}
       {/* A boot that could not use IndexedDB (blocked, wedged, or absent) says so once,
           honestly - model/durableStore.ts durableStoreHealth. Renders null on the healthy
           path, which is every ordinary browser. */}

@@ -8,17 +8,16 @@
 import { composeDocument } from '../../preview/composeDocument';
 import { measureDocument } from '../../preview/measureDocument';
 import { MEASURE_QUALIFY, type Measurement } from '../../control/cueAdjust';
+import type { DocumentStyle } from '../../control/cueStyle';
 import type { SpxTemplate } from '../../model/types';
 
 /** How long one cue may take before it has no measurement. */
 const MEASURE_CAP_MS = 5_000;
 
 /** The type and colour a document is told to draw in (previewProtocol.ts `style`). */
-export interface PreviewStyle {
+export interface PreviewStyle extends DocumentStyle {
   /** The style's identity (control/cueAdjust.ts `styleKey`), so a surface compares it, not the bytes. */
   id: string;
-  vars: Record<string, string> | null;
-  faces: string;
 }
 
 export function measureCue(template: SpxTemplate, values: Record<string, string>, style: PreviewStyle | null = null): Promise<Measurement | null> {
@@ -26,7 +25,7 @@ export function measureCue(template: SpxTemplate, values: Record<string, string>
     srcdoc: composeDocument(template, { liveControl: true }),
     size: template.resolution,
     values,
-    style: style ? { vars: style.vars, faces: style.faces } : null,
+    style: style ? { vars: style.vars, faces: style.faces, logo: style.logo } : null,
     capMs: MEASURE_CAP_MS,
   }, MEASURE_QUALIFY);
 }

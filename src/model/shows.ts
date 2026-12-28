@@ -567,8 +567,8 @@ export interface Show {
    *  older build reads and rewrites the record untouched. */
   look?: ProjectBrand;
   /** The BRAND this production is in, by saved-look id (model/brand.ts). The wizard's chooser
-   *  preselects it when a graphic is created FOR this production, and "Apply brand to all
-   *  graphics" sets it.
+   *  preselects it when a graphic is created FOR this production, and Setup's Look panel
+   *  sets it.
    *
    *  It sits BESIDE `look` rather than replacing it, and when both exist the REFERENCE wins: a
    *  reference stays right when the brand is edited, while `look` is a copy taken from whichever
@@ -585,6 +585,12 @@ export interface Show {
    *  signed-out hosted page or an offline export never needs a library lookup. ADDITIVE
    *  OPTIONAL: absent = off; an older build reads and rewrites the record untouched. */
   lookApplied?: true;
+  /** THE LOOK'S LOGO IS ON, OFF, OR NOT CHOSEN (#4758): `look.logo` then stands in for the design's
+   *  own picture in each graphic's slot for the organisation's logo, while the look is on. Absent =
+   *  nobody has chosen, which is every production from before the logo was part of the look: it keeps
+   *  the logos it has and publishes what it always did. The first turning on, brand pick or newest
+   *  version with a logo chooses it (`chooseLogo`); `false` is somebody's own Off and stays. */
+  lookLogo?: boolean;
   /** The graphic POOL — which templates the production can air, each once. The order here is
    *  authoring order, NOT the layer stack: a graphic airs on the layer NUMBER its own entry
    *  carries (`graphicLayer`), which is what every z-order consumer reads. */
@@ -4129,6 +4135,20 @@ export function setShowLook(showId: string, look: ProjectBrand | undefined): Sho
   });
 }
 
+/** The first time a look with a logo is asked for, its logo is part of it (`Show.lookLogo`). */
+function chooseLogo(show: Show): void {
+  if (show.lookLogo === undefined && show.look?.logo) show.lookLogo = true;
+}
+
+/** Turn the look's logo on or off, by hand. Nothing reaches air, as with the rest of the look. */
+export function setShowLookLogo(showId: string, on: boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (show.lookLogo === on) return false;
+    show.lookLogo = on;
+    return true;
+  });
+}
+
 /** TURN THE PRODUCTION LOOK ON OR OFF (phase 3). On writes `lookApplied` and, when given, the look
  *  it applies (the saved brand `brandId` names, copied here at activation); Off removes the
  *  activation only, keeping the look, so the join page and the wizard keep it. Nothing reaches air:
@@ -4142,6 +4162,7 @@ export function setShowLookApplied(showId: string, on: boolean, look?: ProjectBr
     }
     if (look) show.look = look;
     if (!show.look) return 'Choose a typeface or a brand first.';
+    chooseLogo(show);
     show.lookApplied = true;
     return true;
   });
@@ -4155,6 +4176,7 @@ export function editShowLook(showId: string, look: ProjectBrand, brandId?: strin
     const same = JSON.stringify(show.look ?? null) === JSON.stringify(look) && (brandId === undefined || (show.brandId ?? null) === brandId);
     if (same) return false;
     show.look = look;
+    if (brandId) chooseLogo(show);
     if (brandId) show.brandId = brandId;
     else if (brandId === null) delete show.brandId;
     return true;
@@ -4387,13 +4409,16 @@ export function setShowHostedSlug(showId: string, slug: string | undefined): Sho
 export function deleteShow(showId: string): Show[] {
   const all = loadAllShows();
   const show = all.find((s) => s.id === showId);
-  if (show) {
-    show.deleted = true;
-    show.graphics = [];
-    show.updatedAt = nowIso();
-  }
+  if (show) buryShow(show);
   saveAll(all);
   return all.filter((s) => !s.deleted);
+}
+
+/** Make a stored production the tombstone `deleteShow` leaves. */
+export function buryShow(show: Show): void {
+  show.deleted = true;
+  show.graphics = [];
+  show.updatedAt = nowIso();
 }
 
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). Answers

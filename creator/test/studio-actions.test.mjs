@@ -565,7 +565,7 @@ test('one that cannot be shown may be the wide one, so upright ones do not take 
 test('a stinger is offered for a transition, one at a time, and can be stopped', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-sting-'));
   after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  for (const [name, type] of [['wipe', 'transition'], ['strap', 'lower-third']]) {
+  for (const [name, type] of [['wipe', 'transition'], ['swoosh', 'transition'], ['strap', 'lower-third']]) {
     fs.mkdirSync(path.join(folder, name));
     fs.writeFileSync(path.join(folder, name, 'x.ograf.json'), JSON.stringify({ v_noacg: { type }, renderRequirements: [{ frameRate: { ideal: 25 } }] }));
   }
@@ -573,11 +573,12 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   const size = { width: 1920, height: 1080 };
   const drawn = [];
   let next;
+  let picked = '/sounds/whoosh.wav';
   const parts = (output) => ({
     ...rest,
-    bench: { ...bench, project: show, graphics: [{ name: 'wipe', title: 'Wipe', ...size }, { name: 'strap', title: 'Strap', ...size }, { name: 'theirs', title: 'Theirs', elsewhere: { format: 'ograf' }, ...size }], graphic: (name) => ({ folder: path.join(folder, name === 'theirs' ? 'wipe' : name) }), valuesOf: async () => ({ f0: 'x' }), rememberFor: async (_id, change) => { Object.assign(show, change); } },
+    bench: { ...bench, project: show, graphics: [{ name: 'wipe', title: 'Wipe', ...size }, { name: 'swoosh', title: 'Swoosh', ...size }, { name: 'strap', title: 'Strap', ...size }, { name: 'theirs', title: 'Theirs', elsewhere: { format: 'ograf' }, ...size }], graphic: (name) => ({ folder: path.join(folder, name === 'theirs' ? 'wipe' : name) }), valuesOf: async () => ({ f0: 'x' }), rememberFor: async (_id, change) => { Object.assign(show, change); } },
     studio: { onCopy: async (_project, [name], work) => work([path.join('copy', name)], 'beside') },
-    where: async (name) => path.join(root, name), sound: async () => '/sounds/whoosh.wav', shown: async () => ({ data: { f0: 'GOAL', gone: 'x' }, presses: [] }),
+    where: async (name) => path.join(root, name), sound: async () => picked, shown: async () => ({ data: { f0: 'GOAL', gone: 'x' }, presses: [] }),
     command: async () => ({ ok: true, output }),
     draw: async (what, how) => { drawn.push(what); how.onFrames(50); return next(how); },
   });
@@ -604,6 +605,28 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   const { program, rate, sound } = await actions.stings('wipe');
   assert.deepEqual([program, rate, sound], ['casparcg', '50i', 'whoosh.wav'], 'the show runs at the same the next time');
   assert.equal(await actions.stingersound('wipe', false), null);
+
+  // The agent made a sound: it is offered by itself, but not over what the person said.
+  const made = path.join(folder, 'wipe', 'agent.wav');
+  fs.writeFileSync(made, 'x');
+  assert.equal((await actions.stings('wipe')).sound, null, 'the person took the sound away');
+  assert.equal((await actions.stings('swoosh')).sound, null);
+  assert.equal((await actions.stings('wipe')).sound, null, 'also after a look at another transition');
+  const later = studioActions(parts('  stinger <dir|zip>')).actions;
+  await settled();
+  assert.equal((await later.stings('wipe')).sound, 'agent.wav');
+  next = async () => ({ ok: true, setup: [], notes: [] });
+  await later.stinger('wipe', 'obs', '50');
+  assert.equal(drawn.at(-1).sound, made, 'what the list showed is in the movie');
+  picked = null;
+  assert.equal(await later.stingersound('swoosh', true), null);
+  fs.writeFileSync(path.join(folder, 'swoosh', 'late.wav'), 'x');
+  assert.equal((await later.stings('swoosh')).sound, 'late.wav', 'closing the list of files chooses nothing');
+  picked = '/sounds/whoosh.wav';
+  await later.stingersound('wipe', true);
+  await later.stings('swoosh');
+  assert.equal((await later.stings('wipe')).sound, 'whoosh.wav', 'the person’s own choice stays');
+  fs.rmSync(made);
 
   next = async ({ signal }) => { actions.stopstinger(); return signal.aborted ? { ok: false, stopped: true, errors: [] } : { ok: false, errors: ['not stopped'] }; };
   assert.equal(await actions.stinger('wipe', 'obs', '50'), null);

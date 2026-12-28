@@ -42,8 +42,8 @@ Through the whole window, with the seven sentences as the microphone: one or two
 0.1 seconds after the second press. The help that browsers give to calls (against echo and noise) is off: it took the beginnings of
 words away.
 
-Licences: the model is CC BY 4.0 (the card of the export says so; the page of NVIDIA itself could not be opened from the
-cloud and has to be read before release). The engine is Apache 2.0. Both allow this use. CC BY asks that NVIDIA is named.
+Licences: the model is CC BY 4.0 ("Use of this model is governed by the CC-BY-4.0 license", NVIDIA's own page, read on 28
+December 2026). The engine is Apache 2.0. Both allow this use. CC BY asks that NVIDIA is named.
 
 ## Rules
 
@@ -155,10 +155,8 @@ that is not there.
 
 ## Open
 
-1. **Where the download comes from.** The file that was measured is replaced by its makers from time to time, and then the
-   checksum refuses it. An installed Creator knows only the addresses that it came with. Proposed: two addresses with the
-   same files from the first day, a fixed version on Hugging Face and our own copy as a file of a release, with NVIDIA
-   named. Putting up our own copy needs a yes. To try from GitHub's machines, since the cloud here cannot reach Hugging Face.
-   If the files are only there unpacked, the download is 671 MB and not 488.
-2. **The new privacy text** needs a yes before release.
+1. **Where the download comes from.** Our own copy, agreed: a release named `creator-speech-<version>` in this repository, made
+   by `release-creator-speech.yml` from the files of the makers, after a check against `creator/src/speech.json`. It names
+   NVIDIA, the licence and what was changed. Dictation is switched on once that release is there.
+2. **The new privacy text** is agreed and in Creator. The Privacy Policy of the site follows on release day.
 3. **The engine** comes from npm at a fixed version, with the checksum in Creator's own lock file, by the same press.

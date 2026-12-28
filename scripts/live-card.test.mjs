@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { cardFigure, cardTeamNames, liveCardLayout } = await import('../src/control/liveCard.ts');
+const { cardFigure, cardNameParts, cardTeamNames, liveCardLayout } = await import('../src/control/liveCard.ts');
 const { arrangeControls } = await import('../src/control/controlModel.ts');
 
 const field = (key, label, kind = 'text') => ({ key, label, kind, defaultValue: '' });
@@ -28,6 +28,15 @@ test('a button and a figure stand beside the team they are about, without repeat
   assert.deepEqual(rows(l), [['f0', 'f1', 'Goal'], ['f2', 'f3', 'Goal']]);
   assert.deepEqual(said(l.sections), ['Start clock'], 'a caption its buttons already say is left out');
   assert.equal(l.teams[0].numbers[0].words, null, 'a team\'s only figure needs no word');
+});
+
+test('teams made alike share their headings, and the press that raises a figure is told from the rest', () => {
+  const team = (n, name, score) => [goal(n, name, score), button(`undo${n}`, `-1 {${name}|${n}}`, 'Goals', { adjust: { [score]: -1 } }), button(`pen${n}`, `2:00 {${name}|${n}}`, 'Penalty'), button(`end${n}`, `end {${name}|${n}}`, 'Penalty')];
+  const l = layout([...team(1, 'f0', 'f1'), ...team(2, 'f2', 'f3')], HOCKEY);
+  assert.deepEqual(l.columns, [null, null, 'Penalty']);
+  assert.deepEqual(l.teams[1].sections.map((s) => s.controls.map((c) => !!c.raises)), [[true, false], [false, false]]);
+  assert.equal(layout([...team(1, 'f0', 'f1'), ...team(2, 'f2', 'f3').slice(0, 2)], HOCKEY).columns, null, 'one team has a group the other has not');
+  assert.equal(layout(PRESSES.slice(0, 2), HOCKEY).columns, null, 'no teams, no headings');
 });
 
 test('teams named only by the labels are rows too, with the figure their buttons move', () => {
@@ -103,6 +112,19 @@ test('a team reads its own name, its declared title when that is empty, and both
   assert.deepEqual(cardTeamNames(teams, { f0: 'TIM', f2: 'tim' }), ['Short name 1: TIM', 'Short name 2: tim']);
   assert.deepEqual(cardTeamNames(teams, null), ['Short name 1', 'Short name 2']);
   assert.deepEqual(cardTeamNames([{ nameField: 'constructor', title: 'A' }], {}), ['A']);
+});
+
+test('two names that begin alike are cut where they differ, at a word', () => {
+  const read = (...names) => cardNameParts(names).map(({ start, end }) => [start, end]);
+  assert.deepEqual(read('Northview Basketball Blue', 'Northview Basketball Gold', 'Harbour City'), [['Northview Basketball', ' Blue'], ['Northview Basketball', ' Gold'], ['Harbour City', '']]);
+  assert.deepEqual(read('Northview Blue', 'Northview Blues'), [['Northview', ' Blue'], ['Northview', ' Blues']]);
+  assert.deepEqual(read('Player 1: SAM', 'player 2: SAM'), [['Player', ' 1: SAM'], ['player', ' 2: SAM']]);
+  assert.deepEqual(read('Mannheim-Red Eagles', 'Mannheim-Blue Eagles'), [['Mannheim-', 'Red Eagles'], ['Mannheim-', 'Blue Eagles']]);
+  assert.deepEqual(read('Featherstonehaugh', 'Featherstonelow'), [['Featherstone', 'haugh'], ['Featherstone', 'low']]);
+  assert.deepEqual(read('Team\u{1F534}', 'Team\u{1F535}'), [['Team', '\u{1F534}'], ['Team', '\u{1F535}']]);
+  assert.deepEqual(read('Tigers', 'Timber', 'New York'), [['Tigers', ''], ['Timber', ''], ['New York', '']]);
+  assert.deepEqual(read('Northview', 'Northview United'), [['Northview', ''], ['Northview', ' United']]);
+  assert.deepEqual(read('Same Name', 'Same Name'), [['Same Name', ''], ['Same Name', '']]);
 });
 
 test('a figure the page does not know is a dash, never a number', () => {

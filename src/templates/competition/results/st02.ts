@@ -142,11 +142,11 @@ ${standingsStructureCss()}
 
 /* ── The highlight and the final mark (machine states, never data writes). ── */
 
-.${P}-spotlit .${P}-row {
+.${P}-lit .${P}-row {
   opacity: 0.42;
 }
 
-.${P}-spotlit .${P}-row-on {
+.${P}-lit .${P}-row-on {
   opacity: 1;
   background: rgba(10, 12, 16, 0.78);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);

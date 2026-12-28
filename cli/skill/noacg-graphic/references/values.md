@@ -41,6 +41,12 @@ checkbox starts empty. Say the rule to the user in a sentence ("points, then goa
 the sport has more than one. `noacg validate` warns `list-order` when a rule cannot be read; without a readable rule
 there is no checkbox. A list that a sheet fills keeps the order of the sheet.
 
+Rows move, so a row that is lit is found by its name, never by its number: a number lights whoever stands there
+after the next win. A ready design of the type `standings` needs two edits for this: write its columns into the
+title of `f2` (`Table (Team | W | L | +/- | PTS)`, the same names as in `f3`) and put the rule on the element `f2`.
+Its `f4`, "Highlighted row", takes the team's name; in a graphic made before that, `f4` is a number field: make it
+a text one that `highlightedRow()` in `js/template.js` looks up by name.
+
 Leave out of the operator's fields what nobody changes in a show: fixed words, "best of", round names.
 
 ## 2. The sheet
