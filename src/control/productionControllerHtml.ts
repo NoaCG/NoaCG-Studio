@@ -35,6 +35,7 @@ import {
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { NUMBER_COMMA_PAGE_JS } from './numberComma';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 import { NAME_BOX_PAGE_CSS, NAME_BOX_PAGE_JS } from './litNamesPageJs';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
@@ -659,6 +660,7 @@ ${RELAY_FOLLOW_PAGE_JS}
 // 45:00 goes on air with the next Stop. Judged from the log, never from the PROGRAM monitor, which lags.
 var refusals = relayFollowers(PAYLOAD.graphics);
 ${ADJUSTED_VALUE_PAGE_JS}
+${NUMBER_COMMA_PAGE_JS}
 ${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 // A graphic's clock on this field, the native one or a declared one (#769), whose box shows the plain

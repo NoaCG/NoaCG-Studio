@@ -998,6 +998,15 @@ test('the exported panel: a length emptied letter by letter leaves nothing half 
   await expect(box).toHaveValue('2');
   expect(await keptTyped(panel)).toEqual([null]);
   expect(await left()).toBeGreaterThan(780);
+
+  // A length that can be read two ways is refused (#4944): the one before it stands, and leaving keeps it.
+  await box.press('ControlOrMeta+a');
+  await box.pressSequentially('1,234');
+  await expect(panel.locator('[data-number-note]')).toBeVisible();
+  await expect(box).toHaveValue('2');
+  await box.press('Tab');
+  await expect(box).toHaveValue('2');
+  expect(await left()).toBeGreaterThan(780);
 });
 
 test('the exported panel: a match clock half typed is not kept once its Reset is pressed', async ({ page, context }) => {

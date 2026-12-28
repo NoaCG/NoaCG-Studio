@@ -129,6 +129,12 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
     setDraft(null);
   };
 
+  // Written by somebody else while this box is typed in: a refused figure goes back to it
+  // (control/numberComma.ts). An emptied box stands for '' where emptying is a value.
+  const committed = String(value);
+  const elsewhere =
+    draft === '' ? !!onEmpty && !setsClock && committed !== '' : draft !== null && (committed === '' || clampToField(d, Number(draft)) !== Number(value));
+
   const input = (
     <input
       className={box ? undefined : 'ctl-num'}
@@ -138,6 +144,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
       max={d.max}
       step={d.step}
       value={draft ?? String(value)}
+      data-value={elsewhere ? committed : undefined}
       data-testid={testId}
       onChange={(e) => {
         setDraft(e.target.value);
