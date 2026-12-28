@@ -11,6 +11,7 @@ import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversat
 import { knownIn, outAgain } from './elsewhere.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
+import { House } from './house.mjs';
 import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
@@ -102,6 +103,7 @@ export class Workbench {
     this.projects = new Projects({ data: path.join(options.data, 'projects'), documents: options.documents, ...(options.home && { home: options.home }) });
     /** What the person brings: files, tables, templates and earlier projects. */
     this.own = new Own(this, options.own);
+    this.house = new House(this);
   }
 
   get project() { return this.#open?.project ?? null; }
@@ -166,6 +168,7 @@ export class Workbench {
       // Half written by an agent is no fault yet.
       cannot: idle ? stage.failed : [],
       ...await this.own.view(project),
+      house: open && await this.house.view(project, idle, open.talk.ownRules),
       undo: idle && now > 0 ? steps[now].label : null,
       // The changes that are in the project now, by their time. One that was undone is missing.
       steps: steps.slice(0, now + 1).map(({ at }) => at),
@@ -561,6 +564,7 @@ export class Workbench {
       bare: project[REMEMBERED.bare],
       byHand: project[REMEMBERED.byHand],
       keepBare: (names, byHand) => this.rememberFor(id, { [REMEMBERED.bare]: names, [REMEMBERED.byHand]: byHand }),
+      house: () => this.house.of(project),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
       sessions: project.sessions,
@@ -731,6 +735,13 @@ export class Workbench {
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
+    // The list of a whole show waits for an answer, and this is it.
+    const { listed } = open.talk;
+    if (listed && !versions) {
+      const material = await this.own.take(open.project);
+      if (open.talk.listed === listed) return open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
+      this.own.giveBack(material, open.project.id);
+    }
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
@@ -852,6 +863,7 @@ export class Workbench {
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
       await this.#stayWith(open, agent);
       const brand = await this.own.brand(project);
+      const house = await this.house.of(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
       await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
@@ -873,6 +885,7 @@ export class Workbench {
       try {
         // What the agent wrote down is the person's. One that they did not agree to stays so.
         if (!brand || brand.agreed) await this.own.agree(project);
+        if (!house || house.agreed) await this.house.agree(project);
         await this.#keepOwed(open);
         await this.#found(open, checks);
       } catch (error) { if (talk.entries.at(-1).type !== 'trouble') open.notice = inWords(error); }
