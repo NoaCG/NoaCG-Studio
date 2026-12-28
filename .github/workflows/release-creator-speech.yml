@@ -1,0 +1,49 @@
+# Puts the speech model of NoaCG Creator's dictation on the releases page. Started by hand on main, once for each version
+# in creator/src/speech.json. Creator downloads the files from there and checks each against that list, so a release
+# is never replaced: a new model or engine is a new version with a tag of its own.
+#
+# A pre-release and never the repository's latest, because releases/latest is NoaCG Bridge.
+name: Release the speech model for NoaCG Creator
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release-creator-speech
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: The model, as its makers publish it
+        run: |
+          FROM=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+          mkdir -p "$RUNNER_TEMP/model"
+          curl -fsSL --retry 3 "$FROM/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2" | tar -xj --strip-components=1 -C "$RUNNER_TEMP/model"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/model/silero_vad.onnx" "$FROM/silero_vad.onnx"
+          node scripts/speech-parts.mjs "$RUNNER_TEMP/model" "$RUNNER_TEMP/files"
+      - name: Refuse files that are not the ones in Creator's list
+        run: |
+          diff <(git show HEAD:creator/src/speech.json | jq '[.version, .model.files]') <(jq '[.version, .model.files]' src/speech.json)
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "creator-speech-$(jq -r .version src/speech.json)" --target "$GITHUB_SHA" \
+            --title "Speech model for NoaCG Creator" --notes-file speech/notes.md --prerelease --latest=false \
+            "$RUNNER_TEMP"/files/*.gz speech/LICENCES.txt

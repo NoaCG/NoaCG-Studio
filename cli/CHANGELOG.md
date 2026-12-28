@@ -19,6 +19,8 @@ internal names.
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
+- **Your agent thinks of a table that orders itself for a small ranking too,** and for our ready standings designs. A
+  team that is lit stays lit when the rows move.
 
 - **The browser that checks a graphic has the network limits of NoaCG Creator's window.** While `validate`,
   `screenshot`, `inspect` and `stinger` look at a graphic, their browser connects to NoaCG's own page alone. Where
