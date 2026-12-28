@@ -54,11 +54,10 @@ export function stripLocalAssetTags(html: string): string {
     .replace(/<script\b[^>]*src=["'](?:\.\/)?(?:js\/|css\/)[^"']*["'][^>]*>\s*<\/script>/gi, '');
 }
 
-/** What a document drawn again and again needs beside the runtime. The elements made since it was first
- *  drawn are noted for the snap's reset (`ComposeOptions.redrawn`)
- *  as animRuntime.ts `noacgNoteAllInline` notes those that stood before: never what GSAP moved. An older
- *  saved runtime without notes is left as it is. And a match clock held on air is held here. For the
- *  inside of the control script. */
+/** What a document drawn again and again needs beside the runtime (`ComposeOptions.redrawn`), for the
+ *  inside of the control script. The elements made since it was first drawn are noted for the snap's
+ *  reset, as animRuntime.ts `noacgNoteAllInline` notes those that stood before: never what GSAP moved.
+ *  An older saved runtime without notes is left as it is. And a clock held on air is held here. */
 const REDRAWN_JS = `
   var stood = null;
   function noteStood() {
@@ -82,9 +81,11 @@ const REDRAWN_JS = `
       noacgInlineNoted.push(element);
     }
   }
-  /* A clock that runs here takes a held value as a correction and runs on from it: on air the press
-     that held it came first, and here only its value comes. */
-  function holdClock(data) {
+  /* What PROGRAM's clocks hold is taken as it is. On air the press that held one came first, and here
+     only its value comes: a match clock that runs here would run on from it, as from a correction, and
+     a time last sent before would be passed over as a resend, by a debate board's pair too. */
+  function holdClocks(data) {
+    if (typeof debateSent !== 'undefined' && debateSent) debateSent = { a: null, b: null };
     if (typeof matchClockEl !== 'function' || typeof matchClockOriginOf !== 'function' || typeof stopMatchClock !== 'function') return;
     var el = matchClockEl();
     var value = el && JSON.parse(data)[el.id];
@@ -152,7 +153,7 @@ export interface ComposeOptions {
    * draws a graphic that is on air around the selected cue. The reset inside a snap puts back only
    * the inline styles noted before the first cue, which is right for an output, whose document meets
    * that reset only when it is new. Here `update()` has made elements since (a score's digit), and
-   * theirs are noted before each snap, or they lose their size (#4825). A match clock's held value
+   * theirs are noted before each snap, or they lose their size (#4825). A clock's held value
    * holds it, since the press that stopped it never comes here (#4828). PROGRAM and the outputs
    * never set this.
    */
@@ -1003,7 +1004,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       }
       /* An update with no values (an appearance-only one, phase 3) merges nothing, so it leaves
          the values a refit gives the graphic as they were. */
-      if (msg.data != null) keepData(msg.data);${options.redrawn ? '\n      try { holdClock(msg.data); } catch (e) {}' : ''}
+      if (msg.data != null) keepData(msg.data);${options.redrawn ? '\n      try { holdClocks(msg.data); } catch (e) {}' : ''}
       try { window.update && window.update(dress(msg.data)); } catch (e) {}
     } else if (msg.cmd === 'play') {
       stepsUntil = 0;

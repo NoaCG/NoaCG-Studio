@@ -996,14 +996,22 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
 
 // A graphic drawn in PREVIEW behind another cue shows what PROGRAM shows of it: its match clock through
 // an Out, a Take and every clock button (#4828), and a score digit made since at its own size (#4825).
-test('a score bug on air shows the same time and the same digits in PREVIEW as in PROGRAM', async ({ page }) => {
+test('a score bug and a debate board on air show the same time and the same digits in PREVIEW as in PROGRAM', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
   await awaitDurableReady(page);
   const id = await page.evaluate(async (raw) => {
     const packs = await __noacgImport('/src/packs/graphicsPack.ts');
-    return (await packs.installPack(packs.parsePack(raw).pack!)).id;
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { addGraphicToShow, loadShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { id } = await packs.installPack(packs.parsePack(raw).pack!);
+    const { doc } = createGraphic(variantById('dc01')!.create({}), { name: 'Debate' });
+    addGraphicToShow(id, doc!.template, { graphicId: doc!.id });
+    const show = loadShows().find((s) => s.id === id)!;
+    upsertShow({ ...show, profile: { ...show.profile!, pinnedGraphics: [...(show.profile!.pinnedGraphics ?? []), 'Debate'] } });
+    return id;
   }, readFileSync(fileURLToPath(new URL('../public/packs/home-ground.noacgpack.json', import.meta.url)), 'utf8'));
   await settleDurableWrites(page);
   await page.goto(`/app#/production/${id}`);
@@ -1060,6 +1068,23 @@ test('a score bug on air shows the same time and the same digits in PREVIEW as i
   await expect.poll(() => left(air), { timeout: 20_000 }).toBe(0);
   await same('after a Reset of a running clock');
   expect(await left(behind), 'a clock at its start stands').toBe(0);
+
+  // A debate board's pair, whose Reset brings back the very time last sent.
+  const debate = page.locator('[data-testid="live-block"][data-graphic="Debate"]');
+  const times = (selector: string) => page.frameLocator(selector).locator('body').evaluate((body) =>
+    [...body.querySelectorAll('*')].filter((e) => !e.children.length && /^\d\d:\d\d$/.test(e.textContent!.trim())).map((e) => e.textContent!.trim()));
+  const [onAir, drawnAgain] = ['[data-testid="program-stage"] iframe[title="Debate"]', '[data-testid="preview-companion"][data-graphic="Debate"]'];
+  await cue('Debate').click();
+  await page.getByTestId('verb-take').click();
+  await cue('Line-ups').click();
+  const full = await times(onAir);
+  await debate.getByTestId('cue-action-switch').click();
+  await expect.poll(() => times(onAir), { timeout: 20_000 }).not.toEqual(full);
+  await page.waitForTimeout(3_000);
+  expect(await times(drawnAgain), 'the speaker counts').not.toEqual(full);
+  await debate.getByTestId('cue-action-reset').click();
+  await expect.poll(() => times(onAir), { timeout: 20_000 }).toEqual(full);
+  await expect.poll(() => times(drawnAgain), { timeout: 20_000, message: 'after a Reset of the pair' }).toEqual(full);
 });
 
 // ── A BUTTON THAT CARRIES A CLOCK TIME (#4546): the soccer set's score bug, as its set publishes it. ──
