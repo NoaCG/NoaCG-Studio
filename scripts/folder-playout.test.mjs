@@ -1,4 +1,4 @@
-// guards: src/control/serverPlayout.ts, src/control/folderAir.ts, src/control/folderStep.ts, src/control/cuePlayback.ts, src/control/serverState.ts, src/control/folderPlayout.ts, src/control/playoutSession.ts
+// guards: src/control/folderEnds.ts, src/control/serverPlayout.ts, src/control/folderAir.ts, src/control/folderStep.ts, src/control/cuePlayback.ts, src/control/serverState.ts, src/control/folderPlayout.ts, src/control/playoutSession.ts
 //
 // A FOLDER'S TAKE, run in Node with the Bridge faked (docs/CLIP_PLAYBACK_PLAN.md §6.4 to §6.6, phase
 // 4): what a Play-through folder sends and when it cannot go, Loop the folder on the page's side, Play
@@ -1489,4 +1489,301 @@ test('an All-together folder whose server cues all play on OBS waits on no Caspa
   assert.equal(togetherPlan([cue('o', 'o')], r(null)).ok, true);
   // With a CasparCG cue in it, it waits as before, named by that cue.
   assert.equal(togetherPlan([cue('o', 'o'), cue('vt', 'vt')], r({ state: 'server' })).reason, 'VT plays on the playout server, and NoaCG Bridge is not connected.');
+});
+
+// ── Out or All out on another page ends a waiting folder (#4862, evidence/fix-4862.md) ────────────
+
+const { canWait, createEndsBook, newEnds, readEnds, withEnds } = await import('../src/control/folderEnds.ts');
+const { takeCueItems } = await import('../src/control/cueItems.ts');
+
+const LATE = [graphic('strap', 'A'), { ...graphic('bug', 'A'), delayMs: 60_000 }];
+const POOL = ['Hairline', 'Bug', 'One', 'Two'];
+const ofPress = (of, id = 'p1') => ({ graphic: 'Two', msg: { t: 'stop', ends: { of, id } } });
+const theirs = () => false;
+
+/** One page of a published production over a server that keeps a revision per graphic, as
+ *  `control_send_seq` does: a page is refused where another page moved the graphic since it last heard,
+ *  an All out never. `seesUp`: whether the page has heard the graphic is on. */
+function serverOf() {
+  const rows = [];
+  const revs = {};
+  const on = {};
+  const pages = [];
+  const commit = (by, items) => {
+    for (const { graphic: g, msg } of items) {
+      const row = { graphic: g, msg, by };
+      rows.push(row);
+      revs[g] = rows.length;
+      if (msg.t === 'cue') on[g] = msg.cue;
+      for (const p of pages) if (p === by || p.hears) p.hear(row);
+    }
+  };
+  const join = (r) => {
+    const seen = {};
+    const me = {
+      r,
+      hears: true,
+      sent: {},
+      hear: (row) => {
+        seen[row.graphic] = rows.indexOf(row) + 1;
+        r.fp.hear([row], () => row.by === me);
+        if (row.msg.t === 'cue') r.live({ [row.graphic]: row.msg.cue ?? undefined });
+      },
+      readLog: () => rows.forEach((row) => me.hear(row)),
+      send: async (items, allOut = false) => {
+        for (const g of new Set(items.map((i) => i.graphic))) me.sent[g] = (me.sent[g] ?? 0) + 1;
+        r.log.push(`rows ${items.map((i) => `${i.graphic}:${i.msg.t}`).join('+')}`);
+        await settle();
+        if (!allOut && items.some((i) => (revs[i.graphic] ?? 0) > (seen[i.graphic] ?? 0) && rows[revs[i.graphic] - 1].by !== me)) return { ok: false, note: 'Another screen changed it.', stale: true };
+        commit(me, items);
+        return { ok: true, ...NONE_LEFT };
+      },
+    };
+    pages.push(me);
+    r.page.others = { graphics: POOL, readLog: () => me.readLog(), sendsOf: (g) => me.sent[g] ?? 0 };
+    r.page.send = (batches) => me.send(batches.flat());
+    r.page.takeGraphic = async (c, label) => {
+      r.log.push(`take ${c.id}`);
+      const seenEnds = r.fp.seenEnds();
+      const items = takeCueItems({ id: c.id, graphic: r.page.graphicOf(c), values: {} }).map((i) => (i.msg.t === 'cue' ? { ...i, msg: { ...i.msg, seen: seenEnds } } : i));
+      const sent = await me.send(items);
+      return sent.ok ? { ok: true, note: `✓ ${label}` } : sent;
+    };
+    return me;
+  };
+  return { rows, on, join, commit };
+}
+const NONE_LEFT = { skipped: [], superseded: [], pressedAgain: [] };
+
+/** Two pages on one folder; `due()` lets A's waits end. */
+function twoPages({ cues = LATE, folders = [TOGETHER], delay = 60_000 } = {}) {
+  const server = serverOf();
+  const waits = [];
+  const io = { later: (ms, run) => { if (ms >= 1000) waits.push(run); return () => {}; } };
+  const rigs = [0, 1].map(() => folderRig({ folders, cues: cues.map((c) => (c.delayMs ? { ...c, delayMs: delay } : c)), io }));
+  const [a, b] = rigs.map((r) => server.join(r));
+  const allOut = async (page) => {
+    const up = Object.keys(server.on).filter((g) => page.r.liveCue()[g]);
+    await page.r.fp.stopAll('all-out');
+    const ending = page.r.fp.endAll(up);
+    const items = [...withEnds(up.map((g) => clearCueItems(g)), ending?.ends ?? null), ...(ending?.graphics ?? []).map((g) => withEnds([clearCueItems(g)], { ...ending.ends, idle: true })[0])].flat();
+    if (items.length) await page.send(items, true);
+    return items;
+  };
+  return { server, a, b, allOut, due: async () => { waits.splice(0).forEach((run) => run()); await settle(); await settle(); } };
+}
+const { clearCueItems } = await import('../src/control/cueItems.ts');
+const quiet = async () => { for (let i = 0; i < 6; i += 1) await settle(); };
+
+for (const how of ['the folder\'s Out', 'All out', 'All out with nothing up yet']) {
+  test(`#4862: ${how} on another page: the waiting graphic never airs, whether its page heard the press or not`, async () => {
+    for (const hears of [true, false]) {
+      const nothingUp = how.endsWith('yet');
+      const w = twoPages({ cues: nothingUp ? LATE.map((c) => ({ ...c, delayMs: 60_000 })) : LATE });
+      const take = w.a.r.fp.take(TOGETHER);
+      await quiet();
+      assert.equal(w.server.on.Hairline, nothingUp ? undefined : 'strap');
+      w.a.hears = hears;
+      if (how.startsWith('All')) await w.allOut(w.b);
+      else await w.b.r.fp.out(TOGETHER);
+      await quiet();
+      assert.equal(w.a.r.fp.running('A'), !hears, 'a page that heard it lets the folder go at once');
+      await w.due();
+      await take;
+      await quiet();
+      assert.equal(w.server.on.Bug ?? null, null, `hears: ${hears}`);
+      assert.equal(w.server.on.Hairline ?? null, null);
+      if (hears) {
+        assert.ok(!w.a.r.log.includes('take bug'));
+        assert.match(w.a.r.notes.at(-1), /Opening: another screen took it off, so .*BUG (was|were) not sent\./);
+        assert.deepEqual(w.a.r.folders().takeMisses, {}, 'no miss is kept');
+      }
+    }
+  });
+}
+
+test('#4862: a new Take of the folder right after the Out airs, on either page, and a replay of the old press never ends it', async () => {
+  for (const who of ['a', 'b']) {
+    const w = twoPages();
+    const first = w.a.r.fp.take(TOGETHER);
+    await quiet();
+    await w.b.r.fp.out(TOGETHER);
+    await quiet();
+    const press = w.server.rows.find((row) => readEnds(row.msg));
+    const again = w[who].r.fp.take(TOGETHER);
+    await quiet();
+    w[who].r.fp.hear([press], theirs);
+    assert.equal(w[who].r.fp.running('A'), true, 'a replay ends nothing');
+    await w.due();
+    await Promise.all([first, again]);
+    assert.deepEqual([w.server.on.Hairline, w.server.on.Bug], ['strap', 'bug'], who);
+  }
+});
+
+test('#4862: a Take pressed while an old member\'s send is still out starts at once, and the old run ending does not end it', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: LATE.map((c) => ({ ...c, delayMs: 0 })) });
+  r.hold();
+  const old = r.fp.take(TOGETHER);
+  await settle();
+  r.fp.hear([ofPress('A')], theirs);
+  assert.equal(r.fp.running('A'), false);
+  const fresh = r.fp.take(TOGETHER);
+  await settle();
+  assert.equal(r.calls.length, 4, 'both members go again');
+  r.calls[0].resolve(); r.calls[1].resolve();
+  await old;
+  assert.equal(r.fp.running('A'), true, 'the new run is still sending');
+  assert.ok(!r.log.some((l) => l.startsWith('send')), 'what was sent is not taken back here');
+  r.calls[2].resolve(); r.calls[3].resolve();
+  await fresh;
+  assert.equal(r.fp.running('A'), false);
+});
+
+test('#4862: the second server clip and a waiting device cue are not sent; a folder of device cues only is told through a graphic to spare', async () => {
+  const lights = { id: 'osc', source: 'control', sourceId: 'osc', label: 'LIGHTS', values: {}, folderId: 'A', delayMs: 60_000, control: { kind: 'osc' } };
+  const r = folderRig({ folders: [TOGETHER], cues: [cue('vt', 'vt', 'A'), cue('bed', 'bed', 'A')] });
+  r.hold();
+  const run = r.fp.take(TOGETHER);
+  await settle();
+  r.fp.hear([ofPress('all')], theirs);
+  r.answer('take vt');
+  await run;
+  assert.deepEqual(r.log.filter((l) => l.startsWith('server')), ['server take vt "Take of VT" at 5001'], 'the second is not sent and the first not taken back');
+  const w = twoPages({ cues: [lights] });
+  void w.a.r.fp.take(TOGETHER);
+  await quiet();
+  await w.b.r.fp.out(TOGETHER);
+  await quiet();
+  assert.deepEqual(w.server.rows.map((row) => [row.graphic, row.msg.t, row.msg.ends?.idle]), [['Hairline', 'stop', true], ['Hairline', 'cue', true]]);
+  assert.equal(w.a.r.fp.running('A'), false);
+  await w.due();
+  assert.ok(!w.a.r.log.some((l) => l.startsWith('osc take')));
+});
+
+test('#4862: the Out of one cue, or of another folder, ends nothing; One-by-one is never ended', async () => {
+  const other = { id: 'B', name: 'Other', mode: 'together' };
+  const w = twoPages({ folders: [TOGETHER, other], cues: [...LATE, { ...graphic('g1', 'B') }, { ...graphic('g2', 'B'), delayMs: 60_000 }] });
+  const run = w.a.r.fp.take(TOGETHER);
+  await quiet();
+  await w.b.send(clearCueItems('Hairline'));
+  await w.b.r.fp.out(other);
+  await w.due();
+  await run;
+  assert.equal(w.server.on.Bug, 'bug');
+  const steps = { id: 'M', name: 'Steps', mode: 'manual' };
+  const r = folderRig({ folders: [steps], cues: [graphic('g1', 'M')] });
+  r.hold();
+  const step = r.fp.step(steps);
+  await settle();
+  r.fp.hear([ofPress('all')], theirs);
+  assert.equal(r.fp.running('M'), true);
+  r.answer('graphic');
+  await step;
+});
+
+test('#4862: a member that airs just as the folder\'s Out is pressed goes off; a new Take, another cue, or this page\'s own press stays', async () => {
+  // `meanwhile` runs after B pressed and before its `stop` of Bug lands.
+  const race = async (meanwhile) => {
+    const w = twoPages();
+    void w.a.r.fp.take(TOGETHER);
+    await quiet();
+    w.b.hears = false;
+    await w.server.commit(w.a, meanwhile(w));
+    await w.b.r.fp.out(TOGETHER);
+    await quiet();
+    return w.server.on.Bug;
+  };
+  const taken = (id, seen) => takeCueItems({ id, graphic: 'Bug', values: {} }).map((i) => (i.msg.t === 'cue' ? { ...i, msg: { ...i.msg, ...(seen ? { seen } : {}) } } : i));
+  assert.equal(await race(() => taken('bug')), null, 'the old member goes off');
+  assert.equal(await race(() => taken('bug', ['an-older-press'])), null, 'also when its page knew of another press');
+  assert.equal(await race(() => taken('someone-else')), 'someone-else', 'a cue outside the folder stays');
+  // A Take that knew of this very press: its id is minted at the press, so it is read off the book.
+  const w = twoPages();
+  void w.a.r.fp.take(TOGETHER);
+  await quiet();
+  w.b.hears = false;
+  w.server.commit(w.a, taken('old'));
+  w.b.readLog = () => {
+    w.server.commit(w.a, taken('bug', [...w.b.r.fp.seenEnds()]));
+    w.server.rows.forEach((row) => w.b.hear(row));
+  };
+  await w.b.r.fp.out(TOGETHER);
+  assert.equal(w.server.on.Bug, 'bug', 'a new Take stays');
+  assert.deepEqual(w.b.r.notes.at(-1), '✓ Out: Opening');
+  const own = twoPages();
+  void own.a.r.fp.take(TOGETHER);
+  await quiet();
+  own.b.hears = false;
+  own.server.commit(own.a, taken('bug'));
+  const read = own.b.readLog;
+  own.b.readLog = () => { read(); void own.b.send(taken('bug')); };
+  await own.b.r.fp.out(TOGETHER);
+  await quiet();
+  assert.equal(own.server.on.Bug, 'bug', 'this page took it again meanwhile');
+});
+
+test('#4862: a graphic that is up under somebody else\'s cue is left on, and the waiting member of the same graphic is still not sent', async () => {
+  const w = twoPages();
+  w.server.commit(w.b, takeCueItems({ id: 'foreign', graphic: 'Bug', values: {} }));
+  const run = w.a.r.fp.take(TOGETHER);
+  await quiet();
+  await w.b.r.fp.out(TOGETHER);
+  await w.due();
+  await run;
+  assert.equal(w.server.on.Bug, 'foreign');
+  assert.ok(!w.a.r.log.includes('take bug'));
+});
+
+test('#4862: reading the show anew ends a waiting All-together run, with the reason', async () => {
+  const w = twoPages();
+  const run = w.a.r.fp.take(TOGETHER);
+  await quiet();
+  w.a.r.fp.endWaiting('this page read the show again');
+  await run;
+  assert.match(w.a.r.notes.at(-1), /this page read the show again, so BUG was not sent/);
+});
+
+test('#4862: what All out adds: nothing without a folder that can wait, nothing unpublished, and only the message when pressed again at once', () => {
+  const plain = folderRig({ folders: [TOGETHER], cues: LATE.map((c) => ({ ...c, delayMs: 0 })) });
+  plain.page.others = { graphics: POOL, readLog() {}, sendsOf: () => 0 };
+  assert.equal(plain.fp.endAll([]), null);
+  const r = folderRig({ folders: [TOGETHER], cues: LATE });
+  assert.equal(r.fp.endAll([]), null, 'not published');
+  r.page.others = plain.page.others;
+  const first = r.fp.endAll(['Hairline']);
+  assert.deepEqual([first.graphics, first.ends.of], [['Bug'], 'all']);
+  assert.deepEqual(r.fp.endAll(['Hairline']).graphics, []);
+  assert.deepEqual(r.fp.endAll([]).graphics, ['Hairline'], 'one graphic carries it');
+  r.setClock(5000 + 5001);
+  assert.deepEqual(r.fp.endAll([], new Set(['Hairline'])).graphics, ['Bug']);
+  assert.equal(canWait({ id: 'x', name: 'x', mode: 'together' }, [cue('vt', 'vt'), graphic('g1')]), true, 'a clip goes first');
+  assert.equal(canWait({ id: 'x', name: 'x', mode: 'manual' }, LATE), false);
+});
+
+test('#4862: a Take names the last eight ending presses its page heard or made', () => {
+  const book = createEndsBook();
+  const mine = newEnds('A');
+  book.made(mine);
+  for (let i = 0; i < 9; i += 1) book.hear([ofPress('all', `h${i}`), ofPress('all', `h${i}`)], theirs);
+  assert.deepEqual(book.seen(), ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8']);
+  assert.deepEqual(book.hear([ofPress('A', 'own')], () => true), []);
+  assert.equal(readEnds({ t: 'stop', ends: 'junk' }), null);
+});
+
+test('#4862: a member whose own wait ended more than 4 s late is not sent; one behind a slow device still is', async () => {
+  let wall = 0;
+  const sent = [];
+  const send = (late) => ({
+    server: async () => ({ ok: true, note: '' }), graphic: async (g) => (sent.push(g.cue.id), { ok: true, note: '' }), control: async (c) => (sent.push(c.cue.id), (wall += 9000), { ok: true, note: '' }),
+    off: async () => {}, stopped: () => false, now: () => 0, wall: () => wall, wait: async (ms) => void (wall += ms + late),
+  });
+  const g = { ...graphic('g1'), delayMs: 1000 };
+  const osc = (id) => ({ cue: { id, source: 'control', sourceId: id, label: id.toUpperCase(), values: {} } });
+  const plan = (controls) => ({ server: [], graphics: [{ cue: g, graphic: 'One', layer: 1 }], controls });
+  let results = await runTogether(plan([]), send(4001));
+  assert.deepEqual(sent, []);
+  assert.deepEqual(results.map((m) => [m.ok, m.sent, m.note]), [[false, false, 'G1 was not sent: its time passed while this computer slept.']]);
+  results = await runTogether({ server: [], graphics: [], controls: [osc('o1'), osc('o2')] }, send(0));
+  assert.deepEqual(sent, ['o1', 'o2'], 'nine seconds behind the first is not late');
+  assert.equal(results.every((m) => m.ok), true);
 });

@@ -24,7 +24,9 @@ import type { PanelCapability, PanelGraphic, PanelOffer } from './panelActions';
 import { cueKind, isGraphicCue } from '../model/controlCue.ts';
 import { playsOut, readAuto } from '../model/cueEnd.ts';
 import { overlayBoundValues, type JsonValue } from '../model/productionData.ts';
-import { BURST_WINDOW_MS, allOutWaves } from './allOut.ts';
+import { ALL_OUT_ROWS_PER_WINDOW, BURST_WINDOW_MS, allOutWaves } from './allOut.ts';
+import { clearAllCueBatches } from './cueItems.ts';
+import { withEnds, type FolderEnds } from './folderEnds.ts';
 import { canonicalJson } from '../model/ografTyped.ts';
 import { contentHash } from '../model/contentHash.ts';
 import { changedNote, liveSelection } from './liveControls.ts';
@@ -56,7 +58,7 @@ export interface AgentPage {
   allOutKeeps: ReadonlySet<string>;
   /** Changes when somebody else moves the graphic (graphicVerbs.ts `movedBy`). */
   movedBy: (graphic: string) => string;
-  verbs: Pick<GraphicVerbs, 'takeGraphic' | 'outGraphic' | 'update' | 'next' | 'under'>;
+  verbs: Pick<GraphicVerbs, 'takeGraphic' | 'outGraphic' | 'update' | 'next' | 'under' | 'send'>;
   /** Only a published production's page has these, each read when it is asked. */
   air?: {
     /** The page has read what is on air and hears every change. */
@@ -69,6 +71,9 @@ export interface AgentPage {
     stops: () => number;
     /** What the page's own All out would clear, the scenes' graphics left out. */
     allOut: () => readonly string[];
+    /** End the folders still sending, here and on the other pages: what else goes off for it
+     *  (folderPlayout.ts `endAll`), or null. */
+    endFolders?: (up: readonly string[]) => { graphics: string[]; ends: FolderEnds } | null;
   };
   /** Only a page that practises has these. */
   practice?: PracticeDoor;
@@ -221,15 +226,24 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
     }
     if (press.verb === 'all-out') {
       const up = page.air?.allOut() ?? Object.keys(page.liveCue).filter((g) => page.liveCue[g] && !page.allOutKeeps.has(g));
-      if (up.length === 0) return page.air && !page.air.known() ? said('unknown', 'The page has not read what is on air.') : said('ran', 'No graphic was up.');
+      // Before the graphics that are up, so its number is the lower one: an All out stands over every
+      // earlier press of this page still on its way.
+      const ending = page.air?.endFolders?.(up) ?? null;
+      const others = ending?.graphics.length ? send(() => page.verbs.send(withEnds(clearAllCueBatches(ending.graphics), { ...ending.ends, idle: true }), 'All out', true)) : null;
+      if (up.length === 0) {
+        const sent = await others;
+        if (sent && !sent.ok) return said(sent.uncertain ? 'unknown' : 'failed', sent.note);
+        return page.air && !page.air.known() ? said('unknown', 'The page has not read what is on air.') : said('ran', 'No graphic was up.');
+      }
       // In the page's own waves: a stop and its marker each, so the user's next presses keep their room.
-      const waves = allOutWaves(up.map(() => 2));
+      const waves = allOutWaves(up.map(() => 2), Math.max(10, ALL_OUT_ROWS_PER_WINDOW - 2 * (ending?.graphics.length ?? 0)));
       const done = [];
       for (let wave = 0; wave <= waves[waves.length - 1]; wave += 1) {
         if (wave > 0) await new Promise((resolve) => setTimeout(resolve, BURST_WINDOW_MS));
-        done.push(...(await Promise.all(up.filter((_, i) => waves[i] === wave).map((g) => send(() => page.verbs.outGraphic(g))))));
+        done.push(...(await Promise.all(up.filter((_, i) => waves[i] === wave).map((g) => send(() => ending ? page.verbs.outGraphic(g, undefined, ending.ends) : page.verbs.outGraphic(g))))));
       }
-      const failed = done.find((r) => !r.ok);
+      const last = await others;
+      const failed = done.find((r) => !r.ok) ?? (last && !last.ok ? last : undefined);
       return failed ? said(failed.uncertain ? 'unknown' : 'failed', failed.note) : said('ran');
     }
     if (press.verb === 'action') {

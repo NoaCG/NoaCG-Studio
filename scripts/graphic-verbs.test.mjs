@@ -6011,3 +6011,83 @@ test('a figure this page\'s own Undo put back while a press was out is no newer 
     assert.deepEqual(r.log.filter(([k]) => k === 'writeLive'), undone ? [['writeLive', 'b1', '{"home":"8"}']] : []);
   }
 });
+
+// ── All out also ends the folders of every page (#4862, evidence/fix-4862.md F2, F8, F9) ─────────
+
+const ENDS = { of: 'all', id: 'press-1' };
+/** All out over Strap, with a folder that could still send Clock. */
+const endingRig = (more = {}) => {
+  const r = rig({ liveCue: { Strap: 'c1' }, ...more });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r.page.endFolders = (clears) => (r.log.push(['endFolders', clears.join(',')]), { graphics: ['Clock'], ends: ENDS });
+  return r;
+};
+
+test('#4862: All out clears first and ends the folders last, in one press, and waits only for the clears', async () => {
+  const r = endingRig();
+  const clearing = r.verbs.allOut();
+  await settle();
+  assert.equal(r.sends.length, 1, 'one press');
+  const [send] = r.sends;
+  assert.deepEqual(send.batches.map((b) => b.map((i) => [i.graphic, i.msg.t, i.msg.ends])), [
+    [['Strap', 'stop', ENDS], ['Strap', 'cue', ENDS]],
+    [['Clock', 'stop', { ...ENDS, idle: true }], ['Clock', 'cue', { ...ENDS, idle: true }]],
+  ]);
+  assert.equal(send.allOut, true);
+  assert.equal(send.batches[1][0].msg.sound, false);
+  send.onLanded(1, { ...noneLeft });
+  await clearing;
+  assert.deepEqual(r.liveCue(), {}, 'the marker of what was up is answered by its own batch');
+  assert.deepEqual(r.log.filter(([k]) => k === 'headsStillOn').map((l) => l[2]), ['Strap'], 'only what was up is judged');
+  assert.deepEqual(r.log.filter(([k]) => k === 'clearing'), [['clearing', true], ['clearing', false]]);
+  assert.deepEqual(r.notes, []);
+  // The rest failing says so, and takes nothing off CasparCG.
+  send.stillSending?.();
+  send.answer.reject(Object.assign(new Error('offline'), { landed: 1 }));
+  await settle();
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /^What a folder was still to send may go on air/);
+  assert.deepEqual(r.liveCue(), {});
+});
+
+test('#4862: an All out whose clears fail says it as before, though it also ended folders', async () => {
+  const r = endingRig();
+  const clearing = r.verbs.allOut();
+  await settle();
+  r.sends[0].answer.reject(new Error('offline'));
+  await clearing;
+  assert.deepEqual(r.notes, ['bridge: All out failed: offline']);
+  assert.deepEqual(r.liveCue(), { Strap: 'c1' });
+});
+
+test('#4862: with nothing up, All out sends only the message, without Clearing…; with no folder to end, exactly today\'s rows', async () => {
+  const r = rig();
+  r.heads.say = new Map([['Strap', false], ['Score', false], ['Clock', false]]);
+  r.page.endFolders = () => ({ graphics: ['Clock'], ends: ENDS });
+  await r.verbs.allOut();
+  assert.deepEqual(r.sends.map((s) => [s.allOut, s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`).join()]), [[true, 'Clock:stop,Clock:cue']]);
+  assert.ok(!r.log.some(([k]) => k === 'clearing'));
+  const plain = endingRig();
+  plain.page.endFolders = () => null;
+  void plain.verbs.allOut();
+  await settle();
+  assert.equal(plain.sends[0].batches.length, 1);
+  assert.ok(plain.sends[0].batches[0].every((i) => !('ends' in i.msg)));
+  const unpublished = endingRig({ published: null });
+  await unpublished.verbs.allOut();
+  assert.ok(!unpublished.log.some(([k]) => k === 'endFolders'));
+});
+
+test('#4862: a Take names the ending presses this page knows, an Out and a page that knows none do not; sends are counted per graphic', async () => {
+  let known = [];
+  const r = rig({ ioWith: { seenEnds: () => known } });
+  const marker = () => r.sends.at(-1).batches.flat().find((i) => i.msg.t === 'cue').msg;
+  void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'cue', cue: 'c1' } }]], 'Take');
+  assert.ok(!('seen' in marker()));
+  known = ['p1', 'p2'];
+  void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'cue', cue: 'timed' } }]], 'Take');
+  assert.deepEqual([marker().seen, marker().auto?.then], [['p1', 'p2'], 'out']);
+  void r.verbs.send([[{ graphic: 'Strap', msg: { t: 'cue', cue: null } }]], 'Out');
+  assert.ok(!('seen' in marker()));
+  assert.deepEqual([r.verbs.sendsOf('Strap'), r.verbs.sendsOf('Clock')], [3, 0]);
+});

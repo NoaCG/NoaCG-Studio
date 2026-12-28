@@ -311,6 +311,23 @@ test('AC-9: All out of many graphics leaves in the page\'s own waves', async (t)
   assert.equal(calls.length, 26);
 });
 
+test('#4862: All out ends the folders of every page, before the Outs of what is up, and also with nothing up', async () => {
+  const { page, press, calls, now } = onAir();
+  const ends = { of: 'all', id: 'p1' };
+  const asked = [];
+  page.air.endFolders = (up) => (asked.push([...up]), { graphics: ['Late'], ends });
+  page.verbs.send = async (batches, label, allOut) => (calls.push(['send', label, allOut, ...batches.flat().map((i) => `${i.graphic}:${i.msg.t}:${i.msg.ends.idle}`)]), { ok: true, skipped: [], superseded: [], pressedAgain: [] });
+  page.verbs.outGraphic = async (graphic, _say, named) => (calls.push(['out', graphic, named?.id]), { ok: true, note: '' });
+  assert.deepEqual(await press('all-out').then((r) => [r.outcome, r.note]), ['ran', 'No graphic was up.']);
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  const message = ['send', 'All out', true, 'Late:stop:true', 'Late:cue:true'];
+  assert.deepEqual(calls, [message, message, ['out', 'Name', 'p1']]);
+  assert.deepEqual(asked, [[], ['Name']]);
+  page.verbs.send = async () => ({ ok: false, note: 'offline' });
+  assert.equal((await press('all-out')).outcome, 'failed', 'a message that did not go is not a press that ran');
+});
+
 test('AC-9: a press given up is not known, and one given up before it was judged never leaves', async () => {
   const { page, press, calls, giveUp } = onAir();
   page.verbs.takeGraphic = async () => { giveUp(); return { ok: false, note: 'stopped' }; };
