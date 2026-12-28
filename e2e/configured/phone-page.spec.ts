@@ -104,13 +104,12 @@ async function hold(phone: Page, testId: string, ms = 1_300) {
   const box = (await phone.getByTestId(testId).boundingBox())!;
   await phone.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await phone.evaluate((id) => {
-    const w = window as unknown as { __h: unknown[] }; w.__h = [];
+    const w = window as unknown as { __h: unknown[] }; const mine: unknown[] = []; w.__h = mine;
     const t0 = performance.now();
     const at = () => Math.round(performance.now() - t0);
     const b = document.querySelector(`[data-testid="${id}"]`)!;
-    for (const t of ['pointerdown', 'pointerup', 'pointerleave', 'pointercancel', 'blur']) b.addEventListener(t, (e) => w.__h.push([t, at(), Math.round(e.timeStamp - t0)]), true);
-    new MutationObserver(() => w.__h.push([(b as HTMLButtonElement).disabled ? 'off' : 'on', b.className.includes('holding') ? 'holding' : '', b.isConnected, at()])).observe(b.parentElement!, { childList: true, subtree: true, attributes: true });
-    new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__h.push(['busy', Math.round(e.startTime - t0), Math.round(e.duration)]))).observe({ entryTypes: ['longtask'] });
+    for (const t of ['pointerdown', 'pointerup', 'pointerleave', 'pointercancel', 'blur']) b.addEventListener(t, (e) => { if (w.__h === mine) w.__h.push([t, at(), Math.round(e.timeStamp - t0)]); }, true);
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => mine.push(['busy', Math.round(e.startTime - t0), Math.round(e.duration)]))).observe({ entryTypes: ['longtask'] });
   }, testId);
   await phone.mouse.down();
   await phone.waitForTimeout(ms);
