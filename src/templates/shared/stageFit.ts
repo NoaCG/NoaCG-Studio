@@ -358,6 +358,11 @@ function stagedLines() {
 }
 
 ${STAGE_FIT_HEAD_V2}  for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
+  // A line fitted early can lose width to one fitted after it (the columns of a bracket share the
+  // panel), wrap again inside its pin and lie on the line below. Such a line is fitted once more.
+  for (var j = 0; j < lines.length; j++) {
+    if (lines[j].style.height && stageOutgrown(lines[j])) fitOneStagedLine(lines[j]);
+  }
   holdStageStrips(lines);
   holdStageHeight();
 }
@@ -448,6 +453,40 @@ function stageRowCount(el) {
     if (rects[i].width > 0 && tops.indexOf(t) < 0) tops.push(t);
   }
   return tops.length || 1;
+}
+
+// Whether the wrapped rows need more height than the line's box has. Counted in ROWS: two tight rows
+// can stand well past the box and still report less than half a row of \`scrollHeight\`, because the
+// box's own padding, or the room its one row had to spare, swallows the difference.
+function stageOutgrown(el) {
+  var rows = stageRowCount(el);
+  if (rows < 2) return false;
+  var cs = window.getComputedStyle(el);
+  var need = rows * stageLineHeight(el, cs, parseFloat(cs.fontSize)) +
+    (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) +
+    (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+  return need > stageLayoutHeight(el, cs) + 1;
+}
+
+// HOW FAR A WORD OUTGREW ITS LINE: the width of the widest word that broke over two rows, against
+// the line's own, and 1 when none broke. A broken word fits the width by definition, so nothing else
+// here sees it: "PARLIAMENTAR / Y ELECTION" stood in ss02's two rows at full size. A word ends at a
+// space, a hyphen or a slash, and scripts written without spaces are left alone.
+function stageBrokenWord(el, limit, turn) {
+  var text = el.firstChild;
+  if (!(limit > 0) || !text || text.nodeType !== 3 || !document.createRange) return 1;
+  var range = document.createRange();
+  var words = /[^\\s\\-\\u2010-\\u2015\\/\\u00ad\\u200b\\u0e00-\\u0e7f\\u3000-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uffef]{2,}/g;
+  var worst = 1;
+  for (var m = words.exec(text.data); m; m = words.exec(text.data)) {
+    range.setStart(text, m.index);
+    range.setEnd(text, m.index + m[0].length);
+    var rects = range.getClientRects();
+    var width = 0;
+    for (var i = 0; i < rects.length; i++) width += stageRectWidth(rects[i], turn);
+    if (rects.length > 1 && Math.abs(rects[rects.length - 1].top - rects[0].top) > rects[0].height / 2) worst = Math.max(worst, 1.01 * width / limit);
+  }
+  return worst;
 }
 
 // THE TURN A LINE STANDS UNDER: every transform from it to the top, as the four numbers of one
@@ -731,7 +770,7 @@ function fitOneStagedLine(el) {
     // there on screen. What it has to fit inside is the furniture around it.
     var wideBy = 1;
     var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el), turn);
-    if (limit > 0) wideBy = stageTextWidth(el, turn) / limit;
+    if (limit > 0) wideBy = Math.max(stageTextWidth(el, turn) / limit, stageBrokenWord(el, limit, turn));
     if (tallBy <= 1.005 && wideBy <= 1.005) break;    // it fits - leave the size alone
     var current = parseFloat(window.getComputedStyle(el).fontSize);
     // A wrapped block's height falls with the SQUARE of the size (shorter text, shorter rows),
@@ -751,13 +790,13 @@ function fitOneStagedLine(el) {
   // on al09). The panel already lets go at this point (holdOneStageBox writes a floor, not a
   // height), so the line lets go too: the mask grows to the words, and the panel grows only when
   // the mask has no room of its own to give. Only ever past the floor, so every value that fits
-  // keeps exactly the reserve it had. A whole row has to be spilling, not a pixel of rounding or a
-  // box's own padding, and a line that governs itself (a drawn tile, \`limitW\`) keeps its tile.
+  // keeps exactly the reserve it had. A row has to be spilling, not a pixel of rounding or a box's
+  // own padding, and a line that governs itself (a drawn tile, \`limitW\`) keeps its tile.
   if (!limitW && !multicol && !oneRowFigure && over > 0) {
     var atCs = window.getComputedStyle(el);
     var atSize = parseFloat(atCs.fontSize);
     var spill = el.scrollHeight - over;
-    if (atSize <= floor + 0.01 && spill > stageLineHeight(el, atCs, atSize) / 2) el.style.height = '';
+    if (atSize <= floor + 0.01 && (spill > stageLineHeight(el, atCs, atSize) / 2 || stageOutgrown(el))) el.style.height = '';
   }
   // A LINE THAT TRIMS ITSELF, AND PAINTS NOTHING, LETS GO THE SAME WAY. A scoreboard name capped at
   // a width hides its own overflow, so once it wraps past the floor the pin above does not bleed a
