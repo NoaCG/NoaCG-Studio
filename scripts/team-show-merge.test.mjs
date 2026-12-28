@@ -704,8 +704,8 @@ test('two people choosing the quiet feed warning: the later start stands and not
 });
 
 test('the look\'s logo being on merges beside another edit of the look, and theirs stands when both chose (#4758)', () => {
-  const base = show([], { lookLogo: true });
-  const { lookLogo: _none, ...never } = base;
+  const never = show([]);
+  const base = { ...never, lookLogo: true };
   const beside = mergeTeamShow(base, { ...base, lookLogo: false }, { ...base, lookApplied: true }, AT);
   assert.deepEqual([beside.doc.lookLogo, beside.doc.lookApplied, beside.lost], [false, true, []]);
   const both = mergeTeamShow(never, { ...never, lookLogo: false }, { ...never, lookLogo: true }, AT);

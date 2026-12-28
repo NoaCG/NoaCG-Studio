@@ -567,8 +567,8 @@ export interface Show {
    *  older build reads and rewrites the record untouched. */
   look?: ProjectBrand;
   /** The BRAND this production is in, by saved-look id (model/brand.ts). The wizard's chooser
-   *  preselects it when a graphic is created FOR this production, and "Apply brand to all
-   *  graphics" sets it.
+   *  preselects it when a graphic is created FOR this production, and Setup's Look panel
+   *  sets it.
    *
    *  It sits BESIDE `look` rather than replacing it, and when both exist the REFERENCE wins: a
    *  reference stays right when the brand is edited, while `look` is a copy taken from whichever

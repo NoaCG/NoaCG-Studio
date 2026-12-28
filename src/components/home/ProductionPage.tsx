@@ -3623,6 +3623,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lookOpen, panelLook, show?.graphics, show?.cues, show?.lookLogo, poolTemplates, styleCtx.imported],
   );
+  /** Compared by content, a logo's and a typeface's bytes among it: once per change, never per render. */
+  const newerBrand = useMemo(
+    () => lookOpen && !!show && brandIsNewer(show, savedBrands),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lookOpen, show?.look, show?.brandId, savedBrands],
+  );
   const lookWrite = (result: { shows: Show[]; error: string | null }) => {
     setShows(result.shows);
     if (!result.error) verbs.looksEdited(cues);
@@ -7215,7 +7221,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               const saved = savedBrands.find((b) => b.id === brandId);
               if (saved) lookWrite(editShowLook(show.id, structuredClone(saved.brand), brandId));
             }}
-            newerBrand={brandIsNewer(show, savedBrands)}
+            newerBrand={newerBrand}
             logoOn={!!show.lookLogo}
             setLogoOn={(on) => lookWrite(setShowLookLogo(show.id, on))}
             edit={(next) => lookWrite(editShowLook(show.id, next, null))}
