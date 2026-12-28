@@ -229,9 +229,12 @@ export function readAction(body: Record<string, unknown>): VmixAction {
     throw new UsageError('A guarded vMix player action requires its expected playback instance.');
   }
   const means = a.expectedInstance;
-  if (means !== undefined && (slot.adapter !== 'ograf' || (a.verb !== 'update' && a.verb !== 'next' && a.verb !== 'out') || typeof means !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(means))) {
-    throw new UsageError('Only an update, next or out on an ograf slot names the instance it expects.');
+  const casparOut = slot.adapter === 'casparcg' && a.verb === 'out';
+  if (means !== undefined && !casparOut && (slot.adapter !== 'ograf' || (a.verb !== 'update' && a.verb !== 'next' && a.verb !== 'out'))) {
+    throw new UsageError('Only an update, next or out on an ograf slot, or an out on a casparcg slot, names the instance it expects.');
   }
+  if (means !== undefined && (typeof means !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(means))) throw new UsageError('An expected instance is an instance id.');
+  if (a.expectedCue !== undefined && !casparOut) throw new UsageError('Only an out on a casparcg slot names the cue it expects.');
   const expectedInstance = typeof means === 'string' ? { expectedInstance: means } : {};
   if (a.imageFit !== undefined && (a.verb !== 'take' || (a.imageFit !== 'fit' && a.imageFit !== 'stretch') || slot.adapter !== 'casparcg')) throw new UsageError('imageFit is Fit or Stretch on a CasparCG media Take.');
   // A field on the wrong verb is refused rather than dropped: a level on an update would otherwise
@@ -275,6 +278,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
         ...(typeof expectedPlayer === 'string' ? { expectedPlayerInstance: expectedPlayer } : {}),
         ...(a.verb === 'out-player-held' ? { requireMeasuredPlayer: true } : {}),
         ...expectedInstance,
+        ...(a.expectedCue !== undefined ? { expectedCue: readCueId(a.expectedCue).cueId } : {}),
       };
     }
     case 'pause-player-held':

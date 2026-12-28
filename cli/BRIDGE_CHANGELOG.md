@@ -15,7 +15,14 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
-## Unreleased
+## 0.20.0 - 2026-12-28
+
+Out leaves another person's clip on, on CasparCG. Before, Out pressed just after someone else had
+taken a clip on the same layer stopped that new clip. Now the Bridge first checks what is on the layer.
+If another clip is there, it stays on, and the page takes its own mark away. If CasparCG answers too
+slowly to tell, Out stops the layer as before, unless another Take there is still waiting for its
+answer. All out and Clear slot still clear whatever is on. Update NoaCG Bridge on every computer that
+presses Out, and reload the NoaCG page there.
 
 Starting NoaCG Bridge a second time now says that one is most likely already running, instead of a
 technical error.
@@ -24,7 +31,8 @@ Run with `--measure <file>`, it now ends with exit code 1 when the file is too s
 sound, so a script can tell that there is no loudness to read. It was 0 before.
 
 The page you pair on now shows what it found on this computer by itself, so the Bridge window sends you
-there instead of asking for the address of a CasparCG server.
+there instead of asking for the address of a CasparCG server. For something on another computer, press
+Enter its address there.
 
 ## 0.19.0 - 2026-12-26
 

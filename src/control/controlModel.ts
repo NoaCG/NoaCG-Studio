@@ -12,6 +12,7 @@ import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ogr
 import type { VoteMark } from './voteMark';
 import type { SelfClearSpecs } from './selfClear';
 import type { OgrafStepOp } from './ografSteps';
+import type { FolderEnds } from './folderEnds';
 import { parseAnimData } from '../blocks/animData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
 import { upgradeControls } from './controlUpgrades';
@@ -859,7 +860,9 @@ export type ControlMessage =
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }
-  | { t: 'stop'; sound?: false }
+  // `ends`: the Out or All out that wrote it also ends waiting folders (./folderEnds.ts); renderers
+  // never read it. A cue marker carries it too, and a Take's the ending presses its page had `seen`.
+  | { t: 'stop'; sound?: false; ends?: FolderEnds }
   // `after` is the rebuild's own, never on the wire (./outputRecovery.ts `stepsBack`).
   | { t: 'next'; after?: number }
   // `step` (#1775, migration 0166): one step of an imported OGraf package, Back, a Goto or a step that

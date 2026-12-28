@@ -587,6 +587,13 @@ whose function sets the time and `Date.now()`, but does nothing when the last va
 sent was stamped, because the stamp has already done both and is exact after a reload. A clock that
 counts down rounds up (`Math.ceil`) and stops at 0.
 
+**What can happen twice with the same values starts by a button, never by typing.** Number 14 gets a
+second 2:00: typed again, 14 and 2:00 are what the graphic has already, and it cannot tell that from
+a resend. Give it an event of its own that sends the number and puts the time back,
+`{ "event": "penaltyA1", "label": "Penalty {f0|A} 1", "payload": ["f6"], "set": { "f7": "2:00" } }`,
+in a one-state group of its own (below), whose `call` starts the time anew on every press. `validate` warns
+`controls-no-start` when a button clears such a thing and none starts it.
+
 A match clock stops by itself at 0:00, or at its `data-stop-at`, and no event says so. NoaCG then holds every
 clock that names `clockStop` in `data-stop-on` at the time it had, and sends that time with the next
 press or Update. Hold yours at that instant too, or it runs on until then. When the operator ends the
@@ -609,7 +616,8 @@ other side's power play); one press fires them all.
 A label stays a word or two (the validator warns over 16 characters). One that acts on a player
 or a team can NAME it: `"label": "+1 {f0|P1}"` reads "+1 ANNA" on the operator page, from the
 value of `f0` that is on air, and "+1 P1" while that is empty, before the Take and in every
-export. Two fields that read the same on air get the fallback in front ("P1 ANNA", "P2 ANNA").
+export. Name a team that way on EVERY button, with one word after the bar (`"Goal {f0|A}"`,
+`"-1 {f0|A}"`, `"Clear {f0|A} 1"`), never by the name or its short form written out. Two fields that read the same on air get the fallback in front ("P1 ANNA", "P2 ANNA").
 
 ## 6. Frame, safety, legibility
 

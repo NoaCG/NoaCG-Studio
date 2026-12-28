@@ -651,6 +651,13 @@ export function applyEnding(
   };
 }
 
+/** The Bridge says something else plays where the page had this item: its own mark goes, and the next
+ *  reading says what is there. A mark that moved since stands. */
+export function applyGone(parts: ServerParts, itemId: string, was: ServerLive): ServerParts {
+  if (parts.ownership.onAir[itemId]?.instance !== was.instance) return parts;
+  return { ...parts, ownership: settle(parts.ownership, { ...parts.ownership, onAir: withoutItem(parts.ownership.onAir, itemId) }) };
+}
+
 /** An explicit CLEAR acknowledges the entire slot, even when no cue owns its producer. */
 export function applyClearedSlot(parts: ServerParts, action: { slot: Slot; generation?: number; session?: string }): ServerParts {
   const at = slotAddress(action.slot);

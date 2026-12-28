@@ -201,10 +201,10 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await expect(chip).toContainText('on air:');
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
 
-  // ── Play on a pinned cue, and Take, pressed without a connection, do not air when it returns (#4830). ──
+  // ── Play on a pinned cue's card, and Take, pressed without a connection, do not air when it returns (#4830). ──
   await op.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('cue-menu').click();
   await op.getByTestId('cue-pin').click();
-  const pinned = op.getByTestId('pin-chip');
+  const pinned = op.getByTestId('live-block');
   const net = await context.newCDPSession(op);
   const connected = (on: boolean) => net.send('Network.emulateNetworkConditions', { offline: !on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   const noteOf = (text: string) => op.getByTestId('production-note').filter({ hasText: text });
@@ -216,12 +216,12 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
     const body = r.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null;
     if (answer?.ok && !answer.duplicate) took.push(body?.p_items?.map((item) => item.msg?.t).find((t) => t === 'play' || t === 'stop'));
   });
-  await pinned.getByTestId('pin-out').click();
+  await pinned.getByTestId('live-block-out').click();
   await expect.poll(() => took).toEqual(['stop']);
   await followerLevel();
   const plays = Number(await airPlays());
   await connected(false);
-  await pinned.getByTestId('pin-play').click();
+  await pinned.getByTestId('live-block-play').click();
   await expect(noteOf('was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
   await expect(chip).toContainText('nothing on air');
   // Take in the rundown the same way, once the button that the dropped Play turned back has settled.
@@ -235,15 +235,15 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   expect(await airPlays(), 'the late Play must never reach air').toBe(String(plays));
   expect(took).toEqual(['stop']);
   // The press the message asks for airs once, and takes the message down.
-  await pinned.getByTestId('pin-play').click();
+  await pinned.getByTestId('live-block-play').click();
   await expect.poll(airPlays, { timeout: 30_000 }).toBe(String(plays + 1));
   await expect(noteOf('was not sent')).toHaveCount(0);
 
   // An Out pressed before a dropped Play still takes the graphic off.
   await followerLevel();
   await connected(false);
-  await pinned.getByTestId('pin-out').click();
-  await pinned.getByTestId('pin-play').click();
+  await pinned.getByTestId('live-block-out').click();
+  await pinned.getByTestId('live-block-play').click();
   await expect(noteOf('was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
   await connected(true);
   await expect.poll(() => took, { timeout: 30_000 }).toEqual(['stop', 'play', 'stop']);
@@ -251,7 +251,7 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   expect(await airPlays()).toBe(String(plays + 1));
 
   // An Out that a slow way holds back until after a pinned Play landed is skipped there: the Play stands.
-  await pinned.getByTestId('pin-play').click();
+  await pinned.getByTestId('live-block-play').click();
   await expect.poll(airPlays, { timeout: 30_000 }).toBe(String(plays + 2));
   await followerLevel();
   const outAnswers: { ok?: boolean; skipped?: unknown[] }[] = [];
@@ -267,8 +267,8 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
     else outAnswers.push(await response.json());
     await route.fulfill({ response }).catch(() => {});
   });
-  await pinned.getByTestId('pin-out').click();
-  await pinned.getByTestId('pin-play').click();
+  await pinned.getByTestId('live-block-out').click();
+  await pinned.getByTestId('live-block-play').click();
   await expect.poll(airPlays, { timeout: 30_000 }).toBe(String(plays + 3));
   await expect.poll(() => outAnswers.length, { timeout: 30_000 }).toBeGreaterThan(0);
   expect(outAnswers[0]?.skipped?.length ?? 0, `the server skipped the Out: ${JSON.stringify(outAnswers)}`).toBeGreaterThan(0);

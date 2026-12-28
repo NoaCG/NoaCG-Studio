@@ -93,8 +93,8 @@
 /* Editing the buttons (home/ActionArranger.tsx): under the card's own row, marked off from what fires. */
 .pd-card .pd-arrange { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--amber); }
 .pd-card .pd-arrange .pd-actions-section { margin-top: 6px; }
-/* As wide with either word, so nothing beside it moves. */
-.pd-card .pd-card-edit { min-width: 88px; }
+/* "Done" keeps the width of "Edit buttons" in any font, so the pin beside it stays where it is. */
+.pd-card .pd-card-edit::after { content: attr(data-widest); display: block; height: 0; overflow: hidden; visibility: hidden; }
 .pd-card .pd-card-edit[aria-pressed='true'] { color: var(--text); border-color: var(--amber); }
 
 /* THE BAND: name, state, Play and Out in one block; the teams; what is no team's, two lines high; the tools. */

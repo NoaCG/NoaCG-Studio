@@ -1,5 +1,6 @@
 // Everything the window can show and do, without the window: the projects, the open one with its
 // conversation, its graphics, undo and the edits by hand. The window only draws `view()`.
+import { firstModel } from './session.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -17,7 +18,7 @@ import { Projects } from './projects.mjs';
 import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
-import { nameOf, tune, tuned } from './tune.mjs';
+import { nameOf, sharing, tune, tuned } from './tune.mjs';
 import { versionsOf } from './versions.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
@@ -143,8 +144,8 @@ export class Workbench {
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
       runs,
       project: open && { id: project.id, name: project.name },
-      // An agent without a row for its own choice: the one it takes by itself.
-      models: models?.choices.map((one) => (one.value === models.own && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
+      // An agent that recommends none: the one it takes by itself.
+      models: models?.choices.map((one) => (one.value === models.own && one.value === firstModel(models) && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
       model: this.#model() ?? null,
       later: project?.later ?? [],
       draft: project?.draft ?? '',
@@ -392,9 +393,7 @@ export class Workbench {
 
   /** The model for this project's next message, or undefined when the agent decides. */
   #model(open = this.#open, agent = this.#agent) {
-    const { own, choices = [] } = this.#models[agent] ?? {};
-    // An update of the agent can take a model away, its default too.
-    return this.#sameModel(agent, open?.project.models?.[agent], open?.project.modelNames?.[agent]) ?? choices.find(({ value }) => value === own)?.value;
+    return this.#sameModel(agent, open?.project.models?.[agent], open?.project.modelNames?.[agent]) ?? firstModel(this.#models[agent]);
   }
 
   /** A model in the list that the agent offers now. The row "Default" keeps its value when it begins to lead to
@@ -945,15 +944,27 @@ export class Workbench {
   }
 
   /** What a person can change of a graphic with a slider, a color or a list, as its files have it now. */
-  tuned(graphic) { return tuned(this.#ownFolder(graphic), this.#shape(graphic)); }
+  tuned(graphic) {
+    const about = tuned(this.#ownFolder(graphic), this.#shape(graphic));
+    return Promise.all([about, this.#sharing(graphic)]).then(([all, shared]) => ({ ...all, shared }));
+  }
+  /** By color: the other graphics that have the same one. */
+  #sharing(graphic) {
+    const others = this.graphics.filter(({ name, elsewhere }) => name !== graphic && !elsewhere);
+    return sharing(this.#ownFolder(graphic), this.#shape(graphic), others.map(({ name }) => ({ name, folder: this.#folder(name), size: this.#shape(name) })));
+  }
 
-  /** One such change, as the rows of the preview tell it. */
-  async tune(graphic, change) {
-    const label = await nameOf(this.#folder(graphic), this.#shape(graphic), change);
-    return this.#edit(graphic, label, (folder, { stage }) => {
-      const work = () => tune(folder, this.#shape(graphic), change);
+  /** One such change, as the rows of the preview tell it.
+   *  @param {boolean} [everywhere] a color changes in every graphic that has the same one, as one step */
+  async tune(graphic, change, everywhere = false) {
+    const own = await nameOf(this.#ownFolder(graphic), this.#shape(graphic), change);
+    const others = everywhere && typeof change.name === 'string' ? (await this.#sharing(graphic))[change.name] ?? [] : [];
+    return this.step(others.length ? `${own} in ${others.length + 1} graphics` : own, async ({ stage }) => {
+      const work = () => tune(this.#ownFolder(graphic), this.#shape(graphic), change);
       // The picture shows it already. Only another animation needs a new start.
-      return 'phase' in change ? work() : stage.shownAlready(graphic, work);
+      await ('phase' in change ? work() : stage.shownAlready(graphic, work));
+      for (const name of others) await tune(this.#ownFolder(name), this.#shape(name), change);
+      return [graphic, ...others];
     });
   }
 
