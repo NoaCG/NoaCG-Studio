@@ -12,7 +12,7 @@
 // covers: supabase/migrations/0071_command_sequence.sql, supabase/migrations/0109_seq_head_announce.sql
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
-// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
+// covers: src/control/takeTurned.ts, src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 //
 // Measured before this existed (docs/PLAYOUT_ISOLATION_RESEARCH.md §5.6): a Take held 6 s on its
@@ -393,6 +393,76 @@ test("another screen's Out read together with this page's own Take stands, whate
   // The answer settles in the same second; on air would come back with it.
   await a.waitForTimeout(1_000);
   await expect(chip).not.toContainText('on air:');
+
+  await Promise.all([a.close(), b.close()]);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
+test("a press meant for the Take button as it stood before another screen turned it does nothing, and says why (#4835)", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  test.skip(!(await hasSequenceRoad(page)), 'this server has not applied 0071 (the sequence road); see expected-run.json');
+  await clearPublishedShows(page);
+  const { showId, hosted } = await publishScorebug(page, `Two Presses ${Date.now()}`);
+  const a = await openOperator(page, showId);
+  const b = await openOperator(page, showId);
+  const on = async () => (await head(page, hosted)).on === true;
+  /** B presses 60 ms after its button turned: a click, or SPACE. */
+  const pressAsItTurns = (how: 'click' | 'space') =>
+    b.getByTestId('verb-take').evaluate((button, how) => new Promise<void>((done) => {
+      const was = button.textContent;
+      const seen = new MutationObserver(() => {
+        if (button.textContent === was) return;
+        seen.disconnect();
+        setTimeout(() => {
+          if (how === 'click') (button as HTMLElement).click();
+          else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+          done();
+        }, 60);
+      });
+      seen.observe(button, { childList: true, subtree: true, characterData: true });
+    }), how);
+
+  // Both mean to take the cue, and A is first.
+  let pressed = pressAsItTurns('click');
+  await a.getByTestId('verb-take').click();
+  await pressed;
+  await expect(b.getByTestId('production-note')).toContainText('had just gone on air');
+  await b.waitForTimeout(1_500);
+  expect(await on(), 'the cue stays on air').toBe(true);
+  await expect(b.getByTestId('live-cue-chip')).toContainText('on air:');
+
+  // Both mean to take it off, and A is first: B's SPACE does not put it back.
+  pressed = pressAsItTurns('space');
+  await a.getByTestId('verb-take').click();
+  await pressed;
+  await expect(b.getByTestId('production-note')).toContainText('had just changed back to Take');
+  await b.waitForTimeout(1_500);
+  expect(await on(), 'the cue stays off air').toBe(false);
+
+  // B's own Take and, at once, its own Take off go, and so does Out as A's Take turns the button.
+  await b.getByTestId('verb-take').click();
+  await expect(b.getByTestId('live-cue-chip')).toContainText('on air:');
+  await b.waitForTimeout(450);
+  await b.getByTestId('verb-take').click();
+  await expect(b.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect.poll(on, { timeout: 30_000 }).toBe(false);
+  // B's Take off turned A's button too, so A presses once that is past.
+  await a.waitForTimeout(1_500);
+  const out = b.getByTestId('verb-out').evaluate((button) => new Promise<void>((done) => {
+    const wait = setInterval(() => {
+      if ((button as HTMLButtonElement).disabled) return;
+      clearInterval(wait);
+      (button as HTMLElement).click();
+      done();
+    }, 10);
+  }));
+  await a.getByTestId('verb-take').click();
+  await out;
+  await expect(b.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect.poll(on, { timeout: 30_000 }).toBe(false);
 
   await Promise.all([a.close(), b.close()]);
   await clearPublishedShows(page);

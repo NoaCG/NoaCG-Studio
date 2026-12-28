@@ -159,6 +159,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
+import { leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
@@ -828,6 +829,12 @@ function entitiesIn(recipe: CollectionRecipe, tree: object): ReturnType<typeof c
   return byRecipe.get(key)!;
 }
 const airedOf = (air: AirPart) => air.aired;
+/** The Take button's next meaning after each press that acts on what it stands for (control/takeTurned.ts).
+ *  A press that names its own cue is judged by that cue (`askedPress`). */
+const LEADS_TO = new Map<string, 'on' | 'off'>([
+  ['out', 'off'], ['out-and-stage', 'off'], ['all-out', 'off'], ['folder-out', 'off'], ['folder-out-and-stage', 'off'],
+  ['folder-take', 'on'], ['folder-step', 'on'],
+]);
 const clocksOf = (air: AirPart) => air.clocks;
 const speakingOf = (air: AirPart) => air.speaking;
 const NO_LOOKS: AppliedLooks = {};
@@ -1138,6 +1145,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
+  /** What the Take button means, as each render draws it, and when something else changed that (#4835). */
+  const [turned] = useState(() => takeTurned(() => performance.now()));
+  const takeDrawn = useRef<{ target: string | null; meaning: string } | null>(null);
+  useLayoutEffect(() => {
+    if (takeDrawn.current) turned.drew(takeDrawn.current.target, takeDrawn.current.meaning);
+  });
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
   /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/serverTakesOut.ts). */
@@ -5499,6 +5512,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (selectedFolder
       ? !enabledHeldMembers.some(isServerCue) && enabledHeldMembers.some(isGraphicCue)
       : !selectedPlayoutItem && !isControlCue(selectedCue));
+  takeDrawn.current = { target: selectedFolder?.id ?? selectedCue?.id ?? null, meaning: takeMeaning(selectedFolder ? view.folderUp : view.selectedCueIsLive, heldStep) };
   const takeButton = {
     ...view.take,
     face: view.take.step ? { ...view.take.step, className: takeFace(view.take.space).className } : takeFace(view.take.space),
@@ -5864,6 +5878,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     airLabel: view.airCue?.label,
   });
 
+  /** This operator's own press on a cue, a graphic or a folder, noted when the Take button answers to it. */
+  const askedPress = (action: 'take' | 'out', pressed: TakeParty) => {
+    const leads = leadsButton({ folderId: selectedFolder?.id, cueId: selectedCue?.id, graphic: selectedGraphic }, action, pressed);
+    if (leads) turned.asked(leads);
+  };
+  const partyOf = (cue: ShowCue): TakeParty => ({ cueId: cue.id, graphic: isGraphicCue(cue) ? cueGraphicName(cue) : null, folderId: cue.folderId });
+  /** A graphic, as the cue it has on air. */
+  const partyOnAir = (graphic: string): TakeParty => {
+    const up = cues.find((c) => c.id === session.air.get().liveCue[graphic]);
+    return up ? partyOf(up) : { graphic };
+  };
+
   /**
    * ONE dispatcher for the verbs, from a key or from the button that wears the key.
    *
@@ -5896,6 +5922,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       rows: rundown.rows,
       rowOf: rundown.rowOf,
       folderId: selectedFolder?.id ?? null,
+      folderName: selectedFolder ? folderName(selectedFolder) : undefined,
       step: heldStep,
       onAirNow: cueOnAirNow,
       stepBlocked: stepBlocker,
@@ -5904,8 +5931,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
+      turned: turned.held,
       taking: serverTakes.has,
     });
+    // What this page's operator asked for does not surprise them when it is drawn; a panel's key does.
+    if (!press?.panel) {
+      const leadsTo = LEADS_TO.get(decision.do);
+      if (leadsTo) turned.asked(leadsTo);
+      else if (decision.do === 'take' || (decision.do === 'trigger' && !decision.refused)) askedPress('take', partyOf(decision.cue));
+    }
     if (decision.do === 'take') bounce.took(decision.cue.id);
     if (decision.do === 'folder-take') bounce.took(decision.folderId);
     switch (decision.do) {
@@ -6076,7 +6110,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       });
     },
     // A key that names a row or a clip carries it as `cue`; the verbs that act on the selection never read it.
-    (verb, target) => onVerb(verb, { repeat: false, cue: target || undefined }),
+    (verb, target) => onVerb(verb, { repeat: false, cue: target || undefined, panel: true }),
     // A refused press is a note in the activity feed, not a command row: nothing was sent.
     (text) => logHere([(id) => noteEntry(id, text)]),
     panelOffer(),
@@ -6309,7 +6343,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       : phone
         // From the moment Play is pressed: an Out then replaces it.
         ? { live: !!cueId || !!taking || phoneOuting(phoneState.marks, b.graphic) === 'unanswered', press: () => phoneVerbs.out(b.graphic) }
-        : { live: !!cueId || taking === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) };
+        : { live: !!cueId || taking === 'unanswered', press: () => { askedPress('out', partyOnAir(b.graphic)); void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)); } };
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
     const plays = b.pinned && poolMachines.has(b.graphic)
       ? {
@@ -6454,7 +6488,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     let outcome: DockOutcome | null = null;
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
-    const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action, by)));
+    const judged = await dockPresses.press(cue.id, action, view, async () => {
+      askedPress(action, partyOf(cue));
+      return (outcome = await verbs.press(cue, action, by));
+    });
     return { judged, outcome: outcome as DockOutcome | null };
   };
   /** A cue row's Take or Out, on the dock and Operate. */
@@ -6481,7 +6518,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const onNow = session.air.get().liveCue[graphic] || null;
     const moved = outMoved(seen, onNow, cueLabelOf);
     if (moved) return setNote(moved);
-    void cardOutPresses.press(graphic, 'out', { onAir: !!onNow, takeRefusal: null }, () => verbs.outGraphic(graphic)).then((judged) => 'refused' in judged && setNote(`${graphic}: ${judged.refused}`));
+    void cardOutPresses.press(graphic, 'out', { onAir: !!onNow, takeRefusal: null }, () => { askedPress('out', partyOnAir(graphic)); return verbs.outGraphic(graphic); }).then((judged) => 'refused' in judged && setNote(`${graphic}: ${judged.refused}`));
   };
   /** THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2): each pinned cue or
    *  folder as a chip whose presses are the rundown's own paths, never the selection: a cue's Play is
@@ -6511,12 +6548,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     playRefusal: cuePlayRefusal,
     folderRefusal,
   });
+  const pressAllOut = () => { turned.asked('off'); void outAll(); };
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
     // A chip press holds the rundown where the operator left it, as a cue shortcut does.
     window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
     if (chip.kind === 'folder') {
       const folder = folders.find((f) => f.id === chip.id);
+      if (folder) askedPress(action === 'play' ? 'take' : 'out', { folderId: folder.id });
       if (folder) void (action === 'play' ? takeFolder(folder) : outFolder(folder));
       return;
     }
@@ -6524,7 +6563,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (!cue) return;
     if (action === 'play') onVerb('trigger-cue', { repeat: false, cue: cue.id });
     // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
-    else if (isGraphicCue(cue)) void verbs.press(cue, 'out', 'button').then((r) => !r.ok && r.note && setNote(r.note));
+    else if (isGraphicCue(cue)) {
+      askedPress('out', partyOf(cue));
+      void verbs.press(cue, 'out', 'button').then((r) => !r.ok && r.note && setNote(r.note));
+    }
   };
   /** A chip's cues as their rows judge them: a server cue plays through NoaCG Bridge whether or not the
    *  production is published, so publishing and the show's log say nothing of it. */
@@ -6941,7 +6983,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         note={[rundownNote, note].filter(Boolean).join(' · ') || null}
         stillSending={stillSending}
         onStopSending={stopEverySend}
-        onAllOut={() => void outAll()}
+        onAllOut={pressAllOut}
         allOutEnabled={view.allOutEnabled}
         allOutKeeps={sceneGraphicNames(show).size > 0}
         clearing={clearing}
@@ -7093,7 +7135,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // productions list only when this page was opened cold (a bookmark, a new tab), where there
       // is nowhere to go back to. Home, beside it, always goes to the dashboard.
       onBack={() => goBack({ view: 'home', section: 'productions' })}
-      onAllOut={() => void outAll()}
+      onAllOut={pressAllOut}
       allOutEnabled={view.allOutEnabled}
       allOutClearing={clearing}
       panel={panel}
@@ -7251,7 +7293,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           <button
             className={`${takeButton.face.className}${rehearsing && takeButton.space !== 'preview' ? ' pd-verb-rehearsal' : ''}`}
             disabled={takeButton.disabled}
-            onClick={() => onVerb('take', { repeat: false, pointer: true })}
+            onClick={(e) => onVerb('take', { repeat: false, pointer: true, at: e.timeStamp })}
             title={takeButton.title && said(takeButton.title, namesInNotes)}
             data-testid="verb-take"
             data-sends-first
