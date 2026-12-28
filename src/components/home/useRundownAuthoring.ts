@@ -299,7 +299,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       await writeRundown(write(() => removeShowCuesChecked(show.id, cueIds)), cueIds.length > 1 ? 'Delete cues' : 'Delete cue');
     } else if (graphicByPoolId.has(sourceId)) await writeRundown(write(() => removeShowGraphicChecked(show.id, sourceId)), 'Delete source');
     else await writeRundown(write(() => removePlayoutItemChecked(show.id, sourceId)), 'Delete source');
-    if (held) await remove(removal);
+    if (held) await remove(removal, true);
   };
   /** The page's live state over the rundown as saved, which a write before this one may have moved. */
   const airNow = (): RemovalAir => {
@@ -307,6 +307,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     return { ...air, cues: loadShows().find((s) => s.id === show.id)?.cues ?? air.cues };
   };
   const outOf = (l: Leaves): Promise<boolean> => (l.graphic !== undefined ? takeOffAir(l.graphic) : l.cue ? serverOut(l.cue) : Promise.resolve(true));
+  /** A question put after a wait. A newer delete may be waiting for its answer by then: it keeps the
+   *  question, and these cues stay. */
+  const askAgain = (next: RemovalAsk) => setRemovalAsk((now) => now ?? next);
   /** Off air first, then the write. An Out the question was about that did not go through keeps the
    *  cues: with its row gone, nothing would show what is still up. */
   const removeNow = async (removal: Removal, leaves: readonly Leaves[]) => {
@@ -316,9 +319,8 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       const off = await outOf(l);
       if (!off && l.how !== 'quiet') missed.push(l);
     }
-    // A newer delete may be waiting for its answer by now. It keeps the question, and these cues stay.
-    const askAgain = (next: RemovalAsk) => setRemovalAsk((now) => now ?? next);
-    if (missed.length) return askAgain({ ...removal, showId: show.id, leaves: missed, missed: true });
+    // With what could not be seen either, which the answer has to cover too.
+    if (missed.length) return askAgain({ ...removal, showId: show.id, leaves: [...missed, ...leaves.filter((l) => l.how === 'unseen')], missed: true });
     // Read once more: Take is free while the Outs are on their way. A Take that an Out came after on the
     // server is let go one draw gap after its answer (control/serverTaking.ts), so what looks up is read
     // again past it.
@@ -330,14 +332,16 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     if (up.length) return askAgain({ ...removal, showId: show.id, leaves: up });
     await writeRemoval(removal, { leaves });
   };
-  /** Every delete of the rundown comes through here. */
-  const remove = async (what: Removal): Promise<void> => {
+  /** Every delete of the rundown comes through here. `waited`: it was pressed a while ago, so a question
+   *  standing now is another delete's. */
+  const remove = async (what: Removal, waited = false): Promise<void> => {
     const air = airNow();
-    if (!removalCues(what, air.cues).length) return setRemovalAsk(null);
+    const ask = waited ? askAgain : setRemovalAsk;
+    if (!removalCues(what, air.cues).length) return waited ? undefined : setRemovalAsk(null);
     const removal = { ...what, cueIds: removalCues(what, air.cues).map((c) => c.id) };
     const leaves = removalLeaves(removal, air);
-    if (askedOf(leaves).length) return setRemovalAsk({ ...removal, showId: show.id, leaves: askedOf(leaves) });
-    setRemovalAsk(null);
+    if (askedOf(leaves).length) return ask({ ...removal, showId: show.id, leaves: askedOf(leaves) });
+    if (!waited) setRemovalAsk(null);
     await removeNow(removal, leaves);
   };
   /** The question's yes, judged again as things stand now. */
@@ -357,7 +361,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       new Promise<void>((resolve) => { workerTimeout(LAST_OUT_MS, resolve); }),
     ]);
     const now = airNow();
-    if (!answerStands(removalAsk, removalLeaves(removal, now), now.cues)) return void (await remove(removal));
+    if (!answerStands(removalAsk, removalLeaves(removal, now), now.cues)) return void (await remove(removal, true));
     await writeRemoval(removal, { leaves: named, missed: true });
   };
   const removeCue = (cue: ShowCue) => remove({ cueIds: [cue.id] });

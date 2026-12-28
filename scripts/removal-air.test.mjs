@@ -117,6 +117,17 @@ test('after the Outs, a Take pressed meanwhile is still up, answered or not', ()
   assert.deepEqual(stillUp(del('bug'), air({ known: false })), []);
 });
 
+test('after a missed Out the answer also covers what the page could not see', () => {
+  const both = { cueIds: ['anna', 'ben', 'bug'] };
+  const offline = air({ liveCue: { Strap: 'anna' }, known: false });
+  const leaves = removalLeaves(both, offline);
+  assert.deepEqual(said(both, offline), ['air Anna', 'unseen Logo']);
+  const ask = { ...both, showId: 's', leaves, missed: true };
+  assert.equal(answerStands(ask, leaves, offline.cues), true);
+  assert.equal(mayWrite(both, offline, { leaves, missed: true }), true);
+  assert.equal(answerStands({ ...ask, leaves: leaves.slice(0, 1) }, leaves, offline.cues), false);
+});
+
 test('a delete that waited for a save is judged again as it is written', () => {
   const up = air({ liveCue: { Strap: 'anna' } });
   const none = { leaves: [] };

@@ -1915,3 +1915,29 @@ test('a delete that waited for a slow team save asks when it would now take the 
   await page.getByTestId('removal-yes').click(); await expect(row(page, 'GAMMA')).toHaveCount(0);
   expect(fake.actions.map(a => a.verb)).toEqual(['take', 'out']);
 });
+
+test('a delete that waited for a slow team save never takes the place of a newer question (#4924)', async ({ page }) => {
+  await seedSettings(page); const fake = await fakeBridge(page);
+  const { state } = await teamBackend(page, true, async page => {
+    const ids = await seed(page, true);
+    await page.evaluate(async id => { (await __noacgImport('/src/model/shows.ts')).addPlayoutItem(id, { adapter: 'casparcg', kind: 'media', name: 'DELTA', mediaKind: 'movie', channel: 2, layer: 11, frames: 250, fps: 25 }); }, ids.show);
+    await settleDurableWrites(page); return ids;
+  });
+  await select(page, 'DELTA'); await key(page, 'Space'); await shownOn(page, 'DELTA');
+  await duplicate(page, 'Alpha');
+  let release = () => {}; state.hold = new Promise<void>(resolve => { release = resolve; });
+  await select(page, 'Alpha copy'); await key(page, 'Delete');
+  await select(page, 'GAMMA'); await key(page, 'Delete');
+  await page.keyboard.press('Space'); await shownOn(page, 'GAMMA');
+  await select(page, 'DELTA'); await key(page, 'Delete');
+  await expect(page.getByTestId('removal-ask')).toContainText('“DELTA” is on air.');
+  const calls = state.calls;
+  release(); state.hold = null;
+  // GAMMA's own delete comes round now, finds it on air, and leaves both the question and its cue alone.
+  await settleDurableWrites(page); await page.waitForTimeout(1_000);
+  expect(state.calls).toBe(calls);
+  await expect(page.getByTestId('removal-ask')).toContainText('“DELTA” is on air.');
+  await page.getByTestId('removal-yes').click(); await expect(row(page, 'DELTA')).toHaveCount(0);
+  await expect(row(page, 'GAMMA')).toHaveClass(ON_AIR);
+  expect(fake.actions.map(a => a.verb)).toEqual(['take', 'take', 'out']);
+});
