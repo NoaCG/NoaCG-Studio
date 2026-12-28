@@ -5861,6 +5861,14 @@ test('a press given its own ear says its sentence there, and never on the note l
     assert.equal(said.length, 1, name);
     assert.ok(!r.notes.includes(said[0]), name);
   }
+  // Also what is said after a wait: a save of another page that did not come in time.
+  const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { f0: '1' } } });
+  r.page.shared = async () => false;
+  const said = [];
+  void r.verbs.under(new AbortController().signal, () => r.verbs.bump(view, 'f0', 1), '', (note) => said.push(note));
+  await settle();
+  assert.match(said[0], /still loading/);
+  assert.deepEqual(r.notes, []);
 });
 
 test('AC-9: an agent\'s press given up without an answer moves no shared value', async () => {

@@ -205,6 +205,52 @@ test('an All out that the phone slept through clears its own sentence, never a l
   assert.deepEqual(newer.marks(), ['all unconfirmed']);
 });
 
+test('an All out that failed stays told, whatever else ends', async () => {
+  const failed = 'All out failed: the server did not answer.';
+  const after = {
+    'a button pressed meanwhile, not confirmed': { newer: { outcome: 'unknown', note: 'Newer.' } },
+    'a button pressed meanwhile, failed': { newer: { outcome: 'failed', note: 'Newer.' } },
+    'an older Out that failed': { older: { ok: false, note: 'Older.' } },
+    'an older Out with no answer': { older: { ok: false, note: 'Older.', uncertain: true } },
+  };
+  for (const [name, { newer, older }] of Object.entries(after)) {
+    const r = rig();
+    r.live.Bug = 'b1';
+    if (older) r.phone.out('Bug');
+    r.phone.allOut();
+    const all = r.calls.at(-1);
+    const press = newer ? r.bump('Strap') : r.calls[0];
+    r.line.shown = failed;
+    await all.done();
+    press.say((newer ?? older).note);
+    await press.done(newer ?? older);
+    assert.equal(r.line.shown, failed, name);
+    r.bump('Strap', 'another');
+    assert.equal(r.line.shown, null, `${name}: the next press clears it`);
+  }
+  // A sentence of success is no reason to hide a failure.
+  const r = rig();
+  r.phone.allOut();
+  const goal = r.bump('Strap');
+  r.line.shown = '✓ All out';
+  await r.calls[0].done();
+  await goal.done({ outcome: 'failed', note: 'Newer.' });
+  assert.equal(r.line.shown, 'Newer.');
+});
+
+test('a press not confirmed leaves nothing of the page in front of its mark, and what a landed one said is told', async () => {
+  const r = rig();
+  const goal = r.bump('Bug');
+  r.line.shown = 'Something the page said.';
+  await goal.done({ outcome: 'unknown', note: 'May have reached air.' });
+  assert.deepEqual([r.marks(), r.line.shown], [['Bug unconfirmed'], null]);
+  const landed = r.bump('Strap');
+  landed.say('Still loading, so this press used the values on this page.');
+  assert.equal(r.line.shown, null, 'held until it ends');
+  await landed.done({ outcome: 'accepted' });
+  assert.equal(r.line.shown, 'Still loading, so this press used the values on this page.');
+});
+
 test('what a Play waits for, and what the card says of it', () => {
   const taking = [{ kind: 'play', graphic: 'Bug', cueId: 'b1', label: 'Bug', state: 'sending' }];
   const unsure = [{ ...taking[0], state: 'unconfirmed' }];

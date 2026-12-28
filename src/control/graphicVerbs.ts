@@ -1187,8 +1187,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before a press reads its values, so a key
    *  fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module. */
   const sharedSave = async (graphic: string) => {
+    // Taken at the press: `under` holds only until the verb's first wait.
+    const s = sender();
     const pulled = await (page().shared?.() ?? true);
-    if (!pulled) sender().note(`${graphic}: a change saved on another page is still loading, so this press used the values on this page.`);
+    if (!pulled) s.note(`${graphic}: a change saved on another page is still loading, so this press used the values on this page.`);
   };
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => rule.after(graphic, rule.outs(graphic), sharedSave(graphic), press);
 

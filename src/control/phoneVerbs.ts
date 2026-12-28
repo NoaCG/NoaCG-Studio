@@ -65,28 +65,38 @@ export function phoneOuting(marks: PhoneState['marks'], graphic: string): TakeOu
 }
 
 /** THE NOTE LINE'S OWNER. A press clears the line as it starts. After that it never writes over, or
- *  clears, what a later press said: a slow press that ends must not hide why the next one failed. */
+ *  clears, what a later press said: a slow press that ends must not hide why the next one failed. An
+ *  All out that failed stands over every press but the next one started. */
 function noteOwners(write: PhoneVerbIo['note']) {
   let presses = 0;
   /** Which press said a sentence, since the line was last cleared. */
   const saidBy = new Map<string, number>();
-  const later = (shown: string | null, press: number) => shown !== null && (saidBy.get(shown) ?? 0) > press;
+  const ALL_OUT = Infinity;
+  const kept = (shown: string | null, press: number) => shown !== null && (saidBy.get(shown) ?? 0) > press;
   return () => {
     const press = (presses += 1);
+    /** The verb's own sentence, held until the press ends: one not confirmed says nothing here. */
+    let heard: string | null = null;
     return {
+      hear: (text: string) => { heard = text; },
       started() {
         saidBy.clear();
         write(() => null);
       },
-      say(text: string | null | undefined) {
-        if (!text || text === REPLACED_NOTE) return;
-        saidBy.set(text, Math.max(press, saidBy.get(text) ?? 0));
-        write((shown) => (later(shown, press) ? shown : text));
+      /** It landed, or failed for certain. */
+      settled(text?: string) {
+        const said = text ?? heard;
+        if (!said || said === REPLACED_NOTE) return;
+        saidBy.set(said, Math.max(press, saidBy.get(said) ?? 0));
+        write((shown) => (kept(shown, press) ? shown : said));
       },
-      /** Its mark says that it was not confirmed, so its own sentence goes. */
-      drop: () => write((shown) => (shown !== null && saidBy.get(shown) === press ? null : shown)),
-      /** All out's sentence is the page's own, so all but a later press's goes. */
-      dropPages: () => write((shown) => (later(shown, press) ? shown : null)),
+      /** Its mark says that it was not confirmed, and the line must not stand in front of that. */
+      unsure: () => write((shown) => (kept(shown, press) ? shown : null)),
+      /** All out has written its own sentence, if it had one. */
+      allOutSaid: () => write((shown) => {
+        if (shown !== null && !shown.startsWith('✓') && !saidBy.has(shown)) saidBy.set(shown, ALL_OUT);
+        return shown;
+      }),
     };
   };
 }
@@ -101,10 +111,10 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
     if (!canSend() || !io.page().airKnown) return;
     const line = owner();
     if (presses.start(press, button, async (limit) => {
-      const came = await io.verbs().under(limit, run, '', line.say);
+      const came = await io.verbs().under(limit, run, '', line.hear);
       const unknown = came?.sure === false || (limit.aborted && (!came || !!came.note));
-      if (unknown) line.drop();
-      else line.say(came?.note);
+      if (unknown) line.unsure();
+      else line.settled(came?.note);
       return unknown ? 'unknown' : 'settled';
     })) line.started();
   };
@@ -139,10 +149,11 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
       if (!canSend()) return;
       const line = owner();
       if (presses.stop({ kind: 'out', graphic, up: upNow(graphic), label: graphic }, async (slept) => {
-        const went = await io.verbs().outGraphic(graphic, line.say);
-        if (!slept() && !went.uncertain) return 'settled';
-        line.drop();
-        return 'unknown';
+        const went = await io.verbs().outGraphic(graphic, line.hear);
+        const unknown = slept() || !!went.uncertain;
+        if (unknown) line.unsure();
+        else line.settled();
+        return unknown ? 'unknown' : 'settled';
       })) line.started();
     },
     allOut() {
@@ -151,9 +162,9 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
       // What came of it is on the note line, as on the production page, whatever was pressed since.
       presses.stop({ kind: 'all', graphic: null, up: upNow(), label: '' }, async (slept) => {
         await io.page().allOut();
-        if (!slept()) return 'settled';
-        line.dropPages();
-        return 'unknown';
+        if (slept()) line.unsure();
+        else line.allOutSaid();
+        return slept() ? 'unknown' : 'settled';
       });
     },
   };
