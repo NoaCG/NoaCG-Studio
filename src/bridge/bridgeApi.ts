@@ -737,8 +737,8 @@ async function productionPackage(packJson: string, target: string): Promise<{ zi
   }
 }
 
-/** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). Large
- *  pictures written into its code become its files, as in a publish, so what validates can be saved. */
+/** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). Code
+ *  over the record's limit gives up its large pictures as files, as in a publish. */
 export function graphicDoc(
   template: SpxTemplate,
   opts: { name: string; folder?: string; origin?: GraphicOrigin },

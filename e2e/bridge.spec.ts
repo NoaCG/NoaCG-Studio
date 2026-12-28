@@ -363,7 +363,7 @@ test('an SVG whose pictures are too large for a record is saved with them as fil
   expect(made.valid).toBe(true);
   expect(made.template.html.length, 'over the record limit as written').toBeGreaterThan(1_500_000);
   expect(graphicSaveShape({ ...made.doc, template: made.template })).toMatchObject({ ok: false });
-  expect(made.smallDoc.template, 'a graphic within the code limit is recorded as it is').toEqual(made.small);
+  expect(made.smallDoc.template, 'a graphic within the limit is recorded as it is').toEqual(made.small);
 
   const files = made.doc.template.assets;
   expect(files.length).toBeGreaterThan(1);

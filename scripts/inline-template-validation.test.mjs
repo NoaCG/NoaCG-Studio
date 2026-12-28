@@ -136,7 +136,7 @@ test('embedded media is taken out in every form exporters write it, and what sta
 });
 
 test('a saved record takes a picture out only as a sound file, and otherwise stays as written', () => {
-  const run = 'A'.repeat(600 * 1024);
+  const run = 'A'.repeat(1_600_000);
   const face = { path: 'fonts/own.woff2', data: 'data:font/woff2;base64,AAAA' };
   const holding = (url) => ({ ...fixture(), css: '@font-face{font-family:X;src:url(fonts/own.woff2)}', html: fixture().html + `<img src="${url}" alt="x">`, assets: [face] });
 
@@ -155,8 +155,13 @@ test('a saved record takes a picture out only as a sound file, and otherwise sta
   const upper = holding(`data:image/PNG;base64,${run}`);
   assert.equal(liftEmbeddedMediaToKeep(upper), upper);
 
-  const small = fixture();
-  assert.equal(liftEmbeddedMediaToKeep(small), small);
+  // A record takes 1,500,000 characters of html: up to there nothing changes, over 512 KB too.
+  const url = 'data:image/webp;base64,';
+  const room = 1_500_000 - holding(url).html.length;
+  const fits = holding(url + 'A'.repeat(room));
+  assert.equal(fits.html.length, 1_500_000);
+  assert.equal(liftEmbeddedMediaToKeep(fits), fits);
+  assert.equal(liftEmbeddedMediaToKeep(holding(url + 'A'.repeat(room + 4))).assets.length, 2);
 });
 
 // These are executable under the HTML parser even when a start/end-tag regexp misses them.

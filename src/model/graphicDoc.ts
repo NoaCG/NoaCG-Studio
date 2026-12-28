@@ -27,6 +27,9 @@ export interface ControlEntry {
   updatedAt: string; // ISO
 }
 
+/** The most characters of code a saved record takes (api/_lib/me/graphicShape.ts). */
+export const RECORD_CODE_LIMITS = { html: 1_500_000, css: 1_000_000, js: 1_000_000 } as const;
+
 /**
  * The persisted library record, version 1. `TSpec`/`TThread`/`TLegibility` are the AI
  * provenance and legibility shapes (`GenerationSpec`, `AiThread`, `ProjectLegibility`) -

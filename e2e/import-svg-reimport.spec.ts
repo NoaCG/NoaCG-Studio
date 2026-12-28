@@ -249,7 +249,7 @@ test('a picture that was saved as a file is still the same layer; a changed or d
       const patch = D.svgDraftFromImport(importSvgMarkup(markup), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
       return buildDraftTemplate(variant, mergeDraft(initialDraft(), { ...patch, name: 'Guest' }));
     };
-    const picture = (fill: string) => `data:image/png;base64,${fill.repeat(400 * 1024)}`;
+    const picture = (fill: string) => `data:image/png;base64,${fill.repeat(800_000)}`;
     const photo = (fill: string) => `<image id="f:Photo" x="900" y="60" width="140" height="140" href="${picture(fill)}"/>`;
     const mark = `<g transform="translate(1100 20)"><image width="90" height="90" href="${picture('B')}"/></g>`;
     const art = (...more: string[]) => v1.replace('</svg>', `${more.join('')}</svg>`);
@@ -289,7 +289,7 @@ test('a picture that was saved as a file is still the same layer; a changed or d
       swapped: D.svgReimported({ template: swapped, baseline }, build(art(photo('A'), mark)))!.unresolved.map((u) => `${u.kind}: ${u.label}`),
     };
   }, V1);
-  expect(r.files.length, 'the save took the pictures out').toBeGreaterThan(0);
+  expect(r.files.length, 'the save took both pictures out').toBe(2);
   expect(r.added.saved).toEqual({ photo: 'Portrait', keys: true, mark: true, unresolved: [] });
   expect(r.changed.saved.unresolved).toEqual(['removed: Portrait']);
   expect(r.doubled.saved.unresolved).toEqual(['ambiguous: Portrait']);

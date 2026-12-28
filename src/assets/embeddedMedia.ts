@@ -7,6 +7,7 @@
 // (assetUtils.ts inlineAssetRefs), and a split that would not come back byte for byte is not made.
 // A graphic within the limit is returned as it is, so its published digest never moves.
 
+import { RECORD_CODE_LIMITS } from '../model/graphicDoc';
 import { matchesOf } from '../model/regexMatches';
 import type { AssetFile, SpxTemplate } from '../model/types';
 import { inlineAssetRefs, isDataUrl, uniqueAssetPath } from './assetUtils';
@@ -92,9 +93,10 @@ function isCanonicalDataUrl(url: string): boolean {
   }
 }
 
-/** `template` as a saved record keeps it: lifted as a publish lifts it, or as it was when a file
- *  taken out would not be a sound one. */
+/** `template` as a saved record keeps it: as it is while a record takes its code, else lifted as a
+ *  publish lifts it, unless a file taken out would not be a sound one. */
 export function liftEmbeddedMediaToKeep(template: SpxTemplate): SpxTemplate {
+  if (template.html.length <= RECORD_CODE_LIMITS.html && template.css.length <= RECORD_CODE_LIMITS.css) return template;
   const lifted = liftEmbeddedMedia(template);
   return lifted.assets.slice(template.assets.length).every((a) => typeof a.data === 'string' && isCanonicalDataUrl(a.data)) ? lifted : template;
 }
