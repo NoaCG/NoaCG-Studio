@@ -27,6 +27,7 @@ import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
 import { runPicture } from './commands/picture.js';
+import { runPsd } from './commands/psd.js';
 import { runDocs } from './commands/docs.js';
 import { runSkill } from './commands/skill.js';
 import { runLogin } from './commands/login.js';
@@ -248,6 +249,7 @@ const COMMANDS: Record<string, Command> = {
   fonts: (args, out) => runFonts(args, out),
   scaffold: runScaffold,
   picture: runPicture,
+  psd: runPsd,
   validate: runValidate,
   inspect: runInspect,
   sheet: runSheet,

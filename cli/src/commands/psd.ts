@@ -1,0 +1,157 @@
+// `noacg psd <file.psd> --out <dir>` - a Photoshop file as a layered SVG, for `noacg scaffold --svg`.
+//
+// The file comes from anyone. It is read in a browser context of its own, by a worker in the page
+// (src/assets/psd), so a file that breaks the page breaks nothing else, and it gets there by its path.
+// Beside the SVG go the finished picture Photoshop stored and a report: each layer editable, a picture
+// or not kept, and whether the graphic made of the SVG looks like that picture.
+
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { BridgeClient, type PsdComparison, type PsdConverted, type PsdShot, type PsdStructure } from '../bridgeClient.js';
+import { withTimeout } from '../browser.js';
+import { mustBeInside } from '../folderGuard.js';
+import { EXIT_OK, flagBool, flagString, refuseBareFlags, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { shoot } from '../screenshot.js';
+import { isEmptyDir } from '../workspace.js';
+
+/** An agent's program ends a call after 60 s; a person at a terminal can wait longer. */
+export const PSD_PATIENCE_MS = { agent: 45_000, terminal: 120_000 };
+const MOST_BYTES = 200 * 1024 * 1024;
+/** One answer of the page. */
+const PART = 6 * 1024 * 1024;
+
+export interface PsdReport extends Omit<PsdConverted, 'svg' | 'pictureBytes'> {
+  file: string;
+  counts: Record<'editable' | 'picture' | 'not kept', number>;
+  comparison: PsdComparison;
+}
+export interface PsdResult {
+  dir: string;
+  files: string[];
+  report: PsdReport;
+}
+
+async function checkFile(file: string): Promise<string> {
+  await mustBeInside(file);
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat?.isFile()) throw new UsageError(`${file}: no such file.`);
+  if (stat.size > MOST_BYTES) throw new UsageError(`${file} is ${Math.ceil(stat.size / 1024 / 1024)} MB; the limit is 200 MB. Make it smaller in Photoshop first.`);
+  const handle = await fs.open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(4), 0, 4, 0);
+    if (bytesRead < 4 || buffer.toString('latin1') !== '8BPS') throw new UsageError(`${file} is not a Photoshop file (PSD or PSB).`);
+  } finally {
+    await handle.close();
+  }
+  return path.resolve(file);
+}
+
+/** Open the file in a page of its own and close that page whatever happens, also when it dies. */
+async function withFile<T>(file: string, patienceMs: number, work: (bridge: BridgeClient, page: Awaited<ReturnType<BridgeClient['psd']>>, left: () => number) => Promise<T>): Promise<T> {
+  const until = Date.now() + patienceMs;
+  const left = () => Math.max(1_000, until - Date.now());
+  const bridge = await BridgeClient.connect({ timeoutMs: Math.min(30_000, patienceMs) });
+  try {
+    const died = new Promise<never>((_, reject) => bridge.page.once('crash', () => reject(new Error('This Photoshop file is too much for this computer: the page that read it ran out of memory. Merge layers or make it smaller in Photoshop.'))));
+    return await withTimeout(Promise.race([died, bridge.psd(file).then((page) => work(bridge, page, left))]), left(), 'Reading the Photoshop file');
+  } finally {
+    await bridge.close().catch(() => undefined);
+  }
+}
+
+export async function listPsd(file: string, patienceMs = PSD_PATIENCE_MS.terminal): Promise<PsdStructure> {
+  return withFile(await checkFile(file), patienceMs, (_, page, left) => page.structure(left()));
+}
+
+/** Where the artwork's own corners are in the settled frame. */
+function drawingBox(size: { width: number; height: number }) {
+  const svgs = Array.from(document.querySelectorAll('svg')).filter((s) => s.viewBox.baseVal && !s.parentElement?.closest('svg'));
+  const area = (s: SVGSVGElement) => { const r = s.getBoundingClientRect(); return r.width * r.height; };
+  const m = svgs.sort((a, b) => area(b) - area(a))[0]?.getScreenCTM();
+  return m && { x: m.e, y: m.f, width: m.a * size.width, height: m.d * size.height };
+}
+
+export async function convertPsd(file: string, dir: string, opts: { artboard?: string; patienceMs?: number } = {}): Promise<PsdResult> {
+  const source = await checkFile(file);
+  await mustBeInside(dir);
+  if (!(await isEmptyDir(dir))) throw new UsageError(`${dir} is not empty. Name a new folder.`);
+
+  const made = await withFile(source, opts.patienceMs ?? PSD_PATIENCE_MS.terminal, async (bridge, page, left) => {
+    const { svg, pictureBytes, ...read } = await page.convert(opts.artboard, left());
+    const parts: Buffer[] = [];
+    for (let at = 0; at < pictureBytes; at += PART) parts.push(Buffer.from(await page.picturePart(at, at + PART), 'base64'));
+
+    // The graphic itself is judged, not only the drawing: the importer has its own say.
+    const { template } = await bridge.scaffold({ svg, fileName: 'artwork.svg' });
+    const html = await bridge.compose(template, 'onair');
+    const frame = async (background: string): Promise<PsdShot> => {
+      let box: PsdShot['box'] | null | undefined;
+      const png = await shoot(bridge.bench, bridge.origin, html, undefined, { ...template.resolution, background, atRest: async (p) => { box = await p.evaluate(drawingBox, { width: read.width, height: read.height }); } });
+      if (!box) throw new Error('The graphic made of this Photoshop file shows no drawing.');
+      return { png: Buffer.from(png).toString('base64'), box };
+    };
+    const comparison: PsdComparison = await page.compare({ black: await frame('#000'), white: await frame('#fff') });
+    return { svg, picture: pictureBytes ? Buffer.concat(parts) : null, read, comparison };
+  });
+
+  const counts = { editable: 0, picture: 0, 'not kept': 0 };
+  for (const layer of made.read.layers) counts[layer.state] += 1;
+  const report: PsdReport = { file: path.basename(source), ...made.read, counts, comparison: made.comparison };
+  // Written only now, and under a new name each, so that a file that fails leaves nothing behind.
+  await mustBeInside(dir);
+  await fs.mkdir(dir, { recursive: true });
+  const files: Array<[string, string | Buffer]> = [['artwork.svg', made.svg], ...(made.picture ? [['picture.png', made.picture] as [string, Buffer]] : []), ['report.json', `${JSON.stringify(report, null, 2)}\n`]];
+  for (const [name, content] of files) {
+    const target = path.join(dir, name);
+    await mustBeInside(target);
+    await fs.writeFile(target, content, { flag: 'wx' });
+  }
+  return { dir: path.resolve(dir), files: files.map(([name]) => name), report };
+}
+
+const percent = (share: number) => (share < 0.001 ? 'under 0.1%' : `${(share * 100).toFixed(1)}%`);
+
+export function describePsd({ dir, files, report }: PsdResult): string {
+  const { counts, comparison: c } = report;
+  const missing = report.typefaces.filter((t) => !t.carried);
+  const noted = report.layers.filter((l) => l.notes.length);
+  return [
+    `${report.file}${report.artboard ? `, artboard "${report.artboard}"` : ''}: ${report.width} x ${report.height}. ${counts.editable} layers can be edited, ${counts.picture} are pictures, ${counts['not kept']} not kept.`,
+    `In ${dir}: ${files.join(', ')}`,
+    '',
+    c.result === 'agrees'
+      ? `The graphic looks like Photoshop's picture (${percent(c.share ?? 0)} of the pixels are clearly different).`
+      : c.result === 'differs'
+        ? `The graphic DIFFERS from Photoshop's picture: ${percent(c.share ?? 0)} of the pixels${c.layers.length ? `, most in ${c.layers.slice(0, 5).map((l) => `"${l.name}" (${percent(l.share)})`).join(', ')}` : ''}. Compare with picture.png, or use picture.png as one picture instead.`
+        : 'The graphic was NOT compared with a finished picture.',
+    ...c.notes,
+    ...(c.unchecked.length ? [`Not checked, because hidden or covered: ${c.unchecked.join(', ')}.`] : []),
+    ...(missing.length ? [`Typefaces NoaCG does not carry, drawn in a stand-in: ${missing.map((t) => `${t.name} (${t.layers.join(', ')})`).join('; ')}.`] : []),
+    ...(noted.length ? ['', 'Layers that are not as in Photoshop:', ...noted.map((l) => `- ${[...l.path, l.name].join(' / ')}: ${l.state === 'not kept' ? 'not kept: ' : ''}${l.notes.join('; ')}`)] : []),
+    '',
+    `Next: \`noacg scaffold --svg ${path.join(dir, 'artwork.svg')} --out <new dir>\`. Rename layers in the SVG first if the fields need better names.`,
+  ].join('\n');
+}
+
+export function describeStructure(file: string, s: PsdStructure): string {
+  return `${path.basename(file)}: ${s.width} x ${s.height}, ${s.mode}, ${s.bits} bit, ${s.layers} layers.${s.artboards.length ? ` Artboards: ${s.artboards.map((a) => `"${a}"`).join(', ')}.` : ''}`;
+}
+
+export async function runPsd(args: ParsedArgs, out: Out): Promise<number> {
+  refuseBareFlags(args, ['out', 'artboard']);
+  const [verb, file, ...stray] = args._;
+  if (!file) throw new UsageError('Usage: noacg psd <file.psd> --out <new dir> [--artboard "<name>"], or --list');
+  refuseStray(verb, stray, 'one Photoshop file', 'noacg psd "./My design.psd" --out ./my-design');
+  if (flagBool(args, 'list', false)) {
+    const structure = await listPsd(file);
+    out.result({ ok: true, ...structure });
+    out.say(describeStructure(file, structure));
+    return EXIT_OK;
+  }
+  const dir = flagString(args, 'out');
+  if (!dir) throw new UsageError('psd needs --out <dir> (a new directory).');
+  const result = await convertPsd(file, dir, { artboard: flagString(args, 'artboard') });
+  out.result({ ok: true, dir: result.dir, files: result.files, ...result.report });
+  out.say(describePsd(result));
+  return EXIT_OK;
+}

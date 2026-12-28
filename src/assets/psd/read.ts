@@ -1,0 +1,458 @@
+// A Photoshop file's bytes to layers the page can draw. Runs in worker.ts, which holds the only copy
+// of the package (ag-psd). The structure is read first, without a pixel; limits.ts judges it; then one
+// layer is opened at a time, made into a WebP no larger than the artboard, and let go.
+
+import { getCompositeImageData, getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData, initializeCanvas, readPsd, type Color, type Layer, type LayerMaskData, type ParagraphStyle, type PixelData, type Psd, type TextStyle } from 'ag-psd';
+import { judgeBitmap, judgeHeader, judgeSide, judgeTotal, openedBytes, PSD_LIMITS, PsdRefusal } from './limits';
+import type { Box, PsdLayerReport, PsdNode, PsdRead, PsdStructure, PsdText } from './types';
+
+initializeCanvas(
+  () => { throw new Error('no canvas is needed'); },
+  (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData,
+);
+
+type Pixels = { width: number; height: number; data: Uint8ClampedArray };
+interface Area { left: number; top: number; width: number; height: number; name?: string }
+
+const MODE_NAMES: Record<number, PsdStructure['mode']> = { 1: 'grayscale', 3: 'RGB', 4: 'CMYK' };
+/** Tried in turn until the drawing's pictures fit together. */
+const QUALITIES = [0.95, 0.85, 0.7];
+
+const sizeOf = (x: { left?: number; top?: number; right?: number; bottom?: number }) => ({
+  width: Math.max(0, (x.right ?? 0) - (x.left ?? 0)),
+  height: Math.max(0, (x.bottom ?? 0) - (x.top ?? 0)),
+});
+
+const openEffects = (layer: Layer): string[] => {
+  const effects = layer.effects;
+  if (!effects || effects.disabled) return [];
+  return Object.entries(effects).flatMap(([kind, value]) => {
+    const list = (Array.isArray(value) ? value : [value]) as unknown[];
+    return list.some((e) => typeof e === 'object' && e !== null && (e as { enabled?: boolean }).enabled !== false && kind !== 'scale') ? [EFFECTS[kind] ?? kind] : [];
+  });
+};
+const EFFECTS: Record<string, string> = {
+  dropShadow: 'drop shadow', innerShadow: 'inner shadow', outerGlow: 'outer glow', innerGlow: 'inner glow', bevel: 'bevel', solidFill: 'colour overlay',
+  satin: 'satin', stroke: 'stroke', gradientOverlay: 'gradient overlay', patternOverlay: 'pattern overlay',
+};
+
+function css(color: Color | undefined): string {
+  const rgb = (r: number, g: number, b: number) => `rgb(${[r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v)))).join(',')})`;
+  if (!color) return 'rgb(0,0,0)';
+  if ('r' in color) return rgb(color.r, color.g, color.b);
+  if ('fr' in color) return rgb(color.fr * 255, color.fg * 255, color.fb * 255);
+  if ('c' in color) return rgb(...([color.c, color.m, color.y].map((v) => 255 * (1 - v / 255) * (1 - color.k / 255)) as [number, number, number]));
+  if ('k' in color) return rgb(color.k, color.k, color.k);
+  return 'rgb(0,0,0)';
+}
+/** A colour this file can say as it is; the others are said to be close. */
+const exact = (color: Color | undefined) => !!color && ('r' in color || 'fr' in color);
+
+function to8(image: PixelData): Pixels {
+  const { data, width, height } = image;
+  if (data instanceof Uint16Array) return { width, height, data: Uint8ClampedArray.from(data, (v) => v >> 8) };
+  if (data instanceof Float32Array) return { width, height, data: Uint8ClampedArray.from(data, (v) => v * 255) };
+  return { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) };
+}
+
+/** The layer's painted mask: beside a drawn one it is kept apart. */
+function paintedMask(layer: Layer): { mask: LayerMaskData; open: () => PixelData | undefined } | null {
+  const real = layer.realMask;
+  if (real) return real.disabled ? null : { mask: real, open: () => getLayerRealMaskImageData(layer) };
+  const mask = layer.mask;
+  return mask && !mask.disabled && !mask.fromVectorData ? { mask, open: () => getLayerMaskImageData(layer) } : null;
+}
+
+const readOptions = { useRawData: true, skipThumbnail: true, skipLinkedFilesData: true, totalMemoryLimit: 256 * 1024 * 1024, imageResourcesWhitelist: ['versionInfo', 'iccUntaggedProfile', 'iccProfile'] as never };
+
+interface Opened { psd: Psd; structure: PsdStructure; boards: Layer[] }
+
+/** Read and judge the structure; nothing is opened. */
+export function openStructure(bytes: Uint8Array): Opened {
+  if (bytes.byteLength > PSD_LIMITS.fileBytes) throw new PsdRefusal(`This Photoshop file is ${Math.ceil(bytes.byteLength / 1024 / 1024)} MB; the limit is 200 MB.`);
+  judgeHeader(bytes);
+  let psd: Psd;
+  try {
+    psd = readPsd(bytes, readOptions);
+  } catch (e) {
+    throw new PsdRefusal(/memory limit/i.test(String(e)) ? 'This Photoshop file asks for too much memory.' : 'This Photoshop file is broken or was not saved to its end. Open it in Photoshop and save it again.');
+  }
+  let layers = 0;
+  const walk = (list: Layer[], depth: number) => {
+    if (depth > PSD_LIMITS.depth) throw new PsdRefusal(`This Photoshop file has groups inside groups, more than ${PSD_LIMITS.depth} deep. Merge some in Photoshop.`);
+    for (const layer of list) {
+      if (layer.children) walk(layer.children, depth + 1);
+      else layers += 1;
+    }
+  };
+  walk(psd.children ?? [], 1);
+  if (layers > PSD_LIMITS.layers) throw new PsdRefusal(`This Photoshop file has ${layers} layers; the limit is ${PSD_LIMITS.layers}. Merge the ones that belong together in Photoshop.`);
+  if (!layers) throw new PsdRefusal('This Photoshop file holds one flat picture and no layers. Save it as PNG in Photoshop and use that.');
+  const boards = (psd.children ?? []).filter((l) => l.artboard?.rect);
+  return { psd, boards, structure: { width: psd.width, height: psd.height, mode: MODE_NAMES[psd.colorMode ?? 3], bits: psd.bitsPerChannel ?? 8, artboards: boards.map((b) => b.name ?? ''), layers } };
+}
+
+/** The artboard to draw: the one named, the only one, or the whole picture. */
+function pickBoard({ psd, boards }: Opened, wanted: string | undefined): { area: Area; list: Layer[]; board?: Layer } {
+  const names = boards.map((b) => `"${b.name}"`).join(', ');
+  const whole = { area: { left: 0, top: 0, width: psd.width, height: psd.height }, list: psd.children ?? [] };
+  if (wanted !== undefined) {
+    const found = boards.filter((b) => b.name === wanted);
+    if (found.length !== 1) throw new PsdRefusal(found.length ? `Two artboards are named "${wanted}". Rename one in Photoshop.` : boards.length ? `There is no artboard "${wanted}". This file has: ${names}.` : 'This Photoshop file has no artboards. Leave the artboard out.');
+    boards = found;
+  } else if (boards.length > 1) throw new PsdRefusal(`This Photoshop file has several artboards. Say which one: ${names}.`);
+  const board = boards[0];
+  if (!board) return whole;
+  const r = board.artboard!.rect;
+  const area = { left: r.left, top: r.top, ...sizeOf(r), name: board.name ?? 'Artboard' };
+  if (!area.width || !area.height) throw new PsdRefusal('The artboard has no size. Give it one in Photoshop and save again.');
+  return { area, list: board.children ?? [], board };
+}
+
+/** The part of a bitmap inside the artboard, or null when none of it is. */
+function crop(pixels: Pixels, at: { left: number; top: number }, area: Area): { pixels: Pixels; box: Box } | null {
+  const left = Math.max(at.left, area.left), top = Math.max(at.top, area.top);
+  const right = Math.min(at.left + pixels.width, area.left + area.width), bottom = Math.min(at.top + pixels.height, area.top + area.height);
+  if (right <= left || bottom <= top) return null;
+  const width = right - left, height = bottom - top;
+  const box = { left: left - area.left, top: top - area.top, right: right - area.left, bottom: bottom - area.top };
+  if (width === pixels.width && height === pixels.height) return { pixels, box };
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const from = ((y + top - at.top) * pixels.width + (left - at.left)) * 4;
+    data.set(pixels.data.subarray(from, from + width * 4), y * width * 4);
+  }
+  return { pixels: { width, height, data }, box };
+}
+
+async function encode(pixels: Pixels, type: 'image/webp' | 'image/png', quality?: number): Promise<Blob> {
+  const canvas = new OffscreenCanvas(pixels.width, pixels.height);
+  canvas.getContext('2d')!.putImageData(new ImageData(pixels.data as Uint8ClampedArray<ArrayBuffer>, pixels.width, pixels.height), 0, 0);
+  return canvas.convertToBlob({ type, quality });
+}
+
+/** The pixels of one layer with its painted mask on them. */
+function layerPixels(layer: Layer, area: Area): { pixels: Pixels; box: Box } | null {
+  const { width, height } = sizeOf(layer);
+  if (!width || !height) return null;
+  const image = getLayerImageData(layer);
+  if (!image?.width || !image.height) return null;
+  const cut = crop(to8(image), { left: layer.left ?? 0, top: layer.top ?? 0 }, area);
+  const painted = cut && paintedMask(layer);
+  if (!cut || !painted) return cut;
+  const { mask } = painted;
+  const size = sizeOf(mask);
+  const opened = size.width && size.height ? painted.open() : undefined;
+  const cover = opened && to8(opened).data;
+  const density = mask.userMaskDensity ?? 1;
+  // Its own copy: the package may hand out the bytes it keeps.
+  const data = new Uint8ClampedArray(cut.pixels.data);
+  for (let y = 0; y < cut.pixels.height; y++) {
+    const my = y + cut.box.top + area.top - (mask.top ?? 0);
+    for (let x = 0; x < cut.pixels.width; x++) {
+      const mx = x + cut.box.left + area.left - (mask.left ?? 0);
+      const inside = cover && mx >= 0 && my >= 0 && mx < size.width && my < size.height;
+      const value = inside ? cover[(my * size.width + mx) * 4] : mask.defaultColor ?? 0;
+      const at = (y * cut.pixels.width + x) * 4 + 3;
+      data[at] = (data[at] * (255 - (255 - value) * density)) / 255;
+    }
+  }
+  return { pixels: { ...cut.pixels, data }, box: cut.box };
+}
+
+/** The part of the picture that is really drawn, or null when it is empty. */
+function inkOf({ pixels, box }: { pixels: Pixels; box: Box }): Box | null {
+  let left = pixels.width, top = pixels.height, right = -1, bottom = -1;
+  for (let y = 0; y < pixels.height; y++) {
+    for (let x = 0; x < pixels.width; x++) {
+      if (pixels.data[(y * pixels.width + x) * 4 + 3] < 32) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      bottom = y;
+    }
+  }
+  return right < 0 ? null : { left: box.left + left, top: box.top + top, right: box.left + right + 1, bottom: box.top + bottom + 1 };
+}
+
+/** A drawn shape in one colour as a path, or why it is not one. */
+function shapeOf(layer: Layer, area: Area): { d: string; fill: string; stroke?: { color: string; width: number }; box: Box; notes: string[] } | string {
+  const paths = layer.vectorMask?.paths;
+  if (!paths?.length || layer.vectorMask!.invert) return 'its outline is not a plain one';
+  const line = layer.vectorStroke;
+  const filled = line?.fillEnabled !== false;
+  const lined = line?.strokeEnabled === true;
+  if (filled && layer.vectorFill?.type !== 'color') return `it is filled with a ${layer.vectorFill?.type === 'pattern' ? 'pattern' : 'gradient'}`;
+  if (lined && line?.content?.type !== 'color') return 'its line is not in one colour';
+  const f = (v: number) => +v.toFixed(2);
+  const box: Box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  let d = '';
+  let whole = true;
+  for (const path of paths) {
+    if (path.operation && path.operation !== 'combine' && path.operation !== 'exclude') return 'its outline is cut out of another';
+    const at = path.knots.map(({ points }) => points.map((v, i) => v - (i % 2 ? area.top : area.left)));
+    if (!at.length) continue;
+    if (!at.flat().every(Number.isFinite)) return 'its outline is broken';
+    whole = false;
+    for (const p of at) {
+      box.left = Math.min(box.left, p[2]); box.right = Math.max(box.right, p[2]);
+      box.top = Math.min(box.top, p[3]); box.bottom = Math.max(box.bottom, p[3]);
+    }
+    d += `M${f(at[0][2])} ${f(at[0][3])}`;
+    for (let i = 0; i < (path.open ? at.length - 1 : at.length); i++) {
+      const a = at[i], b = at[(i + 1) % at.length];
+      const straight = Math.hypot(a[4] - a[2], a[5] - a[3]) < 0.01 && Math.hypot(b[0] - b[2], b[1] - b[3]) < 0.01;
+      d += straight ? `L${f(b[2])} ${f(b[3])}` : `C${[a[4], a[5], b[0], b[1], b[2], b[3]].map(f).join(' ')}`;
+    }
+    if (!path.open) d += 'Z';
+  }
+  if (whole) return 'it has no outline';
+  const color = layer.vectorFill?.type === 'color' ? layer.vectorFill.color : undefined;
+  const lineColor = lined && line?.content?.type === 'color' ? line.content.color : undefined;
+  const notes = [
+    ...(lined && line?.lineAlignment !== 'center' ? ['its line is drawn on the edge, not beside it'] : []),
+    ...((filled && !exact(color)) || (lined && !exact(lineColor)) ? ['its colour is close, not exact'] : []),
+  ];
+  return { d, fill: filled ? css(color) : 'none', ...(lined ? { stroke: { color: css(lineColor), width: line?.lineWidth?.value ?? 1 } } : {}), box, notes };
+}
+
+/** A text in one style, or why it is not one. */
+function textOf(layer: Layer, area: Area): (PsdText & { notes: string[] }) | string {
+  const t = layer.text!;
+  const [a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0] = t.transform ?? [];
+  if (t.warp?.style && t.warp.style !== 'none') return 'the text is bent';
+  if (t.textPath || t.textOnPath) return 'the text runs along a line';
+  if (t.orientation === 'vertical') return 'the text runs downwards';
+  if (Math.abs(b) > 0.001 || Math.abs(c) > 0.001 || a <= 0 || d <= 0) return 'the text is turned';
+  // One style for every letter that is drawn. A run ends at a count of characters.
+  const styles: TextStyle[] = [];
+  let at = 0;
+  for (const run of t.styleRuns?.length ? t.styleRuns : [{ length: t.text.length, style: {} }]) {
+    if (t.text.slice(at, at + run.length).trim()) styles.push({ ...t.style, ...run.style });
+    at += run.length;
+  }
+  if (!styles.length) return 'the text is empty';
+  const look = (s: TextStyle) => JSON.stringify([s.font?.name, s.fontSize, s.fillColor, s.fauxBold ?? false, s.fauxItalic ?? false, s.fontCaps ?? 0, s.baselineShift ?? 0, s.underline ?? false, s.strikethrough ?? false, s.horizontalScale ?? 1, s.verticalScale ?? 1, s.tracking ?? 0, s.strokeFlag ?? false]);
+  if (new Set(styles.map(look)).size > 1) return 'the text has several styles';
+  const s = styles[0];
+  if (!s.fontSize || !(s.fontSize > 0) || !s.font?.name) return 'the file does not say the size or typeface of the text';
+  const wide = ((s.horizontalScale ?? 1) * a) / ((s.verticalScale ?? 1) * d);
+  if (Math.abs(wide - 1) > 0.01) return 'the letters are stretched';
+  if (s.strokeFlag || s.fillFlag === false) return 'the letters have an outline';
+  if (s.fontCaps === 1 || s.fontBaseline || s.baselineShift) return 'the text has small capitals or raised letters';
+  if (s.strikethrough) return 'the text is struck through';
+  const scale = d * (s.verticalScale ?? 1);
+  const size = s.fontSize * scale;
+
+  const paragraphs = t.text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+  const looks: Array<{ to: number; style: ParagraphStyle }> = [];
+  at = 0;
+  for (const run of t.paragraphStyleRuns?.length ? t.paragraphStyleRuns : [{ length: t.text.length, style: {} }]) {
+    looks.push({ to: (at += run.length), style: { ...t.paragraphStyle, ...run.style } });
+  }
+  at = 0;
+  const styleAt = paragraphs.map((p) => {
+    const style = (looks.find((l) => at < l.to) ?? looks[looks.length - 1]).style;
+    at += p.length + 1;
+    return style;
+  });
+  const said = styleAt.map((p) => p.justification ?? 'left');
+  if (new Set(said).size > 1) return 'its paragraphs are set to different sides';
+  const align = said[0].startsWith('center') || said[0] === 'justify-center' ? 'middle' : said[0] === 'right' || said[0] === 'justify-right' ? 'end' : 'start';
+  const upper = s.fontCaps === 2;
+  const lines = paragraphs.flatMap((p, i) => p.split('\u0003').map((line, n) => ({
+    // Control characters are not allowed in an SVG.
+    // eslint-disable-next-line no-control-regex
+    text: (upper ? line.toUpperCase() : line).replace(/[\u0000-\u001f\u007f\ufffe\uffff]/g, ' '),
+    gap: i && !n ? ((styleAt[i - 1].spaceAfter ?? 0) + (styleAt[i].spaceBefore ?? 0)) * d : 0,
+  })));
+  const boxed = t.shapeType === 'box' && t.boxBounds?.length === 4 ? t.boxBounds : null;
+  const edges = boxed && { left: tx + boxed[0] * a, right: tx + boxed[2] * a };
+  const x = edges ? (align === 'start' ? edges.left : align === 'end' ? edges.right : (edges.left + edges.right) / 2) : tx;
+  return {
+    lines, font: s.font.name, size, color: css(s.fillColor), align,
+    leading: s.autoLeading === false && s.leading ? s.leading * d : size * (styleAt[0].autoLeading ?? 1.2),
+    tracking: ((s.tracking ?? 0) / 1000) * size, bold: !!s.fauxBold, italic: !!s.fauxItalic, underline: !!s.underline,
+    x: x - area.left,
+    ...(edges ? { width: edges.right - edges.left } : { baseline: ty - area.top }),
+    notes: [
+      ...(said[0].startsWith('justify') ? ['its lines are not stretched to both edges'] : []),
+      ...(exact(s.fillColor) ? [] : ['its colour is close, not exact']),
+      ...(styleAt.some((p) => p.startIndent || p.firstLineIndent) ? ['its indent is not kept'] : []),
+    ],
+  };
+}
+
+export async function readLayers(bytes: Uint8Array, wanted: string | undefined): Promise<PsdRead> {
+  const opened = openStructure(bytes);
+  const { psd, structure, boards } = opened;
+  const { area, list, board } = pickBoard(opened, wanted);
+  judgeSide(area.width, area.height, board ? 'artboard' : 'picture');
+  const cmyk = structure.mode === 'CMYK';
+
+  // Every size is judged before the first one is opened.
+  let total = 0;
+  const judge = (layers: Layer[]) => {
+    for (const layer of layers) {
+      if (layer.children) { judge(layer.children); continue; }
+      const name = layer.name || 'Layer';
+      const own = openedBytes(sizeOf(layer), structure.bits, cmyk);
+      judgeBitmap(name, 'layer', own);
+      const mask = paintedMask(layer)?.mask;
+      const cover = mask ? openedBytes(sizeOf(mask), structure.bits, false) : 0;
+      judgeBitmap(name, 'mask of the layer', cover);
+      total += own + cover;
+    }
+  };
+  judge(list);
+  judgeTotal(total);
+
+  const report: PsdLayerReport[] = [];
+
+  const one = async (layer: Layer, path: string[], hiddenAbove: boolean): Promise<PsdNode[]> => {
+    const name = layer.name?.trim() || 'Layer';
+    const hidden = !!layer.hidden;
+    const opacity = (layer.opacity ?? 1) * (layer.fillOpacity ?? 1);
+    if (layer.children) {
+      const children = await each(layer.children, [...path, name], hiddenAbove || hidden);
+      if (!children.length) return [];
+      return [{ kind: 'group', name, hidden, opacity: layer.opacity ?? 1, children }];
+    }
+    const notes: string[] = [];
+    const line: PsdLayerReport = { name, path, state: 'not kept', notes, ...(hidden || hiddenAbove ? { hidden: true } : {}) };
+    const index = report.push(line) - 1;
+    const common = { name, hidden, opacity, report: index };
+    if (layer.adjustment) { notes.push('an adjustment layer: it changes the layers under it'); return []; }
+    const effects = openEffects(layer);
+    if (effects.length) notes.push(`without its ${effects.join(', ')}`);
+    if (layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'pass through') notes.push(`blended as "normal", not "${layer.blendMode}"`);
+    if (layer.clipping) notes.push('not cut to the layer under it');
+    const painted = paintedMask(layer);
+
+    if (layer.text && !painted) {
+      const text = textOf(layer, area);
+      if (typeof text !== 'string') {
+        const { notes: said, ...rest } = text;
+        const own = layerPixels(layer, area);
+        const ink = own && inkOf(own);
+        const box = ink ?? { left: (layer.left ?? 0) - area.left, top: (layer.top ?? 0) - area.top, right: (layer.right ?? 0) - area.left, bottom: (layer.bottom ?? 0) - area.top };
+        if (rest.baseline === undefined && box.bottom <= box.top) { notes.push('nothing of it is inside the picture'); return []; }
+        notes.push(...said, ...(layer.vectorMask && !layer.vectorMask.disable ? ['without its drawn mask'] : []));
+        Object.assign(line, { state: 'editable', box });
+        return [{ ...common, kind: 'text', text: rest, box }];
+      }
+      notes.push(`a picture, because ${text}`);
+    } else if (layer.text) notes.push('a picture, because the text has a mask');
+
+    if (layer.vectorFill && !layer.text) {
+      const shape = painted ? 'it has a painted mask' : shapeOf(layer, area);
+      if (typeof shape !== 'string') {
+        notes.push(...shape.notes);
+        const { d, fill, stroke, box } = shape;
+        Object.assign(line, { state: 'editable', box });
+        return [{ ...common, kind: 'shape', d, fill, ...(stroke ? { stroke } : {}), box }];
+      }
+      notes.push(`a picture, because ${shape}`);
+    } else if (layer.vectorMask && !layer.vectorMask.disable && !layer.text) notes.push('without its drawn mask');
+
+    const got = layerPixels(layer, area);
+    const ink = got && inkOf(got);
+    if (!got || !ink) {
+      line.notes = [layer.vectorFill && !sizeOf(layer).width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? 'it is empty' : sizeOf(layer).width ? 'nothing of it is inside the picture' : 'it is empty'];
+      return [];
+    }
+    if ((painted?.mask.userMaskFeather ?? 0) > 0) notes.push('the edge of its mask is not softened');
+    // Only the part that is drawn travels on.
+    const cut = crop(got.pixels, { left: got.box.left, top: got.box.top }, { left: ink.left, top: ink.top, width: ink.right - ink.left, height: ink.bottom - ink.top })!;
+    Object.assign(line, { state: 'picture', box: ink });
+    return [{ ...common, kind: 'picture', blob: await encode(cut.pixels, 'image/webp', QUALITIES[0]), box: ink }];
+  };
+  const each = async (layers: Layer[], path: string[], hidden: boolean): Promise<PsdNode[]> => {
+    const nodes: PsdNode[] = [];
+    for (const layer of layers) {
+      if (layer.children && (layer.mask || layer.realMask || layer.vectorMask)) groupNotes.push({ name: layer.name || 'Group', path });
+      nodes.push(...await one(layer, path, hidden));
+    }
+    return nodes;
+  };
+  const groupNotes: Array<{ name: string; path: string[] }> = [];
+  const nodes = await each(list, [], !!board?.hidden);
+  for (const { name, path } of groupNotes) {
+    for (const line of report) if (line.path.length > path.length && line.path[path.length] === name && path.every((p, i) => p === line.path[i])) line.notes.push(`without the mask of its group "${name}"`);
+  }
+  await fitPictures(nodes, report);
+
+  const stored = await storedPicture(psd, structure, area);
+  const profile = (psd.imageResources as { iccProfile?: Uint8Array } | undefined)?.iccProfile;
+  const colour = cmyk ? 'print colours (CMYK)' : structure.bits === 32 ? '32-bit colours' : profile && !isSrgb(profile) ? 'a colour profile other than sRGB' : null;
+  return {
+    ...structure, artboards: boards.map((b) => b.name ?? ''), width: area.width, height: area.height, ...(area.name ? { artboard: area.name } : {}),
+    nodes, report, ...stored, ...(colour ? { colourNote: `The file has ${colour}, so the colours were not checked.` } : {}),
+  };
+}
+
+const isSrgb = (profile: Uint8Array) => /sRGB/.test(String.fromCharCode(...profile.subarray(0, 4096)).replace(/\0/g, ''));
+
+async function storedPicture(psd: Psd, structure: PsdStructure, area: Area): Promise<{ stored: Blob | null; storedNote?: string }> {
+  const none = (storedNote: string) => ({ stored: null, storedNote });
+  if ((psd.imageResources as { versionInfo?: { hasRealMergedData?: boolean } } | undefined)?.versionInfo?.hasRealMergedData === false) {
+    return none('The file was saved without its finished picture, so nothing could be compared. In Photoshop, switch on "Maximize PSD and PSB File Compatibility" and save again.');
+  }
+  if (openedBytes(psd, structure.bits, structure.mode === 'CMYK') > PSD_LIMITS.bitmapBytes) return none('The finished picture in the file is too large to open, so nothing could be compared.');
+  try {
+    const image = getCompositeImageData(psd);
+    const cut = image && crop(to8(image), { left: 0, top: 0 }, area);
+    return cut ? { stored: await encode(cut.pixels, 'image/png') } : none('The file holds no finished picture, so nothing could be compared.');
+  } catch {
+    return none('The finished picture in the file is broken, so nothing could be compared.');
+  }
+}
+
+type PictureNode = Extract<PsdNode, { kind: 'picture' }>;
+
+/** Join neighbours until there are few enough pictures, then make them lighter until they fit. */
+async function fitPictures(nodes: PsdNode[], report: PsdLayerReport[]): Promise<void> {
+  const lists: PsdNode[][] = [];
+  const collect = (list: PsdNode[]) => { lists.push(list); for (const n of list) if (n.kind === 'group') collect(n.children); };
+  collect(nodes);
+  const pictures = () => lists.flatMap((l) => l.filter((n): n is PictureNode => n.kind === 'picture'));
+  const plain = (n: PsdNode | undefined): n is PictureNode => n?.kind === 'picture' && !n.hidden && n.opacity === 1 && !/^f:/i.test(n.name);
+  const around = (a: Box, b: Box): Box => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) });
+  const size = (b: Box) => (b.right - b.left) * (b.bottom - b.top);
+  while (pictures().length > PSD_LIMITS.pictures) {
+    let best: { list: PsdNode[]; at: number; box: Box } | null = null;
+    for (const list of lists) {
+      for (let at = 0; at + 1 < list.length; at++) {
+        const [a, b] = [list[at], list[at + 1]];
+        if (!plain(a) || !plain(b)) continue;
+        const box = around(a.box, b.box);
+        if (!best || size(box) < size(best.box)) best = { list, at, box };
+      }
+    }
+    if (!best) throw new PsdRefusal(`This Photoshop file needs ${pictures().length} pictures; one graphic takes ${PSD_LIMITS.pictures}. Merge the ones that belong together in Photoshop.`);
+    const [a, b] = best.list.slice(best.at, best.at + 2) as PictureNode[];
+    const canvas = new OffscreenCanvas(best.box.right - best.box.left, best.box.bottom - best.box.top);
+    for (const n of [a, b]) {
+      const bitmap = await createImageBitmap(n.blob);
+      canvas.getContext('2d')!.drawImage(bitmap, n.box.left - best.box.left, n.box.top - best.box.top);
+      bitmap.close();
+    }
+    best.list.splice(best.at, 2, { ...a, box: best.box, blob: await canvas.convertToBlob({ type: 'image/webp', quality: QUALITIES[0] }) });
+    const into = report[a.report];
+    into.joined = [...(into.joined ?? [a.name]), ...(report[b.report].joined ?? [b.name])];
+    report[b.report].notes.push(`joined into "${a.name}"`);
+  }
+  const weight = () => pictures().reduce((sum, p) => sum + p.blob.size, 0);
+  for (const quality of QUALITIES.slice(1)) {
+    if (weight() <= PSD_LIMITS.pictureBytes) return;
+    for (const p of pictures()) {
+      const bitmap = await createImageBitmap(p.blob);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const lighter = await canvas.convertToBlob({ type: 'image/webp', quality });
+      if (lighter.size < p.blob.size) p.blob = lighter;
+    }
+  }
+  if (weight() > PSD_LIMITS.pictureBytes) throw new PsdRefusal(`The pictures in this Photoshop file come to ${Math.ceil(weight() / 1024 / 1024)} MB; one graphic takes ${PSD_LIMITS.pictureBytes / 1024 / 1024} MB. Make them smaller in Photoshop.`);
+}

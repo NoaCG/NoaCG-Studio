@@ -1,0 +1,71 @@
+// What the worker that reads a Photoshop file (worker.ts) hands the page (toSvg.ts).
+
+export interface Box { left: number; top: number; right: number; bottom: number }
+
+/** How a layer came through: as something a person can edit, as pixels, or not at all. */
+export type LayerState = 'editable' | 'picture' | 'not kept';
+
+export interface PsdLayerReport {
+  name: string;
+  /** The groups it stands in, outermost first. */
+  path: string[];
+  state: LayerState;
+  /** Everything about it that is not as it was in Photoshop. */
+  notes: string[];
+  hidden?: true;
+  /** Where it is drawn, in pixels of the artboard; absent for one that is not. */
+  box?: Box;
+  /** The layers a joined picture was made of. */
+  joined?: string[];
+}
+
+export interface PsdText {
+  /** Lines as the file breaks them. `gap` is the space before a new paragraph. */
+  lines: Array<{ text: string; gap: number }>;
+  font: string;
+  size: number;
+  leading: number;
+  tracking: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  align: 'start' | 'middle' | 'end';
+  /** Where the lines hang: a point text says its own baseline, a box says its width. */
+  x: number;
+  baseline?: number;
+  width?: number;
+}
+
+interface Common {
+  name: string;
+  hidden: boolean;
+  opacity: number;
+  /** Its line in the report. */
+  report: number;
+}
+export type PsdNode =
+  | (Omit<Common, 'report'> & { kind: 'group'; children: PsdNode[] })
+  | (Common & { kind: 'text'; text: PsdText; box: Box })
+  | (Common & { kind: 'shape'; d: string; fill: string; stroke?: { color: string; width: number }; box: Box })
+  | (Common & { kind: 'picture'; blob: Blob; box: Box });
+
+export interface PsdStructure {
+  width: number;
+  height: number;
+  mode: 'RGB' | 'grayscale' | 'CMYK';
+  bits: number;
+  artboards: string[];
+  layers: number;
+}
+
+export interface PsdRead extends PsdStructure {
+  artboard?: string;
+  nodes: PsdNode[];
+  report: PsdLayerReport[];
+  /** The finished picture Photoshop stored, cropped to the artboard. */
+  stored: Blob | null;
+  /** Why there is nothing to compare with, or why the colours were not checked. */
+  storedNote?: string;
+  colourNote?: string;
+}
