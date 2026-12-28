@@ -20,9 +20,10 @@ const ways = () => [
 ];
 
 function drawGiven() {
-  const { given, ask, dropped, brand, newer } = view;
-  if (!fresh('given', view.project.id, given, ask, dropped, brand, newer)) return;
-  by('given').hidden = !given.length && !ask && !dropped && brand === null && !newer;
+  const { given, ask, dropped, brand, newer, show } = view;
+  const asks = show?.asks;
+  if (!fresh('given', view.project.id, given, ask, dropped, brand, newer, asks)) return;
+  by('given').hidden = !given.length && !ask && !dropped && brand === null && !newer && !asks;
   const away = (what, onclick) => make('button', { type: 'button', ariaLabel: `Take ${what} out of the message`, onclick }, '×');
   // What the person opened to read stays open when something else in the message changes.
   const open = by('given').querySelector('details')?.open ?? false;
@@ -36,6 +37,7 @@ function drawGiven() {
     ...(newer ? [make('span', { class: 'still' },
       ...newer.instead.flatMap(({ id, name, graphics }) => [`${graphics === 1 ? '1 graphic still follows' : `${graphics} graphics still follow`} ${name}.`, make('button', { type: 'button', onclick: () => act('newer', newer.id, id) }, `Use ${newer.name} instead`)]),
       make('button', { type: 'button', class: 'quiet', onclick: () => act('newer', newer.id, null) }, 'Keep the old one'))] : []),
+    ...(asks ? [make('span', { class: 'still' }, asks.text, ...asks.answers.map(([answer, label], i) => make('button', { type: 'button', class: i ? 'quiet' : '', onclick: () => act('show', answer) }, label)))] : []),
     ...(brand === null ? [] : [make('details', { class: 'still', open }, make('summary', {}, 'This folder has its own brand file'), make('pre', {}, brand), make('button', { type: 'button', onclick: () => act('brand', brand) }, 'Follow it'))]),
   );
 }
@@ -49,10 +51,10 @@ let shown = null;
 
 async function drawData(graphic) {
   shown = graphic;
-  const { tables, links, sheets } = view;
+  const { tables, links, sheets, show } = view;
   const data = by('data');
   data.hidden = !graphic;
-  if (data.hidden || !fresh('data', view.project.id, graphic.name, graphic.stamp, tables, links, sheets, turns)) return;
+  if (data.hidden || !fresh('data', view.project.id, graphic.name, graphic.stamp, tables, links, sheets, show?.label, show?.fills, view.graphics.length, turns)) return;
   const name = graphic.name;
   const now = await creator.do('rows', name).catch(() => null);
   if (by('fields').dataset.of !== name) return;
@@ -69,6 +71,8 @@ async function drawData(graphic) {
   const own = now?.sheet
     ? [make('span', { title: now.sheet.label }, now.sheet.label), quiet('Open', fill(false)), quiet('Refresh', () => choose('refreshfrom', name), icon(REFRESH)), now.sheet.old && quiet('New spreadsheet', fill(true))]
     : [now?.many && quiet('Fill in a spreadsheet', fill(false))];
+  // One file for all graphics. One that came later is not in it, and one alone needs none.
+  if (show?.label ? !now?.table && !show.fills.includes(name) : view.graphics.length > 1) own.push(show.label && make('span', {}, `Not in ${show.label}`), quiet(show.label ? 'New spreadsheet for the show' : 'Spreadsheet for the show', () => choose('show')));
   data.replaceChildren(...[table, row, open, again, ...own].filter(Boolean));
   data.hidden = !data.childElementCount;
 }

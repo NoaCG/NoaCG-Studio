@@ -609,6 +609,176 @@ test('the only cue of a graphic says what a refresh, another row and a newer fil
   assert.deepEqual(cues(), [{ f0: 'Foxes', f1: 'Tonight' }, ...others]);
 });
 
+/** A graphic of a page with these fields: [field, type, title, value, items]. */
+function page(name, fields) {
+  const all = fields.map(([field, ftype, title, value, items]) => ({ field, ftype, title, value, ...(items && { items: items.map((one) => ({ text: one, value: one.toLowerCase() })) }) }));
+  fs.mkdirSync(path.join(project, name, 'css'), { recursive: true });
+  fs.writeFileSync(path.join(project, name, 'css', 'template.css'), '');
+  fs.writeFileSync(path.join(project, name, 'index.html'), `<html><head><title>${name}</title><script id="spx-template-definition">window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: all })};</script></head><body>${all.map(({ field, value }) => `<b id="${field}">${value}</b>`).join('')}</body></html>`);
+}
+/** A match evening: two graphics with both teams, a menu with them, and a line-up as a table. */
+async function match() {
+  page('bug', [['f0', 'textfield', 'Home', 'Lynx'], ['f1', 'textfield', 'Away', 'Icebreakers'], ['f2', 'dropdown', 'Side', 'left', ['Left', 'Right']]]);
+  page('break', [['f0', 'textfield', 'Away', 'Icebreakers'], ['f1', 'textarea', 'Note', 'Back soon\nThank you']]);
+  page('goal', [['f0', 'dropdown', 'Team', 'lynx', ['Lynx', 'Icebreakers']], ['f1', 'textfield', 'Player', 'Lynx']]);
+  page('lines', [1, 2, 3, 4].flatMap((n) => [[`f${2 * n}`, 'textfield', `Player ${n}: name`, `Name ${n}`], [`f${2 * n + 1}`, 'number', `Player ${n}: number`, String(n)]]));
+  await bench.create('Other');
+  await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
+  return (await bench.own.showSheet()).file;
+}
+/** Changes cells of an Excel file: "B3" to a text, or to null to empty it. */
+async function type(at, sheet, cells) {
+  const zip = await JSZip.loadAsync(fs.readFileSync(at));
+  const name = `xl/worksheets/sheet${sheet}.xml`;
+  let xml = await zip.file(name).async('string');
+  for (const [cell, to] of Object.entries(cells)) {
+    const now = new RegExp(`<c r="${cell}"[^>]*?(/>|>.*?</c>)`);
+    assert.match(xml, now, cell);
+    xml = xml.replace(now, to === null ? `<c r="${cell}"/>` : to.startsWith('<') ? to : `<c r="${cell}" t="inlineStr"><is><t>${to}</t></is></c>`);
+  }
+  zip.file(name, xml);
+  fs.writeFileSync(at, await zip.generateAsync({ type: 'nodebuffer' }));
+}
+const cellsOf = async (at) => (await readTables(at, [{ tab: 'Texts' }]))[0].rows;
+const notice = async () => (await bench.view()).notice;
+
+test('one spreadsheet holds the words of all graphics, and a refresh fills them in one step', async () => {
+  const at = await match();
+  assert.match(at, /Spreadsheets.News show\.xlsx$/);
+  assert.deepEqual(await cellsOf(at), [
+    ['What', 'Text', 'Shown in', 'NoaCG number'],
+    ['Away', 'Icebreakers', 'break, bug', '1'], ['Note', 'Back soon\nThank you', 'break', '2'], ['Home', 'Lynx', 'bug', '3'], ['Player', 'Lynx', 'goal', '4'], ['Side (Left, Right)', 'Left', 'bug', '5'], ['Team (Lynx, Icebreakers)', 'Lynx', 'goal', '6'],
+  ]);
+  assert.deepEqual((await readTables(at, [{ tab: 'lines' }]))[0].rows.slice(0, 2), [['NoaCG table', 'Name', 'Number'], ['Player 1', 'Name 1', '1']]);
+  await bench.own.refreshShow();
+  assert.match(await notice(), /^Nothing new in News show\.xlsx\.$/);
+
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'bug', label: 'Bug', values: { f1: 'Icebreakers' } }, { graphic: 'break', label: 'First', values: { f0: 'Icebreakers' } }, { graphic: 'break', label: 'Second', values: {} }] }));
+  await type(at, 1, { B2: 'Bears', B3: 'One &amp; two', B6: 'Right' });
+  await type(at, 2, { B2: 'Aino', C2: '<c r="C2"><v>77</v></c>' });
+  // Any of its graphics reads the whole file.
+  await bench.own.refreshFrom('lines');
+  const all = async () => [(await values('bug')), (await values('break')), (await values('goal')).f1, (await values('lines')).f2, (await values('lines')).f3];
+  const after = [{ f0: 'Lynx', f1: 'Bears', f2: 'right' }, { f0: 'Bears', f1: 'One & two' }, 'Lynx', 'Aino', '77'];
+  assert.deepEqual(await all(), after);
+  assert.equal(await notice(), 'Changed break, bug, and lines. The cue “First” still says “Icebreakers”. “Icebreakers” is still in goal.');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, 'rundown.json'), 'utf8')).cues[0].values.f1, 'Bears');
+  await bench.undo();
+  assert.deepEqual((await all()).slice(0, 2), [{ f0: 'Lynx', f1: 'Icebreakers', f2: 'left' }, { f0: 'Icebreakers', f1: 'Back soon\nThank you' }]);
+  // Undo, and the file is read again.
+  await bench.own.refreshShow();
+  assert.deepEqual(await all(), after);
+});
+
+test('in the spreadsheet of a show a cell that changed wins over what was typed on the picture', async () => {
+  const at = await match();
+  await bench.setText({ graphic: 'bug', selector: '#f1', text: 'ICE' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('bug')).f1, await notice()], ['ICE', 'bug keeps what was changed by hand: Away.']);
+  await type(at, 1, { B2: 'Bears' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('bug')).f1, (await values('break')).f0], ['Bears', 'Bears']);
+});
+
+test('a broken cell, a lost number and a moved word change nothing, and an emptied text empties it', async () => {
+  const at = await match();
+  await type(at, 1, { B2: '<c r="B2" t="e"><f>X</f><v>#REF!</v></c>', B4: null, B7: 'Bears' });
+  await type(at, 2, { B3: '<c r="B3" t="e"><v>#N/A</v></c>', B2: 'Aino' });
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('bug')), (await values('break')).f0, (await values('goal')).f0, (await values('lines')).f2], [{ f0: '', f1: 'Icebreakers', f2: 'left' }, 'Icebreakers', 'lynx', 'Name 1']);
+  assert.match(await notice(), /^Changed bug\. B2 has an error in it.*The sheet “lines” has an error in B3.*goal: “Team” cannot be “Bears” \(B7\), so it stays\./);
+
+  // A row that was copied, one without a number, and one beside another name.
+  await bench.undo();
+  const [head, ...rows] = await cellsOf(at);
+  const write = async (all) => { const zip = await JSZip.loadAsync(fs.readFileSync(at)); const cell = (text, at) => `<c r="${at}" t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`; zip.file('xl/worksheets/sheet1.xml', `<worksheet><sheetData>${all.map((row, r) => `<row r="${r + 1}">${row.map((text, c) => cell(text, `${'ABCD'[c]}${r + 1}`)).join('')}</row>`).join('')}</sheetData></worksheet>`); fs.writeFileSync(at, await zip.generateAsync({ type: 'nodebuffer' })); };
+  const row = (number, text, more = {}) => [more.what ?? rows.find(([, , , one]) => one === number)[0], text, '', more.number ?? number];
+  await write([head, row('1', 'Bears'), row('1', 'Wolves'), row('3', 'Owls', { number: '' }), row('4', 'Owls', { what: 'Home' }), row('5', 'Right')]);
+  await bench.own.refreshShow();
+  assert.deepEqual([await values('bug'), (await values('break')).f0, (await values('goal')).f1], [{ f0: 'Lynx', f1: 'Icebreakers', f2: 'right' }, 'Icebreakers', 'Lynx']);
+  assert.match(await notice(), /B4 has no NoaCG number.*B5 is no longer beside “Player”.*“Away” stands twice.*3 rows are not in the spreadsheet any more/);
+});
+
+test('words that moved to other rows without their numbers are asked about', async () => {
+  page('guests', ['Aino', 'Lee', 'Kim'].map((name, i) => [`f${i}`, 'textfield', `Guest ${i + 1}`, name]));
+  page('other', [['f0', 'textfield', 'Name', 'Host']]);
+  await bench.create('Other');
+  await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
+  const { file: at } = await bench.own.showSheet();
+  await type(at, 1, { B2: 'Kim', B3: 'Aino', B4: 'Lee' });
+  await bench.own.refreshShow();
+  assert.deepEqual(await values('guests'), { f0: 'Aino', f1: 'Lee', f2: 'Kim' });
+  assert.match((await bench.view()).show.asks.text, /sorted without their numbers/);
+  await bench.own.showSheet('sorted');
+  assert.deepEqual(await values('guests'), { f0: 'Kim', f1: 'Aino', f2: 'Lee' });
+  assert.equal((await bench.view()).show.asks, null);
+  await bench.own.refreshShow();
+  assert.match(await notice(), /Nothing new/);
+  // Two that change places are no question.
+  await type(at, 1, { B2: 'Aino', B3: 'Kim' });
+  await bench.own.refreshShow();
+  assert.deepEqual(await values('guests'), { f0: 'Aino', f1: 'Kim', f2: 'Lee' });
+});
+
+test('a new spreadsheet for a show loses no words, and one of another project is refused', async () => {
+  const at = await match();
+  page('late', [['f0', 'textfield', 'Away', 'Icebreakers']]);
+  // The agent made another field of it.
+  page('break', [['f0', 'textfield', 'Period', '2'], ['f1', 'textarea', 'Note', 'Back soon\nThank you']]);
+  await bench.create('Third');
+  await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
+  assert.deepEqual([(await bench.view()).show.label, (await bench.view()).show.fills.includes('late')], ['News show.xlsx', false]);
+  await type(at, 1, { B2: 'Bears' });
+  await assert.rejects(bench.own.showSheet(), /has words that are not here yet\. Press "Refresh" first/);
+  await bench.own.refreshShow();
+  assert.deepEqual([(await values('bug')).f1, await values('break'), (await values('late')).f0], ['Bears', { f0: '2', f1: 'Back soon\nThank you' }, 'Icebreakers']);
+  assert.match(await notice(), /break has other fields now.*Not in the spreadsheet: late\..*“Icebreakers” is still in goal and late\./);
+  assert.equal((await bench.own.rows('break')).sheet.old, true);
+  const { file: next } = await bench.own.showSheet();
+  assert.match(next, /News show 2\.xlsx$/);
+  assert.equal((await bench.own.rows('late')).sheet.label, 'News show 2.xlsx');
+
+  // The file is gone: asked once, and a new one is made.
+  fs.rmSync(next);
+  assert.equal(await bench.own.showSheet(), null);
+  assert.match((await bench.view()).show.asks.text, /is not where it was/);
+  const { file: third } = await bench.own.showSheet('new');
+  assert.notEqual(third, at);
+
+  // An older copy brings old words back, and says which.
+  const copy = path.join(root, 'from', 'mine.xlsx');
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  fs.copyFileSync(third, copy);
+  await type(copy, 1, { B2: 'Owls' });
+  await bench.own.add([copy]);
+  assert.match(await notice(), /^Changed break\. “2” is “Owls” now\./);
+  assert.equal((await bench.own.rows('bug')).sheet.label, 'mine.xlsx');
+
+  await bench.create('Fourth');
+  await bench.own.add([copy]);
+  assert.match(await notice(), /made for another project/);
+});
+
+test('graphics with a spreadsheet of their own are taken into the one for the show, with what was typed there', async () => {
+  const one = await bracket();
+  page('bug', [['f0', 'textfield', 'Away', 'Icebreakers']]);
+  page('table', [['f0', 'textfield', 'Name', 'Aino']]);
+  await bench.create('Third');
+  await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
+  await bench.own.add([file('t.csv', 'Name\nLee\n')]);
+  await bench.own.follow('table', 't.csv');
+  const { file: at } = await bench.own.sheetFor(one);
+  const rows = (await readTable({ file: at })).rows;
+  fs.writeFileSync(at, await xlsxFile([rows[0], ['Semi-final 1, Upper', 'Serral', '3'], ...rows.slice(2)]));
+  assert.equal(await bench.own.showSheet(), null);
+  assert.match((await bench.view()).show.asks.text, /bracket has a spreadsheet of its own/);
+  const { file: show } = await bench.own.showSheet('take');
+  assert.equal((await values(one)).f1, 'Serral');
+  assert.equal((await readTables(show, [{ tab: 'bracket' }]))[0].rows[1][1], 'Serral');
+  assert.match(await notice(), /table \(t\.csv\) follows another table and is not in it\./);
+  assert.equal(fs.existsSync(at), true);
+});
+
 test('another match beside the league table names no graphic, and neither do colors and choices', async () => {
   const [one, two] = await graphics();
   await bench.own.add([file('match.csv', 'Nr,Name,Role\n1,Foxes,Bears\n')]);

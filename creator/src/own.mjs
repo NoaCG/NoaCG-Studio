@@ -10,10 +10,11 @@ import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { follow, rewritten } from './show.mjs';
+import { follow, readRundown, REMEMBERED, rewritten, stillSaying } from './show.mjs';
+import { makeShowBook, planShowBook, readShowBook } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { bytesOf, changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -57,6 +58,8 @@ export class Own {
   #old = null;
   /** ZIPs with several graphics from elsewhere, of which the person chooses one. */
   #choosing = [];
+  /** What the spreadsheet for the show needs to know first: { text, answers: [answer, label][], given }. */
+  #asks = null;
   /** The names in tables, for as long as their files stay the same. */
   #heads = new Map();
 
@@ -86,6 +89,7 @@ export class Own {
       // The page asks again for the rows when this changes.
       links: tables.length ? await this.#text(project, LINKS) : '',
       sheets: Object.entries(project.sheets ?? {}).map(([name, { label, old }]) => [name, label, old === true]),
+      show: { label: this.#showFile(project)?.label ?? null, fills: this.#showFile(project)?.fills ?? [], asks: this.#asks },
     };
   }
 
@@ -99,6 +103,7 @@ export class Own {
   enter(id) { [this.#given, this.#ask] = this.#left.get(id) ?? [[], false]; }
 
   #clear() {
+    this.#asks = null;
     this.#given = [];
     this.#dropped = null;
     this.#ask = false;
@@ -120,6 +125,7 @@ export class Own {
       if (found?.elsewhere) await tried(() => this.#comes(name, found));
       else if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
       else if (found === undefined) continue; // told above
+      else if (await tried(async () => this.#addShow(file, passing.includes(file))) !== false) continue;
       else if (kindOf(name) === 'table') await tried(async () => this.#add(project, await readTables(file), passing.includes(file) ? {} : { file }, batch));
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
@@ -376,7 +382,12 @@ export class Own {
   async sheetFor(graphic, another = false) {
     const { project } = this.bench;
     const now = project.sheets?.[graphic];
+    if (now?.show && another) return this.showSheet();
     if (now && !another) {
+      if (now.show && !await fs.stat(now.file).catch(() => null)) {
+        await this.#keepSheet(graphic, { ...now, old: true });
+        throw new Error(`${path.basename(now.file)} is not where it was. Add it again, or press "New spreadsheet".`);
+      }
       if (now.sheet) return { url: pageOf(now.sheet) };
       if (await fs.stat(now.file).catch(() => null)) return { file: now.file };
       // A colleague may still write into it. A new one in its place would go unnoticed.
@@ -400,6 +411,7 @@ export class Own {
   async refreshFrom(graphic) {
     const { project } = this.bench;
     const sheets = project.sheets ?? {};
+    if (sheets[graphic]?.show) return this.refreshShow();
     const { label, without, ...source } = sheets[graphic] ?? {};
     if (!canRead(source)) throw new Error('Creator does not know where this spreadsheet is. Add it again.');
     await this.during('Reading the spreadsheet', async () => {
@@ -457,6 +469,173 @@ export class Own {
     const from = file ? { file, ...sheetIn(at), label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
     if (from) await this.#keepSheet(graphic, { ...from, ...(without && { without }), ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
     return this.#put(graphic, values);
+  }
+
+  // ── One spreadsheet for the whole show ──
+
+  /** The file of the show and the graphics that it fills. */
+  #showFile({ sheets = {} }) {
+    const mine = Object.entries(sheets).filter(([, { show }]) => show);
+    return mine.length ? { file: mine[0][1].file, label: mine[0][1].label, fills: mine.map(([name]) => name) } : null;
+  }
+
+  /** The graphics with what has to be known to fill them. One from elsewhere is filled by nothing here. */
+  #known(names) {
+    return Promise.all(this.bench.graphics.filter(({ name, elsewhere }) => !elsewhere && (!names || names.includes(name))).map(async ({ name, title }) => {
+      const { folder, entry } = this.bench.graphic(name);
+      return { name, title, about: await graphicAbout(folder, entry) };
+    }));
+  }
+
+  /** What the file of the show would change now. */
+  async #planShow(project, file, names) {
+    const label = path.basename(file);
+    const book = await readShowBook(await bytesOf(file));
+    if (!book) throw new Error(`${label} is not a spreadsheet for a show any more. Make a new one.`);
+    if (book.id !== project.id) throw new Error(`${label} was made for another project. Make a new one for this project.`);
+    const graphics = await this.#known(names ?? book.uses.map(({ graphic }) => graphic));
+    const plan = await planShowBook(book, graphics);
+    const sheets = {};
+    const said = [...plan.said];
+    for (const { name, title, about } of graphics) {
+      const { hand = {} } = project.sheets?.[name] ?? {};
+      const held = (field) => String(about.fields.find((one) => one.field === field)?.value ?? '');
+      const cells = plan.held.get(name);
+      // Until its cell says something else, what a person wrote is the newer word.
+      const kept = Object.entries(hand).filter(([field, { wrote, over }]) => [wrote].flat().includes(held(field)) && cells[field] === over);
+      const values = plan.values.get(name);
+      for (const [field] of kept) delete values[field];
+      if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
+      sheets[name] = { file, label, show: true, ...(plan.lacks.includes(name) && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) };
+    }
+    return { ...plan, said, sheets };
+  }
+
+  #question(text, answers, given = {}) {
+    this.#asks = { text, answers, given };
+    this.bench.onChange();
+  }
+
+  /** Makes the spreadsheet for the show, or a new one.
+   *  @param {string} [answer] to what was asked before
+   *  @returns {Promise<{ file: string } | null>} null when something is asked first */
+  async showSheet(answer) {
+    const { project } = this.bench;
+    const given = { ...this.#asks?.given, ...(['take', 'leave'].includes(answer) && { own: answer }), ...(answer === 'new' && { sure: true }) };
+    this.#asks = null;
+    if (answer === 'no') { this.bench.onChange(); return null; }
+    if (answer === 'sorted') { await this.refreshShow(true); return null; }
+    const now = this.#showFile(project);
+    if (now && !given.sure) {
+      let plan;
+      try { plan = await this.#planShow(project, now.file, now.fills); } catch (error) {
+        this.#question(`${inWords(error)} What was typed in it and not read yet does not come into a new one.`, [['new', 'New spreadsheet'], ['no', 'Cancel']], given);
+        return null;
+      }
+      if ([...plan.values.values()].some((values) => Object.keys(values).length)) throw new Error(`${now.label} has words that are not here yet. Press "Refresh" first.`);
+    }
+    const links = await this.#links(project);
+    const sheets = project.sheets ?? {};
+    const all = await this.#known();
+    const own = all.filter(({ name }) => sheets[name] && !sheets[name].show && !links[name]);
+    if (own.length && !given.own) {
+      this.#question(`${list(own.map(({ title }) => title))} ${own.length === 1 ? 'has a spreadsheet of its own' : 'have spreadsheets of their own'}.`, [['take', 'Take them into this one'], ['leave', 'Leave them out'], ['no', 'Cancel']], given);
+      return null;
+    }
+    const said = [];
+    const out = new Set(all.filter(({ name }) => links[name]).map(({ name }) => name));
+    if (out.size) said.push(`${list(all.filter(({ name }) => out.has(name)).map(({ name, title }) => `${title} (${project.sources?.[links[name].table]?.label ?? links[name].table})`))} ${out.size === 1 ? 'follows another table and is' : 'follow other tables and are'} not in it.`);
+    if (given.own === 'leave') for (const { name } of own) out.add(name);
+    if (given.own === 'take') {
+      // What was typed there and not read yet comes along. The spreadsheet of a set comes whole or not at all.
+      const groups = [...Map.groupBy(own, ({ name }) => (sheets[name].without ? sheets[name].file ?? sheets[name].sheet?.sheetId : name)).values()];
+      const reads = [];
+      for (const group of groups) {
+        const { label, without: _, hand: __, old: ___, ...source } = sheets[group[0].name];
+        try {
+          if (!canRead(source)) throw new Error(`Creator does not know where ${label} is.`);
+          const read = await readTable(source, this.request);
+          reads.push({ group, read, from: { file: source.file, sheet: source.sheet, ...sheetIn(read), label } });
+        } catch (error) {
+          for (const { name } of group) out.add(name);
+          said.push(`${list(group.map(({ title }) => title))} ${group.length === 1 ? 'is' : 'are'} not in it. ${inWords(error)}`);
+        }
+      }
+      this.#here(project);
+      await this.bench.step('Read the spreadsheets of the graphics', async () => {
+        const changed = [];
+        for (const { group, read, from } of reads) for (const { name } of group) if (await this.#fill(name, read, from, [])) changed.push(name);
+        return changed;
+      });
+    }
+    this.#here(project);
+    const { bytes, fills } = await makeShowBook({ id: project.id, graphics: (await this.#known()).filter(({ name }) => !out.has(name)) });
+    if (!fills.length) throw new Error('No graphic here has a text for a spreadsheet.');
+    const file = await this.#newFile(`${project.name} show`, bytes);
+    this.#here(project);
+    const label = path.basename(file);
+    const others = Object.entries(this.bench.project.sheets ?? {}).filter(([name, { show }]) => !show && !fills.includes(name));
+    await this.bench.remember({ sheets: { ...Object.fromEntries(others), ...Object.fromEntries(fills.map((name) => [name, { file, label, show: true }])) } });
+    this.bench.say(['Fill in the spreadsheet and save it. Then press Refresh here.', ...said].join(' '));
+    return { file };
+  }
+
+  /** Reads the spreadsheet of the show into all its graphics, as one step.
+   *  @param {boolean} [sorted] the person knows that words stand in other rows now
+   *  @param {string} [copy] another file of this show, which takes the place of the one before */
+  async refreshShow(sorted = false, copy) {
+    const { project } = this.bench;
+    const now = this.#showFile(project);
+    const file = copy ?? now?.file;
+    if (!file) throw new Error('There is no spreadsheet for this show yet.');
+    const label = path.basename(file);
+    this.#asks = null;
+    await this.during('Reading the spreadsheet', async () => {
+      const links = await this.#links(project);
+      const mine = copy ? this.bench.graphics.filter(({ name }) => !links[name] && (!project.sheets?.[name] || project.sheets[name].show)).map(({ name }) => name) : now.fills;
+      const plan = await this.#planShow(project, file, mine);
+      this.#here(project);
+      if (plan.sorted && !sorted) return this.#question(`Several texts in ${label} stand in the rows of others. Were the rows sorted without their numbers? Nothing was changed.`, [['sorted', 'Use them as they are'], ['no', 'Cancel']]);
+      await this.bench.step(`Refreshed ${label}`, async () => {
+        const was = await this.#filled();
+        const before = new Map(await Promise.all(Object.keys(plan.sheets).map(async (name) => { const { folder, entry } = this.bench.graphic(name); return [name, await valuesOf(folder, entry)]; })));
+        const said = [];
+        const changed = [];
+        for (const [name, values] of plan.values) if (Object.keys(values).length && await this.#put(name, values)) changed.push(name);
+        await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...plan.sheets } });
+        if (changed.length) said.push(`Changed ${list(changed.map((name) => this.#titleOf(name)))}.`);
+        const rundown = await readRundown(project.folder).catch(() => null);
+        const cues = [];
+        const news = [];
+        for (const name of changed) {
+          const { folder, entry } = this.bench.graphic(name);
+          const is = await valuesOf(folder, entry);
+          cues.push(...stillSaying(rundown, this.#titleOf(name), before.get(name), is));
+          for (const [field, value] of Object.entries(is)) if (value !== before.get(name)[field]) news.push(`“${before.get(name)[field] ?? ''}” is “${value}” now`);
+        }
+        // An older copy brings old words back, so they are told.
+        if (copy && now && copy !== now.file && news.length) { const each = [...new Set(news)]; said.push(`${each.slice(0, 5).join(', ')}${each.length > 5 ? `, and ${each.length - 5} more` : ''}.`); }
+        said.push(...plan.said);
+        const missing = this.bench.graphics.filter(({ name, elsewhere }) => !elsewhere && !links[name] && !this.bench.project.sheets?.[name]).map(({ title }) => title);
+        if (missing.length) said.push(`Not in the spreadsheet: ${list(missing)}.`);
+        for (const { label: cue, text } of cues.slice(0, 3)) said.push(`The cue “${cue}” still says “${text}”.`);
+        if (cues.length > 3) said.push(`${cues.length - 3} more cues still say old texts.`);
+        said.push(...await this.#still(was, [...plan.held.values()].map((held) => Object.values(held).map(String))));
+        if (changed.length && Object.keys(project[REMEMBERED.sent] ?? {}).length) said.push('Studio still has the old words. Add the show again to bring them there.');
+        this.bench.say(said.length ? said.join(' ') : `Nothing new in ${label}.`);
+        return changed;
+      });
+    });
+  }
+
+  /** A person brings such a file: the one that is known already, or another copy of it.
+   *  @returns {Promise<false | void>} false for any other file */
+  async #addShow(file, passing) {
+    if (!/\.xlsx$/i.test(file) || !await readShowBook(await bytesOf(file).catch(() => Buffer.alloc(0))).catch(() => true)) return false;
+    if (passing) throw new Error('A pasted spreadsheet for a show cannot be read again. Add the file itself.');
+    const now = this.#showFile(this.bench.project);
+    const same = now && path.relative(now.file, file) === '';
+    await this.refreshShow(false, same ? undefined : file);
   }
 
   /** The person brings such a spreadsheet, as a file or as a Google Sheet.
@@ -670,10 +849,10 @@ export class Own {
     return { changed, fresh };
   }
 
-  /** The texts of all graphics now, without numbers, colors and choices. */
+  /** The texts of all graphics now, without numbers and colors. Of a menu all that it offers: a team can be a choice there. */
   async #texts() {
     return Object.fromEntries(await Promise.all(this.bench.graphics.filter(({ elsewhere }) => !elsewhere).map(async ({ name }) => {
-      try { const { folder, entry } = this.bench.graphic(name); const { fields } = await graphicAbout(folder, entry); return [name, Object.fromEntries(fields.filter(({ ftype }) => ['textfield', 'textarea'].includes(ftype)).map(({ field, value }) => [field, value]))]; } catch { return [name, {}]; }
+      try { const { folder, entry } = this.bench.graphic(name); const { fields } = await graphicAbout(folder, entry); return [name, Object.fromEntries(fields.filter(({ ftype }) => ['textfield', 'textarea', 'dropdown'].includes(ftype)).map(({ field, ftype, value, items }) => [field, ftype === 'dropdown' ? (items ?? []).map((one) => one.text).join('\n') : value]))]; } catch { return [name, {}]; }
     })));
   }
 

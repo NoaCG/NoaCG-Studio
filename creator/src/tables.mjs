@@ -21,7 +21,8 @@ export function sheetLink(text) {
 /** Studio's own reading stops at 1 MB, so Creator does too: a larger table could not go there. */
 const TOO_LARGE = `This table is larger than ${FILE_MAX_BYTES / 1e6} MB. Keep the rows of this show in it.`;
 
-async function open(file) {
+/** The bytes of a spreadsheet, or a plain reason why they cannot be read now. */
+export async function bytesOf(file) {
   const name = path.basename(file);
   const stat = await fs.stat(file).catch(() => { throw new Error(`${name} is not where it was. Add it again.`); });
   if (stat.size > FILE_MAX_BYTES) throw new Error(TOO_LARGE);
@@ -80,7 +81,7 @@ async function sheetsIn(name, bytes) {
  */
 export async function readTables(file, wanted) {
   const name = path.basename(file);
-  const bytes = await open(file);
+  const bytes = await bytesOf(file);
   const book = fileFormatOf(name) === 'xlsx';
   // The Excel file of a set shows its own pages first. What NoaCG reads is on this one.
   const own = !wanted && book ? await parseXlsx(bytes, SET) : null;

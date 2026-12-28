@@ -153,9 +153,8 @@ Everything below is a derived choice.
   so does a table that was added from the first sheet of a file before this.
 - **V2.** Refresh reads all sheets of the file again in one step of undo. As today, a graphic whose values cannot be read keeps all of its
   last ones, and the others follow. What stayed is named, with the sheet that is gone.
-- **V3.** The workbook in which a person types a whole show is Studio's "Make my sheet"; its part for any production is
-  issue #4636, part 3 of [type on graphic](../type-on-graphic/spec.md). Creator makes no second one. Until that part is live, the result names each graphic's
-  own spreadsheet, as today.
+- **V3.** One Excel file for the words of all graphics of a project: [its rules](spreadsheet.md). Studio's "Make my sheet" stays the workbook of a
+  production.
 
 ## Preserved behaviour
 
