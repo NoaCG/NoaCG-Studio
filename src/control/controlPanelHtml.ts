@@ -1385,7 +1385,7 @@ GRAPHICS.forEach(function (g) {
       if (en || play) press(function () { if (en) applyEntry(en, play); if (play) sendClocked({ t: 'play' }); });
     }
     function applyEntry(en, send) {
-      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete beforeEdit[ek]; } }
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete typedAfterEnd[ek]; delete beforeEdit[ek]; } }
       keepWaiting();
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();

@@ -401,7 +401,7 @@ const { read, beside, typedZero, panel } = await withBundledPage(SPECS, async (b
       typedBack: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, { type: '19:5' }, { type: '19:50' }, 14_000, UPDATE]),
       backThenStop: await exportedPage(browser, graphic, [{ type: '19:40' }, UPDATE, START, 5000, { type: '19:41' }, { type: '19:40' }, { press: /Stop clock/ }]),
       backThenStart: await exportedPage(browser, graphic, [{ type: '19:40' }, UPDATE, START, 5000, { type: '19:40' }, START]),
-      entry: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, 14_000, { pick: 'Second' }, UPDATE],
+      entry: await exportedPage(browser, graphic, [{ type: '19:50' }, UPDATE, START, 14_000, { type: '19:30' }, { pick: 'Second' }, UPDATE],
         { entries: [{ id: 'a', label: 'First', values: { f5: '19:50' } }, { id: 'b', label: 'Second', values: { f1: '3', f5: '19:50' } }] }),
       live: await exportedPage(browser, graphic, [{ type: '19:50' }, START, 14_000, { type: '19:50' }], { live: true }),
     },
@@ -442,7 +442,7 @@ test('the exported control page shows where a clock that ended stands, and puts 
   assert.equal(boxes(typedBack)[6], '20:00');
   assert.equal(sent(backThenStop, 6).at(-1), '19:40@/0:00/19:40', 'a Stop holds the time typed back');
   assert.match(sent(backThenStart, 5)[0], /^19:40@\d+\/0:00\/19:40$/, 'and a Start runs from it');
-  assert.match(sent(entry, 5)[0], stamped, 'a saved entry with the same time moves nothing');
-  assert.equal(sent(entry, 5).includes('clockStop'), false);
+  assert.match(sent(entry, 6)[0], stamped, 'a saved entry with the same time moves nothing, also over a time typed and not sent');
+  assert.equal(sent(entry, 6).includes('clockStop'), false);
   assert.equal(sent(live, 3).at(-1), '19:50@/0:00/19:50');
 });
