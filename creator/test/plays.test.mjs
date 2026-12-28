@@ -369,6 +369,20 @@ test('an OGraf graphic that refused its texts plays once they are right', async 
   }
 });
 
+test('a graphic that fails after nobody waits for it any more is told of too, and once', async () => {
+  const graphic = { load: async () => {}, updateAction: async () => {}, stopAction: async () => {}, playAction: () => new Promise((_, reject) => { setTimeout(reject, 1300, new Error('Its film is broken')); }) };
+  const run = ografPage(graphic);
+  const templates = new Templates({ frame: () => ({ executeJavaScript: async (script) => (/readyState/.test(script) ? Number(/creatorBegun = (\d+)/.exec(script)[1]) : structuredClone(await run(script))) }), window() {}, folder: '', onChange() {} });
+  const about = { name: 'a', origin: 'http://a', changes: 0, elsewhere: { format: 'ograf', came: 'a.zip', out: [], manifest: {} }, missing: () => [] };
+  await templates.loaded(about);
+  assert.deepEqual(templates.of(about).faults, []);
+  await new Promise((resolve) => { setTimeout(resolve, 700); });
+  assert.deepEqual(templates.of(about).faults, ['Its film is broken']);
+  await templates.press(about, 'Play');
+  await new Promise((resolve) => { setTimeout(resolve, 700); });
+  assert.deepEqual(templates.of(about).faults, ['Its film is broken']);
+});
+
 test('Play begins an OGraf graphic at its first step, also after a Stop, and Continue goes on from there', async () => {
   const steps = [];
   let at = -1;

@@ -2,7 +2,7 @@
 // calls come from here, never from the page of the window, and nobody waits long for an answer.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { line as oneLine, ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
+import { ends, line as oneLine, ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
 
 const PATIENCE = 3000;
 const LOADING = 15_000;
@@ -108,11 +108,11 @@ export class Templates {
 
   async #press(frame, one, what, values, key) {
     // Continue after the last step takes it off: a server of SPX stops it, and an OGraf graphic goes to its end.
-    const ends = what === 'next' && one.on && one.controls.steps > 1 && one.step >= one.controls.steps;
-    if (ends && one.format === 'spx') what = 'stop';
+    const last = what === 'next' && one.on && one.controls.steps > 1 && one.step >= one.controls.steps;
+    if (last && one.format === 'spx') what = 'stop';
     if (what === 'next') one.step += 1;
     if (what === 'play') one.step = 1;
-    if (ends) one.on = false;
+    if (last) one.on = false;
     if (what === 'play' || what === 'stop') {
       one.on = what === 'play';
       clearTimeout(one.leaving);
@@ -125,7 +125,10 @@ export class Templates {
       one.leaving = setTimeout(() => { void this.#press(frame, one, 'stop', {}).catch(() => { /* it is gone */ }); }, one.controls.leaves);
     }
     await this.#hear(frame, one);
-    void later(LATER).then(() => this.#hear(frame, one)).catch(() => { /* it is gone */ });
+    const again = () => this.#hear(frame, one);
+    void later(LATER).then(again).catch(() => { /* it is gone */ });
+    // One that takes longer can still fail at its end.
+    void (async () => { await frame.executeJavaScript(ends()); await again(); })().catch(() => { /* it is gone */ });
   }
 
   async #hear(frame, one) {

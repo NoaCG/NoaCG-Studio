@@ -10,11 +10,16 @@ const VALUE = 10_000;
 function around() {
   const [asked, faults] = [new Set(), []];
   const short = (value) => String(value).slice(0, 200);
-  const fault = (value) => { if (faults.length < 5) try { faults.push(short(value?.message ?? value)); } catch { faults.push('An error without words'); } };
+  const fault = (value) => {
+    let words = 'An error without words';
+    try { words = short(value?.message ?? value); } catch { /* it has none */ }
+    if (faults.length < 5 && !faults.includes(words)) faults.push(words);
+  };
   addEventListener('error', (event) => { if (event.message) fault(event.message); });
   addEventListener('unhandledrejection', ({ reason }) => fault(reason));
   addEventListener('securitypolicyviolation', ({ blockedURI }) => { if (asked.size < 20) asked.add(short(blockedURI)); });
   let own; // how many faults the page had before anything was pressed
+  let going; // what the last press does
   /** @param {object} does by the names of the buttons */
   const offer = (does, more) => Object.defineProperty(window, 'creatorTemplate', { value: Object.freeze({
     ...more,
@@ -23,8 +28,12 @@ function around() {
     async press(what, ...args) {
       // What an earlier press brought is over. A Stop also comes by itself, and nobody has read it then.
       if (what !== 'stop') faults.length = Math.min(faults.length, own ??= faults.length);
-      try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch (error) { fault(error); return true; }
+      const work = (async () => does[what](...args))();
+      // Also one that fails after nobody waits for it any more.
+      going = work.then(() => {}, fault);
+      try { return await Promise.race([work, new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch { return true; }
     },
+    ended: () => going,
     said: () => ({ asked: [...asked], faults: [...faults] }),
   }) });
   return { offer, short };
@@ -262,4 +271,6 @@ export const saidOf = (raw) => {
 export const written = (value) => JSON.stringify(value ?? null).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const reads = () => 'globalThis.creatorTemplate?.read()';
 export const says = () => 'globalThis.creatorTemplate?.said()';
+/** Answers once the last press has done all it does, which can be never. */
+export const ends = () => 'globalThis.creatorTemplate?.ended()';
 export const presses = (what, values, key) => `globalThis.creatorTemplate?.press(${written(what)}, ${written(values)}, ${written(key)})`;
