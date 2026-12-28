@@ -31,7 +31,7 @@ export function plan({ walk, step, error, os }, issues, run) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const repo = process.env.GITHUB_REPOSITORY;
   const run = `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-  const gh = (args, input) => JSON.parse(execFileSync('gh', ['api', ...args], { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 }));
+  const gh = (args, input) => JSON.parse(execFileSync('gh', ['api', ...args], { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024, windowsHide: true }));
   for (const told of toldIn(JSON.parse(process.env.TOLD))) {
     const issues = gh(['--paginate', '--slurp', `repos/${repo}/issues?state=open&creator=${encodeURIComponent(BOT)}&per_page=100`]).flat();
     const { path: where, body } = plan(told, issues, run);
