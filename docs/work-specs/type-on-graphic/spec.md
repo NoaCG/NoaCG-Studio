@@ -443,7 +443,7 @@ workbook and shows what would be connected and what would change; "Save the file
 the file is connected.
 
 1. **The workbook** is the kit's filled example, the one whose rows would connect the most fields by rule 2, in two graphics
-   or more. A tie between two workbooks, or none, is no card, and so is a production in which a graphic follows a sheet or a
+   or more and four different rows or more ("Name" and "Title" alone are in every other production too). A tie between two workbooks, or none, is no card, and so is a production in which a graphic follows a sheet or a
    file already: Fill more is for that. A new production goes on showing what it shows, but for what the example itself has otherwise: the
    cups' example is in the middle of the event, so its match on now is another, its groups are three instead of two and its champion is empty.
 2. **Whole graphics are connected, by Fill more's rule for what it ticks**: the graphic follows nothing yet, two or more
@@ -512,7 +512,7 @@ the production itself, and the person chooses which graphics go into it. The wor
 what is saved in it goes on air by itself. So each says on its first tab which it is and where the other one is, and the name offered for this one is the production's with "live" after it. "Cues in a spreadsheet", given this file
 or a kit's, says that it feeds the graphics by itself. Part 4 has no column for a field that follows this file, and leaves out a graphic with nothing else.
 
-**When.** The card of part 2 also appears when no kit's workbook fits (none names two of the graphics, or two name as much) and two
+**When.** The card of part 2 also appears when no kit's workbook fits (none names two of the graphics in four rows, or two name as much) and two
 or more graphics can go into a file. A production with a kit's workbook keeps that one. Where a file or a sheet feeds something already there is no card, as today.
 
 1. **Connecting changes nothing.** The workbook holds the values that the cues show now (a graphic without a cue: its own values), so the list of

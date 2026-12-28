@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookFile } from '../../control/bookFile';
 import { agreedEdit, bookOf, bookView, declinedOf, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type BookMemory, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
-import { bookFed, loadBookHandle, loadBookMemory, loadBookNames, saveBookHandle, saveBookMemory, saveBookName } from '../../control/cueBookMemory';
+import { loadBookHandle, loadBookMemory, loadBookNames, saveBookHandle, saveBookMemory, saveBookName } from '../../control/cueBookMemory';
 import { canPickFiles, canSaveFiles, pickFile, saveNewWorkbook } from '../../control/fileHandles';
 import { FILE_MAX_BYTES, parseWorkbook, type FileHandleLike, type FileLike } from '../../control/fileSource';
 import { uuid } from '../../model/id';
@@ -215,7 +215,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const bytes = await bookFile(made.sheets);
     if (bytes.byteLength > FILE_MAX_BYTES) return setSaid({ text: `The words of this production are more than ${FILE_MAX_BYTES / 1_000_000} MB, too much for one file.` });
     if (canSaveFiles()) {
-      const kept = await saveNewWorkbook(bytes, cuesName(now.name), [...fedFiles(), ...(handle ? [bookFed(now.id, handle.name)] : [])], await loadBookNames(now.id));
+      const kept = await saveNewWorkbook(bytes, cuesName(now.name), await fedFiles(), await loadBookNames(now.id));
       if ('error' in kept) return setSaid({ text: kept.error });
       await saveBookName(now.id, kept.handle.name);
       const remembered = await saveBookHandle(now.id, kept.handle);
