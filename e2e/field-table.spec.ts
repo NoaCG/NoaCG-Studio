@@ -924,6 +924,35 @@ test('the exported panel: a length emptied or half typed never reaches a running
   expect(await left()).toBeLessThan(780);
 });
 
+test('the exported panel: a length emptied letter by letter leaves nothing half typed behind', async ({ page, context }) => {
+  const { graphic, panel } = await exportedPair(page, context, 'House Countdown');
+  const clock = graphic.locator('[class$="-clock"]').first();
+  const left = async () => seconds(await clock.textContent());
+  const box = panel.locator('.field[data-key="f1"] input.num-input').first();
+  // What the panel keeps of a value that is typed and not sent. NoaCG Creator reads it too.
+  const kept = () => panel.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('noacg-log-')).map((key) => JSON.parse(localStorage.getItem(key)!).typed ?? null));
+  await box.fill('15');
+  await box.press('Enter');
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  await expect.poll(left).toBeLessThan(899);
+
+  await box.press('End');
+  await box.press('Backspace');
+  expect(await kept()).toEqual([{ f1: '1' }]);
+  await box.press('Backspace');
+  await box.press('Tab');
+  await expect(box).toHaveValue('15');
+  expect.soft(await kept()).toEqual([null]);
+
+  await panel.reload();
+  await expect(box).toHaveValue('15');
+  await expect(panel.locator('.staged-chip')).toBeHidden();
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+  await expect(box).toHaveValue('15');
+  await graphic.waitForTimeout(500);
+  expect(await left()).toBeGreaterThan(800);
+});
+
 test('the exported panel: a match clock emptied keeps its time, running and stopped, and a score still empties', async ({ page, context }) => {
   const { graphic, panel } = await exportedPair(page, context, 'House Match Board');
   const clock = graphic.locator('#f5');
