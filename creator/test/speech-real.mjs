@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The real speech engine and model in the real window, with a recording as the microphone: downloaded, checked, started
 // and heard. By hand, since the download is large (.github/workflows/creator-speech.yml).
-//   node scripts/speech-parts.mjs <model> <files>
 //   node test/speech-real.mjs <files> <recording.wav, 16-bit> <a word that has to come out>
+// The files are those of scripts/speech-parts.mjs, for a list that is not released yet, or - for the addresses in the list.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -21,7 +21,7 @@ const server = http.createServer(({ url, headers }, answer) => {
   fs.createReadStream(path.join(files, path.basename(url)), { start }).pipe(answer);
 });
 await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-list.model.from = `http://127.0.0.1:${server.address().port}/`;
+if (files !== '-') list.model.from = `http://127.0.0.1:${server.address().port}/`;
 // Where the registry of npm cannot be reached.
 if (fs.existsSync(path.join(files, 'engine.tgz'))) list.engine[`${process.platform}-${process.arch}`].url = `${list.model.from}engine.tgz`;
 

@@ -1,8 +1,7 @@
 # Dictation in Creator, on the person's own computer
 
-Status, 28 December 2026: built for Windows and Linux, and switched off. `src/speech.json` has no address for the model yet, and
-as long as it has none the microphone button is what it was: the dictation of the computer. The address and the new privacy text
-come together, in one small change. The engine is NVIDIA's Parakeet v3, on the person's own computer.
+Status, 28 December 2026: built and switched on for Windows and Linux. `src/speech.json` names the address of the model;
+without one the microphone button is what it was: the dictation of the computer. The engine is NVIDIA's Parakeet v3, on the person's own computer.
 
 ## Problem
 
@@ -157,6 +156,7 @@ that is not there.
 
 1. **Where the download comes from.** Our own copy, agreed: a release named `creator-speech-<version>` in this repository, made
    by `release-creator-speech.yml` from the files of the makers, after a check against `creator/src/speech.json`. It names
-   NVIDIA, the licence and what was changed. Dictation is switched on once that release is there.
+   NVIDIA, the licence and what was changed. A new model is a new version, released first.
+   GitHub's Linux and Windows machines download from there and hear a recording (`creator-speech.yml`).
 2. **The new privacy text** is agreed and in Creator. The Privacy Policy of the site follows on release day.
 3. **The engine** comes from npm at a fixed version, with the checksum in Creator's own lock file, by the same press.
