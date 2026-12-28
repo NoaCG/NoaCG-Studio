@@ -305,7 +305,19 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Sending');
   await expect(row(phone, 'Goal! Team 1').getByTestId('phone-row-state')).toHaveText('Not confirmed', { timeout: 15_000 });
   await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Goal! Team 1. Look at the output. Play is back within 30 seconds.');
+  await phone.setViewportSize({ width: 360, height: 664 });
   expect(await phone.getByTestId('phone-line').evaluate((p) => p.scrollHeight <= p.clientHeight), 'the line shows all of it').toBe(true);
+  // With a notice at the foot (here only the room it reserves) the page ends above it, and the buttons
+  // between head and foot scroll in what is left.
+  const reserve = (room: string) => phone.evaluate((px) => document.documentElement.style.setProperty('--storage-notice-height', px), room);
+  await reserve('200px');
+  const foot = (await phone.locator('.phone-foot').boundingBox())!;
+  const body = (await phone.locator('.phone-body').boundingBox())!;
+  expect(foot.y + foot.height, 'the page ends above a notice').toBeLessThanOrEqual(464);
+  expect(body.y + body.height, 'the buttons end above the foot').toBeLessThanOrEqual(foot.y + 0.5);
+  expect(body.height, 'the buttons keep some room').toBeGreaterThan(200);
+  await reserve('0px');
+  await phone.setViewportSize({ width: 390, height: 664 });
   await goal.click();
   await row(phone, 'Penalty').getByTestId('phone-out').click();
   // Out has moved nothing yet, and the page does not say that it has. A Play on its layer would replace it.
@@ -362,6 +374,13 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
       await deleteAccountByEmail(admin, stranger);
     }
   }
+  // The account is gone without a press on Sign out: the notice brings the way back in at once.
+  await phone.evaluate(async () => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    await (await getSupabase())!.auth.signOut({ scope: 'local' });
+  });
+  await expect(phone.getByTestId('phone-line')).toHaveText('Sign in to run this show.');
+  await expect(phone.getByTestId('account-save-notice').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await phone.context().close();
   await air.context().close();
 });

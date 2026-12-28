@@ -498,7 +498,8 @@ export default function App() {
           honestly - model/durableStore.ts durableStoreHealth. Renders null on the healthy
           path, which is every ordinary browser. */}
       <StorageHealthNotice />
-      {/* The phone page saves nothing, and its unlock button is where this stands. */}
+      {/* The phone page's unlock button stands at the foot, and a notice that comes and goes with the
+          connection would move it under the finger. */}
       <AccountSaveNotice signInOnly={route.view === 'phone'} />
     </>
   );
