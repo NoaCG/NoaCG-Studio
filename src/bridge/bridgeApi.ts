@@ -643,6 +643,8 @@ export interface PackageRead {
   kind: 'noacg' | 'spx' | 'ograf';
   imported: ImportedTemplateResult | null;
   ograf: OgrafPackageRead | null;
+  /** One of ours whose `graphic.mjs` was changed by hand, so it is read as a finished graphic. */
+  componentEdited?: boolean;
 }
 
 const TEXT_EXT = /\.(json|mjs|js|css|html?|md|txt|svg|xml)$/i;
@@ -665,7 +667,7 @@ export async function readPackage(bytes: ArrayBuffer | Uint8Array, fileName = 'p
   const imported: ImportedTemplateResult | null = edited ? null : await importZipTemplate(fileName, buffer).catch(() => null);
   if (!imported && !ograf) throw new Error('Not a graphic package: no .html entry and no .ograf.json manifest.');
   const kind: PackageRead['kind'] = imported ? (ograf?.noacg ? 'noacg' : 'spx') : 'ograf';
-  return { kind, imported, ograf };
+  return { kind, imported, ograf, ...(edited ? { componentEdited: true } : {}) };
 }
 
 export interface ExportPackageOptions {

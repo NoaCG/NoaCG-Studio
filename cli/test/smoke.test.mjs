@@ -459,6 +459,19 @@ test('a third-party OGraf package is inspected and driven in the OGraf host', { 
   assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 5);
 });
 
+test('one of ours whose graphic.mjs was changed by hand is checked as it is, and says so', { skip }, async () => {
+  const pkg = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-')), 'strap');
+  assert.equal((await run(['scaffold', '--type', 'lower-third', '--design', 'neutral', '--name', 'Strap', '--out', pkg])).code, 0);
+  const at = path.join(pkg, 'strap.ograf.json');
+  const manifest = JSON.parse(await fs.readFile(at, 'utf8'));
+  manifest.v_noacg.componentHash = 'of another script';
+  await fs.writeFile(at, JSON.stringify(manifest));
+  const component = await fs.readFile(path.join(pkg, 'graphic.mjs'), 'utf8');
+  const v = await run(['validate', pkg, '--json']);
+  assert.match(JSON.parse(v.stdout).warnings[0], /changed by hand/, v.stderr);
+  assert.equal(await fs.readFile(path.join(pkg, 'graphic.mjs'), 'utf8'), component);
+});
+
 test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit, a selection, a tuned value and a validate', { skip }, async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));

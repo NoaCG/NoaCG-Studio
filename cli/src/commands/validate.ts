@@ -14,7 +14,7 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { BridgeClient, type BridgeValidation, type NormalizeResult, type SpxTemplate } from '../bridgeClient.js';
+import { BridgeClient, COMPONENT_EDITED, type BridgeValidation, type NormalizeResult, type SpxTemplate } from '../bridgeClient.js';
 import { sourceDigest } from '../digest.js';
 import { ografBench } from '../ografBench.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
@@ -203,10 +203,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       const files = await packageEntries(bytes);
       const result = await ografBench(bridge, read, files, { screenshot: !!shotsDir, background });
       const errors = [...read.errors.map((e) => `ograf-manifest: ${e}`), ...result.errors];
-      // One of ours, read this way because its component is not the one that was written.
-      const warnings = read.noacg?.source
-        ? ['graphic.mjs was changed by hand, so it was checked as it is and not made again from the html, css and js files. To work on those instead, remove "componentHash" from "v_noacg" in the manifest: the next validate then writes graphic.mjs again.']
-        : [];
+      const warnings = pkg.componentEdited ? [COMPONENT_EDITED] : [];
       // A frame this branch wrote has to be NAMED, in the text and in --json alike: the NoaCG
       // branch below prints its `Screenshots:` line, and a caller that only gets one on the other
       // path cannot tell "no frame was written" from "a frame was written somewhere".
