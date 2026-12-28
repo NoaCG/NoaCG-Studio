@@ -930,6 +930,10 @@ async function firstShow(kept, site) {
   await window.uncheck('#everywhere input');
   await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
   await until(async () => colors(show).sort().join(), '#0c5a49,#7b2cbf');
+  // No other graphic has this color any more, and the letters on the plate follow it without a new start.
+  await until(() => window.evaluate(() => document.getElementById('everywhere').previousElementSibling.innerText.trim().split('\n')[0]), 'The second plate');
+  await window.fill('#rows input[type=color] >> nth=0', '#ffee88');
+  await until(() => graphicFrame().locator('.topic-top').evaluate((plate) => getComputedStyle(plate).color), 'rgb(19, 32, 28)');
   await see('9b one color for all');
 
   // The next project is empty, and Basics is one press away.

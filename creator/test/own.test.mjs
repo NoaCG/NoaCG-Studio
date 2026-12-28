@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
+import { fault } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { workbook } from './workbook.mjs';
@@ -1229,12 +1230,19 @@ test('the very first start opens a finished show in its order, and only that one
 
   fs.rmSync(path.join(root, 'data'), { recursive: true });
   assert.equal((await bench.view()).begins, true);
+  // One that cannot be made leaves nothing behind, and the next start tries again.
+  const { make } = bench.own;
+  bench.own.make = () => Promise.reject(new Error('Not now'));
+  await assert.rejects(bench.own.begin(), /Not now/);
+  assert.equal((await bench.view()).begins, true);
+  bench.own.make = make;
   await bench.own.begin();
   await bench.settled();
   const now = await bench.view();
   assert.deepEqual([now.project.name, now.graphics.length], ['My first show', 8]);
   const { cues } = JSON.parse(fs.readFileSync(path.join(root, 'documents', 'My first show', 'rundown.json'), 'utf8'));
   assert.deepEqual([cues.length, cues[0].graphic, cues.at(-1).graphic], [8, 'Starting soon', 'Thank you']);
+  assert.equal(fault({ cues }, ['Starting soon', 'Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']), null);
   await bench.close();
   assert.equal((await bench.view()).begins, false);
 });

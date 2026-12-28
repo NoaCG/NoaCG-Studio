@@ -49,7 +49,16 @@ export function startTune(ask, show, hide, changed) {
       shared = state?.shared ?? {};
       return state;
     },
-    keep: async (change, at) => await act('tune', names[at], change, everywhere) === true,
+    keep: async (change, at) => {
+      const kept = await act('tune', names[at], change, everywhere) === true;
+      // Now other graphics can have the same color, or none.
+      if (kept && 'name' in change && names[at] === now) {
+        shared = (await act('tuned', now))?.shared ?? {};
+        by('everywhere')?.remove();
+        drawEverywhere();
+      }
+      return kept;
+    },
     show: (message, at) => show(names[at], message),
     parts: (at) => pieces.get(names[at]) ?? [],
     replay: (half, at) => void replay(half, names[at], hide),

@@ -9,4 +9,4 @@
 #list-rows { font-size: T(38); }
 .list-row { display: flex; align-items: baseline; padding: 0.5em 0; line-height: 1.22; font-weight: 500; overflow-wrap: anywhere; }
 .list-row + .list-row { border-top: 2px solid currentColor; border-color: rgba(128, 128, 128, 0.32); }
-.list-time { flex: none; min-width: 3.4em; margin-right: 0.6em; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.list-time { flex: none; min-width: 3.4em; max-width: 45%; margin-right: 0.6em; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }

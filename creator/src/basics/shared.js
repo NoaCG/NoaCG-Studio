@@ -59,7 +59,7 @@ function basicsFit(line) {
   var from = Infinity;
   var to = -Infinity;
   for (var j = 0; j < boxes.length; j++) { from = Math.min(from, boxes[j].left); to = Math.max(to, boxes[j].right); }
-  if (to > from) mask.style.width = Math.ceil(to - from + 2) + 'px';
+  if (to > from) mask.style.width = Math.ceil(to - from + parseFloat(getComputedStyle(line).paddingRight) + 2) + 'px';
 }
 
 function basicsDress() {
@@ -75,6 +75,8 @@ if (document.fonts && document.fonts.ready) {
   // An accented letter can bring a file of its own, later.
   if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', basicsDress);
 }
+// A color or a size that is tried in a preview is set on the page itself, without a new start.
+if (window.MutationObserver) new MutationObserver(basicsDress).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
 // A reset clears every size that was set here.
 if (typeof noacgResetGraphic === 'function') {
   (function (reset) { noacgResetGraphic = function () { reset.apply(this, arguments); basicsDress(); }; })(noacgResetGraphic);

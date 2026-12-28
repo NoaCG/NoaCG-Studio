@@ -937,8 +937,7 @@ export class Own {
   /** The very first start: a small finished show, as an ordinary project. */
   async begin() {
     if (this.bench.project || !await this.#begins()) return;
-    await this.during('Making your first show', () => this.bench.create('My first show'));
-    await this.#build('Added your first show', readBasics(BASICS.graphics.map(({ design }) => design)), { cues: BASICS.show.map((graphic) => ({ graphic })) });
+    await this.during('Making your first show', () => this.#newProject('My first show', { graphics: readBasics(BASICS.graphics.map(({ design }) => design)), cues: BASICS.show.map((graphic) => ({ graphic, label: graphic })) }));
   }
 
   /** A graphic that was made elsewhere. Of several in one ZIP the person chooses one. */
@@ -980,7 +979,7 @@ export class Own {
     if (note && done) this.bench.say(note);
   }
 
-  async #build(label, graphics, { tables = [], note, workbook, cues } = {}) {
+  async #build(label, graphics, { tables = [], note, workbook } = {}) {
     let done = false;
     try {
       await this.bench.step(label, async ({ project }) => {
@@ -988,7 +987,6 @@ export class Own {
         const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
         if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
-        if (cues) await writeRundown(project.folder, { cues });
         done = true;
         // What NoaCG makes is checked already. A package from elsewhere is not.
         return made.filter((_, i) => graphics[i].files);
@@ -1046,14 +1044,19 @@ export class Own {
   }
 
   async #fromEarlier({ id, file }) {
-    const { title, graphics, tables } = await readPackage(file);
-    // Made beside the projects first, so that a failure leaves no half project.
+    const { title, ...all } = await readPackage(file);
+    await this.#newProject(title, all, { from: id });
+  }
+
+  /** A project that begins with these graphics. They are made beside the projects first, so that a failure leaves no half project. */
+  async #newProject(title, { graphics, tables = [], cues }, about = {}) {
     const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-creator-'));
     try {
       const { sources } = await this.#write(scratch, graphics, tables);
+      if (cues) await writeRundown(scratch, { cues });
       const project = await this.bench.projects.create(title);
       await fs.cp(scratch, project.folder, { recursive: true });
-      await this.bench.projects.update(project.id, { from: id, sources });
+      await this.bench.projects.update(project.id, { ...about, sources });
       await this.bench.open(project.id);
     } finally {
       await fs.rm(scratch, { recursive: true, force: true, maxRetries: 5 });
