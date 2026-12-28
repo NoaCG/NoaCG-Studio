@@ -572,7 +572,7 @@ test.describe('runtime bench detection fixtures', () => {
     const wrapped = '<div style="position:absolute;left:200px;top:700px;width:700px;font:48px/1.2 sans-serif;color:#fff"><span id="f0">Alexandra Konstantopoulos Vandermeulen</span></div>';
     expect((await run(photo(full) + wrapped)).about, 'a line that wraps').toEqual([]);
     const half = `<div style="position:absolute;left:960px;top:0;width:960px;height:1080px;overflow:hidden">${photo('left:-38px;top:-43px;width:1036px;height:1166px')}</div>`;
-    expect((await run(half + text)).about, 'half of the frame, slowly growing').toEqual([]);
+    expect((await run(half + wrapped)).about, 'half of the frame, slowly growing').toEqual([]);
     // What stays wrong.
     const spills = '<div id="f0" style="position:absolute;left:200px;top:700px;width:420px;white-space:nowrap;font:48px sans-serif;color:#fff">Alexandra Konstantopoulos</div>';
     expect((await run(photo('left:150px;top:500px;width:500px;height:500px') + spills)).errors, 'a line longer than its box runs off it').toContain('bench-overlap');
