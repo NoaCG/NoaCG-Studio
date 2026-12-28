@@ -46,7 +46,7 @@ export function namedPicturesIn(script: string): AssetFile[] {
   if (!json) return [];
   try {
     return Object.entries(JSON.parse(json) as Record<string, unknown>).flatMap(([path, data]) =>
-      typeof data === 'string' && /^images\/(?!.*\.\.)/.test(path) && isImageAsset(path) && /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]*=*$/.test(data) ? [{ path, data }] : []);
+      typeof data === 'string' && /^images\/(?!.*\.\.)/.test(path) && isImageAsset(path) && /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]+=*$/.test(data) ? [{ path, data }] : []);
   } catch {
     return [];
   }
