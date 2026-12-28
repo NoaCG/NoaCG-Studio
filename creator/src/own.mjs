@@ -86,7 +86,7 @@ export class Own {
    */
   constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker, first = true, run } = {}) {
     Object.assign(this, { bench, old, request, make, first });
-    this.photoshop = new Photoshop({ run, changed: () => bench.onChange(), say: (text) => bench.say(text), done: (...made) => this.#layers(...made) });
+    this.photoshop = new Photoshop({ run, changed: () => bench.onChange(), say: (text) => bench.sayToo(text), done: (...made) => this.#layers(...made) });
   }
 
   async view(project) {
@@ -133,10 +133,13 @@ export class Own {
     const wrong = [];
     const { project } = this.bench;
     const batch = [];
-    for (const file of files) {
+    // Last, and their reading goes on after this: until then what the others say must not be lost.
+    const photoshop = files.filter(isPhotoshop);
+    if (photoshop.length) this.bench.say(null);
+    for (const file of [...files.filter((one) => !isPhotoshop(one)), ...photoshop]) {
       const name = path.basename(file);
       const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
-      if (isPhotoshop(name)) { await tried(() => this.photoshop.add(project, file, passing.includes(file))); continue; }
+      if (isPhotoshop(name)) { this.#here(project); await tried(() => this.photoshop.add(project, file, passing.includes(file))); continue; }
       const found = await tried(() => readPackage(file));
       this.#here(project);
       if (found?.elsewhere) await tried(() => this.#comes(name, found));
@@ -153,27 +156,41 @@ export class Own {
         });
       }
     }
-    if (wrong.length) this.bench.say(wrong.join(' '));
+    if (wrong.length) this.bench[photoshop.length ? 'sayToo' : 'say'](wrong.join(' '));
   }
 
   /** The layers of a Photoshop file, once nothing else is at work in the project.
    *  @returns {Promise<boolean>} whether they are there */
   async #layers({ project: id, label, file, signal }, made, about) {
-    let name = null;
     const here = () => this.bench.project?.id === id;
-    while (name === null && await until(() => !here() || !this.bench.working, signal)) {
+    while (await until(() => !here() || !this.bench.working, signal)) {
       if (!here()) return false;
-      let wrong = null;
-      await this.bench.step(`Added ${label}`, async ({ project }) => {
-        try { name = await keepLayers(await folderIn(project.folder), path.basename(file), made); } catch (error) { wrong = error; throw error; }
-        const uses = usesOfLayers(path.basename(file), about);
-        if (!signal.aborted) this.#give({ name, kind: 'layers', label, about, uses, use: uses[0] });
+      let kept = null;
+      let material;
+      const undo = () => kept?.fresh && fs.rm(path.join(material, kept.name), { recursive: true, force: true, maxRetries: 5 });
+      const { busy, error } = await this.bench.step(`Added ${label}`, async ({ project }) => {
+        if (signal.aborted) return [];
+        material = await folderIn(project.folder);
+        kept = await keepLayers(material, path.basename(file), made);
+        if (signal.aborted) { await undo(); kept = null; }
         return [];
-      });
-      // The step has said why.
-      if (wrong) return false;
+      }, { quiet: true });
+      // An agent began just before it: once more, when that is done.
+      if (busy) continue;
+      if (error) {
+        await undo();
+        if (signal.aborted) return false;
+        throw new Error(error);
+      }
+      if (!kept) return false;
+      const uses = usesOfLayers(path.basename(file), about);
+      const one = { name: kept.name, kind: 'layers', label, about, uses, use: uses[0] };
+      if (here()) this.#give(one);
+      // Taken out in the last moment: it is in the project now, and the window offers to delete it.
+      if (here() && signal.aborted) this.drop(one.name);
+      return true;
     }
-    return name !== null;
+    return false;
   }
 
   /** @param {string} text the address of a Google Sheet */

@@ -36,6 +36,7 @@ const CHECKS = 200;
 
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
+const READING = 'Wait until the Photoshop file is read, or take it out of the message.';
 
 /** What can stand on the canvas while an agent works. They take turns, and a new person sees the first one first. */
 const LOOKS = ['dots', 'blocks', 'draft'];
@@ -520,6 +521,7 @@ export class Workbench {
     await this.#through(async () => {
       await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
       this.#leaveOwn();
+      await this.own.photoshop.settled();
     });
     // The page can have said something meanwhile.
     await this.#writeDrafts();
@@ -731,7 +733,7 @@ export class Workbench {
     this.#mustWork(open);
     if (!text.trim()) return;
     // It would go out without the file that it speaks of.
-    if (this.own.photoshop.of(open.project).length) throw new Error('Wait until the Photoshop file is read, or take it out of the message.');
+    if (this.own.photoshop.of(open.project).length) throw new Error(READING);
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
@@ -1152,8 +1154,10 @@ export class Workbench {
 
   /** One change by the person as one step of undo.
    *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
-   *  @param {{ even?: boolean }} [options] `even` when no file changes there is a step */
-  step(label, work, { even = false } = {}) {
+   *  @param {{ even?: boolean, quiet?: boolean }} [options] `even` when no file changes there is a step.
+   *    `quiet` for one that comes by itself: it leaves what stands there, and what goes wrong is only returned
+   *  @returns {Promise<{ busy?: boolean, error?: string }>} */
+  step(label, work, { even = false, quiet = false } = {}) {
     this.#stopCheck();
     return this.#next(async (open) => {
       const { sheets } = this.project;
@@ -1171,7 +1175,7 @@ export class Workbench {
         await this.#keepOwed(open);
       }
       if (open.owed.size) this.#planCheck(open);
-    });
+    }, { keepNotice: quiet, quiet });
   }
 
   /** The folder and the page of a graphic that is really there. The name comes from the window. */
@@ -1238,14 +1242,22 @@ export class Workbench {
 
   /** One thing after another, and nothing while an agent works. What goes wrong is told, not thrown.
    *  The check comes by itself, so it does not take away what the person is still reading. */
-  #next(work, { keepNotice = false } = {}) {
+  #next(work, { keepNotice = false, quiet = false } = {}) {
     const open = this.#need();
     const run = async () => {
-      if (this.#open !== open) return;
-      if (open.talk.state !== 'idle' || open.sending) return this.#say('Wait until the agent is done.');
+      const how = {};
+      if (this.#open !== open) return how;
+      if (open.talk.state !== 'idle' || open.sending) {
+        if (!quiet) this.#say('Wait until the agent is done.');
+        return { busy: true };
+      }
       if (!keepNotice) open.notice = null;
-      try { await work(open); } catch (error) { this.#say(inWords(error)); }
+      try { await work(open); } catch (error) {
+        how.error = inWords(error);
+        if (!quiet) this.#say(how.error);
+      }
       this.onChange();
+      return how;
     };
     open.line = open.line.then(run);
     return open.line;
@@ -1257,6 +1269,8 @@ export class Workbench {
   }
 
   say(text) { this.#say(text); }
+  /** Beside what stands there. */
+  sayToo(text) { this.#say([this.#open && this.#open.notice !== READING && this.#open.notice, text].filter(Boolean).join(' ')); }
   #say(text) {
     if (this.#open) this.#open.notice = text;
     else this.#notice = text;
