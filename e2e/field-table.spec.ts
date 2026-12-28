@@ -924,13 +924,14 @@ test('the exported panel: a length emptied or half typed never reaches a running
   expect(await left()).toBeLessThan(780);
 });
 
+/** What an exported panel keeps of the values that are typed and not sent. NoaCG Creator reads it too. */
+const keptTyped = (panel: Page) => panel.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('noacg-log-')).map((key) => JSON.parse(localStorage.getItem(key)!).typed ?? null));
+
 test('the exported panel: a length emptied letter by letter leaves nothing half typed behind', async ({ page, context }) => {
   const { graphic, panel } = await exportedPair(page, context, 'House Countdown');
   const clock = graphic.locator('[class$="-clock"]').first();
   const left = async () => seconds(await clock.textContent());
   const box = panel.locator('.field[data-key="f1"] input.num-input').first();
-  // What the panel keeps of a value that is typed and not sent. NoaCG Creator reads it too.
-  const kept = () => panel.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('noacg-log-')).map((key) => JSON.parse(localStorage.getItem(key)!).typed ?? null));
   await box.fill('15');
   await box.press('Enter');
   await panel.getByRole('button', { name: '▶ Play' }).click();
@@ -938,11 +939,11 @@ test('the exported panel: a length emptied letter by letter leaves nothing half 
 
   await box.press('End');
   await box.press('Backspace');
-  expect(await kept()).toEqual([{ f1: '1' }]);
+  expect(await keptTyped(panel)).toEqual([{ f1: '1' }]);
   await box.press('Backspace');
   await box.press('Tab');
   await expect(box).toHaveValue('15');
-  expect.soft(await kept()).toEqual([null]);
+  expect(await keptTyped(panel)).toEqual([null]);
 
   await panel.reload();
   await expect(box).toHaveValue('15');
@@ -951,6 +952,46 @@ test('the exported panel: a length emptied letter by letter leaves nothing half 
   await expect(box).toHaveValue('15');
   await graphic.waitForTimeout(500);
   expect(await left()).toBeGreaterThan(800);
+
+  // Half typed when the page goes: the sent one comes back, and nothing else is kept.
+  await box.press('End');
+  await box.press('Backspace');
+  expect(await keptTyped(panel)).toEqual([{ f1: '1' }]);
+  await panel.reload();
+  await expect(box).toHaveValue('15');
+  expect(await keptTyped(panel)).toEqual([null]);
+
+  // A length that was typed with Live off is what emptying goes back to, and it stays as typed.
+  const live = panel.locator('#live');
+  await live.uncheck();
+  await box.fill('20');
+  await box.press('Tab');
+  await live.check();
+  await box.fill('1');
+  await box.fill('');
+  expect(await keptTyped(panel)).toEqual([{ f1: '20' }]);
+
+  // Half typed and then stepped with Live off: the figure of the step is staged, and the half typed one is gone.
+  await box.fill('1');
+  await live.evaluate((el: HTMLInputElement) => { el.checked = false; });
+  await tap(panel.locator('.field[data-key="f1"]').getByRole('button', { name: '+' }));
+  await expect(box).toHaveValue('2');
+  expect(await keptTyped(panel)).toEqual([null]);
+  expect(await left()).toBeGreaterThan(780);
+});
+
+test('the exported panel: a match clock half typed is not kept once its Reset is pressed', async ({ page, context }) => {
+  const { graphic, panel } = await exportedPair(page, context, 'House Match Board');
+  const box = panel.locator('.field[data-key="f5"] input');
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  const stood = await graphic.locator('#f5').textContent();
+  await box.press('Control+a');
+  await box.pressSequentially('8');
+  expect(await keptTyped(panel)).toEqual([{ f5: '8' }]);
+  // A tablet's tap leaves the box where it is.
+  await tap(panel.getByRole('button', { name: /Reset clock/ }));
+  await expect(graphic.locator('#f5')).toHaveText(stood!);
+  expect(await keptTyped(panel)).toEqual([null]);
 });
 
 test('the exported panel: a match clock emptied keeps its time, running and stopped, and a score still empties', async ({ page, context }) => {
