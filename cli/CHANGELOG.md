@@ -12,6 +12,10 @@ internal names.
 
 ## Unreleased
 
+- **Your agent can give a value in a practice.** An agent that rehearsed a show could press the buttons but not type a
+  result, so it added buttons to your graphics or saved a second show. Ask it to rehearse, press Setup, Practice on the
+  production page, and it now uses `noacg operate update "<cue>" --set f3=38.42` (also with take and retake). The practice
+  forgets the value when it ends. Outside a practice, and on air, it is refused.
 - **A clock that counts up can say where it stops.** A period that ends at 20:00 stood still in the picture while the
   controls counted on, and the next press could put 20:14 on air. The guide now tells agents to write
   `data-stop-at="20:00"` on such a clock: the picture and the controls then stop together. A clock without it runs on
