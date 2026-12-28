@@ -155,9 +155,26 @@ export function listLines(columns: number, reading: ListShape['reading']) {
     /** `was` is the text before the edit: a line nobody edited keeps its text as it stood, spaces included. */
     out: (table: string, was: string): string => {
       if (table === '') return '';
-      const stood: Record<string, string> = Object.create(null);
-      linesOf(was).forEach((line) => { if (stood[read(line)] === undefined) stood[read(line)] = line; });
-      return linesOf(table).map((line) => (line === '' ? '' : stood[line] !== undefined ? stood[line] : written(line))).join('\n');
+      const now = linesOf(table);
+      const raw = linesOf(was);
+      const stood = raw.map(read);
+      // Two lines can read the same and be drawn differently ("NAVI | 3" and "NAVI | 3 |"), so each keeps its
+      // own text: by its place from the top and from the end, and in between in their order.
+      let top = 0;
+      while (top < now.length && top < raw.length && now[top] === stood[top]) top++;
+      let end = 0;
+      while (end < now.length - top && end < raw.length - top && now[now.length - 1 - end] === stood[raw.length - 1 - end]) end++;
+      const taken: Record<number, boolean> = Object.create(null);
+      return now.map((line, at) => {
+        if (line === '') return '';
+        if (at < top) return raw[at];
+        if (at >= now.length - end) return raw[raw.length - (now.length - at)];
+        let own = -1;
+        for (let i = top; i < raw.length - end && own < 0; i++) if (stood[i] === line && !taken[i]) own = i;
+        taken[own] = true;
+        // One line more than there were is a copy.
+        return own >= 0 ? raw[own] : stood.indexOf(line) >= 0 ? raw[stood.indexOf(line)] : written(line);
+      }).join('\n');
     },
   };
 }

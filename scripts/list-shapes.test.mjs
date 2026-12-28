@@ -258,6 +258,15 @@ test('an edit in the table is the text somebody would have typed, in the studio 
       // Shown and handed back without an edit, a list stays as it is.
       for (const text of [was, typed]) assert.equal(lines.out(lines.into(text), text), text, `${name}: ${what}, untouched`);
     }
+    // Lines that read the same keep each its own text: beside an edit of another line, of one of them, and sorted.
+    const alike = listLines(3, 'first');
+    const [short, empty, other] = ['NAVI | 3', 'NAVI | 3 |', 'Other | 4 | 5'];
+    const rows = alike.into([short, empty, other].join('\n')).split('\n');
+    const out = (...now) => alike.out(now.join('\n'), [short, empty, other].join('\n')).split('\n');
+    assert.deepEqual(out(rows[0], rows[1], 'Other | 6 | 5'), [short, empty, 'Other | 6 | 5'], name);
+    assert.deepEqual(out('NAVI | 9 | ', rows[1], rows[2]), ['NAVI | 9', empty, other], name);
+    assert.deepEqual(out(rows[2], rows[0], rows[1]), [other, short, empty], name);
+    assert.deepEqual(out(rows[0], rows[1], rows[1], 'New | 1 | 2'), [short, empty, short, 'New | 1 | 2'], name);
     const poll = clearing({ columns: 2, reading: 'last' });
     const was = 'Yes | no | 10\nNo|30';
     assert.equal(poll.emptied(was), '', name);
