@@ -745,3 +745,69 @@ test('what is packed for OBS on this computer is no graphic of the project', () 
   for (const name of ['payload.json', 'relay.py']) fs.writeFileSync(path.join(project, 'show', name), 'x');
   assert.deepEqual(names(), ['opening', 'strap']);
 });
+
+// ── The list of a whole show ──
+
+/** The graphics are called like their folders. */
+const called = { titles: () => Object.fromEntries(fs.readdirSync(project).filter((name) => fs.existsSync(path.join(project, name, 'index.html'))).map((name) => [name, name])) };
+const made = () => Object.keys(called.titles()).filter((name) => name !== 'opening').sort();
+const types = (conversation) => conversation.entries.map(({ type }) => type).filter((type) => type !== 'agent');
+
+for (const auto of [false, true]) {
+  test(`before a whole show is made the person sees its list and is asked once, ${auto ? 'in Auto' : 'in Ask'}`, async () => {
+    const conversation = await talk('', called);
+    const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table', { auto });
+    await until(() => conversation.listed || conversation.waiting.some(({ type }) => type === 'question' && !conversation.answer(conversation.waiting[0].id, 'allow')));
+    await until(() => conversation.listed);
+    assert.deepEqual([conversation.listed.list, conversation.state, made()], [['Scorebug', 'Goal', 'Table'], 'waiting', []]);
+    conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+    await sent;
+    assert.deepEqual(types(conversation), ['person', 'asked', 'done']);
+    assert.deepEqual([made(), last(conversation, 'done').missing, last(conversation, 'done').end], [['Goal', 'Scorebug', 'Table'], undefined, 'end_turn']);
+    assert.deepEqual(last(conversation, 'asked').answer, [{ question: 'Is this list right?', answer: 'Make them all' }]);
+    // The list, the answer and the graphics are one step of undo.
+    await conversation.history.undo();
+    assert.deepEqual([made(), fs.existsSync(path.join(project, 'rundown.json'))], [[], false]);
+  });
+}
+
+test('an answer in the person\'s own words changes the list, and nothing is asked again', async () => {
+  const conversation = await talk('', called);
+  const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table');
+  await until(() => conversation.listed);
+  conversation.answer(conversation.listed.id, { go: { own: 'No Goal' } }, { names: ['Teams.csv'], note: 'From Creator: a table' });
+  await sent;
+  assert.deepEqual([types(conversation), made(), last(conversation, 'asked').given], [['person', 'asked', 'done'], ['Scorebug', 'Table'], ['Teams.csv']]);
+  assert.match(memory().at(-2), /answer to the running order[^]*From Creator: a table$/);
+  assert.equal(memory().at(-1), 'No Goal');
+});
+
+test('no list is asked about for one graphic, for a part of a show that was there, or for three versions', async () => {
+  const conversation = await talk('', called);
+  await conversation.send(agent, 'Plan a show: Scorebug');
+  await conversation.send(agent, MAKE);
+  await conversation.send(agent, 'Plan a show: Scorebug, Goal');
+  await conversation.send(agent, 'Plan a show: Scorebug, Goal, Table, Clock', { versions: 'From Creator: more than one' });
+  assert.equal(last(conversation, 'asked'), undefined);
+  assert.deepEqual(made(), ['Clock', 'Goal', 'Scorebug', 'Table', 'lower-third']);
+});
+
+test('Stop at the list keeps the running order and makes nothing', async () => {
+  const conversation = await talk('', called);
+  const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table');
+  await until(() => conversation.listed);
+  await conversation.stop();
+  await sent;
+  const done = last(conversation, 'done');
+  assert.deepEqual([done.end, done.missing, conversation.listed, conversation.state, made()], ['stopped', ['Scorebug', 'Goal', 'Table'], null, 'idle', []]);
+});
+
+test('an agent whose program ended while the person read the list goes on after the answer', async () => {
+  const conversation = await talk('', called);
+  const sent = conversation.send(agent, 'Plan a lost show: Scorebug, Goal, Table');
+  await until(() => conversation.listed);
+  await new Promise((resolve) => { setTimeout(resolve, 500); });
+  conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+  await sent;
+  assert.deepEqual([made(), last(conversation, 'done').end], [['Goal', 'Scorebug', 'Table'], 'end_turn']);
+});

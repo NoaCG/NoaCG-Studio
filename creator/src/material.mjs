@@ -12,6 +12,8 @@ export const FOLDER = 'material';
 export const LINKS = 'data.json';
 /** The brand in a few words, by the person or by the agent. */
 export const BRAND = 'brand.md';
+/** What holds for everything in the project: src/house.mjs. */
+export const RULES = 'rules.md';
 
 const KINDS = {
   picture: /\.(png|jpe?g|webp|gif|avif|svg)$/i,
@@ -155,11 +157,11 @@ export const NOT_YET = `From Creator: "${FOLDER}/${BRAND}" came with this folder
  *  @param {boolean} [agreed] whether the brand file is the person's own */
 export function materialNote(all, agreed = true) {
   const brand = all.some(({ name }) => name === BRAND);
-  const others = all.filter(({ name }) => name !== BRAND);
+  const others = all.filter(({ name }) => name !== BRAND && name !== RULES);
   const files = others.length ? ` These files are there now: ${others.map(({ name }) => JSON.stringify(name)).join(', ')}.` : '';
   return `- What the person brings is in the folder "${FOLDER}", which is no graphic.${files} Leave its files as they are.
 - ${MANY_VALUES}
 - When the person names a brand (a website, colors, typefaces, a tone), write it in a few lines into "${FOLDER}/${BRAND}"${brand && !agreed ? ' once they agreed to the one that is there now.' : `, and follow that file in every graphic.${brand ? ' It is there now, so read it first.' : ''}`}`;
 }
 
-export const INTERVIEW = 'From Creator: the person wants to be asked before you make anything. Ask one short question at a time, at most five in all, in their language: only what changes the result, such as the show, what goes on air, what the operator changes live, the look and the names. Offer two or three answers to choose from where that helps. Ask with the question tool of your own program when it has one, such as AskUserQuestion: the person then gets buttons. Do not write the choices as a list in your answer. Then say in two or three lines what you will make, and start when they agree.';
+export const INTERVIEW = 'From Creator: the person wants to be asked before you make anything. Ask one short question at a time, at most five in all, in their language: only what changes the result, such as the show, what goes on air, what the operator changes live, the look and the names. Offer two or three answers to choose from where that helps. Ask with the question tool of your own program when it has one, such as AskUserQuestion: the person then gets buttons. Do not write the choices as a list in your answer. Then say in two or three lines what you will make, and start when they agree. For a whole show write its running order instead of those lines, and end your turn there: the window asks whether it is right.';
