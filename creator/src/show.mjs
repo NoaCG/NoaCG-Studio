@@ -106,6 +106,12 @@ export function rewritten(rundown, title, was, is) {
   return { ...rundown, cues: rundown.cues.map((row) => (titleOf(row) === text(title) && isRecord(row.values) ? { ...row, values: said(row.values) } : row)) };
 }
 
+/** The cues that still say a text which was replaced in the graphic: one of several, so nobody can tell whether it is meant.
+ *  @returns {{ label: string, text: string }[]} */
+export const stillSaying = (rundown, title, was, is) => cuesFor(rundown, title).flatMap((row) => Object.entries(isRecord(row.values) ? row.values : {})
+  .filter(([field, value]) => field in is && String(was[field] ?? '').trim() && value === String(was[field]) && value !== String(is[field] ?? ''))
+  .map(([, value]) => ({ label: text(row.label), text: value })));
+
 /** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
  *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
 export async function follow(project, change) {
