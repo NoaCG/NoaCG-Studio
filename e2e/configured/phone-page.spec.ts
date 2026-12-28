@@ -309,9 +309,14 @@ test('a press cut off never comes late, an Out beside it still lands, and a stra
   let n = 0;
   for (; Date.now() < until; n += 1) {
     await phone.evaluate(() => { (window as unknown as { __h: unknown[] }).__h.length = 0; });
+    if (await phone.getByTestId('phone-lock').count()) {
+      await phone.route('**/rest/v1/rpc/control_send*', (route) => route.abort());
+      try { await row(phone, 'Goal').getByTestId('phone-play').click({ timeout: 4000 }); } catch { console.log('STUCK', n, (await phone.locator('.phone').innerText()).replace(/\n/g, ' | ')); }
+    }
     await hide(phone, true);
     await hide(phone, false);
     await locked(phone);
+    await phone.unrouteAll({ behavior: 'ignoreErrors' });
     await phone.context().setOffline(true);
     await expect(phone.getByTestId('phone-line')).toHaveText('No connection. Nothing can be sent.');
     await expect(phone.getByTestId('phone-unlock')).toBeDisabled();
