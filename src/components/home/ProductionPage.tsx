@@ -389,7 +389,6 @@ import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
 import { pictureMode, pictureTrial, setPictureMode } from '../../model/pictureTrial';
-import { liveCardTrial } from '../../model/liveCardTrial';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PracticeBand, PracticeList } from './PracticePage';
 import { createPracticeStart } from '../../control/practiceStart';
@@ -1628,7 +1627,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const cardOutPresses = useMemo(() => createDockPresses(DOCK_PRESS_IO), [id]);
   useEffect(() => () => cardOutPresses.dispose(), [cardOutPresses]);
-  /** The Takes a live card's Play is held by (control/takesOut.ts, #4685), followed on trial only. */
+  /** The Takes a live card's Play is held by (control/takesOut.ts, #4685). */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const takesOut = useMemo(() => createTakesOut(DOCK_PRESS_IO), [id]);
   useEffect(() => () => takesOut.dispose(), [takesOut]);
@@ -5176,7 +5175,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const cueInRecord = (taken: ShowCue, record: Show | null) =>
     record?.cues?.find((c) => c.id === taken.id) ?? cuesRef.current.find((c) => c.id === taken.id) ?? taken;
   verbPage.current = {
-    ...(liveCardTrial ? { takeOut: takesOut.follow } : {}),
+    takeOut: takesOut.follow,
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
@@ -5662,7 +5661,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     }
     writeProfile(withPinnedItem(show.profile, item, pinned));
   };
-  /** The one Pin (#4685, on trial): a cue and its graphic's live controls together. Unpinning a cue keeps
+  /** The one Pin (#4685): a cue and its graphic's live controls together. Unpinning a cue keeps
    *  its graphic's pin while another cue of it is pinned; unpinning a card takes its cues' pins too. */
   const cuesOf = (graphic: string | null) => (graphic ? cues.filter((c) => isGraphicCue(c) && cueGraphicName(c) === graphic) : []);
   const writePins = async (pins: { cues: string[]; graphic: string | null }, pinned: boolean, names: string[]) => {
@@ -6081,7 +6080,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const pinned = pinnedGraphicsOf(show.profile);
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
-  const liveFirst = ((events.length > 0 || !!selectedSteps || (liveCardTrial && liveNumberFields.length > 0)) && !!selectedGraphic) || stacked;
+  const liveFirst = ((events.length > 0 || !!selectedSteps || liveNumberFields.length > 0) && !!selectedGraphic) || stacked;
   const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id);
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
@@ -6126,12 +6125,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, answersItself: (x) => bridgeAnswers && answersForItself(x, playoutItemFor), taking: serverTakes.has });
     return judged.held ? TAKE_STILL_OUT : judged.blocked;
   };
-  /** The compact card's facts (home/LiveCard.tsx, on trial). Off air its names and figures are what a
+  /** The compact card's facts (home/LiveCard.tsx). Off air its names and figures are what a
    *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
    *  pinned cue, else its only cue. With several cues none is meant, and nothing is shown. */
-  const cardFacts = (b: { graphic: string; pinned: boolean }): LiveBlockView['card'] => {
+  const cardFacts = (b: { graphic: string; pinned: boolean }): LiveBlockView['card'] | null => {
     const m = poolMachines.get(b.graphic);
-    if (!liveCardTrial || !m) return undefined;
+    if (!m) return null;
     const own = cuesOf(b.graphic);
     const played = playedCues(own, pinnedItemsOf(show.profile));
     const meant = !b.pinned ? selectedCue : played.length === 1 ? played[0] : null;
@@ -6175,14 +6174,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const card = cardFacts(b);
     // A graphic with no live controls draws no block, pinned or not. A card stays for the figures its live
     // candidate supplies, greyed, so its Out does not go as the graphic comes on air.
-    if (!actions || (actions.events.length === 0 && actions.liveNumberFields.length === 0 && !card?.figures.length && !actions.steps)) return [];
+    if (!actions || !card || (actions.events.length === 0 && card.figures.length === 0 && !actions.steps)) return [];
     const cueId = liveCue[b.graphic];
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     // After a Take that was never answered it may be up though nothing marks it, so its Out is offered too (#4685).
     const unanswered = () => takesOut.get().get(b.graphic) === 'unanswered';
     const out = b.pinned ? { live: !!cueId || takesNow.get(b.graphic) === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) } : undefined;
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
-    const plays = liveCardTrial && b.pinned && poolMachines.has(b.graphic)
+    const plays = b.pinned
       ? {
           list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: takesNow.get(b.graphic), refusal: cuePlayRefusal }),
           press: (playId: string) => {
@@ -6191,9 +6190,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           },
         }
       : undefined;
-    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card }];
+    return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected, out, actions, card }];
   });
-  const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={liveCardTrial ? pinCard : writePin} readOnly={readOnlyProfile} />;
+  const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={pinCard} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
   /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
   const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || m.steps !== null || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
@@ -6367,9 +6366,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       serverDown: bridgeDown && !(bridgeAnswers && allAnswerForThemselves(members, playoutItemFor)),
     });
   };
-  /** A pinned cue played from its graphic's card is not a chip as well (#4685). While a card's buttons
-   *  are being edited it is today's block, which has no Play. */
-  const onCard = new Set(blockViews.flatMap((b) => (b.actions.arranging ? [] : (b.plays?.list.map((p) => p.cueId) ?? []))));
+  /** A pinned cue played from its graphic's card is not a chip as well (#4685). */
+  const onCard = new Set(blockViews.flatMap((b) => b.plays?.list.map((p) => p.cueId) ?? []));
   const chips = pinChips(pinnedItemsOf(show.profile).filter((p) => p.kind !== 'cue' || !onCard.has(p.id)), {
     cues,
     folders,
@@ -6409,7 +6407,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (
-    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} />
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={chipState} />
   );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
@@ -7235,7 +7233,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
-        {pinStrip && (liveCardTrial ? <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div> : <PanelBoundary name="pins">{pinStrip}</PanelBoundary>)}
+        {pinStrip && <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div>}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook
@@ -7711,9 +7709,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         offOutputs={offOutputs}
         offlineItems={offlineItems}
         pinnedGraphics={pinned}
-        onPin={writePin}
-        onePin={liveCardTrial ? onePin : undefined}
-        liveGraphics={liveGraphics}
+        onPin={onePin}
         pinnedItems={pinnedItemsOf(show.profile)}
         onPinItem={writePinItem}
         takeValues={takeValuesOf}

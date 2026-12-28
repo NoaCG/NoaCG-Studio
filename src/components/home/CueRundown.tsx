@@ -176,11 +176,9 @@ const TWO_LAYER_SYSTEMS = 'NoaCG layers and CasparCG layers are separate: a grap
  */
 export default function CueRundown({
   pinnedGraphics,
-  liveGraphics,
   pinnedItems,
   onPinItem,
   onPin,
-  onePin,
   takeValues,
   typedSummaryOf,
   accentPreview,
@@ -363,17 +361,13 @@ export default function CueRundown({
    *  operator types without the page (control/cueDraft.ts; production-page refactor D12). */
   draft: Pick<CueDraft, 'part'>;
   cueGraphicName: (cue: ShowCue) => string | null;
-  /** The graphics whose live controls stay on screen (pinned live controls), and the one write
-   *  that pins or unpins a graphic, shared with the block head's pin. */
+  /** The graphics whose live controls stay on screen (pinned live controls). */
   pinnedGraphics: readonly string[];
-  /** The pool graphics that have live controls (⚡ actions or ± numbers): only these offer "Pin live controls". */
-  liveGraphics: ReadonlySet<string>;
   /** The pin strip's cues and folders (show-control-surfaces AC-1, AC-2), and the press that pins or unpins one. */
   pinnedItems: readonly PinnedItem[];
   onPinItem: (item: PinnedItem, pinned: boolean) => void;
-  onPin: (graphic: string, pinned: boolean) => void;
-  /** One Pin for a cue and its graphic's live controls in place of the two (#4685), on trial. */
-  onePin?: (cue: ShowCue, pinned: boolean) => void;
+  /** The one Pin (#4685): a cue and its graphic's live controls together. */
+  onPin: (cue: ShowCue, pinned: boolean) => void;
   playoutItemFor: (cue: ShowCue) => PlayoutItem | null;
   /** Where a Play-through folder plays, `2-10`. */
   folderSlotOf: (folder: ShowFolder) => string;
@@ -1603,35 +1597,10 @@ export default function CueRundown({
                   testid="cue-actions-menu"
                 >
                   <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={cueColor(undefined, show.graphicColors?.[cue.sourceId], routeTone)} onPreview={color => onAccentPreview(cue.id, color)} />
-                  {/* The PIN STRIP (show-control-surfaces AC-1): this cue as a chip with its own Play and Out. */}
-                  {(() => {
-                    const cuePinned = onePin ? pinnedIds.has(cue.id) : pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id);
-                    if (onePin) {
-                      return (
-                        <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onePin(cue, !cuePinned); }}>
-                          {cuePinned ? 'Unpin' : 'Pin'}
-                        </button>
-                      );
-                    }
-                    return (
-                      <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPinItem({ kind: 'cue', id: cue.id }, !cuePinned); }}>
-                        {cuePinned ? 'Unpin cue' : 'Pin cue'}
-                      </button>
-                    );
-                  })()}
-                  {(() => {
-                    // The row pins its GRAPHIC, never the cue: a quiz with twenty questions has one Reveal.
-                    // Offered only for a graphic that has live controls: a pin of one with none draws
-                    // nothing. An already pinned one can still be unpinned.
-                    const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-                    if (onePin || !graphic || (!liveGraphics.has(graphic) && !pinnedGraphics.includes(graphic))) return null;
-                    const isPinned = pinnedGraphics.includes(graphic);
-                    return (
-                      <button role="menuitem" data-testid="cue-pin-live" onClick={() => { setMenuRowId(null); onPin(graphic, !isPinned); }}>
-                        {isPinned ? 'Unpin live controls' : 'Pin live controls'}
-                      </button>
-                    );
-                  })()}
+                  {/* THE ONE PIN (show-control-surfaces AC-1): this cue's Play and Out stay on the page, on its graphic's card or as a chip. */}
+                  <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPin(cue, !pinnedIds.has(cue.id)); }}>
+                    {pinnedIds.has(cue.id) ? 'Unpin' : 'Pin'}
+                  </button>
                   {/* The graphic's colour, beside its pin: every cue of it wears it unless one sets its own. */}
                   {(poolEntry || playoutItem) && !isControlCue(cue) && (
                     <GraphicColorControl show={show} sourceId={cue.sourceId} name={poolEntry?.name ?? (ografItem ? ografGraphicName(ografItem) : playoutItem!.name)} setShows={setShows} fallback={routeTone} />

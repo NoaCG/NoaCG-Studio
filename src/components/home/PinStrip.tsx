@@ -20,14 +20,14 @@ export default function PinStrip({
   onOut: (chip: PinChip) => void;
   /** Only a gone chip offers it here: a live target is unpinned from its own row's menu. */
   onUnpin: (chip: PinChip) => void;
-  /** Given, a chip says its state in words where the dot was (#4685, on trial). */
-  stateOf?: (chip: PinChip) => PinState | null;
+  /** What a chip says of its target in words; null for a gone one. */
+  stateOf: (chip: PinChip) => PinState | null;
 }) {
   if (chips.length === 0) return null;
   return (
     <div className="pd-pin-strip" data-testid="pin-strip">
       {chips.map((c) => {
-        const state = stateOf?.(c);
+        const state = stateOf(c);
         return (
         <div
           key={`${c.kind}:${c.id}`}
@@ -38,14 +38,10 @@ export default function PinStrip({
           data-live={c.live || undefined}
           title={c.gone ?? undefined}
         >
-          {stateOf ? (
-            state && (
-              <span className="pd-pin-state" role="img" aria-label={said(state.words)} title={said(state.words)} data-testid="pin-state">
-                {said(state.short)}
-              </span>
-            )
-          ) : (
-            <span className="pd-pin-dot" role="img" aria-label={c.live ? said('On air') : 'Off air'} />
+          {state && (
+            <span className="pd-pin-state" role="img" aria-label={said(state.words)} title={said(state.words)} data-testid="pin-state">
+              {said(state.short)}
+            </span>
           )}
           <span className="pd-pin-name">{c.name}</span>
           {c.gone ? (

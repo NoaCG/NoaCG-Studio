@@ -1,4 +1,4 @@
-/* THE LIVE CARD (home/LiveCard.tsx, #4685, on trial behind `?livecard`): one compact card for a graphic's
+/* THE LIVE CARD (home/LiveCard.tsx, #4685): one compact card for a graphic's
    live controls, and the pinned cues' chips in the same shape above it. Every button is one height.
    Nothing here takes its width from a name or a figure, so a change on air moves no button. */
 .pd-card-stack { --up: #d2363b; --quiet: #a3acba; display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
@@ -88,6 +88,10 @@
 .pd-card-teams.cells .pd-card-team { flex-wrap: nowrap; break-inside: avoid; padding-bottom: 3px; }
 .pd-card-teams.cells .pd-card-team-name { flex: 1 1 7em; }
 
+/* Editing the buttons (home/ActionArranger.tsx): under the card's own row, marked off from what fires. */
+.pd-card .pd-arrange { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--amber); }
+.pd-card .pd-card-edit[aria-pressed='true'] { color: var(--text); border-color: var(--amber); }
+
 /* THE BAND: name, state, Play and Out in one block; the teams; what is no team's, two lines high; the tools. */
 .pd-card.band .pd-card-main { width: 128px; row-gap: 3px; }
 .pd-card.band .pd-live-name { flex: 0 0 100%; line-height: 16px; }
@@ -105,7 +109,7 @@
   .pd-card.band .pd-card-body:has(> .beside) > .pd-card-teams { flex: 0 1000 auto; min-width: auto; }
   .pd-card.band .beside { flex-wrap: nowrap; padding-left: 11px; border-left: 1px solid var(--border); }
   .pd-card.band .beside > .pd-card-section { display: grid; grid-template-rows: 16px auto; row-gap: 3px; }
-  .pd-card.band .beside .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: 28px 28px; grid-auto-flow: column; gap: 3px 4px; }
+  .pd-card.band .beside .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: auto auto; grid-auto-flow: column; gap: 3px 4px; }
   .pd-card.band .beside .destructive { align-self: end; height: 24px; }
 }
 @container (min-width: 1060px) {
@@ -157,7 +161,11 @@
   /* In the phone's column: with nothing pinned, below the monitors with the editor (playout-dashboard.css). */
   .pd-card-stack { margin: 10px 12px 0; }
   .pd-card-stack.below { order: 3; }
-  /* A finger's height on a phone. */
+  /* Editing the buttons is authoring, like Export: it stands down on the phone, where they are pressed. */
+  .pd-card-edit:not([aria-pressed='true']) { display: none; }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  /* A finger's height, on a phone and on a tablet. */
   .pd-card button, .pd-card-stack .pd-pin-chip button { min-height: 40px; }
   .pd-card .pd-card-step { width: 40px; }
   .pd-card .pd-action { min-width: 40px; }

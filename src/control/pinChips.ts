@@ -121,7 +121,7 @@ export function folderPlayRefusal(f: { up: boolean; members: number; takeBlocked
   return f.takeBlocked ?? (f.serverMembers && f.serverDown ? 'NoaCG Bridge is not connected.' : null);
 }
 
-// ── The live card's Play and the one Pin (#4685, on trial) ──────────────────────────────────────
+// ── The live card's Play and the one Pin (#4685) ────────────────────────────────────────────────
 
 export const PLAY_UP = 'On air. Out takes it off.';
 export const TAKE_NOT_ANSWERED = 'Its Take was not answered yet. Check the output.';
