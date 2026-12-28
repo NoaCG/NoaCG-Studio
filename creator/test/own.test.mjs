@@ -532,6 +532,9 @@ test('a file of which only some sheets fit is not offered, and says which', asyn
   assert.equal(view.newer, null);
   assert.match(view.notice, /still follow results-20-15\.xlsx\. In odd\.xlsx these sheets are missing or have other columns: Parties\./);
   assert.equal(linked()[one].table, 'results-20-15 Parties.csv');
+  // Also when none of them fits.
+  await bench.own.add([file('all-odd.xlsx', await workbook({ Parties: GUESTS, People: GUESTS }))]);
+  assert.match((await bench.view()).notice, /In all-odd\.xlsx .*: Parties and People\./);
   // One that has nothing to do with it asks and says nothing, and neither does the same file again.
   await bench.own.add([file('guests.xlsx', await workbook({ Guests: GUESTS }))]);
   assert.deepEqual([(await bench.view()).newer, (await bench.view()).notice], [null, null]);
@@ -548,6 +551,16 @@ test('a newer table that is chosen under a graphic keeps the connection that an 
   assert.deepEqual(linked()[two], { table: 'results-22-40 People.csv', columns: { f0: 'Who', f1: 'Votes' }, row: { column: 'Who', value: 'Lee' } });
   // Every graphic has it now, so there is nothing left to ask.
   assert.equal((await bench.view()).newer, null);
+});
+
+test('a file that got more sheets is still the newer one', async () => {
+  const [one] = await graphics();
+  await bench.own.add([file('people.xlsx', await workbook({ People: PEOPLE }))]);
+  await bench.own.follow(one, 'people.csv');
+  await bench.own.add([file('people-2.xlsx', await workbook({ Notes: GUESTS, People: [PEOPLE[0], ['1', 'Aino', 'Judge']] }))]);
+  const { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead[0].id);
+  assert.deepEqual(await values(one), { f0: 'Aino', f1: 'Judge' });
 });
 
 test('a table without one of the columns says what it leaves as it was', async () => {

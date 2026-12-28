@@ -30,8 +30,9 @@ const sameSource = ({ file, sheet, ...at } = {}, source, read) => (source.sheet 
 /** What a table came from: a file, a Google Sheet, or something pasted. All sheets of one file have the same. */
 const originOf = ({ name, file, sheet, tab, label = name }) => (file ? path.resolve(file) : sheet ? pageOf(sheet) : tab === undefined ? label : label.replace(`, ${tab}`, ''));
 /** Whether two tables are the same sheet in two files. */
-const sheetLike = (one, other) => (alone(one) ? alone(other) : !alone(other) && one.tab.toLowerCase() === other.tab.toLowerCase());
+const sheetLike = (one, other) => (alone(one) && alone(other)) || sameName(one, other);
 const alone = ({ tab, only }) => tab === undefined || only === true;
+const sameName = ({ tab }, other) => tab !== undefined && other.tab?.toLowerCase() === tab.toLowerCase();
 /** These of an object, with null for what is not there. */
 const only = (all, names) => Object.fromEntries(names.map((name) => [name, all[name] ?? null]));
 /** Whether a connection can stay with these rows. */
@@ -695,7 +696,8 @@ export class Own {
     return files(added).map(([origin, sheets]) => ({ id: sheets[0].name, name: nameOf(sheets[0]), instead: files(before).filter(([other]) => other !== origin).flatMap(([, olds]) => {
       const used = olds.filter(({ name }) => links.some(([, { table }]) => table === name));
       const pairs = used.map((old) => ({ from: old, to: sheets.find((one) => sheetLike(old, one) && sameColumns(old.rows, one.rows)) }));
-      if (!pairs.some(({ to }) => to)) return [];
+      // Two files with one sheet each and other columns have nothing to do with each other.
+      if (!pairs.some(({ from, to }) => to || sheets.some((one) => sameName(from, one) && !(alone(from) && alone(one))))) return [];
       return [{ id: olds[0].name, name: clear(olds[0], sheets[0]), pairs, followers: links.filter(([, { table }]) => used.some(({ name }) => name === table)).map(([graphic]) => graphic), differs: pairs.filter(({ to }) => !to).map(({ from }) => from.tab ?? from.label) }];
     }) }));
   }
