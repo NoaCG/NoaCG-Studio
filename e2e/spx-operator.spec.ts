@@ -304,6 +304,13 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
   // Text stays text: the typed <b> is a character, not an element.
   expect(await air.locator('#f1 b').count()).toBe(0);
+  // SPX leaves an emptied field out of a rundown item's data (issue #4935). Without the item's id
+  // the data is a partial update, and the field keeps what it shows.
+  await spxUpdate({ f0: 'Ben' });
+  expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
+  await spxUpdate({ f0: 'Ben', epochID: '1798492449644' });
+  expect(await air.locator('#f1').textContent()).toBe('');
+  await spxUpdate({ f1: 'Line one&lt;br&gt;Line two &lt;b&gt;' });
   // A CasparCG server loads this same file, and its client may send XML (#4305).
   await update(air, '<templateData><componentData id="f0"><data id="text" value="Anna &amp; Ben"/></componentData></templateData>');
   expect(await air.locator('#f0').textContent()).toBe('Anna & Ben');

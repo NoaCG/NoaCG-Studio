@@ -146,6 +146,8 @@ async function spxPost(path, form) {
   });
   const location = res.headers.get('location') ?? '';
   transcript.push({ step: 'spx', method: 'POST', url: path, form, status: res.status, location });
+  // SPX answers before it has finished writing the project's file, and reads it back on the next post.
+  await new Promise((done) => setTimeout(done, 300));
   if (res.status >= 400 || location.includes('ERR=')) throw new Error(`SPX answered ${res.status} ${location} to ${path}`);
 }
 
@@ -488,6 +490,20 @@ async function main() {
     await frame(renderer, `typed-${key}${value === TYPED_MARKS ? '-marks' : ''}`);
     await stop(controller, ROW[key]);
   }
+
+  // EMPTIED (#4935): SPX leaves an empty value out, and leaves out a 0 it read as a default too.
+  await saveFields(controller, ROW.lower, { f0: 'Walk Alpha', f1: '' });
+  await play(controller, renderer, ROW.lower, layerOf('lower'));
+  await play(controller, renderer, ROW.score, layerOf('score'));
+  await renderer.waitForTimeout(2500);
+  const fieldText = (key, id) => onLayer(renderer, layerOf(key), pkgs[key]).evaluate((el, field) => graphicBody(el).querySelector(`#${field}`).textContent, id);
+  const emptied = await fieldText('lower', 'f1');
+  expect(emptied === '', 'a text field emptied in SPX is empty on air', JSON.stringify(emptied));
+  const zero = await fieldText('score', 'f1');
+  expect(zero === '0', 'a score nobody touched airs its 0', JSON.stringify(zero));
+  await frame(renderer, 'emptied');
+  await stop(controller, ROW.score);
+  await stop(controller, ROW.lower);
 
   // 8. UPDATE, recorded: SPX 1.4.1's renderer calls the controller's `updateItem()` for OGraf.
   await play(controller, renderer, ROW.lower, layerOf('lower'));
