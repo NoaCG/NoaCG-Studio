@@ -126,7 +126,7 @@ const WRONG: Record<string, Parameters<typeof strap>[1]> = {
   'a small mark it does not have': { change: (l) => [...l, { name: 'Bug', left: 0, top: 0, right: 0, bottom: 0 }], over: [{ d: outlineOf(box(640, 390, 90, 90)), fill: '#1971c2' }] },
   'a colour laid over a layer': { over: [{ d: outlineOf(box(80, 380, 25, 110)), fill: '#2b8a3e' }, { d: outlineOf(box(480, 380, 120, 110)), fill: '#5c7cfa' }] },
   'a text in another place': { name: { text: 'Anna Virtanen', x: 210, y: 430, size: 38, fill: '#ffffff' } },
-  'a text one line lower': { name: { text: 'Anna Virtanen', x: 110, y: 412, size: 38, fill: '#ffffff' } },
+  'a text a little higher': { name: { text: 'Anna Virtanen', x: 110, y: 412, size: 38, fill: '#ffffff' } },
   'another text': { name: { text: 'Mikko Laine', x: 110, y: 430, size: 38, fill: '#ffffff' } },
 };
 test('no result that is known to be wrong is said to look right', async ({ page }) => {
