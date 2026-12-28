@@ -38,8 +38,8 @@ type Values = Record<string, string>;
 export function withLookLogoBaked(show: Show, library: GraphicDoc[]): {
   show: Show;
   library: GraphicDoc[];
-  /** Values that reach a graphic beside a cue's own (its connected data), as the package draws them. */
-  baked: (graphicId: string, cue: { adjust?: unknown } | undefined, values: Values | undefined) => Values | undefined;
+  /** The values a graphic loads with under a cue, as given for the show passed in, as the package draws them. */
+  baked: (graphicId: string, cue: { adjust?: unknown } | undefined, values: Values) => Values;
 } {
   const file = productionLookOf(show) && show.lookLogo ? lookLogoFile(show) : null;
   if (!file) return { show, library, baked: (_id, _cue, values) => values };
@@ -59,16 +59,17 @@ export function withLookLogoBaked(show: Show, library: GraphicDoc[]): {
     if (doc) docs.push({ ...doc, id: g.id, entries: doc.entries.map((e) => ({ ...e, values: swap(e.values) })) });
     return { ...g, template: withBrandLogo(g.template, logo), ...(doc ? { graphicId: g.id } : {}) };
   });
-  const cues = show.cues?.map((c) => {
-    const s = swaps.get(c.sourceId);
-    if (!s) return c;
-    // Kept as designed: said outright, since the design's default is now the logo.
-    return { ...c, values: keepsOut(c.adjust) ? { ...c.values, [s.field]: c.values[s.field] ?? s.own } : s.swap(c.values) };
-  });
   const { lookLogo: _baked, ...rest } = show;
+  const baked = (id: string, cue: { adjust?: unknown } | undefined, values: Values): Values => {
+    const s = swaps.get(id);
+    if (!s) return values;
+    // Kept as designed: said outright, since the design's default is now the logo.
+    return keepsOut(cue?.adjust) ? { ...values, [s.field]: values[s.field] ?? s.own } : s.swap(values);
+  };
+  const cues = show.cues?.map((c) => (swaps.has(c.sourceId) ? { ...c, values: baked(c.sourceId, c, c.values) } : c));
   return {
     show: { ...rest, graphics, ...(cues ? { cues } : {}) },
     library: [...library, ...docs],
-    baked: (id, cue, values) => (values && !keepsOut(cue?.adjust) ? (swaps.get(id)?.swap(values) ?? values) : values),
+    baked,
   };
 }

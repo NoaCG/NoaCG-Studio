@@ -187,15 +187,15 @@ export function activeEntryValues(graphic: SavedGraphic, library: GraphicDoc[]):
  *  (the one its link joins with, OS1a R11) and its connected values, since nothing else fills it when
  *  the network is gone. The dialog measures place and size with these, so the bake fits the words. */
 export function settledLoads(from: Show, records: GraphicDoc[], bound?: ResolvedValues): Map<string, { values: Record<string, string>; cue?: NonNullable<Show['cues']>[number] }> {
-  const { show, library, baked } = withLookLogoBaked(from, records);
-  const names = sceneGraphicNames(show);
-  const cues = [...sceneCueMap(show).values()].flat();
+  const { baked } = withLookLogoBaked(from, records);
+  const names = sceneGraphicNames(from);
+  const cues = [...sceneCueMap(from).values()].flat();
   return new Map(
-    show.graphics.filter((g) => names.has(g.name)).map((g) => {
+    from.graphics.filter((g) => names.has(g.name)).map((g) => {
       const cue = cues.find((c) => c.sourceId === g.id);
       // A live candidate's or a typed cue's own values are not what it airs (`preparedCue`).
       const own = cue && preparedCue(cue) ? cue.values : {};
-      return [g.id, { cue, values: { ...activeEntryValues(g, library), ...own, ...baked(g.id, cue, bound?.[g.name]) } }];
+      return [g.id, { cue, values: baked(g.id, cue, { ...activeEntryValues(g, records), ...own, ...bound?.[g.name] }) }];
     }),
   );
 }

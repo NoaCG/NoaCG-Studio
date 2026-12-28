@@ -562,3 +562,28 @@ test('an export bakes the logo where a cue still has the design\'s picture, and 
     assert.equal(withLookLogoBaked(off, library).show, off, 'off: the export it always was');
   }
 });
+
+test('a scene file saved for no network keeps the design\'s logo under a cue that keeps its style (#4758)', async () => {
+  const { settledLoads } = await loadModule('src/export/showExport.ts');
+  const template = slotted({ type: 'bug', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, layers: [] });
+  const graphic = { id: 'g', graphicId: 'lib', name: 'Bug', template };
+  const saved = (f1) => [{ id: 'lib', name: 'Bug', template, activeEntryId: 'e', entries: [{ id: 'e', label: 'E', values: { f1 } }] }];
+  const load = (cue, library, bound) => settledLoads({
+    ...withLogo(), id: 's', name: 'S', graphics: [graphic], obsScenes: true, folders: [{ id: 'sc', name: 'Desk', obsScene: true }],
+    cues: [{ id: 'c', sourceId: 'g', label: 'C', values: {}, folderId: 'sc', ...cue }],
+  }, library, bound).get('g').values.f1;
+  const keep = { adjust: { v: 1, keepStyle: true } };
+  // What it airs is a live choice, so its own values are not loaded.
+  const live = { selection: { v: 1 }, values: { f1: 'images/guest.png' } };
+  for (const cue of [keep, { ...live, ...keep }]) {
+    assert.equal(load(cue, []), 'images/own.png');
+    assert.equal(load(cue, saved('images/own.png')), 'images/own.png');
+    assert.equal(load(cue, saved('images/sponsor.png')), 'images/sponsor.png');
+    assert.equal(load(cue, [], { Bug: { f1: 'images/feed.png' } }), 'images/feed.png');
+  }
+  const LOGO_PATH = load({}, saved('images/own.png'));
+  assert.match(LOGO_PATH, /^images\/[^/]+-/);
+  assert.equal(load(live, saved('images/own.png')), LOGO_PATH);
+  assert.equal(load({}, [], { Bug: { f1: 'images/own.png' } }), LOGO_PATH);
+  assert.equal(load({ values: { f1: 'images/guest.png' } }, saved('images/own.png')), 'images/guest.png');
+});
