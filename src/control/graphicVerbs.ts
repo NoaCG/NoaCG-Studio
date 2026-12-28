@@ -334,7 +334,10 @@ export interface GraphicPage {
   clearMisses: (ids: readonly string[]) => void;
   noteStep: (cue: ShowCue) => void;
   /** Told of every Take of a graphic these verbs send, a folder's included (./takesOut.ts). It only listens. */
-  takeOut?: (graphic: string, cueId: string, sent: Promise<GraphicTake | null>) => void;
+  takeOut?: (graphic: string, cueId: string, sent: Promise<GraphicTake | null>, press: number) => void;
+  /** Told of every graphic a press of this page took off, once that landed: an Out, All out, or a Take of another
+   *  one in its place. `press`: that press's number, given as `takeOut` gives a Take's. It only listens. */
+  tookOff?: (graphic: string, press: number) => void;
   /** All out's other halves: stop every folder still being sent, clear what no cue names. */
   /** Stop every folder's Take and send what On Out messages they owe; answers the failures. */
   stopFolders: () => Promise<string[]> | void;
@@ -1003,7 +1006,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       }
       // An Out that reached the output took the graphic off: nothing pressed before it is a base.
       batches.forEach((batch, index) => {
-        for (const item of batch) if (item.msg.t === 'stop' && reached(item.graphic, index)) rule.stopped(item.graphic, stamp);
+        for (const item of batch) {
+          if (item.msg.t !== 'stop' || !reached(item.graphic, index)) continue;
+          rule.stopped(item.graphic, stamp);
+          page().tookOff?.(item.graphic, p.press ?? 0);
+        }
       });
     };
     if (!p.published) {
@@ -1289,7 +1296,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const graphic = p.graphicOf(cue);
     if (!graphic) return Promise.resolve(null);
     const sent = behind([graphic], takeOn(s, p, cue, graphic, label, direct, io.now(), after, joined));
-    p.takeOut?.(graphic, cue.id, sent);
+    p.takeOut?.(graphic, cue.id, sent, s.press ?? 0);
     return sent;
   };
   const takeOn = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>, joined = false): Promise<GraphicTake> => {

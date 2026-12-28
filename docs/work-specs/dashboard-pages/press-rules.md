@@ -122,8 +122,8 @@ deploys: no effect; no page calls the module until step 3.
 ## R9. What step 3 must connect, written here so that it is not lost
 
 - `takesOut.follow` is connected from page load since the live card is every page's look (#4685); the board reads the same one.
-- `takesOut.ending()` before every Out and All out of this page, and what it answers called with the graphics that were taken off, only when that landed.
-  `verbs.allOut`, `out` and `takeOff` answer nothing today: they must first say whether they landed and which graphics they cleared (All out keeps those of an OBS scene).
+- `takesOut.off` hears every graphic that a press of this page took off, once that landed (`tookOff` of the verbs): their Takes pressed before it are over. The verbs say it in one place,
+  so no Out needs its own call, and a graphic that All out leaves on or that was pressed again since keeps its Take.
 - On the board's own `dockPress`: `reconcile((cue) => heardUp === cue)` (null for a cue that is gone) whenever the air changes, or a Take heard late still ends in "was not confirmed"; `dispose` with the page.
 - `pressGraphic` answers null when the cue or its graphic is gone: `send` turns that into a sentence. It also gives the board's own words to a Take dropped as late, which
   today says "press Play again".

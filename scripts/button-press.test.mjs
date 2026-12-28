@@ -53,24 +53,25 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
     return answer;
   };
   const mates = (graphic) => layers.find((l) => l.includes(graphic))?.filter((g) => g !== graphic && markers.onLayer(g)) ?? [];
+  let made = 0;
   const verbs = {
     take(cue) {
       const graphic = page.cues[cue];
       const sent = leave(`take ${cue}`, [[graphic, cue], ...mates(graphic).map((g) => [g, null])]);
-      takes.follow(graphic, cue, sent);
+      takes.follow(graphic, cue, sent, (made += 1));
       return sent;
     },
     out(cue) {
       const graphic = page.cues[cue];
       const up = markers.onLayer(graphic);
       if (up && up !== cue) return Promise.resolve({ ok: false, note: `Out of ${cue} was not sent: ${up} is on ${graphic} now.`, leftOn: up });
-      const landed = takes.ending();
-      return leave(`out ${cue}`, [[graphic, null]]).then((r) => (r.ok && landed([graphic]), r));
+      const press = (made += 1);
+      return leave(`out ${cue}`, [[graphic, null]]).then((r) => (r.ok && takes.off(graphic, press), r));
     },
     allOut() {
-      const landed = takes.ending();
+      const press = (made += 1);
       const up = Object.keys(live).filter((g) => live[g]);
-      return leave('all out', up.map((g) => [g, null])).then((r) => (r.ok && landed(up), r));
+      return leave('all out', up.map((g) => [g, null])).then((r) => (r.ok && up.forEach((g) => takes.off(g, press)), r));
     },
   };
   const facts = (id) => ({
