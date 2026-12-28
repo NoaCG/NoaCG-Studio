@@ -344,7 +344,7 @@ function stagedLines() {
     // icon sits inside a fixed circular frame that was never ours to resize.
     // A line fitted before goes through the fit all the same: "NY" after a long name kept its smaller
     // size, its second row and its centring.
-    if (text.length < 3 && !el.noacgStageFitted) continue;
+    if (text.length < 3 && !el.stageFitted) continue;
     if (el.className && String(el.className).indexOf('noacg-data-source') >= 0) continue;
     if (el.noacgStageRows) stageUnpin(el);                  // the clamp a strip set is not the design's
     // A DESIGN THAT ALREADY BOUNDS ITS OWN LINE IS LEFT ALONE. \`-webkit-line-clamp\` is the
@@ -608,7 +608,8 @@ function stageDesignSize(el) {
 }
 
 function fitOneStagedLine(el) {
-  el.noacgStageFitted = true;                   // a one-letter text is fitted from here on too
+  // Not a \`noacg\` name: control/machineFollow.ts reads those as the runtime's own words.
+  el.stageFitted = true;                   // a one-letter text is fitted from here on too
   stageDesignSize(el);                          // back to the design size before measuring
   el.style.minHeight = '';
   el.style.paddingBottom = '';
