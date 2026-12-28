@@ -2809,6 +2809,8 @@ span.pd-mv-name { cursor: default; }
   .pd-main,
   .pd-control-area { display: contents; }
   .pd-status-slot { order: 1; margin: 8px 12px 0; }
+  /* The question stays in view however far the page is scrolled. */
+  .pd-status-slot:has(.pd-removal-ask) { position: sticky; top: 8px; z-index: 6; }
   /* The stage head stands down HERE TOO, for the same reason .pd-main does: this breakpoint
      orders the monitors, the rail, the editor and the verb bar as siblings of one scrolling
      column, and a wrapper around two of them would take them out of that ordering - the verbs

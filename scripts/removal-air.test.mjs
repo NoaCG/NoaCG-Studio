@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { answerStands, askedOf, removalLeaves, removalQuestion, stillUp } = await import('../src/control/removalAir.ts');
+const { answerStands, askedOf, mayWrite, removalLeaves, removalQuestion, stillUp } = await import('../src/control/removalAir.ts');
 
 const cue = (id, sourceId, label = id, extra = {}) => ({ id, sourceId, label, values: {}, ...extra });
 const clip = (id, adapter = 'casparcg') => ({ id, adapter, kind: 'media', name: id.toUpperCase(), layer: 10 });
@@ -74,7 +74,8 @@ test('not published, a graphic goes off without a question, and a server clip st
 test('a server cue: up, on its way, not confirmed, and up in a scene nobody sees', () => {
   const live = (extra) => air({ onAir: { clip: { cueId: 'c-clip', slot: slot(), ...extra } } });
   assert.deepEqual(said(del('c-clip'), live()), ['air Intro']);
-  assert.deepEqual(said(del('c-clip'), live({ offProgram: true })), ['quiet Intro']);
+  assert.deepEqual(said(del('c-clip'), live({ offProgram: true })), ['hidden Intro']);
+  assert.deepEqual(askedOf(removalLeaves(del('c-clip'), live({ offProgram: true }))), []);
   assert.deepEqual(said(del('c-clip'), air({ takingCue: (id) => id === 'c-clip' })), ['maybe Intro']);
   for (const state of ['loaded', 'unconfirmed']) {
     assert.deepEqual(said(del('c-og'), air({ onAir: { og: { cueId: 'c-og', slot: slot(), ograf: { state } } } })), ['maybe Table']);
@@ -114,6 +115,26 @@ test('after the Outs, a Take pressed meanwhile is still up, answered or not', ()
   assert.equal(stillUp(del('bug'), air({ liveCue: { Bug: 'bug' } })).length, 1);
   assert.equal(stillUp(del('c-clip'), air({ takingCue: () => true })).length, 1);
   assert.deepEqual(stillUp(del('bug'), air({ known: false })), []);
+});
+
+test('a delete that waited for a save is judged again as it is written', () => {
+  const up = air({ liveCue: { Strap: 'anna' } });
+  const none = { leaves: [] };
+  assert.equal(mayWrite(del('ben'), up, none), true);
+  // The graphic's other cue went meanwhile, so this one is its last.
+  assert.equal(mayWrite(del('ben'), { ...up, cues: up.cues.filter((c) => c.id !== 'anna') }, none), false);
+  // It was off, and its row was taken while the delete waited.
+  assert.equal(mayWrite(del('bug'), air({ liveCue: { Bug: 'bug' } }), none), false);
+  // On air again after its Out.
+  const bug = air({ liveCue: { Bug: 'bug' } });
+  assert.equal(mayWrite(del('bug'), bug, { leaves: removalLeaves(del('bug'), bug) }), false);
+  // Answered for: what cannot be seen, what was missed, and what no viewer sees once its Out was sent.
+  const blind = air({ known: false });
+  assert.equal(mayWrite(del('bug'), blind, { leaves: removalLeaves(del('bug'), blind) }), true);
+  assert.equal(mayWrite(del('bug'), bug, { leaves: removalLeaves(del('bug'), bug), missed: true }), true);
+  const local = air({ published: false, liveCue: { Bug: 'bug' } });
+  assert.equal(mayWrite(del('bug'), local, none), false, 'its Out was not sent yet');
+  assert.equal(mayWrite(del('bug'), local, { leaves: removalLeaves(del('bug'), local) }), true);
 });
 
 test('the question names what goes, in few words', () => {

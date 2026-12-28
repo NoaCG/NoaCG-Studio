@@ -23,7 +23,8 @@ export default function RemovalQuestion({ ask, cues, graphicByPoolId, items, onY
   return (
     <div className="pd-removal-ask" role="alert" data-testid="removal-ask">
       <span title={text}>{text}</span>
-      <button className="destructive" onClick={onYes} data-testid="removal-yes">{ask.missed ? 'Remove anyway' : 'Remove'}</button>
+      {/* A double click on one question is no answer to the next, which can stand in the same place. */}
+      <button className="destructive" onClick={(e) => { if (e.detail < 2) onYes(); }} data-testid="removal-yes">{ask.missed ? 'Remove anyway' : 'Remove'}</button>
       <button onClick={onNo} data-testid="removal-no">Keep</button>
     </div>
   );

@@ -40,7 +40,7 @@ import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
-import { answerStands, askedOf, removalCues, removalLeaves, stillUp, type Leaves, type Removal, type RemovalAir, type RemovalAsk } from '../../control/removalAir';
+import { answerStands, askedOf, mayWrite, removalCues, removalLeaves, stillUp, type Leaves, type Removal, type RemovalAir, type RemovalAsk } from '../../control/removalAir';
 import { PRESS_DRAW_MS } from '../../control/panelFeedback';
 import { workerTimeout } from '../../control/workerTicker';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
@@ -285,13 +285,26 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   /** The write a removal ends in. A graphic whose LAST cue goes leaves with it (shows.ts
    *  removeShowCuesChecked): the rundown is the only list of what a production holds, so nothing may
    *  survive out of sight of it. */
-  const writeRemoval = async ({ cueIds, sourceId }: Removal) => {
+  const writeRemoval = async (removal: Removal, done: { leaves: readonly Leaves[]; missed?: boolean }): Promise<void> => {
+    const { cueIds, sourceId } = removal;
+    let held = false;
+    // Judged as it is written, since it may have waited for a save before it.
+    const write = (go: () => { shows: Show[]; error: string | null }) => () => {
+      held = !mayWrite(removal, airNow(), done);
+      return held ? { shows: loadShows(), error: null } : go();
+    };
     setDraft(null);
     if (sourceId === undefined) {
       if (cueIds.length > 1) setRangeIds([]);
-      await writeRundown(() => removeShowCuesChecked(show.id, cueIds), cueIds.length > 1 ? 'Delete cues' : 'Delete cue');
-    } else if (graphicByPoolId.has(sourceId)) await writeRundown(() => removeShowGraphicChecked(show.id, sourceId), 'Delete source');
-    else await writeRundown(() => removePlayoutItemChecked(show.id, sourceId), 'Delete source');
+      await writeRundown(write(() => removeShowCuesChecked(show.id, cueIds)), cueIds.length > 1 ? 'Delete cues' : 'Delete cue');
+    } else if (graphicByPoolId.has(sourceId)) await writeRundown(write(() => removeShowGraphicChecked(show.id, sourceId)), 'Delete source');
+    else await writeRundown(write(() => removePlayoutItemChecked(show.id, sourceId)), 'Delete source');
+    if (held) await remove(removal);
+  };
+  /** The page's live state over the rundown as saved, which a write before this one may have moved. */
+  const airNow = (): RemovalAir => {
+    const air = removalAir();
+    return { ...air, cues: loadShows().find((s) => s.id === show.id)?.cues ?? air.cues };
   };
   const outOf = (l: Leaves): Promise<boolean> => (l.graphic !== undefined ? takeOffAir(l.graphic) : l.cue ? serverOut(l.cue) : Promise.resolve(true));
   /** Off air first, then the write. An Out the question was about that did not go through keeps the
@@ -309,17 +322,17 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     // Read once more: Take is free while the Outs are on their way. A Take that an Out came after on the
     // server is let go one draw gap after its answer (control/serverTaking.ts), so what looks up is read
     // again past it.
-    let up = stillUp(removal, removalAir());
+    let up = stillUp(removal, airNow());
     if (up.length) {
       await new Promise<void>((resolve) => { workerTimeout(2 * PRESS_DRAW_MS, resolve); });
-      up = stillUp(removal, removalAir());
+      up = stillUp(removal, airNow());
     }
     if (up.length) return askAgain({ ...removal, showId: show.id, leaves: up });
-    await writeRemoval(removal);
+    await writeRemoval(removal, { leaves });
   };
   /** Every delete of the rundown comes through here. */
-  const remove = async (what: Removal) => {
-    const air = removalAir();
+  const remove = async (what: Removal): Promise<void> => {
+    const air = airNow();
     if (!removalCues(what, air.cues).length) return setRemovalAsk(null);
     const removal = { ...what, cueIds: removalCues(what, air.cues).map((c) => c.id) };
     const leaves = removalLeaves(removal, air);
@@ -332,7 +345,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     if (!removalAsk) return;
     if (!canAuthorAccount()) { setNote('Account editing is paused. Sign in again; playout remains available.'); return; }
     const { showId: _show, leaves: named, missed, ...removal } = removalAsk;
-    const air = removalAir();
+    const air = airNow();
     const leaves = removalLeaves(removal, air);
     if (!answerStands(removalAsk, leaves, air.cues)) return void (await remove(removal));
     setRemovalAsk(null);
@@ -343,9 +356,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       Promise.all(named.filter((l) => l.how !== 'unseen').map((l) => outOf(l).catch(() => false))),
       new Promise<void>((resolve) => { workerTimeout(LAST_OUT_MS, resolve); }),
     ]);
-    const now = removalAir();
+    const now = airNow();
     if (!answerStands(removalAsk, removalLeaves(removal, now), now.cues)) return void (await remove(removal));
-    await writeRemoval(removal);
+    await writeRemoval(removal, { leaves: named, missed: true });
   };
   const removeCue = (cue: ShowCue) => remove({ cueIds: [cue.id] });
   const removeCues = (ids: readonly string[]) => remove({ cueIds: ids });
@@ -353,7 +366,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
    *  the production without deleting its rows one by one. */
   const removeGraphic = (poolId: string) => remove({ cueIds: [], sourceId: poolId });
   /** Whether a delete would ask, so the row's menu does not ask the same first. */
-  const removalAsks = (what: Removal) => askedOf(removalLeaves(what, removalAir())).length > 0;
+  const removalAsks = (what: Removal) => askedOf(removalLeaves(what, airNow())).length > 0;
 
   // ── THE RUNDOWN'S FOLDERS, as authored (plan §7). Making, moving and removing one tells the operator
   // only once the durable write has landed (components/surface-reports-save-only-once-storage). ──

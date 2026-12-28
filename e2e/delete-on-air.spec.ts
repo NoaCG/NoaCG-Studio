@@ -289,5 +289,13 @@ test('the question and both answers are in view with a long name and a note, on 
     expect(text, `the question is cut at ${width}`).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath(`ask-${width}.png`) });
   }
+  // Scrolled down to a cue far from the top, the question is still in view.
+  await page.getByTestId('removal-no').click();
+  await page.setViewportSize({ width: 360, height: 420 });
+  await row(page, 'Closing').getByTestId('cue-menu').click();
+  await page.locator('.pd-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.getByTestId('delete-cue').evaluate((el: HTMLElement) => el.click());
+  await expect(page.getByTestId('removal-yes')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('ask-scrolled.png') });
   await settleDurableWrites(page);
 });

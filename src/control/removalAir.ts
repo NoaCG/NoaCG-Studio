@@ -40,8 +40,9 @@ export interface RemovalAir {
 }
 
 /** `air`: viewers see it. `maybe`: they may. `unseen`: the page cannot read what is on air, so nothing is
- *  sent for it. `quiet`: up where no viewer sees it, taken off without a question. */
-export type LeavesHow = 'air' | 'maybe' | 'unseen' | 'quiet';
+ *  sent for it. Two go without a question: `quiet`, up on this page or in a practice only, and `hidden`,
+ *  up in an OBS scene that is not on program, which could still come on. */
+export type LeavesHow = 'air' | 'maybe' | 'unseen' | 'quiet' | 'hidden';
 
 /** One thing a delete takes off air: a graphic by its name, or a server cue. */
 export interface Leaves {
@@ -80,7 +81,7 @@ export function removalLeaves(removal: Removal, air: RemovalAir): Leaves[] {
     if (!item) continue;
     const live = serverCueLive(air.onAir, item, cue) ? air.onAir[item.id] : undefined;
     if (!live && !air.takingCue(cue.id)) continue;
-    const how = air.practice || live?.offProgram ? 'quiet' : live && ografSure(live) ? 'air' : 'maybe';
+    const how = air.practice ? 'quiet' : live?.offProgram ? 'hidden' : live && ografSure(live) ? 'air' : 'maybe';
     out.push({ how, name: cue.label || item.name, cue });
   }
   return out;
@@ -96,7 +97,7 @@ export interface RemovalAsk extends Removal {
 }
 
 /** What of it is asked about: none and the delete just goes. */
-export const askedOf = (leaves: readonly Leaves[]): Leaves[] => leaves.filter((l) => l.how !== 'quiet');
+export const askedOf = (leaves: readonly Leaves[]): Leaves[] => leaves.filter((l) => l.how !== 'quiet' && l.how !== 'hidden');
 
 /** Whether the answer to `ask` still covers the delete as it stands: nothing goes off that the question
  *  did not name that way, and no cue joined it. After a missed Out the question said it may be up, and
@@ -111,6 +112,14 @@ export function answerStands(ask: RemovalAsk, leaves: readonly Leaves[], cues: r
 /** What is up, or may be, once every Out went through: a Take pressed meanwhile, or one still on its way
  *  to the server. */
 export const stillUp = (removal: Removal, air: RemovalAir): Leaves[] => askedOf(removalLeaves(removal, air)).filter((l) => l.how !== 'unseen');
+
+/** Whether the delete may be written as things stand: what it takes off now was answered for, or its Out
+ *  was sent. A delete can wait for the save before it, and more can go off by then than when it was
+ *  judged: another cue of the graphic deleted meanwhile, or a Take. */
+export function mayWrite(removal: Removal, air: RemovalAir, done: { leaves: readonly Leaves[]; missed?: boolean }): boolean {
+  const settled = new Set(done.leaves.filter((l) => done.missed || (l.how !== 'air' && l.how !== 'maybe')).map(whichOf));
+  return removalLeaves(removal, air).every((l) => settled.has(whichOf(l)) && (done.missed || (l.how !== 'air' && l.how !== 'maybe')));
+}
 
 const NAMED = 3;
 /** A name in the question, short enough that its buttons and the rest of it stay in view. */
