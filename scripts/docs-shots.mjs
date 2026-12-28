@@ -439,22 +439,22 @@ await shot('data-bindings', async (page) => {
 
 // ── 6. What a bound field looks like on the Playout tab ──────────────────────
 //
-// Captured as a CLIP down to the ± LIVE NUMBERS block, because the two halves answer each
-// other: the fields read out with the path they follow, and the presses underneath are how an
+// Captured as a CLIP from the live card down, because the two halves answer each other: the
+// fields read out with the path they follow, and the presses on the card above are how an
 // operator moves that shared value without opening the Data tab at all.
 await shot('data-cue', async (page) => {
   const showId = await hallCup(page, HALL_CUP_GRAPHICS);
   await fillTree(page, showId);
   await page.goto(`${base}/app#/production/${showId}`);
   await page.getByTestId('production-page').waitFor();
-  await page.getByTestId('live-numbers').waitFor();
+  await page.getByTestId('live-block').waitFor();
   // The cue editor mounts a preview iframe and measures it; let the page settle before the
   // shutter rather than photographing a half-laid-out dashboard.
   await page.waitForTimeout(1200);
-  // No pad above or below: the verbs row sits 12px over the editor card and the next panel sits
-  // the same distance under the live-numbers one, so padding either way publishes a slice of a
-  // card that is not the subject. Both carry their own gutter.
-  return clipBetween(page, '[data-testid="cue-editor"]', '[data-testid="live-numbers"]', { top: 0, bottom: 0 });
+  // No pad above or below: the next panel is close on either side, and a slice of a card that is
+  // not the subject would show.
+  return clipBetween(page, '[data-testid="live-block"]', '[data-testid="cue-editor"]', { top: 0, bottom: 0 });
+});
 });
 
 // ── 7. A table, and the cue that loads a row out of it ───────────────────────

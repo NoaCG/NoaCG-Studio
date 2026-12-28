@@ -5556,11 +5556,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return editingCue ? lockedTests.saving(editingCue.id, save) : save;
   };
 
-  // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
+  // The number fields the live card's − and + bump: operator-visible `number` fields that no
   // ⚡ event carries as payload. A payload field (the spotlight index, a focused row) is set by
   // its own action — a second road to it would air a value without the state that gives it
   // meaning. Derived from the template alone, like everything else here: any graphic with a
-  // number field gets the block, and no category is ever consulted.
+  // number field gets the pair, and no category is ever consulted.
   // A live candidate's fields come from its source, so they get no ± (E7.1).
   const liveNumberFields = liveNumbersOf(descriptors, events, editingCue ? candidateFields(editingCue) : []);
 
@@ -6193,8 +6193,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return [{ plays, graphic: b.graphic, pinned: b.pinned, selected: b.selected, out, actions, card }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={pinCard} readOnly={readOnlyProfile} />;
-  /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
-  /** Judged as the pinned block itself judges whether to draw (`pinnedBlock` above). */
+  /** The pool graphics with live controls, judged as a pinned card judges whether to draw: pinning
+   *  a cue of one pins its card too (AC-1). */
   const liveGraphics = new Set([...poolMachines].filter(([name, m]) => m.buttons.length > 0 || m.steps !== null || liveControlsOf(name, liveSelection(name, cues, liveCue)).numbers.length > 0).map(([name]) => name));
 
 
