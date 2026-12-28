@@ -17,13 +17,14 @@ const { pinState } = await import('../src/control/pinChips.ts');
 const item = { id: 'film', kind: 'media', name: 'films/FILM', layer: 10 };
 const cue = (id) => ({ id, source: 'playout', sourceId: 'film', label: id, values: {} });
 const slot = { adapter: 'casparcg', channel: 2, layer: 10 };
+const far = { adapter: 'casparcg', channel: 3, layer: 10 };
 const vmix = { adapter: 'vmix', player: 'clips' };
 const ograf = { adapter: 'ograf', rendererId: 'r', renderTarget: { layer: 1 } };
 const own = (over) => ({ ...NO_OWNERSHIP, ...over });
 const live = (cueId, over = {}) => ({ onAir: { film: { cueId, slot, ...over } } });
 
 const member = (over = {}, id = 'A') => serverMember(cue(id), item, {
-  ownership: NO_OWNERSHIP, slot, sources: new Map([[sourceOf(over.slot ?? slot), 'read']]), answers: true, asks: true, marks: new Map(), taking: false, ...over,
+  ownership: NO_OWNERSHIP, slots: [slot], sources: new Map((over.slots ?? [slot]).map((s) => [sourceOf(s), 'read'])), answers: true, asks: true, marks: new Map(), ...over,
 });
 const facts = (over = {}, id = 'A', more = {}) => ({ kind: 'server', cueId: id, name: id, target: 'film', refused: null, ...member(over, id), ...more });
 const see = (f) => { const { offer, look, word } = buttonState(f); return [offer, look, word]; };
@@ -54,9 +55,13 @@ test('a clip\'s button: every line of the table, and a pin says the same word', 
     ['an OBS source in a scene not on program', { ownership: own(live('A', { offProgram: true })) }, ['out', 'up', 'Not live']],
     ['its file is there with no name: the Bridge restarted', { ownership: own({ unidentified: [{ slot, producer: 'ffmpeg', file: 'FILMS\\film.mp4' }] }) }, ['out', 'up', 'On air?']],
     ['another file is there with no name', { ownership: own({ unidentified: [{ slot, producer: 'ffmpeg', file: 'other' }] }) }, ['take', 'off', 'Off air']],
-    ['vMix may have taken it', { slot: vmix, ownership: own({ vmixUnsure: { 'NoaCG Clips': { slot: vmix, cues: { A: 'no answer' } } } }) }, ['out', 'sending', 'No reply']],
-    ['an OGraf Take of this cue on its way', { slot: ograf, taking: true, ownership: own({ ograf: { 'r layer=1': { taking: { press: 1, item: 'film', cue: 'A' } } } }) }, ['out', 'sending', 'Sending']],
-    ['an OGraf Take of another cue of the graphic', { slot: ograf, taking: true, ownership: own({ ograf: { 'r layer=1': { taking: { press: 1, item: 'film', cue: 'B' } } } }) }, ['take', 'off', 'Off air']],
+    ['vMix may have taken it', { slots: [vmix], ownership: own({ vmixUnsure: { 'NoaCG Clips': { slot: vmix, cues: { A: 'no answer' } } } }) }, ['out', 'sending', 'No reply']],
+    ['an OGraf Take of this cue on its way', { slots: [ograf], ownership: own({ ograf: { 'r layer=1': { taking: { press: 1, item: 'film', cue: 'A' } } } }) }, ['out', 'sending', 'Sending']],
+    ['an OGraf Take of another cue of the graphic', { slots: [ograf], ownership: own({ ograf: { 'r layer=1': { taking: { press: 1, item: 'film', cue: 'B' } } } }) }, ['take', 'off', 'Off air']],
+    ['on air on another channel than its own, which is not heard', { ownership: own({ onAir: { film: { cueId: 'A', slot: far } } }), sources: new Map([['casparcg 2', 'read'], ['casparcg 3', 'late']]) }, ['out', 'last', 'On air?']],
+    ['on air, and its source could never be read', { ownership: own(live('A')), sources: new Map([['casparcg 2', 'failed']]) }, ['out', 'last', 'On air?']],
+    ['its folder plays on another channel, not read yet', { slots: [slot, far], sources: new Map([['casparcg 2', 'read']]) }, [null, 'checking', 'Checking']],
+    ['its file is on its folder\'s place with no name', { slots: [slot, far], ownership: own({ unidentified: [{ slot: far, producer: 'ffmpeg', file: 'FILMS/FILM' }] }) }, ['out', 'up', 'On air?']],
   ]) {
     const f = facts(over);
     assert.deepEqual(see(f), want, why);
@@ -87,6 +92,14 @@ test('a source is late only when it was read before and not for a while, and say
   store.heardSource('obs s', false, 1000 + 2 * SOURCE_LATE_MS);
   store.heardSource('obs s', true, 30_000);
   assert.deepEqual(said, ['failed', 'read', 'late', 'read']);
+  // Its poll stopped: another computer may take a clip meanwhile, so off is not said until it is read again.
+  store.sourcesLate('casparcg');
+  assert.equal(said.at(-1), 'read', 'another server\'s');
+  store.sourcesLate('obs');
+  store.heardSource('obs s', false, 30_001);
+  assert.equal(said.at(-1), 'late');
+  store.heardSource('obs s', true, 30_002);
+  assert.equal(said.at(-1), 'read');
   store.bindVmix('one');
   store.heardSource('vmix', true, 1);
   store.bindVmix('two');

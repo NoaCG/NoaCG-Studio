@@ -2149,3 +2149,24 @@ test('On Out that surely was not sent stays owed; one with no answer does not', 
   assert.equal(await r.fp.outCue(lights), 'No answer.');
   assert.equal(r.fp.owedOuts.get().size, 0);
 });
+
+test('On Out refused after an All out or an Out that came while its Send was on its way stays owed', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', undefined)] });
+  const [lights] = r.page.cues;
+  r.page.controlOut = async () => ({ ok: false, note: 'No Bridge.' });
+  const since = r.fp.allOuts();
+  await r.fp.stopAll('all-out');
+  r.fp.oweOut(lights, since);
+  await settle();
+  assert.equal(r.fp.owedOuts.get().get('lights'), true);
+  // The same for a cue of a folder whose Take is on its way.
+  const f = folderRig({ folders: [TOGETHER], cues: [osc('red', TOGETHER.id), osc('smoke', TOGETHER.id)] });
+  f.hold();
+  const take = f.fp.take(TOGETHER);
+  await settle();
+  void f.fp.out(TOGETHER);
+  f.page.controlOut = async () => ({ ok: false, note: 'No Bridge.' });
+  f.answer('take red');
+  await take;
+  assert.deepEqual([...f.fp.owedOuts.get()], [['red', false]], 'the folder owes it');
+});

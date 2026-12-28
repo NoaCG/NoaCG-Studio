@@ -399,7 +399,9 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const p = page();
     if (!hasOut(cue) || !p.controlOut || !session.alive()) return;
     void p.controlOut(cue).then((r) => {
-      if (!r.ok) p.note(r.note);
+      if (r.ok) return;
+      p.note(r.note);
+      if (!r.uncertain) owe(ownKey(cue.id), cue);
     });
   };
   const outCue = async (cue: ShowCue): Promise<string | null> => {
@@ -583,6 +585,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
               if (hasOut(c.cue) && p.controlOut && session.alive()) {
                 const back = await p.controlOut(c.cue);
                 if (!back.ok) stayed(p, run, back.note);
+                if (!back.ok && !back.uncertain) owe(folder.id, c.cue);
               }
             } else owe(folder.id, c.cue);
             return r;

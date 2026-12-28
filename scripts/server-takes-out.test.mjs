@@ -1,4 +1,4 @@
-// guards: src/control/serverTakesOut.ts
+// guards: src/control/serverTakesOut.ts, src/control/serverCueOut.ts
 //
 // ALL OUT AND THE SERVER TAKES STILL OUT (issue #4694), against a pretend Bridge that runs one slot's
 // commands in the order they came, as the real one does (cli/src/playout/slots.ts `serial`). The page's
@@ -304,6 +304,7 @@ test('the Takes a folder\'s Out must reach: still out or not confirmed, on Caspa
 // ── OUT OF ONE CUE (docs/work-specs/dashboard-pages/clip-rules.md C3) ────────────────────────────
 
 const { outServerCue } = await import('../src/control/serverCueOut.ts');
+const { slotAddress } = await import('../src/control/playoutSlots.ts');
 
 /** The page's Out of one cue on this rig (ProductionPage `pressBoard`). */
 function outRig() {
@@ -382,15 +383,16 @@ test('Out of a clip that plays while its Re-take is out: one Out when it is acce
   assert.deepEqual([await off, b.outs, b.plays], [{ ok: true, note: '' }, ['by name', 'at 10'], {}]);
 });
 
-test('a Take with no answer: its cue is marked until an Out went behind it, also one with no answer itself', async () => {
+test('a Take with no answer: its cue is marked until the server took an Out behind it', async () => {
   const r = outRig();
   r.answers.ONE = { state: 'server', detail: 'no answer', uncertain: true };
   await r.press('one');
   r.takes.drawn();
   assert.equal(r.takes.marks.get().get('c-one'), 'unanswered');
   assert.deepEqual([(await r.out('one')).ok, r.outs], [false, ['at 10']]);
-  assert.equal(r.takes.marks.get().size, 0, 'whatever the Bridge does with the two, the Out comes last');
-  assert.equal(r.takes.mayBeOn('c-one'), true, 'All out still has it');
+  assert.equal(r.takes.marks.get().get('c-one'), 'unanswered', 'nobody knows that the Out got there');
+  delete r.answers.ONE;
+  assert.deepEqual([(await r.out('one')).ok, r.outs, r.takes.marks.get().size], [true, ['at 10', 'at 10'], 0]);
   // Known not to have gone: the mark stays.
   const b = outRig();
   b.answers.ONE = { state: 'server', detail: 'no answer', uncertain: true };
@@ -414,4 +416,69 @@ test('OBS, whose Out names nothing: behind a refused Take none is sent, behind a
     await out;
     assert.deepEqual([outs, takes.marks.get().get('c')], [want, mark], JSON.stringify(outcome));
   }
+});
+
+test('OBS: an Out never takes off a newer Take of its source, by any cue; behind a refused one it still goes', async () => {
+  const slot = { adapter: 'obs', scene: 's', source: 'x' };
+  const setup = () => {
+    const takes = serverTakesOut(() => true, timers().after);
+    const sent = [];
+    return {
+      takes, sent,
+      take: (id) => { const t = takes.begin({ id }, { id: 'i', name: 'I' }); takes.mayLeave(t, slot, {}); sent.push(`take ${id}`); return t; },
+      out: (id, held = null) => outServerCue(id, { takes, heldAt: () => held, out: async () => { sent.push(`out ${id}`); return { ok: true, note: '', accepted: [] }; } }),
+    };
+  };
+  // Out A while A is out, then B, or A again: whatever was pressed last stays.
+  for (const next of ['b', 'a']) {
+    const r = setup();
+    const a = r.take('a');
+    const off = r.out('a');
+    const b = r.take(next);
+    r.takes.end(a, { ok: true });
+    await settle();
+    assert.deepEqual(r.sent, ['take a', `take ${next}`], 'it waits for the newer one');
+    r.takes.end(b, { ok: true });
+    assert.deepEqual([await off, r.sent.length], [{ ok: true, note: '' }, 2]);
+  }
+  // B refused: A is what is there, and goes.
+  const r = setup();
+  const a = r.take('a');
+  const off = r.out('a');
+  const b = r.take('b');
+  r.takes.end(a, { ok: true });
+  r.takes.end(b, { ok: false });
+  await off;
+  assert.deepEqual(r.sent, ['take a', 'take b', 'out a']);
+  // A is on air and B on its way: the same.
+  for (const [ok, want] of [[true, []], [false, ['out a']]]) {
+    const up = setup();
+    up.takes.end(up.take('a'), { ok: true });
+    const next = up.take('b');
+    const outA = up.out('a', slotAddress(slot));
+    await settle();
+    up.takes.end(next, { ok });
+    await outA;
+    assert.deepEqual(up.sent.slice(2), want);
+  }
+  // With nothing on its way it goes at once, a Re-take of its own included.
+  const on = setup();
+  on.takes.end(on.take('a'), { ok: true });
+  on.take('a');
+  void on.out('a', slotAddress(slot));
+  await settle();
+  assert.deepEqual(on.sent, ['take a', 'take a', 'out a']);
+});
+
+test('All out: a clip that is still opening reads "Sending" until its answer, since its cut goes behind it', async () => {
+  const r = rig();
+  const held = r.hold('ONE');
+  const take = r.press('one');
+  await settle();
+  const cut = r.allOut();
+  assert.equal(r.takes.marks.get().get('c-one'), 'sending');
+  held.resolve();
+  await Promise.all([take, cut]);
+  r.takes.drawn();
+  assert.equal(r.takes.marks.get().size, 0);
 });

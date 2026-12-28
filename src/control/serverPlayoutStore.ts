@@ -47,6 +47,8 @@ export interface ServerPlayoutStore {
   sources: StorePart<ReadonlyMap<string, SourceRead>>;
   /** It was read at `now` on this page's clock, or could not be. */
   heardSource: (source: string, read: boolean, now: number) => void;
+  /** Nothing asks these any more: what they said is `late` until they are read again. */
+  sourcesLate: (adapter: Slot['adapter']) => void;
   bindVmix: (binding: string | null) => void;
   vmixBinding: () => { key: string } | null;
   /** Admission is checked when the reply is ready to fold, using the turn that sent the action. */
@@ -66,7 +68,7 @@ export function sourceOf(slot: Slot): string {
     case 'casparcg': return `casparcg ${slot.channel}`;
     case 'vmix': return 'vmix';
     case 'obs': return `obs ${slot.scene}`;
-    case 'ograf': return slotAddress(slot);
+    case 'ograf': return `ograf ${slotAddress(slot)}`;
   }
 }
 
@@ -116,6 +118,11 @@ export function createServerPlayoutStore(): ServerPlayoutStore {
       const last = sourceReads.get(source);
       const says = read || (last !== undefined && now - last < SOURCE_LATE_MS) ? 'read' : last === undefined ? 'failed' : 'late';
       sources.set((was) => (was.get(source) === says ? was : new Map(was).set(source, says)));
+    },
+    sourcesLate: (adapter) => {
+      const old = [...sources.get()].filter(([source, says]) => says === 'read' && source.split(' ')[0] === adapter);
+      for (const [source] of old) sourceReads.set(source, -Infinity);
+      if (old.length) sources.set((was) => new Map([...was, ...old.map(([source]) => [source, 'late'] as const)]));
     },
     bindVmix: (next) => {
       if (next === (binding?.key ?? null)) return;

@@ -67,6 +67,7 @@ import type { CasparSlot, ItemKind, ListItem, OgrafSlot, SlotState, Slot, StateR
 import type { BridgePart, PlayoutSession } from './playoutSession';
 import type { SlotReading, StatusCheck } from './playoutStatus';
 import { sourceOf, type ServerPlayoutStore } from './serverPlayoutStore.ts';
+import { slotAddress } from './playoutSlots.ts';
 import type { ServerOnAir } from './serverPlayout';
 import type { ServerOwnership } from './serverState';
 import { folderMode } from '../model/showFolders.ts';
@@ -195,7 +196,7 @@ export interface BridgeWatchAdapters {
     folderSlot: (settings: PlayoutSettings, folder: Pick<ShowFolder, 'id' | 'slot'>, rundown: { cues: readonly ShowCue[]; items: readonly PlayoutItem[] }) => CasparSlot | VmixPlayerSlot;
   };
   /** The server's ownership and timing, which each reading folds into. */
-  serverPlayout: Pick<ServerPlayoutStore, 'ownership' | 'apply' | 'bindVmix' | 'observeVmix'> & Partial<Pick<ServerPlayoutStore, 'noteRead' | 'heardSource'>>;
+  serverPlayout: Pick<ServerPlayoutStore, 'ownership' | 'apply' | 'bindVmix' | 'observeVmix' | 'heardSource' | 'sourcesLate'> & Partial<Pick<ServerPlayoutStore, 'noteRead'>>;
   /** Current saved rundown, only for this mounted production while it still uses vMix. */
   vmixRundown: (showId: string) => { cues: readonly ShowCue[]; playoutItems: readonly PlayoutItem[] } | null;
   /** The Bridge's studio setup changed this browser's: the page re-reads its settings. */
@@ -868,7 +869,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     })();
   };
 
-  const heard = (slot: Slot, read: boolean) => adapters.serverPlayout.heardSource?.(sourceOf(slot), read, performance.now());
+  const heard = (slot: Slot, read: boolean) => adapters.serverPlayout.heardSource(sourceOf(slot), read, performance.now());
 
   // THE SERVER'S TRUTH (docs/CLIP_PLAYBACK_PLAN.md §6.7): what each channel the rundown uses holds,
   // twice a second while something is up there, every few seconds otherwise, and at once when the
@@ -910,7 +911,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       },
       onAnswer: (channel, read) => heard({ adapter: 'casparcg', channel, layer: 0 }, read),
     });
-    return followState(poll);
+    return followState('casparcg', poll);
   };
 
   const startVmixState = (i: BridgeInputs, production: string, contract: VmixPlayerReadContract) => {
@@ -937,7 +938,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       for (const held of [...Object.values(ownership.vmixUnnamed ?? {}), ...Object.values(ownership.vmixUnsure ?? {})]) players.add(held.slot.player);
       return players;
     };
-    return followState(pollServerState({
+    return followState('vmix', pollServerState({
       channels: () => {
         const rundown = current() && adapters.vmixRundown(production);
         return rundown && playersUsed(rundown).size ? ['vmix'] : [];
@@ -958,16 +959,16 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         const rows = reply.admit(reply.session, reply.observedAt, reply.players.filter(row => row.player && used.has(row.player)));
         if (!rows.length || !current() || !reply.current()) return;
         answered = true;
-        store.heardSource?.('vmix', true, now);
+        store.heardSource('vmix', true, now);
         const context = { showId: production, now, cues: rundown.cues, items: rundown.playoutItems, slotOf: (item: PlayoutItem) => adapters.slots.itemSlot(settings, item) };
         store.apply(parts => rows.reduce((next, row) => applyVmixReading(next, row, reply.session, context), parts));
       },
-      onAnswer: (_, read) => { if (!read && current()) store.heardSource?.('vmix', false, performance.now()); },
+      onAnswer: (_, read) => { if (!read && current()) store.heardSource('vmix', false, performance.now()); },
     }));
   };
 
   /** THE RUNDOWN'S OBS CUES (issue #3194), read back whichever server the production uses. */
-  const startObs = () => followState(pollServerState<string, { answer: ObsSceneAnswer; asked: ServerOnAir }>({
+  const startObs = () => followState('obs', pollServerState<string, { answer: ObsSceneAnswer; asked: ServerOnAir }>({
     channels: () => {
       const { cues, playoutItems } = adapters.rundown();
       return obsScenes(cues, playoutItems, adapters.serverPlayout.ownership.get());
@@ -987,7 +988,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
 
   /** THE RUNDOWN'S PLACES ON THE OGRAF SERVER, at most 50 to a request and the rest right after it: every
    *  2 s while one of its graphics is, or may be, up or may come back, and every 10 s otherwise. */
-  const startOgraf = (production: string) => followState(pollServerState<{ server: string; slots: OgrafSlot[] }, { reading: OgrafReading; asked: ServerOwnership['ograf'] }>({
+  const startOgraf = (production: string) => followState('ograf', pollServerState<{ server: string; slots: OgrafSlot[] }, { reading: OgrafReading; asked: ServerOwnership['ograf'] }>({
     busyMs: 2000,
     idleMs: 10_000,
     channels: () => {
@@ -1015,18 +1016,21 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     onReading: ({ slots }, { reading, asked }, now) => {
       const { cues, playoutItems: items } = adapters.rundown();
       adapters.serverPlayout.apply((parts) => applyOgrafReading(parts, reading, { showId: production, cues, items, now, asked }));
-      for (const slot of slots) heard(slot, reading.places !== null);
+      const read = new Set((reading.places ?? []).flatMap((row) => (row.read ? [slotAddress(row.slot)] : [])));
+      for (const slot of slots) heard(slot, read.has(slotAddress(slot)));
     },
     onAnswer: ({ slots }, read) => { if (!read) for (const slot of slots) heard(slot, false); },
   }));
 
-  const followState = (poll: ReturnType<typeof pollServerState>) => {
+  /** What its sources said stands as late once it stops, until the next one reads them. */
+  const followState = (adapter: Slot['adapter'], poll: ReturnType<typeof pollServerState>) => {
     wakes.add(poll.wake);
     const stopVisible = io.onVisible(poll.wake);
     return () => {
       poll.stop();
       wakes.delete(poll.wake);
       stopVisible();
+      adapters.serverPlayout.sourcesLate(adapter);
     };
   };
 

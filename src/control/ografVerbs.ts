@@ -55,6 +55,10 @@ export interface OgrafVerbIntent {
 const allOuts = new WeakMap<object, number>();
 const allOutsOf = (store: Store) => allOuts.get(store) ?? 0;
 
+/** The Takes not answered yet on each page's state, by place and press. */
+const unanswered = new WeakMap<object, Map<string, Promise<unknown>>>();
+const takeKey = (slot: OgrafSlot, press: number) => `${press} ${slotAddress(slot)}`;
+
 const NEVER_LEFT = 'its Take was stopped before it was sent.';
 
 /** One action, counted on its place from before it goes until its answer is folded in. */
@@ -75,6 +79,10 @@ async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings
     const names = action.verb === 'out' && 'expectedInstance' in action && !!action.expectedInstance;
     return action.verb !== 'clear' && !names && newest > press ? 'a newer press on this place replaced it.' : null;
   };
+  let answered!: () => void;
+  const waits = unanswered.get(store) ?? new Map<string, Promise<unknown>>();
+  unanswered.set(store, waits);
+  if (action.verb === 'take') waits.set(takeKey(action.slot, press), new Promise<void>((resolve) => { answered = resolve; }));
   let result: PlayoutResult;
   try {
     result = await io.act(settings, server, action, () => {
@@ -86,6 +94,10 @@ async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings
     result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer.', uncertain: true };
   }
   store.apply((parts) => ografAnswered(parts, { verb: action.verb, server, slot: action.slot, press, now: io.now(), ...of }, result));
+  if (action.verb === 'take') {
+    waits.delete(takeKey(action.slot, press));
+    answered();
+  }
   return result;
 }
 
@@ -151,6 +163,13 @@ async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, 
     if (waits && up?.cueId !== cue.id) {
       await send(store, io, settings, server, { verb, slot, item: itemRef }, of, () => NEVER_LEFT);
       return { ok: true, note: `✓ ${label}: ${NEVER_LEFT}`, accepted: [] };
+    }
+    // Sent, over another cue that is up: this Out could name neither, and behind a refused Take it would take
+    // that one off. It waits for the answer, and then for what that Take put up.
+    const other = Object.values(store.ownership.get().onAir).some((l) => slotAddress(l.slot) === slotAddress(slot) && l.cueId !== cue.id);
+    if (own && !waits && other) {
+      await unanswered.get(store)?.get(takeKey(slot, taking.press));
+      return store.ownership.get().onAir[item.id]?.cueId === cue.id ? sendVerb(store, io, intent, refused) : { ok: true, note: `✓ ${label}: its Take did not go on.`, accepted: [] };
     }
     action = { verb, slot, item: itemRef, ...(own && !waits ? {} : expected) };
   } else {

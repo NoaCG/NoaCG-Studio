@@ -6680,15 +6680,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const serverMemberOf = (c: ShowCue): ServerMember | null => {
     const item = playoutItemFor(c);
     if (!item) return null;
+    const folder = cuePlaces.get(c.id)?.folder;
     const asks = { casparcg: slotReadable, vmix: vmixMediaReady, obs: obsOn, ograf: ografOn };
     return serverMember(c, item, {
       ownership: serverPlayout.ownership.get(),
-      slot: itemSlot(playoutSettings, item),
+      slots: [itemSlot(playoutSettings, item), folder && folderSlot(playoutSettings, folder, { cues, items: playoutItems })],
       sources: serverPlayout.sources.get(),
       answers: bridgeOk || (bridgeAnswers && answersForItself(c, playoutItemFor)) || (bridgeStatus || !playoutIsConfigured ? false : null),
       asks: asks[item.adapter ?? 'casparcg'],
       marks: outTakes.marks.get(),
-      taking: serverTakes.has(c.id),
     });
   };
   /** The Play through folder that is running this cue's clip: the folder is one playback, so its Out is the folder's. */

@@ -1161,6 +1161,30 @@ test('Out of one cue leaves another cue of the same graphic alone', async () => 
   assert.deepEqual(sent, [true]);
 });
 
+test('Out of a Take still on its way over another cue waits for its answer: refused, the other cue stays; taken, it comes off', async () => {
+  for (const refuses of [true, false]) {
+    const r = rig({ cues: [cue('a', 'strap'), cue('b', 'strap')], items: [strap] });
+    await r.press('take', 'a');
+    let go;
+    const { act } = r.bridge;
+    r.bridge.act = async (settings, server, action, stopped) => {
+      if (action.verb !== 'take') return act(settings, server, action, stopped);
+      if (stopped()) return { state: 'config', detail: 'not sent' };
+      await new Promise((resolve) => { go = resolve; });
+      return refuses ? { state: 'server', detail: 'refused', ograf: {} } : act(settings, server, action, () => null);
+    };
+    const take = r.press('take', 'b');
+    await new Promise((resolve) => setTimeout(resolve));
+    const off = r.press('out', 'b');
+    await new Promise((resolve) => setTimeout(resolve));
+    assert.deepEqual(verbsSent(r), ['take'], 'it waits');
+    go();
+    assert.deepEqual([(await take).ok, (await off).ok], [!refuses, true]);
+    r.read();
+    assert.deepEqual(r.up(), refuses ? { a: 'ON AIR' } : {});
+  }
+});
+
 test('All out leaves another production’s graphic that came after this one’s unconfirmed Take', async () => {
   const r = rig(ONE());
   r.read();

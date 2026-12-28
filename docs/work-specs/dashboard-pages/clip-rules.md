@@ -15,7 +15,7 @@ One module decides, `src/control/buttonPress.ts`, on facts from their owners:
 - **A Take with no answer**: `marks` of `src/control/serverTakesOut.ts` for CasparCG, OBS and vMix; for an OGraf server the place's own record of a Take on its way, which names
   the cue; for vMix also the Takes that All out still counts (`vmixUnsure`). `sending` until the answer, `unanswered` while it may still land. An OBS Take without an answer stops
   being "unanswered" after 30 s, since no reading names it.
-- **Whether it was read**: `serverPlayout.sources` holds each source the page asks: `read`, `late` (read before, not for 7 s) or `failed` (never read, and asking failed). Before the
+- **Whether it was read**: `serverPlayout.sources` holds each source the page asks: `read`, `late` (read before; since then asking failed for 7 s, or nothing asks it any more) or `failed` (never read, and asking failed). One OGraf place that could not be read in a good answer counts as not read. Before the
   first answer nobody can tell Take from Out.
 - `src/control/serverMember.ts` joins these for one cue, for its pin and its button.
 - **A device's message**: the last send (`oscMarks`) and the owed Out message (`folderPlayout.owedOuts`).
@@ -32,9 +32,9 @@ The first line that fits:
 | 4 | Its file is on its place and nobody says whose cue it is: the Bridge restarted, or another program took it | `out` | "On air?" |
 | 5 | A Take of this cue from this page got no answer, and no reading has shown it | `out` | "No reply" |
 | 6 | Its source has not been read since the page opened, and the page asks it | nothing | "Checking" |
-| 7 | Its source was read, but not for 7 s | `take` | "Checking" |
+| 7 | Its source was read before, and is `late` now | `take` | "Checking" |
 | 8 | No Bridge answers this computer, the page does not ask this source, or it could never be read | `take` | "Unknown" |
-| 9 | Its source was read within 7 s and the cue is not there | `take` | "Off air" |
+| 9 | Its source reads and the cue is not there (its folder's place too, for a clip in a Play through folder) | `take` | "Off air" |
 
 A refused Take is greyed and says why. An Out is never greyed.
 
@@ -53,11 +53,13 @@ New `src/control/serverCueOut.ts`, tested in Node. For **this cue only**:
 2. What is on air of the cue gets the rundown's own Out, which names the playback and the cue.
 3. A Take that was sent to CasparCG gets an Out of its own at the place it went to, naming the cue. The Bridge runs one place's commands in the order they came, so it lands behind the Take.
    One Out for one place: the second is left out when the first was accepted there, as a folder's Out does.
-   An OBS Out names nothing, so it waits for the Take's answer and is not sent when the Take was refused: it would take off what another cue put there.
+   An OBS Out names nothing, so it waits for every Take still out on its source. It is not sent when its own Take was refused, or when a newer Take of any cue went on there: what was pressed last stays.
+   An OGraf Out behind a Take that another cue's graphic was under waits for the answer too, and then names what that Take put up, or sends nothing.
 4. All out's cut is never used: it clears the layer whatever is on it.
 
 A second Take of the cue is held back while the first is out (`serverTaking`), as today. An Out ends that hold, so a new press of Take is a new Take and goes behind the Out.
-An Out that waits more than 9 s for a clip that is opening is answered "no reply" by the Bridge's own limit. It still stands in the queue, and the mark of the Take goes once an Out went behind it.
+An Out that waits more than 9 s for a clip that is opening is answered "no reply" by the Bridge's own limit. It still stands in the queue, and the mark of the Take goes once the server took an Out behind it. After an Out with no answer the button keeps "No reply" and offers Out again.
+All out leaves the word "Sending" on a clip that is opening until its Take is answered, since the cut goes behind it.
 
 | System | Take | Out | Out while the Take is out | Heard by |
 |---|---|---|---|---|
@@ -80,7 +82,7 @@ With a Bridge from before 0.20.0, Out works as the rundown's own does today: it 
 - Never red and never "On air": nothing says what the lights do. The button says "Send" to a screen reader, where others say "Take".
 - One press is one message. Nothing is sent again by itself.
 - A message that a folder owes is the same message: the button offers Out, sends it once, and the folder does not send it again.
-- An Out message that surely was not sent stays owed, for the button, the folder and All out alike. One with no answer may have gone and is not sent again.
+- An Out message that surely was not sent stays owed, for the button, the folder and All out alike, also one that went by itself because All out or an Out came while its Send was on its way. One with no answer may have gone and is not sent again.
 - **An OBS scene** has a Take and never an Out: OBS changes to it and stays there. The same words.
 - Kinds: OSC, HTTP, MIDI, Companion, OBS scene. One that this version cannot read cannot be a button, and Fill counts it.
 - A locked cue's Take is refused with the reason, as its row's is.
@@ -95,7 +97,8 @@ A button for a folder itself comes in step 5; until then a folder's cues are but
 | Case of the plan | How it is met | Test |
 |---|---|---|
 | 18 Out of a clip stops another clip on the layer | C2 and #4863: the Out names its cue. In OBS an Out names nothing: it waits for the Take's answer | Node; the real CasparCG |
-| Two cues of one graphic on an OGraf server: Out of one takes the other off | C3: decided at the press | Node |
+| Two cues of one graphic on an OGraf server: Out of one takes the other off | C3: decided at the press, or at the Take's answer | Node |
+| Out in OBS, then another Take on the source before the first is answered | C3: the newer Take stays | Node |
 | The Bridge was restarted while a clip is on | C2 line 4 | Node |
 | A file takes more than 9 s, or more than 30 s, to open | C3: the Out stays in the Bridge's queue; the word follows the reading | Node; Windows |
 | An Out message was refused | C4: it stays owed | Node |
