@@ -608,6 +608,7 @@ test('the visibility listener and wake read the server state at once', async () 
   assert.deepEqual(t.take(), ['state 2']);
   assert.equal(typeof t.serverPlayout.readAt(2), 'number', 'an Out trusts this reading (#4863)');
   assert.equal(t.serverPlayout.readAt(1), undefined);
+  assert.deepEqual([...t.serverPlayout.sources.get()], [['casparcg 2', 'read']], 'a button may say off air');
   t.watch.wake();
   await settle();
   assert.deepEqual(t.take(), ['state 2']);

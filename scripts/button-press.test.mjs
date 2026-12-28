@@ -75,7 +75,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
     },
   };
   const facts = (id) => ({
-    cueId: id, name: page.names[id] ?? id, graphic: page.cues[id] ?? null, read: page.read, known: page.known,
+    kind: 'graphic', cueId: id, name: page.names[id] ?? id, target: page.cues[id] ?? null, read: page.read, known: page.known,
     live: live[page.cues[id]] ?? null, heardUp: markers.heardUp(page.cues[id]), next: markers.onLayer(page.cues[id]), taking: takes.of(id), refused: page.refused,
   });
   const presses = createButtonPresses({ now: clock.now, facts, dock, send: (id, action) => verbs[action](id), note: (text) => notes.push(text) });
@@ -122,10 +122,10 @@ const see = (b, id) => { const { offer, look, word } = b.state(id); return [offe
 // ── What a button offers (R1) ───────────────────────────────────────────────────────────────────
 
 test('a button offers what the facts say, and its own colour only while the cue is known to be off', () => {
-  const base = { cueId: 'A', name: 'A', graphic: 'Strap', read: true, known: true, live: null, heardUp: null, next: null, refused: null };
+  const base = { kind: 'graphic', cueId: 'A', name: 'A', target: 'Strap', read: true, known: true, live: null, heardUp: null, next: null, refused: null };
   const up = { live: 'A', heardUp: 'A', next: 'A' };
   for (const [why, facts, want] of [
-    ['deleted', { ...up, graphic: null }, [null, 'gone', 'This cue was deleted']],
+    ['deleted', { ...up, target: null }, [null, 'gone', 'This cue was deleted']],
     ['not read yet', { ...up, read: false }, [null, 'checking', 'Checking']],
     ['not read yet, its own Take out', { read: false, taking: 'sending' }, ['out', 'sending', 'Sending']],
     ['its Take out', { taking: 'sending', live: 'A', next: 'A' }, ['out', 'sending', 'Sending']],

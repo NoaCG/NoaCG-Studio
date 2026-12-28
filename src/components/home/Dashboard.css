@@ -57,8 +57,8 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key-L { width: 234px; height: 100px; padding: 8px 11px; font-size: 21px; }
 .pd-key-L > i { font-size: 14px; line-height: 18px; }
 /* The colour the cue has in the rundown. A button's own fills it. */
-.pd-key.is-off { box-shadow: inset 5px 0 0 var(--pd-edge, transparent); }
-.pd-key.is-off.refused { color: #a3adbd; }
+.pd-key:is(.is-off, .is-sent) { box-shadow: inset 5px 0 0 var(--pd-edge, transparent); }
+.pd-key:is(.is-off, .is-sent).refused { color: #a3adbd; }
 .pd-key.is-air, .pd-key.is-air:hover { background: #d42424; border-color: #fff; }
 .pd-key.is-last, .pd-key.is-last:hover { background: #181d27; border-color: #ff5a5a; }
 .pd-key.is-up, .pd-key.is-up:hover { background: #181d27; border: 2px dashed #ff5a5a; }
@@ -66,8 +66,9 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-key:is(.is-sending, .is-checking, .is-gone) { background: #181d27; border-color: #3a4456; }
 .pd-key:is(.is-sending, .is-checking) > i { color: #cfd8e6; }
 .pd-key.is-gone { color: #a3adbd; }
+.pd-key.is-owed, .pd-key.is-owed:hover { background: #181d27; border-color: #cfd8e6; }
 .pd-key.said > i { text-decoration: underline; text-underline-offset: 2px; }
-.pd-key.is-off.said { border-color: #cfd8e6; }
+.pd-key:is(.is-off, .is-sent).said { border-color: #cfd8e6; }
 .pd-board-empty { width: 100%; padding: 22px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--text-dim); font-size: 14px; }
 .pd-board-empty p { width: 100%; margin: 0; font-size: 16px; color: var(--text); }
 p.pd-board-empty { margin: 0; }

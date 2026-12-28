@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { createButtonPresses, type ButtonFacts, type ButtonOffer, type ButtonState } from '../../control/buttonPress';
+import { createButtonPresses, heardOn, type ButtonFacts, type ButtonOffer, type ButtonState } from '../../control/buttonPress';
 import { createDockPresses, type DockMark, type DockOutcome } from '../../control/dockPress';
 
 /** A click this soon after a finger, the mouse or a key is that one's own, and has been judged. */
@@ -59,10 +59,7 @@ export function useBoardPresses({ drawn, facts, send, note, cueOf }: {
   // After every drawing, and as it is painted: the time that a turned button is judged by.
   useLayoutEffect(() => presses.drew([...drawn].map(([cueId, state]) => [cueId, state.offer] as const)));
   useEffect(() => {
-    dock.reconcile((cueId) => {
-      const f = page.current.facts(cueId);
-      return f.graphic === null ? null : f.heardUp === cueId;
-    });
+    dock.reconcile((cueId) => heardOn(page.current.facts(cueId)));
   });
 
   /** When the last finger, mouse button or key of a press went down or up, and the fingers still down. */

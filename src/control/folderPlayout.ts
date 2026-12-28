@@ -234,6 +234,8 @@ export interface FolderPlayout {
   /** Out on one OSC cue: send the On Out message it owes; the sentence to say, or null when it
    *  owed none. */
   outCue: (cue: ShowCue) => Promise<string | null>;
+  /** The same for a cue's dashboard button, also when a folder owes the message: only this cue's. */
+  outOwed: (cue: ShowCue) => Promise<{ ok: boolean; note: string } | null>;
   /** The OSC cues whose On Out message is owed: true for one that owes it itself (Out on the cue
    *  sends it), false for one a folder owes. */
   owedOuts: StorePart<ReadonlyMap<string, boolean>>;
@@ -336,10 +338,12 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   const underWay = new Set<ReadonlySet<string>>();
   /** Send what a folder owes, in the order its cues were sent; the failures' sentences, and every
    *  sentence into `said` when given. */
-  const sendOuts = async (p: FolderPage, folderId: string, said?: string[]): Promise<string[]> => {
-    const ids = owed[folderId] ?? [];
+  const sendOuts = async (p: FolderPage, folderId: string, said?: string[], only?: string): Promise<string[]> => {
+    const all = owed[folderId] ?? [];
+    const ids = only === undefined ? all : all.filter((id) => id === only);
     if (!ids.length) return [];
-    delete owed[folderId];
+    if (ids.length === all.length) delete owed[folderId];
+    else owed[folderId] = all.filter((id) => id !== only);
     keepOwed();
     const failed: string[] = [];
     const waiting = new Set(ids);
@@ -352,7 +356,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         const r = await p.controlOut(cue);
         waiting.delete(id);
         said?.push(r.note);
-        if (!r.ok) failed.push(r.note);
+        if (r.ok) continue;
+        failed.push(r.note);
+        // It surely did nothing, so the device still waits for it: Out can be pressed again.
+        if (!r.uncertain) owe(folderId, cue);
       }
     } finally {
       underWay.delete(waiting);
@@ -400,6 +407,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const said: string[] = [];
     await sendOuts(page(), ownKey(cue.id), said);
     return said.join(' ') || null;
+  };
+  const outOwed = async (cue: ShowCue): Promise<{ ok: boolean; note: string } | null> => {
+    const by = Object.keys(owed).find((key) => owed[key].includes(cue.id));
+    if (by === undefined) return null;
+    const said: string[] = [];
+    const failed = await sendOuts(page(), by, said, cue.id);
+    return { ok: failed.length === 0, note: said.join(' ') };
   };
 
   /** Whether a cue is on air now, from the store as it stands and liveCue as last set. */
@@ -932,6 +946,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     oweOut,
     allOuts: () => stops,
     outCue,
+    outOwed,
     owedOuts,
     owesOut: (folderId) => (owed[folderId]?.length ?? 0) > 0,
     restoreOscSteps,

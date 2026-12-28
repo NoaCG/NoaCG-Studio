@@ -6,7 +6,8 @@
 // what was last heard (./markerSender.ts), the Takes with no answer (./takesOut.ts). What a press came
 // to is judged and kept by the board's own ./dockPress.ts. The sends are the page's verbs.
 //
-//   BUTTON FACTS   `buttonState`: the offer (Take, Out or none), the look and the word
+//   BUTTON FACTS   `buttonState`: the offer (Take, Out or none), the look and the word, for a graphic, a
+//                  cue on a playout server and a message to a device (clip-rules.md)
 //   ONE PRESS      `createButtonPresses`: noted when it goes down, judged when it comes up, and held
 //                  back just after the button turned
 //   OWN COLOUR     `ownColor`: no colour that could be taken for red
@@ -16,18 +17,29 @@
 import type { DashboardColor } from '../model/dashboardPages.ts';
 import type { DockOutcome, DockPresses } from './dockPress.ts';
 import { CUE_GONE, pinState, type PinMember } from './pinChips.ts';
+import { clockText, type OscMark } from './oscMarks.ts';
 import { TAKE_BOUNCE_MS } from './takeBounce.ts';
 import { OWN_TURN_MS, TURN_HOLD_MS, turnedNote } from './takeTurned.ts';
 import type { TakeOut } from './takesOut.ts';
 
 export type ButtonOffer = 'take' | 'out';
 
-/** What the page knows of one cue's button now. */
-export interface ButtonFacts {
+interface CommonFacts {
   cueId: string;
   name: string;
-  /** Its graphic, or null: the cue was deleted, or the show no longer has the graphic. */
-  graphic: string | null;
+  /** What the cue plays (its graphic, its item, or itself for a message), or null: the cue was deleted, or
+   *  the show no longer has it. A press holds it: another one by the time it comes up sends nothing. */
+  target: string | null;
+  /** This page's Take of this cue that has no answer (takesOut.ts `of`, serverTakesOut.ts `marks`). */
+  taking?: TakeOut;
+  /** A practice run: up is drawn blue. */
+  practice?: boolean;
+  /** Why a direct Take of the cue would not go, or null. */
+  refused: string | null;
+}
+
+export interface GraphicFacts extends CommonFacts {
+  kind: 'graphic';
   /** The page has read what is on air since it opened. */
   read: boolean;
   /** The page hears the show's log now. */
@@ -38,37 +50,68 @@ export interface ButtonFacts {
   heardUp: string | null;
   /** The cue there once this page's presses still out land (markerSender.ts `onLayer`). */
   next: string | null;
-  /** This page's Take of this cue that has no answer (takesOut.ts `of`). */
-  taking?: TakeOut;
   /** Up and yet not on air (pinChips.ts `PinMember`). */
   held?: PinMember['held'];
-  /** A practice run: up is drawn blue. */
-  practice?: boolean;
-  /** Why a direct Take of the cue would not go, or null. */
-  refused: string | null;
 }
+
+/** A clip, a sound, an OBS source or a graphic of another server: as its pin has it. */
+export interface ServerFacts extends CommonFacts, Omit<PinMember, 'taking'> {
+  kind: 'server';
+  /** Its source has answered since the page opened, or no answer is on its way. */
+  read: boolean;
+  /** A Play through folder is running it: its Out takes that folder off. */
+  folder?: string;
+}
+
+/** A message to a device, or an OBS scene: never on air. */
+export interface DeviceFacts extends CommonFacts {
+  kind: 'device';
+  /** Its Out message is owed, by itself or by a folder that sent it (folderPlayout.ts `owedOuts`). */
+  owed: boolean;
+  /** What its last send from this page came to (oscMarks.ts). */
+  mark?: OscMark;
+}
+
+/** What the page knows of one cue's button now. */
+export type ButtonFacts = GraphicFacts | ServerFacts | DeviceFacts;
 
 export interface ButtonState {
   /** What a press would do now. */
   offer: ButtonOffer | null;
-  look: 'gone' | 'checking' | 'sending' | 'air' | 'last' | 'up' | 'practice' | 'off';
+  look: 'gone' | 'checking' | 'sending' | 'air' | 'last' | 'up' | 'practice' | 'off' | 'sent' | 'owed';
   /** On the button. */
   word: string;
   /** Why its Take is greyed; never for an Out. */
   refused: string | null;
   /** Its own colour may show. */
   own: boolean;
+  /** What its Out does beyond the cue itself. */
+  also?: string;
+  /** Its Take is one message to a device. */
+  sends?: boolean;
 }
 
 export const STILL_READING = 'Still reading what is on air. All out works now.';
+export const MESSAGE_OUT = 'Its message is still being sent.';
 
-/** The first line that fits (press-rules.md R1). The offer comes from the facts, never from the word. */
+/** Whether the cue is up as the page last heard it, whatever its own presses asked since; null when it is gone. */
+export const heardOn = (f: ButtonFacts): boolean | null =>
+  f.target === null ? null : f.kind === 'graphic' ? f.heardUp === f.cueId : f.kind === 'server' && f.up;
+
+type Say = (offer: ButtonOffer | null, look: ButtonState['look'], word: string) => ButtonState;
+const says = (member: PinMember) => pinState({ gone: null, live: false }, [member])!;
+
+/** The first line that fits (press-rules.md R1, clip-rules.md C2 and C4). The offer comes from the facts,
+ *  never from the word. */
 export function buttonState(f: ButtonFacts): ButtonState {
-  const state = (offer: ButtonOffer | null, look: ButtonState['look'], word: string): ButtonState =>
-    ({ offer, look, word, refused: offer === 'take' ? f.refused : null, own: look === 'off' });
-  if (f.graphic === null) return state(null, 'gone', CUE_GONE);
+  const state: Say = (offer, look, word) =>
+    ({ offer, look, word, refused: offer === 'take' ? f.refused : null, own: look === 'off' || look === 'sent' });
+  if (f.target === null) return state(null, 'gone', CUE_GONE);
+  return f.kind === 'graphic' ? graphicState(f, state) : f.kind === 'server' ? serverState(f, state) : { ...deviceState(f, state), sends: true };
+}
+
+function graphicState(f: GraphicFacts, state: Say): ButtonState {
   if (!f.read && !f.taking) return state(null, 'checking', 'Checking');
-  const says = (member: PinMember) => pinState({ gone: null, live: false }, [member])!;
   if (f.taking) return state('out', 'sending', says({ up: false, known: f.known, taking: f.taking }).short);
   // It was up, and a press of this page that takes it off has no answer.
   if (f.heardUp === f.cueId && f.next !== f.cueId) return state('out', 'sending', 'Sending');
@@ -79,6 +122,27 @@ export function buttonState(f: ButtonFacts): ButtonState {
     return state('out', f.practice ? 'practice' : kind === 'off' ? 'last' : kind, short);
   }
   return state('take', f.known ? 'off' : 'checking', says({ up: false, known: f.known }).short);
+}
+
+function serverState(f: ServerFacts, state: Say): ButtonState {
+  if (!f.read && !f.taking && !f.up) return state(null, 'checking', 'Checking');
+  // A Take on its way may replace the very playback that is up.
+  if (f.taking === 'sending' || (f.taking && !f.up)) return state('out', 'sending', says({ up: false, known: f.known, taking: f.taking }).short);
+  const { kind, short } = says(f.up ? { up: true, known: f.known, held: f.held } : f);
+  if (!f.up) return state('take', f.known ? 'off' : 'checking', short);
+  const look = f.practice ? 'practice' : kind === 'off' ? 'last' : kind;
+  return f.folder === undefined
+    ? state('out', look, short)
+    : { ...state('out', look, look === 'air' ? 'Folder on air' : short), also: `Out takes the folder ${f.folder} off` };
+}
+
+const MARK_WORDS = { sent: 'Sent', refused: 'Not sent', uncertain: 'No reply', failed: 'Failed' } as const;
+
+function deviceState({ owed, mark }: DeviceFacts, state: Say): ButtonState {
+  if (mark?.state === 'sending') return state(null, 'sending', 'Sending');
+  if (owed) return state('out', 'owed', 'Out owed');
+  if (mark?.which !== 'take') return state('take', 'off', '');
+  return state('take', 'sent', mark.state === 'sent' ? `Sent ${clockText(mark.at).slice(0, 5)}` : MARK_WORDS[mark.state]);
 }
 
 export interface ButtonPressIo {
@@ -128,7 +192,7 @@ interface Held {
   button: string;
   cueId: string;
   name: string;
-  graphic: string | null;
+  target: string | null;
   offer: ButtonOffer | null;
   turns: number;
   /** It was held back as it went down: nothing more comes of it. */
@@ -193,8 +257,8 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     if (held && held.by !== by) return;
     const k = kept.get(cueId) ?? fresh();
     kept.set(cueId, k);
-    const { name, graphic } = io.facts(cueId);
-    held = { by, button, cueId, name, graphic, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) };
+    const { name, target } = io.facts(cueId);
+    held = { by, button, cueId, name, target, offer: k.offer, turns: k.turns, dead: tooSoon(k, cueId, name, at) };
   };
 
   const up: ButtonPresses['up'] = (button, by = 0) => {
@@ -205,8 +269,8 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
     const f = io.facts(h.cueId);
     const k = kept.get(h.cueId);
     const { offer } = buttonState(f);
-    if (!k || k.turns !== h.turns || f.graphic !== h.graphic || offer !== h.offer) return say(h.cueId, h.offer ?? 'take', changed(h.name));
-    if (!offer) return say(h.cueId, 'take', f.graphic === null ? `${CUE_GONE}.` : STILL_READING);
+    if (!k || k.turns !== h.turns || f.target !== h.target || offer !== h.offer) return say(h.cueId, h.offer ?? 'take', changed(h.name));
+    if (!offer) return say(h.cueId, 'take', f.target === null ? `${CUE_GONE}.` : f.kind === 'device' ? MESSAGE_OUT : STILL_READING);
     void run(f, k, offer);
   };
 

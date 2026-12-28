@@ -1,8 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Show } from '../../model/shows';
 import type { DashboardColor, DashboardPage, DashboardSize } from '../../model/dashboardPages';
-import { buttonToPage, groupToPage, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
-import { isGraphicCue } from '../../model/controlCue';
+import { isBoardCue, buttonToPage, groupToPage, patchButton, patchGroup, removeButton, removeGroup, sameSize, stepButton, stepGroup, type PagesEdit } from '../../model/dashboardEdit';
 import { uuid } from '../../model/id';
 import { BUTTON_COLORS } from '../../control/buttonPress';
 
@@ -96,8 +95,8 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
 
   const here = new Set(page.groups.flatMap((g) => g.buttons.map((b) => b.target)));
   const words = find.trim().toLowerCase();
-  const graphics = (show.cues ?? []).filter(isGraphicCue);
-  const shown = graphics.filter((c) => c.label.toLowerCase().includes(words));
+  const usable = (show.cues ?? []).filter(isBoardCue);
+  const shown = usable.filter((c) => c.label.toLowerCase().includes(words));
   return shell('Add buttons', (
     <>
       <Part label="To">
@@ -111,7 +110,7 @@ export default function DashboardArrange({ show, pages, page, chosen, into, onIn
             <em aria-hidden="true">{here.has(c.id) ? '✓ ' : ''}+</em>
           </button>
         ))}
-        {shown.length === 0 && <p>{graphics.length === 0 ? 'No graphics in the rundown yet.' : 'Nothing matches.'}</p>}
+        {shown.length === 0 && <p>{usable.length === 0 ? 'No cues in the rundown yet.' : 'Nothing matches.'}</p>}
       </div>
     </>
   ), 'arrange-cues');

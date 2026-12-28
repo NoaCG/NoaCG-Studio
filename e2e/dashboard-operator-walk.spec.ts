@@ -9,7 +9,7 @@
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
 // covers: src/components/home/{Dashboard,DashboardArrange}.tsx, src/components/home/{useBoardPresses,useDashboard}.ts, src/components/home/Dashboard.css
-// covers: src/control/{buttonPress,takesOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardTrial,dashboardView}.ts
+// covers: src/control/{buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardTrial,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
 // (production-page refactor phase 1, AC-1).
@@ -17,6 +17,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dropSvg, intoExistingProduction, intoProduction, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
 import { settleDurableWrites } from './_durable';
+import { evaluateInPage } from './_evaluate';
+import { fakeBridge, seedSettings } from './_fakeBridge';
 
 // THE OPERATOR WALK (docs/GOALS.md NOW item 3: "the playout dashboard has to work flawlessly").
 //
@@ -591,4 +593,119 @@ test('a show runs from pages of buttons: each press sends what its button said, 
   await expect(pageName).toContainText('1 of 1');
   await expect(note).toHaveText('Show was deleted on another screen.');
   expect(errors).toEqual([]);
+});
+
+// ── BUTTONS FOR CLIPS AND LIGHTS (docs/work-specs/dashboard-pages/clip-rules.md) ──────────────────
+// The Bridge is pretended (e2e/_fakeBridge.ts): what is asserted is the button's word against what the
+// server plays, and each command that went.
+
+test('clips and lights run from buttons: the wrong clip is stopped while it opens, an owed light goes back, and nothing reads off air that may be on (clip-rules C2 to C4)', async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(15_000);
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc'] });
+  let answer: () => void = () => {};
+  /** The next Take stays unanswered until `answer()`: a clip that opens slowly. */
+  const hold = () => { const held = Promise.withResolvers<void>(); fake.gate = (a) => (a.verb === 'take' ? held.promise : undefined); answer = () => { fake.gate = () => {}; held.resolve(); }; };
+  const sent = () => fake.actions.map((a) => [a.verb, (a.item as { name?: string } | undefined)?.name].filter(Boolean).join(' '));
+  await page.goto('/app');
+  const id = await evaluateInPage(page, async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = m.createShowNamed('Clips and lights');
+    for (const name of ['ALPHA', 'BRAVO', 'CHARLIE', 'DELTA']) m.addPlayoutItem(show.id, { adapter: 'casparcg', kind: 'media', channel: 2, name, mediaKind: 'movie', frames: 5000, fps: 25 } as never);
+    m.saveOscDestination(show.id, { id: 'desk', name: 'Desk', host: '192.168.1.40', port: 8830 });
+    const { cueId } = m.addOscCue(show.id, 'desk');
+    m.setCueControl(show.id, cueId!, { v: 1, kind: 'osc', destinationId: 'desk', address: '/red', args: [], out: { address: '/white', args: [] } });
+    const cues = m.loadShows().find((x) => x.id === show.id)!.cues!;
+    const { folderId } = m.addFolderFromSelection(show.id, cues.slice(2, 4).map((c) => c.id), 'Run');
+    m.setFolderMode(show.id, folderId!, 'through');
+    await commitDurableWrites();
+    return show.id;
+  });
+  const open = `/app?dashboard#/production/${id}`;
+  await page.goto(open);
+  await page.reload();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const settle = () => page.waitForTimeout(800);
+  const [alpha, bravo, charlie, lights] = ['ALPHA', 'BRAVO', 'CHARLIE', 'OSC cue'].map(button);
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(5);
+  await expect(page.getByTestId('dashboard-group-name').or(page.getByText('Run', { exact: true })).first()).toBeVisible();
+  await expect(alpha).toHaveAttribute('data-look', 'off');
+  await shot(page, 'clips-1-filled');
+
+  // The wrong clip, still opening: its button is its Out at once, and the server never shows it for long.
+  await alpha.click();
+  await expect(alpha).toHaveAttribute('data-look', 'air');
+  await expect(bravo).toHaveAttribute('data-look', 'off');
+  hold();
+  await bravo.click();
+  await expect(bravo).toContainText('Sending');
+  await expect(bravo).toHaveAttribute('data-offer', 'out');
+  await shot(page, 'clips-2-opening');
+  await settle();
+  await bravo.click();
+  await expect.poll(sent, 'the Out waits behind its Take on the server').toEqual(['take ALPHA', 'take BRAVO', 'out BRAVO']);
+  answer();
+  await expect(bravo).toHaveAttribute('data-look', 'off');
+  await expect(alpha).toHaveAttribute('data-look', 'off');
+  expect(fake.runs['2-10']).toBeUndefined();
+
+  // A light: sent once, its way back once.
+  await lights.click();
+  await expect(lights).toContainText('Out owed');
+  await expect(lights).not.toHaveAttribute('data-look', 'air');
+  await shot(page, 'clips-3-light-owed');
+  await settle();
+  await lights.click();
+  await expect(lights).toHaveAttribute('data-offer', 'take');
+  expect(fake.osc.map((o) => o.address)).toEqual(['/red', '/white']);
+
+  // A clip of a Play through folder taken by its button plays alone. The folder taken is one playback, and the button says so.
+  await charlie.click();
+  await expect(charlie).toContainText('On air');
+  await settle();
+  await charlie.click();
+  await expect(charlie).toHaveAttribute('data-look', 'off');
+  await page.getByTestId('select-folder').click();
+  await page.getByTestId('verb-take').click();
+  await expect(charlie).toContainText('Folder on air');
+  await expect(charlie).toHaveAccessibleName(/Out takes the folder Run off/);
+  await shot(page, 'clips-4-folder');
+  await settle();
+  await charlie.click();
+  await expect(charlie).toHaveAttribute('data-look', 'off');
+
+  // A reload while a clip is on: no word of it until the server has said, then its own button is red.
+  await alpha.click();
+  await expect(alpha).toHaveAttribute('data-look', 'air');
+  await settleDurableWrites(page);
+  const read = Promise.withResolvers<void>();
+  fake.stateGate = () => read.promise;
+  const before = fake.actions.length;
+  await page.reload();
+  await expect(alpha).toContainText('Checking');
+  await settle();
+  await alpha.click();
+  await expect(page.getByTestId('production-note')).toContainText('Still reading what is on air');
+  read.resolve();
+  await expect(alpha).toHaveAttribute('data-look', 'air');
+  expect(fake.actions.length, 'nothing went before it was read').toBe(before);
+
+  // The Bridge stops: nothing is called off air, and it comes back without a press.
+  fake.missing = true;
+  await expect(alpha).toContainText('On air?');
+  await expect(bravo).toContainText('Unknown');
+  await shot(page, 'clips-5-no-bridge');
+  fake.missing = false;
+  await expect(alpha).toHaveAttribute('data-look', 'air', { timeout: 30_000 });
+  // Restarted, it remembers no cue: the file is still there, and Out still takes it off.
+  fake.restart();
+  await expect(alpha).toContainText('On air?');
+  await settle();
+  await alpha.click();
+  await expect(alpha).toHaveAttribute('data-look', 'off');
+  expect(fake.runs['2-10']).toBeUndefined();
 });

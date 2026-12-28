@@ -11,7 +11,7 @@ import type { ServerVerb, ServerVerbOutcome } from './serverPlayout';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TypedSend } from '../model/ografTyped';
 import { OGRAF_LOST, OGRAF_NO_PLACE, OGRAF_NOT_SET_UP, ografClears, ografCueIdentity, ografNextMoves, ografPlaceLabel, ografSlotOf, wholeOgrafSlot } from './ografCues.ts';
-import { ografAnswered, ografPressed, type OgrafPress } from './ografTally.ts';
+import { ografAnswered, ografLeft, ografPressed, type OgrafPress } from './ografTally.ts';
 import { namedOnce } from './liveControls.ts';
 import { notConfirmed } from './serverPlayout.ts';
 import { slotAddress } from './playoutSlots.ts';
@@ -55,11 +55,13 @@ export interface OgrafVerbIntent {
 const allOuts = new WeakMap<object, number>();
 const allOutsOf = (store: Store) => allOuts.get(store) ?? 0;
 
+const NEVER_LEFT = 'its Take was stopped before it was sent.';
+
 /** One action, counted on its place from before it goes until its answer is folded in. */
 async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings: PlayoutSettings, server: string, action: OgrafAction, of: Pick<OgrafPress, 'cueId' | 'item'> = {}, stopped: () => string | null = () => null): Promise<PlayoutResult> {
   let press = 0;
   store.apply((parts) => {
-    const pressed = ografPressed(parts, server, action.slot, action.verb, action.verb === 'take' ? of.item?.id : undefined);
+    const pressed = ografPressed(parts, server, action.slot, action.verb, action.verb === 'take' && of.item ? { item: of.item.id, ...(of.cueId ? { cue: of.cueId } : {}) } : undefined);
     press = pressed.press;
     return pressed.parts;
   });
@@ -75,7 +77,11 @@ async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings
   };
   let result: PlayoutResult;
   try {
-    result = await io.act(settings, server, action, () => stopped() ?? overtaken());
+    result = await io.act(settings, server, action, () => {
+      const why = stopped() ?? overtaken();
+      if (!why && action.verb === 'take') store.apply((parts) => ografLeft(parts, server, action.slot, press));
+      return why;
+    });
   } catch {
     result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer.', uncertain: true };
   }
@@ -132,11 +138,21 @@ async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, 
     if (!ografNextMoves(up, item)) return refused(up?.instance ? 'this graphic has no next step.' : OGRAF_LOST);
     action = { verb, slot, item: itemRef, ...expected };
   } else if (verb === 'out') {
-    // A Take of this graphic still on its way brings an instance no one can name yet, and the Bridge
-    // runs this Out after it. An Out of anything else must not stop what that Take puts up.
-    const taking = store.ownership.get().ograf?.[slotAddress(slot)]?.taking;
-    if (taking && taking.item !== item.id && !known) return refused('another graphic is on its way to this place.');
-    action = { verb, slot, item: itemRef, ...(taking?.item === item.id ? {} : expected) };
+    // A Take of this cue still on its way brings an instance no one can name yet, and the Bridge runs
+    // this Out after it. An Out of anything else, another cue of the graphic too, must not stop what
+    // that Take puts up.
+    const place = store.ownership.get().ograf?.[slotAddress(slot)];
+    const taking = place?.taking;
+    const own = taking?.item === item.id && (taking.cue ?? cue.id) === cue.id;
+    if (taking && !own && (!known || up?.cueId !== cue.id)) return refused('another graphic is on its way to this place.');
+    // One that has not gone yet never goes, since this Out is newer: what is up is all there is to take
+    // off, and nothing is when that is another cue's.
+    const waits = own && (place?.leftTake ?? 0) < taking.press;
+    if (waits && up?.cueId !== cue.id) {
+      await send(store, io, settings, server, { verb, slot, item: itemRef }, of, () => NEVER_LEFT);
+      return { ok: true, note: `✓ ${label}: ${NEVER_LEFT}`, accepted: [] };
+    }
+    action = { verb, slot, item: itemRef, ...(own && !waits ? {} : expected) };
   } else {
     return refused('this control is for clips.');
   }

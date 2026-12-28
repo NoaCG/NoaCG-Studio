@@ -81,12 +81,18 @@ const land = (parts: ServerParts, onAir: ServerOwnership['onAir'], ograf: Places
 });
 
 /** A press on its way: its number on this place, handed back with its answer. `takes` is the item a Take
- *  puts up. */
-export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot, verb: OgrafPress['verb'], takes?: string): { parts: ServerParts; press: number } {
+ *  puts up, and its cue. */
+export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot, verb: OgrafPress['verb'], takes?: { item: string; cue?: string }): { parts: ServerParts; press: number } {
   const own = parts.ownership;
   const place = placeOf(own, server, slot);
   const press = place.presses + 1;
-  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1, ...(verb === 'take' ? { lastTake: press } : verb === 'out' || verb === 'clear' ? { lastOff: press } : {}), ...(takes ? { taking: { press, item: takes } } : {}) } }) };
+  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1, ...(verb === 'take' ? { lastTake: press } : verb === 'out' || verb === 'clear' ? { lastOff: press } : {}), ...(takes ? { taking: { press, ...takes } } : {}) } }) };
+}
+
+/** A Take pressed here left for the Bridge. */
+export function ografLeft(parts: ServerParts, server: string, slot: OgrafSlot, press: number): ServerParts {
+  const own = parts.ownership;
+  return land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...placeOf(own, server, slot), leftTake: press } });
 }
 
 export interface OgrafPress {

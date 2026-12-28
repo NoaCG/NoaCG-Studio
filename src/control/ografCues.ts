@@ -61,8 +61,10 @@ export interface OgrafPlaceState {
    *  gone yet never goes (./ografVerbs.ts). */
   lastTake?: number;
   lastOff?: number;
-  /** The Take last pressed here, while it is unanswered: its press and its item. */
-  taking?: { press: number; item: string };
+  /** The Take last pressed here, while it is unanswered: its press, its cue and its item. */
+  taking?: { press: number; item: string; cue?: string };
+  /** The newest Take that went to the Bridge, by its press: an Out pressed after it runs behind it. */
+  leftTake?: number;
   /** The last reading found a graphic of this production here that no cue of the rundown can be named
    *  for: its graphic's id, or '' when the server names none. */
   holds?: string;

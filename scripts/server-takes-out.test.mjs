@@ -86,9 +86,11 @@ function rig() {
     if (taking) takes.end(taking, outcome);
     return (taking && stoppedOutcome(taking, outcome, item.name, passed)) ?? outcome;
   };
+  /** An Out of one cue as the page sends it, at a place a Take of it went to or by name. */
+  const outPress = (item, slot) => runAndRecord(store, io(null), { cue: cues.find((c) => c.sourceId === item.id), item, verb: 'out', label: `Out of ${item.name}`, blocked: null, readable: false, rundown, options: slot ? { at: slot } : {} });
   const allOut = () => cutTakes(store, takes.stop(), { cut: (slot) => bridge({ verb: 'clear', slot }), cleared: takes.replaced, wake: () => {} });
   const up = () => Object.fromEntries(Object.entries(store.ownership.get().onAir).map(([id, live]) => [id, live.slot.layer]));
-  return { items, clock, page, store, takes, sent, plays, holds, answers, press, allOut, up, hold: (name) => (holds[name] = Promise.withResolvers()) };
+  return { items, clock, page, store, takes, sent, plays, holds, answers, press, outPress, allOut, up, hold: (name) => (holds[name] = Promise.withResolvers()) };
 }
 
 test('a Take may be on from its press until it is answered, and while it is not confirmed (#4863)', async () => {
@@ -297,4 +299,119 @@ test('the Takes a folder\'s Out must reach: still out or not confirmed, on Caspa
   const [cut] = takes.open('c');
   takes.stop();
   assert.deepEqual([cut.over(), takes.open('c'), last.stopped], [true, [], true]);
+});
+
+// ── OUT OF ONE CUE (docs/work-specs/dashboard-pages/clip-rules.md C3) ────────────────────────────
+
+const { outServerCue } = await import('../src/control/serverCueOut.ts');
+
+/** The page's Out of one cue on this rig (ProductionPage `pressBoard`). */
+function outRig() {
+  const r = rig();
+  const cueOf = (id) => r.items.findIndex((i) => i.id === id);
+  r.out = (id) => outServerCue(`c-${id}`, {
+    takes: r.takes,
+    heldAt: () => { const live = r.store.ownership.get().onAir[id]; return live ? `2-${live.slot.layer}` : null; },
+    out: async (slot) => {
+      const item = r.items[cueOf(id)];
+      r.outs = [...(r.outs ?? []), slot ? `at ${slot.layer}` : 'by name'];
+      const outcome = await r.outPress(item, slot);
+      for (const done of outcome.accepted) r.takes.replaced(done.slot);
+      return outcome;
+    },
+  });
+  return r;
+}
+
+test('Out of a wrong clip that is still opening stops that one clip: the Out goes behind its Take, and the layer is not cleared', async () => {
+  const r = outRig();
+  await r.press('three');
+  const held = r.hold('ONE');
+  const take = r.press('one');
+  await settle();
+  assert.equal(r.takes.marks.get().get('c-one'), 'sending');
+  const out = r.out('one');
+  await settle();
+  assert.deepEqual(r.sent, ['take 11 THREE', 'take 10 ONE', 'out 10 ONE'], 'at once, not after the answer');
+  held.resolve();
+  await take;
+  assert.deepEqual(await out, { ok: true, note: '' });
+  assert.deepEqual([r.plays, r.up()], [{ 11: 'THREE' }, { three: 11 }]);
+  r.takes.drawn();
+  assert.equal(r.takes.marks.get().size, 0);
+});
+
+test('Out of a Take that has not left the page: it never leaves, no Out is sent, and a new Take goes', async () => {
+  const r = outRig();
+  await r.press('two');
+  const health = Promise.withResolvers();
+  const take = r.press('one', 'take', health.promise);
+  const out = await r.out('one');
+  assert.deepEqual(out, { ok: true, note: '' });
+  assert.equal(r.outs, undefined, 'what is on the layer is another cue\'s');
+  const again = r.press('one');
+  health.resolve();
+  assert.deepEqual([(await take).note, (await again).ok], ['ONE was not sent: Out was pressed after it.', true]);
+  assert.deepEqual(r.sent, ['take 10 TWO', 'take 10 ONE']);
+  assert.deepEqual(r.plays, { 10: 'ONE' });
+});
+
+test('Out of a clip that plays while its Re-take is out: one Out when it is accepted, and a second when that named the playback before', async () => {
+  const r = outRig();
+  await r.press('one');
+  const held = r.hold('ONE');
+  const retake = r.press('one');
+  await settle();
+  const out = r.out('one');
+  await settle();
+  held.resolve();
+  await retake;
+  assert.deepEqual([await out, r.outs, r.plays], [{ ok: true, note: '' }, ['by name'], {}]);
+  // The Bridge refuses the Out that names the older playback: the Re-take's own Out still goes.
+  const b = outRig();
+  await b.press('one');
+  const wait = b.hold('ONE');
+  const second = b.press('one');
+  await settle();
+  const real = b.outPress;
+  b.outPress = (item, slot) => (slot ? real(item, slot) : Promise.resolve({ ok: false, gone: true, note: 'Another clip is on 2-10 now.', accepted: [] }));
+  const off = b.out('one');
+  await settle();
+  wait.resolve();
+  await second;
+  assert.deepEqual([await off, b.outs, b.plays], [{ ok: true, note: '' }, ['by name', 'at 10'], {}]);
+});
+
+test('a Take with no answer: its cue is marked until an Out went behind it, also one with no answer itself', async () => {
+  const r = outRig();
+  r.answers.ONE = { state: 'server', detail: 'no answer', uncertain: true };
+  await r.press('one');
+  r.takes.drawn();
+  assert.equal(r.takes.marks.get().get('c-one'), 'unanswered');
+  assert.deepEqual([(await r.out('one')).ok, r.outs], [false, ['at 10']]);
+  assert.equal(r.takes.marks.get().size, 0, 'whatever the Bridge does with the two, the Out comes last');
+  assert.equal(r.takes.mayBeOn('c-one'), true, 'All out still has it');
+  // Known not to have gone: the mark stays.
+  const b = outRig();
+  b.answers.ONE = { state: 'server', detail: 'no answer', uncertain: true };
+  await b.press('one');
+  b.outPress = async () => ({ ok: false, note: 'No Bridge.', accepted: [] });
+  assert.deepEqual(await b.out('one'), { ok: false, note: 'No Bridge.' });
+  assert.equal(b.takes.marks.get().get('c-one'), 'unanswered');
+});
+
+test('OBS, whose Out names nothing: behind a refused Take none is sent, behind an accepted or a lost one it is', async () => {
+  for (const [outcome, want, mark] of [[{ ok: false }, [], undefined], [{ ok: true }, ['out'], undefined], [{ ok: false, uncertain: true }, ['out'], 'unanswered']]) {
+    const takes = serverTakesOut(() => true, timers().after);
+    const take = takes.begin({ id: 'c' }, { id: 'i', name: 'I' });
+    takes.mayLeave(take, { adapter: 'obs', scene: 's', source: 'x' }, {});
+    const outs = [];
+    const refused = { ok: false, note: 'no', accepted: [] };
+    const out = outServerCue('c', { takes, heldAt: () => null, out: async () => { outs.push('out'); return refused; } });
+    await settle();
+    assert.deepEqual(outs, [], 'it waits for the answer');
+    takes.end(take, outcome);
+    await out;
+    assert.deepEqual([outs, takes.marks.get().get('c')], [want, mark], JSON.stringify(outcome));
+  }
 });

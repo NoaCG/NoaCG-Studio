@@ -1131,6 +1131,36 @@ test('presses reach the Bridge as they were made: one a newer press overtook nev
   assert.equal(three.bridge.showing.size, 1);
 });
 
+test('Out of one cue leaves another cue of the same graphic alone', async () => {
+  const TWO = () => ({ cues: [cue('a', 'strap'), cue('b', 'strap')], items: [strap] });
+  const hold = (r) => {
+    let go;
+    r.bridge.health = (action) => (action.verb === 'take' ? new Promise((resolve) => { go = resolve; }) : undefined);
+    return () => go();
+  };
+  // Out of a Take that has not left the page: it never goes, and the cue that is up stays.
+  const r = rig(TWO());
+  await r.press('take', 'a');
+  let release = hold(r);
+  const take = r.press('take', 'b');
+  const off = await r.press('out', 'b');
+  assert.deepEqual([off.ok, off.note], [true, '✓ out: its Take was stopped before it was sent.']);
+  release();
+  assert.equal((await take).ok, false);
+  r.read();
+  assert.deepEqual([r.up(), verbsSent(r)], [{ a: 'ON AIR' }, ['take']]);
+  // Out of the cue that is up while the other's Take is on its way: it names its own playback.
+  const two = rig(TWO());
+  await two.press('take', 'a');
+  release = hold(two);
+  const next = two.press('take', 'b');
+  const out = two.press('out', 'a');
+  release();
+  await Promise.all([next, out]);
+  const sent = two.bridge.sent.filter((x) => x.verb === 'out').map((x) => !!x.action.expectedInstance);
+  assert.deepEqual(sent, [true]);
+});
+
 test('All out leaves another production’s graphic that came after this one’s unconfirmed Take', async () => {
   const r = rig(ONE());
   r.read();

@@ -66,7 +66,7 @@ import type { PlayoutResult, PlayoutSettings, StudioSync, VmixPlayerReadContract
 import type { CasparSlot, ItemKind, ListItem, OgrafSlot, SlotState, Slot, StateReply, VmixPlayer, VmixPlayerSlot } from './playoutProtocol';
 import type { BridgePart, PlayoutSession } from './playoutSession';
 import type { SlotReading, StatusCheck } from './playoutStatus';
-import type { ServerPlayoutStore } from './serverPlayoutStore';
+import { sourceOf, type ServerPlayoutStore } from './serverPlayoutStore.ts';
 import type { ServerOnAir } from './serverPlayout';
 import type { ServerOwnership } from './serverState';
 import { folderMode } from '../model/showFolders.ts';
@@ -195,7 +195,7 @@ export interface BridgeWatchAdapters {
     folderSlot: (settings: PlayoutSettings, folder: Pick<ShowFolder, 'id' | 'slot'>, rundown: { cues: readonly ShowCue[]; items: readonly PlayoutItem[] }) => CasparSlot | VmixPlayerSlot;
   };
   /** The server's ownership and timing, which each reading folds into. */
-  serverPlayout: Pick<ServerPlayoutStore, 'ownership' | 'apply' | 'bindVmix' | 'observeVmix'> & Partial<Pick<ServerPlayoutStore, 'noteRead'>>;
+  serverPlayout: Pick<ServerPlayoutStore, 'ownership' | 'apply' | 'bindVmix' | 'observeVmix'> & Partial<Pick<ServerPlayoutStore, 'noteRead' | 'heardSource'>>;
   /** Current saved rundown, only for this mounted production while it still uses vMix. */
   vmixRundown: (showId: string) => { cues: readonly ShowCue[]; playoutItems: readonly PlayoutItem[] } | null;
   /** The Bridge's studio setup changed this browser's: the page re-reads its settings. */
@@ -868,6 +868,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     })();
   };
 
+  const heard = (slot: Slot, read: boolean) => adapters.serverPlayout.heardSource?.(sourceOf(slot), read, performance.now());
+
   // THE SERVER'S TRUTH (docs/CLIP_PLAYBACK_PLAN.md §6.7): what each channel the rundown uses holds,
   // twice a second while something is up there, every few seconds otherwise, and at once when the
   // tab comes back into view, each reading folded into the server store.
@@ -906,6 +908,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         );
         adapters.serverPlayout.noteRead?.(channel, receivedAt);
       },
+      onAnswer: (channel, read) => heard({ adapter: 'casparcg', channel, layer: 0 }, read),
     });
     return followState(poll);
   };
@@ -955,9 +958,11 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         const rows = reply.admit(reply.session, reply.observedAt, reply.players.filter(row => row.player && used.has(row.player)));
         if (!rows.length || !current() || !reply.current()) return;
         answered = true;
+        store.heardSource?.('vmix', true, now);
         const context = { showId: production, now, cues: rundown.cues, items: rundown.playoutItems, slotOf: (item: PlayoutItem) => adapters.slots.itemSlot(settings, item) };
         store.apply(parts => rows.reduce((next, row) => applyVmixReading(next, row, reply.session, context), parts));
       },
+      onAnswer: (_, read) => { if (!read && current()) store.heardSource?.('vmix', false, performance.now()); },
     }));
   };
 
@@ -977,6 +982,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       const { cues, playoutItems: items } = adapters.rundown();
       adapters.serverPlayout.apply((parts) => applyObsScene(parts, answer, { cues, items, now, asked }));
     },
+    onAnswer: (scene, read) => heard({ adapter: 'obs', scene, source: '' }, read),
   }));
 
   /** THE RUNDOWN'S PLACES ON THE OGRAF SERVER, at most 50 to a request and the rest right after it: every
@@ -1006,10 +1012,12 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       const { result, reply } = await io.readOgrafPlaces(io.loadSettings(), server, slots);
       return { result, reply: { reading: reply, asked } };
     },
-    onReading: (_, { reading, asked }, now) => {
+    onReading: ({ slots }, { reading, asked }, now) => {
       const { cues, playoutItems: items } = adapters.rundown();
       adapters.serverPlayout.apply((parts) => applyOgrafReading(parts, reading, { showId: production, cues, items, now, asked }));
+      for (const slot of slots) heard(slot, reading.places !== null);
     },
+    onAnswer: ({ slots }, read) => { if (!read) for (const slot of slots) heard(slot, false); },
   }));
 
   const followState = (poll: ReturnType<typeof pollServerState>) => {

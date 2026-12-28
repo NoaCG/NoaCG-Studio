@@ -2,8 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import type { Show, ShowCue } from '../../model/shows';
 import { uuid } from '../../model/id';
 import type { DashboardButton, DashboardColor, DashboardPage } from '../../model/dashboardPages';
-import { addButton, addGroup, addPage, fillFromRundown, hasButtons, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
-import { isGraphicCue } from '../../model/controlCue';
+import { addButton, addGroup, addPage, fillFromRundown, hasButtons, isBoardCue, nearestPage, removePage, renamePage, stepPage, takeBack, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonOffer, type ButtonState } from '../../control/buttonPress';
 import type { DockOutcome } from '../../control/dockPress';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
@@ -189,7 +188,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
     const { edit: made, left } = fillFromRundown(show.cues ?? [], show.folders, openId, uuid);
     const step = run(made);
     if (step) { setUndos((all) => (arranging ? [...all, step] : [step])); setRedos([]); }
-    if (step && left) note(`${left} ${left === 1 ? 'cue has' : 'cues have'} no button: clips, sound and devices cannot be buttons yet.`);
+    if (step && left) note(`${left} ${left === 1 ? 'cue has' : 'cues have'} no button: this version cannot read ${left === 1 ? 'it' : 'them'}.`);
   };
   const removeOpen = () => {
     if (!page) return;
@@ -203,7 +202,7 @@ export default function Dashboard({ show, state, facts, send, note, edit, colorO
   };
 
   const empty = !hasButtons(pages);
-  const canFill = empty && !readOnly && (show.cues ?? []).some(isGraphicCue);
+  const canFill = empty && !readOnly && (show.cues ?? []).some(isBoardCue);
   const nameOf = (p: DashboardPage | null) => p?.name || 'Untitled page';
   const dotted = (side: readonly DashboardPage[]) => (side.some(onAir) ? ' pd-airs' : '');
 
@@ -354,8 +353,8 @@ function BoardButton({ button, size, name, state, color, edge, said, chosen, onC
       data-offer={state.offer ?? undefined}
       data-testid="dashboard-button"
       aria-pressed={onChoose ? chosen : undefined}
-      aria-label={[name || state.word, state.offer === 'out' ? 'Out' : state.offer === 'take' ? 'Take' : null, name && state.look !== 'off' ? state.word : null].filter(Boolean).join(', ')}
-      title={why ?? undefined}
+      aria-label={[name || state.word, state.offer === 'out' ? 'Out' : state.offer === 'take' ? (state.sends ? 'Send' : 'Take') : null, name && state.look !== 'off' ? state.word : null, state.also].filter(Boolean).join(', ')}
+      title={why ?? state.also}
       onClick={onChoose ? (e) => { e.stopPropagation(); onChoose(); } : undefined}
     >
       <span>{name || state.word}</span>
