@@ -311,6 +311,19 @@ test('any other production gets a file made from its graphics, with a tick for e
   await expect(air.getByText('Host one', { exact: true })).toBeVisible();
   await typeInFile(data, 'Evening live.xlsx', { 'Host!B4': 'Harriet Vane' });
   await expect(air.getByText('Harriet Vane', { exact: true })).toBeVisible({ timeout: 20_000 });
+
+  // The file with the show's cues saved over it (#4829): one line says so, and what is on air stays.
+  await data.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { bookView, makeBook } = await __noacgImport('/src/control/cueBook.ts');
+    const { bookFile } = await __noacgImport('/src/control/bookFile.ts');
+    const bytes = await bookFile(makeBook(bookView(loadShows().find((s) => s.id === id)!, true), () => crypto.randomUUID()).sheets);
+    const to = await (await (await navigator.storage.getDirectory()).getFileHandle('Evening live.xlsx')).createWritable();
+    await to.write(bytes as BufferSource);
+    await to.close();
+  }, show);
+  await expect(data.getByTestId('data-source-problem')).toHaveText(['This is the file with the show’s cues, not the live file. Save the live file here again. The graphics keep their values.'], { timeout: 20_000 });
+  await expect(air.getByText('Harriet Vane', { exact: true })).toBeVisible();
   const preview = page.frameLocator('iframe[title="Cue preview"]');
   await page.getByTestId('select-cue').filter({ hasText: 'Topic' }).click();
   await expect(preview.getByText('Elections', { exact: true })).toBeVisible();

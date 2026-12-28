@@ -818,6 +818,22 @@ export function missedStatus(before: SheetStatus, read: { error: string; fix: st
   };
 }
 
+/** The first cell of the hidden tab in the file with a show's cues (./cueBook.ts). */
+export const CUES_MARK = 'NoaCG cues';
+
+/** The one thing to say of a file that took the place of the followed one (#4829), or null: the file with the
+ *  show's cues, whose hidden tab has the live file's name, or one without most of the values followed. It is
+ *  only said: what the read writes stays the same. */
+function otherFile(content: SheetContent, missing: readonly string[], rows: readonly string[][], source: { sourceId: string; shape: SheetShape; connected: ReadonlySet<string> }): string | null {
+  if (source.shape !== 'values' || content.empty) return null;
+  const of = [...source.connected].filter((p) => p.startsWith(`${sourcePrefix(source.sourceId, 'file')}.`)).length;
+  if (of === 0) return null;
+  if (rows[0]?.[0] === CUES_MARK) return 'This is the file with the show’s cues, not the live file. Save the live file here again. The graphics keep their values';
+  const gone = missing.filter((leaf) => !content.held?.includes(leaf)).length;
+  if (gone < 3 || gone * 2 <= of) return null;
+  return `This looks like another file: ${gone} of the ${of} values the graphics follow are not in it, and they stay as they are. Save the right file here again`;
+}
+
 /** A good read: checked now, changed now only when the tab's content moved, and what it could
  *  not use said plainly. Clears stale, even when nothing changed. */
 export function readStatus(
@@ -869,6 +885,8 @@ export function nextReadState(
   const content = sheetContent(source.shape, result.rows, result.noValue, result.blanks);
   const written = sheetWrites(source.sourceId, content, source.connected, held.snapshot, source.accept);
   const { status, fingerprint } = readStatus(held, content, written, now, reader);
+  const other = otherFile(content, written.missing, result.rows, source);
+  if (other) status.problems = [other];
   const writes: Record<string, string> = {};
   for (const [path, text] of Object.entries(written.snapshot)) if (held.snapshot[path] !== text) writes[path] = text;
   return { next: { snapshot: written.snapshot, content: fingerprint, status }, writes };

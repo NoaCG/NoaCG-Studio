@@ -22,7 +22,7 @@ import { cellValue, sheetFields } from './cueSheet';
 import { isQuizBoard } from './messageStaging';
 import { pressedFields } from './makeSheet';
 import { norm, quizFields } from './quizSheet';
-import { cellName, type NoValueCell } from './sheetSource';
+import { cellName, CUES_MARK, type NoValueCell } from './sheetSource';
 
 /** Empty rows under the cues of each tab, for new ones. */
 export const EMPTY_ROWS = 20;
@@ -210,7 +210,7 @@ export interface MadeBook {
 
 export function makeBook(view: BookView, newId: () => string): MadeBook {
   const file = newId();
-  const meta: string[][] = [['NoaCG cues', String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
+  const meta: string[][] = [[CUES_MARK, String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
   const words: MadeBook['words'] = {};
   const tabs = tabNames(view.graphics, [HIDDEN, READ_ME]);
   const sheets = view.graphics.map((g, i): BookSheet => {
@@ -288,7 +288,7 @@ const LIVE = 'This file feeds the graphics by itself, so it is not read here. Fo
 const NO_TAB = 'NoaCG’s own hidden tab is missing, so this file cannot be read. Make a new file, and copy the words into it.';
 
 export function readBook(sheets: readonly ParsedSheet[]): { ok: true; book: ReadBook } | { ok: false; error: string } {
-  const meta = sheets.find((s) => s.rows[0]?.[0] === 'NoaCG cues');
+  const meta = sheets.find((s) => s.rows[0]?.[0] === CUES_MARK);
   if (!meta && sheets.some((s) => s.name === HIDDEN && s.rows[0]?.[0] === 'Name' && s.rows[0]?.[1] === 'Value')) return { ok: false, error: LIVE };
   if (!meta) return { ok: false, error: sheets.some((s) => s.rows.some((r) => r.includes(NUMBER_HEADING))) ? NO_TAB : NOT_OURS };
   if (!(Number(meta.rows[0][1]) <= VERSION)) return { ok: false, error: 'This file was made by a later version of NoaCG. Reload the page and read it again.' };

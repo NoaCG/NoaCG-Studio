@@ -554,6 +554,10 @@ or more graphics can go into a file. A production with a kit's workbook keeps th
     262,144 bytes (which hold the values and their rows' names three times) and 50 graphics in five seconds; a file over that would say connected and never reach the output. So the first write is measured before the save, with room to
     type: 150,000 bytes as they are sent and 40 graphics. Above it the page asks to take a tick away. A saved file that somebody typed in before it is connected is measured again, against 240,000 bytes.
 
+12. **Another file saved over it is one line, and nothing on air moves (#4829).** The cues file (part 4) also has a hidden tab called NoaCG, so it is read, and what it lacks keeps its value. The page then says only
+    which file it is and to save the live file there again. A linked file without more than half of the values followed, three at least, is said to look like another file, with how many are missing. Only the words
+    change: such a read writes what it did before. For every source the page shows at most four things that a read could not use, and counts the rest.
+
 **When the page cannot connect it.** Which row belongs to which field is known only to the open page. "Connect the file you saved" works until it is closed. After that it is connected with Connect data
 from the NoaCG tab, each field picked by hand, because the rows carry the graphic's name. So Firefox and Safari get no download here; they say "in Chrome or Edge".
 
@@ -649,7 +653,8 @@ field one value for all its cues. "Import cues" makes new cues from a file of on
     so a cue that was read once is not ticked there the next time.
     Where a file is chosen on Windows the page says "Close it in Excel first", because the file window refuses an open one. The list says the file's name and when it was saved, because what is typed in Excel and not saved is not in it.
 14. **A new file never takes the place of one that holds work.** In Chrome and Edge saving goes through `saveNewWorkbook`. "Make a new file" is needed when graphics or cues were added in NoaCG and should be typed in Excel too; it holds the words NoaCG has now, and if the remembered file
-    has changes that were not read, the page says so first, also when it could not look. It never offers the name of a file that it made for this production before.
+    has changes that were not read, the page says so first, also when it could not look. It never offers the name of a file that it made for this production before. The name it offers ends in "cues", so that
+    the file is not taken for the live one, which has the production's name.
 
 **Unchanged**: "Import cues", "Import questions", "Make my sheet", every connected file, sheet and feed; stored productions (no new field); the cue editor; what Take, Update, Next, Clear, Back and Reset do; the exported and hosted pages.
 
