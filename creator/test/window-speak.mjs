@@ -319,6 +319,7 @@ try {
   }
 
   // Leaving the project: what is not written yet comes into no other one.
+  fs.writeFileSync(path.join(root, 'slow'), '');
   await window.fill('#message', 'Draft of the first');
   await listen();
   await press();
@@ -329,6 +330,7 @@ try {
   await window.waitForSelector('#title:has-text("Second")');
   await wait(1200);
   assert.deepEqual([await message(), await open()], ['', 0]);
+  fs.rmSync(path.join(root, 'slow'));
   await see('6 the other project');
 
   // ── A refused message goes back to its own project (#4718) ──

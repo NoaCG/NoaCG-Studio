@@ -12,6 +12,7 @@ export class StandInEar {
     this.#sounds += sound?.some((value) => value !== 0) ? 1 : 0;
     const file = path.join(this.root, 'say.txt');
     if (['end', 'broken'].includes(fs.readFileSync(file, { encoding: 'utf8', flag: 'a+' }))) { fs.writeFileSync(file, ''); return this.then(); }
+    const there = (name) => fs.existsSync(path.join(this.root, name));
     // At the end the last words take a moment.
     setTimeout(() => {
       if (this.over) return;
@@ -19,6 +20,6 @@ export class StandInEar {
       if (words) { fs.writeFileSync(file, ''); this.hear({ of, words }); }
       this.hear({ of, heard: true, talking: true, done: end === true });
       if (end) this.#sounds = 0;
-    }, end && !fs.existsSync(path.join(this.root, 'fast')) ? 700 : 0);
+    }, !end || there('fast') ? 0 : there('slow') ? 5000 : 700);
   }
 }
