@@ -468,7 +468,7 @@ the file is connected.
 8. **A file that feeds something is never written over.** The browser empties a file that is picked again before
    the page can stop it. So the suggested name is one that no file source of any production here has, nor any file this browser has linked, and the page says beside the button that picking an old file
    replaces it. A picked file that this browser has linked is refused, and so is one that does not end in .xlsx.
-   A picked file with the name of one that such a source reads is refused too, unless this browser itself reads that source's file and finds it elsewhere, still with something in it: two files in two folders may
+   A picked file with the name of one that such a source reads, or of a production's remembered cues file, is refused too, unless this browser itself reads that file and finds it elsewhere, still with something in it: two files in two folders may
    have one name. One that NoaCG Bridge reads, that was moved, or that may not be read now is not told apart, so it is refused. After a refusal nothing is
    written, but the linked files that could be read just before the window opened are kept in memory, and a picked one of
    them gets its content back. Otherwise the page says that the file may now be empty. A file that only another computer
