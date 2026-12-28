@@ -186,7 +186,7 @@ route presses with phase A's function, which refuses a pass for air at once.
 ## Non-goals
 
 Publishing and unpublishing, folders, holding a countdown, clips and device cues,
-selecting, editing texts, more than one agent on a show, a browser agent's clicks (they are the signed-in
+selecting, editing texts (except values given in a practice, practice-run Q19), more than one agent on a show, a browser agent's clicks (they are the signed-in
 person's and cannot be told apart).
 
 ### AC-1: Nobody but a person on the page can let an agent in

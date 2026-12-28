@@ -34,6 +34,7 @@ import {
   clockRowEffect,
   clockSpecFromHtml,
   clockValueAfterUpdate,
+  runOf,
   countdownField,
   declaredClocksEffect,
   declaredClocksFromHtml,
@@ -114,6 +115,10 @@ export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string; j
   }
   return { clocks, pairs, declared, machines };
 }
+
+/** Whether a Take of this graphic names its cue: one of its clocks times one competitor after another (#4861). */
+export const startsOver = (specs: ClockSpecs, graphic: string): boolean =>
+  !!specs.clocks.get(graphic)?.newRun || !!specs.declared?.get(graphic)?.some((clock) => clock.newRun);
 
 /** A graphic's values with each clock as the PROGRAM monitor holds it (the stamped match clock, or
  *  a debate's speaking pair, and any declared clocks) over the plain times `base` keeps. What a stage rebuilt after boot
@@ -332,7 +337,7 @@ export function programItems(
     const first = clockHeldBeforeRow(clock, clocks[item.graphic], !!air.liveCue[item.graphic]);
     if (first !== undefined && first !== clocks[item.graphic]) clocks = { ...clocks, [item.graphic]: first };
     const value = carried?.[clock.field];
-    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterUpdate(clocks[item.graphic], value, clock.stopsAt) : value };
+    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterUpdate(clocks[item.graphic], value, clock.stopsAt, runOf(clock, msg)) : value };
     // Every match clock keeps its value through an Out, as the renderer does (#1889): an imported
     // one's says it is off air and what its next Take counts, and a native one's what its cue last
     // sent, so the next Take's resend moves nothing (control/matchClockWire.ts).
@@ -390,8 +395,9 @@ export function programItems(
     const matchHeld = match && msg.t === 'event' ? carried?.[match.field] : undefined;
     const before = { ...held(), ...(matchHeld !== undefined ? { [match!.field]: matchHeld } : {}) };
     const folded: Record<string, string> = {};
-    for (const { field, stopsAt } of declared) {
-      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field], stopsAt) : carried[field];
+    for (const own of declared) {
+      const { field, stopsAt } = own;
+      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field], stopsAt, runOf(own, msg)) : carried[field];
     }
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
