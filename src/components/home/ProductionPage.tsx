@@ -3818,11 +3818,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // Again when a bound value moves (a feed, the data panel): it is part of what a Take airs, so of
   // the identity a cue's box was measured for.
   useEffect(() => {
-    if (!show || boxesAhead === null) return;
+    // A phone loads no graphic ahead: its Take lets the output work the place out.
+    if (!show || boxesAhead === null || phone) return;
     adoptKeptBoxes(show);
     measurer.want(measureJobs(show, library, boxesAhead));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, library, stage, measurer, resolved, boxesAhead]);
+  }, [show, library, stage, measurer, resolved, boxesAhead, phone]);
 
   /**
    * EVERY POOL GRAPHIC'S MACHINE, not just the selected one.

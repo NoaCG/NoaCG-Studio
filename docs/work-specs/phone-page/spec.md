@@ -155,6 +155,11 @@ Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a 
   holds no Bridge connection.
 - The built-in Reset clock is not marked destructive, so it still goes on a tap: AC-4 holds for All out, and for
   a button that declares it, until that separate change.
+- Nothing is measured ahead on the phone. After a Play of a cue whose place the output had to work out, that one
+  graphic is loaded hidden once, so that the next press keeps the place (D2 accepts this).
+- The first open on a device copies the whole account before the show appears, as every page does: with 21 productions
+  and 252 graphics 11 s on a fast computer, 50 s with its processor slowed four times; later opens 2 s and 6 s. Phase 2
+  measures it on real phones. Until then, open the page well before the show.
 - After a page slept during an Out, a score card on air can show no names or figures until the next press of
   it or a reload.
 - The production record keeps the figure a press leaves on air, from the phone as from any other page.
