@@ -305,3 +305,13 @@ h2 { font-size: 14px; font-weight: 600; }
 #kits .grid > :hover i, #kits label:has(:checked) i { border-color: var(--amber); }
 #kits label > span { display: flex; align-items: center; gap: 7px; }
 #kits input { accent-color: var(--amber); margin: 0; }
+#sting { padding: 10px 0 4px 12px; }
+#stingset, #stingtold { display: flex; flex-direction: column; gap: 8px; }
+#stingtold:not(:empty) { margin-top: 8px; }
+#drawing:not([hidden]) { display: flex; align-items: center; gap: 8px; color: var(--mid); font-size: 13px; white-space: nowrap; }
+#sting select { width: 100%; margin-top: 4px; }
+#studio #sting button { width: auto; margin-top: 0; }
+#sting p { overflow-wrap: anywhere; }
+#sting .bad { color: var(--red); }
+#sting .dim { color: var(--dim); }
+#sting .sound { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

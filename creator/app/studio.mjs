@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
 import { besides, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
+import { makeStinger, PROGRAMS, ratesFor, transitionIn } from '../src/stinger.mjs';
 import { beforehand, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 
@@ -40,23 +41,33 @@ const open = (sending, more = {}) => ({ ...nothing, unconfirmed: { production: s
  * @param {() => void} parts.onChange
  * @param {(url: string) => unknown} parts.open Electron's shell.openExternal
  * @param {(name: string) => Promise<string | null>} parts.where asks for the place of a file to write
+ * @param {() => Promise<string | null>} [parts.sound] asks for a sound file
+ * @param {(text: string) => void} [parts.copy] puts text on the clipboard
  * @param {(graphic: string) => Promise<{ data: object, presses: string[] } | null>} [parts.shown] what is on the picture now
  * @param {Studio} [parts.studio]
  * @param {typeof noacg} [parts.command]
+ * @param {typeof makeStinger} [parts.draw]
  */
-export function studioActions({ bench, scratch, onChange, open: openPage, where, shown = async () => null, studio = new Studio({ scratch }), command = noacg }) {
-  /** What the installed `noacg` can do: say what a save would do, and write for SPX. A button for the rest is not there. */
+export function studioActions({ bench, scratch, onChange, open: openPage, where, sound = async () => null, copy = () => {}, shown = async () => null, studio = new Studio({ scratch }), command = noacg, draw = makeStinger }) {
+  /** What the installed `noacg` can do: say what a save would do, write for SPX, and make stingers. A button for the rest is not there. */
   let able = false;
   let spx = false;
+  let stings = false;
   // What still waits for its answer keeps its copy, also when Creator was closed in between.
   const ready = Promise.resolve(bench.projects?.list({ removed: true })).then((all = []) => studio.clear?.(all.map((one) => one[REMEMBERED.pending]).filter(Boolean))).catch(() => { /* the next start */ });
-  void command(['--help']).then(({ output }) => { able = output.includes('--plan'); spx = output.includes('--for spx'); if (able) onChange(); });
+  void command(['--help']).then(({ output }) => { able = output.includes('--plan'); spx = output.includes('--for spx'); stings = /^\s*stinger </m.test(output); if (able) onChange(); });
   let turn = 0;
   /** The last plan: its project, and what the page was shown of it. */
   let planned = null;
   /** What is being added now, by the project. One project adds one thing at a time. */
   const adding = new Map();
   let page = null;
+  /** The stinger that is being drawn: { graphic, frames, stop }. */
+  let drawing = null;
+  /** The sound for one graphic's stinger. The page hears only its name. */
+  let heard = null;
+  const soundOf = (graphic) => (heard?.folder === folderOf(graphic) ? heard.file : null);
+  const about = (name) => bench.graphics.find((one) => one.name === String(name));
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
   const pendingOf = (project) => project?.[REMEMBERED.pending] ?? null;
@@ -282,8 +293,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return path.basename(file);
   };
   return {
+    /** Before the window closes. */
+    end: () => drawing?.stop.abort(),
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, spx, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
+    also: () => ({ studio: able, spx, drawing: drawing && { graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
     actions: {
       account: () => studio.account(),
       /** What stands below the picture of a graphic now, told by its panel: see `nowShown` for `told`.
@@ -371,6 +384,58 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         return write(`${folderName(title ?? path.basename(folderOf(graphic)))}.png`, [String(graphic)], (file, [folder]) => ['screenshot', folder, '--state', 'onair', '--background', 'transparent',
           ...Object.entries(data).flatMap(([field, value]) => ['--data', `${field}=${value}`]), ...presses.flatMap((press) => ['--event', press]), '--out', file]);
       },
+      /** What a stinger of this graphic can be made for, or null: not every graphic hides a cut. */
+      stings: async (graphic) => {
+        const made = stings && await transitionIn(folderOf(graphic));
+        if (!made) return null;
+        const last = bench.project.stinger;
+        const programs = Object.entries(PROGRAMS).map(([id, name]) => ({ id, name, rates: ratesFor(id, about(graphic)) }));
+        const { rates } = programs.find(({ id }) => id === last?.program) ?? programs[0];
+        return { programs, program: last?.program ?? programs[0].id, rate: rates.includes(last?.rate) ? last.rate : made.rate, sound: soundOf(graphic) && path.basename(soundOf(graphic)) };
+      },
+      /** @param {boolean} wanted false takes the sound away again
+       *  @returns {Promise<string | null>} its name */
+      stingersound: async (graphic, wanted) => {
+        const file = wanted ? await sound() ?? soundOf(graphic) : null;
+        heard = file && { folder: folderOf(graphic), file };
+        return file && path.basename(file);
+      },
+      /** A transition graphic as the movie that OBS or CasparCG plays over a cut.
+       *  @returns {Promise<{ saved: string, setup: string[], notes: string[] } | { errors: string[], repair?: true } | null>} */
+      stinger: async (graphic, program, rate) => {
+        if (drawing) throw new Error('A stinger is being drawn already.');
+        const { title, width, height } = about(graphic) ?? {};
+        const chosen = await where(`${folderName(title ?? path.basename(folderOf(graphic)))}.mov`);
+        if (!chosen || drawing) return null;
+        const file = /\.mov$/i.test(chosen) ? chosen : `${chosen}.mov`;
+        // The save window asked about the name as it was typed.
+        if (file !== chosen && await fs.stat(file).catch(() => null)) throw new Error(`“${path.basename(file)}” is there already. Choose another name, or that file itself.`);
+        const { id, folder } = bench.project;
+        // There it would go along with every later copy of the graphic, and no step of undo knows it.
+        const [there, home] = await Promise.all([path.dirname(file), folder].map((one) => fs.realpath(one).catch(() => path.resolve(one))));
+        const from = path.relative(home, there);
+        if (from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from)) throw new Error('Save the movie outside the project’s folder.');
+        const [heardNow, own] = [soundOf(graphic), await bench.valuesOf(String(graphic)).catch(() => null)];
+        const mine = { graphic: String(graphic), title, frames: 0, stop: new AbortController() };
+        drawing = mine;
+        onChange();
+        try {
+          // Also when nothing comes of it: the list asks for these when it opens again.
+          await bench.rememberFor(id, { stinger: { program, rate } });
+          const now = (await shown(mine.graphic))?.data ?? {};
+          // The panel also remembers fields that the graphic has no more.
+          const data = own && Object.fromEntries(Object.entries(now).filter(([field]) => field in own));
+          const made = await studio.onCopy(folder, [mine.graphic], ([copied], beside) => draw(
+            { folder: copied, beside, file, size: { width, height }, program, rate, sound: heardNow, ...(data && { data }) },
+            { signal: mine.stop.signal, onFrames: (frames) => { mine.frames = frames; onChange(); } },
+          ));
+          if (made.stopped) return null;
+          if (!made.ok) return made;
+          return { saved: path.basename(file), setup: made.setup, notes: made.notes };
+        } finally { drawing = null; onChange(); }
+      },
+      stopstinger: () => drawing?.stop.abort(),
+      copy: (text) => copy(String(text)),
       /** All the graphics in one file for NoaCG Studio. */
       pack: () => write(`${bench.project.name}.json`, bench.graphics.map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
     },
