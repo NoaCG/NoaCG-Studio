@@ -463,14 +463,17 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
         for (const root of w.document.body.children) (root as HTMLElement).style.opacity = '1';
         measure(variant.id, template, w);
         // The same texts once more change nothing: a second Update must not resize a line on air.
-        const sizes = () => (collectLeaves(w) as HTMLElement[]).map((el) => ({ name: el.id ? `#${el.id}` : `.${el.className}`, px: parseFloat(w.getComputedStyle(el).fontSize) }));
+        const sizes = () => (collectLeaves(w) as HTMLElement[]).map((el) => ({ name: el.id ? `#${el.id}` : `.${el.className}`, size: [parseFloat(w.getComputedStyle(el).fontSize), el.offsetWidth, el.offsetHeight] }));
         const first = sizes();
         w.update?.(JSON.stringify(longData(template.fields)));
         await new Promise((resolve) => setTimeout(resolve, 40));
         const second = sizes();
+        if (second.length !== first.length) faults.push(`${variant.id}: a second identical Update leaves ${second.length} lines of ${first.length}`);
         first.forEach((line, i) => {
-          // Under a pixel nobody sees: two lines sharing a row settle to within a fraction of one.
-          if (second[i] && Math.abs(second[i].px - line.px) > 1) faults.push(`${variant.id} ${line.name}: a second identical Update resizes it from ${line.px} to ${second[i].px}`);
+          // Two lines that share a row (sb04's, long before this test) may settle about a pixel of size
+          // apart, which nobody sees; a row more or less is far past what is let through here.
+          const now = second[i]?.size ?? line.size;
+          if (Math.abs(now[0] - line.size[0]) > 1 || Math.abs(now[2] - line.size[2]) > 4 || Math.abs(now[1] - line.size[1]) > 4) faults.push(`${variant.id} ${line.name}: a second identical Update resizes it from ${line.size.join('/')} to ${now.join('/')}`);
         });
         checked.push(variant.id);
       }

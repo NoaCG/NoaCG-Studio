@@ -357,7 +357,16 @@ function stagedLines() {
   return out;
 }
 
-${STAGE_FIT_HEAD_V2}  for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
+${STAGE_FIT_HEAD_V2}  // Every line back to its design size first: a line fitted beside a neighbour that still had its last
+  // size found another width than it would find next time, and the same names took one row on one
+  // update and two on the next.
+  for (var k = 0; k < lines.length; k++) {
+    lines[k].style.fontSize = '';
+    lines[k].style.maxWidth = '';
+    lines[k].style.whiteSpace = '';
+    lines[k].style.overflowWrap = '';
+  }
+  for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
   // A line fitted early can lose width to one fitted after it (the columns of a bracket share the
   // panel), wrap again inside its pin and lie on the line below. Such a line is fitted once more.
   for (var j = 0; j < lines.length; j++) {
