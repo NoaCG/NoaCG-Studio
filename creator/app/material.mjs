@@ -65,6 +65,7 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
       ask: (on) => own.ask(on === true),
       rows: (graphic) => own.rows(String(graphic)),
       follow: (graphic, table) => own.follow(String(graphic), table === null ? null : String(table)),
+      newer: (id, from) => own.takeNewer(String(id), from === null ? null : String(from)),
       row: (graphic, place) => own.row(String(graphic), Number(place)),
       refresh: (table) => own.refresh(String(table)),
       edit: async (table) => opened(await own.edit(String(table))),

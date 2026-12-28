@@ -20,9 +20,9 @@ const ways = () => [
 ];
 
 function drawGiven() {
-  const { given, ask, dropped, brand } = view;
-  if (!fresh('given', view.project.id, given, ask, dropped, brand)) return;
-  by('given').hidden = !given.length && !ask && !dropped && brand === null;
+  const { given, ask, dropped, brand, newer } = view;
+  if (!fresh('given', view.project.id, given, ask, dropped, brand, newer)) return;
+  by('given').hidden = !given.length && !ask && !dropped && brand === null && !newer;
   const away = (what, onclick) => make('button', { type: 'button', ariaLabel: `Take ${what} out of the message`, onclick }, '×');
   // What the person opened to read stays open when something else in the message changes.
   const open = by('given').querySelector('details')?.open ?? false;
@@ -33,6 +33,9 @@ function drawGiven() {
     }),
     ...(ask ? [make('span', { class: 'given' }, make('span', {}, 'Ask me questions first'), away('this', () => act('ask', false)))] : []),
     ...(dropped ? [make('span', { class: 'still' }, `${dropped.label} stays in the project.`, make('button', { type: 'button', class: 'quiet', onclick: () => act('erase', dropped.name) }, 'Delete it'))] : []),
+    ...(newer ? [make('span', { class: 'still' },
+      ...newer.instead.flatMap(({ id, name, graphics }) => [`${graphics === 1 ? '1 graphic still follows' : `${graphics} graphics still follow`} ${name}.`, make('button', { type: 'button', onclick: () => act('newer', newer.id, id) }, `Use ${newer.name} instead`)]),
+      make('button', { type: 'button', class: 'quiet', onclick: () => act('newer', newer.id, null) }, 'Keep the old one'))] : []),
     ...(brand === null ? [] : [make('details', { class: 'still', open }, make('summary', {}, 'This folder has its own brand file'), make('pre', {}, brand), make('button', { type: 'button', onclick: () => act('brand', brand) }, 'Follow it'))]),
   );
 }
