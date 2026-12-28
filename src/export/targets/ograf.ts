@@ -34,7 +34,7 @@ import { slug } from '../../model/slug';
 import { fieldReferenceMd } from '../fieldReference';
 import type { ExportTarget, GraphicUsage } from '../registry';
 import { spxLayerFor } from './spxStarter';
-import { SPX_TYPED_JS } from '../spxText';
+import { keepsNoFileWord, SPX_TYPED_JS } from '../spxText';
 import { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage } from './ografSchema';
 
 export { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage };
@@ -2294,7 +2294,7 @@ class Graphic extends HTMLElement {
   // A real-time payload as the template should get it: as typed when SPX escaped it, with the
   // file-list paths resolved inside the package.
   _asSent(data) {
-    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS) : data);
+    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS, ${keepsNoFileWord(template)}) : data);
   }
 
   // True when the graphic's state machine says every group is back at its initial state.
