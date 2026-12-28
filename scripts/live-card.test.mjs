@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { cardFigure, cardTeamNames, liveCardLayout } = await import('../src/control/liveCard.ts');
+const { cardFigure, cardNameParts, cardTeamNames, liveCardLayout } = await import('../src/control/liveCard.ts');
 const { arrangeControls } = await import('../src/control/controlModel.ts');
 
 const field = (key, label, kind = 'text') => ({ key, label, kind, defaultValue: '' });
@@ -103,6 +103,19 @@ test('a team reads its own name, its declared title when that is empty, and both
   assert.deepEqual(cardTeamNames(teams, { f0: 'TIM', f2: 'tim' }), ['Short name 1: TIM', 'Short name 2: tim']);
   assert.deepEqual(cardTeamNames(teams, null), ['Short name 1', 'Short name 2']);
   assert.deepEqual(cardTeamNames([{ nameField: 'constructor', title: 'A' }], {}), ['A']);
+});
+
+test('two names that begin alike are cut where they differ, at a word', () => {
+  const read = (...names) => cardNameParts(names).map(({ start, end }) => [start, end]);
+  assert.deepEqual(read('Northview Basketball Blue', 'Northview Basketball Gold', 'Harbour City'), [['Northview Basketball', ' Blue'], ['Northview Basketball', ' Gold'], ['Harbour City', '']]);
+  assert.deepEqual(read('Northview Blue', 'Northview Blues'), [['Northview', ' Blue'], ['Northview', ' Blues']]);
+  assert.deepEqual(read('Player 1: SAM', 'player 2: SAM'), [['Player', ' 1: SAM'], ['player', ' 2: SAM']]);
+  assert.deepEqual(read('Mannheim-Red Eagles', 'Mannheim-Blue Eagles'), [['Mannheim-', 'Red Eagles'], ['Mannheim-', 'Blue Eagles']]);
+  assert.deepEqual(read('Featherstonehaugh', 'Featherstonelow'), [['Featherstone', 'haugh'], ['Featherstone', 'low']]);
+  assert.deepEqual(read('Team\u{1F534}', 'Team\u{1F535}'), [['Team', '\u{1F534}'], ['Team', '\u{1F535}']]);
+  assert.deepEqual(read('Tigers', 'Timber', 'New York'), [['Tigers', ''], ['Timber', ''], ['New York', '']]);
+  assert.deepEqual(read('Northview', 'Northview United'), [['Northview', ''], ['Northview', ' United']]);
+  assert.deepEqual(read('Same Name', 'Same Name'), [['Same Name', ''], ['Same Name', '']]);
 });
 
 test('a figure the page does not know is a dash, never a number', () => {

@@ -131,8 +131,23 @@ async function another() {
   await window.waitForSelector('#strip [aria-current]:has-text("New graphic")');
   await until(() => window.locator('#strip img').count(), 2);
   assert.equal(await window.isVisible('#room'), false);
+  const both = await view();
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 1);
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.isVisible('#picture iframe'), true);
+  // The same when it is opened in the moment between the start of the work and the entry of its message.
+  const one = await view();
+  await draw({ ...one, state: 'starting', asked: null });
+  await window.waitForSelector('#state.now');
+  await window.click('#another');
+  const said = { id: 'next', type: 'person', text: 'The results of the evening', fresh: true };
+  await draw({ ...one, state: 'working', asked: said.id, entries: [...one.entries, said] });
+  await window.waitForSelector('#talk .person:nth-last-child(1 of .person):has-text("New graphic")');
+  await draw({ ...both, state: 'working', asked: said.id, entries: [...one.entries, said] });
+  await until(() => window.locator('#strip img').count(), 2);
+  assert.equal(await window.locator('#strip [aria-current]:has-text("New graphic")').count(), 1);
+  await draw(await view());
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
 }
@@ -557,6 +572,14 @@ async function studio() {
   await panel.locator('.field[data-key="f0"] input').fill('Only on air');
   await panel.locator('.actions button:has-text("Update")').click();
   await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Only on air');
+  // Once it is out, only Play stands out, as in Studio: Update brings nothing in.
+  const strength = (word) => panel.locator(`.actions button:has-text("${word}")`).evaluate((button) => getComputedStyle(button).opacity);
+  await panel.locator('.actions button:has-text("Stop")').click();
+  await until(() => strength('Update'), '0.45');
+  assert.equal(await strength('Play'), '1');
+  await see('5f0 out');
+  await panel.locator('.actions button:has-text("Play")').click();
+  await until(() => strength('Update'), '1');
   // Such words cannot go to a graphic that is there already, and the summary says so.
   await window.click('#tostudio');
   await window.click('#studioplan button:has-text("Add to Studio")');
@@ -682,6 +705,20 @@ async function own() {
   await window.click('#data button:has-text("Refresh")');
   await until(() => field('f1').inputValue(), 'Head coach');
   await until(shown('#f1'), 'HEAD COACH');
+  // A newer file with another name asks first, and then the same row comes from there.
+  const newer = path.join(root, 'guests-evening.csv');
+  fs.writeFileSync(newer, 'Nr,Name,Title\n2,Lee Taylor,Champion\n1,Aino Mäki,Mayor\n');
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, newer);
+  await window.click('#more');
+  await window.click('#add button:has-text("Files")');
+  await window.waitForSelector('#given:has-text("1 graphic still follows guests.csv.")');
+  assert.equal(await field('f1').inputValue(), 'Head coach');
+  await see('6 newer file');
+  await window.click('#given button:has-text("Use guests-evening.csv instead")');
+  await until(() => field('f1').inputValue(), 'Champion');
+  await until(shown('#f0'), 'Lee Taylor');
+  await until(() => window.locator('#given:has-text("still follows")').count(), 0);
+  await until(() => window.locator('#data [aria-label="Spreadsheet"]').evaluate((select) => select.selectedOptions[0].textContent), 'guests-evening.csv');
   await window.click('#more');
   await window.click('#add button:has-text("questions")');
   await window.waitForSelector('#given:has-text("Ask me questions first")');

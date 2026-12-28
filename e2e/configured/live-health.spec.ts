@@ -53,6 +53,18 @@ async function refuseLiveTopic(page: Page): Promise<void> {
   });
 }
 
+/** Hold back the server's list of who is on the `live-` topic by `hold.ms`; every other frame passes. */
+async function holdLiveList(page: Page, hold: { ms: number }): Promise<void> {
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((message) => server.send(message));
+    server.onMessage((message) => {
+      if (hold.ms > 0 && typeof message === 'string' && message.includes('"presence_state"') && message.includes('realtime:live-')) setTimeout(() => ws.send(message), hold.ms);
+      else ws.send(message);
+    });
+  });
+}
+
 /** Where the screenshots go: LIVE_HEALTH_SHOTS when a person wants to look at them after the run
  *  (the output folder is cleared by the next run), the test's own output folder otherwise. */
 const shot = (name: string) =>
@@ -75,6 +87,8 @@ type LiveWindow = {
 
 test('an output says who it is and how commands reach it, and both operator pages show one health line', async ({ page, browser }) => {
   test.setTimeout(300_000);
+  const hold = { ms: 0 };
+  await holdLiveList(page, hold);
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
@@ -178,6 +192,26 @@ test('an output says who it is and how commands reach it, and both operator page
     await expect(deskLine).toHaveAttribute('data-source', 'ready', { timeout: 30_000 });
     await expect(deskLine).toHaveAttribute('data-ready-label', /1 output/);
     await expect(deskLine).not.toHaveAttribute('data-tone', 'bad');
+
+    // THE LIST COMES LATE after a reload (#4741): until it is here the page knows no output by name,
+    // and says so by the check-in. It never calls the healthy output slow or off the channel.
+    hold.ms = 4_000;
+    await page.reload();
+    const said = new Set<string>();
+    await expect
+      .poll(
+        async () => {
+          if ((await deskLine.count()) === 0) return null;
+          const source = await deskLine.getAttribute('data-source');
+          said.add(`${source}: ${await deskLine.getAttribute('data-ready-label')}`);
+          return source;
+        },
+        { timeout: 60_000, intervals: [100] },
+      )
+      .toBe('ready');
+    hold.ms = 0;
+    expect([...said].filter((line) => /live channel|late|not answering/.test(line)), [...said].join('\n')).toEqual([]);
+    expect([...said].some((line) => line.includes('output connected')), [...said].join('\n')).toBe(true);
   }
   await page.screenshot({ path: shot('desk'), clip: { x: 0, y: 0, width: 1280, height: 90 } });
 
@@ -214,6 +248,27 @@ test('an output says who it is and how commands reach it, and both operator page
     await output.close();
     // The production page had heard that output since before its reload.
     await expect(page.getByTestId('production-status')).toHaveAttribute('data-ready-label', /not answering/, { timeout: 30_000 });
+
+    // ── WHAT A PRESS SAYS WITHOUT A LIVE CHANNEL (#4740). Nothing is open now, so a press says that
+    //    no output is reporting. An output that never gets onto the channel then opens: it plays the
+    //    press and checks in, so the press says sent. The lost one stays red. ──
+    const status = page.getByTestId('production-status');
+    const goal = page.getByTestId('cue-action-goalA');
+    await refused.close();
+    await expect(status).toHaveAttribute('data-tone', 'bad', { timeout: 30_000 });
+    await goal.click();
+    await expect(goal).toHaveAttribute('data-press', 'unheard', { timeout: 15_000 });
+    const late = await anon.newPage();
+    await refuseLiveTopic(late);
+    await late.goto(outputUrl);
+    await expect(late.locator('pre')).toContainText('presence: NOT JOINED', { timeout: 60_000 });
+    // The page reads the check-in every 30 s, and a mark tells of its own press only.
+    await expect(async () => {
+      await goal.click();
+      await expect(goal).toHaveAttribute('data-press', 'sent', { timeout: 3_000 });
+    }).toPass({ timeout: 60_000, intervals: [5_000] });
+    await expect(status).toHaveAttribute('data-ready-label', /not answering/);
+    await expect(status).toHaveAttribute('data-tone', 'bad');
   }
 
   // Out, unpublish, and leave the throwaway account clean.

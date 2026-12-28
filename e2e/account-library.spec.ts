@@ -24,7 +24,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { conditionalUpdate } from './_cloudDocuments';
-import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites, switchLibraryAndReload } from './_durable';
 
 // GRAPHICS ARE ACCOUNT-BOUND (src/backend/accountLibrary.ts, src/model/accountScope.ts).
 //
@@ -44,17 +44,6 @@ async function libraryNames(page: Page): Promise<string[]> {
   });
 }
 
-/** Ask for `account`'s library where the move reloads the page, and wait for the reload. */
-async function switchAndReload(page: Page, account: string | null): Promise<void> {
-  const reloaded = page.waitForEvent('load');
-  await page.evaluate(async (target) => {
-    const { bindLibraryToAccount, releaseLibrary } = await __noacgImport('/src/backend/accountLibrary.ts');
-    // Not awaited: the page reloads out from under it.
-    void (target ? bindLibraryToAccount(target) : releaseLibrary());
-  }, account);
-  await reloaded;
-}
-
 test('each account sees only its own library on a shared browser', async ({ page }) => {
   await page.goto('/app');
   await awaitDurableReady(page);
@@ -69,7 +58,7 @@ test('each account sees only its own library on a shared browser', async ({ page
   await settleDurableWrites(page);
 
   // Signing in opens a separate account workspace. Anonymous work is never silently adopted.
-  await switchAndReload(page, 'account-a');
+  await switchLibraryAndReload(page, 'account-a');
   expect(await libraryNames(page)).toEqual([]);
   await page.evaluate(async () => {
     const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
@@ -92,7 +81,7 @@ test('each account sees only its own library on a shared browser', async ({ page
   });
 
   // Account B signs in on the same browser: A's work is NOT shown to B.
-  await switchAndReload(page, 'account-b');
+  await switchLibraryAndReload(page, 'account-b');
   expect(await libraryNames(page)).toEqual([]);
   expect(
     await page.evaluate(async () => {
@@ -105,12 +94,12 @@ test('each account sees only its own library on a shared browser', async ({ page
   await expect(page.getByText('Made by A')).toHaveCount(0);
 
   // B signs out: anonymous work is still in its separate workspace.
-  await switchAndReload(page, null);
+  await switchLibraryAndReload(page, null);
   expect(await page.evaluate(() => localStorage.getItem('spx-gfx-account'))).toBeNull();
   expect(await libraryNames(page)).toEqual(['Made by A']);
 
   // A signs back in: A's library is exactly where A left it.
-  await switchAndReload(page, 'account-a');
+  await switchLibraryAndReload(page, 'account-a');
   expect(await libraryNames(page)).toEqual(['Made by A']);
   expect(
     await page.evaluate(async () => {

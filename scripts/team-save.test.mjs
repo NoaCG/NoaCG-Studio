@@ -106,6 +106,8 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     /** Every copy the controller put on screen, in order. */
     shown: () => shown,
     edit(name) { local = { ...local, name }; exports.editForTest(local.id); },
+    /** An edit as the page makes one: the record carries the time of it. */
+    change(updatedAt, patch) { local = { ...local, ...patch, updatedAt }; exports.editForTest(local.id); },
     connectWords(recipe) {
       const previous = local;
       local = { ...local, collections: [recipe] };
@@ -2211,4 +2213,85 @@ test('a save in parts that gets no answer is as uncertain as a whole one (#4591)
   h.answers.push(refusedBy(at(1), base), { data: { saved: true, updated_at: at(2), rev: 10, units: true }, error: null });
   await h.controller.pushForTest('show');
   assert.ok(lines(h)?.includes(CHECK), lines(h));
+});
+
+// #4674: the lost save had landed, and the next one is refused by this account's own version. That version
+// is what an edit made since started from, so setting a field back is a change like any other.
+const SECOND = (n) => `2026-12-28T10:00:0${n}.000Z`;
+const MINE = { updated_by: 'owner' };
+
+/** One page whose save of "2" (and of `more`) got no answer though it landed. */
+async function afterLandedSave(more = []) {
+  const h = harness(false, [], undefined, undefined, undefined, [scored('1')], { updatedAt: SECOND(0) });
+  h.disk.resolve(null);
+  h.change(SECOND(1), { cues: [scored('2')], name: 'Final' });
+  h.answers.push(NO_ANSWER);
+  await h.controller.pushForTest('show');
+  const landed = h.requests.at(-1).p_doc;
+  for (const [n, value] of more) {
+    h.change(SECOND(n), { cues: [scored(value)] });
+    h.answers.push(NO_ANSWER);
+    await h.controller.pushForTest('show');
+  }
+  return { h, landed };
+}
+
+test('your own change back stays after a save that landed without an answer (#4674)', async () => {
+  // Set back at once, or after another try that was not answered either.
+  for (const more of [[], [[2, '3']]]) {
+    const { h, landed } = await afterLandedSave(more);
+    h.change(SECOND(4), { cues: [scored('1')] });
+    h.answers.push(refusedBy('two', landed, MINE), SAVED);
+    await h.controller.pushForTest('show');
+    const sent = h.requests.at(-1);
+    assert.equal(sent.p_expected, 'two');
+    assert.equal(sent.p_doc.cues[0].values.f0, '1');
+    assert.equal(sent.p_doc.name, 'Final', 'what was not set back stays');
+    assert.equal(h.local().cues[0].values.f0, '1');
+    assert.equal(lines(h), undefined);
+    assert.equal(h.retained(), null);
+  }
+});
+
+test('another version of this account is not taken for the lost save (#4674)', async () => {
+  // Another tab, or another computer of the same person, saved: its change stands over a field not changed here.
+  const { h, landed } = await afterLandedSave();
+  h.change(SECOND(4), { cues: [scored('1')] });
+  h.answers.push(refusedBy('two', { ...landed, updatedAt: SECOND(3), cues: [scored('7')] }, MINE), SAVED);
+  await h.controller.pushForTest('show');
+  assert.equal(h.requests.at(-1).p_doc.cues[0].values.f0, '7');
+});
+
+test('a save known to be refused is no starting point for the next one (#4674)', async () => {
+  const h = harness(false, [], undefined, undefined, undefined, [scored('1')], { updatedAt: SECOND(0) });
+  h.disk.resolve(null);
+  h.change(SECOND(1), { cues: [scored('2')] });
+  h.answers.push({ data: null, error: { message: 'busy', code: '57014' } });
+  await h.controller.pushForTest('show');
+  h.change(SECOND(2), { cues: [scored('1')] });
+  assert.deepEqual([...h.outboxEntry().sent], []);
+});
+
+test('a change back typed before or after a reload stays too (#4674)', async () => {
+  for (const before of [true, false]) {
+    const { h: old, landed } = await afterLandedSave();
+    // The outbox as the page that went away left it: with the change back, or with the lost save's edit.
+    if (before) old.change(SECOND(4), { cues: [scored('1')] });
+    const left = { ...old.outboxEntry(), tab: 'gone' };
+    const { h, heads, settle, waiting } = twoTabs();
+    await settle();
+    h.controller.seedBaseForTest(left.base);
+    heads[0].updated_at = 'base';
+    h.leaveInOutbox(left);
+    await h.controller.refreshTeams();
+    await settle();
+    if (!before) h.change(SECOND(4), { cues: [scored('1')] });
+    h.answers.push(refusedBy('two', landed, MINE), SAVED);
+    for (const timer of waiting().filter(t => t.ms > 0)) { timer.live = false; timer.run(); }
+    await settle();
+    const sent = h.requests.filter(r => r.p_doc).at(-1);
+    assert.equal(sent.p_expected, 'two');
+    assert.equal(sent.p_doc.cues[0].values.f0, '1', before ? 'typed before the reload' : 'typed after it');
+    assert.equal(lines(h), undefined);
+  }
 });

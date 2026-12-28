@@ -5136,6 +5136,11 @@ test('a place, size or style another page just corrected stays on air, until it 
   styled.look = { v: 1, vars: { accent: '#f00' } };
   styled.verbs.looksEdited([styled.cue]);
   assert.deepEqual((await pressSent(styled, () => styled.update())).appearance, { ...theirs, vars: { accent: '#f00' } });
+  // The look's logo is part of its style (#4758).
+  const marked = looked();
+  marked.look = { v: 1, logo: { field: 'f1', src: 'images/look/a/mark.png' } };
+  marked.verbs.looksEdited([marked.cue]);
+  assert.deepEqual((await pressSent(marked, () => marked.update())).appearance.logo, marked.look.logo);
   const exception = looked();
   const record = (x) => ({ cues: [{ ...exception.cue, adjust: { v: 1, x: 5 } }], graphics: [{ id: 'g-Strap', adjust: { v: 1, x } }] });
   exception.verbs.cuesEdited(record(1), record(2));

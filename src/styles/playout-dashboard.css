@@ -1509,6 +1509,8 @@ span.pd-mv-name { cursor: default; }
 .pd-look-line { margin: 0; font-size: 12px; }
 .pd-look .pd-adjust-label { width: 52px; }
 .pd-look select { width: auto; max-width: 240px; }
+.pd-look-logo { display: inline-flex; align-items: center; gap: 8px; }
+.pd-look-logo img { height: 24px; max-width: 120px; object-fit: contain; }
 .pd-advanced-toggle {
   display: inline-flex;
   align-items: baseline;
@@ -2975,6 +2977,11 @@ span.pd-mv-name { cursor: default; }
      lost - only the control for changing it. */
   .pd-verb-aside { display: none; }
   .pd-editor-update { display: inline-flex; }
+}
+/* The narrowest phones: the bar's words need the room its padding took, or Next is drawn into Out. */
+@media (max-width: 380px) {
+  .pd-verbs { gap: 4px; padding-inline: 8px; }
+  .pd-verb, .pd-verb-step > .pd-verb:last-child { padding: 0 4px; }
 }
 
 .prod-url {

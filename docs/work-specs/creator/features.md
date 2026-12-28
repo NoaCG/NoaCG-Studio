@@ -36,6 +36,7 @@ the plan until this comparison.
 | Color of a text by hand | 3 | reference |
 | Rename and remove a project or a graphic | 3 | reference |
 | System message when done or waiting, no sleep while working | 3 | Gui |
+| While an agent works, a drawing on the canvas that turns into the first version: a wall of lights, building blocks or a pencil draft in turn, with one switch. It never says how far the work is, because nobody knows that | 3 | request of 27 December |
 | A used-up plan limit said plainly | 3 | brief, Gui |
 | Studio's keys for trying a graphic | 3 | reference |
 | Polished result from a short brief; basketball and quiz as fixed cases; time measured | 4 | brief |

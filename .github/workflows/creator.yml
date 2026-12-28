@@ -2,7 +2,8 @@
 # the real Claude Code and Codex programs with a pretend model. No account and no cost.
 # The second job walks through Creator's window, with a stand-in agent and the real NoaCG tools.
 # CI calls it for a change that can reach Creator ("Does this change touch Creator?" in ci.yml). A
-# branch without a pull request gets it alone, without the rest of CI.
+# branch without a pull request gets it alone, without the rest of CI. Where CI runs the same steps for
+# a pull request, the run of the push keeps only what CI leaves out: the window walk on macOS.
 name: Creator agent test
 
 on:
@@ -36,8 +37,39 @@ permissions:
   contents: read
 
 jobs:
+  # 'true' only when CI has a run of this very commit. GitHub starts none for a pull request that
+  # conflicts with main, so an open pull request alone does not count. No answer runs everything.
+  pull-request:
+    name: Does CI run this too?
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && github.workflow != 'CI' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      covered: ${{ steps.ask.outputs.covered }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          FOUND="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f base=main -f head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq length)" || FOUND=unknown
+          case "$FOUND" in [1-9]*) OPEN=true ;; *) OPEN=false ;; esac
+          RUNS=0
+          if [ "$OPEN" = true ]; then
+            # Both runs start from the same push, so CI's can appear a little later.
+            for _ in 1 2 3 4 5 6; do
+              RUNS="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" -f event=pull_request -f head_sha="$GITHUB_SHA" --jq .total_count)" || RUNS=unknown
+              case "$RUNS" in [1-9]*) break ;; esac
+              sleep 10
+            done
+          fi
+          case "$RUNS" in [1-9]*) COVERED=true ;; *) COVERED=false ;; esac
+          echo "covered=${COVERED}" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Creator agent test::Open pull requests of ${BRANCH}: ${FOUND}. CI runs of this commit: ${RUNS}."
+
   test:
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: pull-request
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.pull-request.outputs.covered != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,13 +126,14 @@ jobs:
           retention-days: 7
 
   window:
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: pull-request
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' }}
     strategy:
       fail-fast: false
       matrix:
         # On macOS this walk has not proven itself yet, and CI's run decides about the pull requests of others.
         # Until it went through twenty times in a row, only the run of a pushed branch has it.
-        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || needs.pull-request.outputs.covered == 'true' && '["macos-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -128,6 +161,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-import.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-speak.mjs "$RUNNER_TEMP/pictures"
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-building.mjs "$RUNNER_TEMP/pictures/building"
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
         if: ${{ runner.os == 'Linux' }}
         run: node test/delivery.mjs

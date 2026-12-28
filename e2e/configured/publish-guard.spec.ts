@@ -1393,6 +1393,22 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       await expect.poll(holds, { timeout: 60_000 }).toBe((await server(showId)).n);
       const caught = async () => expect.poll(holds, { timeout: 60_000, message: 'the output holds the newest version' }).toBe((await server(showId)).n);
 
+      // A pass lists every document changed in the minute before the newest one it holds
+      // (LISTING_OVERLAP_MS, src/backend/supabaseProvider.ts): on a quick machine that is what this
+      // file's set-up saved and deleted too, about 150 bytes each. The bound below is on the edit's
+      // own cost, so let that minute pass before the edits that are measured.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async (id) => {
+              const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+              const since = new Date(Date.now() - 60_000).toISOString();
+              const { count, error } = await sb.from('documents').select('id', { count: 'exact', head: true }).neq('id', id).gte('updated_at', since);
+              return error ? error.message : count;
+            }, showId),
+          { timeout: 90_000, intervals: [1_000], message: 'no other document changed in the last minute' },
+        )
+        .toBe(0);
       // A first edit gives this page its own publish as the base.
       await edit(page, showId, 'label', 'Warm');
       await settled('the warm edit');

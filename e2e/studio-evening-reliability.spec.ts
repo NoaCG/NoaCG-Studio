@@ -14,7 +14,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { seedSettings, fakeBridge } from './_fakeBridge';
-import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites, switchLibraryAndReload } from './_durable';
 import { conditionalUpdate } from './_cloudDocuments';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { chooseType, pickDesign } from './_browse';
@@ -372,9 +372,7 @@ test('Space Out diagnostics from a briefly unowned outgoing video keep cue posit
 test('account expiry flushes delayed editor work and retains team recovery across reload and account changes', async ({ page }) => {
   await page.goto('/app#/home');
   await awaitDurableReady(page);
-  let reloaded = page.waitForEvent('load');
-  await page.evaluate(async () => { const { bindLibraryToAccount } = await __noacgImport('/src/backend/accountLibrary.ts'); void bindLibraryToAccount('account-a'); });
-  await reloaded;
+  await switchLibraryAndReload(page, 'account-a');
   await awaitDurableReady(page);
   const result = await page.evaluate(async () => {
     const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
@@ -403,9 +401,7 @@ test('account expiry flushes delayed editor work and retains team recovery acros
     const { pendingTeamEdits } = await __noacgImport('/src/model/teamOutbox.ts');
     return { css: loadProject()?.template.css, names: Object.values(pendingTeamEdits('account-a')).map(e => e.local.name) };
   })).toEqual({ css: result.css, names: ['Home edits'] });
-  reloaded = page.waitForEvent('load');
-  await page.evaluate(async () => { const { bindLibraryToAccount } = await __noacgImport('/src/backend/accountLibrary.ts'); void bindLibraryToAccount('account-b'); });
-  await reloaded;
+  await switchLibraryAndReload(page, 'account-b');
   await awaitDurableReady(page);
   expect(await page.evaluate(async () => { const { pendingTeamEdits } = await __noacgImport('/src/model/teamOutbox.ts'); return pendingTeamEdits('account-b'); })).toEqual({});
 });
@@ -413,9 +409,7 @@ test('account expiry flushes delayed editor work and retains team recovery acros
 test('expiry commits pending cue and folder text, pauses their editing and leaves media transport usable', async ({ page }) => {
   await page.goto('/app#/home');
   await awaitDurableReady(page);
-  const reloaded = page.waitForEvent('load');
-  await page.evaluate(async () => { const { bindLibraryToAccount } = await __noacgImport('/src/backend/accountLibrary.ts'); void bindLibraryToAccount('transport-account'); });
-  await reloaded;
+  await switchLibraryAndReload(page, 'transport-account');
   const { id, question, bridge } = await rehearsal(page);
   // The account switch left the page on the same hash route, so the helper's later init script
   // needs a document navigation before this fake studio is actually paired.

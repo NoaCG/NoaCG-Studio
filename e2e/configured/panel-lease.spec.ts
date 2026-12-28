@@ -604,6 +604,20 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
       if (moved.error) throw new Error(moved.error);
     }, { id: b.id, team: team.id });
 
+    // A and C are in the account before another browser asks for them. A production is published a few
+    // seconds before its own record is saved there, and until then the dock cannot open it.
+    await expect
+      .poll(
+        () =>
+          op.evaluate(async (ids) => {
+            const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+            const { count, error } = await sb.from('documents').select('id', { count: 'exact', head: true }).eq('kind', 'show').eq('deleted', false).in('id', ids);
+            return error ? error.message : count;
+          }, [a.id, c]),
+        { timeout: 30_000, message: 'both personal productions are saved in the account' },
+      )
+      .toBe(2);
+
     // THE OBS PROFILE: a browser of its own, 300 px wide. Its Realtime sockets are routed so a cut
     // closes them.
     const obs = await browser.newContext({ viewport: { width: 300, height: 800 } });

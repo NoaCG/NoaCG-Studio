@@ -309,6 +309,15 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await page.getByTestId('verb-update').click();
   await expect(players.nth(0)).toHaveAccessibleName('Player 1: SAM');
   await expect(players.nth(1)).toHaveAccessibleName('Player 2: SAM');
+  // Two long names that begin alike are cut short, and what tells them apart is still read whole.
+  await name1.fill('NORTHVIEW COMMUNITY RED');
+  await page.getByTestId('cue-field-f2').fill('NORTHVIEW COMMUNITY BLUE');
+  await page.getByTestId('verb-update').click();
+  await expect(players.nth(1)).toHaveAccessibleName('NORTHVIEW COMMUNITY BLUE');
+  const ends = card.locator('.pd-card-team-name .end');
+  await expect(ends).toHaveText(['RED', 'BLUE']);
+  for (const end of await ends.all()) expect(await end.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await read()).toEqual(off);
 
   // Pinned, the card has its own Out, and a double press on it leaves the graphic off.
   await card.getByTestId('live-pin').click();
@@ -393,8 +402,12 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await expect(plays).toHaveAttribute('title', /Out takes it off/);
   await expect(row('Strap')).toHaveClass(/\bselected\b/);
   expect(await places()).toEqual(before);
+  const said = page.getByTestId('production-note');
+  await expect(said).toHaveText('✓ Play now Sticker Score');
   await out.dblclick();
   await expect(state).toHaveText('Off air');
+  // Beside "Nothing on air", the line of its Play would read as if it were up.
+  await expect(said).toHaveCount(0);
   await page.waitForTimeout(600);
   await expect(state).toHaveText('Off air');
   expect(await places()).toEqual(before);
@@ -436,6 +449,14 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await expect(page.getByTestId('production-page')).toContainText('Unpinned Sticker Score, Second half');
   await expect(page.getByTestId('pin-chip')).toHaveCount(1);
   await expect(await pinItem('Second half')).toHaveText('Pin');
+  await page.keyboard.press('Escape');
+
+  // On the narrowest phone the bar's Next stands whole beside Out, not under it.
+  await page.setViewportSize({ width: 320, height: 760 });
+  const next = page.getByTestId('verb-next');
+  await expect.poll(() => next.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const [step, off] = [(await next.boundingBox())!, (await page.getByTestId('verb-out').boundingBox())!];
+  expect(step.x + step.width).toBeLessThanOrEqual(off.x);
 });
 
 // U and N are keys of their own (components/playoutKeys.ts), and until phase 12 of the
