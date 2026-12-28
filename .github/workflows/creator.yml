@@ -2,7 +2,8 @@
 # the real Claude Code and Codex programs with a pretend model. No account and no cost.
 # The second job walks through Creator's window, with a stand-in agent and the real NoaCG tools.
 # CI calls it for a change that can reach Creator ("Does this change touch Creator?" in ci.yml). A
-# branch without a pull request gets it alone, without the rest of CI.
+# branch without a pull request gets it alone, without the rest of CI. With one, CI runs the same steps
+# on every push, so the run of the push keeps only what CI leaves out: the window walk on macOS.
 name: Creator agent test
 
 on:
@@ -36,8 +37,28 @@ permissions:
   contents: read
 
 jobs:
+  # Only an open pull request of this very branch says 'true'. No answer runs everything.
+  pull-request:
+    name: Does CI run this too?
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && github.workflow != 'CI' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      open: ${{ steps.ask.outputs.open }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          FOUND="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f base=main -f head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq length)" || FOUND=unknown
+          case "$FOUND" in [1-9]*) OPEN=true ;; *) OPEN=false ;; esac
+          echo "open=${OPEN}" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Creator agent test::Open pull requests of ${BRANCH}: ${FOUND}."
+
   test:
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: pull-request
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' && needs.pull-request.outputs.open != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,13 +115,14 @@ jobs:
           retention-days: 7
 
   window:
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    needs: pull-request
+    if: ${{ !cancelled() && github.repository == 'NoaCG/NoaCG-Studio' }}
     strategy:
       fail-fast: false
       matrix:
         # On macOS this walk has not proven itself yet, and CI's run decides about the pull requests of others.
         # Until it went through twenty times in a row, only the run of a pushed branch has it.
-        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || needs.pull-request.outputs.open == 'true' && '["macos-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:

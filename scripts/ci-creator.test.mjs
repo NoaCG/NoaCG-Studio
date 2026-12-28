@@ -97,3 +97,25 @@ test('a pull request diffs its actual merge base and a merge group its entire gr
   git('merge', '--no-ff', '-qm', 'new test merge', 'feature');
   assert.equal(decide('pull_request'), 'run=true', 'consider more than the last branch commit');
 });
+
+test('the run of a push leaves out only what CI runs for an open pull request', () => {
+  const creator = readFileSync(new URL('../.github/workflows/creator.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const ask = creator.match(/ {6}- id: ask\n[\s\S]*? {8}run: \|\n((?: {10}[^\n]*\n)*)/)?.[1];
+  assert.ok(ask, 'creator.yml asks whether the branch has a pull request');
+  // `gh` stands in as a shell function: it prints the count, or fails as a refused request does.
+  const open = (gh) => {
+    writeFileSync(output, '');
+    const run = spawnSync(bash, ['--noprofile', '--norc', '-e', '-s'], {
+      input: `gh() { ${gh}; }\n${ask.replace(/^ {10}/gm, '')}`, encoding: 'utf8', timeout: 10_000, windowsHide: true,
+      env: { ...process.env, GITHUB_REPOSITORY: 'NoaCG/NoaCG-Studio', GITHUB_REPOSITORY_OWNER: 'NoaCG', BRANCH: 'topic', GITHUB_OUTPUT: output },
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    return readFileSync(output, 'utf8').trim();
+  };
+  assert.equal(open('echo 1'), 'open=true');
+  assert.equal(open('echo 0'), 'open=false');
+  assert.equal(open('echo refused >&2; return 1'), 'open=false', 'no answer runs everything');
+  assert.equal(open('echo "{\\"message\\":1}"; return 1'), 'open=false', 'nor does an error with a body');
+  // The walk that CI leaves out runs either way.
+  assert.match(creator, /pull-request\.outputs\.open == 'true' && '\["macos-latest"\]'/);
+});
