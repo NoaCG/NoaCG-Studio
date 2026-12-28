@@ -10,7 +10,11 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.25.0 - 2026-12-28
+
+This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons
+that fail in a live match, puts your own values into a practice, and ends commands that hung. Update, and nothing else
+changes by itself. The two notes about clocks say what a graphic you already have needs.
 
 - **Your agent can give a value in a practice.** An agent that rehearsed a show could press the buttons but not type a
   result, so it added buttons to your graphics or saved a second show. Ask it to rehearse, press Setup, Practice on the
