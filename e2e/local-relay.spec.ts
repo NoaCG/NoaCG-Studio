@@ -390,15 +390,15 @@ test('the exported controller: a press just after something else turned TAKE doe
   elsewhere({ t: 'play' }, { t: 'cue', cue });
   await pressed;
   await ctl.waitForTimeout(400);
-  expect.soft(program(), 'the late click sent nothing').toBe(2);
-  await expect.soft(last).toContainText('Guest had just gone on air', { timeout: 100 });
+  expect(program(), 'the late click sent nothing').toBe(2);
+  await expect(last).toContainText('Guest had just gone on air');
   // Another window takes it off; this page's SPACE, meant as Take off, must not put it back.
   pressed = pressAfterTurn('⟳ TAKE', true);
   elsewhere({ t: 'stop' }, { t: 'cue', cue: null });
   await pressed;
   await ctl.waitForTimeout(400);
-  expect.soft(program(), 'the late SPACE sent nothing').toBe(4);
-  await expect.soft(last).toContainText('changed back to Take', { timeout: 100 });
+  expect(program(), 'the late SPACE sent nothing').toBe(4);
+  await expect(last).toContainText('changed back to Take');
 
   // Pressed again, it goes. This page's own Take never holds the Take off after it.
   await ctl.waitForTimeout(700);
@@ -428,7 +428,49 @@ test('the exported controller: a press just after something else turned TAKE doe
   await pressed;
   await ctl.waitForTimeout(500);
   await expect(take).toContainText('TAKE OFF');
-  expect.soft(rows.filter((r) => r.stream === 'program').slice(before).map((r) => (r.msg as { t: string }).t)).not.toContain('stop');
+  expect(rows.filter((r) => r.stream === 'program').slice(before).map((r) => (r.msg as { t: string }).t)).not.toContain('stop');
+
+  // A key held down is one press.
+  const took = program();
+  await ctl.evaluate(() => { for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, repeat: true })); });
+  await ctl.waitForTimeout(300);
+  expect(program()).toBe(took);
+
+  // A graphic that clears itself on PROGRAM turns the button too. This page's own Next that ends it does
+  // not hold the next Take, though it goes off long after the press.
+  type Frame = Window & { noacgMachine: { groups: { id: string; initial: string; defaultPath: string[]; transitions: object[] }[] }; noacgMachineState: () => object };
+  type Page = { stageFrames: { program: Record<string, HTMLIFrameElement> }; up: boolean };
+  const machineUp = (up: boolean) => ctl.evaluate((up) => { (window as unknown as Page).up = up; }, up);
+  await ctl.evaluate((name) => {
+    const page = window as unknown as Page;
+    const frame = page.stageFrames.program[name].contentWindow as Frame;
+    const main = frame.noacgMachine.groups[0];
+    const [last, exit] = main.defaultPath.slice(-2);
+    main.transitions.push({ trigger: 'operator', from: last, to: exit, event: 'clear' });
+    page.up = true;
+    frame.noacgMachineState = () => ({ groups: { [main.id]: page.up ? last : main.initial } });
+  }, graphic);
+  await ctl.waitForTimeout(1500);
+  pressed = pressAfterTurn('⟳ TAKE', true);
+  const cleared = program();
+  await machineUp(false);
+  await pressed;
+  await ctl.waitForTimeout(300);
+  expect(program(), 'SPACE as it cleared itself sent nothing').toBe(cleared);
+  await expect(last).toContainText('changed back to Take');
+  await ctl.waitForTimeout(700);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+  await machineUp(true);
+  await ctl.waitForTimeout(500);
+  await ctl.locator('#v-next').click();
+  await ctl.waitForTimeout(1500);
+  const ended = program();
+  pressed = pressAfterTurn('⟳ TAKE', true);
+  await machineUp(false);
+  await pressed;
+  await expect.poll(program, { message: 'the Take after its own Next goes' }).toBeGreaterThan(ended);
+  await expect(take).toContainText('TAKE OFF');
   await ctl.close();
 });
 
