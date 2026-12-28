@@ -53,7 +53,7 @@ async function listen({ at, has, inForm, send }, form, guess, most, long) {
   if (!answer.has.update) return answer;
 
   const all = () => [...document.querySelectorAll('body *')].filter((one) => !/^(script|style|template|noscript)$/i.test(one.tagName)).slice(0, 5000);
-  const words = (one) => [...one.childNodes].map((node) => (node.nodeName === 'BR' ? '\n' : node.textContent.replace(/\s+/g, ' '))).join('').replace(/ *\n */g, '\n').trim();
+  const words = (one) => [...one.childNodes].filter(({ nodeType, nodeName }) => (nodeType === 1 && !/^(script|style)$/i.test(nodeName)) || nodeType === 3).map((node) => (node.nodeName === 'BR' ? '\n' : node.textContent.replace(/\s+/g, ' '))).join('').replace(/ *\n */g, '\n').trim();
   const before = new Map(all().map((one) => [one, { text: words(one), attributes: Object.fromEntries([...one.attributes].map(({ name, value }) => [name, value])) }]));
   /** Names to try, each with what stands there now. Some are fields also when the page takes no notice of them. */
   const names = new Map();

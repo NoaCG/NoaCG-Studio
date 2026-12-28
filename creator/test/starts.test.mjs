@@ -171,6 +171,18 @@ test('a page without a definition was made elsewhere, alone and in a ZIP', async
   await assert.rejects(readPackage(await zipped(at, 'Half.zip', { 'a.ograf.json': '{', 'index.html': plain })), /This OGraf graphic is not complete/);
 });
 
+test('a page beside a graphic of NoaCG’s stays out, and is named', async (t) => {
+  const at = await folder(t);
+  const marked = PAGE.replace('<head>', '<head><meta name="noacg-project-format" content="width=1920; height=1080">');
+  const own = (under) => ({ [`${under}a.html`]: marked, [`${under}css/template.css`]: '', [`${under}js/template.js`]: '', [`${under}extra/more.html`]: '<p>' });
+  const take = async (files) => { const { graphics, elsewhere, note } = await readPackage(await zipped(at, 'Mixed.zip', files)); return [graphics.map(({ name, files: all }) => [name, all.size]), elsewhere, note]; };
+  const told = (name) => `Not made with NoaCG, so open it in a ZIP of its own: ${name}.`;
+  assert.deepEqual(await take({ ...own('good/'), 'bad/index.html': '<p>' }), [[['good', 4]], undefined, told('bad/index.html')]);
+  assert.deepEqual(await take({ ...own('good/'), ...own('two/'), 'index.html': '<p>' }), [[['good', 4], ['two', 4]], undefined, told('index.html')]);
+  assert.deepEqual(await take({ ...own(''), 'bad/index.html': '<p>' }), [[['Mixed', 5]], undefined, undefined], 'all in its folder belongs to it');
+  assert.deepEqual(await take({ ...own('show/good/'), 'show/show_controlpanel.html': '<p>', 'show/index.html': '<p>' }), [[['good', 4]], undefined, undefined]);
+});
+
 test('a graphic of NoaCG’s comes in without programs, and they are named', async (t) => {
   const at = await folder(t);
   const marked = PAGE.replace('<head>', '<head><meta name="noacg-project-format" content="width=1920; height=1080">');

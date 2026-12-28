@@ -65,50 +65,58 @@ function local(page, address) {
   return at.startsWith('..') ? null : at;
 }
 
+/** The letters that a page says it is written in. */
+export const lettersOf = (bytes) => /<meta\b[^<>]*\bcharset\s*=\s*["']?([\w-]{1,40})/i.exec(bytes.toString('latin1'))?.[1];
+/** The text of a page, a script or a style as a browser reads it. An older one without a word about its letters is mostly
+ *  from Windows.
+ *  @param {Buffer} bytes
+ *  @param {string} [letters] those of the page that asks for it */
+export function inLetters(bytes, letters = lettersOf(bytes)) {
+  const marked = { fffe: 'utf-16le', feff: 'utf-16be' }[bytes.toString('hex', 0, 2)];
+  for (const [one, fatal] of [[marked ?? 'utf-8', !marked], [letters ?? 'windows-1252', false]]) try { return new TextDecoder(one, { fatal }).decode(bytes); } catch { /* not in these */ }
+  return new TextDecoder('windows-1252').decode(bytes);
+}
+
 /** The files beside it that a page names. */
 export const asksFor = (page) => [...new Set([...page.matchAll(/<(?:script|link|img|video|audio|source)\b[^<>]*?\s(?:src|href)\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local('', address)).filter((name) => name && name !== '.'))];
 
 /**
- * The graphics in some files that were made elsewhere, as an SPX server or an OGraf player would find them.
+ * What the pages and manifests in some files are. Those that were made elsewhere are found as an SPX server or an OGraf
+ * player would find them.
  * @param {string[]} names
  * @param {(name: string) => string} read
  * @param {(name: string) => boolean} [has] whether a file is there, when `names` are not all of them
- * @param {'none'|'playout'|'any'} [pages] which others count, where there is none of these and nothing of NoaCG's: none,
- *   those that look like a template for playout, or any page. The first two kinds stand in the order of the names
- * @returns {{ format: 'spx'|'ograf'|'html', at: string, title: string }[]} `at` is the page or the manifest
+ * @returns {{ templates: { format: 'spx'|'ograf'|'html', at: string, title: string }[], pages: object[], ours: string[] }}
+ *   `at` is the page or the manifest. `pages`: those that say nothing of themselves, with the ones that look like a template
+ *   for playout first. `ours`: the pages in NoaCG's own form
  */
-export function templatesIn(names, read, has, pages = 'none') {
+export function sorted(names, read, has) {
   const all = has ? { has } : new Set(names);
   const besideOf = (folder) => (name) => all.has(folder ? `${folder}/${name}` : name);
-  const found = [];
-  const others = [];
-  const ours = new Set();
-  let own = false; // whether something of NoaCG's is among them
+  const templates = [];
+  const others = { true: [], false: [] };
+  const ours = [];
+  const folders = new Set(); // of NoaCG's own OGraf graphics
   for (const at of names.filter((name) => /\.ograf\.json$/i.test(name))) {
     let manifest;
     try { manifest = JSON.parse(read(at).replace(/^\uFEFF/, '')); } catch { continue; }
-    if (manifest?.v_noacg?.format === 'noacg-graphic' && inOurForm(besideOf(dirOf(at)))) { ours.add(dirOf(at)); own = true; continue; }
+    if (manifest?.v_noacg?.format === 'noacg-graphic' && inOurForm(besideOf(dirOf(at)))) { folders.add(dirOf(at)); continue; }
     const main = typeof manifest?.main === 'string' && local(at, manifest.main);
-    if (main && all.has(main)) found.push({ format: 'ograf', at, title: shorten(text(String(manifest.name ?? '')) ?? baseOf(at).replace(/\.ograf\.json$/i, '')) });
+    if (main && all.has(main)) templates.push({ format: 'ograf', at, title: shorten(text(String(manifest.name ?? '')) ?? baseOf(at).replace(/\.ograf\.json$/i, '')) });
   }
   for (const at of names.filter((name) => /\.html?$/i.test(name) && !/(^|\/)controlpanel\.html$/i.test(name))) {
     const folder = dirOf(at);
     const page = read(at);
-    if (ours.has(folder) || (inOurForm(besideOf(folder)) && OURS.test(page))) { own = true; continue; }
+    if (folders.has(folder) || (inOurForm(besideOf(folder)) && OURS.test(page))) { ours.push(at); continue; }
     const scripts = () => [...page.matchAll(/<script\b[^<>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local(at, address)).filter((name) => name && all.has(name));
     const texts = [page, ...(DEFINITION.test(page) ? [] : scripts().map(read))];
     const holds = texts.find((one) => DEFINITION.test(one));
     const named = (titleText(/<title>([^<]*)/i.exec(page)?.[1] ?? '') || null) ?? baseOf(at).replace(/\.html?$/i, '');
-    if (holds === undefined) {
-      const plays = pages !== 'none' && forPlayout(texts);
-      if (plays || pages === 'any') others.push({ plays, one: { format: 'html', at, title: shorten(named) } });
-      continue;
-    }
+    if (holds === undefined) { others[forPlayout(texts)].push({ format: 'html', at, title: shorten(named) }); continue; }
     const said = /["']?description["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')/.exec(holds.slice(holds.search(DEFINITION)));
-    found.push({ format: 'spx', at, title: shorten(text(said?.[1] ?? said?.[2]) ?? named) });
+    templates.push({ format: 'spx', at, title: shorten(text(said?.[1] ?? said?.[2]) ?? named) });
   }
-  if (!found.length && !own) for (const plays of [true, false]) found.push(...others.filter((one) => one.plays === plays).map(({ one }) => one));
-  return found;
+  return { templates, pages: [...others.true, ...others.false], ours };
 }
 
 /** The largest page, script or manifest that is read. Pictures and typefaces can be written into one. */
@@ -135,18 +143,19 @@ function* pagesIn(folder) {
   }
 }
 /** One that is too large to be read counts as somebody's own, so that no tool writes into it. */
-const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? 'SPXGCTemplateDefinition' : readFileSync(at, 'utf8'); } catch { return ''; } };
+const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? 'SPXGCTemplateDefinition' : inLetters(readFileSync(at)); } catch { return ''; } };
 
 /** The same for a folder of a project.
- *  @param {boolean} [pages] whether one that is only a page for playout counts too, where there is no other
+ *  @param {boolean} [any] whether a page that says nothing of itself counts too, where there is no other and nothing of NoaCG's
  *  @returns {{ format: string, at: string, title: string }|null} the highest of them */
-function templateAt(folder, pages = false) {
+function templateAt(folder, any = false) {
   const has = (name) => existsSync(path.join(folder, name));
   let plain = null;
   for (const names of pagesIn(folder)) {
-    const [one] = templatesIn(names, readsIn(folder), has, pages ? 'playout' : 'none');
-    if (one && one.format !== 'html') return one;
-    plain ??= one;
+    const { templates, pages, ours } = sorted(names, readsIn(folder), has);
+    if (templates.length) return templates[0];
+    if (ours.length) any = false;
+    if (any) plain ??= pages[0];
   }
   return plain ?? null;
 }
@@ -172,10 +181,11 @@ function isStill(project, name, { at }) {
 export function knownIn(project, { elsewhere = {}, ours = [] } = {}) {
   const found = Object.fromEntries(Object.entries(elsewhere).filter(([name, note]) => isStill(project, name, note)));
   const names = graphicsIn(project, Object.keys(found));
-  // A page says little of itself, so it is looked for only where one came in: an agent can make a copy of that.
-  const pages = Object.values(elsewhere).some(({ format }) => format === 'html');
+  // A page says little of itself. Where one came in an agent can make a copy of it, so there every page counts that is
+  // not in NoaCG's form and was not there before.
+  const any = Object.values(elsewhere).some(({ format }) => format === 'html');
   if (Object.keys(elsewhere).length) for (const name of names) {
-    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name), pages);
+    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name), any);
     if (one) found[name] = one;
   }
   return { names, elsewhere: found, noted: Object.keys(elsewhere) };

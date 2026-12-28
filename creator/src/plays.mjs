@@ -176,9 +176,10 @@ export const ografPlayer = `(size) => (${asOgraf})((${around})(), size)`;
 function asServer({ offer }, { has, inForm, send }) {
   // Many templates look for these to know that they are on air, and show their own test buttons without them.
   window.caspar = window.casparcg = {};
-  const call = (name) => (has(name) ? (0, eval)(`${name}()`) : undefined);
+  // Each is a call of its own there: a fault in one does not keep the next from it.
+  const call = async (name) => (has(name) ? (0, eval)(`${name}()`) : undefined);
   let fresh = true;
-  const tell = (what) => { if (what && has('update')) return send(inForm(what.form, what.values)); return undefined; };
+  const tell = async (what) => { if (what && has('update')) return send(inForm(what.form, what.values)); return undefined; };
   offer({
     // The server loads the page for each new Play. Who asked hears of that, and asks again.
     async play(what) { if (!fresh) { location.reload(); return false; } fresh = false; await Promise.all([tell(what), call('play')]); return true; },
@@ -340,10 +341,12 @@ function typedFor({ key, type }, schema, starts, wanted) {
  *  "undefined" there. One that goes through all that it gets does not need them. */
 function pageValues({ fields, starts, schema, form, lists }, wanted) {
   const typed = fields.filter(({ key }) => Object.hasOwn(wanted, key));
+  /** An example shows in which form the page wants a value. */
+  const like = (start, value) => (typeof start?.text === 'string' ? { ...start, text: value } : typeof start === 'number' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value);
   const values = {
     ...starts,
     ...(typed.length && !schema && !lists && Object.fromEntries(fields.filter(({ key, unknown }) => !unknown && !Object.hasOwn(starts, key)).map(({ key, value }) => [key, value]))),
-    ...Object.fromEntries(typed.map((one) => [one.key, typedFor(one, schema, starts, wanted)])),
+    ...Object.fromEntries(typed.map((one) => { const value = typedFor(one, schema, starts, wanted); return [one.key, schema ? value : like(own(starts, one.key), value)]; })),
   };
   // A list or a table has no place in the older form.
   const all = form === 'xml' ? Object.fromEntries(Object.entries(values).map(([key, value]) => [key, record(value).text ?? value]).filter(([, value]) => typeof value !== 'object')) : values;

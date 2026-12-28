@@ -525,6 +525,8 @@ test('a page gets nothing before the person typed, and then what it needs', () =
   const examples = '{"f0":{"text":"A"},"rows":[1]}';
   assert.deepEqual(values({ examples }, {}), { form: 'json', values: { f0: { text: 'A' }, rows: [1] } });
   assert.deepEqual(values({ examples, form: 'xml' }, {}), { form: 'xml', values: { f0: 'A' } });
+  // They show how the page wants a value.
+  assert.deepEqual(values({ examples: '{"f0":{"text":"A","kind":1},"f1":3,"late":4}' }, { f0: 'B', f1: '5', late: 'x' }).values, { f0: { text: 'B', kind: 1 }, f1: 5, late: 'x' });
   const schema = { gddPlayoutOptions: { client: { dataformat: 'casparcg-xml' } }, properties: { name: { type: 'string', default: 'A' }, n: { type: 'integer', maximum: 9 }, rows: { type: 'array', default: [1] }, side: { type: 'string', enum: ['l', 'r'] } } };
   const about = { said: JSON.stringify(schema) };
   assert.deepEqual(values(about, { n: '12', side: 'r', f0: 'no' }), { form: 'xml', values: { name: 'A', n: 9, side: 'r' } });
@@ -553,9 +555,39 @@ test('a page is called as CasparCG calls it, whatever its functions are', async 
     assert.equal(await run(presses('play', null)), false, 'the page loads for each new Play');
     assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['update', JSON.stringify(json.values)], ['play'], ['update', '<templateData><componentData id="a&quot;b"><data id="text" value="&lt;A&gt; &amp; &quot;B&quot;&#10;C"/></componentData></templateData>'], ['next'], ['stop'], ['reload']]);
   }
+  // A fault in one does not keep the next from it, and is told.
+  const faulty = served('function update() { throw new Error("no such element"); } function play() { calls.push("play"); }');
+  await faulty.run(presses('play', { form: 'json', values: { f0: 'x' } }));
+  assert.match(faulty.run('creatorTemplate.said().faults.join()'), /no such element/);
+  assert.deepEqual(faulty.calls, ['play']);
   // One without any of them plays by itself.
   const { run, calls } = served('function stop() { /* nothing */ }');
   assert.deepEqual([await run(presses('play', null)), calls.length, await run('window.caspar === window.casparcg')], [true, 0, true]);
+});
+
+test('a page that was busy for once while Creator listened gets its fields and plays, and only once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const graphic = { name: 'a', origin: 'http://a', address: 'http://a/a.html', changes: 0, elsewhere: { format: 'html', came: 'a.zip', out: [] }, missing: () => [] };
+  const silent = new Promise(() => {});
+  // The window that listens cannot be made, it answers too late, or the page on the picture does.
+  for (const late of ['window', 'ear', 'picture']) {
+    const { run, calls } = served('function update() { calls.push("no"); } function play() { calls.push("in"); }');
+    let [left, listened] = [1, 0];
+    const busy = (where) => late === where && (left -= 1) === 0;
+    const ear = async () => {
+      if (busy('window')) throw new Error('No window');
+      return { isDestroyed: () => false, destroy() {}, loadURL: async () => {}, webContents: { forcefullyCrashRenderer() {}, executeJavaScript: async (script) => { if (script === '1') return 1; listened += 1; return busy('ear') ? silent : said({ seen: [one('f0', 'Lee')] }); } } };
+    };
+    const frame = { executeJavaScript: async (script) => (/^globalThis\.creatorBegun === \d+$/.test(script) && busy('picture') ? silent : structuredClone(await run(/readyState/.test(script) ? /creatorBegun = \d+/.exec(script)[0] : script))) };
+    const templates = new Templates({ frame: () => frame, window() {}, ear, folder: '', onChange() {} });
+    templates.follow([graphic]);
+    let done = false;
+    void templates.loaded(graphic).then(() => { done = true; });
+    for (let i = 0; i < 100 && !done; i += 1) { t.mock.timers.tick(500); await new Promise((resolve) => { setImmediate(resolve); }); }
+    const { fields, wrong } = templates.of(graphic).controls;
+    assert.deepEqual([fields.map(({ title, value }) => [title, value]), wrong, listened], [[['f0', 'Lee']], undefined, late === 'ear' ? 2 : 1], late);
+    assert.deepEqual([...calls], ['in'], late);
+  }
 });
 
 test('a page in older letters is read as they are, and who listens to it leaves no word of what is missing', async (t) => {

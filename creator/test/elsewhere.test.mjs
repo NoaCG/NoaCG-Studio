@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import JSZip from 'jszip';
-import { asksFor, formOf, isForeign, keepZip, knownIn, leftOut, outAgain, strangeIn, templatesIn, topOf, touchesForeign } from '../src/elsewhere.mjs';
+import { asksFor, formOf, inLetters, isForeign, keepZip, knownIn, leftOut, outAgain, sorted, strangeIn, topOf, touchesForeign } from '../src/elsewhere.mjs';
 import { readZip } from '../src/zip.mjs';
 
 let root;
@@ -18,7 +18,7 @@ const zipOf = (files, options = {}) => {
   for (const [name, data] of Object.entries(files)) zip.file(name, data, { createFolders: false, ...options });
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', platform: 'UNIX' });
 };
-const found = (files) => templatesIn(Object.keys(files), (name) => files[name]).map(({ format, at, title }) => [format, at, title]);
+const found = (files) => sorted(Object.keys(files), (name) => files[name]).templates.map(({ format, at, title }) => [format, at, title]);
 const page = (definition, rest = '') => `<html><head><title>From the title</title>${rest}<script>window.SPXGCTemplateDefinition = ${definition};</script></head><body></body></html>`;
 
 test('a ZIP that wants more than its place is refused as a whole', async () => {
@@ -203,28 +203,40 @@ test('a page made to be slow to read is read at once', () => {
 const CALLS = '<script>const play = () => {}; window["update"] = (text) => {};</script>';
 
 test('a page counts only where nothing says more, and those for playout come first', () => {
-  const look = (files, pages) => templatesIn(Object.keys(files), (name) => files[name], undefined, pages).map(({ format, at, title }) => [format, at, title]);
+  const look = (files) => { const { templates, pages, ours } = sorted(Object.keys(files), (name) => files[name]); return [...[templates, pages].map((all) => all.map(({ at }) => at)), ours]; };
   const files = { 'about.html': '<title>About &amp; more</title>', 'strap.htm': CALLS, 'controlpanel.html': CALLS, 'far/bug.html': '<script src="../js/bug.js"></script>', 'js/bug.js': 'webcg.on("play", go)', 'gdd.html': '<script name="graphics-data-definition">{}</script>' };
-  assert.deepEqual(look(files), []);
-  assert.deepEqual(look(files, 'playout'), [['html', 'strap.htm', 'strap'], ['html', 'far/bug.html', 'bug'], ['html', 'gdd.html', 'gdd']]);
-  assert.deepEqual(look(files, 'any').map(([, at]) => at), ['strap.htm', 'far/bug.html', 'gdd.html', 'about.html']);
+  const pages = ['strap.htm', 'far/bug.html', 'gdd.html', 'about.html'];
+  assert.deepEqual(look(files), [[], pages, []]);
+  assert.deepEqual(sorted(['about.html'], () => files['about.html']).pages, [{ format: 'html', at: 'about.html', title: 'About & more' }]);
   // One of the two functions is in many a page with a video in it.
-  assert.deepEqual(look({ 'a.html': '<script>function play() { video.play(); } if (window.update == null) go()</script>' }, 'playout'), []);
-  assert.deepEqual(look({ ...files, 'spx/a.html': page('{}') }, 'any').map(([format]) => format), ['spx']);
-  assert.deepEqual(look({ ...files, 'x/a.html': '<meta name="noacg-project-format">', 'x/css/template.css': '', 'x/js/template.js': '' }, 'any'), [], 'NoaCG’s own is none, and says what the rest is');
+  assert.deepEqual(look({ 'a.html': '<script>function play() { video.play(); } if (window.update == null) go()</script>', 'b.html': CALLS })[1], ['b.html', 'a.html']);
+  assert.deepEqual(look({ ...files, 'spx/a.html': page('{}') }), [['spx/a.html'], pages, []]);
+  assert.deepEqual(look({ ...files, 'x/a.html': '<meta name="noacg-project-format">', 'x/css/template.css': '', 'x/js/template.js': '' }), [[], pages, ['x/a.html']]);
 });
 
-test('in a project only a copy of such a page is found, and a real template goes first', () => {
+test('a page is read in the letters that it has', () => {
+  const words = 'Päivä „1“ €';
+  const old = Buffer.from([0x50, 0xe4, 0x69, 0x76, 0xe4, 0x20, 0x84, 0x31, 0x93, 0x20, 0x80]);
+  const [little, big] = [Buffer.from(`\ufeff${words}`, 'utf16le'), Buffer.from(`\ufeff${words}`, 'utf16le').swap16()];
+  for (const bytes of [Buffer.from(words), Buffer.from(`\ufeff${words}`), old, little, big]) assert.equal(inLetters(bytes), words);
+  assert.equal(inLetters(old, 'windows-1252'), words);
+  assert.equal(inLetters(old, 'no such letters'), words);
+  assert.equal(inLetters(Buffer.concat([Buffer.from('<meta charset="iso-8859-5">'), Buffer.from([0xb4])])).at(-1), 'Д');
+  assert.equal(inLetters(Buffer.alloc(0)), '');
+});
+
+test('beside such a page every other counts that is new and not in NoaCG’s form, and a real template goes first', () => {
   const put = (name, data) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), data); };
   for (const name of ['came', 'copy', 'mine']) put(`${name}/a.html`, CALLS);
   put('pack/index.html', CALLS);
   put('pack/spx/a.html', page('{ "description": "A" }'));
   put('page/a.html', '<p>Only words</p>');
+  for (const [name, words] of [['a.html', '<meta name="noacg-project-format">'], ['css/template.css', ''], ['js/template.js', ''], ['more/b.html', CALLS]]) put(`made/${name}`, words);
   assert.deepEqual(Object.keys(strangeIn(root)), ['pack'], 'a folder that is opened is not looked through for pages');
   const note = (format) => ({ format, at: 'a.html', title: 'A' });
   const known = (format) => Object.entries(knownIn(root, { elsewhere: { came: note(format) }, ours: ['mine'] }).elsewhere).map(([name, one]) => [name, one.format, one.at]);
   assert.deepEqual(known('spx'), [['came', 'spx', 'a.html'], ['pack', 'spx', 'spx/a.html']]);
-  assert.deepEqual(known('html'), [['came', 'html', 'a.html'], ['copy', 'html', 'a.html'], ['pack', 'spx', 'spx/a.html']]);
+  assert.deepEqual(known('html'), [['came', 'html', 'a.html'], ['copy', 'html', 'a.html'], ['pack', 'spx', 'spx/a.html'], ['page', 'html', 'a.html']]);
   assert.deepEqual([undefined, {}, { a: note('ograf') }, { a: note('ograf'), b: note('html') }].map(formOf), [1, 2, 2, 3]);
 });
 

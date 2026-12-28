@@ -56,21 +56,23 @@ export class Templates {
       if (elsewhere?.format !== 'html' || !one?.controls || JSON.stringify(one.fields) === JSON.stringify(fields)) continue;
       // The person named a field, or took one away.
       one.fields = fields;
-      void this.#heard.get(origin)?.done.catch(() => null).then((said) => { one.controls = pageControls(said, fields); this.onChange(); });
+      void this.#heard.get(origin)?.done.then((said) => { one.controls = pageControls(said, fields); this.onChange(); }).catch(() => {});
     }
     for (const all of [this.#all, this.#tries, this.#heard]) for (const origin of all.keys()) if (!graphics.some((one) => one.origin === origin)) all.delete(origin);
   }
 
-  /** The controls of a graphic, or null when its page did not answer. */
+  /** The controls of a graphic, or null when its page did not answer. Throws when it is the computer's fault. */
   async #controlsOf(page, { origin, changes, address, width, height, elsewhere: { format, manifest, fields } }) {
     if (format === 'ograf') return ografControls(manifest);
     if (format === 'html') {
       if (this.#heard.get(origin)?.changes !== changes) {
-        const done = this.#listening.then(() => this.#listen(address, width, height));
-        this.#listening = done.catch(() => {});
-        this.#heard.set(origin, { changes, done });
+        // A computer that was busy for once is no fault of the page.
+        const done = this.#listening.then(async () => await this.#listen(address, width, height) ?? await this.#listen(address, width, height));
+        const one = { changes, done };
+        this.#listening = done.catch(() => { if (this.#heard.get(origin) === one) this.#heard.delete(origin); });
+        this.#heard.set(origin, one);
       }
-      return pageControls(await this.#heard.get(origin).done.catch(() => null), fields);
+      return pageControls(await this.#heard.get(origin).done, fields);
     }
     const said = await ask(page, reads());
     return said === undefined ? null : spxControls(said);
@@ -122,9 +124,13 @@ export class Templates {
     const mark = this.#marks += 1;
     const begun = await ask(frame, `document.readyState === 'complete' && !globalThis.creatorBegun && (globalThis.creatorBegun = ${mark})`);
     if (begun !== mark && begun !== undefined) return;
-    const controls = begun === undefined ? null : await this.#controlsOf(frame, graphic);
-    // Listening takes a while, and the page can have loaded again since.
-    if (controls && elsewhere.format === 'html' && await ask(frame, `globalThis.creatorBegun === ${mark}`) !== true) return;
+    let controls = begun === undefined ? null : await this.#controlsOf(frame, graphic).catch(() => null);
+    if (controls && elsewhere.format === 'html') {
+      // Listening takes a while, and the page can have loaded again since. Without an answer it is only busy.
+      const still = await ask(frame, `globalThis.creatorBegun === ${mark}`);
+      if (still === undefined) controls = null;
+      else if (still !== true) return;
+    }
     if (!controls) {
       // A page that was busy for once is asked again, as long as it is there. One that has loaded since has a mark of its own.
       await later(LATER);

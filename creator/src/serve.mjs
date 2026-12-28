@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { withFrameClient } from '@noacg/cli/dist/preview/frame.js';
 import { FRAME_FEATURES } from '@noacg/cli/dist/preview/page.js';
-import { READ } from './elsewhere.mjs';
+import { inLetters, lettersOf, READ } from './elsewhere.mjs';
 import { ografPlayer, pageServer, spxServer } from './plays.mjs';
 
 const TYPES = {
@@ -38,14 +38,6 @@ function before(page, script) {
   const at = /<head\b[^<>]*>/i.exec(page) ?? /<html\b[^<>]*>/i.exec(page) ?? /^\s*<!doctype[^<>]*>/i.exec(page);
   const end = at ? at.index + at[0].length : 0;
   return `${page.slice(0, end)}<script>${script}</script>${page.slice(end)}`;
-}
-
-/** The letters that a page says it is written in. */
-const lettersOf = (bytes) => /<meta\b[^<>]*\bcharset\s*=\s*["']?([\w-]{1,40})/i.exec(bytes.toString('latin1'))?.[1];
-/** The answer is in UTF-8 whatever the file is in. An older one without a word about it is mostly from Windows. */
-function inLetters(bytes, letters) {
-  for (const [one, fatal] of [['utf-8', true], [letters, false], ['windows-1252', false]]) try { return new TextDecoder(one, { fatal }).decode(bytes); } catch { /* not in these */ }
-  return bytes.toString('utf8');
 }
 
 /** The size that an OGraf graphic asks for. */
@@ -127,6 +119,7 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
     if (written) {
       const bytes = await fs.readFile(file);
       if (first) letters = lettersOf(bytes);
+      // The answer is in UTF-8 whatever the file is in.
       const text = note.format === 'spx' && !/\.css$/i.test(file) ? besideItself(inLetters(bytes, letters)) : inLetters(bytes, letters);
       return void response.end(first ? withFrameClient(before(text, `(${note.format === 'spx' ? spxServer : pageServer})()`), embedIn) : text);
     }
