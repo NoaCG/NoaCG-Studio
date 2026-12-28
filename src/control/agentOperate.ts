@@ -24,7 +24,7 @@ import type { PanelCapability, PanelGraphic, PanelOffer } from './panelActions';
 import { cueKind, isGraphicCue } from '../model/controlCue.ts';
 import { playsOut, readAuto } from '../model/cueEnd.ts';
 import { overlayBoundValues, type JsonValue } from '../model/productionData.ts';
-import { ALL_OUT_ROWS_PER_WINDOW, BURST_WINDOW_MS, allOutWaves } from './allOut.ts';
+import { BURST_WINDOW_MS, allOutWaves } from './allOut.ts';
 import { clearAllCueBatches } from './cueItems.ts';
 import { withEnds, type FolderEnds } from './folderEnds.ts';
 import { canonicalJson } from '../model/ografTyped.ts';
@@ -236,7 +236,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
         return page.air && !page.air.known() ? said('unknown', 'The page has not read what is on air.') : said('ran', 'No graphic was up.');
       }
       // In the page's own waves: a stop and its marker each, so the user's next presses keep their room.
-      const waves = allOutWaves(up.map(() => 2), Math.max(10, ALL_OUT_ROWS_PER_WINDOW - 2 * (ending?.graphics.length ?? 0)));
+      const waves = allOutWaves([2 * (ending?.graphics.length ?? 0), ...up.map(() => 2)]).slice(1);
       const done = [];
       for (let wave = 0; wave <= waves[waves.length - 1]; wave += 1) {
         if (wave > 0) await new Promise((resolve) => setTimeout(resolve, BURST_WINDOW_MS));
