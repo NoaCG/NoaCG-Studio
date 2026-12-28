@@ -1069,6 +1069,11 @@ the server, and the machine that owns the file plays it. Nothing is uploaded, ev
   it there too. **All out** sends one Out per server cue the rundown has up, each on its own
   channel and layer, and no channel-wide `CLEAR`: another client's layers on the same server are
   not the rundown's to clear.
+- **All out and a Take still out** (issue #4694). A Take pressed before All out and not answered yet
+  is taken off too. One that has not left the page is never sent. For one that has, a CasparCG layer
+  gets a `clear` and an OBS source an `out` in the press itself: the Bridge runs one slot's commands in
+  the order they came, so it lands behind that Take and ahead of the next one. On vMix the cut waits
+  its turn on the player and names the playback the Take's own answer gave.
 - **What the page believes, and what the server says** (phase 2 of `CLIP_PLAYBACK_PLAN.md`,
   2026-09-28). An accepted command marks the row ON AIR at once; a refused one never marks it, and
   the note line says which hop refused and why. Then the server has the last word: while the

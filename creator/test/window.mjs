@@ -491,6 +491,71 @@ async function studio() {
   await window.keyboard.press('Escape');
 }
 
+/** A transition graphic becomes the movie that OBS or CasparCG plays over a cut. */
+async function stinger() {
+  const wipe = path.join(root, 'Stings', 'wipe');
+  fs.cpSync(path.join(root, 'ready', 'wipe'), wipe, { recursive: true });
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, path.dirname(wipe));
+  await window.click('#home');
+  await window.click('#folder');
+  await until(async () => (await view()).project?.name, 'Stings');
+  await until(async () => (await view()).graphics.length, 1);
+  await window.click('#tostudio');
+  if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
+  await window.click('#stinger');
+  await window.selectOption('#sting [aria-label="Program"]', 'casparcg');
+  await window.selectOption('#sting [aria-label="Frame rate of the show"]', '50i');
+  // A sound that is longer than the movie would be cut off, so there is no movie.
+  const sound = path.join(root, 'whoosh.wav');
+  const seconds = (n) => { const data = Buffer.alloc(48_000 * 2 * n); const head = Buffer.alloc(44); head.write('RIFF'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); [[16, 16, 4], [1, 20, 2], [1, 22, 2], [48_000, 24, 4], [96_000, 28, 4], [2, 32, 2], [16, 34, 2]].forEach(([value, at, size]) => head.writeUIntLE(value, at, size)); head.write('data', 36); head.writeUInt32LE(data.length, 40); return Buffer.concat([head, data]); };
+  fs.writeFileSync(sound, seconds(9));
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, sound);
+  await window.click('#sting button:has-text("Add a sound")');
+  await window.waitForSelector('#sting .sound:has-text("whoosh.wav")');
+  const movie = path.join(root, 'Wipe.mov');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, movie);
+  await see('8a stinger');
+  await window.click('#sting button:has-text("Save the movie")');
+  await window.waitForSelector('#sting button:has-text("Stop")');
+  await see('8b drawing');
+  // It can be stopped, also when the list is closed.
+  await window.keyboard.press('Escape');
+  await window.waitForSelector('#drawing:has-text("Drawing")');
+  await see('8b2 drawing, list closed');
+  await window.click('#drawing button');
+  await until(() => window.isVisible('#drawing'), false, 60);
+  await window.click('#tostudio');
+  await window.waitForSelector('#sting button:has-text("Save the movie")');
+  assert.equal(await window.innerText('#stingtold'), '');
+  await window.focus('#stingsave');
+  await window.keyboard.press('Enter');
+  await window.waitForSelector('#sting button:has-text("Stop")');
+  await until(() => window.evaluate(() => document.activeElement.id), 'stingsave');
+  // What came of it waits there for the person.
+  await window.keyboard.press('Escape');
+  await window.waitForSelector('#drawing:has-text("No stinger of “Wipe” yet")', { timeout: 120_000 });
+  await window.click('#tostudio');
+  await window.waitForSelector('#sting .bad:has-text("The sound is 9000 ms")', { timeout: 120_000 });
+  assert.equal(await window.locator('#sting button:has-text("Let the agent repair it")').count(), 0, 'the sound is the person’s');
+  assert.equal(fs.existsSync(movie), false);
+  // The note goes when it was read.
+  await window.waitForSelector('#drawing', { state: 'hidden' });
+  assert.equal(await window.inputValue('#stingrate'), '50i', 'the list forgot what was chosen');
+  await see('8c refused');
+  await window.click('#sting button:has-text("Remove")');
+  await window.waitForSelector('#sting button:has-text("Add a sound")');
+  await window.click('#sting button:has-text("Save the movie")');
+  await window.waitForSelector('#sting:has-text("Saved as Wipe.mov")', { timeout: 120_000 });
+  await window.waitForSelector('#sting:has-text("CasparCG, on a 1080i5000 channel")');
+  await window.click('#sting button:has-text("Copy the steps")');
+  assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /LOADBG 1-10 .* "Wipe"/);
+  assert.ok(fs.statSync(movie).size > 100_000);
+  await window.locator('#sting button:has-text("Copied")').scrollIntoViewIfNeeded();
+  await see('8d stinger saved');
+  assert.ok(await window.locator('#studio').evaluate((list) => list.scrollWidth <= list.clientWidth), 'the list of Studio is cut at the side');
+  await window.keyboard.press('Escape');
+}
+
 /** What a person brings: files, a table, templates, speech and a project of an earlier version. */
 async function own() {
   await window.click('#strip button:has-text("Strap")');
@@ -673,7 +738,7 @@ async function own() {
 
 try {
   if (pictures) fs.mkdirSync(pictures, { recursive: true });
-  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920'), rankedTable()]);
+  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920'), graphic('wipe', 'Wipe', '--type', 'transition'), rankedTable()]);
   const part = (...name) => fs.readFileSync(path.join(reporter, ...name), 'utf8');
   const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
   fs.mkdirSync(path.join(root, 'old', id), { recursive: true });
@@ -1229,6 +1294,7 @@ try {
   await until(mode, 'ask');
   await visit('From a friend');
   await until(mode, 'auto');
+  await stinger();
   await visit(ours);
   await window.click('#auto');
   // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.

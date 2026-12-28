@@ -46,6 +46,7 @@
 // (control/hostedControl.ts, control/controlModel.ts) arrive through `io`. Runtime imports carry `.ts`
 // so Node resolves them (scripts/graphic-verbs.test.mjs); everything else is a type.
 
+import type { TakesCut } from './serverTakesOut';
 import type { ShowCue } from '../model/shows';
 import type { ControlButton, PressSend } from './controlModel';
 import type { ControlSendItem } from './hostedControl';
@@ -315,7 +316,8 @@ export interface GraphicPage {
   /** All out's other halves: stop every folder still being sent, clear what no cue names. */
   /** Stop every folder's Take and send what On Out messages they owe; answers the failures. */
   stopFolders: () => Promise<string[]> | void;
-  outUnnamed: () => Promise<void>;
+  /** `cut`: the slots, by address, that All out has cut already. */
+  outUnnamed: (cut?: ReadonlySet<string>) => Promise<void>;
   /** Clear this rundown's places on an OGraf server, all at once (control/ografVerbs.ts `clearOgraf`):
    *  each that did not clear, in words. Never waited for: one clear there may take 7 s. */
   clearOgraf?: () => Promise<string[]>;
@@ -427,7 +429,7 @@ export interface GraphicVerbs {
   out: (sel: VerbSelection) => Promise<void>;
   takeOff: (graphic: string) => Promise<void>;
   outGraphic: (graphic: string) => Promise<DockOutcome>;
-  allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }) => Promise<void>;
+  allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<void>;
   /** `named`: the cue a panel key was drawn for (control/panelActions.ts), held to as the selection's
    *  own cue is, for a layer whose cue the selection could not draw. */
   event: (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>) => Promise<PressDone>;
@@ -1693,7 +1695,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Clear the screen: every server cue this page put up goes off where it was taken, then whatever
    *  plays on a slot this rundown uses that no cue names, then every graphic this page or the
    *  server's heads say is up, in one send. */
-  const allOut: GraphicVerbs['allOut'] = async server => {
+  const allOut: GraphicVerbs['allOut'] = async (server, takes) => {
     if (!session.alive()) return;
     // Nothing pressed before the panic is sent after it, and a press made while All out cuts the
     // server's layers below is a press made after it (#2655 R7a): the line is drawn here, first.
@@ -1706,11 +1708,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const oscOuts = p.stopFolders();
     const ografCleared = p.clearOgraf?.();
     let ografFailures: string[] = [];
+    let takeFailures: string[] = [];
     let graphicSaid = '';
     // The panic control cuts, as it always did, whatever fade out a clip is set to.
     const cutFailures: string[] = [];
     let lastCutNote = '';
+    const beside: Promise<string | null>[] = [];
     for (const layer of p.livePlayoutLayers) {
+      const how = takes?.of(layer.cue);
+      if (how === 'cut') continue;
+      if (server && how === 'beside') {
+        beside.push(server.cut(layer.cue).then((cut) => (cut && !cut.ok ? cut.note : null)));
+        continue;
+      }
       if (!server) {
         await p.playoutVerb(layer.cue, 'out', 'All out', { cut: true });
         continue;
@@ -1727,7 +1737,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const report = async (graphicFailure?: string) => {
       if (graphicFailure) graphicSaid = graphicFailure;
       const oscFailures = (await oscOuts) ?? [];
-      const said = [...cutFailures, ...oscFailures, ...ografFailures, graphicSaid].filter(Boolean).join(' ');
+      const said = [...cutFailures, ...takeFailures, ...oscFailures, ...ografFailures, graphicSaid].filter(Boolean).join(' ');
       const note = (said && unloaded ? `${said.replace(/\.?$/, '.')} ${unloaded}` : said || unloaded) || lastCutNote;
       if (note) (server?.report ?? s.note)(note);
     };
@@ -1735,7 +1745,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       ografFailures = failures;
       if (failures.length) return report();
     });
-    await p.outUnnamed();
+    void takes?.failed.then((failures) => {
+      takeFailures = failures;
+      if (failures.length) return report();
+    });
+    for (const cut of beside) void cut.then((failure) => {
+      if (!failure) return;
+      cutFailures.push(failure);
+      return report();
+    });
+    await p.outUnnamed(takes?.slots);
     // WHAT THE SERVER SAYS IS ON, not only what this page believes (AC-13): a graphic whose cue
     // marker went missing, or one a renderer kept across a republish, is cleared too.
     const cleared = allOutTargets({
