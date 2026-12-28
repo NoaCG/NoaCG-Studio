@@ -223,7 +223,9 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await pinned.getByTestId('pin-play').click();
   await expect(noteOf('was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
   await expect(chip).toContainText('nothing on air');
-  // Take in the rundown the same way.
+  // Take in the rundown the same way, once the button has stood for longer than a press meant for
+  // the old one is ignored: dropping the Play turned it back (takeTurned.ts TURN_HOLD_MS, #4835).
+  await op.waitForTimeout(1000);
   await op.getByTestId('verb-take').click();
   await expect(noteOf('Take was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
   await expect(chip).toContainText('nothing on air');
