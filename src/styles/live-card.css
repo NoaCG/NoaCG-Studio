@@ -15,9 +15,11 @@
 
 /* The state, in words in a filled block, the same on a card and on a pinned cue's chip. */
 .pd-card-state, .pd-card-stack .pd-pin-dot::before { display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; font-weight: 600; color: var(--quiet); white-space: nowrap; }
-.pd-card-state { box-sizing: border-box; height: 28px; padding: 0 6px; font-size: 12px; overflow: hidden; }
+.pd-card-state { box-sizing: border-box; height: 28px; padding: 0 4px; font-size: 12px; line-height: 1; text-align: center; white-space: normal; overflow: hidden; }
 .pd-card.live .pd-card-state { border-color: var(--quiet); color: var(--text); }
 .pd-card.live:not(.local) .pd-card-state, .pd-card-stack:not(.local) .pd-pin-chip.live .pd-pin-dot::before { background: var(--up); border-color: var(--up); color: #fff; text-transform: uppercase; letter-spacing: 0.03em; }
+/* Out of hearing it is what was last heard, which is no sure thing: the same red, not filled. */
+.pd-card.live.unheard:not(.local) .pd-card-state { background: none; color: var(--text); text-transform: none; letter-spacing: 0; }
 .pd-card-stack .pd-pin-dot { width: auto; height: auto; border: 0; border-radius: 0; background: none; }
 .pd-card-stack .pd-pin-dot::before { content: 'Off air'; width: 47px; height: 20px; font-size: 11px; }
 .pd-card-stack .pd-pin-chip.live .pd-pin-dot { background: none; }
@@ -46,9 +48,10 @@
 .pd-card-tools .quiet:hover:not(:disabled) { color: var(--text); }
 
 .pd-card .pd-card-step { width: 28px; padding: 0; font-size: 15px; background: none; }
-.pd-card-value { width: 34px; font-size: 16px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card-value { width: 38px; font-size: 16px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-card-value.long { width: 84px; }
 .pd-card-value.small { font-size: 12px; }
+.pd-card-value.tiny { font-size: 10px; }
 .pd-card .pd-action { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* The press a team's row is for (a Goal), brighter than the ± beside it that corrects in silence. */
 .pd-card-raises { display: inline-flex; min-width: 0; }
@@ -89,7 +92,7 @@
 .pd-card.band .pd-card-main { width: 128px; row-gap: 3px; }
 .pd-card.band .pd-live-name { flex: 0 0 100%; line-height: 16px; }
 .pd-card.band .pd-card-state { width: 100%; }
-.pd-card.band .pd-card-cue { order: 1; width: 100%; line-height: 28px; }
+.pd-card.band .pd-card-cue { order: 1; width: 100%; height: 28px; line-height: 28px; }
 .pd-card.band :is(.pd-card-play, .pd-card-out) { flex: 1 1 0; }
 .pd-card.band .pd-card-body { padding-left: 11px; border-left: 1px solid var(--border); }
 .pd-card-body > .pd-card-now { flex: 0 0 100%; height: 16px; line-height: 16px; }

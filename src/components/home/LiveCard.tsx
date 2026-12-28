@@ -78,7 +78,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       <span key={field.key} className="pd-card-figure" data-testid={`live-number-${field.key}`}>
         {words && <span className="pd-card-caption">{words}</span>}
         {press(-1)}
-        <span className={`pd-card-value${String(field.defaultValue).length > 5 ? ' long' : ''}${value.length > 3 ? ' small' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
+        <span className={`pd-card-value${String(field.defaultValue).length > 5 ? ' long' : ''}${value.length > 5 ? ' tiny' : value.length > 3 ? ' small' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
         {press(1)}
       </span>
     );
@@ -98,8 +98,8 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const plays = block.plays?.list ?? [];
   // Only figures: they stand side by side as cells, where rows with buttons need a line each.
   const cells = layout.teams.length > 0 && layout.teams.every((t) => t.sections.length === 0 && t.numbers.length === 1);
-  // Teams make a band, the cue's state, Play and Out one block at its left. Several Plays by name need a line of their own.
-  const shape = layout.teams.length === 0 ? 'line' : plays.some((p) => p.name) ? 'stack' : 'band';
+  // Teams make a band, the state, Play and Out one block at its left. With cues to tell apart, those need a line of their own.
+  const shape = layout.teams.length === 0 ? 'line' : out && (card.cue !== null || plays.some((p) => p.name)) ? 'stack' : 'band';
   const columns = cells ? null : layout.columns;
   // The state has the heading's place over the names and the figures that need no heading.
   const bare = columns ? [...columns, ''].findIndex((c) => c !== null) : 0;
@@ -140,7 +140,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
 
   return (
     <section
-      className={`pd-card ${shape}${live ? ' live' : ''}${card.published ? '' : ' local'}${block.selected ? ' selected' : ''}`}
+      className={`pd-card ${shape}${live ? ' live' : ''}${card.published ? '' : ' local'}${card.airKnown ? '' : ' unheard'}${block.selected ? ' selected' : ''}`}
       aria-label={graphic}
       data-testid="live-block"
       data-graphic={graphic}
