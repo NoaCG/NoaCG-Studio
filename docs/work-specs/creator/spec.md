@@ -206,7 +206,7 @@ Layer: Node tests and the AC-3 journey, then an owner walk.
 Layer: the delivery and pack tests that exist, one journey in an existing browser file, then a check
 of the wording with operators and newcomers.
 
-- New or existing production by name, with a summary of what is added, where, and that it is off air.
+- The last production, another one, a new one, or only the person's own graphics, with a summary of what is added, where, and that it is off air.
 - A double press, a lost answer and a deliberate repeat behave as expected: update the one that is
   there, or add as new. A graphic in a published production is not updated, only added again.
 - An update of several graphics can stop half way. The window then says what is done and what is left, and

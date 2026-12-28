@@ -223,6 +223,8 @@ export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySe
 /** What the graphic on the picture got from its panel: its values, and what was pressed since it came in.
  *  A press that brought values is in the values already, so it is not pressed again. */
 function shownNow() {
+  // A panel that is still loading has nothing to say yet.
+  if (typeof GRAPHICS === 'undefined') return null;
   const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
   const sent = (log?.sent ?? []).map(({ msg }) => msg);
   const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
