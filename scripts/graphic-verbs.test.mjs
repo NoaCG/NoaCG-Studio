@@ -340,12 +340,12 @@ test('an operator\'s Play or Take asks to be dropped when late and says what bec
   const step = rig();
   const outs = step.verbs.stepOuts()([[{ graphic: 'Strap', msg: { t: 'stop' } }]], 'The step to GOAL');
   await settle();
-  assert.equal(step.sends[0].dropLate, 'outs');
+  assert.equal(step.sends[0].dropLate, 'all');
   assert.equal(typeof step.sends[0].pressedAt, 'number');
   step.sends[0].answer.reject(drop());
   assert.equal((await outs).note, 'The step to GOAL was not sent: the connection was down. Take it again if you still want it.');
   // A scene's Ready: its Takes, and its Outs, which are part of one press.
-  for (const [action, as] of [['take', 'play'], ['out', 'outs']]) {
+  for (const [action, as] of [['take', 'all'], ['out', 'all']]) {
     const ready = rig();
     const pressing = ready.verbs.press(cue, action, 'ready');
     await settle();
@@ -353,6 +353,18 @@ test('an operator\'s Play or Take asks to be dropped when late and says what bec
     ready.sends[0].answer.reject(drop());
     const word = action === 'take' ? 'Take' : 'Out';
     assert.deepEqual(await pressing, { ok: false, note: `${word} was not sent: the connection was down. Press Ready again if you still want it.`, dropped: true });
+  }
+  // A Ready's Take whose own call landed while the Outs after it were dropped, or not answered.
+  for (const flag of ['dropped', 'uncertain']) {
+    const many = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
+    sharing(many, 'A', 'B', 'C', 'Strap');
+    const pressing = many.verbs.press(cue, 'take', 'ready');
+    await settle();
+    assert.equal(many.sends[0].batches.length, 2);
+    many.sends[0].answer.reject(Object.assign(flag === 'dropped' ? drop() : new Error('no answer'), { landed: 1, ...(flag === 'uncertain' ? { unanswered: true } : {}) }));
+    const done = await pressing;
+    assert.equal(done.ok, true);
+    assert.equal(done[flag], true);
   }
   // A timed end's Take, a joining scene, and an operator's Out.
   for (const go of [(v) => v.takeGraphic(cue, 'Next: GOAL', false, Promise.resolve(true)), (v) => v.joinGraphic(cue), (v) => v.outGraphic('Strap'), (v) => v.press(cue, 'out', 'button')]) {
@@ -749,6 +761,12 @@ test('a Take on a shared layer whose wait for a reloaded page\'s resolve runs ou
   assert.equal(r.sends.length, 0, 'a Take whose Outs are not known never leaves');
   assert.equal(r.liveCue().Board, undefined, 'nor is it marked on air');
   assert.equal(r.notes.at(-1), 'K1: this page is still reading what is on air, so the Take was not sent. Take it again.');
+  // A scene's Ready ends its list on it (#4830 L11).
+  const ready = r.verbs.press(graphicCue('k1', 'Board'), 'take', 'ready');
+  await settle();
+  r.timers.at(-1)();
+  assert.equal((await ready).dropped, true);
+  assert.equal(r.sends.length, 0);
   // A boot that ends without an answer (the wire stopped) leaves the marker to decide, at once.
   boot.end();
   const again = r.verbs.take(graphicCue('k2', 'Board'));

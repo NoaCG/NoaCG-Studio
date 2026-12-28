@@ -395,7 +395,7 @@ test('a folder step\'s Outs are half of its Take: dropped with no network, sent 
   offline();
   const out = p.out('A');
   await pass(100);
-  const step = p.press([{ graphic: 'A', msg: { t: 'stop' } }, { graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'outs' });
+  const step = p.press([{ graphic: 'A', msg: { t: 'stop' } }, { graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'all' });
   await pass(4300);
   dropped(step, true);
   assert.equal(out.state, 'out');
@@ -404,14 +404,14 @@ test('a folder step\'s Outs are half of its Take: dropped with no network, sent 
   assert.deepEqual([out.state, net.air.A, net.air.B], ['landed', false, true]);
   // A Take pressed after the step ends its Outs, though it spares an Out an operator pressed.
   net.answer = 'hang';
-  const older = p.press([{ graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'outs' });
+  const older = p.press([{ graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'all' });
   await pass(300);
   const later = p.pinned('B');
   net.answer = 'apply';
   await pass(14_000);
   assert.deepEqual([older.state, later.state, net.air.B], ['failed', 'landed', true]);
   net.answer = 'hang';
-  const slow = p.press([{ graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'outs' });
+  const slow = p.press([{ graphic: 'B', msg: { t: 'stop' } }], { dropLate: 'all' });
   await pass(12_000);
   assert.equal(slow.state, 'out');
   net.answer = 'apply';

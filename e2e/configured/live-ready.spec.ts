@@ -785,7 +785,7 @@ test('Ready: one press puts a scene in its ready look, Program asks for a confir
   await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1');
   await dock.context().setOffline(true);
   await press(ids.Desk).click();
-  await expect(dock.getByTestId('production-note')).toContainText('Ready in Desk: Take House Scorebug (Take was not sent: the connection was down. Press Ready again if you still want it.). The rest was not sent: Out Hairline.', { timeout: 30_000 });
+  await expect(dock.getByTestId('production-note')).toContainText('Ready in Desk: Take House Scorebug (Take was not sent: the connection was down. It is on this monitor only. Press Ready again if you still want it.). The rest was not sent: Out Hairline.', { timeout: 30_000 });
   await dock.context().setOffline(false);
   await dock.waitForTimeout(15_000);
   await expectCounts('a Ready pressed without a network airs nothing later', {});

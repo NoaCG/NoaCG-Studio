@@ -115,6 +115,7 @@ test('a Ready dropped without a connection, left unanswered or stopped sends not
   assert.deepEqual(await run({ A: down }), ['A', 'Ready in Desk: Take A (down.). The rest was not sent: Take B, Out C.']);
   assert.deepEqual(await run({ A: { ok: false, note: 'refused' }, B: { ok: false, note: 'may have.', uncertain: true } }), ['AB', 'Ready in Desk: Take A (refused), Take B (may have.). The rest was not sent: Out C.']);
   assert.deepEqual(await run({ C: down }), ['ABC', 'Ready in Desk: Out C (down.)']);
+  assert.deepEqual(await run({ A: { ok: true, note: 'Promo may still be up.', dropped: true } }), ['A', 'Ready in Desk: Take A (Promo may still be up.). The rest was not sent: Take B, Out C.']);
   // Stop sending or All out, while a command is out or just after it: Ready adds nothing to their words.
   assert.deepEqual(await run({}, 1), ['A', null]);
   assert.deepEqual(await run({ B: { ok: false, note: 'sending stopped' } }, 2), ['AB', null]);

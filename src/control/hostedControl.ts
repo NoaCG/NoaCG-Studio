@@ -2065,8 +2065,8 @@ async function sendControlVerbOnce(opts: {
    *  out sent until it lands sends no further copy once it ends (#2656). */
   ownStop?: AbortSignal;
   /** An operator's Play or Take (#4830): late, with the server out of reach, it is dropped, not sent
-   *  on. `outs`: Outs that only make way for the Take after them (a folder's step), dropped as well. */
-  dropLate?: 'play' | 'outs';
+   *  on. `all`: its batches of only Outs too, which are part of one press (a folder's step, a Ready). */
+  dropLate?: 'play' | 'all';
   /** Called if this batch, sent until it lands, is still being sent as the old 4 s window ends. */
   stillSending?: () => void;
 }): Promise<VerbSent> {
@@ -2178,9 +2178,9 @@ async function sendControlVerbOnce(opts: {
   const replacing = !!sender && keys.every((key) => replacesGraphic(opts.items, graphicOf(key)));
   const replaced = new Set(replacing ? keys : []);
   // A PLAY OR TAKE IS DROPPED once it is late and the server cannot be reached (#4830). Only the batch
-  // that plays: a later one holds only Outs, which are sent until they land, unless the press is a
-  // folder step's own Outs. Those are half of a Take, so a later Take ends them (`spared`).
-  const watched = held && (opts.dropLate === 'outs' || (!!opts.dropLate && opts.items.some((item) => item.msg.t === 'play')));
+  // that plays: a later one holds only Outs, which are sent until they land, unless they are part
+  // of a folder's step or a Ready. A later Take ends those (`spared`).
+  const watched = held && (opts.dropLate === 'all' || (!!opts.dropLate && opts.items.some((item) => item.msg.t === 'play')));
   const spared = onlyOuts(opts.items) && !watched;
   const dropped = new AbortController();
   const goNow = new AbortController();

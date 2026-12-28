@@ -183,9 +183,11 @@ export async function sendReady(io: ReadyIo, steps: readonly ReadyStep[]): Promi
   for (const [i, step] of steps.entries()) {
     if (!io.live() || io.stopped()) return { failed, rest: steps.slice(i) };
     const done = await io.send(step).catch((e: unknown): ReadySent => ({ ok: false, uncertain: true, note: e instanceof Error ? e.message : String(e) }));
-    if (done.ok) continue;
+    // One that landed can still have left Outs of its own unsent (graphicVerbs.ts `unfinished`).
+    const unfinished = !!(done.dropped || done.uncertain);
+    if (done.ok && !unfinished) continue;
     failed.push({ step, note: done.note ?? 'not sent' });
-    if (done.dropped || done.uncertain) return { failed, rest: steps.slice(i + 1) };
+    if (unfinished) return { failed, rest: steps.slice(i + 1) };
   }
   return { failed, rest: [] };
 }
