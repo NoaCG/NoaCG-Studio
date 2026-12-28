@@ -187,6 +187,16 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #rules[open] u { display: none; }
 #transcribe, #stop, #send { flex: none; width: 32px; height: 32px; padding: 0; }
 #stop svg { fill: currentColor; }
+#transcribe[aria-pressed=true] { background: var(--red); color: #1a0608; }
+#hearing { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; color: var(--mid); font-size: 12.5px; }
+#hearing.on { color: var(--red); }
+#hearing.on::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+#hearing button { padding: 2px 8px; font-size: 12.5px; }
+#dictation { padding: 6px; width: 300px; }
+#dictation:popover-open { display: flex; flex-direction: column; }
+#dictation button { border-color: transparent; text-align: left; white-space: normal; justify-content: flex-start; }
+#dictation button:hover { background: var(--raised); }
+#dictation small { display: block; margin-top: 3px; color: var(--dim); font-weight: 400; line-height: 1.4; }
 
 #canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; position: relative; }
 #strip { flex: none; display: flex; align-items: flex-start; gap: 14px; overflow: auto hidden; padding: 3px; margin: -3px; }
@@ -309,9 +319,9 @@ h2 { font-size: 14px; font-weight: 600; }
 #kits { margin: auto; width: min(980px, calc(100vw - 80px)); max-height: calc(100vh - 80px); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--text); }
 #kits::backdrop, #several::backdrop, #privacy::backdrop, #options::backdrop { background: #000a; }
 #options { margin: auto; width: min(480px, calc(100vw - 80px)); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--mid); }
-#heard { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-#heard h3 { font-size: 13px; font-weight: 600; color: var(--text); }
-#heard label { display: flex; align-items: center; gap: 8px; }
+#heard, #dictating { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+#heard h3, #dictating h3 { font-size: 13px; font-weight: 600; color: var(--text); }
+#heard label, #dictating label { display: flex; align-items: center; gap: 8px; }
 #news { inset: 58px 16px auto auto; margin: 0; max-width: min(380px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--edge); border-radius: 12px; background: #171a21; color: var(--text); box-shadow: 0 8px 28px #0008; }
 #news:popover-open { display: flex; align-items: flex-start; }
 #news > :first-child { flex: 1; display: flex; align-items: flex-start; justify-content: flex-start; gap: 9px; padding: 6px 8px; font-size: 13.5px; font-weight: 500; text-align: left; white-space: normal; color: var(--text); }

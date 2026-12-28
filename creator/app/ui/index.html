@@ -85,7 +85,15 @@
 <div id="studio" popover aria-label="Add to Studio">
   <p id="signed" role="status"></p>
   <button type="button" id="openstudio" hidden></button>
-  <form id="studioname" hidden><label>Production <input id="production" maxlength="120"></label></form>
+  <fieldset id="studiowhere" hidden>
+    <legend>Where</legend>
+    <label id="wentlast"><input type="radio" name="where" value="last"><span></span></label>
+    <label><input type="radio" name="where" value="new"><span>New rundown</span></label>
+    <form id="studioname" hidden><input id="production" aria-label="Name of the new rundown" maxlength="120"></form>
+    <label><input type="radio" name="where" value="another"><span id="picked">Another rundown…</span></label>
+    <div id="rundowns" aria-live="polite" hidden></div>
+    <label><input type="radio" name="where" value="library"><span>Only my graphics</span></label>
+  </fieldset>
   <div id="studioplan" aria-live="polite"></div>
   <details class="files"><summary>Other ways</summary>
     <button type="button" id="asitcame" hidden><span>Export<small></small></span></button>

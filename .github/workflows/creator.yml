@@ -61,6 +61,9 @@ jobs:
       - name: The parts from Studio, made from this very source
         run: node scripts/build-shared.mjs
       - run: npm test
+      - name: The check without noacg.studio finds the same
+        if: ${{ runner.os == 'Linux' }}
+        run: node test/page.mjs
       - name: Many jobs in a row, with stops, undo and power cuts
         run: node test/many-jobs.mjs 150
       - name: Install the agent programs the way a person does
@@ -116,9 +119,6 @@ jobs:
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
       - name: The parts from Studio, made from this very source
         run: node scripts/build-shared.mjs
-      - name: The check without noacg.studio finds the same
-        if: ${{ runner.os == 'Linux' }}
-        run: node test/page.mjs
       - name: Walk through the window
         if: ${{ runner.os == 'Linux' }}
         run: |
@@ -127,12 +127,15 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-import.mjs "$RUNNER_TEMP/pictures"
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-speak.mjs "$RUNNER_TEMP/pictures"
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
         if: ${{ runner.os == 'Linux' }}
         run: node test/delivery.mjs
       - name: Walk through the window
         if: ${{ runner.os != 'Linux' }}
-        run: node test/window.mjs "$RUNNER_TEMP/pictures"
+        run: |
+          node test/window.mjs "$RUNNER_TEMP/pictures"
+          [ "$RUNNER_OS" = macOS ] || node test/window-speak.mjs "$RUNNER_TEMP/pictures"
       - name: The folder for Windows opens
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |
