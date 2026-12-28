@@ -6724,6 +6724,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const figures = new Set([...liveNumbersOf(m.descriptors, m.buttons).map((d) => d.key), ...m.buttons.flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {})))]);
       return fields.length === 0 ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place: placeUnsent(cue, graphic) }];
     });
+    const offered = dockUpdates(waiting);
     return withTeamEdits(
       <LiveDock
         show={show}
@@ -6743,7 +6744,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         now={now}
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
-        update={dockUpdates(waiting)}
+        update={offered && { ...offered, can: offered.can && !compactCard.startOff }}
         onUpdate={(offer) =>
           phoneVerbs.bump(
             offer.graphic,
@@ -6757,7 +6758,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           )
         }
         cards={blockViews}
-        cardLine={phoneAway && blockViews.length > 0 ? phoneAway : (phonePressLine(phoneState.marks) ?? cardNote)}
+        cardLine={phoneAway && (blockViews.length > 0 || offered) ? phoneAway : (phonePressLine(phoneState.marks) ?? cardNote)}
         cueOnAir={cueOnAirNow}
         takeRefusal={ownTakeRefusal}
         presses={dockPresses}

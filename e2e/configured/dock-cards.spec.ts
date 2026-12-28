@@ -187,9 +187,13 @@ test('Update in the dock sends the text saved on the production page to the cue 
   await save({ f1: before.f1 });
   await expect(says).toContainText('ILVES', { timeout: 60_000 });
 
+  await dock.context().setOffline(true);
+  await expect(press).toBeDisabled();
+  await dock.context().setOffline(false);
+
   // Cut off, an Update ends unconfirmed, never comes late, and stands in no Out's way.
   await dock.route('**/rest/v1/rpc/**', (route) => route.abort());
-  await expect(press).toBeEnabled();
+  await expect(press).toBeEnabled({ timeout: 60_000 });
   await press.click();
   await expect(line(dock)).toContainText('Not confirmed: Update', { timeout: 15_000 });
   await dock.unrouteAll({ behavior: 'ignoreErrors' });
