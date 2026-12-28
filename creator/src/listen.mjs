@@ -117,10 +117,10 @@ async function listen({ at, has, inForm, send }, form, guess, past, most, long) 
     });
   };
 
-  /** What stood where the mark stands now. */
+  /** What stood where the mark stands now. Two values in one text cannot be told apart, and an empty one looks better than "undefined". */
   const startOf = (was, now, mark) => {
     const [head, tail] = [now.slice(0, now.indexOf(mark)), now.slice(now.indexOf(mark) + mark.length)];
-    return was.length >= head.length + tail.length && was.startsWith(head) && was.endsWith(tail) ? was.slice(head.length, was.length - tail.length) : null;
+    return was.length >= head.length + tail.length && was.startsWith(head) && was.endsWith(tail) ? was.slice(head.length, was.length - tail.length) : '';
   };
   const look = () => {
     const note = (now, was, styled = false) => { for (const [mark, number] of now.matchAll(/9041(\d{4})7/g)) { const name = marks[number - 1000]; if (name !== undefined && !seen.has(name)) seen.set(name, { start: was === undefined ? null : startOf(was, now, mark), styled }); } };
