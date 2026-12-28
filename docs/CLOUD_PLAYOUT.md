@@ -617,7 +617,7 @@ The production page presents:
     run the newest Take says off and none says on, and sends nothing. The rules, and where the
     PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
     A hand-written graphic with no state machine that leaves by itself says so with its own
-    `noacgMachineState()`, answering `{ shown: true | false }` (#4860); one that says nothing is moved
+    `noacgMachineState()`, answering `{ shown: true | false }` (#4860), for a graphic with one step; one that says nothing is moved
     by Takes and Outs alone.
     An output on the older row-id road says nothing of what it has run, so there the marker stays.
     With several screens (or a timed cue) on one graphic, the last cue row in the log is what each

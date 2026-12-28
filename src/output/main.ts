@@ -657,9 +657,9 @@ async function boot(): Promise<void> {
    * it still held, when its production was unpublished and published again. The new log starts with
    * nothing on air, so until it brings a Take, a snap or an Out of the graphic, no report says it is on
    * air: one that did would put it on every other output at its next start. The picture here stays, and
-   * for this page's own swaps and reloads it is on air while it shows.
+   * for this page's own swaps and reloads it is on air while it shows, when that was known (true).
    */
-  const carried = new Set<string>();
+  const carried = new Map<string, boolean>();
   /** Graphics a play, snap or stop has reached since boot: for them `liveGraphics` is this
    *  renderer's own truth about what it shows. */
   const commanded = new Set<string>();
@@ -669,7 +669,7 @@ async function boot(): Promise<void> {
   // A graphic outside a scene link's scope is never on air there (OS1a R6): it leaves at the publish
   // that took it out, and holds neither a swap nor a reload, whose Out this link reads past.
   const onAirHere = (graphic: string): boolean =>
-    inScope(graphic) && ((carried.has(graphic) && liveGraphics.has(graphic)) || (!commanded.has(graphic) && seqMode && headHeard ? headOn.get(graphic) === true : liveGraphics.has(graphic)));
+    inScope(graphic) && ((carried.get(graphic) === true && liveGraphics.has(graphic)) || (!commanded.has(graphic) && seqMode && headHeard ? headOn.get(graphic) === true : liveGraphics.has(graphic)));
   const airCount = () => {
     let n = 0;
     for (const graphic of stage.graphics) if (onAirHere(graphic)) n += 1;
@@ -738,8 +738,8 @@ async function boot(): Promise<void> {
       offAirFrom.delete(graphic);
       bootUnloaded.delete(graphic);
       if (bootHidden.has(graphic)) flagWithoutFrame.add(graphic);
-      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, declaredClocks, machines, standsIn, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
-      for (const set of [released, touched, liveGraphics, commanded, carried, forcedReports, changedReports]) set.delete(graphic);
+      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, declaredClocks, machines, standsIn, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed, carried] as Map<string, unknown>[]) map.delete(graphic);
+      for (const set of [released, touched, liveGraphics, commanded, forcedReports, changedReports]) set.delete(graphic);
       clearTimeout(reportTimers.get(graphic));
       reportTimers.delete(graphic);
       readyChanged();
@@ -2402,14 +2402,17 @@ async function boot(): Promise<void> {
       // log numbered from 1, so no baseline this renderer holds means anything in it, and every
       // graphic that carries something reports again, in the new log, within the forced spread
       // (and only once across every renderer: the first report banks it for all): the republish
-      // emptied every report, and a graphic still up that the new log never touches would
-      // otherwise come back without it on a reboot. Without `reset` it is the first epoch of the
+      // emptied every report, and the values it holds would be lost on a reboot. That it is up is
+      // left out on purpose: no output puts it on air again (`carried`, #4859). Without `reset` it is the first epoch of the
       // log already followed.
       onEpoch: (epoch, reset) => {
         followEpoch = epoch;
         if (!reset) return;
-        // Read from the old log's head, before it goes: a pose put back at boot can be an off one.
-        for (const graphic of [...stage.graphics, ...packages]) if (onAirHere(graphic)) carried.add(graphic);
+        // Read from the old log's head, before it goes. A boot that has heard no head yet knows only
+        // that a pose was put back, which can be an off one: it is not said to be up, and holds nothing.
+        for (const graphic of [...stage.graphics, ...packages]) {
+          if (onAirHere(graphic)) carried.set(graphic, carried.get(graphic) === true || headHeard || commanded.has(graphic));
+        }
         headOn.clear();
         headHeard = false;
         snapshotAt.clear();
@@ -2423,11 +2426,12 @@ async function boot(): Promise<void> {
         for (const graphic of offAirFrom.keys()) staleFrom.add(graphic);
         for (const graphic of stage.graphics) if (stage.waitingFor(graphic) !== null) staleFrom.add(graphic);
         // A Take of the old log still waiting here airs from it when it can run.
-        for (const graphic of staleFrom) carried.add(graphic);
+        for (const graphic of staleFrom) if (!carried.has(graphic)) carried.set(graphic, false);
         for (const graphic of stage.graphics) {
           if (liveGraphics.has(graphic) || mergedData.has(graphic) || typed.airing.has(graphic)) scheduleReport(graphic, true);
         }
-        // A package's word goes into the new log too, so a later restart restores it (E3.2b).
+        // A package's word goes into the new log too, so a later restart restores it (E3.2b): not one
+        // still up from before, which reports without it (`carried`).
         for (const [graphic, outcome] of stage.ografOutcomes) if (outcome.i !== null) scheduleReport(graphic, true);
         dbg('protocol', 'numbered log (proto 2), republished: following the new log from its start');
       },
