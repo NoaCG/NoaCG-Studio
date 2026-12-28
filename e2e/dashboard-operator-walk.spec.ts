@@ -8,6 +8,8 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
+// covers: src/components/home/{Dashboard,DashboardArrange}.tsx, src/components/home/{useBoardPresses,useDashboard}.ts, src/components/home/Dashboard.css
+// covers: src/control/{buttonPress,takesOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardTrial,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
 // (production-page refactor phase 1, AC-1).
@@ -363,5 +365,194 @@ test('a pinned cue airs and clears with one press and the selection and its edit
   expect(await logRows.count()).toBe(before);
   await gone.getByTestId('pin-unpin').click();
   await expect(strip).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// ── PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md, AC-1) ──────────────────────
+// The same two graphics run from the dashboard: filled from the rundown, pressed by mouse, key and
+// screen reader, pages turned under a finger, and arranged. What was sent is read from the activity log.
+
+test('a show runs from pages of buttons: each press sends what its button said, and turning, arranging and opening send nothing (AC-1)', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await page.goto('/app');
+  await dropSvg(page, QUIZ_SVG);
+  await intoProduction(page, 'Quiz board', 'Friday Quiz');
+  await settleDurableWrites(page);
+  await page.goto('/app');
+  await dropSvg(page, SCOREBUG_SVG);
+  await intoExistingProduction(page, 'Team score', 'Friday Quiz');
+  const row = (label: string) => page.locator('.pd-cue').filter({ has: page.getByTestId('select-cue').filter({ hasText: label }) });
+  await row('Team score').getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(page.getByTestId('select-cue')).toHaveCount(3);
+  await settleDurableWrites(page);
+  // Nothing on the page names it until a tab is opened with it (B1).
+  await expect(page.getByTestId('view-dashboard')).toHaveCount(0);
+  await page.goto(page.url().replace('/app#', '/app?dashboard#'));
+  await expect(page.getByTestId('select-cue')).toHaveCount(3);
+
+  const logRows = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const button = (label: string) => page.getByTestId('dashboard-button').filter({ has: page.getByText(label, { exact: true }) });
+  const pageName = page.getByTestId('dashboard-page');
+  const score1 = button('Team score').first();
+  const quiz = button('Quiz board');
+  /** Long enough after the button turned that the next press is no double click (0.4 s). */
+  const settle = () => page.waitForTimeout(800);
+
+  // ── Fill, and a press each way ──
+  await page.getByTestId('view-dashboard').click();
+  await expect(page.getByTestId('control-area')).toBeHidden();
+  await page.getByTestId('dashboard-fill').click();
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(3);
+  await expect(pageName).toContainText('1 of 1');
+  expect(await logRows.count(), 'opening and filling send nothing').toBe(0);
+  await shot(page, 'board-1-filled');
+  await settle();
+  await score1.click();
+  await expect(score1).toHaveAttribute('data-look', 'up');
+  await expect(score1).toContainText('Not live');
+  await expect(score(page).locator('#f1')).toBeVisible();
+  await expect(logRows.filter({ hasText: 'Took “Team score”' })).toHaveCount(1);
+  // Marks what is on PROGRAM, to see that nothing below loads it again.
+  await score(page).locator('html').evaluate((html) => html.setAttribute('data-kept', ''));
+  // SPACE is TAKE's after a click on a button (case 2): the selected cue goes up, and the score stays.
+  await selectCue(page, 'Quiz board');
+  await settle();
+  await quiz.hover();
+  await page.keyboard.press('Space');
+  await expect(quiz).toHaveAttribute('data-offer', 'out');
+  await expect(score1).toHaveAttribute('data-offer', 'out');
+  await settle();
+  // A double click is one press (D6): off, and not on again.
+  const rowsNow = () => logRows.count();
+  await quiz.dblclick();
+  await expect(quiz).toHaveAttribute('data-look', 'off');
+  await settle();
+  await expect(quiz).toHaveAttribute('data-look', 'off');
+  await quiz.dblclick();
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  await settle();
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+
+  // ── Keys and a screen reader ──
+  await quiz.focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(quiz).toHaveAttribute('data-look', 'off');
+  await settle();
+  await expect(quiz, 'a held key is one press').toHaveAttribute('data-look', 'off');
+  await quiz.evaluate((el) => (el as HTMLButtonElement).click());
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  await settle();
+
+  // ── Pages: turned under a finger, and by the keys ──
+  let sent = await rowsNow();
+  await page.getByTestId('dashboard-add-page').click();
+  await expect(pageName).toContainText('2 of 2');
+  await expect(page.getByTestId('arrange-cues')).toBeVisible();
+  await page.getByTestId('arrange-add').filter({ hasText: 'Quiz board' }).click();
+  await page.getByTestId('dashboard-arrange').click();
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(1);
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  await page.keyboard.press('PageUp');
+  await expect(pageName).toContainText('1 of 2');
+  await quiz.hover();
+  await page.mouse.down();
+  await page.keyboard.press('PageDown');
+  await expect(pageName).toContainText('2 of 2');
+  await page.keyboard.press('PageUp');
+  await expect(pageName).toContainText('1 of 2');
+  await page.mouse.up();
+  await settle();
+  await expect(quiz, 'the page turned under the finger').toHaveAttribute('data-look', 'up');
+  // A button taken away under the finger: its up is still heard, so the next press works.
+  await quiz.hover();
+  await page.mouse.down();
+  await page.keyboard.press('PageDown');
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await page.keyboard.press('PageUp');
+  // Off the button before it came up: nothing.
+  await score1.hover();
+  await page.mouse.down();
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await settle();
+  expect(await rowsNow(), 'turning pages and lost presses send nothing').toBe(sent);
+  await quiz.click();
+  await expect(quiz).toHaveAttribute('data-look', 'off');
+  sent = await rowsNow();
+
+  // ── Arrange sends nothing (B5) ──
+  await page.getByTestId('dashboard-arrange').click();
+  await settle();
+  await score1.click();
+  await expect(note).toHaveText('Arranging: nothing was sent.');
+  await expect(page.getByTestId('arrange-button')).toBeVisible();
+  await page.getByTestId('arrange-color-teal').click();
+  await page.getByRole('button', { name: 'Large' }).click();
+  await expect(score1).toHaveClass(/pd-key-L/);
+  await shot(page, 'board-2-arrange');
+  await page.keyboard.press('Control+z');
+  await expect(score1).toHaveClass(/pd-key-N/);
+  await page.keyboard.press('Control+y');
+  await expect(score1).toHaveClass(/pd-key-L/);
+  await page.keyboard.press('Delete');
+  await page.getByTestId('arrange-remove-button').click();
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(2);
+  await page.getByTestId('dashboard-undo').click();
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(3);
+  await expect(page.getByTestId('select-cue'), 'no cue went, by Delete or by Undo').toHaveCount(3);
+  await page.getByTestId('dashboard-group-name').click();
+  await page.getByTestId('arrange-group-name').fill('Score');
+  await page.getByTestId('arrange-group-name').press('Enter');
+  await pageName.click();
+  await page.getByTestId('dashboard-page-name').fill('Show');
+  await page.getByTestId('dashboard-page-name').press('Enter');
+  await expect(pageName).toContainText('Show');
+  await page.getByTestId('dashboard-arrange').click();
+  await expect(page.getByTestId('dashboard-group')).toHaveAccessibleName('Score');
+  expect(await rowsNow(), 'arranging sends nothing').toBe(sent);
+
+  // ── Edit cue, the fold, and the graphic on PROGRAM the same one all along (B2) ──
+  await page.getByTestId('dashboard-edit-cue').click();
+  await expect(page.getByTestId('control-area')).toBeVisible();
+  await page.getByTestId('dashboard-edit-cue').click();
+  await page.getByTestId('dashboard-fold').click();
+  await expect(page.getByTestId('select-cue').first()).toBeHidden();
+  await shot(page, 'board-3-folded');
+  await expect(score(page).locator('html'), 'the graphic was not loaded again').toHaveAttribute('data-kept', '');
+
+  // ── This computer keeps the view and the page; All out clears what is up ──
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(pageName).toContainText('Show');
+  await expect(page.getByTestId('dashboard-button')).toHaveCount(3);
+  await expect(page.getByTestId('dashboard-fold')).toHaveText('Show rundown');
+  // An unpublished show has nothing up after a reload, and the buttons say so.
+  await expect(score1).toHaveAttribute('data-look', 'off');
+  await settle();
+  await score1.click();
+  await expect(score1).toHaveAttribute('data-offer', 'out');
+  await page.getByTestId('verb-out-all').click();
+  await expect(score1).toHaveAttribute('data-look', 'off');
+
+  // A key that a cue of the show has for itself plays that cue and turns no page (case 22).
+  await page.getByTestId('view-rundown').click();
+  await expect(page.getByTestId('dashboard')).toHaveCount(0);
+  await row('Quiz board').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-shortcut').click();
+  await page.keyboard.press('PageDown');
+  await expect(row('Quiz board').locator('.pd-cue-hotkey')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('view-dashboard').click();
+  await settle();
+  await page.keyboard.press('PageDown');
+  await expect(quiz).toHaveAttribute('data-look', 'up');
+  await expect(pageName).toContainText('1 of 2');
   expect(errors).toEqual([]);
 });
