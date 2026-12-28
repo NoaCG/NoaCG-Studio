@@ -90,6 +90,8 @@ export interface CardPlay {
   name: string | null;
   /** Why it would not go now, said on the greyed button. */
   refused: string | null;
+  /** Said in the button's place where this page never plays the cue (the phone page). */
+  elsewhere?: string;
 }
 
 /** The cues a graphic's card plays: its pinned ones in pin order, else its only one. With several and

@@ -269,10 +269,12 @@ export interface SessionWireAdapters {
    * a watcher doing them would put rows on the log, or fire a timed cue a second time.
    */
   watchOnly?: boolean;
+  /** Follow the timed cues and end none (control/cueArmWire.ts `followOnly`). */
+  followArms?: boolean;
 }
 
 export function startSessionWire(session: PlayoutSession, io: SessionWireIo, adapters: SessionWireAdapters): () => void {
-  const { slug, showId, page, watchOnly = false } = adapters;
+  const { slug, showId, page, watchOnly = false, followArms = false } = adapters;
   let stopped = false;
   let unsubscribe: (() => void) | null = null;
   let arm: CueArmWire | null = null;
@@ -400,6 +402,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         fire: (graphic, a) => page().fire(graphic, a),
         unready: (a) => page().fireUnready?.(a) ?? false,
         note: (text) => page().note(text),
+        ...(followArms ? { followOnly: true } : {}),
         rpc: io.armRpc,
       });
       arm = wire;

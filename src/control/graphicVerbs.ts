@@ -171,8 +171,10 @@ export interface VerbSender {
   madeIn?: number;
   /** Aborted when this page's playout session ends: every press it still sends stops (#2655 R3). */
   stop?: AbortSignal;
-  /** An agent's press (`under`): nothing of it is sent or queued once this aborts. */
+  /** A press under a limit (`under`): nothing of it is sent or queued once this aborts. */
   limit?: AbortSignal;
+  /** Whose press that is, in front of its name when it is not confirmed. */
+  limitWho?: string;
 }
 
 /** What the module needs from the page while the page still owns it, as its latest render has it. */
@@ -464,8 +466,9 @@ export interface GraphicVerbs {
   markersOut: () => string[];
   /** AN AGENT'S PRESS (docs/work-specs/agent-operation/spec.md R20): the verb `press` calls at once is
    *  given up when `limit` aborts, its shared values included, and on air moves this page's PROGRAM only
-   *  when the server's row comes back. Never another press. */
-  under: <T>(limit: AbortSignal, press: () => Promise<T>) => Promise<T>;
+   *  when the server's row comes back. Never another press.
+   *  `who` names it in a note; the phone page's own presses (control/phonePresses.ts) are the operator's: ''. */
+  under: <T>(limit: AbortSignal, press: () => Promise<T>, who?: string) => Promise<T>;
   /** Changes when a person here, or another screen, moves the graphic: a Take, Next, an event, an Out
    *  (R23). Not with an agent's own press. */
   movedBy: (graphic: string) => string;
@@ -552,13 +555,13 @@ const least = (min: number | undefined): { min?: number } => (min === undefined 
 
 export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, pageSender: () => VerbSender, readPage: () => GraphicPage): GraphicVerbs {
   /** The agent's press being made now, while its verb takes its sender (`under`). */
-  let pressing: AbortSignal | null = null;
+  let pressing: { limit: AbortSignal; who: string } | null = null;
   /** The page as a press sends with it, stamped with the stop generation of the press: a press
    *  still waiting for the one before it when the operator stops sending, or presses All out,
    *  never leaves (#2655 R7a). */
   const sender = (): VerbSender => {
     const given = pageSender();
-    const s = pressing ? { ...given, applyHere: undefined, stop: pressing, limit: pressing } : given;
+    const s = pressing ? { ...given, applyHere: undefined, stop: pressing.limit, limit: pressing.limit, limitWho: pressing.who } : given;
     // A press a later press of this page already replaced ends quietly: its note never reaches the
     // note line, so it neither shows nor clears another press's notice (#2655 R7).
     const note: VerbSender['note'] = (next) => {
@@ -1021,7 +1024,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const note = stale
         ? staleSentence(e as Error)
         : isMaybeLanded(e) || (p.limit?.aborted && isUncertain(e))
-          ? `${p.limit ? 'The agent’s ' : ''}${label} may have reached air; not confirmed (${(e as Error).message}).`
+          ? `${p.limitWho ?? ''}${label} may have reached air; not confirmed (${(e as Error).message}).`
           : io.verbAired(e)
           ? `${label} is on this monitor only. It may not have reached the screens or the log (${(e as Error).message}). Send it again.`
           : `${label} failed: ${(e as Error).message}`;
@@ -1118,7 +1121,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const countMoves = (items: readonly { graphic: string; msg: { t: string } }[]) => {
     for (const graphic of new Set(items.filter(({ msg }) => !movesNothing(msg)).map((item) => item.graphic))) moves.set(graphic, (moves.get(graphic) ?? 0) + 1);
   };
-  const under: GraphicVerbs['under'] = async (limit, press) => {
+  const under: GraphicVerbs['under'] = async (limit, press, who = 'The agent’s ') => {
     // Its own stop beside the page's, each with the reason that says a copy may have landed.
     const both = new AbortController();
     const abort = () => both.abort(stoppedError());
@@ -1127,7 +1130,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (signals.some((s) => s.aborted)) abort();
     try {
       let made;
-      pressing = both.signal;
+      pressing = { limit: both.signal, who };
       try {
         made = press();
       } finally {

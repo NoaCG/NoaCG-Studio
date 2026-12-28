@@ -1,0 +1,60 @@
+/* THE PHONE PAGE (#/phone/<id>, docs/work-specs/phone-page/spec.md): one column, a head and a foot that
+   stay, and what was pinned between them. Every button is at least 44 px both ways. */
+.phone {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  /* No double-tap zoom under quick taps. */
+  touch-action: manipulation;
+}
+.phone button { min-height: 44px; min-width: 44px; font-size: 14px; }
+.phone-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.phone-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-head button { flex: none; }
+.phone .phone-allout:not(:disabled), .phone .destructive:not(:disabled) { border-color: var(--danger); }
+.phone-body { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.phone-body > * { flex: none; }
+.phone-body h2 { margin: 8px 0 0; font-size: 13px; font-weight: 500; color: var(--text-dim); }
+.phone-more, .phone-instead { margin: 4px 0; color: var(--text-dim); }
+.phone-instead { margin: 24px 0; text-align: center; font-size: 16px; }
+
+.phone-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 11px; border: 1px solid var(--border); border-radius: 10px; }
+.phone-row.live { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.phone-row-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+/* A fixed width, so no word of it moves Play or Out. */
+.phone-row-state { flex: none; width: 78px; font-size: 12.5px; line-height: 1.25; text-align: right; color: var(--text-dim); }
+.phone-row.live .phone-row-state { color: var(--text); }
+.phone-row button { flex: none; width: 58px; }
+.phone-elsewhere { flex: none; font-size: 12.5px; line-height: 1.25; color: var(--text-dim); }
+.phone-row .phone-elsewhere { width: 58px; }
+
+/* The card, for a finger. */
+.phone .pd-card-stack { margin: 0; }
+.phone .pd-card button { min-height: 44px; min-width: 44px; }
+.phone .pd-card-head, .phone .pd-card-section, .phone .pd-card-team-controls { gap: 7px; }
+.phone .pd-card-state { flex: 1 1 100%; }
+.phone .pd-card-value { min-width: 24px; }
+.phone .pd-card .pd-action { max-width: 100%; }
+
+/* A hold: the finger may not scroll, and the button fills while it lasts. */
+.phone-hold { position: relative; overflow: hidden; touch-action: none; isolation: isolate; }
+.phone-hold::before { content: ''; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: 0.25; transform: scaleX(0); transform-origin: left; }
+.phone-hold.holding::before { transform: scaleX(1); transition: transform var(--hold-ms) linear; }
+
+/* The line holds its place: no button moves for it. */
+.phone-foot { flex: none; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+.phone-foot p { height: 38px; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 14px; line-height: 1.3; overflow: hidden; }
+.phone .phone-unlock { width: 100%; min-height: 54px; margin-top: 6px; font-size: 16px; font-weight: 600; }

@@ -24,6 +24,16 @@ export interface LiveCardFacts {
   taking: TakeOut | undefined;
   /** Unpublished, a graphic is up on this page and on no output, as its rundown row says. */
   published: boolean;
+  /** Drawn on the phone page (docs/work-specs/phone-page/spec.md D3): without the tools, and with what is greyed there. */
+  phone?: PhoneCard;
+}
+
+export interface PhoneCard {
+  /** Nothing can be started now. */
+  startOff: boolean;
+  outOff: boolean;
+  /** The page has heard once what is on air. */
+  heard: boolean;
 }
 
 /**
@@ -45,7 +55,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const where = !card.published ? 'Up, not live' : said(card.airKnown ? 'On air' : 'Last heard on air');
   // The main state is often itself called "On air", which the card says already.
   const now = operated ? (a.stateLabel ?? '').replace(/^on air(?: · |$)/i, '') : '';
-  const state = live ? where + (now && ` · ${now}`) : card.taking ? (card.taking === 'sending' ? said('Sending') : 'Not answered yet') : card.airKnown ? 'Off air' : said('Checking what is on air');
+  const state = live ? where + (now && ` · ${now}`) : card.taking ? (card.taking === 'sending' ? said('Sending') : 'Not answered yet') : card.airKnown ? 'Off air' : card.phone?.heard ? 'Last heard off air' : said('Checking what is on air');
 
   const figure = ({ field, words }: CardNumber, of?: string): ReactNode => {
     const why = !steppable.has(field.key)
@@ -61,7 +71,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       <button
         type="button"
         className="pd-card-step"
-        disabled={!!why}
+        disabled={!!why || card.phone?.startOff}
         title={why ?? name}
         aria-label={`${name} ${delta > 0 ? '+1' : '−1'}`}
         onClick={() => void a.bumpLive(field.key, delta)}
@@ -105,13 +115,15 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {graphic}
         </span>
         {card.cue !== null && <span className="pd-card-cue" title={card.cue}>{card.cue}</span>}
-        {block.plays?.list.map((p) => (
-          <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
+        {block.plays?.list.map((p) => p.elsewhere ? (
+          <span key={p.cueId} className="phone-elsewhere">{p.name && `${p.name}: `}{p.elsewhere}</span>
+        ) : (
+          <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.phone?.startOff} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
             Play{p.name && <span> {p.name}</span>}
           </button>
         ))}
         {out && (
-          <button type="button" disabled={!out.live} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
+          <button type="button" disabled={!out.live || card.phone?.outOff} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
             Out
           </button>
         )}
@@ -127,7 +139,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
             <div className="pd-card-section">{layout.more.map((c) => a.actionButton(c, undefined, c.label))}</div>
           </details>
         )}
-        <span className="pd-card-tools">
+        {!card.phone && <span className="pd-card-tools">
           {operated && a.resetTo && (
             <button type="button" className="quiet" disabled={!live} onClick={() => void a.snap(a.resetTo)} title={said('Back to the first step, still on air')} data-testid="cue-actions-reset">
               ⟲ Reset
@@ -157,7 +169,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           >
             <IconPin size={13} />
           </button>
-        </span>
+        </span>}
       </div>
       {layout.teams.length > 0 && (
         <div className={`pd-card-teams${cells ? ' cells' : ''}`}>
@@ -172,7 +184,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           ))}
         </div>
       )}
-      {a.steps && <OgrafSteps steps={a.steps} />}
+      {a.steps && !card.phone && <OgrafSteps steps={a.steps} />}
     </section>
   );
 }

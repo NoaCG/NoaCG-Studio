@@ -434,6 +434,8 @@ export default function App() {
     : route.view === 'dock' ? (isBackendConfigured() ? <DockHome /> : <HomePage key="home" route={{ view: 'home', section: 'productions' }} />)
     // OPERATE is the production page drawn for running the show from its scenes, with its own key.
     : route.view === 'operate' ? productionPage(`operate:${route.id}`, <ProductionPage id={route.id} operate />)
+    // THE PHONE PAGE is the production page drawn for a phone, with its own key.
+    : route.view === 'phone' ? productionPage(`phone:${route.id}`, <ProductionPage id={route.id} phone />)
     // THE MULTIVIEW TAB is a watcher, not the production page (obs-scene-operations AC-6).
     : route.view === 'multiview' ? <MultiviewPage key={`multiview:${route.id}`} id={route.id} />
     // A join link's SURFACE is Home - the dialog itself mounts below, with the app-level
@@ -489,8 +491,8 @@ export default function App() {
           would unmount before it could be read (the "add to production dumps you in the canvas"
           defect). */}
       <StorageAlertDialog />
-      {/* Not over the Live dock (OS6) nor Operate: it would cover their Take and Out buttons. */}
-      {route.view !== 'dock' && route.view !== 'operate' && <AnalyticsConsentBanner />}
+      {/* Not over the Live dock (OS6), Operate nor the phone page: it would cover their Take and Out buttons. */}
+      {route.view !== 'dock' && route.view !== 'operate' && route.view !== 'phone' && <AnalyticsConsentBanner />}
       {/* A boot that could not use IndexedDB (blocked, wedged, or absent) says so once,
           honestly - model/durableStore.ts durableStoreHealth. Renders null on the healthy
           path, which is every ordinary browser. */}

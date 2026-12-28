@@ -9,8 +9,9 @@
 // did send it again and it aired everywhere: a quiz question on air under "Take is on this monitor
 // only".
 //
-// Plain functions over plain data, importing nothing, so scripts/failed-sends.test.mjs runs them
-// in Node.
+// Plain functions over plain data, so scripts/failed-sends.test.mjs runs them in Node.
+
+import { beforeAttempt } from './beforeAttempt.ts';
 
 /**
  * WHEN A FAILED SEND IS SENT AGAIN, and why it stops so soon.
@@ -266,6 +267,7 @@ export async function sendWithResend(
   let last: unknown = null;
   const pressedAt = opts.pressedAt ?? now();
   for (let attempt = 0; ; attempt += 1) {
+    beforeAttempt();
     if (stop?.aborted) throw stopped(last);
     const ms = opts.held ? HELD_ATTEMPT_MS : Math.min(ATTEMPT_TIMEOUT_MS, opts.deadline - now());
     try {
