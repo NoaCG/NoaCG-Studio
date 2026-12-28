@@ -74,6 +74,7 @@ export function liftEmbeddedMedia(template: SpxTemplate, takes: (url: string) =>
     codeBytes -= (url.length - path.length) * count;
   }
 
+  if (assets.length === template.assets.length) return template;
   const lifted = { ...template, html: html.join(''), css, assets };
   const comesBack = (['html', 'css'] as const).every(
     (pane) => inlineAssetRefs(lifted[pane], assets) === inlineAssetRefs(template[pane], template.assets),
