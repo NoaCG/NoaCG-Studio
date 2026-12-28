@@ -25,6 +25,8 @@ const HARNESS = `
 import { createOutputStage, heldLine } from '/src/output/stage.ts';
 import { lt01 } from '/src/templates/lowerThirds/lt01.ts';
 
+// As main.ts does: the page's code runs, so output.html need not open the page again.
+window.__outputStarted?.();
 const design = lt01.create();
 const graphics = ['lt0', 'lt1'].map((key, i) => ({
   key,

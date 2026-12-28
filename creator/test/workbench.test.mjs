@@ -772,6 +772,23 @@ test('the agent hears of an empty canvas, and which graphic is on the picture, a
   assert.equal(count('looks at the graphic'), 1);
 });
 
+test('a picture that the agent puts behind the words goes with them in Undo, and comes back with Redo', async () => {
+  const id = await open();
+  await answerAll(bench.send('Put a stage behind it'));
+  await bench.settled();
+  const stage = path.join(project, 'strap', 'images', 'stage.png');
+  const painted = fs.readFileSync(new URL('../app/ui/icon.png', import.meta.url));
+  assert.ok(fs.readFileSync(stage).equals(painted));
+  await bench.undo();
+  assert.deepEqual([read('strap', 'index.html'), fs.existsSync(stage)], [PAGE, false]);
+  // Also after a restart.
+  await bench.close();
+  await bench.open(id);
+  await bench.redo();
+  assert.match(read('strap', 'index.html'), /<img src="images\/stage\.png">/);
+  assert.ok(fs.readFileSync(stage).equals(painted));
+});
+
 test('versions of a graphic that is there: the original can be kept too', async () => {
   await open();
   for (const number of [1, 2]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${number}`), { recursive: true });

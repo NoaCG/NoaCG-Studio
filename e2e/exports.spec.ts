@@ -1243,7 +1243,7 @@ const IMAGE_ROUNDTRIP = `(async () => {
     if (field) break;
   }
   if (!field) return { skipped: true };
-  tpl.assets = [...(tpl.assets ?? []), { path: 'images/acme-logo.png', data: PNG }];
+  tpl.assets = [...(tpl.assets ?? []), { path: 'images/acme-logo.png', data: PNG }, { path: 'images/other.svg', data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>') }];
   field.value = 'images/acme-logo.png';
   const sampleData = {};
   for (const f of tpl.fields) sampleData[f.field] = f.value ?? '';
@@ -1260,10 +1260,15 @@ const IMAGE_ROUNDTRIP = `(async () => {
   var images = [];
   var m = panel.match(/var GRAPHICS = (\\[[\\s\\S]*?\\]);/);
   if (m) { try { images = (JSON.parse(m[1])[0] || {}).images || []; } catch (e) { images = []; } }
+  const brought = (await __noacgImport('/src/model/importTemplate.ts')).importHtmlTemplate('hairline.html', html).template;
   return {
     skipped: false,
     html,
-    rawPaths: (html.match(/images\\/acme-logo\\.png/g) || []).length,
+    // The script that knows the pictures by name is the one place that holds the path.
+    rawPaths: (html.replace(/<script id="noacg-named-pictures">[\\s\\S]*?<\\/script>/, '').match(/images\\/acme-logo\\.png/g) || []).length,
+    field: field.field,
+    brought: brought.assets.map((a) => a.path),
+    writtenOut: [brought.html, brought.css, brought.js].join().includes(PNG),
     images,
   };
 })()`;
@@ -1276,9 +1281,14 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
     skipped: boolean;
     html: string;
     rawPaths: number;
+    field: string;
+    brought: string[];
+    writtenOut: boolean;
     images: { value: string; label: string; src: string }[];
   };
   test.skip(built.skipped, 'no catalog variant produces an image field');
+  expect(built.brought, 'the file brought back into the studio lost a picture').toEqual(['images/acme-logo.png', 'images/other.svg']);
+  expect(built.writtenOut, 'the same picture came back twice, as a file and written out').toBe(false);
 
   expect(built.rawPaths, 'a raw images/ path survived into the single-file export').toBe(0);
 
@@ -1294,7 +1304,7 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
     'the panel would paint a thumbnail from a path that is not in the package',
   ).toEqual([]);
   // The operator still reads the asset's real name, not a 20 KB data URL.
-  expect(built.images.every((i) => i.label === 'images/acme-logo.png')).toBe(true);
+  expect([...new Set(built.images.map((i) => i.label))]).toEqual(['images/acme-logo.png', 'images/other.svg']);
 
   const dir = testInfo.outputPath('overlay-lone');
   mkdirSync(dir, { recursive: true });
@@ -1312,10 +1322,19 @@ test('a single-file export survives its own autoplay: the baked logo stays inlin
       .filter((el) => el.naturalWidth === 0)
       .map((el) => `${el.id || '(no id)'} -> ${el.src.slice(0, 60)}`),
   );
-  await lone.close();
-
   expect(broken, 'an image was broken AFTER the autoplay block ran').toEqual([]);
   expect(failed, 'the lone export requested a file that is not there').toEqual([]);
+
+  // A cue of the rundown, an SPX or a CasparCG value holds the picture's path, and it is another
+  // picture than the one the graphic starts with. It went on air as a broken picture.
+  await lone.evaluate((field) => (window as unknown as { update(data: string): void }).update(JSON.stringify({ [field]: './images/other.svg' })), built.field);
+  const shown = () => lone.evaluate((field) => {
+    const el = document.getElementById(field)!;
+    const img = (el.matches('img') ? el : document.querySelector(`img[src^="data:image/svg"]`)) as HTMLImageElement | null;
+    return img && [img.naturalWidth, img.naturalHeight];
+  }, built.field);
+  await expect.poll(shown, { message: 'a picture named by its path is not shown' }).toEqual([30, 20]);
+  await lone.close();
 });
 
 // ── Nothing dangles ──────────────────────────────────────────────────────────────────────
