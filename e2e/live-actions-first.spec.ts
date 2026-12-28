@@ -524,21 +524,26 @@ test('a quick series of presses on Unpin stops there: it never reaches what move
   await page.mouse.click(...at);
   await expect(marked).toHaveText(['Strap', 'Guest']);
 
-  // A chip's own cross, the same.
-  await page.waitForTimeout(800);
-  const cross = await middle(page.getByTestId('pin-unpin').first());
+  // The cross of a deleted cue's chip, the same: the next chip moves up with its Play.
+  await row('Strap').getByTestId('cue-menu').click();
+  await page.getByTestId('delete-cue').click();
+  const chips = page.getByTestId('pin-chip');
+  const cross = await middle(page.getByTestId('pin-unpin'));
   await page.mouse.dblclick(...cross);
-  await expect(marked).toHaveCount(1);
+  await expect(chips).toHaveCount(1);
   await page.waitForTimeout(800);
-  await expect(marked).toHaveCount(1);
+  await expect(chips.getByTestId('pin-state')).toHaveAccessibleName('Off air');
 
   // From the keyboard the focus falls to the page, where Space is Take.
-  await page.getByTestId('pin-unpin').focus();
+  await row('Sticker Score').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-pin').click();
+  await page.waitForTimeout(800);
+  await cards.getByTestId('live-pin').focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
-  await expect(marked).toHaveCount(0);
+  await expect(marked).toHaveText(['Guest']);
   await page.waitForTimeout(800);
-  await expect(row('Host')).not.toHaveClass(/\bon-?air\b|\bup\b/);
+  await expect(row('Host')).not.toHaveClass(/\b(on-air|up-here)\b/);
   await expect(page.getByTestId('verb-take')).toHaveText(/^TAKE(?! OFF)/);
   await page.keyboard.press('Space');
   await expect(page.getByTestId('verb-take')).toContainText('TAKE OFF');
