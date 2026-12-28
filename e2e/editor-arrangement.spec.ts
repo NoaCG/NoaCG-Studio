@@ -416,7 +416,7 @@ test('a click selects a group, and a full-frame layer that paints stays selected
     return { full, pair: run([{ kind: 'layer.create', geometry: { shape: 'rectangle', x: 300, y: 300, width: 200, height: 120 } }, { kind: 'layer.create', geometry: { shape: 'rectangle', x: 700, y: 300, width: 200, height: 120 } }]) };
   });
   await ready(page); await select(page, made.pair);
-  await page.getByRole('button', { name: 'Group', exact: true }).click(); await ready(page);
+  await page.getByRole('button', { name: 'Group selection', exact: true }).click(); await ready(page);
   const selected = () => evaluateInPage(page, async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().selectedParts), group = await selected();
   expect(group).toHaveLength(1);
   const press = async (x: number, y: number) => {
