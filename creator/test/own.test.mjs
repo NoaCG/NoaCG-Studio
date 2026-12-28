@@ -636,6 +636,12 @@ test('a leftover row beside names does not stop the question about a newer file'
   const { newer } = await bench.view();
   await bench.own.takeNewer(newer.id, newer.instead[0].id);
   assert.equal((await values(one)).f0, '97');
+  // Without one of its names, or with one twice, a file fills nothing here. Also when the first row is the same.
+  const { table: now } = linked()[one];
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ [one]: { table: now, cells: { f0: 'Counted', f1: 'Rehearsal 22:40' } } }));
+  await bench.own.add([file('c.xlsx', await workbook({ Status: [['Rehearsal 23:10'], ['Counted', '99']] }))]);
+  await bench.own.add([file('d.xlsx', await workbook({ Status: [['Rehearsal 22:40'], ['Counted', '99'], ['Counted', '98']] }))]);
+  assert.equal((await bench.view()).newer, null);
 });
 
 test('two files that come one after the other are each asked about', async () => {

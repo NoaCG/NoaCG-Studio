@@ -228,7 +228,8 @@ function asLines([header, ...rows], line) {
 const nameAt = (row) => row.findIndex((cell) => cell.trim());
 /** The names in a sheet that has a value beside each of them, instead of names over its columns. */
 export const namesIn = (rows) => rows.filter((row) => nameAt(row) >= 0).map((row) => norm(row[nameAt(row)]));
-export const hasNames = (names, { cells }) => Object.values(cells).some((name) => names.includes(norm(name)));
+/** Whether each name that a graphic takes a value from is there once. */
+export const hasNames = (names, { cells = {} }) => Object.values(cells).every((name) => names.filter((one) => one === norm(name)).length === 1);
 
 function beside(rows, name) {
   const fits = rows.filter((row) => nameAt(row) >= 0 && norm(row[nameAt(row)]) === norm(name));

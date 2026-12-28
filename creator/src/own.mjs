@@ -777,7 +777,7 @@ export class Own {
       const instead = olds.flatMap(([, used]) => {
         // The first row of a sheet with names beside its values can be a heading that changes with the time.
         const taken = (old) => links.filter(([, { table }]) => table === old.name).map(([, link]) => link);
-        const fit = (old, one) => taken(old).every((link) => sameColumns(old.head, one.head) || (link.cells && !link.columns && !link.lists && hasNames(one.names, link)));
+        const fit = (old, one) => taken(old).every((link) => hasNames(one.names, link) && (sameColumns(old.head, one.head) || (link.cells && !link.columns && !link.lists)));
         const pairs = used.map((old) => ({ from: old, to: sheets.find((one) => sheetLike(old, one) && fit(old, one)) }));
         // Two files with one sheet each and other columns have nothing to do with each other.
         if (!pairs.some(({ from, to }) => to || sheets.some((one) => sameName(from, one) && !(alone(from) && alone(one))))) return [];
