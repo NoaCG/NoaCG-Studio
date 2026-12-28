@@ -121,7 +121,7 @@ deploys: no effect; no page calls the module until step 3.
 
 ## R9. What step 3 must connect, written here so that it is not lost
 
-- `takesOut.follow` from page load: today it is connected only for the live card's trial and the phone page.
+- `takesOut.follow` is connected from page load since the live card is every page's look (#4685); the board reads the same one.
 - `takesOut.ending()` before every Out and All out of this page, and what it answers called with the graphics that were taken off, only when that landed.
   `verbs.allOut`, `out` and `takeOff` answer nothing today: they must first say whether they landed and which graphics they cleared (All out keeps those of an OBS scene).
 - On the board's own `dockPress`: `reconcile((cue) => heardUp === cue)` (null for a cue that is gone) whenever the air changes, or a Take heard late still ends in "was not confirmed"; `dispose` with the page.
