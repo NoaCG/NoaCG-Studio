@@ -312,7 +312,8 @@ function litRow() {
   var placed = function (place) {
     return rows.map(function (row) { return row.getAttribute('data-row'); }).indexOf(String(place));
   };
-  if (names.indexOf(text) !== -1) return take(names.indexOf(text), true);
+  // A name comes first, but it takes no light from the competitor a number has found.
+  if (!(litPick && !litPick.named) && names.indexOf(text) !== -1) return take(names.indexOf(text), true);
   if (!number) return null;
   if (litPick) {
     var is = function (name) { return name === litPick.name; };

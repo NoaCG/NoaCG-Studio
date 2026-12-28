@@ -1081,6 +1081,10 @@ test('the lit row stays with its competitor when the order changes, on every sta
       r.numberName.push(lit());
       send(['1', '7', '44', '63']);
       r.numberName.push(lit());
+      // Who a number found keeps the light when somebody with that number for a name joins.
+      await start(three, '2');
+      send(['ANNA', 'BEN', '2', 'CARA']);
+      r.numberJoins = lit();
       // Back to the first step levels it, and an update to a level board lights nobody.
       win.noacgSnap({ main: 'enter' });
       await beat();
@@ -1118,7 +1122,7 @@ test('the lit row stays with its competitor when the order changes, on every sta
       left: 'nobody, level', newcomer: 'nobody, level', returned: 'BEN', corrected: 'BENN', replaced: 'FAY',
       refilled: 'BEN', arriving: 'ANNA, level', arrived: 'BEN', pressedFirst: 'GUS', ends: ['CARA', 'ANNA', 'ANNA'], twins: ['TBD', 3],
       named: 'BEN', namedMoved: 'Ben', namedLeft: 'nobody, level', namedBack: 'BEN', unknown: 'nobody, level',
-      accents: 'POGAČAR', numberName: ['1', 'nobody, level', '1'], levelled: 'nobody, level', loaded: ['ANNA', 'BEN'],
+      accents: 'POGAČAR', numberName: ['1', 'nobody, level', '1'], numberJoins: 'BEN', levelled: 'nobody, level', loaded: ['ANNA', 'BEN'],
       ...(id.startsWith('tt') ? { shorthand: 'MAX VERSTAPPEN' } : { gap: 'nobody, level' }),
     });
   }
