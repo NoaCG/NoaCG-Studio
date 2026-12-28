@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setValues, valuesOf } from '../src/handedit.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, readTables, sheetLink, toCsv, valuesFrom } from '../src/tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, readTables, sheetLink, stillThere, toCsv, valuesFrom } from '../src/tables.mjs';
 import { workbook } from './workbook.mjs';
 
 const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
@@ -191,6 +191,15 @@ test('values are written into the page and its list of fields', async (t) => {
   const about = await graphicAbout(at, 'a.html');
   assert.equal(about.type, 'lower-third');
   assert.equal(about.fields.length, 2);
+});
+
+test('a text that was replaced in one graphic is found in the others, and nothing by chance', () => {
+  const before = { lines: { f0: '7 | Aino | Icebreakers\n9 | Lee | Foxes' }, bug: { f0: 'ICEBREAKERS', f1: '7' }, soon: { f0: 'Foxes against Icebreakers' }, other: { f0: 'Icebreakersson' } };
+  const after = { ...before, lines: { f0: '9 | Lee | Foxes\n8 | Aino | Icebears' } };
+  assert.deepEqual(stillThere(before, after), [{ text: 'Icebreakers', graphics: ['bug', 'soon'] }]);
+  assert.deepEqual(stillThere(before, before), []);
+  // Rows that changed places replaced nothing.
+  assert.deepEqual(stillThere(before, { ...before, lines: { f0: '9 | Lee | Foxes\n7 | Aino | Icebreakers' } }), []);
 });
 
 test('a text file is no table', () => {

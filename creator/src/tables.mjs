@@ -328,6 +328,27 @@ export function changedValues(before, after, about, link, values) {
   return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
 }
 
+const textsIn = (value) => String(value ?? '').split(/[\n|]/).map((one) => one.trim()).filter(Boolean);
+const holds = (value, text) => {
+  const [all, one] = [String(value ?? '').toLowerCase(), text.toLowerCase()];
+  const letter = (at) => /[\p{L}\p{N}]/u.test(all[at] ?? '');
+  for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + 1)) if (!letter(at - 1) && !letter(at + one.length)) return true;
+  return false;
+};
+/**
+ * Texts that a spreadsheet replaced and that another graphic still shows: a team that has another name now.
+ * @param {Record<string, Record<string, string>>} before the values of all graphics
+ * @param {Record<string, Record<string, string>>} after
+ * @returns {{ text: string, graphics: string[] }[]}
+ */
+export function stillThere(before, after) {
+  const other = Object.keys(after).flatMap((graphic) => Object.keys(after[graphic]).filter((field) => before[graphic] && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '')).map((field) => [graphic, field]));
+  const now = new Set(other.flatMap(([graphic, field]) => textsIn(after[graphic][field])));
+  // A small whole number says nothing: it is in every other graphic by chance.
+  const gone = [...new Set(other.flatMap(([graphic, field]) => textsIn(before[graphic][field])))].filter((text) => !now.has(text) && text.length > 2 && !/^\d+$/.test(text));
+  return gone.map((text) => ({ text, graphics: Object.keys(after).filter((graphic) => Object.values(after[graphic]).some((value) => holds(value, text))) })).filter(({ graphics }) => graphics.length);
+}
+
 /** The project's own note of which graphic takes its values from which table. An agent may write it. */
 export function readLinks(text) {
   let raw;

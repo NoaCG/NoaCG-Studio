@@ -12,7 +12,7 @@ import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTabl
 import { folderName, SPREADSHEETS } from './projects.mjs';
 import { freeName, KITS, maker, oldProjects, put, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, hasNames, isSetSheet, isValueSheet, manyValues, namesIn, placeOf, readLinks, readTable, readTables, sameColumns, sheetLink, sheetValues, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -416,6 +416,7 @@ export class Own {
    *  @param {Record<string, string[]>} [set] for the spreadsheet of a set: what each graphic does not find in it, such as a clock */
   async #fillFrom(graphics, read, source, said = [], set) {
     await this.bench.step(`Refreshed ${source.label}`, async () => {
+      const was = await this.#values();
       const changed = [];
       const heard = new Set();
       for (const graphic of graphics) {
@@ -429,6 +430,7 @@ export class Own {
         }
       }
       if (!changed.length && !said.length) said.push(`Nothing new in ${source.label}.`);
+      said.push(...await this.#still(was));
       return changed;
     });
     if (said.length) this.bench.say(said.join(' '));
@@ -515,8 +517,10 @@ export class Own {
       const said = [];
       const title = reads[0].file ?? reads[0].name;
       await this.bench.step(`Refreshed ${title}`, async ({ project }) => {
+        const was = await this.#values();
         const { changed, fresh } = await this.#again(project, reads.map((read, i) => ({ name: names[i], read, source: { file: source.file, sheet: source.sheet, ...sheetIn(read) } })), said);
         if (!fresh && !said.length) said.push(`Nothing new in ${title}.`);
+        said.push(...await this.#still(was));
         return changed;
       });
       if (said.length) this.bench.say(said.join(' '));
@@ -573,12 +577,14 @@ export class Own {
     const again = known.length === goes.length;
     const title = reads[0].file ?? reads[0].name;
     await this.bench.step(`${again ? 'Refreshed' : 'Added'} ${title}`, async ({ project }) => {
+      const was = await this.#values();
       const { changed, fresh } = await this.#again(project, known, said);
       for (const one of fills) {
         const [graphic, read, from] = filling(one);
         if (await this.#fill(graphic, read, from, said)) changed.push(graphic);
       }
       if (again && !fresh && !changed.length && !said.length) said.push(`Nothing new in ${title}.`);
+      said.push(...await this.#still(was));
       for (const one of goes.filter(({ name }) => !name)) {
         const { file = one.read.name, tab, only } = one.read;
         const name = await keepTable(project.folder, tab === undefined || only ? file : `${path.parse(file).name} ${tab}`, toCsv(one.read.rows));
@@ -661,6 +667,20 @@ export class Own {
     }
     if (JSON.stringify(links) !== had) await this.#keepLinks(project, links);
     return { changed, fresh };
+  }
+
+  /** What all graphics hold now. */
+  async #values() {
+    return Object.fromEntries(await Promise.all(this.bench.graphics.filter(({ elsewhere }) => !elsewhere).map(async ({ name }) => {
+      try { const { folder, entry } = this.bench.graphic(name); return [name, await valuesOf(folder, entry)]; } catch { return [name, {}]; }
+    })));
+  }
+
+  /** Names the graphics that still show a text which a spreadsheet has just replaced in another one. */
+  async #still(was) {
+    const all = stillThere(was, await this.#values());
+    const more = all.length > 3 ? [`${all.length - 3} more old texts are still in other graphics.`] : [];
+    return [...all.slice(0, 3).map(({ text, graphics }) => `“${text}” is still in ${list(graphics.map((one) => this.#titleOf(one)))}.`), ...more];
   }
 
   #titleOf(graphic) { return this.bench.graphics.find((one) => one.name === graphic)?.title ?? graphic; }
@@ -763,6 +783,7 @@ export class Own {
       const old = found?.instead.find((one) => one.id === from && !one.differs.length);
       if (!old) throw new Error('These files changed in the meantime. Add the newer one again.');
       const changed = [];
+      const was = await this.#values();
       const links = await this.#links(project);
       // All are read before the first graphic changes.
       const pairs = await Promise.all(old.pairs.map(async ({ from: { name }, to }) => ({ name, to, before: await this.#rows(project, name), after: await this.#rows(project, to.name) })));
@@ -776,6 +797,7 @@ export class Own {
       said.unshift(`${old.followers.length === 1 ? '1 graphic is' : `${old.followers.length} graphics are`} connected to ${found.name} now.`);
       const others = this.bench.graphics.filter(({ name }) => !found.tables.includes(links[name]?.table)).map(({ title }) => title);
       if (others.length) said.push(`Not connected to it, so unchanged: ${list(others)}.`);
+      said.push(...await this.#still(was));
       return changed;
     });
     if (said.length) this.bench.say(said.join(' '));

@@ -563,6 +563,20 @@ test('a value beside its name follows a refresh and a newer file, also when the 
   assert.match((await bench.view()).notice, /other names: Status\./);
 });
 
+test('after a refresh the graphics that still show the old name are named', async () => {
+  const [one, two] = await graphics();
+  await bench.own.add([file('teams.csv', 'Nr,Name,Role\n1,Icebreakers,Visitors\n')]);
+  await bench.own.follow(one, 'teams.csv');
+  await bench.setText({ graphic: two, selector: '#f1', text: 'Foxes against Icebreakers' });
+  file('teams.csv', 'Nr,Name,Role\n1,Icebears,Visitors\n');
+  await bench.own.refresh('teams.csv');
+  const { notice, graphics: all } = await bench.view();
+  assert.equal(notice, `“Icebreakers” is still in ${all.find(({ name }) => name === two).title}.`);
+  assert.equal((await values(two)).f1, 'Foxes against Icebreakers');
+  await bench.own.refresh('teams.csv');
+  assert.match((await bench.view()).notice, /Nothing new/);
+});
+
 test('two files that come one after the other are each asked about', async () => {
   const [one, two] = await graphics();
   const votes = (count) => `Title,Votes\n1,${count}\n`;
