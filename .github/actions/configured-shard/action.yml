@@ -43,8 +43,9 @@ runs:
       with:
         lane: '2'
 
-    # playwright.live.config.ts starts its own Vite dev server; the stack's exported env is what
-    # puts the app in configured mode, signs the specs in, and gives api/ its server-side half.
+    # scripts/configured-lanes.mjs builds the app once for each stack, and playwright.live.config.ts
+    # serves that build; the stack's exported env is what puts the app in configured mode, signs
+    # the specs in, and gives api/ its server-side half.
     # A red suite still ends this step green: the outcome is read from the merged report.
     #
     # This shard's files from the plan, one Playwright run per stack; an empty list is refused,

@@ -23,7 +23,7 @@ import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
 import { STUCK, Templates } from './outside.mjs';
-import { closed, outOfSight, Thumbnails } from './thumbnails.mjs';
+import { closed, listener, outOfSight, Thumbnails } from './thumbnails.mjs';
 import { answerOf, apart, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -132,11 +132,11 @@ export async function start(options = {}) {
     }, 80);
   };
   const hidden = outOfSight(origins);
-  const thumbnails = new Thumbnails(tell, hidden);
+  const thumbnails = new Thumbnails(tell, hidden, (page, graphic) => templates.playOnce(page, graphic));
   // What an earlier start left there is of no use.
   const pictures = path.join(data, 'pictures');
   await fs.rm(pictures, { recursive: true, force: true }).catch(() => {});
-  const templates = new Templates({ frame: (name) => frame(name), window: hidden, folder: pictures, onChange: tell });
+  const templates = new Templates({ frame: (name) => frame(name), window: hidden, ear: listener(origins), folder: pictures, onChange: tell });
   const notices = new Notices({
     show: options.notify ?? ((title, body) => {
       const message = new Notification({ title, body, silent: true });
@@ -278,6 +278,8 @@ export async function start(options = {}) {
     more: (name) => answerOf(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
     press: (name, button, key) => (foreign(name) ? templates.press(foreign(name), button, key) : answerOf(panelOf(name), pressPanel(button))),
+    /** A field that the person names, or takes away again. */
+    field: (name, field, there) => bench.nameField(String(name), String(field), there === true),
     /** What the person typed for a graphic that was made elsewhere. */
     type: (name, key, value) => { if (foreign(name)) templates.type(foreign(name), String(key), typeof value === 'boolean' ? value : String(value)); },
     /** What can be edited of the selected element, and how it looks now. */

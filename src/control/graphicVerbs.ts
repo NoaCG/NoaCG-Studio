@@ -662,8 +662,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const asAired = sends.typed
           ? canonicalJson(sends.typed.values) === canonicalJson(air.typedAired?.[graphic]?.values ?? null)
           : Object.keys(sends.data).every((key) => sends.data[key] === now[key]);
-        const { vars, fonts } = (STYLE in held.kept ? airs : own) ?? IDENTITY;
-        const style = { ...(vars ? { vars } : {}), ...(fonts ? { fonts } : {}) };
+        const { vars, fonts, logo } = (STYLE in held.kept ? airs : own) ?? IDENTITY;
+        const style = { ...(vars ? { vars } : {}), ...(fonts ? { fonts } : {}), ...(logo ? { logo } : {}) };
         // Nothing the box is measured with changes, so the place on air is exact.
         const boxAsAired = asAired && styleKey({ v: 1, ...style }) === styleKey(airs);
         const placed = PLACE in held.kept || (boxAsAired && askedPlace(airs) === askedPlace(own)) ? airs : own;

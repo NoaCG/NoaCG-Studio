@@ -1,6 +1,6 @@
 import type { ProjectBrand } from '../../model/brand';
 import { styleTerm } from '../../model/styleVocabulary';
-import type { LookException, LookReach } from '../../control/productionLook';
+import { logoFileOf, type LookException, type LookReach } from '../../control/productionLook';
 import { Swatch } from './CueAdjust';
 
 /**
@@ -22,6 +22,9 @@ export default function ProductionLook({
   brands,
   brandId,
   pickBrand,
+  newerBrand,
+  logoOn,
+  setLogoOn,
   edit,
   bundled,
   weights,
@@ -30,6 +33,7 @@ export default function ProductionLook({
   clearExceptions,
   onAir,
   replacedOnAir = [],
+  replacedLogo = false,
   send,
   sending,
   sent,
@@ -46,6 +50,10 @@ export default function ProductionLook({
   brands: readonly { id: string; name: string }[];
   brandId: string | null;
   pickBrand: (id: string) => void;
+  /** The saved brand has been changed since this production took it. */
+  newerBrand: boolean;
+  logoOn: boolean;
+  setLogoOn: (on: boolean) => void;
   /** A hand edit of the look (it is then no longer the saved brand). */
   edit: (next: ProjectBrand) => void;
   bundled: readonly { id: string; family: string }[];
@@ -58,6 +66,8 @@ export default function ProductionLook({
   onAir: number;
   /** Imported faces on air that the next Publish would not carry (#1777). */
   replacedOnAir?: readonly string[];
+  /** A logo on air that the next Publish would not carry. */
+  replacedLogo?: boolean;
   send: () => void;
   sending: boolean;
   /** What the last send came to, in one line. */
@@ -79,6 +89,7 @@ export default function ProductionLook({
   const colour = (k: keyof typeof PALETTE_KEY, v: string) => look && edit({ ...look, palette: { ...look.palette, id: 'custom', [PALETTE_KEY[k]]: v } });
   const paletteOf = (k: keyof typeof PALETTE_KEY) => look?.palette[PALETTE_KEY[k]] ?? '#000000';
   const lock = readOnly || !look;
+  const logo = logoFileOf(look);
   return (
     <section className="pd-look" aria-label="Look" data-testid="production-look">
       <div className="pd-look-head">
@@ -106,6 +117,11 @@ export default function ProductionLook({
             </option>
           ))}
         </select>
+        {newerBrand && brandId && (
+          <button type="button" disabled={readOnly} onClick={() => pickBrand(brandId)} data-testid="look-newest-brand">
+            Use newest version
+          </button>
+        )}
       </div>
       {look && (
         <>
@@ -148,12 +164,22 @@ export default function ProductionLook({
               <Swatch key={k} label={styleTerm(k).label} value={paletteOf(k)} disabled={lock} onPick={(v) => colour(k, v)} testId={`look-colour-${k}`} />
             ))}
           </div>
+          {logo && (
+            <div className="pd-adjust-row">
+              <span className="pd-adjust-label">Logo</span>
+              <label className="pd-look-logo">
+                <input type="checkbox" checked={logoOn} disabled={lock} onChange={(e) => setLogoOn(e.target.checked)} data-testid="look-logo" />
+                <img src={logo.data as string} alt="Logo" />
+              </label>
+            </div>
+          )}
           {lightPanel && <p className="status-warn pd-look-line" data-testid="look-tone">Light panels: most designs are drawn for dark ones.</p>}
         </>
       )}
       {reach && (
         <p className="muted pd-look-line" data-testid="look-reach">
           Type reaches {reach.type} of {reach.pool} · Accent reaches {reach.accent} of {reach.pool}
+          {reach.logo !== null && logoOn && ` · Logo reaches ${reach.logo} of ${reach.pool}`}
           {reach.untouched.length > 0 && <span data-testid="look-untouched"> · {reach.untouched.join(', ')}: as designed</span>}
         </p>
       )}
@@ -183,6 +209,11 @@ export default function ProductionLook({
       {replacedOnAir.length > 0 && (
         <p className="status-warn pd-look-line" data-testid="look-replaced-on-air">
           {replacedOnAir.join(', ')} {replacedOnAir.length > 1 ? 'are' : 'is'} still on air. Send to on-air graphics before you Publish, or a reloaded output shows a fallback font.
+        </p>
+      )}
+      {replacedLogo && (
+        <p className="status-warn pd-look-line" data-testid="look-replaced-logo">
+          The previous logo is still on air. Send to on-air graphics before you Publish, or a reloaded output shows the design’s own.
         </p>
       )}
       {joinBundledOnly && <p className="muted pd-look-line" data-testid="look-join-note">Join page: bundled typefaces only.</p>}

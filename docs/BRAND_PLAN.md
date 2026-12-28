@@ -6,14 +6,15 @@ notes and three real graphic previews. It persists the existing SavedLook record
 durable confirmation, keeps a failed draft for retry, and refuses a stale edit. Existing
 shape tokens are preserved. Home's capture/apply/import routes remain available. This is
 the first starter-collection foundation in [STARTER_COLLECTIONS_PLAN.md](STARTER_COLLECTIONS_PLAN.md).
-Logo palette extraction, shape editing in the creator, the legacy-look offer, direct editor
-brand selection and production-wide application remain outstanding; the older scope below
+Logo palette extraction, shape editing in the creator, the legacy-look offer and direct editor
+brand selection remain outstanding (one brand for a whole production: section 6); the older scope below
 must not be read as a claim that those parts are implemented.
 
 **Status: binding plan, owner-directed 2026-09-05. Level 1 is wave work; level 2 is parked and
 described in section 9. Row 1 of section 10 (the MODEL and the wizard CHOOSER) landed
 2026-09-06 - sections 3 and 5, plus the logo half of section 6's one-graphic apply; the CREATOR
-of section 4 and the production-wide apply are still to build.** The ask, in the owner's words: *"we need to be able to create a brand and
+of section 4 is still to build. The production-wide brand landed as the production's look, 2026-12-28
+([#4758](https://github.com/NoaCG/NoaCG-Studio/issues/4758)), section 6.** The ask, in the owner's words: *"we need to be able to create a brand and
 then in the wizard you should be able to choose that brand. The graphic would magically adapt to
 the brand. If there's a place for a logo, that logo would be placed there. Colors, fonts,
 everything would follow the brand."* The creator lives on Home.
@@ -175,11 +176,17 @@ so they never see it). With zero brands the control is absent, not disabled (dec
 - **One graphic**: Home row "Apply to open graphic" (kept) and the editor's Style panel gains
   "Apply brand..." listing the brands. Both go through `applyLookToTemplate` and land on the CSS
   tab with the patch highlighted and undoable, as today.
-- **A production**: the production page gains "Apply brand to all graphics" - the same function
-  over each saved graphic in the production, each write reported, the production's `brandId` set.
-  Use the previewed change set and guarded Revert in [STARTER_COLLECTIONS_PLAN.md](STARTER_COLLECTIONS_PLAN.md).
-  Editor history cannot undo library writes; retain durable pre-images and refuse to overwrite
-  subsequent edits. Report applied, skipped and unsupported targets before confirmation.
+- **A production** (built, [#4758](https://github.com/NoaCG/NoaCG-Studio/issues/4758)): Setup ▾
+  Look. The brand is a layer over the graphics and never a rewrite of them: pick a saved brand, turn
+  the look on, and its colours, typeface and logo reach every graphic with a place for them
+  (`src/control/productionLook.ts`). The logo stands in for the design's own picture in a slot for the
+  organisation's logo; a picture somebody chose for a cue, an event or a data feed is always the one
+  shown. The production keeps its own copy of the brand; when the saved one is edited, "Use newest
+  version" takes it. PREVIEW follows at once. What is on air changes with the next Take or Update of
+  each graphic, or with "Send to on-air graphics". Off gives every design back.
+  This replaces the rewrite of each saved graphic first planned here. A layer needs no stored
+  pre-images and no guarded Revert, cannot overwrite a later edit, leaves the same graphic free to
+  be in another production in another brand, and changes nothing on air by itself.
 
 ## 7. What a brand cannot reach, said where it would be expected
 

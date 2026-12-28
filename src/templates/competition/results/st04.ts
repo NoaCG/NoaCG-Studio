@@ -129,16 +129,16 @@ export const st04: TemplateVariant = defineResultsVariant(
 
 /* ── The highlight and the final mark (machine states, never data writes). ── */
 
-.${P}-spotlit .${P}-row {
+.${P}-lit .${P}-row {
   opacity: 0.4;
 }
 
-.${P}-spotlit .${P}-row-on {
+.${P}-lit .${P}-row-on {
   opacity: 1;
   border-bottom-color: var(--accent);
 }
 
-.${P}-spotlit .${P}-row-on .${P}-row-index {
+.${P}-lit .${P}-row-on .${P}-row-index {
   color: var(--accent);
 }
 

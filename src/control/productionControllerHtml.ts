@@ -762,7 +762,7 @@ function withClocks(sent, at) {
     };
     var msg = it.msg;
     if (msg.t === 'update' && msg.data && msg.data[clock.field] !== undefined) {
-      set(clockAfterUpdate(f.held, msg.data[clock.field]));
+      set(clockAfterUpdate(f.held, msg.data[clock.field], clock.stopsAt));
       var data = {};
       for (var dk in msg.data) data[dk] = msg.data[dk];
       data[clock.field] = f.held;

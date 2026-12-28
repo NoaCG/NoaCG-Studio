@@ -87,8 +87,10 @@ export default defineConfig({
   webServer: {
     // NOACG_E2E_ON_BUILD=1 serves the e2e build instead, as the offline suite does in CI
     // (playwright.config.ts): a page then loads the app's bundle, not about a thousand source files.
+    // NOACG_E2E_DIST names a build that is already made, and is served as it is: one runner's two
+    // lanes each have their own, since a build carries its stack's URL (scripts/configured-lanes.mjs).
     command: onBuild
-      ? `npm run build:e2e && npx vite preview --outDir dist-e2e --host 127.0.0.1 --port ${livePort()} --strictPort`
+      ? `${process.env.NOACG_E2E_DIST ? '' : 'npm run build:e2e && '}npx vite preview --outDir ${process.env.NOACG_E2E_DIST || 'dist-e2e'} --host 127.0.0.1 --port ${livePort()} --strictPort`
       : `vite --host 127.0.0.1 --port ${livePort()} --strictPort`,
     url: `http://127.0.0.1:${livePort()}`,
     // ITS OWN SERVER, ALWAYS (issue #2495), as the endurance configs have had it: "one already on

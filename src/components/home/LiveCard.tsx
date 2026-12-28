@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { cardFigure, cardTeamNames, liveCardLayout, type CardNumber, type CardSection } from '../../control/liveCard';
+import { cardFigure, cardNameParts, cardTeamNames, liveCardLayout, type CardNumber, type CardSection } from '../../control/liveCard';
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { TakeOut } from '../../control/takesOut';
 import { said } from '../../control/practiceWords';
@@ -49,6 +49,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const live = a.selectedLayerLive;
   const steppable = new Set(a.liveNumberFields.map((d) => d.key));
   const names = cardTeamNames(layout.teams, card.values);
+  const parts = cardNameParts(names);
   // A graphic with no buttons has no states worth reading, and today's block draws it no Reset either.
   const operated = a.events.length > 0;
   // With the log out of hearing, what the page has is what it last heard: another operator may have moved it.
@@ -175,7 +176,10 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
         <div className={`pd-card-teams${cells ? ' cells' : ''}`}>
           {layout.teams.map((t, i) => (
             <div key={t.key} className="pd-card-team" role="group" aria-label={names[i]} data-testid="live-card-team">
-              <bdi className="pd-card-team-name" title={names[i]}>{names[i]}</bdi>
+              <bdi className="pd-card-team-name" title={names[i]}>
+                <span>{parts[i].start}</span>
+                {parts[i].end && <span className="end">{parts[i].end}</span>}
+              </bdi>
               <div className="pd-card-team-controls">
                 {t.numbers.map((n) => figure(n, names[i]))}
                 {t.sections.map(section)}
