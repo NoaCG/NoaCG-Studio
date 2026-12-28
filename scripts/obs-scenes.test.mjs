@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { obsScenesOf, sceneLink } = await import('../src/model/obsScenes.ts');
-const { sceneParam, scopePayload, obsEvent, obsState, createObsReport } = await import('../src/output/sceneScope.ts');
+const { sceneParam, scopePayload, keepLookFiles, obsEvent, obsState, createObsReport } = await import('../src/output/sceneScope.ts');
 const { createPresenceGate } = await import('../src/control/presenceGate.ts');
 const { outputReadiness, outputStateWords, readOutputReady } = await import('../src/control/readiness.ts');
 const { createPositions, POSITIONS_MAX, readLiveEntry, readScenePosition, withPosition } = await import('../src/control/livePath.ts');
@@ -128,6 +128,24 @@ test('a production face shipped with a graphic of another scene is still found b
   assert.deepEqual([...scope.faces], [['fonts/house.woff2', 'data:font/woff2;base64,AA']]);
   // The scene's own graphics keep their own files; nothing else of another graphic is held.
   assert.equal(scopePayload(p, 'scA').faces.size, 0);
+});
+
+test('the production look\'s files are kept from every version, whichever graphic or scene carries them (#4758)', () => {
+  const p = (assets) => { const x = payload(); x.graphics[0] = { ...x.graphics[0], assets }; return x; };
+  const held = new Map();
+  keepLookFiles(held, p([{ path: 'images/look/a/mark.png', data: 'A' }, { path: 'fonts/look/a/face.woff2', data: 'F' }, { path: 'images/own.png', data: 'O' }]));
+  assert.deepEqual([...held.keys()], ['images/look/a/mark.png', 'fonts/look/a/face.woff2'], 'the look\'s own, never a graphic\'s');
+  // Replaced: the graphic on air may still wear the old one.
+  keepLookFiles(held, p([{ path: 'images/look/b/mark.png', data: 'B' }]));
+  assert.equal(held.get('images/look/a/mark.png'), 'A');
+  for (let i = 0; i < 20; i++) keepLookFiles(held, p([{ path: 'images/look/b/mark.png', data: 'B' }, { path: `images/look/n${i}/mark.png`, data: 'N' }]));
+  assert.equal(held.size, 8, 'bounded');
+  assert.equal(held.get('images/look/b/mark.png'), 'B', 'and what the newest version carries is never the one let go');
+  // An imported package is not composed, so a file at such a path in it is its own.
+  const pkg = payload();
+  pkg.graphics[0] = { ...pkg.graphics[0], ograf: { revision: 'r' }, assets: [{ path: 'images/look/z/mark.png', data: 'Z' }] };
+  keepLookFiles(held, pkg);
+  assert.equal(held.has('images/look/z/mark.png'), false);
 });
 
 test('AC-1, R6: a graphic removed from the scene leaves its scope at the next publish', () => {

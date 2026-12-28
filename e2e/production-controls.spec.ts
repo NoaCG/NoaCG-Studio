@@ -4267,6 +4267,85 @@ test('Setup ▾ Look turns a production look on and off, counts its reach, keeps
   }, [showId, copyId] as const)).toEqual([null, '#ff7a00', true, '#00a3ff']);
 });
 
+// One brand for a whole production (#4758): its logo reaches every place a design keeps for one, an
+// edited brand is taken with one press, and PROGRAM moves only when it is sent.
+test('Setup ▾ Look puts the brand logo on the graphics, takes the newest version of the brand, and PROGRAM waits for Send', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await bootstrapGraphic(page, 'Glass Mark');
+  const showId = await openProductionWithCurrent(page, 'Logo Night');
+  const gif = (colour: string) => `data:image/gif;base64,R0lGODlhAQABAIAAA${colour}AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`;
+  const [first, second] = [gif('P8A'), gif('AD/')];
+  const brand = (data: string) => ({ styleTag: 'clean', palette: { id: 'custom', name: 'Custom', styleTags: [], accent: '#00a3ff', text: '#ffffff', textDim: '#cccccc', panel: '#101820' }, fontId: 'oswald', customFont: null, logo: { path: 'images/mark.gif', data } });
+  await page.evaluate(async (b) => {
+    const { addLook } = await __noacgImport('/src/model/packets.ts');
+    addLook('Autumn Quiz', b as never);
+    await new Promise((r) => setTimeout(r));
+  }, brand(first));
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await page.locator('.pd-cue').first().click();
+  await page.getByTestId('verb-take').click();
+  const program = page.getByTestId('program-stage');
+  await expect(program).toHaveAttribute('data-plays', '1');
+  const inPreview = page.frameLocator('[data-testid="production-preview"] iframe[title="Cue preview"]').locator('img[class*="-logo"]').first();
+  const onAir = page.frameLocator('[data-testid="program-stage"] iframe').first().locator('img[class*="-logo"]').first();
+  await expect(onAir).toBeHidden();
+
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  await page.getByTestId('look-brand').selectOption({ label: 'Autumn Quiz' });
+  await page.getByTestId('look-on').click();
+  await expect(page.getByTestId('look-logo')).toBeChecked();
+  await expect(page.getByTestId('look-reach')).toContainText('Logo reaches 1 of 1');
+  await expect(inPreview).toHaveAttribute('src', first);
+  await expect(onAir).toBeHidden();
+  await page.getByTestId('look-send').click();
+  await expect(onAir).toHaveAttribute('src', first);
+  await expect(onAir).toBeVisible();
+  await expect(program).toHaveAttribute('data-plays', '1');
+
+  // The saved brand gets a new logo: nothing moves until its newest version is taken, and then sent.
+  await expect(page.getByTestId('look-newest-brand')).toHaveCount(0);
+  await page.evaluate(async (b) => {
+    const { loadLooks, upsertLook } = await __noacgImport('/src/model/packets.ts');
+    const saved = loadLooks().find((l) => l.name === 'Autumn Quiz')!;
+    upsertLook({ ...saved, brand: b as never, updatedAt: new Date().toISOString() } as never);
+    await new Promise((r) => setTimeout(r));
+  }, brand(second));
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await page.locator('.pd-cue').first().click();
+  await page.getByTestId('verb-take').click();
+  await expect(onAir).toHaveAttribute('src', first);
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-look').click();
+  await page.getByTestId('look-newest-brand').click();
+  await expect(inPreview).toHaveAttribute('src', second);
+  await expect(page.getByTestId('look-newest-brand')).toHaveCount(0);
+  await expect(onAir).toHaveAttribute('src', first);
+  await expect(page.getByTestId('look-replaced-logo')).toBeVisible();
+  await page.getByTestId('look-send').click();
+  await expect(onAir).toHaveAttribute('src', second);
+  await expect(page.getByTestId('look-replaced-logo')).toHaveCount(0);
+
+  // The logo alone off: the colours stay, and air keeps the logo until it is sent.
+  await page.getByTestId('look-logo').uncheck();
+  await expect(inPreview).toBeHidden();
+  await expect(onAir).toBeVisible();
+  await page.getByTestId('look-send').click();
+  await expect(onAir).toBeHidden();
+  await settleDurableWrites(page);
+  // The graphic itself was never rewritten.
+  expect(await page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.id === id)!;
+    return [show.lookLogo, show.graphics[0].template.assets.filter((a) => a.path.includes('mark.gif')).length];
+  }, showId)).toEqual([false, 0]);
+});
+
 /**
  * AC-3 AS THE OPERATOR READS IT: the readability line under Size, from the board's own measured
  * smallest text, on the two catalog boards the receipt measured (qz01 Arena Quiz, qz05 Arena Split).

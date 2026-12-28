@@ -595,3 +595,38 @@ test('each target bakes the graphic\'s type and colour, painting what the design
   console.log(rows.join('\n'));
   await renderer.context().close();
 });
+
+test('each target ships the look\'s logo as the design\'s own picture', async ({ page }) => {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  await awaitDurableReady(page);
+  const TARGETS = ['html-overlay', 'casparcg', 'spx', 'ograf', 'h2r'];
+  const LOGO = 'R0lGODlhAQABAIAAAAD/AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const built = await page.evaluate(async ({ targets, data }) => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { measureExportAppearances } = await __noacgImport('/src/components/home/exportAppearances.ts');
+    const show = shows.createShowNamed('Logo Show');
+    shows.addGraphicToShow(show.id, variantById('bug01')!.create({} as never));
+    const look = { styleTag: 'clean', palette: { id: 'custom', name: 'Custom', styleTags: [], accent: '#00a3ff', text: '#ffffff', textDim: '#cccccc', panel: '#101820' }, fontId: 'oswald', customFont: null, logo: { path: 'images/mark.gif', data } };
+    shows.setShowLookApplied(show.id, true, look as never);
+    const read = () => shows.loadShows().find((x) => x.id === show.id)!;
+    const zips = async () => Object.fromEntries(await Promise.all(targets.map(async (t) => [t, await (await buildShowZipFor(read(), t, { appearances: await measureExportAppearances(read(), t) })).generateAsync({ type: 'base64' })] as const)));
+    const on = await zips();
+    shows.setShowLookLogo(show.id, false);
+    return { on, off: await zips() };
+  }, { targets: TARGETS, data: `data:image/gif;base64,${LOGO}` });
+  for (const target of TARGETS) {
+    const holds = async (b64: string) => {
+      const files = new Map<string, Buffer>();
+      await filesOf(b64, target, files);
+      // As a file of its own, or inlined into a single-file graphic.
+      const drawn = [...files].filter(([path, bytes]) => /\.gif$/.test(path) || (/\.(html|mjs|js)$/.test(path) && bytes.includes(LOGO)));
+      const named = [...files].filter(([path, bytes]) => /\.(html|mjs|js|json)$/.test(path) && /mark\.gif|R0lGODlhAQABAIAAAAD\/AP/.test(bytes.toString('utf8')));
+      return [drawn.length > 0, named.length > 0];
+    };
+    expect(await holds(built.on[target]), target).toEqual([true, true]);
+    expect(await holds(built.off[target]), `${target}, the logo off`).toEqual([false, false]);
+  }
+});
