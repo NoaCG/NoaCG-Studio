@@ -24,7 +24,9 @@ schema gate below on its way out. The one addition over an ordinary export is **
 (`src/ograf/guide.ts`): the modification walkthrough - how to load it, drive its data, restyle
 the `:root` contract, and edit the `NOACG_ANIM` motion - generated from the template itself.
 The starters are exported with LIVE intent (the post-production gate rightly refuses
-content-driven motion such as the ticker's crawl). The page imports its six designs one by one
+content-driven motion such as the ticker's crawl). Above the cards, one example plays the Hairline starter in the page: the visitor types a name and
+a title, presses Play, Update and Clear, and downloads the same package with those words as the
+fields' defaults. The page imports its six designs one by one
 (`src/ograf/starters.ts`), not the whole catalog, and loads the exporter on the first download.
 Pinned by `e2e/ograf-starters.spec.ts`, including that every named card still resolves against
 the catalog and builds the same graphic as the catalog design of that name - a design rename
@@ -95,6 +97,14 @@ of NoaCG:
   zip upload endpoint, and the Graphic then appears by its manifest `id`. Another renderer may
   want the folder in a directory it watches, or a URL. Read its documentation - OGraf standardises
   what a Graphic IS, not how it arrives.
+
+**From Sofie**, checked on 2026-12-28 with one graphic, the Hairline starter: Sofie core and playout
+gateway 26.9.3, SuperFly.tv's demo blueprints 0.4.0, its rundown editor 2.8.0-ograf.4 and its OGraf
+server at commit 7a5bc88. A caption was taken, updated and cleared from a Sofie rundown. Two limits
+were Sofie's side, not the package's: with the demo blueprints unchanged, a new name for a planned
+caption already on air does not reach the graphic (a caption started by hand and played again does
+get it), and a server output page that reloads comes back empty until the caption is cleared and
+played again. Not checked: a station's own blueprints, a video mixer, graphics with several steps.
 
 ### 3. Drive it
 

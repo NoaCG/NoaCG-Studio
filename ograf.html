@@ -10,12 +10,13 @@
          page hands out curated NoaCG exports as exactly that. The card copy below is STATIC and
          crawlable; src/ograf/main.ts enhances each [data-starter] card with a live preview and
          a download built by the REAL exporter at click time - the packages can never drift from
-         the product, because they are the product. -->
+         the product, because they are the product. The example above the cards ([data-example]) is
+         the Hairline starter with the visitor's own words in it. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>What is OGraf? EBU OGraf templates and free starters - NoaCG Studio</title>
+    <title>What is OGraf? Free OGraf templates - NoaCG Studio</title>
     <meta
       name="description"
-      content="OGraf is the EBU's open standard for HTML broadcast graphics. What an OGraf graphic is, which tools play it, how NoaCG Studio exports one, and six free OGraf starter templates with readable code to download and change."
+      content="OGraf is the EBU's open standard for HTML broadcast graphics. Try a caption in your browser, download free templates and see which tools play them."
     />
     <link rel="canonical" href="https://noacg.studio/ograf" />
     <meta name="color-scheme" content="dark" />
@@ -23,8 +24,8 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
-    <meta property="og:title" content="What is OGraf? EBU OGraf templates and free starters" />
-    <meta property="og:description" content="OGraf is the EBU's open standard for HTML broadcast graphics. How NoaCG Studio exports it, and free OGraf v1 starters to download and change." />
+    <meta property="og:title" content="What is OGraf? Free OGraf templates" />
+    <meta property="og:description" content="OGraf is the EBU's open standard for HTML broadcast graphics. Try a caption in your browser and download free templates." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://noacg.studio/ograf" />
     <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
@@ -77,7 +78,35 @@
       button.dl:disabled { opacity: .55; cursor: default; }
       .starter .row a { font-size: 13px; }
       .note { font-size: 12px; color: var(--dim); min-height: 16px; }
-      .hero h2 { font-size: 22px; margin: 34px 0 6px; }
+      .hero h2, .example h2 { font-size: 22px; margin: 34px 0 6px; }
+      .example + .hero { padding-top: 0; }
+      .example h2 { margin: 24px 0 14px; }
+      .example .stage {
+        display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+        border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden;
+      }
+      .example form { padding: 20px; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+      .example label { display: grid; gap: 4px; font-size: 13px; color: var(--dim); }
+      .example input {
+        font: inherit; font-size: 16px; color: var(--paper); background: var(--void); width: 100%;
+        border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+      }
+      .example .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      button.act {
+        font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; padding: 8px 6px;
+        color: var(--paper); background: transparent; border: 1px solid var(--dim); border-radius: 8px;
+      }
+      button.act:disabled { opacity: .4; cursor: default; }
+      .example .note { margin: 0; }
+      .example .note:empty { display: none; }
+      .example ol {
+        margin: 18px 0 0; padding: 0; list-style: none; counter-reset: step;
+        display: grid; gap: 14px 26px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+      }
+      .example li { counter-increment: step; position: relative; padding-left: 28px; color: var(--dim); font-size: 14px; }
+      .example li::before { content: counter(step); position: absolute; left: 0; color: var(--amber); font-weight: 600; }
+      .example li strong { color: var(--paper); font-weight: 600; }
+      @media (max-width: 720px) { .example .stage { grid-template-columns: 1fr; } }
       section.about { border-top: 1px solid var(--line); margin-top: 44px; padding: 30px 0 10px; }
       section.about + section.about { margin-top: 10px; }
       section.about h2 { font-size: 20px; }
@@ -99,9 +128,39 @@
           system plays it out.
         </p>
         <p>
-          NoaCG Studio exports every graphic it makes as an OGraf v1 package. Below are six free
-          starters to download, and under them how the format works and which tools play it.
+          NoaCG Studio exports every graphic it makes as an OGraf v1 package. Try one here, or go to
+          the <a href="#starters">free templates</a>, <a href="#what">how the format works</a> or
+          <a href="#players">the tools that play it</a>.
         </p>
+      </section>
+
+      <section class="example" data-example aria-labelledby="try">
+        <h2 id="try">Try an OGraf graphic</h2>
+        <div class="stage">
+          <div class="preview" data-example-preview></div>
+          <form autocomplete="off">
+            <label>Name <input name="f0" value="Alexandra Riva" maxlength="60" disabled /></label>
+            <label>Title <input name="f1" value="Chief Correspondent" maxlength="80" disabled /></label>
+            <div class="row">
+              <button class="act" type="button" data-example-play disabled>Play</button>
+              <button class="act" type="submit" data-example-update disabled>Update</button>
+              <button class="act" type="button" data-example-clear disabled>Clear</button>
+            </div>
+            <button class="dl" type="button" data-example-download disabled>⬇ OGraf package</button>
+            <p class="note" data-example-note aria-live="polite"></p>
+          </form>
+        </div>
+        <ol>
+          <li><strong>Download it.</strong> The name and title above become its starting values.</li>
+          <li><strong>Upload the zip</strong> to an OGraf server, such as SuperFly.tv's free
+            <a href="https://github.com/SuperFlyTV/ograf-server" rel="noreferrer">OGraf server</a>,
+            and open the server's output page in OBS, vMix or CasparCG.</li>
+          <li><strong>Play, update and clear it</strong> from the server's control page or your own
+            controller. For the next guest, send a new name. You don't download it again.</li>
+        </ol>
+      </section>
+
+      <section class="hero">
         <h2>Free OGraf starter templates</h2>
         <p>
           Made to be <strong>changed</strong>: commented code, a list of fields, and a guide to
@@ -247,6 +306,8 @@
                 the open source reference server. A package is uploaded as a zip and driven
                 through its control API. NoaCG can also
                 <a href="/docs#ograf-server">run the graphics on it</a> from its own rundown.</li>
+              <li><a href="https://sofie-automation.github.io/sofie-core/" rel="noreferrer">Sofie</a> 26.9.3, through that server:
+                a caption taken, updated and cleared from a Sofie rundown.</li>
               <li>SPX Graphics 1.4.1, which plays OGraf packages in its rundown with its own controls.</li>
             </ul>
             <p>

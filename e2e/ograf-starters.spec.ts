@@ -116,3 +116,47 @@ test('the page and its downloads need no third-party host', async ({ page }) => 
   await downloadP;
   expect(attempted).toEqual([]);
 });
+
+test('the example plays, updates and clears with the typed words, and downloads them', async ({ page }) => {
+  await page.goto('/ograf');
+  const example = page.locator('[data-example]');
+  const air = example.frameLocator('[data-example-preview] iframe');
+  const play = example.locator('[data-example-play]');
+  const update = example.locator('[data-example-update]');
+  const clear = example.locator('[data-example-clear]');
+
+  // It opens on air, with nothing to update.
+  await expect(air.locator('#f0')).toHaveText('Alexandra Riva');
+  await expect(clear).toBeEnabled();
+  await expect(play).toBeDisabled();
+  await expect(update).toBeDisabled();
+
+  // Typing alone changes nothing on air; Enter is Update.
+  const name = 'Aino </script> "Example" $& & Co';
+  await example.locator('input[name="f0"]').fill(name);
+  await expect(update).toBeEnabled();
+  await expect(air.locator('#f0')).toHaveText('Alexandra Riva');
+  await example.locator('input[name="f0"]').press('Enter');
+  await expect(air.locator('#f0')).toHaveText(name);
+  await expect(update).toBeDisabled();
+
+  const visible = () => air.locator('#f0').evaluate((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  await clear.click();
+  await expect.poll(visible).toBe(false);
+  await example.locator('input[name="f1"]').fill('Head chef');
+  await play.click();
+  await expect.poll(visible).toBe(true);
+  await expect(air.locator('#f1')).toHaveText('Head chef');
+
+  const downloadP = page.waitForEvent('download');
+  await example.locator('[data-example-download]').click();
+  const download = await downloadP;
+  expect(download.suggestedFilename()).toBe('hairline-ograf.zip');
+  const zip = await JSZip.loadAsync(await readFile((await download.path())!));
+  const manifest = JSON.parse(await zip.file('hairline/hairline.ograf.json')!.async('string')) as {
+    schema: { properties: Record<string, { default: string }> };
+  };
+  expect(manifest.schema.properties.f0.default).toBe(name);
+  expect(manifest.schema.properties.f1.default).toBe('Head chef');
+  await expect(example.locator('[data-example-note]')).toContainText('EBU OGraf v1 schema');
+});
