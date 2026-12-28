@@ -722,16 +722,18 @@ for (const link of ['', '&scene=scA']) test(`a reloaded /output shows the logo t
   // Published after Off and before Send: the file still travels, the report still names it.
   const src = 'images/look/a/mark.gif';
   const row = production({ Strap: { data: { f1: '' }, state: { groups: { main: 'in' }, appearance: { v: 1, logo: { field: 'f1', src } } }, event: 0 } });
-  const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); };';
+  const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); }; window.noacgMachineState = function () { return { groups: { main: "in" } }; };';
   row.output.graphics = row.output.graphics.map((g) => ({ ...g, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: 'Logo', value: '' }] })};</script><img id="f1" class="x-logo">`, js, assets: g.key === 'Bug' ? [{ path: src, data: PIXEL.brand }] : [] })) as never;
   await standInBackend(page, row);
-  const posted: string[] = [];
-  page.on('request', (r) => { if (r.url().startsWith(BACKEND)) posted.push(r.postData() ?? ''); });
+  const reports: { p_graphic?: string; p_data?: unknown; p_state?: { appearance?: unknown } }[] = [];
+  page.on('request', (r) => { if (/\/rpc\/control_output_report(_seq)?$/.test(r.url())) reports.push(r.postDataJSON()); });
   (row.output as { scenes?: unknown }).scenes = [{ id: 'scA', name: 'A', graphics: ['Strap'] }];
   await page.goto(`/output?production=adjust-probe${link}`);
   await expect(page.frameLocator('iframe[title="Strap"]').locator('#f1')).toHaveAttribute('src', PIXEL.brand, { timeout: 20_000 });
-  // The picture is never a value: nothing the output reports holds its bytes.
-  expect(posted.filter((body) => body.includes('data:image'))).toEqual([]);
+  // The logo is never a value: the output reports the cue's own beside the look that draws it.
+  const reported = () => reports.filter((r) => r.p_graphic === 'Strap').map((r) => [r.p_data, r.p_state?.appearance]);
+  await expect.poll(() => reported().length).toBeGreaterThan(0);
+  expect(reported().at(-1)).toEqual([{ f1: '' }, { v: 1, logo: { field: 'f1', src } }]);
 });
 
 test('a restored look never draws the logo in a portrait or a sponsor slot of the design that replaced its own', async ({ page }) => {
