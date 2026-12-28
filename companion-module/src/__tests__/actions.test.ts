@@ -265,22 +265,26 @@ test('actions belong to the page that answers: an older claim is ignored, and a 
 	assert.match((await panel.pressAction('Scorebug', 'event:goal')).sentence, /No graphic actions/)
 })
 
-test('a hostile offer is read in bounded time: at most 32 graphics of 48 capabilities', () => {
+test('a hostile offer is read only as far as its limits: 32 graphics of 48 capabilities', () => {
+	// What the read touches is counted, not timed: a busy machine is slow at anything.
+	let touched = 0
+	const counted = <T>(items: T[]) =>
+		new Proxy(items, {
+			get(list, key) {
+				if (typeof key === 'string' && /^\d+$/.test(key)) touched += 1
+				return Reflect.get(list, key)
+			},
+		})
 	const cap = { id: 'event:x', label: 'X', args: null, allowed: true, invocable: true }
-	const huge = actions({
-		graphics: Array.from({ length: 100_000 }, (_, i) => ({
-			graphic: `G${i}`,
-			caps: Array.from({ length: 200 }, () => cap),
-		})),
-	})
-	const t = process.hrtime.bigint()
+	const caps = counted(Array.from({ length: 200 }, () => cap))
+	const huge = actions({ graphics: counted(Array.from({ length: 100_000 }, (_, i) => ({ graphic: `G${i}`, caps }))) })
+	touched = 0
 	const read = readActions(huge)
-	const ms = Number(process.hrtime.bigint() - t) / 1e6
 	assert.ok(read && read !== 'newer')
 	assert.equal(read.graphics.length, 32)
 	assert.equal(read.graphics[0].caps.length, 48)
 	assert.equal(read.more, true)
-	assert.ok(ms < 200, `read took ${ms} ms`)
+	assert.equal(touched, 32 + 32 * 48)
 })
 
 test('a settled that arrives before the press RPC answers is kept, and Done does not cover it', async () => {
