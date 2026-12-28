@@ -15,7 +15,7 @@ const EXAMPLES = ['A lower third for the host and guests of a talk show', 'A sco
 const ways = () => [
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void act('files'); } }, 'Files'),
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void openKits(); } }, 'Templates'),
-  make('button', { type: 'button', title: 'A ZIP with a template that was made elsewhere', onclick: () => { by('add').hidePopover(); void act('files', true); } }, 'SPX or OGraf'),
+  make('button', { type: 'button', title: 'A template that was made elsewhere, as a ZIP or an HTML file', onclick: () => { by('add').hidePopover(); void act('files', true); } }, 'SPX, OGraf, CasparCG or HTML'),
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); by('message').focus(); void act('ask', true); } }, 'Ask me questions first'),
 ];
 

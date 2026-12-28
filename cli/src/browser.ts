@@ -7,7 +7,8 @@
 // key; a request allowlist - the app origin's GET requests outside /api/, plus whatever the caller
 // mounts itself (a package under /__noacg-package/) - and everything else aborted; every
 // WebSocket closed; service workers blocked; no downloads, no permissions, no CSP bypass; popups
-// closed on arrival; an outer timeout that hard-closes the context when a template spins.
+// closed on arrival; an outer timeout that hard-closes the context when a template spins. The
+// browser itself has network limits too (`LIMITS`, `onlyTo`).
 //
 // Residual, stated rather than hidden: a template can still burn CPU inside its budget, and GPU
 // exhaustion is not bounded here.
@@ -18,6 +19,8 @@
 // every session that never opens a browser - pay for Chromium's driver before serving a request.
 // Types are erased at compile time; the module itself is loaded in `launchBrowser`, where it is
 // used. Do not "tidy" this back into a static import.
+import { connect, isIP } from 'node:net';
+import { connect as connectTls } from 'node:tls';
 import type { Browser, BrowserContext, LaunchOptions, Page, Request } from 'playwright-core';
 import { browserExecutable } from './config.js';
 import type { KeptPage } from './keptPage.js';
@@ -25,6 +28,15 @@ import type { KeptPage } from './keptPage.js';
 let browser: Browser | null = null;
 let launching: Promise<Browser> | null = null;
 let launchedWith = '';
+
+/** The browser's own network limits, the same as those of NoaCG Creator's window. Of a switch given twice the
+ *  browser reads the last, so Playwright's values stand in ours. One of them has two names among versions. */
+const LIMITS = [
+  '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--enable-features=CDPScreenshotNewSurface,NoStatePrefetchHoldback',
+  '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,dnsPrefetchingEnabled=false',
+];
 
 /** Launch (once) the Chromium the CLI drives: NOACG_BROWSER, else the system Chrome/Edge, else
  *  a Playwright-installed Chromium. Calls that come while it starts wait for the same one: a second
@@ -47,7 +59,7 @@ async function launch(): Promise<Browser> {
   const errors: string[] = [];
   for (const attempt of attempts) {
     try {
-      browser = await chromium.launch({ headless: true, ...attempt.opts });
+      browser = await chromium.launch({ headless: true, args: LIMITS, ...attempt.opts });
       launchedWith = attempt.label;
       return browser;
     } catch (e) {
@@ -101,6 +113,8 @@ export interface Site {
   kept?: KeptPage;
   /** The first request to `origin` that did not get through, once there was one. */
   broke?: string;
+  /** Whether this computer reaches `origin` without a proxy. Asked once. */
+  direct?: Promise<boolean>;
   /** Another limit than SILENT_MS, for a test. */
   silentMs?: number;
 }
@@ -125,6 +139,37 @@ export interface BenchContext {
   close(): Promise<void>;
 }
 
+/** So long the site may take to answer whether it is reached without a proxy. */
+const DIRECT_MS = 3_000;
+
+/** Does a connection of this computer's own reach the site? Not on a network that lets everything through
+ *  a proxy of its own only, and there the browser has to keep the proxy it finds in the system. */
+function reachesDirectly(origin: string): Promise<boolean> {
+  const { protocol, hostname, port } = new URL(origin);
+  const host = hostname.replace(/^\[|\]$/g, '');
+  const secure = protocol === 'https:';
+  return new Promise((resolve) => {
+    const socket = secure ? connectTls({ host, port: Number(port) || 443, ...(isIP(host) ? {} : { servername: host }) }) : connect({ host, port: Number(port) || 80 });
+    const said = (reached: boolean) => {
+      socket.destroy();
+      resolve(reached);
+    };
+    socket.setTimeout(DIRECT_MS, () => said(false));
+    socket.once(secure ? 'secureConnect' : 'connect', () => said(true));
+    socket.on('error', () => said(false));
+  });
+}
+
+/** The proxy of a contained context, so that it connects to the site alone: everything else goes to an address
+ *  that nobody answers, other ports of this computer included. A kept page asks nothing of the network. */
+async function onlyTo(site: Site): Promise<{ server: string; bypass: string } | undefined> {
+  const nowhere = { server: 'http://127.0.0.1:9', bypass: '<-loopback>' };
+  if (site.kept) return nowhere;
+  if (!(await (site.direct ??= reachesDirectly(site.origin)))) return undefined;
+  const { protocol, hostname, port } = new URL(site.origin);
+  return { ...nowhere, bypass: `<-loopback>,${hostname}:${port || (protocol === 'https:' ? 443 : 80)}` };
+}
+
 /**
  * A contained context for `from`, an origin or the session's Site. `extraAllow` patterns are tested
  * against the full URL and admit requests the origin rule would refuse (the CLI's own package mount,
@@ -134,7 +179,9 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
   const site: Site = typeof from === 'string' ? { origin: from } : from;
   const origin = new URL(site.origin).origin;
   const allowed: RegExp[] = [...extraAllow];
+  const proxy = await onlyTo(site);
   const context = await b.newContext({
+    ...(proxy && { proxy }),
     viewport: { width: 1920, height: 1080 },
     deviceScaleFactor: scale,
     serviceWorkers: 'block',
@@ -143,6 +190,8 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     bypassCSP: false,
     javaScriptEnabled: true,
   });
+  // No graphic talks to another computer here, and a verdict is the same on every network.
+  await context.addInitScript(() => ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach((name) => Reflect.deleteProperty(globalThis, name)));
   // On a network that swallows requests nothing fails: a part of the page just never comes, and whoever
   // waits for it waits without an end. A slow site is not silent, and neither is one that a graphic asks
   // for more than it can answer at once: every answer, and every piece of one, starts the time anew.

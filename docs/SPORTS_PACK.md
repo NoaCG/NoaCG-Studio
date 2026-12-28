@@ -134,7 +134,8 @@ exists for:
 
 - **It counts both ways.** Football counts up to 45:00; basketball, ice hockey and handball
   count down and the period ENDS when the clock does. The direction is a DESIGN decision
-  (`data-count` on the clock element), so an operator can never pick the wrong one.
+  (`data-count` on the clock element), so an operator can never pick the wrong one. A clock that
+  counts up runs on unless the design says where it stops (`data-stop-at="20:00"`, #4737).
 - **The operator owns the value.** The clock element IS a data field, so typing `43:12` into
   the control page re-seeds the running clock. Every live clock drifts from the stadium's, and
   one that cannot be corrected stops being trusted. Without the re-seed, the next tick a second
@@ -257,6 +258,15 @@ full-time looks go with the states that put them there.
 **A countdown that has run out is a stopped clock (#4175).** The clock's state goes to stopped at 0:00,
 and a time typed then is the next period's and waits for Start clock. A time typed before 0:00 still
 corrects a running clock.
+
+**A clock that counts up and stops by itself is the same at its `data-stop-at` (#4737).** Without the
+attribute only the picture knew about the stop: the wire counted on, and the next Stop put 20:14 on air.
+With it the runtime, the wire (`ClockSpec.stopsAt`) and the exported pages all end the clock there, and
+the clocks that stop with it (`data-stop-on="clockStop"`) hold at that instant. A time typed at or past
+the stop stands as typed, held. Only a plain `m:ss` later than `data-start` counts. No catalog design
+carries one: added time and a clock that counts on over the periods must run past. Removing the
+attribute from a graphic whose clock stands at its stop, not yet stopped by a press, lets it jump to the
+time it would have had: press Stop first.
 
 **Resume play leads out of Full time too (#4177)**, back to live and in play, for extra time or a Full
 time pressed by mistake. It moves no clock. The status card's Back to live does the same (#4232).

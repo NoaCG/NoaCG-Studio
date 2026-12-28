@@ -749,6 +749,15 @@ test('two people choosing the quiet feed warning: the later start stands and not
   assert.deepEqual([other.doc.feedQuietMs, other.lost], [60_000, ['the quiet feed warning']]);
 });
 
+test('the look\'s logo being on merges beside another edit of the look, and theirs stands when both chose (#4758)', () => {
+  const never = show([]);
+  const base = { ...never, lookLogo: true };
+  const beside = mergeTeamShow(base, { ...base, lookLogo: false }, { ...base, lookApplied: true }, AT);
+  assert.deepEqual([beside.doc.lookLogo, beside.doc.lookApplied, beside.lost], [false, true, []]);
+  const both = mergeTeamShow(never, { ...never, lookLogo: false }, { ...never, lookLogo: true }, AT);
+  assert.deepEqual([both.doc.lookLogo, both.lost], [true, ['the look’s logo being on']]);
+});
+
 /** What a merge of the three puts over the teammate's version, by name (#4591). */
 const over = (base, ours, theirs) => putOver(base, ours, theirs, mergeTeamShow(base, ours, theirs, AT).doc);
 const bug = { ...graphic('g', 20), template: { name: 'g', fields: [{ field: 'f0', title: 'Score' }] } };

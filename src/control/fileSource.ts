@@ -475,6 +475,11 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
   let gaveUp = false;
   /** Looks that missed the file: what was known of it before one may have been replaced since. */
   let misses = 0;
+  const forget = () => {
+    seen = null;
+    last = null;
+    misses += 1;
+  };
   let parses = 0;
   /**
    * The file, which a program that is saving it can take away for a moment. `held`: wait for one that
@@ -495,10 +500,9 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
         const late = miss !== null && name === 'TimeoutError';
         const gone = name === 'NotFoundError' || (error instanceof FileRefusal && error.answer.error === FILE_GONE);
         const other = error instanceof FileRefusal || name === 'TimeoutError' || name === 'NotAllowedError' || name === 'SecurityError';
+        // Not chosen: what is chosen next may be another file of the same size and time.
+        if (gone || !other || (error instanceof FileRefusal && error.answer.error === FILE_NOT_HERE)) forget();
         if (!late && !gone && (other || !held)) throw error;
-        seen = null;
-        last = null;
-        misses += 1;
         if (late || gaveUp || looks > SETTLE_LOOKS) {
           gaveUp = true;
           throw late ? miss : error;
@@ -510,7 +514,10 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
   /** Why this page cannot read the file at all: no handle here, or no permission yet. */
   const access = async (): Promise<{ handle: FileHandleLike } | { error: string; fix: string }> => {
     const handle = await o.handle().catch(() => null);
-    if (!handle) return { error: FILE_NOT_HERE, fix: 'Choose the file on this computer to keep reading it.' };
+    if (!handle) {
+      forget();
+      return { error: FILE_NOT_HERE, fix: 'Choose the file on this computer to keep reading it.' };
+    }
     const state = handle.queryPermission ? await handle.queryPermission({ mode: 'read' }).catch(() => 'prompt' as const) : 'granted';
     if (state !== 'granted') return { error: FILE_PERMISSION, fix: 'Press Allow to go on reading it.' };
     return { handle };
@@ -562,6 +569,8 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     if (last && unmoved(last.stamp, file)) return last.read;
     const known = seen !== null && unmoved(seen, file);
     let grows = true;
+    let shrank = false;
+    let grew = false;
     let settling = misses;
     try {
       for (let looks = 1; looks <= SETTLE_LOOKS; looks += 1) {
@@ -572,7 +581,15 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
           if (!('file' in again)) return again;
           settled = unmoved(file, again.file);
           wasEmpty &&= settled;
-          grows &&= again.file.size > file.size;
+          // Missed since, or smaller for the first time: a new file is being written, and only grows from here.
+          // Smaller once more, or after it grew, it is written all the time.
+          const missed = misses !== settling;
+          const shrinks = again.file.size < file.size;
+          grows = missed || (shrinks ? !shrank && !grew : grows && again.file.size > file.size);
+          shrank = !missed && (shrank || shrinks);
+          grew = !missed && (grew || again.file.size > file.size);
+          settled &&= !missed;
+          settling = misses;
           file = again.file;
         }
         // Still moving: looked at once more, then taken between two writes, so a file written all

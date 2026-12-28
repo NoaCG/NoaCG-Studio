@@ -46,7 +46,7 @@ import {
  *  the plain-Node tests of the playout modules that import this one cannot load. */
 export interface StyleContext {
   imported: readonly { family: string; assetPath: string }[];
-  resolve: (eff: Pick<EffectiveAdjust, 'vars' | 'font'>, imported: StyleContext['imported']) => AppearanceStyle | null;
+  resolve: (eff: Pick<EffectiveAdjust, 'vars' | 'font' | 'logo'>, imported: StyleContext['imported']) => AppearanceStyle | null;
   /** The production look on a pool graphic while it is on (phase 3, control/productionLook.ts
    *  `lookLayerFor`): the fold's widest scope, by pool graphic id. Absent or undefined: none. */
   lookFor?: (graphicId: string) => LookLayer | undefined;

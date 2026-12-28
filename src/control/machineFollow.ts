@@ -148,7 +148,7 @@ export interface ClockReading {
   originOf: (value: string | undefined) => number | null;
   partOf: (value: string | undefined) => number;
   seconds: (value: string | undefined) => number;
-  valueAt: (value: string | undefined, countsDown: boolean, now: number) => string;
+  valueAt: (value: string | undefined, countsDown: boolean, now: number, stopsAt?: number) => string;
   /** Whether this command moves the clock by itself. */
   moves: (msg: ControlEventRow['msg'], spec: ClockSpec, value: string, now: number) => boolean;
 }
@@ -217,14 +217,18 @@ export function createMachineFollow(time: ClockReading, frameMs: number) {
       return found && found.id;
     });
 
-  /** How long before and after a countdown's zero its own Stop may land. */
+  const endsItself = (spec: ClockSpec): boolean => spec.countsDown || spec.stopsAt !== undefined;
+  /** How long before and after a clock's own end (0:00, or its stop) its own Stop may land. */
   const NEAR_ZERO_MS = 2_000;
-  const mayHaveRunOut = ({ spec, value }: HeldClock, now: number): boolean =>
-    spec.countsDown && time.originOf(value) !== null && time.seconds(time.valueAt(value, true, now + NEAR_ZERO_MS)) === 0;
+  const mayHaveRunOut = ({ spec, value }: HeldClock, now: number): boolean => {
+    if (!endsItself(spec) || time.originOf(value) === null) return false;
+    const reads = time.seconds(time.valueAt(value, spec.countsDown, now + NEAR_ZERO_MS, spec.stopsAt));
+    return spec.countsDown ? reads === 0 : reads >= spec.stopsAt!;
+  };
 
   /** The set with what may have happened with no command: timers, and a countdown that ran out. */
   function meanwhile(machine: FollowedMachine, { states: stands, doubt }: StandsIn, clock: HeldClock | null, now: number): States {
-    const zero = clock && (doubt ? clock.spec.countsDown : mayHaveRunOut(clock, now)) ? callers(machine, 'stopMatchClock') : [];
+    const zero = clock && (doubt ? endsItself(clock.spec) : mayHaveRunOut(clock, now)) ? callers(machine, 'stopMatchClock') : [];
     const next = stands.map((states, i) => only(...states, ...(zero[i] !== undefined ? [zero[i]!] : [])));
     let out = false;
     machine.groups.forEach((group, i) => {
