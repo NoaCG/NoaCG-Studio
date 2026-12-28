@@ -609,3 +609,17 @@ and playing again. Update on an OGraf item still does nothing, which is SPX's.
 **Not tried here:** the dual NoaCG package's layer (#1048), SPX 1.2.1 (it has no OGraf), and SPX's
 Excel reading: the copy ran with the npm registry's `xlsx` 0.18.5 in place of the one SPX downloads
 from the library's own site.
+
+## 15. Emptied fields, on SPX 1.4.1 shown in OBS (2026-12-28)
+
+SPX leaves an empty value out of what it sends for a rundown item (`if (item.value)` in
+`/gc/playout`), so a field the operator emptied kept the graphic's example text on air
+([#4935](https://github.com/NoaCG/NoaCG-Studio/issues/4935)). The packages now read a missing field in an item's data as empty; the item's
+`epochID` tells such data from a partial update (`src/export/spxText.ts`).
+
+- The way around it in a package exported earlier: type one space in a text field. SPX sends and
+  keeps it. A number field takes no space.
+- An OGraf number whose default is 0 still airs 0 when emptied. SPX reads the default as
+  `prop.default || ''`, so an untouched 0 is left out just the same.
+- An item made before the graphic got a field shows that field empty until it is added again.
+- An SPX item set to `dataformat: "xml"` is not covered.
