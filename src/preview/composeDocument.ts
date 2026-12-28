@@ -629,7 +629,7 @@ window.addEventListener('unhandledrejection', function (ev) {
         window.noacgSnap(state.groups, { timers: true });
         /* The snap clears every inline style under the root, the data's own with them (a value's
            fitted size): the values go back on, as a restart's recovery restates them after its snap. */
-        if (lastData != null && window.update) window.update(lastData);
+        if (lastData != null && window.update) window.update(replayed());
         return;
       }
       /* GSAP reports anything holding an endless child at its 1e10 s sentinel (settleGraphic.ts):
@@ -711,7 +711,7 @@ window.addEventListener('unhandledrejection', function (ev) {
      replaced it. */
   var styleSeq = 0;
   var styleSet = [];
-  var styleMetric = '|||'; /* the design's own: no faces, no type variables */
+  var styleMetric = '||||'; /* the design's own: no faces, no type variables, no logo */
   var styleOwed = false;
   /* The values the graphic was last given: a design that fits in update() rather than on
      fonts.ready measured the fallback when its face came in after the 400 ms hold, so a late
@@ -733,6 +733,50 @@ window.addEventListener('unhandledrejection', function (ev) {
     try { values = JSON.parse(json); } catch (e) { lastData = json; return; }
     if (values && typeof values === 'object' && !Array.isArray(values)) keepValues(values);
     else lastData = json;
+  }
+  /* THE LOOK'S LOGO (previewProtocol.ts 'style' logo). It stands in for the design's own picture and
+     nothing else: whatever is about to be written into the field, by an update, an event or a replay,
+     is judged against the design's default, and only that default becomes the look's logo. So the
+     template's own update() draws it, as if an operator had picked that file, and lastData keeps the
+     values as they were given. A field set once is restated by every replay: the rest a Take
+     returns to may be from before the logo came or went. */
+  var logo = null;
+  var logoField = null;
+  function ownPicture(field) {
+    var fields = (window.SPXGCTemplateDefinition && window.SPXGCTemplateDefinition.DataFields) || [];
+    for (var i = 0; i < fields.length; i++) if (fields[i] && fields[i].field === field) return fields[i].value;
+    return '';
+  }
+  function pictureNow(value) {
+    var own = ownPicture(logoField);
+    var given = value === undefined ? own : value;
+    return logo && String(given == null ? '' : given).trim() === String(own == null ? '' : own).trim() ? logo.data : given;
+  }
+  function dressValues(values, whole) {
+    if (!logoField || !values || typeof values !== 'object' || Array.isArray(values)) return values;
+    var has = Object.prototype.hasOwnProperty.call(values, logoField);
+    if (!has && !whole) return values;
+    var out = {};
+    for (var k in values) if (Object.prototype.hasOwnProperty.call(values, k)) out[k] = values[k];
+    out[logoField] = pictureNow(has ? values[logoField] : undefined);
+    return out;
+  }
+  function dress(json, whole) {
+    if (!logoField || typeof json !== 'string') return json;
+    try { return JSON.stringify(dressValues(JSON.parse(json), whole)); } catch (e) { return json; }
+  }
+  /* The values the graphic holds, to give it again. */
+  function replayed() { return dress(lastData != null ? lastData : '{}', true); }
+  /* The logo came, changed or went: the field alone is written again, with what it holds. */
+  function setLogo(next) {
+    if ((logo ? logo.field + logo.data : '') === (next ? next.field + next.data : '')) return;
+    logo = next;
+    if (next) logoField = next.field;
+    var held = {};
+    try { held = JSON.parse(lastData) || {}; } catch (e) {}
+    var one = {};
+    one[logoField] = pictureNow(held[logoField]);
+    try { window.update && window.update(JSON.stringify(one)); } catch (e) {}
   }
   /* THE GRAPHIC AT REST: every element's inline style attribute (and an SVG element's transform
      attribute, where GSAP writes an SVG transform) as it stood just before the last Take, or the
@@ -773,14 +817,14 @@ window.addEventListener('unhandledrejection', function (ev) {
     var apply = window.noacgApplyPayload;
     window.noacgApplyPayload = function (payload) {
       if (lastData != null && payload && typeof payload === 'object') keepValues(payload);
-      return apply.apply(this, arguments);
+      return apply.apply(this, [dressValues(payload)].concat(Array.prototype.slice.call(arguments, 1)));
     };
   }
   function applyStyle(msg) {
     keepPayloads();
     var seq = ++styleSeq;
     var given = msg.vars || {};
-    var metric = [msg.faces || '', given['font-heading'] || '', given['font-numeric'] || '', given['display-weight'] || ''].join('|');
+    var metric = [msg.faces || '', given['font-heading'] || '', given['font-numeric'] || '', given['display-weight'] || '', msg.logo ? msg.logo.data : ''].join('|');
     /* A refit a newer style overtook is still owed: its face may be the one now loading. */
     var refit = styleOwed || metric !== styleMetric;
     styleMetric = metric;
@@ -813,7 +857,14 @@ window.addEventListener('unhandledrejection', function (ev) {
     } else if (sheet) {
       sheet.parentNode.removeChild(sheet);
     }
+    setLogo(msg.logo || null);
     var loads = [];
+    /* A Take waits for the logo as it waits for a face, so its first frame has it. */
+    if (msg.logo) {
+      var picture = new Image();
+      picture.src = msg.logo.data;
+      loads.push(picture.decode().then(null, function () {}));
+    }
     if (document.fonts && document.fonts.forEach) {
       document.fonts.forEach(function (face) {
         /* A face an earlier style started is waited for too: the faces are kept, not re-declared. */
@@ -846,7 +897,7 @@ window.addEventListener('unhandledrejection', function (ev) {
          values again. A data update never starts a transition. */
       /* An appearance-only update (msg.alone, phase 3) has no Update riding with it: its refit runs
          now, with the values the graphic last took, never with an empty object. */
-      if (refit && (late || msg.alone) && lastData != null) { try { window.update && window.update(lastData); } catch (e) {} }
+      if (refit && (late || msg.alone) && lastData != null) { try { window.update && window.update(replayed()); } catch (e) {} }
       try { parent.postMessage({ type: ${JSON.stringify(PREVIEW_RESTYLED_TYPE)}, seq: seq, refit: refit }, '*'); } catch (e) {}
       release();
     });
@@ -878,7 +929,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       /* An update with no values (an appearance-only one, phase 3) merges nothing, so it leaves
          the values a refit gives the graphic as they were. */
       if (msg.data != null) keepData(msg.data);
-      try { window.update && window.update(msg.data); } catch (e) {}
+      try { window.update && window.update(dress(msg.data)); } catch (e) {}
     } else if (msg.cmd === 'play') {
       stepsUntil = 0;
       afterFonts(function () {
@@ -895,9 +946,9 @@ window.addEventListener('unhandledrejection', function (ev) {
           if (builder && restStyles) {
             backToRest();
             /* A restatement that throws must not keep the Take off air. */
-            try { window.update && window.update(lastData != null ? lastData : '{}'); } catch (e) {}
+            try { window.update && window.update(replayed()); } catch (e) {}
           } else if (msg.data != null) {
-            window.update && window.update(msg.data);
+            window.update && window.update(dress(msg.data));
           }
           if (builder) keepRest();
           window.play && window.play();
@@ -912,7 +963,7 @@ window.addEventListener('unhandledrejection', function (ev) {
         /* A plain settle is no request for stillness: it lets go of one held before. */
         if (msg.still) beginStill();
         else releaseStill();
-        settle(window, msg.data);
+        settle(window, dress(msg.data));
         /* A graphic with no builder settles by PLAYING, so a still one jumps what has an end to it
            before the hold stops the clock on its first frame. */
         if (still && typeof window.buildInTimeline !== 'function') settleOnAir();
@@ -948,7 +999,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       var warmError = null;
       if (msg.data != null) {
         keepData(msg.data);
-        try { window.update && window.update(msg.data); } catch (e) { warmError = String((e && e.message) || e); }
+        try { window.update && window.update(dress(msg.data)); } catch (e) { warmError = String((e && e.message) || e); }
       }
       checkReady(warmError);
     } else if (msg.cmd === 'sound-quiet') {

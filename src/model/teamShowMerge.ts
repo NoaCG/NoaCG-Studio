@@ -65,6 +65,7 @@ const FIELD_LABEL: Record<string, string> = {
   look: 'the look',
   brandId: 'the brand',
   lookApplied: 'the look being on',
+  lookLogo: 'the look’s logo being on',
   ownReaderStops: 'the stopped Sheet readers',
   feedQuietMs: 'the quiet feed warning',
 };

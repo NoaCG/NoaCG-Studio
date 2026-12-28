@@ -62,6 +62,7 @@ import { renderProductionControllerHtml, type EmittedCue } from '../control/prod
 import type { ExportAppearances } from '../control/exportAppearance';
 import { withAppearanceFaces } from '../control/cueStyle';
 import { withLookAssets } from '../control/productionLook';
+import { withLookLogoBaked } from './lookLogo';
 import { stripHostedReceiver } from '../control/hostedReceiver';
 // The library->air gate (docs/ARCHITECTURE.md §3, export -> validation): a production export is
 // the other door a library draft leaves through, and it is gated like the publish.
@@ -185,7 +186,8 @@ export function activeEntryValues(graphic: SavedGraphic, library: GraphicDoc[]):
 /** What each settled scene file loads with, by pool graphic id: the scene's first cue of the graphic
  *  (the one its link joins with, OS1a R11) and its connected values, since nothing else fills it when
  *  the network is gone. The dialog measures place and size with these, so the bake fits the words. */
-export function settledLoads(show: Show, library: GraphicDoc[], bound?: ResolvedValues): Map<string, { values: Record<string, string>; cue?: NonNullable<Show['cues']>[number] }> {
+export function settledLoads(from: Show, records: GraphicDoc[], bound?: ResolvedValues): Map<string, { values: Record<string, string>; cue?: NonNullable<Show['cues']>[number] }> {
+  const { show, library } = withLookLogoBaked(from, records);
   const names = sceneGraphicNames(show);
   const cues = [...sceneCueMap(show).values()].flat();
   return new Map(
@@ -202,12 +204,12 @@ export function settledLoads(show: Show, library: GraphicDoc[], bound?: Resolved
  *  ones so SPX's template browser skips it (targets/spxStarter.ts). */
 const SHOW_PANEL_FILE = 'show_controlpanel.shtml';
 
-export async function buildShowZip(show: Show, opts?: ShowExportOptions): Promise<JSZip> {
+export async function buildShowZip(from: Show, opts?: ShowExportOptions): Promise<JSZip> {
   // Each graphic's saved control-panel entries live in the library, not in the show's embedded
   // copy — resolve them once here (by graphicId, unique-name fallback) so both the aggregated
   // show panel and each graphic's own controlpanel.html bake them in. Authoring stays in the
   // app; a change reaches the package on the next export (docs/SAVED_CONTENT_MODEL.md §4).
-  const library = loadGraphics();
+  const { show, library } = withLookLogoBaked(from, loadGraphics());
   // An invalid graphic cannot export (validation/productionGate.ts) - enforced HERE so it holds
   // for every caller, not only the dialog that happens to show the verdict.
   assertProductionGate(show.graphics, library, 'spx');
@@ -386,12 +388,12 @@ export const CONTROLLER_TARGET = 'html-overlay';
 
 /** Build the whole production for one registry target. 'spx' keeps its dedicated builder
  *  (aggregated panel + per-folder starters); every other id runs the generic merge. */
-export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowExportOptions): Promise<JSZip> {
-  if (targetId === 'spx') return buildShowZip(show, opts);
+export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowExportOptions): Promise<JSZip> {
+  if (targetId === 'spx') return buildShowZip(from, opts);
   const target = EXPORT_TARGETS.find((t) => t.id === targetId);
   if (!target) throw new Error(`Unknown export target: ${targetId}`);
 
-  const library = loadGraphics();
+  const { show, library } = withLookLogoBaked(from, loadGraphics());
   assertProductionGate(show.graphics, library, targetId);
   const zip = new JSZip();
   const root = zip.folder(slug(show.name))!;

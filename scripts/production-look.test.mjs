@@ -180,11 +180,11 @@ describe('the faces a look names reach the document', () => {
     // Published once, with the first graphic, unless a graphic already ships the file.
     const asset = L.lookImportedFace(show).asset;
     const specs = [{ key: 'A', assets: [] }, { key: 'B', assets: [] }];
-    const carried = L.withLookFaceIn(specs, asset);
+    const carried = L.withLookFileIn(specs, asset);
     assert.deepEqual(carried.map((g) => g.assets.map((x) => x.path)), [[LOOK_PATH], []]);
-    assert.deepEqual(L.withLookFaceIn(carried, asset), carried, 'never twice');
+    assert.deepEqual(L.withLookFileIn(carried, asset), carried, 'never twice');
     // E3.2a: never into an imported OGraf package, which is not composed; the first NoaCG graphic.
-    const behind = L.withLookFaceIn([{ key: 'Pkg', assets: [], ograf: { revision: 'r' } }, ...specs], asset);
+    const behind = L.withLookFileIn([{ key: 'Pkg', assets: [], ograf: { revision: 'r' } }, ...specs], asset);
     assert.deepEqual(behind[0].assets, []);
     assert.ok(behind[1].assets.some((a) => a.path === asset.path));
   });
@@ -213,7 +213,7 @@ describe('the faces a look names reach the document', () => {
     const css = St.facesCss(style.fonts, St.assetDataIn(L.withLookAssets(show, [other])));
     assert.match(css, /Brand Sans[^}]*base64,AAAA/, 'the look reads its own bytes');
     assert.doesNotMatch(css, /Brand Sans[^}]*OLD0/);
-    const carried = L.withLookFaceIn([{ key: 'A', assets: other.assets }], L.lookImportedFace(show).asset);
+    const carried = L.withLookFileIn([{ key: 'A', assets: other.assets }], L.lookImportedFace(show).asset);
     assert.deepEqual(carried[0].assets.map((x) => x.data), ['data:font/woff2;base64,OLD0', 'data:font/woff2;base64,AAAA'], 'both files publish');
   });
 
@@ -241,16 +241,16 @@ describe('Send to on-air graphics carries the look beside the place and size hel
     assert.equal(L.lookSentWords({ of: 3, updated: 2, gone: ['Quiz board'], changed: [], failed: [] }), '2 of 3 updated; Quiz board went off air');
     assert.equal(L.lookSentWords({ of: 0, updated: 0, gone: [], changed: [], failed: [] }), 'No graphic is on air, so nothing was sent.');
     // A send carries no font file: a published output lacking the look's face is told so.
-    assert.equal(L.lookSentWords({ of: 2, updated: 2, gone: [], changed: [], failed: [] }, true), 'Look sent to 2 graphics on air. Publish changes for the published output to show its typeface.');
-    assert.equal(L.lookSentWords({ of: 0, updated: 0, gone: [], changed: [], failed: [] }, true), 'No graphic is on air, so nothing was sent.', 'nothing sent, nothing to say about it');
+    assert.equal(L.lookSentWords({ of: 2, updated: 2, gone: [], changed: [], failed: [] }, ['typeface']), 'Look sent to 2 graphics on air. Publish changes for the published output to show its typeface.');
+    assert.equal(L.lookSentWords({ of: 0, updated: 0, gone: [], changed: [], failed: [] }, ['typeface']), 'No graphic is on air, so nothing was sent.', 'nothing sent, nothing to say about it');
     // The face is unpublished only when the graphic that carries it reads differently from what
     // was published; another change since (an accent) says nothing about the face.
     const show = { look: { ...LOOK, fontId: null, customFont: { family: 'Brand Sans', format: 'woff2', asset: { path: 'fonts/brand-sans.woff2', data: 'x' } } }, publishedAt: '2026-10-27T00:00:00Z', graphics: [{ name: 'A' }, { name: 'B' }] };
-    assert.equal(L.lookFaceUnpublished(show, { A: '1', B: '9' }, { A: '1', B: '2' }), false, 'the carrier matches: the face is out there');
-    assert.equal(L.lookFaceUnpublished(show, { A: '3', B: '2' }, { A: '1', B: '2' }), true);
-    assert.equal(L.lookFaceUnpublished({ ...show, publishedAt: undefined }, { A: '3' }, { A: '1' }), false, 'never published: nothing to say');
-    assert.equal(L.lookFaceUnpublished(show, { A: '3' }, null), false, 'unknown digests: no claim');
-    assert.equal(L.lookFaceUnpublished({ ...show, look: LOOK }, { A: '3' }, { A: '1' }), false, 'a bundled face has no file to miss');
+    assert.equal(L.lookFilesUnpublished(show, { A: '1', B: '9' }, { A: '1', B: '2' }), false, 'the carrier matches: the face is out there');
+    assert.equal(L.lookFilesUnpublished(show, { A: '3', B: '2' }, { A: '1', B: '2' }), true);
+    assert.equal(L.lookFilesUnpublished({ ...show, publishedAt: undefined }, { A: '3' }, { A: '1' }), false, 'never published: nothing to say');
+    assert.equal(L.lookFilesUnpublished(show, { A: '3' }, null), false, 'unknown digests: no claim');
+    assert.equal(L.lookFilesUnpublished({ ...show, look: LOOK }, { A: '3' }, { A: '1' }), false, 'a bundled face has no file to miss');
   });
 });
 

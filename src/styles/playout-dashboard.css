@@ -1509,6 +1509,8 @@ span.pd-mv-name { cursor: default; }
 .pd-look-line { margin: 0; font-size: 12px; }
 .pd-look .pd-adjust-label { width: 52px; }
 .pd-look select { width: auto; max-width: 240px; }
+.pd-look-logo { display: inline-flex; align-items: center; gap: 8px; }
+.pd-look-logo img { height: 24px; max-width: 120px; object-fit: contain; }
 .pd-advanced-toggle {
   display: inline-flex;
   align-items: baseline;

@@ -223,14 +223,14 @@ import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
 import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
-import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, replacedFacesOnAir, withLookAssets } from '../../control/productionLook';
-import { asDesignedPatch, assetDataIn, facePickPatch, facesCss, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
+import { brandIsNewer, lightPanel, lookExceptions, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
+import { asDesignedPatch, assetDataIn, documentStyle, facePickPatch, hasStyle, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
 import { FONTS } from '../../model/fonts';
 import type { BookAir } from '../../control/cueBook';
 import { getCssVariable } from '../../model/cssVars';
 import type { PreviewStyle } from './measureCue';
 import { measureCue } from './measureCue';
-import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, stepAdjust } from '../../model/shows';
+import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, setShowLookLogo, stepAdjust } from '../../model/shows';
 import { ADJUST_ROWS, patchWithin, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
 import CueAdjust from './CueAdjust';
 import ProductionLook from './ProductionLook';
@@ -3590,9 +3590,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const styleCtxOf = (record: Show | null | undefined, templates: typeof poolTemplates) => lookStyleContext(record, templates);
   /** Where a face's bytes are read by path: the pool, and the look's own imported face. */
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const faceAssets = useMemo(() => withLookAssets(show, poolTemplates), [poolTemplates, show?.look, show?.lookApplied]);
+  const faceAssets = useMemo(() => withLookAssets(show, poolTemplates), [poolTemplates, show?.look, show?.lookApplied, show?.lookLogo]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const styleCtx = useMemo(() => styleCtxOf(show, poolTemplates), [poolTemplates, show?.look, show?.lookApplied]);
+  const styleCtx = useMemo(() => styleCtxOf(show, poolTemplates), [poolTemplates, show?.look, show?.lookApplied, show?.lookLogo]);
   const adjustStateOf = (cue: ShowCue, record: Show | null = latestShow.current ?? null, lib = library, ctx = styleCtx) => {
     const g = record?.graphics.find((x) => x.id === cue.sourceId);
     if (!g || !isGraphicCue(cue)) return null;
@@ -3619,9 +3619,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     [show?.look, show?.brandId, savedBrands, lookOpen, poolTemplates],
   );
   const lookCounts = useMemo(
-    () => (lookOpen && show && panelLook ? { reach: lookReach(show.graphics.map((g, i) => ({ name: g.name, template: poolTemplates[i] })), panelLook, lookPanelImported(panelLook, styleCtx.imported)), exceptions: lookExceptions(show) } : null),
+    () => (lookOpen && show && panelLook ? { reach: lookReach(show.graphics.map((g, i) => ({ name: g.name, template: poolTemplates[i] })), panelLook, lookPanelImported(panelLook, styleCtx.imported), !!show.lookLogo), exceptions: lookExceptions(show) } : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lookOpen, panelLook, show?.graphics, show?.cues, poolTemplates, styleCtx.imported],
+    [lookOpen, panelLook, show?.graphics, show?.cues, show?.lookLogo, poolTemplates, styleCtx.imported],
   );
   const lookWrite = (result: { shows: Show[]; error: string | null }) => {
     setShows(result.shows);
@@ -3632,9 +3632,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     setLookSending(true);
     try {
       const sent = await verbs.sendLook();
-      // A published output reads a face's file from what was published; a send carries none.
-      const faceUnpublished = !!show && !!lookImportedFace(show) && lookFaceUnpublished(show, await libraryGraphicDigests(show, loadGraphics()), publishedStamp?.g);
-      setLookSent(lookSentWords(sent, faceUnpublished));
+      // A published output reads the look's files from what was published; a send carries none.
+      const files = [...(lookImportedFace(show) ? ['typeface'] : []), ...(show?.lookLogo && lookLogoFile(show) ? ['logo'] : [])];
+      const unpublished = !!show && files.length > 0 && lookFilesUnpublished(show, await libraryGraphicDigests(show, loadGraphics()), publishedStamp?.g);
+      setLookSent(lookSentWords(sent, unpublished ? files : []));
     } finally {
       setLookSending(false);
     }
@@ -3644,7 +3645,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  by its text, which an imported face can run to megabytes. */
   const previewStyleOf = (state: ReturnType<typeof adjustStateOf> | null | undefined): PreviewStyle | null => {
     const style = state?.style;
-    return state && style ? { id: state.styleId, vars: style.vars ?? null, faces: facesCss(style.fonts, assetDataIn(faceAssets)) } : null;
+    return state && style ? { id: state.styleId, ...documentStyle(style, assetDataIn(faceAssets)) } : null;
   };
   /** One document at a time measures the adjusted cues PREVIEW has not shown (components/home/measureCue.ts). */
   const measurer = useMemo(
@@ -4525,8 +4526,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const aired = live ? airedData[graphic] : undefined;
     const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
     const style: PreviewStyle | null = live
-      ? applied?.vars || applied?.fonts
-        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null]), vars: applied.vars ?? null, faces: facesCss(applied.fonts, assetDataIn(faceAssets)) }
+      ? applied && hasStyle(applied)
+        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null, applied.logo ?? null]), ...documentStyle(applied, assetDataIn(faceAssets)) }
         : null
       : previewStyleOf(state);
     return {
@@ -5203,7 +5204,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const g = record?.graphics.find((x) => x.id === cue.sourceId);
       if (!g) return;
       // In the look the Take sent, as an output measures it (output/stage.ts).
-      const style = sent.vars || sent.fonts ? { id: '', vars: sent.vars ?? null, faces: facesCss(sent.fonts, assetDataIn(faceAssets)) } : null;
+      const style = hasStyle(sent) ? { id: '', ...documentStyle(sent, assetDataIn(faceAssets)) } : null;
       void measureCue(templateForSavedGraphic(g, library), values, style)
         .catch(() => null)
         .then((m) => {
@@ -7214,6 +7215,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               const saved = savedBrands.find((b) => b.id === brandId);
               if (saved) lookWrite(editShowLook(show.id, structuredClone(saved.brand), brandId));
             }}
+            newerBrand={brandIsNewer(show, savedBrands)}
+            logoOn={!!show.lookLogo}
+            setLogoOn={(on) => lookWrite(setShowLookLogo(show.id, on))}
             edit={(next) => lookWrite(editShowLook(show.id, next, null))}
             bundled={FONTS}
             weights={panelLook ? weightsFor(lookFontRef(panelLook), {}, lookPanelImported(panelLook, styleCtx.imported)) : []}
@@ -7222,6 +7226,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             clearExceptions={() => void history.write(() => clearStyleExceptions(show.id), 'Clear look exceptions')}
             onAir={Object.values(liveCue).filter((cueId) => cues.some((c) => c.id === cueId && isGraphicCue(c))).length}
             replacedOnAir={replacedFacesOnAir(show, poolTemplates, appliedLooks, Object.keys(liveCue).filter((g) => liveCue[g]))}
+            replacedLogo={replacedLogoOnAir(show, appliedLooks, Object.keys(liveCue).filter((g) => liveCue[g]))}
             send={() => void sendLookToAir()}
             sending={lookSending}
             sent={lookSent}
