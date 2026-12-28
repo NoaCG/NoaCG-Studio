@@ -32,8 +32,8 @@ description: >
 # future runner image ever does drop a library. Bounded, it can no longer end a run.
 #
 # What it must NOT do is cost three minutes on every job of every run for a set of fonts nothing
-# reads. Since 2026-08-19 it is tied to the browser cache miss below - the moment a new browser
-# could actually want a new library - and the step's own comment carries the measurement.
+# reads. It runs only when a freshly downloaded browser does not start - the one case where a
+# library can be missing - and the step's own comment carries the measurement.
 
 runs:
   using: composite
@@ -81,17 +81,33 @@ runs:
     # have been depending on them without being flaky about it. The baselines they would move are
     # recorded on a Windows laptop that has none of them.
     #
-    # A cache miss is exactly the moment the argument still holds: a new Playwright version is
-    # being unpacked, and that is when a browser can want a library the image does not carry. So
-    # the reconciliation happens then, bounded exactly as before.
+    # NOR ON A CACHE MISS, UNLESS THE BROWSER NEEDS IT. Until December 2026 the step ran on every
+    # miss, so the runs that first met a new Playwright version drew with fonts that no later run
+    # has: a character that is an empty box on a cache hit became a real glyph, and all six
+    # pictures of e2e/playout-baseline.spec.ts differed (run 52215385142). The merge queue cannot
+    # read a pull request's cache, so the update would have failed there as well.
     #
+    # What the call is for is a library the image does not carry, and a browser that starts has
+    # all of its libraries. So a freshly downloaded browser is started once, and apt runs only
+    # when that fails.
+    - name: Start the new browser once
+      id: starts
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        if timeout 60 node -e "require('@playwright/test').chromium.launch().then((b) => { console.log('Chromium ' + b.version() + ' starts.'); return b.close(); }).catch((e) => { console.error(e.message); process.exit(1); })"; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+        fi
+
     # `timeout` + a status check rather than a step-level `timeout-minutes` / `continue-on-error`,
     # because composite actions support neither on their own steps. The effect is the one that
     # matters: a stalled mirror costs three minutes and a warning in the log instead of the
     # job's entire budget and a red gate. If Chromium really is missing something, Playwright
     # says so by name when it launches - a far clearer failure than a silent 20-minute hang.
     - name: Install Playwright system dependencies (bounded)
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.starts.outputs.ok == 'false'
       shell: bash
       run: |
         if timeout 180 npx playwright install-deps chromium; then
