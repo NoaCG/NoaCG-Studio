@@ -134,6 +134,28 @@ test('every starter comes back into the studio as an editable graphic', async ({
   for (const one of read) expect(one).toEqual({ name: one.name, foreign: false, stale: false, same: true, beside: true, panel: false, both: true });
 });
 
+test('a renamed copy keeps its name, and a hand edit or a production\'s place keeps the package finished', async ({ page }) => {
+  await page.goto('/ograf');
+  const read = await page.evaluate(async () => {
+    const { STARTERS } = await __noacgImport('/src/ograf/starters.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const { importDroppedTemplate, isForeignGraphic } = await __noacgImport('/src/components/wizard/templateFile.ts');
+    const made = { ...STARTERS.get('Hairline')!.create(), name: 'House & <Ident> 2' };
+    const open = async (zip: Awaited<ReturnType<typeof ografTarget.build>>) => (await importDroppedTemplate(new File([await zip.generateAsync({ type: 'blob' })], 'x.zip'))).template;
+    const copy = await open(await ografTarget.build(made));
+    const zip = await ografTarget.build(made);
+    const [at] = Object.keys(zip.files).filter((n) => n.endsWith('/graphic.mjs'));
+    zip.file(at, (await zip.file(at)!.async('string')).replace('font-weight: 400', 'font-weight: 900'));
+    const byHand = await open(zip);
+    const placed = await ografTarget.build(made, { appearance: { frame: { x: 40, y: 0, scale: 1.2, ox: 0, oy: 0 } } } as never);
+    return {
+      name: copy.name,
+      foreign: [copy, byHand, await open(placed)].map(isForeignGraphic),
+    };
+  });
+  expect(read).toEqual({ name: 'House & <Ident> 2', foreign: [false, true, true] });
+});
+
 test('the page and its downloads need no third-party host', async ({ page }) => {
   const attempted: string[] = [];
   await page.route(

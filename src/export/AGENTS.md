@@ -339,7 +339,11 @@ export-time reflow, stretching, or cropping.
   The LIVE `ograf` target (and so the /ograf starters) calls `addOgrafWithSources` too, so its
   package opens in Studio and Creator as an editable graphic, but keeps `lib/` and `graphic.mjs`
   exactly as LiveOS gets them and ships no operator page. Post-production and "both" carry no
-  sources: regenerating from them writes a live manifest. Pinned by e2e/ograf-starters.spec.ts.
+  sources: regenerating from them writes a live manifest. Nor does a graphic that a production
+  placed or restyled, which the importer would drop. `v_noacg.componentHash` is `graphic.mjs` as
+  written: Studio, the bridge and Creator read a package where it differs as a finished graphic
+  (`componentEdited`), so a change made by hand is never rebuilt away. Pinned by
+  e2e/ograf-starters.spec.ts and creator/test/import.test.mjs.
 - **targets/ograf.ts `v_noacg`** - the manifest's only NoaCG-specific content, all under the
   spec's `v_` vendor prefix and ignored by every renderer: per-property `v_noacg.kind` (the
   control kind the JSON-schema type collapsed, written only where no standard `gddType` holds the

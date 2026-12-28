@@ -21,7 +21,7 @@
 // by package-relative path; nothing here touches a zip, the network or the DOM.
 
 import { ografContract, type OgrafControlContract } from '../../control/ografContract';
-import { sourceHash } from '../../model/contentHash';
+import { contentHash, sourceHash } from '../../model/contentHash';
 import { TEMPLATE_TYPE_LABELS, type TemplateType } from '../../model/types';
 import type { NoacgVendorBlock } from './ograf';
 import { validateOgrafManifest, validateOgrafPackage } from './ografSchema';
@@ -74,6 +74,14 @@ export function readNoacgVendorBlock(manifest: Record<string, unknown>): NoacgVe
     sourceHash: typeof v.sourceHash === 'string' ? v.sourceHash : '',
     generator: typeof v.generator === 'string' ? v.generator : '',
   };
+}
+
+/** Whether somebody changed our `graphic.mjs` by hand after the export (`v_noacg.componentHash`).
+ *  Such a package is a finished graphic: made again from its sources it would lose that change.
+ *  @param component the text of the manifest's `main`, null when it could not be read */
+export function componentEdited(manifest: Record<string, unknown>, component: string | null): boolean {
+  const block = manifest.v_noacg;
+  return component !== null && isRecord(block) && typeof block.componentHash === 'string' && contentHash(component) !== block.componentHash;
 }
 
 const text = (v: string | Uint8Array | undefined): string =>

@@ -32,7 +32,7 @@ import { ografContract } from '../control/ografContract';
 import { interactionFit, type InteractionFit } from '../control/interactionFit';
 import { adjustableLine, styleContractUnpainted } from '../control/cueStyle';
 import { buildGraphicPackage } from '../export/noacgPackage';
-import { readOgrafPackage, type OgrafPackageRead, type PackageFiles } from '../export/targets/ografImport';
+import { componentEdited, readOgrafPackage, type OgrafPackageRead, type PackageFiles } from '../export/targets/ografImport';
 import type { FieldDescriptor } from '../model/fieldModel';
 import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../model/graphicDoc';
 import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
@@ -659,7 +659,10 @@ export async function readPackage(bytes: ArrayBuffer | Uint8Array, fileName = 'p
   const ograf = readOgrafPackage(files as PackageFiles);
   // No html at all = a pure OGraf Graphic (or not a graphic package); the importer's throw is
   // that answer, not an error here.
-  const imported: ImportedTemplateResult | null = await importZipTemplate(fileName, buffer).catch(() => null);
+  // Nor has one of ours whose component was changed by hand: rebuilding it would drop that change.
+  const main = ograf && files.get(ograf.manifestPath.replace(/[^/]*$/, 'graphic.mjs'));
+  const edited = typeof main === 'string' && componentEdited(ograf!.manifest, main);
+  const imported: ImportedTemplateResult | null = edited ? null : await importZipTemplate(fileName, buffer).catch(() => null);
   if (!imported && !ograf) throw new Error('Not a graphic package: no .html entry and no .ograf.json manifest.');
   const kind: PackageRead['kind'] = imported ? (ograf?.noacg ? 'noacg' : 'spx') : 'ograf';
   return { kind, imported, ograf };

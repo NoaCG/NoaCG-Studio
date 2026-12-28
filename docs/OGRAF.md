@@ -125,9 +125,10 @@ Stated plainly, because the alternative is finding out during a show:
   re-importable file, and it only means anything to NoaCG.
 - **A round trip needs the sources.** NoaCG re-imports the CLI's package folder, a live OGraf export
   and the starters losslessly: that is what the `v_noacg` block and the sources beside it are for. A
-  post-production or "both" export, a LiveOS export and any OGraf export made before the sources came
-  along carry neither, so they come back as a package that plays as it is. A graphic edited inside
-  somebody else's renderer is not coming back, nor is a change made in `graphic.mjs` by hand.
+  post-production or "both" export, a LiveOS export, a graphic that a production placed or restyled,
+  and any OGraf export made before the sources came along carry neither, so they come back as a
+  package that plays as it is. So does one whose `graphic.mjs` somebody changed by hand. A graphic
+  edited inside somebody else's renderer is not coming back.
 
 ### Working the other way: a graphic NoaCG has never seen
 

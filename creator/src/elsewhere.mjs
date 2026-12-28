@@ -49,6 +49,15 @@ const OURS = /name=["']noacg-project-format["']|id=["']spx-template-definition["
 /** The form that NoaCG writes. Somebody who copies the mark and this gets a graphic that is treated as NoaCG's: they
  *  tell what a graphic is, and not whether its maker can be trusted. */
 const inOurForm = (beside) => beside('css/template.css') && beside('js/template.js');
+/** What NoaCG writes about a script in its manifest: `contentHash` in Studio's src/model/contentHash.ts. */
+export function hashOf(text) {
+  let [a, b] = [0x811c9dc5, 0xcbf29ce4];
+  for (let i = 0; i < text.length; i += 1) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    b = Math.imul(b ^ text.charCodeAt(i), 0x01000197) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + (b & 0xfffff).toString(16).padStart(5, '0');
+}
 const text = (match) => match?.replace(/\\(["'\\])/g, '$1').replace(/\s+/g, ' ').trim() || null;
 const shorten = (title) => (title.length > 80 ? `${title.slice(0, 79)}…` : title);
 
@@ -104,8 +113,10 @@ export function sorted(names, read, has) {
   for (const at of names.filter((name) => /\.ograf\.json$/i.test(name))) {
     let manifest;
     try { manifest = JSON.parse(read(at).replace(/^\uFEFF/, '')); } catch { continue; }
-    if (manifest?.v_noacg?.format === 'noacg-graphic' && inOurForm(besideOf(dirOf(at)))) { folders.add(dirOf(at)); continue; }
     const main = typeof manifest?.main === 'string' && local(at, manifest.main);
+    const own = manifest?.v_noacg?.format === 'noacg-graphic' && inOurForm(besideOf(dirOf(at)));
+    // Made again from its sources, one that somebody changed by hand in its script would lose that.
+    if (own && !(manifest.v_noacg.componentHash && main && all.has(main) && hashOf(read(main)) !== manifest.v_noacg.componentHash)) { folders.add(dirOf(at)); continue; }
     if (main && all.has(main)) templates.push({ format: 'ograf', at, title: shorten(text(String(manifest.name ?? '')) ?? baseOf(at).replace(/\.ograf\.json$/i, '')) });
   }
   for (const at of names.filter((name) => /\.html?$/i.test(name) && !/(^|\/)controlpanel\.html$/i.test(name))) {
