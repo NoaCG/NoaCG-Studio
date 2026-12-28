@@ -86,7 +86,7 @@ function drawChoice(choosing) {
   if (!choosing) return dialog.close();
   dialog.replaceChildren(
     make('div', { class: 'row' }, make('h2', {}, choosing.name), make('span', { class: 'space' }), make('button', { type: 'button', class: 'quiet', onclick: () => act('choose', null) }, 'Close')),
-    make('ul', {}, choosing.templates.map(({ at, title }) => make('li', {}, make('button', { type: 'button', onclick: () => act('choose', at) }, make('span', {}, title), make('small', {}, at))))),
+    make('ul', {}, choosing.templates.map(({ at, title }) => make('li', {}, make('button', { type: 'button', onclick: () => act('choose', at) }, make('span', {}, title), !choosing.plain && make('small', {}, at))))),
   );
   if (!dialog.open) dialog.showModal();
 }

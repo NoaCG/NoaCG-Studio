@@ -9,23 +9,24 @@ import { freshPage } from './page.mjs';
 /** The line in which the command names the page that it worked with (cli/src/bridgeClient.ts). */
 const PAGE = /^Page: (site|kept), .*made (\S+)\r?\n?/gm;
 
-/** One `noacg` command. `kept` is the date of the page it worked with, when noacg.studio could not be reached. */
+/** One `noacg` command. `said` is its answer alone, for `--json`. `kept` is the date of the page it worked with, when noacg.studio could not be reached. */
 export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
     const kept = [...stderr.matchAll(PAGE)].find(([, from]) => from === 'kept')?.[2];
     const output = `${stdout}${stderr.replace(PAGE, '')}`.trim();
     const away = error && missing(output, error);
     void freshPage();
-    resolve({ ok: !error, output, ...(away ? { away } : kept && { kept }) });
+    resolve({ ok: !error, output, said: stdout, ...(away ? { away } : kept && { kept }) });
   });
 });
 /** Why the command could not do its work, or null. Then nothing was checked, so nothing was found either:
  *  it works with a page of noacg.studio in Chrome or Edge.
- *  @returns {'studio'|'browser'|'old'|'slow'|null} */
+ *  @returns {'studio'|'browser'|'old'|'photoshop'|'slow'|null} */
 function missing(output, error) {
   if (/No NoaCG bridge at/.test(output)) return 'studio';
   if (/No Chromium found/.test(output)) return 'browser';
   if (/This NoaCG speaks bridge v/.test(output)) return 'old';
+  if (/cannot read Photoshop files yet/.test(output)) return 'photoshop';
   return error?.killed && !error.code ? 'slow' : null;
 }
 /** The same in words, for the person. */
@@ -33,6 +34,7 @@ export const SAID = {
   studio: 'noacg.studio could not be reached. Check the internet connection, then try again.',
   browser: 'Google Chrome or Microsoft Edge was not found on this computer. Install one of them, then try again.',
   old: 'noacg.studio needs a newer version of Creator. Get that one, then try again.',
+  photoshop: 'Creator needs the internet once to learn to read Photoshop files. Connect, then try again.',
   slow: 'The check took too long. Close other programs, then try again.',
 };
 /** What went wrong with the command. */

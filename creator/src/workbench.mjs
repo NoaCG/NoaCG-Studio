@@ -104,6 +104,8 @@ export class Workbench {
 
   get project() { return this.#open?.project ?? null; }
   get graphics() { return this.#open?.stage.graphics ?? []; }
+  /** Whether an agent works, so that nothing else can change the project. */
+  get working() { const open = this.#open; return Boolean(open && (open.talk.state !== 'idle' || open.sending)); }
 
   async view() {
     const open = this.#open;
@@ -728,6 +730,8 @@ export class Workbench {
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
     this.#mustWork(open);
     if (!text.trim()) return;
+    // It would go out without the file that it speaks of.
+    if (this.own.photoshop.of(open.project).length) throw new Error('Wait until the Photoshop file is read, or take it out of the message.');
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
