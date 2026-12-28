@@ -942,7 +942,7 @@ field at all, which is what keeps that true by construction rather than by agree
 that wants its fields in a different order has found a request about the GRAPHIC, not about the
 show.
 
-## 7c. The ± live numbers — the one data write that airs immediately
+## 7c. The ± live numbers: the one data write that airs immediately
 
 On the same card as the ⚡ actions, same doctrine, opposite direction: the ⚡ buttons are STATE that carries
 data, these are DATA with no state at all. One press bumps a `number` field on the live graphic
@@ -955,8 +955,8 @@ fields a message carries and the logs merge partial data, so recovery replays it
 
 Three derivation rules, all template-driven (no category is ever consulted):
 
-- Any graphic with an operator-visible `number` field gets the pair — scoreboards, podium
-  boards, goal meters — with no per-graphic code.
+- Any graphic with an operator-visible `number` field gets the pair (scoreboards, podium
+  boards, goal meters) with no per-graphic code.
 - A number field an ⚡ event carries as PAYLOAD is excluded (the podium's spotlight index, a
   focused row): it is set by its own action, and a second road to it would air a value without
   the state that gives it meaning. A field an ⚡ event ADJUSTS (a scoreboard's goal moving that

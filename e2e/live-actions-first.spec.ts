@@ -71,6 +71,27 @@ async function slots(page: Page, within = 'cue-actions'): Promise<Record<string,
   );
 }
 
+/** Everything on the card that works while its buttons are edited stands where it stood. */
+async function editingMovesNothing(card: Locator, where: string): Promise<void> {
+  const places = () =>
+    card.evaluate((el) =>
+      [...el.querySelectorAll<HTMLElement>('.pd-card-row :is(button, .pd-card-value, .pd-card-state, .pd-card-team-name)')]
+        .filter((b) => !b.closest('.pd-card-section, .pd-actions-more, .pd-card-reset'))
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          return [b.dataset.testid ?? b.textContent, Math.round(r.x - el.getBoundingClientRect().x), Math.round(r.y - el.getBoundingClientRect().y), Math.round(r.width)];
+        }),
+    );
+  const before = await places();
+  await card.getByTestId('cue-actions-arrange').click();
+  await expect(card.getByTestId('cue-actions-arranging')).toBeVisible();
+  await expect(card.locator('.pd-card-row .pd-action:visible')).toHaveCount(0);
+  expect(await places(), where).toEqual(before);
+  await card.getByTestId('cue-actions-arrange').click();
+  await expect(card.getByTestId('cue-actions-arranging')).toHaveCount(0);
+  expect(await places(), where).toEqual(before);
+}
+
 /** Whether the element is wholly on screen, inside the control area's scroller too. */
 async function onScreen(page: Page, testId: string): Promise<void> {
   await expect(page.getByTestId(testId)).toBeInViewport({ ratio: 1 });
@@ -350,7 +371,7 @@ test('the live card: a row per player with name, figure and buttons, and nothing
   // press keeps the keyboard's place, and the card comes back with the new word.
   await card.getByTestId('cue-actions-arrange').press('Enter');
   await expect(card.getByTestId('cue-actions-arrange')).toBeFocused();
-  await expect(card.getByTestId('cue-action-final')).toHaveCount(0);
+  await expect(card.getByTestId('cue-action-final')).toBeHidden();
   await expect(state).toContainText('Up, not live');
   await expect(card.getByTestId('live-block-out')).toBeEnabled();
   await card.getByTestId('live-number-f3-up').click();
@@ -478,7 +499,6 @@ test('the live card: one Pin brings a cue and its buttons, and Play and Out keep
   expect(step.x + step.width).toBeLessThanOrEqual(off.x);
 });
 
-// The widest cards there are: the two sports sets' scoreboards, the hockey one also with two buttons lifted out.
 // Unpinning with nothing on air takes the card away at once and the one below moves up into its place.
 test('a quick series of presses on Unpin stops there: it never reaches what moved up, and Space takes nothing', async ({ page }) => {
   await catalogProduction(page, 'sb26', 'Duel');
@@ -549,6 +569,39 @@ test('a quick series of presses on Unpin stops there: it never reaches what move
   await expect(page.getByTestId('verb-take')).toContainText('TAKE OFF');
 });
 
+// Its teams are known from its buttons alone ("Goal {team}"): the card kept no team, and no place, without them.
+test('editing the buttons moves neither Out nor a figure, on a board whose teams only its buttons name', async ({ page }) => {
+  await catalogProduction(page, 'sb26', 'Duel');
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    const tpl = variantById('sb26')!.create({});
+    tpl.name = 'Board';
+    ['Home team', 'Home score', 'Away team', 'Away score'].forEach((title, i) => (tpl.fields[i].title = title));
+    shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name: 'Board' }).doc!.id });
+  });
+  const row = page.getByTestId('cue-list').locator('.pd-cue').filter({ has: page.getByText('Board', { exact: true }) });
+  await row.getByTestId('cue-menu').click();
+  await page.getByTestId('cue-pin').click();
+  const card = page.locator('[data-testid="live-block"][data-graphic="Board"]');
+  await expect(card.getByTestId('live-card-team')).toHaveCount(2);
+  await card.getByTestId('live-block-play').click();
+  await expect(card.getByTestId('live-block-out')).toBeEnabled();
+  for (const width of [1600, 1366, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await editingMovesNothing(card, `at ${width}`);
+  }
+  // An arrangement that takes a team's buttons away moves the card only once it is Done.
+  await card.getByTestId('cue-actions-arrange').click();
+  const out = await card.getByTestId('live-block-out').boundingBox();
+  await card.getByTestId('arrange-hide-pointA').click();
+  await expect(card.getByTestId('live-card-team')).toHaveCount(2);
+  expect(await card.getByTestId('live-block-out').boundingBox()).toEqual(out);
+});
+
+// The widest cards there are: the two sports sets' scoreboards, the hockey one also with two buttons lifted out.
 test('the live card: in every window its buttons are read whole, inside the card and off each other', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/app');
@@ -586,6 +639,8 @@ test('the live card: in every window its buttons are read whole, inside the card
           ]);
         });
       await expect.poll(faults, { message: `${pack} at ${width}` }).toEqual([]);
+      // Edit buttons moves nothing that goes on working beside it. On a phone it is not drawn.
+      if (width > 900) await editingMovesNothing(card, `${pack} at ${width}`);
     }
   }
 });

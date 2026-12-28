@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cardFigure, cardNameParts, cardTeamNames, liveCardLayout, type CardNumber, type CardSection } from '../../control/liveCard';
 import type { ArrangedControls } from '../../control/controlModel';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -28,18 +28,21 @@ export interface LiveCardFacts {
   published: boolean;
 }
 
-const NO_BUTTONS: ArrangedControls = { pinned: [], sections: [], more: [] };
-
 /**
  * ONE GRAPHIC'S LIVE CONTROLS ON ONE COMPACT CARD (#4685): the head says what it is and whether it is
  * on air, and each team has a row with its name, its figures and its buttons (control/liveCard.ts).
  * It draws and nothing else: every button is made by home/CueActions.tsx `actionButtonFor` and every
- * press is the page's. While its buttons are being edited the arranger (home/ActionArranger.tsx) has their
- * place, and the state, Play, Out and the figures stay.
+ * press is the page's. While its buttons are being edited in the arranger under it (home/ActionArranger.tsx)
+ * they are out of sight and out of reach but keep their room, so the state, Play, Out and the figures, which
+ * go on working, stand where they stood.
  */
 export default function LiveCard({ block, card, pin }: { block: LiveBlockView; card: LiveCardFacts; pin: { pinned: boolean; disabled: boolean; toggle: () => void } }) {
   const { actions: a, graphic, out } = block;
-  const layout = liveCardLayout(a.arranging ? NO_BUTTONS : a.arranged, card.figures, card.fields);
+  // The arrangement as the editing began: what is renamed or hidden meanwhile moves nothing before Done.
+  const [held, setHeld] = useState<ArrangedControls | null>(null);
+  if (a.arranging !== (held !== null)) setHeld(a.arranging ? a.arranged : null);
+  const arranged = held ?? a.arranged;
+  const layout = liveCardLayout(arranged, card.figures, card.fields);
   const live = a.selectedLayerLive;
   const steppable = new Set(a.liveNumberFields.map((d) => d.key));
   const names = cardTeamNames(layout.teams, card.values);
@@ -93,7 +96,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       {/* The words without the team's name; the whole label is the button's name and its hover's. */}
       <span className="pd-card-buttons">
         {controls.map(({ control, words, raises }) => {
-          const button = a.actionButton(control, name === 'Actions' && a.arranged.sections.length === 1 ? undefined : name, words);
+          const button = a.actionButton(control, name === 'Actions' && arranged.sections.length === 1 ? undefined : name, words);
           return raises ? <span key={control.button.event} className="pd-card-raises">{button}</span> : button;
         })}
       </span>
@@ -150,7 +153,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
 
   return (
     <section
-      className={`pd-card ${shape}${shape === 'line' && many ? ' many' : ''}${live ? ' live' : ''}${card.published ? '' : ' local'}${card.airKnown ? '' : ' unheard'}${block.selected ? ' selected' : ''}`}
+      className={`pd-card ${shape}${shape === 'line' && many ? ' many' : ''}${live ? ' live' : ''}${card.published ? '' : ' local'}${card.airKnown ? '' : ' unheard'}${block.selected ? ' selected' : ''}${a.arranging ? ' arranging' : ''}`}
       aria-label={graphic}
       data-testid="live-block"
       data-graphic={graphic}
@@ -183,8 +186,8 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {rest}
         </div>
         <div className="pd-card-tools">
-          {operated && a.resetTo && !a.arranging && (
-            <button type="button" className="quiet" disabled={!live} onClick={() => void a.snap(a.resetTo)} title={said('Back to the first step, still on air')} data-testid="cue-actions-reset">
+          {operated && a.resetTo && (
+            <button type="button" className="quiet pd-card-reset" disabled={!live} onClick={() => void a.snap(a.resetTo)} title={said('Back to the first step, still on air')} data-testid="cue-actions-reset">
               ⟲ Reset
             </button>
           )}
@@ -209,7 +212,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
               className="quiet pd-card-edit"
               aria-pressed={a.arranging}
               disabled={a.readOnlyProfile && !a.arranging}
-              title={a.arranging ? undefined : a.readOnlyProfile ? 'This production’s control profile was written by a newer build, so it is read-only here.' : 'Rename, hide or move these buttons. Nothing fires while you do.'}
+              title={a.arranging ? undefined : a.readOnlyProfile ? 'This production’s control profile was written by a newer build, so it is read-only here.' : 'Rename, hide or move these buttons. They send nothing until you press Done.'}
               onClick={() => a.setArrangingFor(a.arranging ? null : a.selectedGraphic)}
               data-testid="cue-actions-arrange"
             >

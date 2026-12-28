@@ -6080,7 +6080,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const pinned = pinnedGraphicsOf(show.profile);
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
-  const liveFirst = ((events.length > 0 || !!selectedSteps || liveNumberFields.length > 0) && !!selectedGraphic) || stacked;
+  // By what its card is drawn for (`cardFacts` below): a figure its live candidate supplies counts too.
+  const selectedMachine = selectedGraphic ? poolMachines.get(selectedGraphic) : undefined;
+  const liveFirst = (!!selectedMachine && (events.length > 0 || !!selectedSteps || liveNumbersOf(selectedMachine.descriptors, selectedMachine.buttons).length > 0)) || stacked;
   const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id);
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };

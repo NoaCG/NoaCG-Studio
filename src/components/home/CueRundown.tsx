@@ -434,8 +434,8 @@ export default function CueRundown({
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
   // NEWEST FIRST (a copy): `library` itself feeds the credits and the pool in stored order.
   const libraryNewestFirst = useMemo(() => newestFirst(library), [library]);
-  /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const pinnedIds = pinnedCues(cues, pinnedItems, pinnedGraphics, (cue) => (isGraphicCue(cue) ? cueGraphicName(cue) : null));
+  /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
   const sceneIds = useMemo(() => new Set(sceneCues.keys()), [sceneCues]);
   /** Each cue's further scenes (obs-overlay-default AC-4, D4), by cue id: where else it shows, and

@@ -2714,7 +2714,7 @@ test('the ⚡ block arranges in place, and clearing the arrangement puts the gen
   // operator actually touches. While arranging, the buttons are chips and nothing fires.
   await page.getByTestId('cue-actions-arrange').click();
   await expect(page.getByTestId('cue-actions-arranging')).toBeVisible();
-  await expect(page.getByTestId('cue-action-clockStart')).toHaveCount(0);
+  await expect(page.getByTestId('cue-action-clockStart')).toBeHidden();
   await page.getByTestId('arrange-pin-clockStart').click();
   // Rename AND hide the same control, because the two questions are one: does the word the
   // production chose follow the control into the drawer, and is it still the same control.

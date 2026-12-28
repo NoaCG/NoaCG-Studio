@@ -5,6 +5,8 @@
 
 /** Longer than between two presses of a quick series, shorter than a press on what is seen there now. */
 const STRAY_MS = 600;
+/** However fast the presses keep coming, the place works again after this. */
+const SERIES_MS = 2000;
 
 /** Call as `button` is pressed. A press elsewhere, or on the same button where it still stands, goes. */
 export function holdPlaceOf(button: HTMLElement, pressedAt: number): void {
@@ -15,9 +17,14 @@ export function holdPlaceOf(button: HTMLElement, pressedAt: number): void {
     window.removeEventListener('click', judge, true);
     window.removeEventListener('keydown', judge, true);
   };
+  /** The button still stands where it was pressed: nothing moved under the pointer. */
+  const stands = () => {
+    const now = button.getBoundingClientRect();
+    return button.isConnected && Math.abs(now.left - place.left) < 1 && Math.abs(now.top - place.top) < 1;
+  };
   const judge = (e: MouseEvent | KeyboardEvent) => {
     // By when it was pressed: a busy page hands a press over late.
-    if (e.timeStamp - last > STRAY_MS) return stop();
+    if (e.timeStamp - last > STRAY_MS || e.timeStamp - pressedAt > SERIES_MS || stands()) return stop();
     const stray =
       'key' in e
         ? (e.key === ' ' || e.key === 'Enter') && (!document.activeElement || document.activeElement === document.body)
