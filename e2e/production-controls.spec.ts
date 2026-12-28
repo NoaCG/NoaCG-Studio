@@ -1663,6 +1663,7 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { withPinnedGraphic } = await __noacgImport('/src/model/profile.ts');
     const tpl = variantById('sb03')!.create({});
     // The graphic says how low this score goes (#4083).
     tpl.js = tpl.js.replace('"adjust": { "f1": 1 }', '"adjust": { "f1": 1 }, "min": { "f1": 0 }');
@@ -1673,6 +1674,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     shows.updateShowCue(show.id, fresh0.cues![0].id, { label: 'Kick-off' });
     const card = variantById('sb17')!.create({});
     shows.addGraphicToShow(show.id, card, { graphicId: createGraphic(card, { name: 'Event Card' }).doc!.id });
+    const pool = shows.loadShows().find((s) => s.id === show.id)!.graphics.map((g) => g.name);
+    shows.setShowProfile(show.id, withPinnedGraphic(undefined, pool[1], true, pool));
     const fresh = shows.loadShows().find((s) => s.id === show.id)!;
     return (await buildShowZipFor(fresh, 'html-overlay')).generateAsync({ type: 'base64' });
   });
@@ -1743,8 +1746,10 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(card).toHaveClass(/on-air/);
   await playFor(ctl, 6_000);
   await expect(card).toHaveClass(/on-air/);
+  await expect(ctl.getByTestId('live-card-state')).toHaveText('On air');
   await playFor(ctl, 3_000);
   await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
+  await expect(ctl.getByTestId('live-card-state')).toHaveText('Off air');
   await playFor(ctl, 1_000); // past the hold of a press just after a card went off by itself (#4915)
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 2);

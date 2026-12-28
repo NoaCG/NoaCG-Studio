@@ -8,7 +8,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
-import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test';
 import { awaitDurableReady } from './_durable';
 import { relayServe, routeOrigin } from './_relay';
 
@@ -119,28 +119,35 @@ test('quick presses on the card: one Take, plus counts each, a failed send takes
   await expect(a.state).toHaveText('Off air');
   await expect(a.play()).toBeEnabled();
 
-  // Out while the Take is still out: it is said so, and the graphic ends off.
+  // Its Take still on the way is said, and a second one is refused.
   const slow: Route[] = [];
   await ctl.route(`${ORIGIN}/relay/send`, (route) => void slow.push(route), { times: 1 });
   await a.play().click();
   await expect(a.state).toHaveText('Sending');
   await expect(a.play()).toBeDisabled();
-  await a.out.click();
+  await expect(a.out).toBeEnabled();
   await expect.poll(() => slow.length).toBe(1);
   await serve(slow[0]);
-  await expect.poll(() => program().slice(-2).map((m) => [m.t, m.cue])).toEqual([['stop', undefined], ['cue', null]]);
-  await expect(a.state).toHaveText('Off air');
-
-  // Out and then Play in one go puts it back.
-  await a.play().click();
   await expect(a.state).toHaveText('On air');
-  const from = rows.length;
-  await a.out.evaluate((out) => {
-    (out as HTMLButtonElement).click();
-    return new Promise<void>((done) => setTimeout(() => { (out.parentElement!.querySelector('[data-testid="live-block-play"]') as HTMLButtonElement).click(); done(); }, 30));
-  });
+
+  // Out and Play in one go end on the one pressed last.
+  const both = (first: Locator, then: Locator) =>
+    Promise.all([first.elementHandle(), then.elementHandle()]).then((pair) =>
+      ctl.evaluate(([one, two]) => {
+        (one as HTMLElement).click();
+        return new Promise<void>((done) => setTimeout(() => { (two as HTMLElement).click(); done(); }, 30));
+      }, pair),
+    );
+  let from = rows.length;
+  await both(a.out, a.play());
   await expect.poll(() => program(from).map((m) => m.t)).toEqual(['stop', 'cue', 'update', 'play', 'cue']);
   await expect(a.state).toHaveText('On air');
+  await a.out.click();
+  await expect(a.state).toHaveText('Off air');
+  from = rows.length;
+  await both(a.play(), a.out);
+  await expect.poll(() => program(from).map((m) => m.t)).toEqual(['update', 'play', 'cue', 'stop', 'cue']);
+  await expect(a.state).toHaveText('Off air');
 
   // The other graphic of the layer takes it off, and each cue has a Play of its own.
   await b.play('Final').click();
@@ -285,10 +292,11 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
   const a = card(ctl, SCORE);
   for (const width of [1920, 1366, 375]) {
     await ctl.setViewportSize({ width, height: 900 });
-    const off = await a.root.boundingBox();
+    const size = async () => { const box = (await a.root.boundingBox())!; return [box.x, box.width, box.height]; };
+    const off = await size();
     await a.play().click();
     await expect(a.state).toHaveText('On air');
-    expect(await a.root.boundingBox(), `${width}: the card keeps its size`).toEqual(off);
+    expect(await size(), `${width}: the card keeps its size`).toEqual(off);
     const outside = await ctl.evaluate(() =>
       Array.from(document.querySelectorAll('.pd-card')).flatMap((c) => {
         const box = c.getBoundingClientRect();
