@@ -559,9 +559,9 @@ reload shows the last time it was sent: tell the user.
 **A clock that stops by itself**, a period of 20 minutes that ends at 20:00, says so on its element:
 `data-stop-at="20:00"`, minutes and seconds, later than `data-start`. The operator's pages and the
 output cannot see your code: without the attribute they count on, and the next Stop puts 20:14 on air.
-Stop the picture there too, but only while it runs, since a time typed past the stop must stand:
-`Math.max(clockBase, Math.min(1200, clockBase + ...))` in `clockNow`. At the stop Start does nothing, and
-a time typed then waits for Start. Leave the attribute out when the clock runs past that time, for
+Stop the picture there too: `clockNow` returns `Math.max(clockBase, Math.min(1200, clockBase + ...))`, so
+a time typed past the stop stands, and the repaint calls `holdClock()` once a running clock reads 1200 or
+more, so a time typed after the stop waits for Start. Leave the attribute out when the clock runs past that time, for
 added time in soccer, or on into the next period or overtime.
 
 **More clocks in one graphic** (a shot clock, two penalties) each get a field, variables, functions
@@ -576,7 +576,7 @@ whose function sets the time and `Date.now()`, but does nothing when the last va
 sent was stamped, because the stamp has already done both and is exact after a reload. A clock that
 counts down rounds up (`Math.ceil`) and stops at 0.
 
-A match clock that counts down stops by itself at 0:00, and no event says so. NoaCG then holds every
+A match clock stops by itself at 0:00, or at its `data-stop-at`, and no event says so. NoaCG then holds every
 clock that names `clockStop` in `data-stop-on` at the time it had, and sends that time with the next
 press or Update. Hold yours at that instant too, or it runs on until then.
 

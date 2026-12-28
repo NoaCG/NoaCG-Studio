@@ -144,6 +144,16 @@ test('a penalty beside the clock stops with it, also when a typed time ends the 
   }
 });
 
+test('a further clock with a stop of its own holds with the match clock when that stops first', () => {
+  const both = { ...SHOT, on: { ...SHOT.on, stop: ['shotStop', 'clockStop'] } };
+  for (const [from, reads] of [[2, '0:08'], [-20, '0:27']]) {
+    const b = board({ declared: [PEN, both] });
+    b.send(event('shotStart'), from);
+    b.send(event('goal'), 40);
+    assert.equal(b.held('f7'), `${reads}@/0:00/0:00`);
+  }
+});
+
 test('a further clock can stop by itself too, and moves no other', () => {
   const b = board();
   b.send(event('shotStart'), 1);

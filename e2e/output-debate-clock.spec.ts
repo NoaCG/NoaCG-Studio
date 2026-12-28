@@ -997,12 +997,12 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
 // ── A BUTTON THAT CARRIES A CLOCK TIME (#4546): the soccer set's score bug, as its set publishes it. ──
 
 /** Home Ground's score bug in the board's place, on air at `0:00`. */
-async function takeTheScorebug(page: Page, edit = (js: string) => js): Promise<Debate> {
+async function takeTheScorebug(page: Page, edit = (js: string) => js, mark = (html: string) => html): Promise<Debate> {
   const pack = JSON.parse(readFileSync(fileURLToPath(new URL('../public/packs/home-ground.noacgpack.json', import.meta.url)), 'utf8')) as {
     graphics: Spec[];
   };
   const { html, css, js, resolution, fps } = pack.graphics.find((g) => g.js.includes('"secondHalf"'))!;
-  const bug = await openDebate(page, undefined, 'dc01', () => ({ html, css, js: edit(js), resolution, fps }));
+  const bug = await openDebate(page, undefined, 'dc01', () => ({ html: mark(html), css, js: edit(js), resolution, fps }));
   bug.cue = { f0: 'QUA', f1: '0', f2: 'LIN', f3: '0', f4: '1', f5: '0:00', f6: '0', f7: '0', f8: '0' };
   await page.goto('/output?production=debate-probe');
   await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
@@ -1064,4 +1064,23 @@ test('a press that the graphic takes after a Take counts, though a Reset it refu
   bug.write({ t: 'event', event: 'clockStart' });
   await expect(digits(page)).toHaveText(/^45:0[1-9]$/, { timeout: 20_000 });
   await holds(bug, 'f5').toEqual(['45:00']);
+});
+
+// A clock that counts up and stops by itself (#4737): the wire once counted on, and a Stop put 20:14 on air.
+test('a clock that stops at 20:00 stands there on the screen, through a Stop and a restart of the output', async ({ page }) => {
+  const bug = await takeTheScorebug(page, undefined, (html) => html.replace('data-count="up"', 'data-count="up" data-stop-at="20:00"'));
+  bug.write({ t: 'event', event: 'clockStart' }, 1_195_000);
+  await expect(digits(page)).toHaveText(/^19:5\d$/, { timeout: 20_000 });
+  await expect(digits(page)).toHaveText('20:00', { timeout: 20_000 });
+  await page.waitForTimeout(3_000);
+  await page.reload();
+  await expect(digits(page)).toHaveText('20:00', { timeout: 30_000 });
+  bug.write({ t: 'event', event: 'clockStop' });
+  await page.waitForTimeout(1_500);
+  await expect(digits(page), 'after a Stop').toHaveText('20:00');
+  // The time typed for the next period waits for its Start.
+  bug.write({ t: 'update', data: { ...bug.cue, f5: '5:00' } });
+  await expect.poll(() => bug.report()?.data.f5, { timeout: 20_000 }).toBe('5:00@/0:00/5:00');
+  await page.waitForTimeout(1_500);
+  await expect(digits(page)).toHaveText('5:00');
 });
