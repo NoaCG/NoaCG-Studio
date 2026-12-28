@@ -8,7 +8,10 @@
 // page itself untouched. The second changes the scorebug while it is on air: both outputs keep it,
 // both rows read "Waiting for clear", and after its Out both swap it. The offline
 // e2e/output-prepare.spec.ts covers the same rules on one output in detail.
-// covers: src/output/swap.ts, src/output/prepare.ts, src/output/stage.ts, src/output/main.ts, src/control/readiness.ts
+// A REPLACED BRAND LOGO (#4824), the last test: a graphic on air on a whole output and on an OBS scene
+// link, its brand's logo replaced and sent before a slow publish, with a reload between, then the next
+// logo published first and sent after.
+// covers: src/output/swap.ts, src/output/prepare.ts, src/output/stage.ts, src/output/main.ts, src/control/readiness.ts, src/control/productionLook.ts, src/control/airState.ts, src/components/home/ProgramStage.tsx, src/components/home/MultiviewPage.tsx, src/components/home/ProductionPage.tsx
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
@@ -375,4 +378,182 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
   await page.screenshot({ path: test.info().outputPath('held-take-green.png') });
   await anon.close();
   await unpublishForCleanup(page);
+});
+
+test('a replaced brand logo leaves the old one on air until its slow publish is done, on the output, on an OBS scene link and in the multiview', async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+  await libraryGraphic(page, 'Glass Mark');
+  const gif = (colour: string) => `data:image/gif;base64,R0lGODlhAQABAIAAA${colour}AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`;
+  const [FIRST, SECOND, THIRD, FOURTH] = [gif('P8A'), gif('AD/'), gif('AP8'), gif('P//')];
+  /** The brand saved again with another logo, as the brand editor saves it. */
+  const saveBrand = (name: string, data: string) => page.evaluate(async ([name, logo]) => {
+    const { addLook, loadLooks, upsertLook } = await __noacgImport('/src/model/packets.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const brand = { styleTag: 'clean', palette: { id: 'custom', name: 'Custom', styleTags: [], accent: '#00a3ff', text: '#ffffff', textDim: '#cccccc', panel: '#101820' }, fontId: 'oswald', customFont: null, logo: { path: 'images/mark.gif', data: logo } };
+    const saved = loadLooks().find((l) => l.name === name);
+    if (saved) upsertLook({ ...saved, brand: brand as never, updatedAt: new Date().toISOString() });
+    else addLook(name, brand as never);
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, [name, data] as const);
+  await saveBrand('Logo Night', FIRST);
+  await saveBrand('Second Night', THIRD);
+  await saveBrand('Third Night', FOURTH);
+  const { showId, scene } = await page.evaluate(async (name) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { loadGraphics } = await __noacgImport('/src/model/library.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { show } = m.createShowNamedChecked(name);
+    const doc = loadGraphics().find((g) => g.name === 'Glass Mark')!;
+    m.addGraphicToShow(show!.id, doc.template, { graphicId: doc.id });
+    const cue = m.loadShows().find((s) => s.id === show!.id)!.cues![0];
+    const folder = m.addFolderFromSelection(show!.id, [cue.id], 'Gameplay').folderId!;
+    m.setFolderObsScene(show!.id, folder, true);
+    m.setShowObsScenes(show!.id, true);
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    return { showId: show!.id, scene: folder };
+  }, `Logo ${Date.now()}`);
+  const openPage = async () => {
+    await page.goto(`/app#/production/${showId}`);
+    await page.reload();
+    await expect(page.getByTestId('production-page')).toBeVisible();
+  };
+  const openLook = async () => {
+    if (await page.getByTestId('look-send').isVisible()) return;
+    await page.getByTestId('production-setup').click();
+    await page.getByTestId('setup-look').click();
+  };
+  await openPage();
+  await openLook();
+  await page.getByTestId('look-brand').selectOption({ label: 'Logo Night' });
+  await page.getByTestId('look-on').click();
+  await expect(page.getByTestId('look-logo')).toBeChecked();
+  await openPage();
+  await publishProduction(page);
+  const slug = await page.evaluate(async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)?.outputSlug ?? '', showId);
+  expect(slug).toBeTruthy();
+
+  const anon = await browser.newContext();
+  await installDoor(anon);
+  const links = [`/output?production=${encodeURIComponent(slug)}`, `/output?production=${encodeURIComponent(slug)}&scene=${encodeURIComponent(scene)}`];
+  const airs: Page[] = [];
+  const loaded = async (air: Page) => {
+    await expect.poll(() => air.evaluate(() => (window as ReadyWindow).__noacgLive?.presence() ?? 'joining'), { timeout: 60_000 }).toBe('joined');
+    await expect.poll(async () => (await readyOf(air))?.n, { timeout: 60_000 }).toBe(1);
+  };
+  for (const url of links) {
+    const air = await anon.newPage();
+    await air.goto(url);
+    await loaded(air);
+    airs.push(air);
+  }
+  const tab = await page.context().newPage();
+  await tab.goto(`/app#/multiview/${showId}`);
+  await expect(tab.getByTestId('multiview')).toBeVisible({ timeout: 30_000 });
+  await page.bringToFront();
+  const mark = (at: Page, frame = 'iframe[title="Glass Mark"]:not([data-prepared])') => at.frameLocator(frame).first().locator('img[class*="-logo"]').first();
+  const onAir = () => [...airs.map((air) => mark(air)), ...[page, tab].map((at) => mark(at, '[data-testid="mv-stage"] iframe'))];
+  const NAMES = ['the output', 'the scene link', 'the multiview on the production page', 'the multiview tab'];
+  const everywhere = async (picture: string, why: string) => {
+    for (const [i, img] of onAir().entries()) {
+      const where = `${why}: ${NAMES[i]}`;
+      await expect(img, where).toHaveAttribute('src', picture, { timeout: 60_000 });
+      await expect(img, where).toBeVisible();
+    }
+  };
+  // The first publish takes a scene's own graphic (control/sceneJoin.ts), so nothing is pressed here.
+  await everywhere(FIRST, 'on air');
+  /** Every picture an output's slot is given from here on: the design's own must never be among them. */
+  const watch = async (air: Page) => {
+    await mark(air).evaluate((img) => {
+      const w = img.ownerDocument.defaultView as unknown as { __seen: string[] };
+      w.__seen = [];
+      new MutationObserver(() => w.__seen.push(img.getAttribute('src') ?? '')).observe(img, { attributes: true, attributeFilter: ['src'] });
+    });
+  };
+  const seen = (air: Page) => mark(air).evaluate((img) => (img.ownerDocument.defaultView as unknown as { __seen: string[] }).__seen);
+  for (const air of airs) await watch(air);
+  const sent = async (press: () => Promise<void>) => {
+    const before = await Promise.all(airs.map((air) => receivedOf(air)));
+    await press();
+    for (const [i, air] of airs.entries()) await expect.poll(() => receivedOf(air), { timeout: 30_000 }).toBeGreaterThan(before[i]);
+  };
+
+  // ── SENT FIRST, while its publish hangs. ──
+  await saveBrand('Logo Night', SECOND);
+  await openPage();
+  await openLook();
+  await page.getByTestId('look-newest-brand').click();
+  await expect(page.getByTestId('look-newest-brand')).toHaveCount(0);
+  await everywhere(FIRST, 'the new logo chosen, nothing pressed');
+  await sent(() => page.getByTestId('look-send').click());
+  await everywhere(FIRST, 'sent, not published');
+  // The output and the operator's page both reload before the publish, and the graphic is taken again.
+  await airs[0].reload();
+  await loaded(airs[0]);
+  await openPage();
+  await everywhere(FIRST, 'reloaded before the publish');
+  await watch(airs[0]);
+  await page.getByTestId('select-cue').filter({ hasText: 'Glass Mark' }).first().click();
+  await sent(() => page.getByTestId('verb-retake').click());
+  await everywhere(FIRST, 'taken again before the publish');
+  await page.screenshot({ path: test.info().outputPath('sent-before-publish.png') });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let asked = 0;
+  // A publish writes the row, or its parts in several calls.
+  await page.route(/\/rest\/v1\/(control_shows|rpc\/control_publish_parts)/, async (route) => {
+    if (!['POST', 'PATCH'].includes(route.request().method())) return route.continue();
+    asked += 1;
+    await held;
+    await route.continue();
+  });
+  await page.getByTestId('production-publish-changes').click();
+  await expect.poll(() => asked, { timeout: 60_000 }).toBeGreaterThan(0);
+  await everywhere(FIRST, 'while the publish is slow');
+  // Another brand chosen meanwhile is not what this publish carries.
+  await openLook();
+  await page.getByTestId('look-brand').selectOption({ label: 'Second Night' });
+  release();
+  await everywhere(SECOND, 'published');
+  for (const air of airs) {
+    const pictures = await seen(air);
+    expect(pictures.filter((src) => src !== FIRST && src !== SECOND), 'never the design without its logo').toEqual([]);
+  }
+
+  // ── PUBLISHED FIRST: air waits for Send, and then has the file at once. ──
+  // The graphic on air keeps its own document until it is off, so its newer version is a change it waits with.
+  const version = async (air: Page) => {
+    const ready = (await readyOf(air)) as { v?: { n: number } | null; chg?: { v?: { n: number } } } | null;
+    return Math.max(ready?.v?.n ?? 0, ready?.chg?.v?.n ?? 0);
+  };
+  const before = await Promise.all(airs.map(version));
+  // From another page: this one reads which files that publish brought, and goes by them.
+  const other = await page.context().newPage();
+  await other.goto(`/app#/production/${showId}`);
+  await other.getByTestId('production-publish-changes').click({ timeout: 30_000 });
+  for (const [i, air] of airs.entries()) await expect.poll(() => version(air), { timeout: 120_000 }).toBeGreaterThan(before[i]);
+  await everywhere(SECOND, 'published, not sent');
+  await sent(() => page.getByTestId('look-send').click());
+  await everywhere(THIRD, 'sent');
+  await other.close();
+  await openLook();
+  await page.getByTestId('look-brand').selectOption({ label: 'Third Night' });
+  await sent(() => page.getByTestId('look-send').click());
+  await everywhere(THIRD, 'the next one sent, after a publish from another page');
+  for (const air of airs) {
+    const pictures = await seen(air);
+    expect(pictures.filter((src) => ![FIRST, SECOND, THIRD].includes(src)), 'never the design without its logo').toEqual([]);
+  }
+  await page.screenshot({ path: test.info().outputPath('published-then-sent.png') });
+
+  await unpublishForCleanup(page);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+  await anon.close();
 });

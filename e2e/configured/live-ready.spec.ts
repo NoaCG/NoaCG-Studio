@@ -611,6 +611,98 @@ test('a Live dock in its own browser follows a rundown edit saved on the product
   await unpublishForCleanup(page);
 });
 
+test('a permanent dock whose production has not reached its browser yet says so, keeps it in the list and opens it when picked again; one deleted while open is named as deleted (#4774)', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'House Scorebug' });
+  const title = `Dock early ${Date.now()}`;
+  const showId = await openProductionWithCurrent(page, title);
+  await publishProduction(page);
+
+  // The account has the record before the dock asks, or there is nothing to hold back (#4840).
+  await page.evaluate(async () => {
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+  });
+
+  // The dock in OBS, in a browser of its own. The production is published, and its record is held
+  // back from this browser, as when it is still on its way from the one that published it.
+  const obsBrowser = await browser.newContext({ viewport: { width: 300, height: 800 } });
+  await installDoor(obsBrowser);
+  let hold = true;
+  let heldBack = 0;
+  await obsBrowser.route('**/rest/v1/documents?*', async (route) => {
+    if (!hold || route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const body: unknown = await response.json().catch(() => null);
+    if (!Array.isArray(body)) return route.fulfill({ response });
+    const rest = (body as { id?: string }[]).filter((row) => row.id !== showId);
+    heldBack += body.length - rest.length;
+    return route.fulfill({ response, json: rest });
+  });
+  const home = await obsBrowser.newPage();
+  await signIn(home);
+  const dock = await obsBrowser.newPage();
+  await dock.goto('/app#/dock');
+  await home.close();
+  const choice = dock.locator(`[data-testid="dock-home-choice"][data-id="${showId}"]`);
+  const gone = dock.getByTestId('dock-home-gone');
+  await choice.click({ timeout: 60_000 });
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+  await expect(gone).toHaveText(`${title} is published, but its rundown has not reached this browser yet. If it was published just now, pick it again in a moment.`);
+  await expect(choice).toBeVisible();
+  expect(heldBack, 'the record was held back').toBeGreaterThan(0);
+
+  // Picked again while it is still missing: asked once more, then the same line, and it stays there.
+  const asked = heldBack;
+  await choice.click();
+  await expect.poll(() => heldBack, { timeout: 60_000 }).toBeGreaterThan(asked);
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+  await dock.waitForTimeout(3_000);
+  await expect(gone).toHaveAttribute('data-why', 'not-here');
+  await expect(choice).toBeVisible();
+
+  // The dock loaded again with that stored pick says the same.
+  await dock.reload();
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+
+  // The record has arrived: picked again, the production opens.
+  hold = false;
+  await choice.click();
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
+  await expect(gone).toHaveCount(0);
+
+  // Deleted while open here: named as deleted, and left out of the list though it is still published.
+  await dock.evaluate(async (id) => {
+    (await __noacgImport('/src/model/shows.ts')).deleteShow(id);
+    // Written to disk before the reload below, which reads the mark back.
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, showId);
+  await expect(gone).toHaveAttribute('data-why', 'deleted', { timeout: 60_000 });
+  await expect(choice).toHaveCount(0);
+  // Loaded again, this library's own mark says so, although the page never held the record.
+  await dock.reload();
+  await expect(gone).toHaveAttribute('data-why', 'deleted', { timeout: 60_000 });
+  await expect(choice).toHaveCount(0);
+
+  // The same mark on a production the server lists with a team is what a move to the team leaves.
+  await obsBrowser.route('**/rest/v1/control_shows?select=id%2Ctitle%2Cteam_id*', async (route) => {
+    const response = await route.fetch();
+    const rows = (await response.json()) as { id: string }[];
+    return route.fulfill({ response, json: rows.map((row) => (row.id === showId ? { ...row, team_id: '00000000-0000-4000-8000-000000000001' } : row)) });
+  });
+  await dock.reload();
+  await expect(gone).toHaveAttribute('data-why', 'not-here', { timeout: 60_000 });
+  await expect(choice).toBeVisible();
+
+  await obsBrowser.close();
+  await page.keyboard.press('Escape');
+  await unpublishForCleanup(page);
+});
+
 const SEND = '**/rest/v1/rpc/control_send_*';
 const carries = (route: Route, t: string) =>
   ((route.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null)?.p_items ?? []).some((item) => item.msg?.t === t);
@@ -773,6 +865,27 @@ test('Ready: one press puts a scene in its ready look, Program asks for a confir
   test.info().annotations.push({ type: 'network drop', description: landed ? 'the Take landed after the drop' : 'the Take did not land; the scene reads Not ready' });
   await dock.unrouteAll({ behavior: 'ignoreErrors' });
   base = await counts();
+
+  // ── No network at all (#4830): the first command is dropped, the rest of the list is never sent, and
+  //    nothing of it airs when the network is back. Pressed again, the list goes out once. ──
+  if (landed === 1) {
+    await cue(ids.Desk, 'House Scorebug').getByTestId('dock-out').click();
+    await expectCounts('Out House Scorebug before the network goes', { desk: [0, 1], whole: [0, 1] });
+  }
+  await cue(ids.Desk, 'Hairline').getByTestId('dock-take').click();
+  await expectCounts('Take Hairline before the network goes', { desk: [1, 0], whole: [1, 0] });
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1');
+  await dock.context().setOffline(true);
+  await press(ids.Desk).click();
+  await expect(dock.getByTestId('production-note')).toContainText('Ready in Desk: Take House Scorebug (Take was not sent: the connection was down. It is on this monitor only. Press Ready again if you still want it.). The rest was not sent: Out Hairline.', { timeout: 30_000 });
+  await dock.context().setOffline(false);
+  await dock.waitForTimeout(15_000);
+  await expectCounts('a Ready pressed without a network airs nothing later', {});
+  await expect(press(ids.Desk)).toHaveText('Ready: Take 1, Out 1', { timeout: 60_000 });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-confirm', 'false', { timeout: 60_000 });
+  await press(ids.Desk).click();
+  await expectCounts('Ready pressed again', { desk: [1, 1], whole: [1, 1] });
+  await expect(ready(ids.Desk)).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
 
   // ── All out on its own: it clears the graphic in no scene, on the whole-production link only,
   //    and leaves every scene graphic as it is. ──

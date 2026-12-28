@@ -767,8 +767,30 @@ async function own() {
   await until(async () => (await view()).state, 'idle');
   await until(() => window.isVisible('#given'), false);
 
-  // Escape goes back from the first screen to the same graphic, and a button there says so.
+  // One Excel file for all graphics: it opens, a cell is typed, and Refresh brings it.
   await window.click('#strip button:has-text("Reporter")');
+  const opened = path.join(root, 'opened.txt');
+  fs.rmSync(opened, { force: true });
+  await window.click('#data button:has-text("Spreadsheet for the show")');
+  await window.waitForSelector('#data span:has-text("show.xlsx")');
+  await until(async () => fs.existsSync(opened), true);
+  const show = fs.readFileSync(opened, 'utf8');
+  const zip = await JSZip.loadAsync(fs.readFileSync(show));
+  const words = await zip.file('xl/sharedStrings.xml').async('string');
+  const said = await field('f0').inputValue();
+  assert.ok(words.includes(`>${said}<`), `${said} is not in the spreadsheet`);
+  zip.file('xl/sharedStrings.xml', words.replace(`>${said}<`, '>Kim Virta<'));
+  fs.writeFileSync(show, await zip.generateAsync({ type: 'nodebuffer' }));
+  await see('6 spreadsheet for the show');
+  await window.click('#data button:has-text("Refresh")');
+  await until(() => field('f0').inputValue(), 'Kim Virta');
+  await until(shown('#f0'), 'Kim Virta');
+  await window.waitForSelector('#notice:has-text("Changed ")');
+  await see('6 spreadsheet refreshed');
+  await window.click('#undo');
+  await until(shown('#f0'), said);
+
+  // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.fill('#message', 'Not sent yet');
   await window.click('#home');
   await window.click('#settings');
@@ -918,11 +940,15 @@ try {
     tables: [{ name: 'people', columns: [{ key: 'a', label: 'Nr' }, { key: 'b', label: 'Name' }], rows: [{ id: 'r', values: { a: '1', b: 'Maya' } }], selected: 'r', links: [{ graphicId: 'one', field: 'f0', column: 'b' }] }],
   }));
   fs.writeFileSync(path.join(root, 'no-agent'), '');
+  fs.writeFileSync(path.join(root, 'slow.txt'), '');
   await open();
 
   // Without an agent the first screen is the one to sign in on, and it sees by itself when one was installed.
   const focused = () => window.evaluate(() => document.activeElement.id || document.activeElement.textContent);
   const comeBack = () => window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  // On a slow computer it comes before the agents have answered. The keyboard goes on to their button when that is there.
+  await until(focused, 'without');
+  fs.rmSync(path.join(root, 'slow.txt'));
   await window.waitForSelector('#needed #agents .row:has-text("Stand-in is not installed. Needs a test")');
   assert.equal(await window.isVisible('#projects'), false);
   await until(focused, 'Install');

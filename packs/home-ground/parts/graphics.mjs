@@ -22,6 +22,8 @@ const order = {
   by: [{ column: 'Points', top: 'high' }, { sum: { 'Goals for': 1, 'Goals against': -1 }, top: 'high' }, { column: 'Goals for', top: 'high' }],
   count: { Points: { Won: 3, Drawn: 1 }, Played: { Won: 1, Drawn: 1, Lost: 1 } },
 };
+// NoaCG warns before a graphic is played with none of these filled in: src/control/emptyFields.ts.
+const names = { warnEmpty: 'names' };
 export const graphics = [
   {
     slug: 'opening', name: 'Opening', layer: 5, description: 'Opening and break screen with the two teams',
@@ -48,7 +50,7 @@ export const graphics = [
   },
   {
     slug: 'substitution', name: 'Substitution', layer: 14, description: "The fourth official's board with who goes off and who comes on",
-    fields: [['Off number', 'textfield', '7'], ['Off player', 'textfield', 'Kofi Adu'], ['On number', 'textfield', '18'], ['On player', 'textfield', 'Theo Marsh'], ['Substitution minute', 'textfield', '71'], ['Substitution side', 'textfield', '1'], t1, c1, k1, t2, c2, k2],
+    fields: [['Off number', 'textfield', '7'], ['Off player', 'textfield', 'Kofi Adu', names], ['On number', 'textfield', '18'], ['On player', 'textfield', 'Theo Marsh', names], ['Substitution minute', 'textfield', '71'], ['Substitution side', 'textfield', '1'], t1, c1, k1, t2, c2, k2],
   },
   {
     slug: 'added', name: 'Added time', layer: 14, description: "The fourth official's board with the added minutes",

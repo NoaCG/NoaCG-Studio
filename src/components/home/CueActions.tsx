@@ -6,6 +6,7 @@ import type { ArrangeEntry, ShowProfile } from '../../model/profile';
 import ActionArranger from './ActionArranger';
 import OgrafSteps, { type OgrafStepsView } from './OgrafSteps';
 import { IconPin } from '../icons';
+import HoldButton from './HoldButton';
 import { PRESS_SAYS, markTitle, pressKey, type PressMark } from '../../control/pressFeedback';
 import type { StorePart } from '../../control/storePart';
 import { said } from '../../control/practiceWords';
@@ -27,6 +28,9 @@ export interface ActionContext {
   marks?: { part: StorePart<Readonly<Record<string, PressMark>>>; graphic: string };
   /** The cue on air, whose kept arguments a declared OGraf action's press sends. */
   airLabel?: string;
+  /** On the phone page (docs/work-specs/phone-page/spec.md): `off` greys every button, and one the
+   *  graphic declares destructive takes a hold. */
+  phone?: { off: boolean };
 }
 
 const noSubscribe = () => () => {};
@@ -91,12 +95,14 @@ export function actionButtonFor(ctx: ActionContext) {
       return (
         <span key={m.event} className="pd-pick" role="group" aria-label={m.label} data-testid={`cue-action-${m.event}`}>
           <MarkedLabel marks={ctx.marks} event={m.event} label={m.label} />
-          {m.options.map((o) => (
+          {m.options.map((o) => ctx.phone && m.destructive ? (
+            <HoldButton key={o.value} className={`pd-action destructive${o.active ? ' active' : ''}`} disabled={o.disabled || ctx.phone.off} onHold={() => ctx.fire(o.button)} testId={`cue-pick-${m.event}-${o.value}`} label={o.label} />
+          ) : (
             <button
               key={o.value}
               className={`pd-action pd-pick-option${o.active ? ' active' : ''}`}
               aria-pressed={o.active}
-              disabled={o.disabled}
+              disabled={o.disabled || ctx.phone?.off}
               title={o.title}
               onClick={() => ctx.fire(o.button)}
               data-testid={`cue-pick-${m.event}-${o.value}`}
@@ -108,6 +114,9 @@ export function actionButtonFor(ctx: ActionContext) {
         </span>
       );
     }
+    if (ctx.phone && m.destructive) {
+      return <HoldButton key={m.event} className="pd-action destructive" disabled={m.disabled || ctx.phone.off} onHold={() => { if (!m.showing) ctx.fire(control.button); }} testId={`cue-action-${m.event}`} label={delta ?? m.label} />;
+    }
     return (
       <MarkedButton
         key={m.event}
@@ -116,7 +125,7 @@ export function actionButtonFor(ctx: ActionContext) {
         aria-label={delta ? m.label : undefined}
         className={`pd-action${m.destructive ? ' destructive' : ''}${m.named ? ' named' : ''}${m.showing ? ' active' : ''}`}
         aria-pressed={m.showing || undefined}
-        disabled={m.disabled}
+        disabled={m.disabled || ctx.phone?.off}
         title={m.title}
         onClick={() => {
           if (!m.showing) ctx.fire(control.button);

@@ -6,12 +6,14 @@
 // PURE. `listEdits` ships in the two exported operator pages as its own source, so it reads nothing
 // outside its body and uses no syntax the build lowers into a shared helper (no `?.`, no `??`).
 
+import type { FieldDescriptor } from '../model/fieldModel';
+
 const MAX_COLUMNS = 10;
 
 /** The columns a list field's title names, or null: they stand in the brackets at its end, after its
  *  colon ("Results: home | score | away"), or are the whole title when there are three or more. Each has
  *  to read as a heading, so "Items (use | between the two languages)" is no table, nor a title that goes on ("Team | value | …"). */
-export function listColumns(field: { kind: string; label: string }): string[] | null {
+function titledColumns(field: Pick<FieldDescriptor, 'kind' | 'label'>): string[] | null {
   if (field.kind !== 'lines' || field.label.length > 300 || /…|\.\.\./.test(field.label)) return null;
   const label = field.label.replace(/["“”]/g, '').trim();
   const open = label.endsWith(')') ? label.lastIndexOf('(') : -1;
@@ -25,6 +27,16 @@ export function listColumns(field: { kind: string; label: string }): string[] | 
   return columns.map((c) => c.charAt(0).toUpperCase() + c.slice(1));
 }
 
+/** The columns a list is drawn with: those its title names, else those of our own design (./listShapes.ts), or null for a text box. */
+export const listColumns = (field: Pick<FieldDescriptor, 'kind' | 'label' | 'list'>): string[] | null => titledColumns(field) ?? (field.list?.columns.length ? field.list.columns : null);
+
+/** How a list of our own design parts its lines; undefined where the title names the columns. */
+export const listShape = (field: Pick<FieldDescriptor, 'kind' | 'label' | 'list'>) => (field.list?.columns.length && !titledColumns(field) ? field.list : undefined);
+
+/** What the field is called over its table. */
+export const listLabel = (field: Pick<FieldDescriptor, 'kind' | 'label' | 'list'>): string =>
+  titledColumns(field) || field.label.includes('|') ? listName(field.label) : field.label;
+
 /** What such a title says beside its columns: "Results" of "Results (home | score)", or nothing where
  *  the columns are the whole title. The field's id before it stays. */
 export function listName(label: string): string {
@@ -34,8 +46,9 @@ export function listName(label: string): string {
 }
 
 /** The edits of such a box, for this many columns. Each takes the box's text and answers the new one;
- *  a line nobody edited keeps its text as it stood, spaces included. */
-export function listEdits(columns: number) {
+ *  a line nobody edited keeps its text as it stood, spaces included. In a list of our own designs no
+ *  line is a heading (`words`): "#NoaCG" is a word like any other. */
+export function listEdits(columns: number, words = false) {
   const linesOf = (value: string) => (value === '' ? [] : value.replace(/\r\n?/g, '\n').split('\n'));
   // One space each side of a "|" belongs to it; more is somebody typing. A line may leave the space
   // out ("Protoss |"). The last column takes what a line has beyond the columns, so no edit loses it.
@@ -74,7 +87,7 @@ export function listEdits(columns: number) {
   };
   const emptied = (value: string) => {
     const lines = linesOf(value);
-    const heading = (line: string) => /^\s*#/.test(line);
+    const heading = (line: string) => !words && /^\s*#/.test(line);
     const kinds = lines.map((line) => (heading(line) ? '' : cellsOf(line)[0])).filter((name) => /\d/.test(name))
       .map((name) => name.replace(/\d+/g, '').trim().toLowerCase());
     if (!kinds.some((kind, i) => kind !== '' && kinds.indexOf(kind) !== i)) return '';

@@ -70,7 +70,17 @@ export interface FieldDescriptor {
    *  is (control/sourceMapping.ts `projectSource`), never as text. Only the source route's
    *  descriptors carry it, read from the published panel (api/_lib/dataTick.ts `descriptorsOf`). */
   typed?: true;
+  /** `lines` only: how a list of one of our own designs, whose title names no columns, makes a table
+   *  (control/listShapes.ts). `headings`: the field that names the columns after the first; until
+   *  `linkedFields` has read it there are none, and the list is a text box. */
+  list?: { columns: string[]; reading: ListReading; headings?: string };
+  /** `text` only: a box that holds a name from a list of the same graphic, who is lit in it
+   *  (control/litNames.ts). `text` is that list's, once `linkedFields` has read it. */
+  names?: { list: string; reading: 'rows' | 'places' | 'spaced'; text: string };
 }
+
+/** How a list of our own designs parts a line (control/listShapes.ts `listLines`). */
+export type ListReading = 'first' | 'last' | 'spaced' | 'fixture' | 'second';
 
 /** Clamp a number to a descriptor's advisory bounds. */
 export function clampToField(d: FieldDescriptor, n: number): number {

@@ -1073,6 +1073,7 @@ export class Workbench {
       const { title } = this.graphics.find((one) => one.name === graphic);
       const original = this.graphics.find((one) => one.name === base)?.title;
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
+      const page = this.#entry(graphic);
       let chosen = null;
       // Their previews hold the folders open.
       await this.#letGo(open, all);
@@ -1088,12 +1089,12 @@ export class Workbench {
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
-          await this.own.moved(project.folder, graphic, base, was?.[base]);
+          await this.own.moved(project.folder, graphic, base, was?.[base], page);
           await remove(graphic);
           kept = base;
         });
         chosen = step;
-        await this.own.recorded(step, was, history.steps);
+        await this.own.recorded(step, was, history.steps, graphic === base ? undefined : base);
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);
@@ -1134,16 +1135,19 @@ export class Workbench {
   }
 
   /** One change by the person as one step of undo.
-   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it */
-  step(label, work) {
+   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it
+   *  @param {{ even?: boolean }} [options] `even` when no file changes there is a step */
+  step(label, work, { even = false } = {}) {
     this.#stopCheck();
     return this.#next(async (open) => {
-      const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, async () => {
+      const { sheets } = this.project;
+      const { result: graphics, step } = await open.history.turn({ label, by: 'person', even }, async () => {
         const made = await work(open);
         // Before the step is there to be undone, the picture knows of it.
         await this.#follow(open);
         return made;
       });
+      if (step) await this.own.recorded(step, sheets, open.history.steps);
       if (step) for (const name of graphics) open.why.delete(name);
       if (step) await open.talk.touched(graphics, step);
       if (step && graphics.some((name) => !open.owed.has(name))) {
@@ -1205,7 +1209,7 @@ export class Workbench {
         open.owed.delete(graphic);
         await this.#keepOwed(open);
         await this.#found(open, [{ graphic, ...result }]);
-        if (!result.ok) this.#say([open.notice, `The check found something in ${graphic}. Ask the agent to look at it.`].filter(Boolean).join(' '));
+        if (!result.ok) this.#say([open.notice, foundIn(this.graphics.find((one) => one.name === graphic)?.title ?? graphic, result.output)].filter(Boolean).join(' '));
       }
     }, { keepNotice: true })));
     open.check = { stop, done };
@@ -1251,6 +1255,14 @@ export class Workbench {
     const { names, elsewhere } = this.#knownOf(open);
     await open.stage.follow(names, writing, elsewhere);
   }
+}
+
+/** What a check that nobody asked for found, in one line: the first fault, in the check's own words. What a template's page
+ *  reports is quoted in it, and can be of any length. */
+export function foundIn(title, output) {
+  const line = /^- ERROR [\w-]+: (.+)/m.exec(output)?.[1] ?? /^Its? .+/.exec(output)?.[0] ?? '';
+  const why = line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line;
+  return [`The check found something in “${title}”.`, why && (/[.!?…]$/.test(why) ? why : `${why}.`), 'Ask the agent to look at it.'].filter(Boolean).join(' ');
 }
 
 const count = ({ added, removed, changed }) => {

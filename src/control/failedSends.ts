@@ -9,8 +9,9 @@
 // did send it again and it aired everywhere: a quiz question on air under "Take is on this monitor
 // only".
 //
-// Plain functions over plain data, importing nothing, so scripts/failed-sends.test.mjs runs them
-// in Node.
+// Plain functions over plain data, so scripts/failed-sends.test.mjs runs them in Node.
+
+import { beforeAttempt } from './beforeAttempt.ts';
 
 /**
  * WHEN A FAILED SEND IS SENT AGAIN, and why it stops so soon.
@@ -110,6 +111,17 @@ export function stoppedError(): Error {
 
 export function isStopped(e: unknown): boolean {
   return (e as { stopped?: unknown } | null)?.stopped === true;
+}
+
+/** An Error for a late press dropped because the server could not be reached (#4830, ./latePress.ts).
+ *  `sure`: no copy of it can have reached the server, so nothing is unknown and it may be pressed
+ *  again at once; else it is owed like an unanswered send. Never sent again. */
+export function droppedError(sure: boolean): Error {
+  return Object.assign(new Error(sure ? 'the connection was down' : 'the connection was lost'), { dropped: true, ...(sure ? {} : { unanswered: true }) });
+}
+
+export function isDropped(e: unknown): boolean {
+  return (e as { dropped?: unknown } | null)?.dropped === true;
 }
 
 /** An Error for a held press whose outcome is unknown (R6a): a copy may have landed or may still
@@ -246,6 +258,10 @@ export async function sendWithResend(
     /** Aborted: no further attempt, and a wait between two ends now, but the attempt in flight
      *  still gets its answer (its own row was heard: the answer says what it skipped). */
     settled?: AbortSignal;
+    /** Waited for before every attempt (#4830 L4): it aborts `stop` when no attempt may leave. */
+    ready?: () => Promise<void>;
+    /** Aborted once: a wait between two attempts at that moment ends now (#4830 L5). */
+    goNow?: AbortSignal;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
     /** Calls `fire` after `ms` unless the returned cancel is called first. */
@@ -266,7 +282,13 @@ export async function sendWithResend(
   let last: unknown = null;
   const pressedAt = opts.pressedAt ?? now();
   for (let attempt = 0; ; attempt += 1) {
+    beforeAttempt();
     if (stop?.aborted) throw stopped(last);
+    if (opts.ready) {
+      await abortable(abortable(opts.ready(), stop), opts.settled);
+      if (stop?.aborted) throw stopped(last);
+      if (opts.settled?.aborted) throw last ?? opts.settled.reason ?? unansweredError();
+    }
     const ms = opts.held ? HELD_ATTEMPT_MS : Math.min(ATTEMPT_TIMEOUT_MS, opts.deadline - now());
     try {
       await attemptWithin((signal) => send(signal, attempt), ms, timer, stop);
@@ -280,7 +302,8 @@ export async function sendWithResend(
       if (!isUnanswered(e) || wait === undefined) throw e;
       if (!opts.held && now() + wait + MIN_ATTEMPT_MS > opts.deadline) throw e;
       if (!opts.stillNewest() || opts.settled?.aborted) throw e;
-      await abortable(abortable(sleep(wait), stop), opts.settled);
+      const pause = opts.goNow && !opts.goNow.aborted ? abortable(sleep(wait), opts.goNow) : sleep(wait);
+      await abortable(abortable(pause, stop), opts.settled);
       if (stop?.aborted) throw stopped(e);
       if (opts.settled?.aborted) throw e;
       if (!opts.stillNewest()) throw e;
@@ -370,14 +393,14 @@ interface SendDebts {
   replacedSince(items: readonly { graphic: string; msg?: unknown }[], order: number): boolean;
 }
 
-/** commandRoads.ts `oidOf`, restated because this file imports nothing. */
+/** commandRoads.ts `oidOf`, restated so that this file does not import the roads. */
 const oidIn = (msg: unknown): string | null => {
   const oid = (msg as { oid?: unknown } | null | undefined)?.oid;
   return typeof oid === 'string' && oid.length > 0 ? oid : null;
 };
 
 /** Whether this command replaces its graphic's state rather than modifying it (#2655 R7): a Take's
- *  `play` or an Out's `stop`. Restated from seqSend.ts `REPLACING`, because this file imports nothing. */
+ *  `play` or an Out's `stop`. Restated from seqSend.ts `REPLACING`, so that this file does not import the sender. */
 const replacing = (msg: unknown): boolean => {
   const t = (msg as { t?: unknown } | null | undefined)?.t;
   return t === 'play' || t === 'stop';

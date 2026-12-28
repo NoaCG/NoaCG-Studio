@@ -183,7 +183,9 @@ so they never see it). With zero brands the control is absent, not disabled (dec
   organisation's logo; a picture somebody chose for a cue, an event or a data feed is always the one
   shown. The production keeps its own copy of the brand; when the saved one is edited, "Use newest
   version" takes it. PREVIEW follows at once. What is on air changes with the next Take or Update of
-  each graphic, or with "Send to on-air graphics". Off gives every design back.
+  each graphic, or with "Send to on-air graphics". An output that does not hold the new logo's file
+  yet, because it is not published, keeps the logo that is up until the publish brings it
+  ([#4824](https://github.com/NoaCG/NoaCG-Studio/issues/4824)). Off gives every design back.
   This replaces the rewrite of each saved graphic first planned here. A layer needs no stored
   pre-images and no guarded Revert, cannot overwrite a later edit, leaves the same graphic free to
   be in another production in another brand, and changes nothing on air by itself.

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setValues, valuesOf } from '../src/handedit.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, readTables, sheetLink, toCsv, valuesFrom } from '../src/tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isTable, isUnknown, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, stillThere, toCsv, valueRows, valuesFrom } from '../src/tables.mjs';
 import { workbook } from './workbook.mjs';
 
 const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
@@ -145,6 +145,40 @@ test('a graphic that lists rows takes the whole table', () => {
   assert.throws(() => valuesFrom([['Club', 'Points'], ['Home', '12']], about, link), /no column "Team"/);
 });
 
+test('a field takes the value beside a name, and a name that is gone or there twice is told', () => {
+  const at = (...rows) => [['REHEARSAL'], ...rows];
+  const now = at(['Counted %', '38,4'], ['', 'Updated', '20:15'], ['Seats', '200']);
+  const link = { cells: { f0: 'counted %', f1: 'Updated' } };
+  assert.deepEqual(valuesFrom(now, STRAP, link), { f0: '38,4', f1: '20:15' });
+  assert.deepEqual(fill(now, STRAP, link).rows, []);
+  // Also when the sheet has no heading, and when the rows changed places.
+  const later = [['Updated', '22:40'], ['Counted %', '97,9']];
+  assert.deepEqual(changedValues(now, later, STRAP, link, { f0: '38,4', f1: '20:15' }), { values: { f0: '97,9', f1: '22:40' }, kept: [] });
+  assert.throws(() => valuesFrom(at(['Counted %', '1']), STRAP, link), /no "Updated" any more/);
+  assert.throws(() => valuesFrom([...now, ['Updated', '1']], STRAP, link), /"Updated" more than once/);
+  // A name that no field has now changes nothing for the others, and one row can fill the rest.
+  assert.deepEqual(fill(PLAYERS, STRAP, { cells: { f9: '7' } }), fill(PLAYERS, STRAP));
+  assert.deepEqual(valuesFrom(PLAYERS, STRAP, { cells: { f0: '9' }, row: { column: 'Nr', value: '7' } }), { f0: 'Lee Taylor', f1: 'Goalkeeper' });
+  // What an agent left there from another table does not stop it.
+  const [left] = Object.values(readLinks(JSON.stringify({ a: { table: 'a.csv', ...link, columns: {}, lists: {}, row: { column: 'Nr', value: '9' } } })));
+  assert.deepEqual(valuesFrom(now, STRAP, left), { f0: '38,4', f1: '20:15' });
+  assert.deepEqual(valuesFrom(now, STRAP, { ...left, cells: { f0: 'Counted %' } }), { f0: '38,4' });
+  // Emptied, all of it is empty, a picture too.
+  const photo = { ...STRAP, fields: [STRAP.fields[0], { field: 'f1', ftype: 'filelist', title: 'Photo', value: 'images/a.png' }] };
+  assert.deepEqual(valuesFrom([['Name', ''], ['Photo', '']], photo, { cells: { f0: 'Name', f1: 'Photo' } }), { f0: '', f1: '' });
+  // Read as the cells of a row are: a menu by its words, and a number that is none is refused.
+  const typed = { ...STRAP, fields: [{ field: 'f0', ftype: 'dropdown', title: 'Team', value: 'a', items: [{ text: 'Alpha', value: 'a' }, { text: 'Beta', value: 'b' }] }, { field: 'f1', ftype: 'number', title: 'Points', value: '1' }] };
+  const both = { cells: { f0: 'Team', f1: 'Points' } };
+  assert.deepEqual(valuesFrom([['Team', 'Beta'], ['Points', '3']], typed, both), { f0: 'b', f1: '3' });
+  assert.throws(() => valuesFrom([['Team', 'Beta'], ['Points', 'n/a']], typed, both), /^Error: Points cannot be "n\/a"/);
+  assert.throws(() => valuesFrom([['Team', 'Gone'], ['Points', '3']], typed, both), /^Error: Team cannot be "Gone"/);
+  assert.deepEqual(valuesFrom([['Team', ''], ['Points', '']], typed, both), { f1: '' });
+  // The list of a graphic is left alone when only another field is named.
+  const ticker = { ...STRAP, type: 'ticker' };
+  assert.deepEqual(valuesFrom(now, ticker, { cells: { f1: 'Updated' } }), { f1: '20:15' });
+  assert.deepEqual(readLinks(JSON.stringify({ a: { table: 'a.csv', ...link } })), { a: { table: 'a.csv', ...link } });
+});
+
 test('what an agent wrote about the tables is read with care', () => {
   assert.deepEqual(readLinks('not json'), {});
   assert.deepEqual(readLinks('[]'), {});
@@ -166,6 +200,80 @@ test('values are written into the page and its list of fields', async (t) => {
   assert.equal(about.fields.length, 2);
 });
 
+test('a text that was replaced in one graphic is found in the others, and nothing by chance', () => {
+  const before = { lines: { f0: '7 | Aino | Icebreakers\n9 | Lee | Foxes' }, bug: { f0: 'ICEBREAKERS', f1: '7' }, soon: { f0: 'Foxes against Icebreakers' }, other: { f0: 'Icebreakersson' } };
+  const after = { ...before, lines: { f0: '9 | Lee | Foxes\n8 | Aino | Icebears' } };
+  const old = [['Nr', 'Name', 'Team'], ['7', 'Aino', 'Icebreakers'], ['9', 'Lee', 'Foxes']];
+  assert.deepEqual(stillThere(before, after, old), [{ text: 'Icebreakers', graphics: ['bug', 'soon'] }]);
+  assert.deepEqual(stillThere(before, before, old), []);
+  // Rows that changed places replaced nothing.
+  assert.deepEqual(stillThere(before, { ...before, lines: { f0: '9 | Lee | Foxes\n7 | Aino | Icebreakers' } }, old), []);
+  // A sample text came from no spreadsheet.
+  assert.deepEqual(stillThere(before, after, [['Nr', 'Name']]), []);
+  // The new name can hold the old one, and numbers are elsewhere by chance.
+  assert.deepEqual(stillThere({ a: { f0: 'Foxes', f1: '0.4' }, b: { f0: '-0.4' } }, { a: { f0: 'Foxes HC', f1: '-0.4' }, b: { f0: '-0.4' } }, [['Foxes', '0.4']]), []);
+  assert.deepEqual(stillThere({ a: { f0: '24:18' }, b: { f0: '24:18' } }, { a: { f0: '25:18' }, b: { f0: '24:18' } }, [['24:18']]), []);
+  // Another match is no other name, while the league table still has both teams.
+  const match = [{ next: { f0: 'Foxes', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }, { next: { f0: 'Wolves', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }];
+  assert.deepEqual(stillThere(...match, old, [['Place', 'Team'], ['1', 'FOXES'], ['2', 'Bears'], ['3', 'Wolves']], ['league']), []);
+  // One that was typed by hand and shows the team that left is named.
+  assert.deepEqual(stillThere(...match.map((one) => ({ ...one, bug: { f0: 'FOXES' } })), old, [['1', 'Foxes']], ['next', 'league']), [{ text: 'Foxes', graphics: ['bug'] }]);
+  // Another team with the old name in its own is not the old one.
+  assert.deepEqual(stillThere(...match.map((one) => ({ ...one, bug: { f0: 'Foxes II' } })), old, [['1', 'Foxes'], ['2', 'Foxes II']], ['next', 'league']), []);
+  assert.deepEqual(stillThere(...match, old), [{ text: 'Foxes', graphics: ['league'] }]);
+});
+
 test('a text file is no table', () => {
   assert.deepEqual(['notes.txt', 'a.csv', 'a.tsv', 'a.xlsx', 'a.json'].map((name) => isTable(name)), [false, true, true, true, true]);
+});
+
+test('what depends on a cell with an error in it is not known, for every kind of field', async () => {
+  const kinds = [['textfield', 'Title', 'Cup'], ['number', 'Score', '3'], ['dropdown', 'Team', 'red'], ['checkbox', 'Live', '1'], ['color', 'Shade', '#ff0000'], ['textarea', 'Note', 'Final'], ['textfield', 'Place', 'Oslo']];
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: kinds.map(([ftype, title, value], i) => ({ field: `f${i}`, ftype, title, value, ...(ftype === 'dropdown' && { items: [{ text: 'Red', value: 'red' }, { text: 'Blue', value: 'blue' }] }) })) };
+  const all = valueRows(about);
+  const without = (rows, row, col) => ({ rows: rows.map((cells, r) => cells.map((cell, c) => (r === row && c === col ? '' : cell))), cells: [{ row, col, at: 'X' }] });
+  const table = [kinds.map(([, title]) => title), kinds.map(([, , value]) => value)];
+  const columns = Object.fromEntries(kinds.map(([, title], i) => [`f${i}`, title]));
+  for (const [i, [, title, value]] of kinds.entries()) {
+    const row = all.findIndex((cells) => cells.includes(title));
+    const broken = without(all, row, all[row].lastIndexOf(value));
+    const read = await sheetValues(about, { name: 'one', rows: broken.rows, broken });
+    assert.deepEqual([read.unknown, Object.keys(read.values).length, read.values[`f${i}`]], [[`f${i}`], kinds.length - 1, undefined], title);
+    const mark = { column: i ? 'Title' : 'Place', value: i ? 'Cup' : 'Oslo' };
+    const cell = without(table, 1, i);
+    assert.equal(await isUnknown({ rows: cell.rows, broken: cell }, about, { columns, row: mark }), true, title);
+    const { [`f${i}`]: _, ...others } = columns;
+    if (i > 1) assert.equal(await isUnknown({ rows: cell.rows, broken: cell }, { ...about, fields: about.fields.filter((_, at) => at !== i) }, { columns: others, row: mark }), false, title);
+  }
+});
+
+test('a cell with an error in the row of another graphic is no reason to stop, unless the graphic lists the whole table', async () => {
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: [
+    { field: 'f0', ftype: 'textfield', title: 'Name', value: 'Aino' },
+    { field: 'f1', ftype: 'dropdown', title: 'Team', value: 'blue', items: [{ text: 'Red', value: 'red' }, { text: 'Blue', value: 'blue' }] },
+    { field: 'f2', ftype: 'textarea', title: 'All', value: '' }] };
+  const link = { columns: { f0: 'Name', f1: 'Team' }, row: { column: 'Name', value: 'Aino' } };
+  const rows = (own, other) => [['Name', 'Team', 'Points'], ['Aino', own, '3'], ['Lee', other, '']];
+  const unknown = (table, row, col, more) => isUnknown({ broken: { rows: table, cells: [{ row, col }] } }, about, { ...link, ...more });
+  assert.deepEqual(valuesFrom(rows('blue', ''), about, link), { f0: 'Aino', f1: 'blue' });
+  assert.equal(await unknown(rows('blue', ''), 2, 1), false);
+  assert.equal(await unknown(rows('', 'red'), 1, 1), true);
+  assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Team}' } }), true);
+  assert.equal(await unknown(rows('blue', ''), 2, 1, { lists: { f2: '{Name} | {Points}' } }), false);
+});
+
+test('a name that a graphic looks for can be under the error', async () => {
+  const about = { type: 'blank', template: { js: '' }, assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Aino' }, { field: 'f1', ftype: 'number', title: 'Score', value: '3' }] };
+  const link = { columns: { f1: 'Score' }, row: { column: 'Name', value: 'Aino' } };
+  const unknown = (rows, at, more) => isUnknown({ broken: { rows, cells: at.map(([row, col]) => ({ row, col })) } }, about, { ...link, ...more });
+  const table = [['Name', 'Score', 'Average'], ['', '9', '1'], ['', '10', '2']];
+  assert.equal(await unknown(table, [[1, 0]]), true);
+  assert.equal(await unknown(table, [[1, 0], [2, 0]]), true);
+  assert.equal(await unknown([['Name', '', 'Average'], ['Aino', '9', '1']], [[0, 1]]), true);
+  assert.equal(await unknown([['', 'Score', 'Average'], ['Aino', '9', '1']], [[0, 0]]), true);
+  assert.equal(await unknown(table, [[1, 0]], { row: { cells: ['Aino', '9', '1'] } }), true);
+  assert.equal(await unknown([['', '3'], ['Score', '4']], [[0, 0]], { columns: undefined, row: undefined, cells: { f0: 'Title', f1: 'Score' } }), true);
+  // Aino's row was taken out long ago, or is there: the error is somewhere else.
+  assert.equal(await unknown([['Name', 'Score', 'Average'], ['Lee', '9', '']], [[1, 2]]), false);
+  assert.equal(await unknown([['Name', 'Score', 'Average'], ['Aino', '9', '1'], ['', '10', '2']], [[2, 0]]), false);
 });

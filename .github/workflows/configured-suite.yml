@@ -137,6 +137,11 @@ permissions:
   contents: read
   issues: write # the rolling-issue steps
 
+# Give up on a code download that has stopped, so that actions/checkout tries again (reviewed.yml has why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
 jobs:
   # WHICH SPEC FILES EACH RUNNER GETS. The weights are the last few main runs' own merged reports
   # (main's, so a branch being debugged cannot skew main's packing), fetched best effort: a file no report measured weighs the median, and with no report at all
@@ -156,6 +161,11 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
 
       - uses: actions/setup-node@v5
         with:
@@ -240,6 +250,13 @@ jobs:
       # History enough to diff a landing from its `before` (the verdict's edited-spec refusal); a
       # landing is a few commits, and an unreachable base only switches that refusal off, loudly.
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: 50
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           fetch-depth: 50
 
@@ -286,6 +303,13 @@ jobs:
     steps:
       # History enough to diff a landing from its `before` (the verdict's edited-spec refusal).
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: 50
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           fetch-depth: 50
 
@@ -481,6 +505,13 @@ jobs:
           permission-statuses: write
 
       - uses: actions/checkout@v5
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' }}
         with:
           token: ${{ steps.bot.outputs.token || github.token }}
 
