@@ -45,7 +45,7 @@ import { storePart, type StorePart } from './storePart.ts';
 import { notTakenNote } from './offOutputs.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { BURST_WINDOW_MS } from './allOut.ts';
-import { ALL_FOLDERS, canWait, createEndsBook, newEnds, withEnds, type FolderEnds } from './folderEnds.ts';
+import { ALL_FOLDERS, canWait, createEndsBook, newEnds, withEnds, type Ending, type FolderEnds } from './folderEnds.ts';
 
 /** Why a run stopped: Out on its folder, All out (what lands after is cut), the session's end
  *  (nothing more is sent at all), or another page that took it off (#4862): nothing more is sent, and
@@ -189,8 +189,8 @@ export interface FolderPlayout {
   stopAll: (reason: 'all-out' | 'ended', keep?: ReadonlySet<string>) => Promise<string[]>;
   /** What All out writes to end the folders of every page (fix-4862.md F2, F3): the graphics that are
    *  to go off beside those it clears, and the message its rows carry. Null when no folder can have a
-   *  member waiting, or nothing is published. `leave`: graphics All out never touches. */
-  endAll: (clears: readonly string[], leave?: ReadonlySet<string>) => { graphics: string[]; ends: FolderEnds } | null;
+   *  member waiting, or nothing is published. */
+  endAll: (clears: readonly string[]) => Ending | null;
   /** Rows heard on the log or its fast road, before they are applied: an Out or All out of another
    *  page ends the runs it names. */
   hear: (items: readonly { graphic: string; msg: unknown }[], own: (msg: unknown) => boolean) => void;
@@ -598,13 +598,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   };
 
   let lastEndAll = -Infinity;
-  const endAll: FolderPlayout['endAll'] = (clears, leave) => {
+  const endAll: FolderPlayout['endAll'] = (clears) => {
     const p = page();
     if (!p.others) return null;
     const waiting = [...p.folders.values()].filter((f) => canWait(f, p.members.get(f.id) ?? []));
     if (!waiting.length) return null;
     const mine = new Set(waiting.flatMap((f) => (p.members.get(f.id) ?? []).filter(isGraphicCue).map(p.graphicOf)));
-    const free = p.others.graphics.filter((g) => !clears.includes(g) && !leave?.has(g));
+    const free = p.others.graphics.filter((g) => !clears.includes(g));
     // All out pressed again at once: those graphics are refused to an old run already, and the rows would
     // spend the server's burst allowance that the next Take needs.
     const again = io.now() - lastEndAll < BURST_WINDOW_MS;
@@ -613,7 +613,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (!graphics.length && !clears.length) graphics.push(...free.slice(0, 1));
     const ends = newEnds(ALL_FOLDERS);
     endsBook.made(ends);
-    return { graphics, ends };
+    return { graphics, ends, missed: () => { lastEndAll = -Infinity; } };
   };
 
   /** Take these graphic cues' graphics off together, as one Out. The failure's sentence, or null.
@@ -665,9 +665,15 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const graphicsFailed = await graphicsOff(p, members.filter((c) => isGraphicCue(c) && onAirNow(p, c)), undefined, ends);
     if (graphicsFailed) notes.push(graphicsFailed);
     notes.push(...(await outs));
-    if (elsewhere) notes.push(...(await elsewhere));
     const name = p.folderName(folder);
     const said = () => (notes.length ? `Out: ${name} did not take all of it off. ${notes.join(' ')}` : '');
+    // Without the cloud the other pages are told once it is back: what this page took off is said now.
+    let ended = false;
+    void elsewhere?.then((failed) => {
+      if (!failed.length || !session.alive()) return;
+      notes.push(...failed);
+      if (ended) p.note(said());
+    });
     let shown = '';
     if (stopped && runs.get(folder.id) === stopped) {
       if (stopped.stop === 'out') p.note((shown = `${said() || `Out: ${name}.`} Waiting for its Take to end.`));
@@ -704,6 +710,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       // Up again, by a reading or a Take of its own while this waited.
       for (const cue of members) if (onVmix(p, cue) && onAirNow(p, cue)) tell(heldAt(p, cue.sourceId), `${cue.label} is on ${heldAt(p, cue.sourceId)}.`);
     }
+    ended = true;
     p.note(said() || `✓ Out: ${name}`);
   };
 

@@ -66,7 +66,7 @@ import { moveLiveCue } from './airState.ts';
 import { mintOid, oidOf } from './commandRoads.ts';
 import { markerKnown, markersFailed } from './selfClear.ts';
 import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
-import { withEnds, type FolderEnds } from './folderEnds.ts';
+import { withEnds, type Ending } from './folderEnds.ts';
 import { stillUpNote, withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
 import { bootOnAir, bootRead } from './sessionWire.ts';
@@ -331,7 +331,7 @@ export interface GraphicPage {
   stopFolders: () => Promise<string[]> | void;
   /** What All out adds to end the folders of every page (control/folderPlayout.ts `endAll`): the
    *  graphics a waiting folder could still send, and the message its rows carry. */
-  endFolders?: (clears: readonly string[]) => { graphics: string[]; ends: FolderEnds } | null;
+  endFolders?: (clears: readonly string[]) => Ending | null;
   /** `cut`: the slots, by address, that All out has cut already. */
   outUnnamed: (cut?: ReadonlySet<string>) => Promise<void>;
   /** Clear this rundown's places on an OGraf server, all at once (control/ografVerbs.ts `clearOgraf`):
@@ -455,8 +455,10 @@ export interface GraphicVerbs {
   out: (sel: VerbSelection) => Promise<void>;
   takeOff: (graphic: string) => Promise<void>;
   /** `say` hears its sentence in place of the note line (control/phoneVerbs.ts). */
-  /** `ends`: the folders an All out sent as single Outs also ends (./folderEnds.ts). */
-  outGraphic: (graphic: string, say?: (note: string) => void, ends?: FolderEnds) => Promise<DockOutcome>;
+  outGraphic: (graphic: string, say?: (note: string) => void) => Promise<DockOutcome>;
+  /** An agent's All out where a folder may have members waiting: these graphics off and the folders of
+   *  every page ended, in one press as the page's own (./folderPlayout.ts `endAll`). */
+  outAll: (graphics: readonly string[], ending: Ending) => Promise<DockOutcome>;
   allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<void>;
   /** `named`: the cue a panel key was drawn for (control/panelActions.ts), held to as the selection's
    *  own cue is, for a layer whose cue the selection could not draw. */
@@ -1698,11 +1700,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
 
   /** One graphic off; the sender moves its marker from the answer. */
-  const clearOne = (s: VerbSender, graphic: string, ends?: FolderEnds) => behind([graphic], clearOn(s, graphic, ends));
-  const clearOn = async (s: VerbSender, graphic: string, ends?: FolderEnds): Promise<DockOutcome> => {
+  const clearOne = (s: VerbSender, graphic: string) => behind([graphic], clearOn(s, graphic));
+  const clearOn = async (s: VerbSender, graphic: string): Promise<DockOutcome> => {
     // The layer knows an Out is on its way, so no correction follows it out or overtakes it.
     const captured = page().selectionAired(graphic, '', { status: 'none' }, true);
-    const sent = await sendWith(s, withEnds([clearCueItems(graphic)], ends ?? null), 'Out');
+    const sent = await sendWith(s, [clearCueItems(graphic)], 'Out');
     if (!sent.ok) {
       s.note(sent.note);
       captured.undo(sent);
@@ -1755,7 +1757,26 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
 
   /** A named graphic's Out and what it came to, whichever cue holds it (a multiview card's row). */
-  const outGraphic: GraphicVerbs['outGraphic'] = (graphic, say, ends) => clearOne(sender(say), graphic, ends);
+  const outGraphic: GraphicVerbs['outGraphic'] = (graphic, say) => clearOne(sender(say), graphic);
+
+  /** All out's rows: what is up first, then what a folder may still send. */
+  const allOutRows = (up: readonly string[], ending: Ending | null) => ({
+    clears: withEnds(clearAllCueBatches([...up]), ending?.ends ?? null),
+    others: ending ? withEnds(clearAllCueBatches(ending.graphics), { ...ending.ends, idle: true }) : [],
+  });
+  const outAll: GraphicVerbs['outAll'] = (up, ending) => {
+    const s = sender();
+    const all = [...up, ...ending.graphics];
+    const settle = pressOuts(page().selectionAired, all);
+    const { clears, others } = allOutRows(up, ending);
+    return behind(all, sendWith(s, [...clears, ...others], 'All out', true).then((sent) => {
+      settle(sent);
+      if (sent.ok) return { ok: true, note: '' };
+      ending.missed();
+      s.note(sent.note);
+      return notLanded(sent.note, sent);
+    }));
+  };
 
   /** Play a named graphic off air, if it is up. Removal goes through this first: the output page
    *  follows the LOG, so a graphic deleted while live would keep rendering on its layer. */
@@ -1841,15 +1862,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // What a folder may still send on this page or another goes off with it, after what is up: nothing
     // below waits for these, or judges the clear by them (fix-4862.md F9).
     const ending = s.published ? p.endFolders?.(cleared) ?? null : null;
-    const clears = withEnds(clearAllCueBatches(cleared), ending?.ends ?? null);
-    const others = ending ? withEnds(clearAllCueBatches(ending.graphics), { ...ending.ends, idle: true }) : [];
+    const { clears, others } = allOutRows(cleared, ending);
     const settleOthers = others.length ? pressOuts(p.selectionAired, ending!.graphics) : null;
     const notEnded = 'What a folder was still to send may go on air: the message to the other pages did not arrive. Press All out again.';
     if (cleared.length === 0) {
       if (others.length) {
         void sendWith(s, others, 'All out', true).then((sent) => {
           settleOthers?.(sent);
-          if (!sent.ok) return report(notEnded);
+          if (sent.ok) return;
+          ending!.missed();
+          return report(notEnded);
         });
       }
       return report();
@@ -1881,6 +1903,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         };
         sendWith(s, [...clears, ...others], 'All out', true, undefined, stillSending, undefined, undefined, others.length ? { batches: clears.length, landed } : undefined).then((all) => {
           settleOthers?.(all);
+          if (!all.ok) ending?.missed();
           if (clearsLanded && !all.ok) void report(notEnded);
           resolve(all);
         }, reject);
@@ -2274,5 +2297,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

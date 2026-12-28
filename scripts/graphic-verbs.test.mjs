@@ -6019,7 +6019,7 @@ const ENDS = { of: 'all', id: 'press-1' };
 const endingRig = (more = {}) => {
   const r = rig({ liveCue: { Strap: 'c1' }, ...more });
   r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
-  r.page.endFolders = (clears) => (r.log.push(['endFolders', clears.join(',')]), { graphics: ['Clock'], ends: ENDS });
+  r.page.endFolders = (clears) => (r.log.push(['endFolders', clears.join(',')]), { graphics: ['Clock'], ends: ENDS, missed: () => r.log.push(['missed']) });
   return r;
 };
 
@@ -6047,7 +6047,24 @@ test('#4862: All out clears first and ends the folders last, in one press, and w
   await settle();
   assert.equal(r.notes.length, 1);
   assert.match(r.notes[0], /^What a folder was still to send may go on air/);
+  assert.ok(r.log.some(([k]) => k === 'missed'), 'the next All out sends them again');
   assert.deepEqual(r.liveCue(), {});
+});
+
+test('#4862: an agent\'s All out is the same one press, what is up first, and a failed one is sent whole again', async () => {
+  const r = endingRig();
+  const ending = r.page.endFolders(['Strap']);
+  const out = r.verbs.outAll(['Strap'], ending);
+  await settle();
+  assert.deepEqual(r.sends.map((s) => [s.allOut, s.batches.map((b) => `${b[0].graphic}:${b[0].msg.ends.idle}`)]), [[true, ['Strap:undefined', 'Clock:true']]]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal((await out).ok, true);
+  assert.deepEqual(r.liveCue(), {});
+  const failing = r.verbs.outAll([], ending);
+  await settle();
+  r.sends[1].answer.reject(new Error('offline'));
+  assert.equal((await failing).ok, false);
+  assert.ok(r.log.some(([k]) => k === 'missed'));
 });
 
 test('#4862: an All out whose clears fail says it as before, though it also ended folders', async () => {
@@ -6063,7 +6080,7 @@ test('#4862: an All out whose clears fail says it as before, though it also ende
 test('#4862: with nothing up, All out sends only the message, without Clearing…; with no folder to end, exactly today\'s rows', async () => {
   const r = rig();
   r.heads.say = new Map([['Strap', false], ['Score', false], ['Clock', false]]);
-  r.page.endFolders = () => ({ graphics: ['Clock'], ends: ENDS });
+  r.page.endFolders = () => ({ graphics: ['Clock'], ends: ENDS, missed() {} });
   await r.verbs.allOut();
   assert.deepEqual(r.sends.map((s) => [s.allOut, s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`).join()]), [[true, 'Clock:stop,Clock:cue']]);
   assert.ok(!r.log.some(([k]) => k === 'clearing'));

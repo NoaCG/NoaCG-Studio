@@ -87,3 +87,11 @@ export function createEndsBook() {
     takenAfter: (graphic: string, ends: FolderEnds): boolean => takes.get(graphic)?.includes(ends.id) ?? false,
   };
 }
+
+/** What an All out sends to end the folders of every page: the graphics they may still send, and the
+ *  message its rows carry. `missed`: it did not arrive whole, so the next All out sends it all again. */
+export interface Ending {
+  graphics: string[];
+  ends: FolderEnds;
+  missed: () => void;
+}

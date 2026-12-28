@@ -6198,7 +6198,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               }),
             endFolders: (up) => {
               folderPlayout.endWaiting('the agent pressed All out');
-              return folderPlayout.endAll([], new Set(up));
+              return folderPlayout.endAll(up);
             },
           },
         }
