@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/app/deploySkew.ts, src/main.tsx, vite.config.ts, app.html, scripts/skewProtectionPlugin.mjs, scripts/write-bridge-files.mjs, bridge.html, src/bridge/**, vercel.json
+// guards: src/app/deploySkew.ts, src/main.tsx, vite.config.ts, app.html, scripts/skewProtectionPlugin.mjs, scripts/write-bridge-files.mjs, bridge.html, src/bridge/**, src/assets/psd/**, vercel.json
 //
 // A STUDIO PAGE LEFT OPEN ACROSS A DEPLOY RECOVERS (issue #758).
 //
@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { writePsdBuffer } from 'ag-psd';
 import { build } from 'vite';
 import { bridgeFiles, licences } from './write-bridge-files.mjs';
 
@@ -217,6 +218,11 @@ test('the files /bridge-files.json lists are the whole /bridge page, as the site
   });
   await page.goto('https://noacg.invalid/bridge');
   await page.waitForFunction(() => window.__noacgBridgeReady === true);
+  // A Photoshop file is read by a worker, which has a file of its own (src/assets/psd).
+  await page.evaluate(() => window.noacgBridge.psdInput());
+  const layer = { name: 'Plate', left: 0, top: 0, right: 2, bottom: 2, imageData: { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(255) } };
+  await page.setInputFiles('#noacg-psd', { name: 'a.psd', mimeType: 'image/vnd.adobe.photoshop', buffer: writePsdBuffer({ width: 2, height: 2, imageData: layer.imageData, children: [layer] }) });
+  assert.match((await page.evaluate(() => window.noacgBridge.psdConvert(null, 20_000))).svg, /<image id="Plate"/);
   // Most of the page is loaded by a later call, so every listed script is loaded here.
   await page.evaluate((scripts) => Promise.all(scripts.map((src) => import(src))), list.files.map((file) => file.path).filter((name) => name.endsWith('.js')));
   assert.deepEqual(refused, [], 'the page asked for a file that is not listed');
