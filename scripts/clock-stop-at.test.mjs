@@ -1,4 +1,5 @@
 // guards: src/control/matchClockWire.ts, src/control/airState.ts, src/control/matchClockPageJs.ts, src/templates/shared/matchClock.ts
+// needs: browser
 //
 // A CLOCK THAT COUNTS UP AND STOPS BY ITSELF (#4737). A 20-minute period stood at 20:00 in the picture
 // while the controls counted on, and the next Stop put 20:14 on air. The element now says where its
