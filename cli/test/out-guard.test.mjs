@@ -256,3 +256,55 @@ test('the names are read field by field, on a CasparCG Out alone', async (t) => 
     { verb: 'take', item: clip('A'), expectedCue: 'a' },
   ]) assert.equal((await b.act(action)).error?.code, 'usage', JSON.stringify(action));
 });
+
+// docs/work-specs/live-publishing/evidence/fix-4919.md B1.
+test('within 1.5 s of its own Take, a clip seen on the layer has arrived: another program\'s clip there after that stays on', async (t) => {
+  const { caspar, bridges: [b] } = await studio(t);
+  const theirs = () => amcpSend({ adapter: 'casparcg', host: '127.0.0.1', port: caspar.port }, 'PLAY 2-10 "B"');
+  for (const seen of [true, false]) {
+    const { instance } = await b.take('A');
+    caspar.advance(300);
+    if (seen) await b.read();
+    await theirs();
+    caspar.advance(200);
+    const out = await b.out('a', instance);
+    if (seen) replaced(out);
+    else assert.equal(out.ok, true, 'never seen: the layer may still show what it held before');
+  }
+  // Any file of a list counts, and a Take again of the same file still goes off.
+  const list = await b.act({ verb: 'sequence', entries: ['C', 'D'].map((n) => ({ item: clip(n), cueId: n.toLowerCase(), media: { kind: 'movie', seconds: n === 'C' ? 5 : 60 } })) });
+  caspar.advance(300);
+  await b.read();
+  assert.equal((await b.out('d', list.instance)).ok, true);
+  await b.take('A');
+  caspar.advance(300);
+  await b.read();
+  const again = await b.take('A');
+  await b.read();
+  assert.equal((await b.out('a', again.instance)).ok, true);
+});
+
+test('only a reading begun after the Take was answered shows that its clip has arrived', () => {
+  let now = 1_000;
+  const target = { adapter: 'casparcg', host: 'h', port: 1 };
+  const bank = new SlotMemoryBank('b1', () => now);
+  const read = (file, position) => ({ layer: 10, producer: 'video', paused: false, loop: false, file, position });
+  const ofA = { item: clip('A'), expectedCue: 'a' };
+  const asked = bank.clock() - 50;
+  bank.started(target, at, clip('A'), 'a');
+  now += 100;
+  bank.annotate(target, 2, [read('A', 0.1)], asked);
+  bank.annotate(target, 2, [read('A', 0.1)]);
+  assert.equal(bank.outMeansAnother(target, at, ofA), false);
+  bank.annotate(target, 2, [read('B', 0.1)], bank.clock());
+  assert.equal(bank.outMeansAnother(target, at, ofA), false, 'another file proves nothing');
+  bank.annotate(target, 2, [read('A', 0.1)], bank.clock());
+  assert.equal(bank.outMeansAnother(target, at, ofA), 'read');
+  // A new Take starts over; one not answered in time counts by the reading that finds it.
+  bank.started(target, at, clip('A'), 'a');
+  assert.equal(bank.outMeansAnother(target, at, ofA), false);
+  bank.mayStart(target, at, clip('D'), 'd');
+  now += 5_000;
+  bank.annotate(target, 2, [read('D', 0.2)], bank.clock());
+  assert.equal(bank.outMeansAnother(target, at, { item: clip('D'), expectedCue: 'd' }), 'read');
+});

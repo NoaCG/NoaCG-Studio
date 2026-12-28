@@ -655,6 +655,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           const caspar = target.adapter === 'casparcg' ? target : null;
           const started = Date.now();
           const linkBefore = caspar && links.connected(caspar.host, caspar.port) ? links.peek(caspar.host, caspar.port) : undefined;
+          let began = memory.clock();
           let r = await adapter.state(target, channel);
           if (!r.ok) {
             send(200, { ok: false, v: PLAYOUT_V, error: r.error }, true);
@@ -668,6 +669,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             if (linkBefore !== undefined && settled === linkBefore) link = linkBefore;
             // Too late for a second read inside the page's timeout: no link, as from a Bridge that has none.
             else if (links.connected(caspar.host, caspar.port) && Date.now() - started <= RE_READ_BY_MS) {
+              began = memory.clock();
               r = await adapter.state(target, channel);
               if (!r.ok) {
                 send(200, { ok: false, v: PLAYOUT_V, error: r.error }, true);
@@ -687,7 +689,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
               session: memory.session,
               ...(link !== undefined ? { link } : {}),
               observedAt: Math.round(performance.now()),
-              slots: memory.annotate(target, channel, r.value),
+              slots: memory.annotate(target, channel, r.value, began),
             },
             true,
           );
