@@ -288,8 +288,8 @@ test('an Out before a dropped Play still lands, and a Next after them lands behi
   const next = p.next('A');
   await pass(4500);
   dropped(play, true);
-  await pass(4000);
   assert.deepEqual([out.state, next.state], ['out', 'out']);
+  // The Next's own copies would leave about 1 s from now, the Out's next one after 2.5 s.
   online();
   await pass(10_000);
   assert.deepEqual([out.state, next.state], ['landed', 'landed']);
