@@ -23,15 +23,20 @@ if (names.includes('claude')) await getPart();
 /** Which version of its page noacg.studio gives now. Null when it does not say. */
 const version = () => fetch(`${noacgUrl()}/version.json`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((answer) => answer.json()).then(({ commit }) => commit ?? null).catch(() => null);
 
+/** Whether all that failed is that files changed beside the label. */
+const onlyOtherChanges = ({ steps }) => steps.flatMap(({ id, facts }) => facts.filter(({ holds }) => !holds).map(({ text }) => `${id} ${text}`)).every((failed) => failed.startsWith('label other changes: '));
+
 /** The noacg command writes parts of a graphic again with the page on noacg.studio. A version that comes out between
- *  two steps changes files that no agent touched, so such a run is made once more. Any other one counts as it went. */
+ *  the two checks of the label step changes files that no agent touched, so such a run is made once more, and both
+ *  are in the receipt. Any other failure counts as it is. Gives the runs, the one that counts last. */
 async function runOnOneVersion(id) {
   const before = await version();
   const result = await run(id, id);
-  const after = result.holds ? before : await version();
-  if (!before || !after || before === after) return result;
+  if (result.holds || !onlyOtherChanges(result)) return [result];
+  const after = await version();
+  if (!before || !after || before === after) return [result];
   console.log(`${AGENTS[id].name}: once more, because noacg.studio went from ${before.slice(0, 9)} to ${after.slice(0, 9)} in the meantime`);
-  return run(id, `${id} again`);
+  return [result, await run(id, `${id} again`)];
 }
 
 async function run(id, name) {
@@ -56,7 +61,7 @@ async function run(id, name) {
   return { ...result, version: found.version };
 }
 
-const results = await Promise.all(names.map(runOnOneVersion));
-writeReceipt(root, { at: new Date().toISOString(), system: process.platform, noacg: '', agents: results });
+const runs = await Promise.all(names.map(runOnOneVersion));
+writeReceipt(root, { at: new Date().toISOString(), system: process.platform, noacg: '', agents: runs.flat() });
 console.log(root);
-process.exit(results.every((result) => result.holds) ? 0 : 1);
+process.exit(runs.every((of) => of.at(-1).holds) ? 0 : 1);
