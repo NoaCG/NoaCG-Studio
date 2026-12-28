@@ -671,6 +671,9 @@ test('a permanent dock whose production has not reached its browser yet says so,
   // Deleted while open here: named as deleted, and left out of the list though it is still published.
   await dock.evaluate(async (id) => {
     (await __noacgImport('/src/model/shows.ts')).deleteShow(id);
+    // Written to disk before the reload below, which reads the mark back.
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
   }, showId);
   await expect(gone).toHaveAttribute('data-why', 'deleted', { timeout: 60_000 });
   await expect(choice).toHaveCount(0);
