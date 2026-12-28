@@ -341,17 +341,19 @@ const holds = (all, one) => {
 };
 /**
  * Texts that a spreadsheet replaced and that another graphic still shows: a team that has another name now.
- * Another choice is no other name: a text that a table in use still holds is left out.
+ * Another choice is no other name: a graphic with a table may show what the tables in use still hold.
  * @param {Record<string, Record<string, string>>} before the texts of all graphics
  * @param {Record<string, Record<string, string>>} after
  * @param {string[][]} old rows of all tables in use before. A text that was in none is a sample or typed by hand
  * @param {string[][]} [rows] of all tables in use, as they are now
+ * @param {string[]} [follow] the graphics that have a table
  * @returns {{ text: string, graphics: string[] }[]}
  */
-export function stillThere(before, after, old, rows = []) {
+export function stillThere(before, after, old, rows = [], follow = []) {
   const low = (text) => text.toLowerCase();
   const other = (graphic, field) => Boolean(before[graphic]) && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '');
-  const now = new Set(rows.flat().flatMap(textsIn).map(low));
+  const held = new Set(rows.flat().flatMap(textsIn).map(low));
+  const now = new Set();
   const had = new Set(old.flat().flatMap(textsIn).map(low));
   const gone = new Set();
   // A long list is often in many graphics, so each text is looked at once.
@@ -361,7 +363,7 @@ export function stillThere(before, after, old, rows = []) {
       if (other(graphic, field)) {
         for (const text of textsIn(before[graphic][field])) if (had.has(low(text))) gone.add(text);
         for (const text of textsIn(value)) now.add(low(text));
-      } else for (const text of textsIn(value).map(low)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
+      } else for (const text of textsIn(value).map(low)) if (!held.has(text) || !follow.includes(graphic)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
     }
   }
   const left = [...shown].filter(([text]) => !now.has(text));
@@ -369,7 +371,7 @@ export function stillThere(before, after, old, rows = []) {
   // Numbers, times and scores say nothing: they are in other graphics by chance.
   return [...gone].filter((text) => text.length > 2 && /\p{L}/u.test(text) && !now.has(low(text)) && holds(all, low(text))).map((text) => {
     const graphics = new Set(left.filter(([one]) => holds(one, low(text))).flatMap(([, names]) => [...names]));
-    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic)) };
+    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic) && !(held.has(low(text)) && follow.includes(graphic))) };
   }).filter(({ graphics }) => graphics.length);
 }
 

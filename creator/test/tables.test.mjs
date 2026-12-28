@@ -212,7 +212,9 @@ test('a text that was replaced in one graphic is found in the others, and nothin
   assert.deepEqual(stillThere({ a: { f0: '24:18' }, b: { f0: '24:18' } }, { a: { f0: '25:18' }, b: { f0: '24:18' } }, [['24:18']]), []);
   // Another match is no other name, while the league table still has both teams.
   const match = [{ next: { f0: 'Foxes', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }, { next: { f0: 'Wolves', f1: 'Bears' }, league: { f0: '1 | Foxes\n2 | Bears\n3 | Wolves' } }];
-  assert.deepEqual(stillThere(...match, old, [['Place', 'Team'], ['1', 'FOXES'], ['2', 'Bears'], ['3', 'Wolves']]), []);
+  assert.deepEqual(stillThere(...match, old, [['Place', 'Team'], ['1', 'FOXES'], ['2', 'Bears'], ['3', 'Wolves']], ['league']), []);
+  // One that was typed by hand and shows the team that left is named.
+  assert.deepEqual(stillThere(...match.map((one) => ({ ...one, bug: { f0: 'FOXES' } })), old, [['1', 'Foxes']], ['next', 'league']), [{ text: 'Foxes', graphics: ['bug'] }]);
   assert.deepEqual(stillThere(...match, old), [{ text: 'Foxes', graphics: ['league'] }]);
 });
 

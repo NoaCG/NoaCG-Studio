@@ -694,7 +694,7 @@ export class Own {
   /** Names the graphics that still show a text which a spreadsheet has just replaced in another one.
    *  @param {string[][]} [read] a spreadsheet that is not one of the tables */
   async #still(was, read = []) {
-    const all = stillThere(was.texts, await this.#texts(), was.read, [...read, ...await this.#used()]);
+    const all = stillThere(was.texts, await this.#texts(), was.read, [...read, ...await this.#used()], Object.keys({ ...await this.#links(this.bench.project), ...this.bench.project.sheets }));
     const more = all.length > 3 ? [`${all.length - 3} more old texts are still in other graphics.`] : [];
     return [...all.slice(0, 3).map(({ text, graphics }) => `“${text}” is still in ${list(graphics.map((one) => this.#titleOf(one)))}.`), ...more];
   }
