@@ -7,6 +7,7 @@
 // import is just the normal Export tab.
 
 import JSZip from 'jszip';
+import { namedPicturesIn } from '../assets/namedPictures';
 import { titleText } from './htmlText';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
@@ -155,6 +156,7 @@ export function importHtmlTemplate(
 ): ImportedTemplateResult {
   const styles: string[] = [];
   const scripts: string[] = [];
+  const pictures: AssetFile[] = [];
 
   // Inline <style> blocks move to the CSS pane.
   let html = raw.replace(/[ \t]*<style\b[^>]*>([\s\S]*?)<\/style>\s*/gi, (_m, body: string) => {
@@ -175,6 +177,11 @@ export function importHtmlTemplate(
     if (/noacg-flex-gap/.test(attrs)) return '';
     // And the SPX package's Continue guard (export/targets/spxStarter.ts spxStepGuardScript).
     if (/noacg-spx-steps/.test(attrs)) return '';
+    // And a single file's pictures by name (assets/namedPictures.ts), which become its assets again.
+    if (/noacg-named-pictures/.test(attrs)) {
+      pictures.push(...namedPicturesIn(body));
+      return '';
+    }
     // And its text script (export/spxText.ts), which the CasparCG single file carries too.
     if (/noacg-spx-text/.test(attrs)) return '';
     // And what a single-file target runs after the template's JS (export/selfContained.ts
@@ -196,6 +203,11 @@ export function importHtmlTemplate(
     scripts.push(trimmed);
     return '';
   });
+
+  // The file wrote each of those pictures out where it is used as well. By its path again, it is one
+  // picture and not two, which could put the graphic over its size limit.
+  const byPath = (text: string) => pictures.reduce((out, { path, data }) => out.split(data as string).join(path), text);
+  html = byPath(html);
 
   // Standard external refs (css/template.css, js/gsap.min.js, js/template.js) so the
   // exported package works — no-ops when they already exist or there is no <head>.
@@ -219,11 +231,11 @@ export function importHtmlTemplate(
       resolution: detection.resolution ?? fallback,
       fps: detection.fps ?? DEFAULT_GRAPHICS_FORMAT.fps,
       html,
-      css: [extra?.css, ...styles].filter(Boolean).join('\n\n'),
-      js: [extra?.js, ...scripts].filter(Boolean).join('\n\n'),
+      css: byPath([extra?.css, ...styles].filter(Boolean).join('\n\n')),
+      js: byPath([extra?.js, ...scripts].filter(Boolean).join('\n\n')),
       fields: parsed?.fields ?? [],
       settings: parsed?.settings ?? { ...DEFAULT_SETTINGS, description: name },
-      assets: extra?.assets ?? [],
+      assets: [...(extra?.assets ?? []), ...pictures],
       layers: [],
     },
     detection,

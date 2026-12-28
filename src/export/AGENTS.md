@@ -19,6 +19,8 @@ export-time reflow, stretching, or cropping.
   `TargetScript`: CasparCG's data shim, H2R's toggle, the overlay's relay receiver and autoplay)
   is its own tag with an id that the import door strips, never part of the template's block: the
   door moves that block into the JS pane, so a shim inside it stacked on every round trip (#901).
+  A graphic with a picture field also gets every picture by name (`assets/namedPictures.ts`, the
+  preview's own script): a cue or a CasparCG command names a path in `images/`, and there is none.
 - **bundledFonts.ts** - the one place that knows how a builder font leaves the app. Generated CSS
   always says `url("fonts/<file>")`; there are exactly two ways to honour that, and the package
   shape picks one. A FOLDER package ships the file beside the HTML (common.ts

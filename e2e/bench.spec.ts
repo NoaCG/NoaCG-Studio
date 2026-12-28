@@ -555,6 +555,36 @@ test.describe('runtime bench detection fixtures', () => {
     expect(await run(tails(56, 'text-shadow:0 18px 0 #c00')), 'a hard shadow cut').toContain('bench-overflow');
   });
 
+  test('live text may stand on a picture that fills its place, and still collides at its edge or under it', async ({ page }) => {
+    await toApp(page);
+    const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const photo = (box: string, fit = 'object-fit:cover') => `<img id="photo" src="${pixel}" style="position:absolute;${box};${fit}">`;
+    const run = async (body: string, value?: string) => {
+      const { ok, errors, warnings } = await judged(page, { body, fields: value ? name.map((f) => ({ ...f, value })) : name });
+      return { ok, errors: rules(errors), about: [...errors, ...warnings].filter(({ message }) => message.includes('photo')).map(({ rule }) => rule) };
+    };
+    const full = 'left:0;top:0;width:1920px;height:1080px';
+    const text = line('f0', 'left:200px;top:800px', 'Alpha');
+    expect(await run(photo(full) + text), 'behind the text, over the whole frame').toEqual({ ok: true, errors: [], about: [] });
+    expect(await run(photo('left:-96px;top:-54px;width:2112px;height:1188px') + text), 'the same while it grows').toEqual({ ok: true, errors: [], about: [] });
+    const card = (inner: string) => `<div style="position:absolute;left:150px;top:500px;width:900px;height:500px;overflow:hidden">${inner}</div>`;
+    expect(await run(card(photo('left:-20px;top:-20px;width:940px;height:540px') + line('f0', 'left:50px;top:300px', 'Alpha'))), 'in a smaller place').toMatchObject({ ok: true, about: [] });
+    const long = 'Alexandra Konstantopoulos Vandermeulen';
+    const wrapped = `<div style="position:absolute;left:200px;top:700px;width:700px;font:48px/1.2 sans-serif;color:#fff"><span id="f0">${long}</span></div>`;
+    expect((await run(photo(full) + wrapped, long)).about, 'a line that wraps').toEqual([]);
+    const half = `<div style="position:absolute;left:960px;top:0;width:960px;height:1080px;overflow:hidden">${photo('left:-38px;top:-43px;width:1036px;height:1166px')}</div>`;
+    expect((await run(half + wrapped, long)).about, 'half of the frame, slowly growing').toEqual([]);
+    // What stays wrong.
+    const spills = `<div id="f0" style="position:absolute;left:200px;top:700px;width:420px;white-space:nowrap;font:48px sans-serif;color:#fff">${long}</div>`;
+    expect((await run(photo('left:150px;top:500px;width:500px;height:500px') + spills, long)).errors, 'a line longer than its box runs off it').toContain('bench-overlap');
+    expect((await run(text + photo(full))).errors, 'over the text').toContain('bench-occluded');
+    expect((await run(photo('left:260px;top:500px;width:900px;height:500px') + text)).errors, 'the text runs over its edge').toContain('bench-overlap');
+    expect((await run(text + photo(`${full};opacity:.5`))).errors, 'over the text, see-through').toContain('bench-overlap');
+    expect((await run(card(photo('left:0;top:0;width:1200px;height:500px')) + line('f0', 'left:1000px;top:700px', 'Alpha'))).errors, 'the text runs over the edge that shows').toContain('bench-overlap');
+    expect((await run(photo('left:190px;top:790px;width:300px;height:80px', 'object-fit:contain') + text)).errors, 'a logo in the way').toContain('bench-overlap');
+    expect((await run(card(photo('left:-300px;top:20px;width:600px;height:300px')) + text)).errors, 'cut by its place').toContain('bench-overflow');
+  });
+
   test('a press is judged where its motion ends, and what stands wrong on the way is still found (#4640)', async ({ page }) => {
     await toApp(page);
     const found = async (body: string, next: string) => {

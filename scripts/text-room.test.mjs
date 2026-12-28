@@ -16,14 +16,14 @@ import { withBundledPage } from './catalog-emit.mjs';
 const SPECS = [{ entry: fileURLToPath(new URL('../src/validation/textRoom.ts', import.meta.url)), globalName: 'NOACG_ROOM' }];
 
 /** A one-field graphic: `css` styles the panel (.p) and its line (#f0). */
-const graphic = (css, { title = 'Headline', value = 'Harbour opens', js = '', after = '', wrap = '', next = '' } = {}) => ({
+const graphic = (css, { title = 'Headline', value = 'Harbour opens', js = '', after = '', wrap = '', next = '', play = '' } = {}) => ({
   name: 'Room',
   type: 'lower-third',
   resolution: { width: 1920, height: 1080 },
   fps: 25,
   html: `<!DOCTYPE html><html><head><link rel="stylesheet" href="css/template.css"></head><body><div class="p"><div class="${wrap}"><span id="f0">${value}</span></div>${after}</div><script src="js/template.js"></script></body></html>`,
   css: `body{margin:0;font:40px sans-serif}.p{position:absolute;left:120px;top:800px;background:#123;color:#fff}#f0{display:block}${css}`,
-  js: `function play(){}function stop(){}function next(){${next}}function update(d){var v=JSON.parse(d);document.getElementById('f0').textContent=v.f0;${js}}`,
+  js: `function play(){${play}}function stop(){}function next(){${next}}function update(d){var v=JSON.parse(d);document.getElementById('f0').textContent=v.f0;${js}}`,
   fields: [{ field: 'f0', ftype: 'textfield', title, value }],
   assets: [],
 });
@@ -54,6 +54,10 @@ const CASES = {
   fourK: { ...graphic('.p{width:660px;white-space:nowrap;font-size:60px}', { value: 'Harbour tunnel opens', js: "var e=document.getElementById('f0');e.style.fontSize='';e.style.fontSize=Math.min(60,60*640/Math.max(1,e.scrollWidth))+'px';" }), resolution: { width: 3840, height: 2160 } },
   tilted: graphic('.p{width:600px;transform:rotate(-5deg)}'),
   reachesOut: graphic('.p{width:1700px}.c{width:300px;overflow:hidden}#f0{position:absolute;white-space:nowrap;font-size:20px}', { wrap: 'c' }),
+  // Cards that leave the air by themselves: on a timer, in one timeline, and a line that takes turns.
+  clears: graphic('.p{width:900px;opacity:0}', { play: "gsap.killTweensOf('.p');gsap.fromTo('.p',{opacity:0},{opacity:1,duration:.5});gsap.delayedCall(2,gsap.to,['.p',{opacity:0,duration:.3}]);" }),
+  clearsInOne: graphic('.p{width:420px;overflow:hidden;white-space:nowrap;opacity:0}', { play: "gsap.timeline().fromTo('.p',{opacity:0,x:-300},{opacity:1,x:0,duration:.6}).to('.p',{opacity:0,duration:.4},'+=2.5');" }),
+  takesTurns: graphic('.p{width:900px}#f0{opacity:0}', { play: "gsap.timeline({repeat:-1}).set('#f0',{opacity:0}).set('#f0',{opacity:1},4).set({},{},6);" }),
   tag: graphic('.p{width:200px;overflow:hidden;white-space:nowrap}', { title: 'Team tag', value: 'TPS' }),
 };
 
@@ -108,6 +112,12 @@ test('each field says how much text it takes, and what the design does with more
       assert.ok(got.slidesIn.room.holds >= 120, got.slidesIn.line);
       assert.deepEqual([got.secondStep.room.limit, got.secondStep.warned], ['cut', ['text-room']]);
       assert.deepEqual([got.parked.room.unmeasured, got.parked.room.limit], [undefined, 'cut']);
+    });
+    await t.test('a card that leaves the air by itself is measured while it stands', () => {
+      assert.deepEqual([got.clears.room.limit, got.clears.warned], [undefined, []], got.clears.line);
+      assert.ok(got.clears.room.holds >= 120, got.clears.line);
+      assert.deepEqual([got.clearsInOne.room.limit, got.clearsInOne.warned], ['cut', ['text-room']], got.clearsInOne.line);
+      assert.deepEqual([got.takesTurns.room.unmeasured, got.takesTurns.room.limit], [undefined, undefined], got.takesTurns.line);
     });
     await t.test('an empty field is held against a short text', () => {
       assert.deepEqual([got.empty.room.limit, got.empty.warned], ['cut', ['text-room']]);

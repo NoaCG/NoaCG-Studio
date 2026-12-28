@@ -222,6 +222,11 @@ async function answer(sessionId, prompt) {
     // The way Codex reports its own image model. It asks nobody.
     await act(sessionId, { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } }, false, () => [{ type: 'content', content: { type: 'image', data: fs.readFileSync(new URL('../app/ui/icon.png', import.meta.url), 'base64'), mimeType: 'image/png' } }]);
     talk('Painted it.');
+  } else if (/^Put a stage behind/.test(text)) {
+    // The picture first, by the NoaCG tool, and then the page that shows it.
+    await act(sessionId, { ...noacg('picture'), rawInput: { command: 'picture', file: 'stage.png', path: 'strap' } }, false, () => { fs.mkdirSync(path.join(project, 'strap', 'images')); fs.copyFileSync(new URL('../app/ui/icon.png', import.meta.url), path.join(project, 'strap', 'images', 'stage.png')); return []; });
+    await edit(sessionId, 'strap/index.html', fs.readFileSync(path.join(project, 'strap', 'index.html'), 'utf8').replace('<body>', '<body><img src="images/stage.png">'));
+    talk('The stage is behind the words.');
   } else if (/^Open the (old|new) picture/.test(text)) {
     // A picture that it took in the message before, and had not opened there.
     const picture = path.join(project, '..', `media_${text.includes('old') ? 0 : saved - 1}.jpg`);
