@@ -11,7 +11,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Bring in an SPX template or an OGraf graphic that was made elsewhere, play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
-- Add a finished set to a production in NoaCG Studio, or save it as OGraf, as a NoaCG package or as a picture.
+- Add a finished set to NoaCG Studio: to the production you used last, to another one, to a new one, or only to your graphics. Or save it as OGraf, as a NoaCG package or as a picture.
 - Save a transition as a stinger for OBS or CasparCG, with the steps to set it up.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
   "Add to Studio" need the internet.
