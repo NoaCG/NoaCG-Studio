@@ -1825,8 +1825,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }));
   };
 
-  /** Play a named graphic off air, if it is up. Removal goes through this first: the output page
-   *  follows the LOG, so a graphic deleted while live would keep rendering on its layer. */
+  /** Play a named graphic off air, if it is up. */
   const takeOff = async (graphic: string) => {
     const s = sender();
     const p = page();
