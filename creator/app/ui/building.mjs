@@ -39,7 +39,7 @@ export function drawBuilding(view, graphic, { holds, good }) {
   const message = view.entries.findLast(({ type }) => type === 'person');
   const works = view.state !== 'idle' && Boolean(view.state);
   const key = `${view.project?.id} ${message?.id}`;
-  if (now && (name === null || now.key !== key || (!works && !name) || (now.name && !name))) drop();
+  if (now && (name === null || now.key !== key || (!works && !name) || (now.name && !name) || (now.arrives && now.name !== name))) drop();
   if (name === null || (!works && !now)) return;
   if (!now) {
     now = { key, name, message, look: view.building, canvas: make('canvas'), turn: 0 };
