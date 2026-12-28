@@ -1,0 +1,176 @@
+// guards: src/model/dashboardEdit.ts, src/model/dashboardPages.ts
+//
+// ARRANGING THE PAGES OF BUTTONS (docs/work-specs/dashboard-pages/board-rules.md B3, B5, B6). A page is
+// written as text here: `first: g1[a b] g2[c]` is one page of two groups.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const E = await import('../src/model/dashboardEdit.ts');
+const { FIRST_PAGE_ID, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
+
+const pages = (...lines) => lines.map((line) => {
+  const [id, rest] = line.split(':');
+  const groups = [...rest.matchAll(/(\w+)\[([^\]]*)\]/g)].map(([, group, held]) => ({
+    id: group, name: group, size: 'N', buttons: held.split(' ').filter(Boolean).map((b) => ({ id: b, kind: 'cue', target: `cue-${b}` })),
+  }));
+  return { id, name: id, groups };
+});
+const said = (list) => list && list.map((p) => `${p.id}:${p.groups.map((g) => ` ${g.id}[${g.buttons.map((b) => b.id).join(' ')}]`).join('')}`);
+const ids = (prefix = 'new') => { let n = 0; return () => `${prefix}${(n += 1)}`; };
+const find = (list, id) => list.flatMap((p) => [p, ...p.groups.flatMap((g) => [g, ...g.buttons])]).find((x) => x.id === id);
+const BASE = pages('p1: g1[a b] g2[c]', 'p2: g3[d]');
+const is = (edit, ...wanted) => {
+  const before = structuredClone(BASE);
+  assert.deepEqual(said(edit(BASE)), wanted);
+  assert.deepEqual(BASE, before, 'the pages it was given are left as they were');
+};
+
+test('each edit changes its own thing, and every id stays', () => {
+  is(E.addPage('p1', 'x', ids()), 'p1: g1[a b] g2[c]', 'x: new1[]', 'p2: g3[d]');
+  is(E.stepPage('p2', -1), 'p2: g3[d]', 'p1: g1[a b] g2[c]');
+  is(E.removePage('p1'), 'p2: g3[d]');
+  is(E.addGroup('p1', 'x'), 'p1: g1[a b] g2[c] x[]', 'p2: g3[d]');
+  is(E.stepGroup('g1', 1), 'p1: g2[c] g1[a b]', 'p2: g3[d]');
+  is(E.removeGroup('g1', ids()), 'p1: g2[c]', 'p2: g3[d]');
+  is(E.groupToPage('g1', 'p2', ids()), 'p1: g2[c]', 'p2: g3[d] g1[a b]');
+  is(E.addButton('g2', 'cue', 'x'), 'p1: g1[a b] g2[c x]', 'p2: g3[d]');
+  is(E.stepButton('b', -1), 'p1: g1[b a] g2[c]', 'p2: g3[d]');
+  is(E.removeButton('a'), 'p1: g1[b] g2[c]', 'p2: g3[d]');
+  is(E.buttonToPage('a', 'p2'), 'p1: g1[b] g2[c]', 'p2: g3[d a]');
+  assert.equal(find(E.renamePage('p1', 'Show')(BASE), 'p1').name, 'Show');
+  assert.deepEqual(find(E.addButton('g2', 'cue-9', 'x')(BASE), 'x'), { id: 'x', kind: 'cue', target: 'cue-9' });
+});
+
+test('a page always has a group', () => {
+  is(E.removeGroup('g3', ids()), 'p1: g1[a b] g2[c]', 'p2: new1[]');
+  is(E.groupToPage('g3', 'p1', ids()), 'p1: g1[a b] g2[c] g3[d]', 'p2: new1[]');
+});
+
+test('an own colour or size is taken away again, and nothing is saved for it', () => {
+  const blue = E.patchButton('a', { color: 'blue', size: 'L' })(BASE);
+  assert.deepEqual(find(blue, 'a'), { id: 'a', kind: 'cue', target: 'cue-a', color: 'blue', size: 'L' });
+  assert.deepEqual(E.patchButton('a', { color: undefined, size: undefined })(blue), BASE);
+  assert.deepEqual(E.sameSize('g1')(E.patchButton('b', { size: 'S' })(BASE)), BASE);
+  assert.deepEqual(E.patchGroup('g1', { color: undefined })(E.patchGroup('g1', { color: 'teal' })(BASE)), BASE);
+});
+
+test('an edit of a thing that somebody else removed, and a step off the end, change nothing', () => {
+  const gone = [
+    E.renamePage('no', 'x'), E.stepPage('no', 1), E.removePage('no'), E.addGroup('no', 'x'), E.patchGroup('no', { size: 'L' }), E.sameSize('no'), E.stepGroup('no', 1),
+    E.removeGroup('no', ids()), E.groupToPage('no', 'p1', ids()), E.groupToPage('g1', 'no', ids()), E.addButton('no', 'c', 'x'), E.patchButton('no', { size: 'L' }),
+    E.stepButton('no', 1), E.removeButton('no'), E.buttonToPage('no', 'p2'), E.buttonToPage('a', 'no'),
+    E.stepPage('p1', -1), E.stepPage('p2', 1), E.stepGroup('g3', 1), E.stepButton('a', -1),
+  ];
+  for (const edit of gone) assert.equal(edit(BASE), null);
+});
+
+test('a new page gets a free name, and the first of all its fixed id', () => {
+  assert.deepEqual(E.addPage(null, 'x', ids())([]).map((p) => [p.id, p.name]), [[FIRST_PAGE_ID, 'Page 1']]);
+  const three = E.addPage('p2', 'x', ids())(BASE);
+  assert.equal(three[2].name, 'Page 3');
+  assert.equal(E.addPage(null, 'y', ids())(three.slice(1))[2].name, 'Page 4', 'Page 3 is taken');
+});
+
+test('case 8: the page nearest to one that was deleted', () => {
+  const was = ['p1', 'p2', 'p3'];
+  const left = (...names) => names.map((id) => ({ id, name: id, groups: [] }));
+  assert.equal(E.nearestPage(left('p1', 'p2', 'p3'), 'p2', was), 'p2');
+  assert.equal(E.nearestPage(left('p1', 'p3'), 'p2', was), 'p3');
+  assert.equal(E.nearestPage(left('p1'), 'p3', was), 'p1');
+  assert.equal(E.nearestPage(left('x', 'p1'), 'p3', was), 'p1');
+  assert.equal(E.nearestPage(left('p1', 'p2'), 'never heard of', was), 'p1');
+  assert.equal(E.nearestPage(left('p1'), null, []), 'p1');
+  assert.equal(E.nearestPage([], 'p1', was), null);
+});
+
+const CUES = [
+  { id: 'c1', sourceId: 'g', label: 'One', values: {} },
+  { id: 'c2', sourceId: 'g', label: 'Two', values: {}, folderId: 'f1' },
+  { id: 'c3', source: 'playout', sourceId: 'i', label: 'Film', values: {}, folderId: 'f1' },
+  { id: 'c4', sourceId: 'g', label: 'Four', values: {}, folderId: 'f1' },
+  { id: 'c5', source: 'playout', sourceId: 'i', label: 'Film 2', values: {}, folderId: 'f2' },
+];
+const FOLDERS = [{ id: 'f1', name: 'Opening' }, { id: 'f2', name: 'Only films' }];
+
+test('Fill: a group for each folder with graphics, then the others; what has no button is counted', () => {
+  const fill = E.fillFromRundown(CUES, FOLDERS, null, ids());
+  const made = fill.edit([]);
+  assert.equal(fill.left, 2);
+  assert.deepEqual(made.map((p) => p.id), [FIRST_PAGE_ID]);
+  assert.deepEqual(made[0].groups.map((g) => [g.name, g.buttons.map((b) => b.target)]), [['Opening', ['c2', 'c4']], ['Other graphics', ['c1']]]);
+  const all = made.flatMap((p) => p.groups.flatMap((g) => [g.id, ...g.buttons.map((b) => b.id)]));
+  assert.equal(new Set(all).size, all.length);
+  assert.deepEqual(E.fillFromRundown(CUES.slice(0, 1), undefined, null, ids()).edit([])[0].groups.map((g) => g.name), ['Graphics']);
+  const empty = pages('p1: g1[]', 'p2: g2[]');
+  assert.deepEqual(E.fillFromRundown(CUES, FOLDERS, 'p2', ids()).edit(empty).map((p) => p.groups.length), [1, 2], 'the open page is the one filled');
+  assert.equal(E.fillFromRundown(CUES.slice(2, 3), FOLDERS, null, ids()).edit([]), null, 'nothing to fill with');
+});
+
+test('case 12: Fill changes nothing where there is a button, and two at one moment leave one page', () => {
+  assert.equal(E.fillFromRundown(CUES, FOLDERS, null, ids()).edit(BASE), null);
+  const [mine, theirs] = ['m', 't'].map((who) => E.fillFromRundown(CUES, FOLDERS, null, ids(who)).edit([]));
+  assert.deepEqual(mergeDashboardPages([], mine, theirs).pages, theirs);
+});
+
+test('case 12: Undo and Redo take back the own step only, and say what they could not', () => {
+  const run = (list, edit) => ({ was: list, now: edit(list) });
+  const step = run(BASE, E.patchGroup('g1', { size: 'L' }));
+  // Somebody else adds a button there, and changes something else, before the Undo.
+  const theirs = E.renamePage('p2', 'Hers')(E.addButton('g1', 'cue-x', 'x')(step.now));
+  const undo = E.takeBack(step);
+  const undone = undo.edit(theirs);
+  assert.deepEqual([find(undone, 'g1').size, said(undone), find(undone, 'p2').name, undo.lost()], ['N', ['p1: g1[a b x] g2[c]', 'p2: g3[d]'], 'Hers', false]);
+  const redo = E.takeBack({ was: theirs, now: undone });
+  assert.deepEqual(redo.edit(undone), theirs);
+  // They changed the very same thing: theirs stays.
+  const clash = E.takeBack(step);
+  assert.equal(find(clash.edit(E.patchGroup('g1', { size: 'S' })(step.now)), 'g1').size, 'S');
+  assert.equal(clash.lost(), true);
+  // A page taken away comes back whole, and one they have put a button on is not taken away.
+  const removed = run(BASE, E.removePage('p1'));
+  assert.deepEqual(said(E.takeBack(removed).edit(removed.now)), said(BASE));
+  const added = run(BASE, E.addPage('p2', 'x', ids()));
+  const used = E.takeBack(added);
+  assert.deepEqual(said(used.edit(E.addButton('new1', 'c', 'y')(added.now))), [...said(BASE), 'x: new1[y]']);
+  assert.equal(used.lost(), true);
+});
+
+test('any run of edits, then as many Undos, gives the first pages again; as many Redos the last', () => {
+  let seed = 7;
+  const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const newId = ids('r');
+  const any = (list) => list[random(list.length)];
+  for (let round = 0; round < 200; round += 1) {
+    let now = structuredClone(BASE);
+    const steps = [];
+    for (let i = 0; i < 12; i += 1) {
+      const groups = now.flatMap((p) => p.groups);
+      const buttons = groups.flatMap((g) => g.buttons);
+      const [p, g, b] = [now, groups, buttons].map((list) => (list.length ? any(list).id : 'none'));
+      const edit = any([
+        E.addPage(p, newId(), newId), E.stepPage(p, any([-1, 1])), E.removePage(p), E.addGroup(p, newId()), E.patchGroup(g, { size: any(['S', 'N', 'L']), color: any([undefined, 'blue']) }),
+        E.stepGroup(g, any([-1, 1])), E.removeGroup(g, newId), E.groupToPage(g, p, newId), E.addButton(g, 'cue', newId()), E.stepButton(b, any([-1, 1])), E.removeButton(b), E.buttonToPage(b, p),
+        E.patchButton(b, { size: any([undefined, 'L']) }), E.sameSize(g),
+      ]);
+      const next = edit(now);
+      if (!next) continue;
+      assert.ok(next.every((x) => x.groups.length > 0));
+      const held = next.flatMap((x) => [x.id, ...x.groups.flatMap((y) => [y.id, ...y.buttons.map((z) => z.id)])]);
+      assert.equal(new Set(held).size, held.length);
+      steps.push({ was: now, now: next });
+      now = next;
+    }
+    const last = now;
+    const redos = [];
+    for (const step of steps.reverse()) {
+      const back = E.takeBack(step).edit(now);
+      redos.push({ was: now, now: back });
+      now = back;
+    }
+    assert.deepEqual(now, BASE);
+    for (const step of redos.reverse()) now = E.takeBack(step).edit(now);
+    assert.deepEqual(now, last);
+  }
+});
