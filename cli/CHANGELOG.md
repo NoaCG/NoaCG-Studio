@@ -16,6 +16,10 @@ internal names.
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
+- **A clock that counts up can say where it stops.** A period that ends at 20:00 stood still in the picture while the
+  controls counted on, and the next press could put 20:14 on air. The guide now tells agents to write
+  `data-stop-at="20:00"` on such a clock: the picture and the controls then stop together. A clock without it runs on
+  as before, added time included. A graphic you already have needs it added.
 
 ## 0.24.0 - 2026-12-27
 
