@@ -616,6 +616,9 @@ The production page presents:
     so. Each page then clears its marker from the outputs' reports, only once an output that has
     run the newest Take says off and none says on, and sends nothing. The rules, and where the
     PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
+    A hand-written graphic with no state machine that leaves by itself says so with its own
+    `noacgMachineState()`, answering `{ shown: true | false }` (#4860); one that says nothing is moved
+    by Takes and Outs alone.
     An output on the older row-id road says nothing of what it has run, so there the marker stays.
     With several screens (or a timed cue) on one graphic, the last cue row in the log is what each
     page marks, its own rows included: an answer that comes later never marks over it. The rules
@@ -1092,7 +1095,9 @@ so the productions list now helps without taking anything down by itself:
   "On air" is any layer with a cue in `live_cue` or any head with `on`, both from
   `control_show_resolve`. It cannot be told when that read fails, or when an output's report (`live`)
   names a graphic the heads say nothing about: a republish starts the heads empty while an output can
-  keep its picture. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record, and
+  keep its picture. That output reports what it holds and never that it is on air, until the new log
+  takes the graphic on or off, so no other output puts it up (#4859, `carriedState` in
+  `control/outputRecovery.ts`); it is empty itself after a reload, and All out clears it. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record, and
   stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
   the last report and says that an output that lost its connection can still show a graphic: it does
   not report, and nothing here can know. "Stop anyway" reads everything again, and puts the new

@@ -254,8 +254,6 @@ test('unpublishing and publishing again keeps every capability URL, each publish
 
   // THE CUT-OFF OUTPUT COMES BACK (#4859): it keeps its picture, says what it holds in the new log, and
   // never that it is on air, so no other output puts the old graphic up when it starts again.
-  const other = await openOutput();
-  await expect.poll(() => poseOn(other), { timeout: 30_000 }).toBe('off');
   /** What the outputs last reported of the graphic, as the server keeps it. */
   const reported = () => page.evaluate(async ([slug, name]) => {
     const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
@@ -267,7 +265,7 @@ test('unpublishing and publishing again keeps every capability URL, each publish
   await expect.poll(async () => !!(await reported())?.run, { timeout: 70_000 }).toBe(true);
   expect((await reported())!.groups, 'never that it is on air').toBeUndefined();
   expect(await poseOn(cutOff), 'nothing changes on its own picture').toBe(airPose);
-  await other.reload();
+  const other = await openOutput();
   await expect.poll(() => poseOn(other), { timeout: 30_000 }).toBe('off');
   await other.waitForTimeout(2_000); // the boot has settled: nothing came up after it read the report
   expect(await poseOn(other), 'the old graphic is on no other output').toBe('off');
