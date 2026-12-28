@@ -11,6 +11,7 @@ import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
+import { fillList, listRows } from './_list';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 import { makeFile, typeInFile } from './_cueBook';
 import { setCasparSwitch } from './_publish';
@@ -642,7 +643,7 @@ for (const scenario of [
     await page.reload();
     await select(page, 'Words');
     const field = page.getByTestId('cue-field-f2');
-    await expect(field).toHaveValue('keep | 1');
+    await expect.poll(() => listRows(field)).toEqual([['keep', '1']]);
     await page.evaluate(async ({ id, scenario, cueId, otherId }) => {
       const { durable } = await __noacgImport('/src/model/durableStore.ts');
       const shows = await __noacgImport('/src/model/shows.ts');
@@ -735,7 +736,7 @@ for (const scenario of [
         return original.call(this, key);
       };
     }, { id: ids.show, scenario, cueId, otherId: ids.cues[1] });
-    await field.fill('keep | 1\napple | 1\nnew | 1');
+    await fillList(field, 'keep | 1\napple | 1\nnew | 1');
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush')));
     const savedText = async () => {
       const saved = JSON.parse(await snapshot(page, ids.show)) as Pick<Show, 'cues'>;
@@ -820,7 +821,7 @@ for (const scenario of [
         JSON.parse(localStorage.getItem('spx-gfx-owed-cue-edits') ?? '{}').shows?.[id] ?? null, ids.show)).toBeNull();
       await expect(row(reopened, 'Kept typing')).toHaveCount(0);
     }
-    await expect(reopened.getByTestId('cue-field-f2')).toHaveValue(words);
+    await expect.poll(() => listRows(reopened.getByTestId('cue-field-f2'))).toEqual(words.split('\n').map((line) => line.split(' | ')));
     if (scenario === 'page close with a competing cue edit') await expect(row(reopened, 'Kept typing')).toHaveCount(0);
     if (scenario === 'a separate optimistic write') await expect(row(reopened, 'Other tab-local edit')).toBeVisible();
   });

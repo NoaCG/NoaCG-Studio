@@ -2164,6 +2164,7 @@ var stepButtons = [];
 // puzzle's Reveal letter adding a line to the revealed list - repaints the new value into the
 // box rather than rebuilding the editor around it.
 var repaint = {};
+var followers = {};      // the lists whose columns another field names, by that field (headedBox)
 // Every field's box and its hidden TOO LONG mark, for the same reason once more: the warning
 // arrives from a poll, and rebuilding a box to show it would take the focus out of the input
 // the operator is typing into at exactly the moment they need to shorten it.
@@ -2340,6 +2341,7 @@ function paintEditor() {
   fields.innerHTML = '';
   stepButtons = [];
   repaint = {};
+  followers = {};
   overBoxes = {};
   var values = cueValues(cue);
   (g ? g.controls : []).forEach(function (c) {
@@ -2368,14 +2370,31 @@ function paintEditor() {
       stageValues(cue, one);
     };
     var input;
-    if (c.list) {
-      var text = values[c.key] !== undefined ? String(values[c.key]) : '';
+    var drawTable = function () {
+      var text = cueValues(cue)[c.key] !== undefined ? String(cueValues(cue)[c.key]) : '';
       var list = listTable({
-        columns: c.list.columns, text: text, order: c.list.order, orderKey: cue.id + ':' + c.key, byHand: (cue.handOrdered || []).indexOf(c.key) >= 0, changed: stage,
+        columns: c.list.columns, reading: c.list.reading, text: text, order: c.list.order, orderKey: cue.id + ':' + c.key, byHand: (cue.handOrdered || []).indexOf(c.key) >= 0, changed: stage,
         clear: c.list.clears && function () { clearTable(cue, emptiedList(c, cueValues(cue)[c.key])); }, undo: undoOf(cue, emptiedList(c, text))
       });
       repaint[c.key] = function (value) { list.paint(String(value)); };
-      box.appendChild(list.element);
+      return list.element;
+    };
+    if (c.list && c.list.headings) {
+      var headed = headedBox(c, function () { return cueValues(cue)[c.list.headings]; }, function () {
+        if (c.list.columns.length > 0) return drawTable();
+        var plain = document.createElement('textarea');
+        plain.oninput = function () { stage(plain.value); };
+        repaint[c.key] = function (value) { plain.value = value === undefined ? '' : value; };
+        repaint[c.key](cueValues(cue)[c.key]);
+        return plain;
+      });
+      followers[c.list.headings] = headed.follow;
+      box.appendChild(headed.element);
+      fields.appendChild(box);
+      return;
+    }
+    if (c.list) {
+      box.appendChild(drawTable());
       fields.appendChild(box);
       return;
     }
@@ -2490,6 +2509,7 @@ function paintEditor() {
     // repainted like a number; the clock box shows the plain time of the value it is given.
     repaint[c.key] = isClock ? function (value) { if (!emptiedByHand(input)) input.value = clockPlain(value); } : function (value) { input.value = value; };
     box.appendChild(input);
+    tellFollower(box, c.key, repaint, followers);
     fields.appendChild(box);
   });
   if (g && g.table) tabulateFields(fields, g.controls, g.table, function (key) { return overBoxes[key] && overBoxes[key].box; },
