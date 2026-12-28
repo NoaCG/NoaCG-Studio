@@ -29,9 +29,13 @@ export interface ActionContext {
   /** The cue on air, whose kept arguments a declared OGraf action's press sends. */
   airLabel?: string;
   /** On the phone page (docs/work-specs/phone-page/spec.md): `off` greys every button, and one the
-   *  graphic declares destructive takes a hold. */
+   *  graphic declares destructive takes a hold, and so does Reset clock. */
   phone?: { off: boolean };
 }
+
+/** The built-in match clock's reset. Its button is not declared destructive, so it looks like any other
+ *  on the computer, and shows saved long ago carry it that way: the phone holds it by its event. */
+const CLOCK_RESET = 'clockReset';
 
 const noSubscribe = () => () => {};
 const noMark = () => null;
@@ -91,11 +95,12 @@ export function actionButtonFor(ctx: ActionContext) {
     // Title, greying, the mark and each pick option are worked out once, for this page and the
     // exported controller alike (control/actionButtons.ts).
     const m = actionButtons.buttonFor(control, section, ctx);
+    const holds = !!ctx.phone && (m.destructive || m.event === CLOCK_RESET);
     if (m.options) {
       return (
         <span key={m.event} className="pd-pick" role="group" aria-label={m.label} data-testid={`cue-action-${m.event}`}>
           <MarkedLabel marks={ctx.marks} event={m.event} label={m.label} />
-          {m.options.map((o) => ctx.phone && m.destructive ? (
+          {m.options.map((o) => ctx.phone && holds ? (
             <HoldButton key={o.value} className={`pd-action destructive${o.active ? ' active' : ''}`} disabled={o.disabled || ctx.phone.off} onHold={() => ctx.fire(o.button)} testId={`cue-pick-${m.event}-${o.value}`} label={o.label} />
           ) : (
             <button
@@ -114,7 +119,7 @@ export function actionButtonFor(ctx: ActionContext) {
         </span>
       );
     }
-    if (ctx.phone && m.destructive) {
+    if (ctx.phone && holds) {
       return <HoldButton key={m.event} className="pd-action destructive" disabled={m.disabled || ctx.phone.off} onHold={() => { if (!m.showing) ctx.fire(control.button); }} testId={`cue-action-${m.event}`} label={delta ?? m.label} />;
     }
     return (
