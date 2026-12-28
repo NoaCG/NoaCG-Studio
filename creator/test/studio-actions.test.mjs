@@ -70,7 +70,7 @@ function typing({ rundown = null } = {}) {
   const was = { was: { f0: 'Anna', f1: 3 }, files: { f0: 'Anna', f1: '3' } };
   const { actions } = studioActions({
     ...rest, bench: it.bench,
-    shown: async (name) => (name === 'strap' && it.on ? { ...was, ...it.on } : null),
+    shown: async (name) => (it.silent ? new Promise(() => {}) : name === 'strap' && it.on ? { ...was, ...it.on } : null),
     studio: { plan: async (what) => { it.asked.push(what); return { id: 'a1', ...(what.library && { library: it.library }), plan: { production: { isNew: it.isNew }, cues: it.cues ?? [], graphics: [{ name: 'Strap', action: it.action }] } }; }, add: async () => { it.added += 1; return { ok: true }; } },
   });
   it.actions = actions;
@@ -99,6 +99,13 @@ test('what was typed below a picture goes along, also of a graphic that is not o
   it.values('http://old', { f0: 'Dan', f1: 3 });
   it.bench.graphics = it.bench.graphics.map((one) => ({ ...one, origin: `${one.origin}2` }));
   assert.equal((await it.plan())[0], undefined);
+});
+
+test('a panel that never answers holds up nothing, and what it told last goes along', async () => {
+  const it = typing();
+  it.values('http://a', { f0: 'Eve', f1: 3 });
+  it.silent = true;
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Eve' } });
 });
 
 test('what was typed does not go to the person’s own graphics, and they hear it', async () => {

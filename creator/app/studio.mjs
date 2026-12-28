@@ -284,7 +284,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
    *  `shown` has nothing to say about a graphic whose panel is not on the screen. */
   const typedIn = async (project, { name, origin }) => {
     // While its panel loads again it does not say yet what it started from.
-    const now = await shown(name);
+    // A panel that loads again just then may never answer.
+    let end;
+    const now = await Promise.race([shown(name), new Promise((resolve) => { end = setTimeout(resolve, 3000, null); })]).finally(() => clearTimeout(end));
     const { data = {}, typed = {}, was, files } = (now?.was ? now : last.get(`${project.id} ${origin}`)) ?? {};
     const own = was && files && await bench.valuesOf(name).catch(() => null);
     if (!own || bench.project !== project) return {};
