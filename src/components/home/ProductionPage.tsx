@@ -149,7 +149,7 @@ import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografData
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
-import { createGraphicVerbs, REPLACED_NOTE, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
+import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
@@ -375,9 +375,9 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
-import { createPhonePresses, phonePressLine, phoneStopOf, type PhonePress } from '../../control/phonePresses';
+import { createPhonePresses, phonePressLine, phoneStopOf } from '../../control/phonePresses';
+import { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
-import type { PressDone } from '../../control/panelActions';
 import { createTakesOut } from '../../control/takesOut';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
@@ -4043,6 +4043,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const verbPage = useRef<GraphicPage | null>(null);
   const verbs = useMemo(() => createGraphicVerbs(session, GRAPHIC_VERB_IO, () => verbSender.current!, () => verbPage.current!), [session]);
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
+  /** What the phone page's buttons do (control/phoneVerbs.ts). */
+  const phonePage = useRef<PhonePage | null>(null);
+  const phoneVerbs = useMemo(
+    () => createPhoneVerbs(phonePresses, { verbs: () => verbs, page: () => phonePage.current!, liveCue: () => session.air.get().liveCue, online: () => navigator.onLine, note: setNote }),
+    [phonePresses, verbs, session],
+  );
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
   // Two people's saves of one field: the figure pressed last stands (#4187).
   useEffect(() => answerFromAir(id, verbs.airedFirst), [id, verbs]);
@@ -6191,7 +6197,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
-        fire: (b) => void (phone ? phoneBump(graphic, () => pressMarked(sel, b), b.label, JSON.stringify([b.event, b.set])) : pressMarked(sel, b)),
+        fire: (b) => void (phone ? phoneVerbs.bump(graphic, () => pressMarked(sel, b), b.label, JSON.stringify([b.event, b.set])) : pressMarked(sel, b)),
         ...(phone ? { phone: { off: phoneCard.startOff } } : {}),
         marks: marksOf(graphic),
         airLabel: sel.airCue?.label,
@@ -6199,7 +6205,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       liveNumberFields: [...g.numbers],
       editingIsLive: sel.editingIsLive,
       bumpLive: phone
-        ? async (key, delta) => phoneBump(graphic, () => verbs.bump(sel, key, delta), `${m.descriptors.find((d) => d.key === key)?.label ?? key} ${delta > 0 ? '+1' : '−1'}`, `${key}:${delta}`)
+        ? async (key, delta) => phoneVerbs.bump(graphic, () => verbs.bump(sel, key, delta), `${m.descriptors.find((d) => d.key === key)?.label ?? key} ${delta > 0 ? '+1' : '−1'}`, `${key}:${delta}`)
         : (key, delta) => verbs.bump(sel, key, delta),
       steps: stepsOf(graphic, sel),
     };
@@ -6212,76 +6218,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const judged = judgePlay(c);
     return judged.held ? TAKE_STILL_OUT : judged.blocked;
   };
-  /** THE PHONE PAGE'S PRESSES (control/phonePresses.ts): each is the page's own verb. What starts
-   *  something runs under its limit and only while the page hears air; an Out only while online. */
-  const pressPhone = (press: PhonePress, button: string, run: () => Promise<{ sure: boolean; note?: string } | null>) => {
-    if (!!phoneAway || !navigator.onLine || !airKnown.current) return;
-    if (phonePresses.start(press, button, async (limit) => {
-      const came = await verbs.under(limit, run, '');
-      const unknown = came?.sure === false || (limit.aborted && (!came || !!came.note));
-      // One not confirmed is said by its own mark.
-      if (unknown || came?.note) setNote(unknown ? null : came!.note!);
-      return unknown ? 'unknown' : 'settled';
-    })) setNote(null);
-  };
-  const phoneBump = (graphic: string, press: () => Promise<PressDone>, label: string, button: string) =>
-    pressPhone({ kind: 'card', graphic, label }, button, async () => {
-      const done = await press();
-      return { sure: done.outcome !== 'unknown', ...(done.outcome === 'accepted' ? {} : { note: done.note }) };
-    });
-  const phonePlay = (cueId: string) => {
-    const cue = cues.find((c) => c.id === cueId);
-    const graphic = cue && cueGraphicName(cue);
-    if (!cue || !graphic || !preparedCue(cue)) return;
-    const judged = judgePlay(cue);
-    if (judged.held || judged.blocked || phoneTaking(graphic) || session.air.get().liveCue[graphic] === cueId) return;
-    pressPhone({ kind: 'play', graphic, cueId, layer: sameLayer(graphic), label: cue.label }, '', async () => {
-      const took = await verbs.takeGraphic(judged.cue, `Play ${cue.label}`, true);
-      return took && { sure: took.ok || !took.uncertain, ...(took.ok || took.replaced ? {} : { note: took.note }) };
-    });
-  };
-  /** The cues that are up, or that a Play from here is putting up, for an Out to name. */
-  const phoneUp = (graphic?: string): Record<string, string> => {
-    const up: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => (m.kind === 'play' && m.graphic && m.cueId ? { [m.graphic]: m.cueId } : m.up)));
-    for (const [g, cue] of Object.entries(session.air.get().liveCue)) if (cue) up[g] = cue;
-    return graphic === undefined ? up : up[graphic] ? { [graphic]: up[graphic] } : {};
-  };
-  const phoneOut = (graphic: string) => {
-    if (!!phoneAway || !navigator.onLine) return;
-    if (phonePresses.stop({ kind: 'out', graphic, up: phoneUp(graphic), label: graphic }, async (slept) => {
-      const went = await verbs.outGraphic(graphic);
-      if (!slept() && !went.uncertain) return 'settled';
-      setNote(null);
-      return 'unknown';
-    })) setNote(null);
-  };
-  const phoneAllOut = () => {
-    if (!!phoneAway || !navigator.onLine) return;
-    // What came of it is on the note line, as on the production page.
-    phonePresses.stop({ kind: 'all', graphic: null, up: phoneUp(), label: '' }, async (slept) => {
-      await outAll();
-      if (!slept()) return 'settled';
-      setNote(null);
-      return 'unknown';
-    });
-  };
-  /** A Play of the graphic from this phone with no answer yet. One an Out replaced holds nothing. */
-  const phoneTaking = (graphic: string) => {
-    const mark = phoneState.marks.find((m) => m.kind === 'play' && m.graphic === graphic);
-    return mark?.state === 'sending' ? 'sending' : mark ? takesNow.get(graphic) : undefined;
-  };
   const sameLayer = (graphic: string): string[] => {
     const own = show.graphics.find((g) => g.name === graphic);
     return own ? show.graphics.filter((g) => graphicLayer(g) === graphicLayer(own)).map((g) => g.name) : [graphic];
   };
-  /** A Play waits for a Play of the graphic, and for an Out on its layer. */
-  const phoneHeld = (graphic: string) =>
-    phoneTaking(graphic) ?? (phoneStopOf(phoneState.marks.filter((m) => m.state === 'sending'), sameLayer(graphic)) ? 'sending' : undefined);
-  /** An Out of the graphic from this phone, in the card's words. Until it is answered the graphic may still be up. */
-  const phoneOuting = (graphic: string): 'sending' | 'unanswered' | undefined => {
-    const mark = phoneStopOf(phoneState.marks, [graphic]);
-    return mark && (mark.state === 'sending' ? 'sending' : 'unanswered');
-  };
+  phonePage.current = { away: !!phoneAway, airKnown: airKnown.current, cues, graphicOf: cueGraphicName, sameLayer, judge: judgePlay, takes: takesNow, allOut: async () => { await outAll(); } };
+  /** What this phone's presses hold back or have out (control/phoneVerbs.ts). */
+  const phoneHeldFor = (graphic: string) => phoneHeld(phoneState.marks, takesNow, graphic, sameLayer(graphic));
   /** The compact card's facts (home/LiveCard.tsx, on trial). Off air its names and figures are what a
    *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
    *  pinned cue, else its only cue. With several cues none is meant, and nothing is shown. */
@@ -6302,7 +6245,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Typed data airs beside the fields and leaves them as they were (graphicVerbs.ts `sendData`): unknown.
       values: !airKnown.current ? null : liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed ? takeValuesOf(meant, meant.values) : null,
       airKnown: airKnown.current,
-      taking: phone ? (phoneOuting(b.graphic) ?? phoneTaking(b.graphic)) : takesNow.get(b.graphic),
+      taking: phone ? (phoneOuting(phoneState.marks, b.graphic) ?? phoneTaking(phoneState.marks, takesNow, b.graphic)) : takesNow.get(b.graphic),
       published: !!hostedSlug,
       ...(phone ? { phone: phoneCard } : {}),
     };
@@ -6310,7 +6253,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const blockViews: LiveBlockView[] = liveOrder.flatMap((b) => {
     // The phone shows what was pinned, and nothing is selected there.
     if (phone && !b.pinned) return [];
-    const taking = phone ? phoneTaking(b.graphic) : takesNow.get(b.graphic);
+    const taking = phone ? phoneTaking(phoneState.marks, takesNow, b.graphic) : takesNow.get(b.graphic);
     const actions =
       // A pinned block always presses its graphic's on-air cue, even while another cue of it is
       // selected for preparing; only an unpinned selected block uses the page's selection.
@@ -6344,14 +6287,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       ? undefined
       : phone
         // From the moment Play is pressed: an Out then replaces it.
-        ? { live: !!cueId || !!taking || phoneOuting(b.graphic) === 'unanswered', press: () => phoneOut(b.graphic) }
+        ? { live: !!cueId || !!taking || phoneOuting(phoneState.marks, b.graphic) === 'unanswered', press: () => phoneVerbs.out(b.graphic) }
         : { live: !!cueId || taking === 'unanswered', press: () => void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)) };
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
     const plays = cardDrawn && b.pinned && poolMachines.has(b.graphic)
       ? {
-          list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: phone ? phoneHeld(b.graphic) : taking, refusal: cuePlayRefusal }).map((p) => (phone && !cues.some((c) => c.id === p.cueId && preparedCue(c)) ? { ...p, elsewhere: ON_COMPUTER } : p)),
+          list: cardPlays(playedCues(cuesOf(b.graphic), pinnedItemsOf(show.profile)), { several: cuesOf(b.graphic).length > 1, up: cueId || null, out: phone ? phoneHeldFor(b.graphic) : taking, refusal: cuePlayRefusal }).map((p) => (phone && !cues.some((c) => c.id === p.cueId && preparedCue(c)) ? { ...p, elsewhere: ON_COMPUTER } : p)),
           press: (playId: string) => {
-            if (phone) return phonePlay(playId);
+            if (phone) return phoneVerbs.play(playId);
             if (takesOut.get().has(b.graphic) || session.air.get().liveCue[b.graphic] === playId) return;
             onVerb('trigger-cue', { repeat: false, cue: playId });
           },
@@ -6776,7 +6719,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const cue = c.kind === 'cue' && !c.gone ? cues.find((x) => x.id === c.id) : undefined;
       const graphic = cue && isGraphicCue(cue) ? cueGraphicName(cue) : null;
       if (!cue || !graphic) return [];
-      const [play] = cardPlays([cue], { several: false, up: liveCue[graphic] || null, out: phoneHeld(graphic), refusal: cuePlayRefusal });
+      const [play] = cardPlays([cue], { several: false, up: liveCue[graphic] || null, out: phoneHeldFor(graphic), refusal: cuePlayRefusal });
       return [{ graphic, row: row(cue.id, cue.label, graphic, c.live, { off: phoneCard.startOff || !!play.refused, ...(preparedCue(cue) ? {} : { elsewhere: ON_COMPUTER }) }) }];
     });
     /** What an Out from here is taking off, still drawn until that is answered. */
@@ -6785,9 +6728,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping)])].filter((g) => !shown.has(g));
     const unsure = phonePressLine(phoneState.marks);
     // What went wrong last comes before an older press that was not confirmed: each press clears the note.
-    const said = note === REPLACED_NOTE ? null : note;
-    const wrong = said && !said.startsWith('✓') ? said : null;
-    const text = phoneAway ?? (airing ? (wrong ?? unsure ?? said) : 'Checking what is on air.');
+    const wrong = note && !note.startsWith('✓') ? note : null;
+    const text = phoneAway ?? (airing ? (wrong ?? unsure ?? note) : 'Checking what is on air.');
     return (
       <Phone
         name={show.name}
@@ -6801,14 +6743,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         more={chips.some((c) => !c.gone && (c.kind === 'folder' || !own.some((r) => r.row.id === c.id)))}
         also={others.map((g) => row(g, g, g, !!liveCue[g], null))}
         airWords={airing ? { on: 'On air', off: 'Off air' } : liveRecovered ? { on: 'Last heard on air', off: 'Last heard off air' } : { on: 'Checking', off: 'Checking' }}
-        onPlay={phonePlay}
+        onPlay={phoneVerbs.play}
         onOut={(rowId) => {
           // A row is a cue's, or the graphic's itself under "Also on air".
           const cue = cues.find((c) => c.id === rowId);
           const graphic = cue ? cueGraphicName(cue) : rowId;
-          if (graphic) phoneOut(graphic);
+          if (graphic) phoneVerbs.out(graphic);
         }}
-        onAllOut={phoneAllOut}
+        onAllOut={phoneVerbs.allOut}
         allOutOff={phoneCard.outOff || !view.allOutEnabled}
         clearing={clearing}
         line={text ? { text, bad: !text.startsWith('✓') } : null}

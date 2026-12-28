@@ -5844,6 +5844,25 @@ test('AC-9: every verb an agent presses goes under its limit, whatever it waits 
   }
 });
 
+test('a press given its own ear says its sentence there, and never on the note line', async () => {
+  const cue = graphicCue('c1', 'Strap', { f0: 'A' });
+  const view = sel({ selectedCue: cue, selectedGraphic: 'Strap', selectedLayerLive: true, editingCue: cue, editingIsLive: true, airCue: cue });
+  const refused = { ok: false, uncertain: false, message: 'Refused.' };
+  for (const [name, make] of Object.entries({
+    next: (v, say) => v.under(new AbortController().signal, () => v.next(view), '', say),
+    out: (v, say) => v.outGraphic('Strap', say),
+  })) {
+    const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { f0: 'A' } } });
+    const said = [];
+    const pressing = make(r.verbs, (note) => said.push(note));
+    await settle();
+    r.sends[0].answer.reject(new Error(refused.message));
+    await pressing;
+    assert.equal(said.length, 1, name);
+    assert.ok(!r.notes.includes(said[0]), name);
+  }
+});
+
 test('AC-9: an agent\'s press given up without an answer moves no shared value', async () => {
   const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true });
   for (const gaveUp of [true, false]) {

@@ -430,7 +430,8 @@ export interface GraphicVerbs {
   step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
   out: (sel: VerbSelection) => Promise<void>;
   takeOff: (graphic: string) => Promise<void>;
-  outGraphic: (graphic: string) => Promise<DockOutcome>;
+  /** `say` hears its sentence in place of the note line (control/phoneVerbs.ts). */
+  outGraphic: (graphic: string, say?: (note: string) => void) => Promise<DockOutcome>;
   allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }, takes?: TakesCut) => Promise<void>;
   /** `named`: the cue a panel key was drawn for (control/panelActions.ts), held to as the selection's
    *  own cue is, for a layer whose cue the selection could not draw. */
@@ -467,8 +468,9 @@ export interface GraphicVerbs {
   /** AN AGENT'S PRESS (docs/work-specs/agent-operation/spec.md R20): the verb `press` calls at once is
    *  given up when `limit` aborts, its shared values included, and on air moves this page's PROGRAM only
    *  when the server's row comes back. Never another press.
-   *  `who` names it in a note; the phone page's own presses (control/phonePresses.ts) are the operator's: ''. */
-  under: <T>(limit: AbortSignal, press: () => Promise<T>, who?: string) => Promise<T>;
+   *  `who` names it in a note; the phone page's own presses (control/phonePresses.ts) are the operator's: ''.
+   *  `say` hears the press's own sentences in place of the note line. */
+  under: <T>(limit: AbortSignal, press: () => Promise<T>, who?: string, say?: (note: string) => void) => Promise<T>;
   /** Changes when a person here, or another screen, moves the graphic: a Take, Next, an event, an Out
    *  (R23). Not with an agent's own press. */
   movedBy: (graphic: string) => string;
@@ -555,17 +557,19 @@ const least = (min: number | undefined): { min?: number } => (min === undefined 
 
 export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, pageSender: () => VerbSender, readPage: () => GraphicPage): GraphicVerbs {
   /** The agent's press being made now, while its verb takes its sender (`under`). */
-  let pressing: { limit: AbortSignal; who: string } | null = null;
+  let pressing: { limit: AbortSignal; who: string; say?: (note: string) => void } | null = null;
   /** The page as a press sends with it, stamped with the stop generation of the press: a press
    *  still waiting for the one before it when the operator stops sending, or presses All out,
    *  never leaves (#2655 R7a). */
-  const sender = (): VerbSender => {
+  const sender = (say = pressing?.say): VerbSender => {
     const given = pageSender();
     const s = pressing ? { ...given, applyHere: undefined, stop: pressing.limit, limit: pressing.limit, limitWho: pressing.who } : given;
     // A press a later press of this page already replaced ends quietly: its note never reaches the
     // note line, so it neither shows nor clears another press's notice (#2655 R7).
     const note: VerbSender['note'] = (next) => {
-      if (next !== REPLACED_NOTE) s.note(next);
+      if (next === REPLACED_NOTE) return;
+      if (say && typeof next === 'string') say(next);
+      else s.note(next);
     };
     return { ...s, note, ...(io.stopGeneration ? { madeIn: io.stopGeneration() } : {}) };
   };
@@ -1121,7 +1125,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const countMoves = (items: readonly { graphic: string; msg: { t: string } }[]) => {
     for (const graphic of new Set(items.filter(({ msg }) => !movesNothing(msg)).map((item) => item.graphic))) moves.set(graphic, (moves.get(graphic) ?? 0) + 1);
   };
-  const under: GraphicVerbs['under'] = async (limit, press, who = 'The agent’s ') => {
+  const under: GraphicVerbs['under'] = async (limit, press, who = 'The agent’s ', say) => {
     // Its own stop beside the page's, each with the reason that says a copy may have landed.
     const both = new AbortController();
     const abort = () => both.abort(stoppedError());
@@ -1130,7 +1134,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (signals.some((s) => s.aborted)) abort();
     try {
       let made;
-      pressing = { limit: both.signal, who };
+      pressing = { limit: both.signal, who, say };
       try {
         made = press();
       } finally {
@@ -1684,7 +1688,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
 
   /** A named graphic's Out and what it came to, whichever cue holds it (a multiview card's row). */
-  const outGraphic = (graphic: string): Promise<DockOutcome> => clearOne(sender(), graphic);
+  const outGraphic: GraphicVerbs['outGraphic'] = (graphic, say) => clearOne(sender(say), graphic);
 
   /** Play a named graphic off air, if it is up. Removal goes through this first: the output page
    *  follows the LOG, so a graphic deleted while live would keep rendering on its layer. */
