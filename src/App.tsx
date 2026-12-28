@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 // NO OLD-EDITOR IMPORT, on purpose (owner, 2026-09-24). The old code editor (AppShell) was closed
 // then and deleted on 2026-10-17; nothing here may pull an editor shell (and Monaco behind it)
 // into the bundle every visitor downloads except the two surfaces below.
 import EditorFoundation from './components/editorFoundation/EditorFoundation';
 import AccountAuthoringGate from './components/AccountAuthoringGate';
+import OtherPageLoad from './components/draw/OtherPageLoad';
 import VideoAppShell from './components/video/VideoAppShell';
 import SendIn from './showchat/SendIn';
 import OldControlLink from './components/OldControlLink';
@@ -36,12 +37,16 @@ import { arrivingRecoveryLink, isRecoveryRequestUrl } from './backend/recoveryLi
 import { useDocKindStore } from './store/docKindStore';
 import { useTemplateStore } from './store/templateStore';
 import { parseRoute, useRouter, type Route } from './app/router';
+import { loadedToDraw } from './app/drawHash';
 import { practised } from './model/practicePage';
 import { RouteTitle } from './app/pageTitle';
 import { raiseStorageAlert } from './store/storageAlert';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import StorageHealthNotice from './components/StorageHealthNotice';
 import AccountSaveNotice from './components/AccountSaveNotice';
+
+const DrawPage = lazy(() => import('./components/draw/DrawPage'));
+const PictureWindow = lazy(() => import('./components/draw/PictureWindow'));
 
 /** The production page's own fault (components/PanelBoundary): the outputs never depend on this page. */
 const productionPage = (key: string, page: ReactNode) => (
@@ -393,6 +398,11 @@ export default function App() {
   if (isBackendConfigured() && (isRecoveryRequestUrl(params) || arrivingRecoveryLink().kind === 'token')) {
     return <PasswordRecoveryPage />;
   }
+
+  // DRAW ON A PICTURE, instead of the studio: a mixer shows the picture window to viewers, so none of
+  // the app's notices or dialogs may mount beside it (docs/work-specs/draw-on-picture/spec.md R12).
+  if ((route.view === 'draw') !== loadedToDraw) return <OtherPageLoad />;
+  if (route.view === 'draw') return <Suspense fallback={null}>{route.picture ? <PictureWindow /> : <DrawPage />}</Suspense>;
 
   // Routed surfaces: Home, a saved graphic's control panel, a production's page, the video
   // workspace and the new editor, all open to everyone, with no login wall (Era 5.6). Account
