@@ -30,6 +30,8 @@ export interface DockOutcome {
   note: string;
   /** No answer came: it may still commit. */
   uncertain?: true;
+  /** Late, with the server out of reach: not sent on (#4830). */
+  dropped?: true;
 }
 
 /** One cue's press, while it says something its air state does not. */
