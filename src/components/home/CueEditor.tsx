@@ -21,7 +21,6 @@ import { clockSettingFields } from '../../control/airState';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
-import { emptySaid } from '../../control/emptyFields';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { pictureMode, pictureShown, pictureTrial, showPicture } from '../../model/pictureTrial';
@@ -1666,7 +1665,7 @@ export default function CueEditor({
   ownReader,
   candidate,
   unread,
-  takeValues,
+  emptyOf,
   picker,
   typed = null,
   typedForm = null,
@@ -1761,8 +1760,8 @@ export default function CueEditor({
   candidate: CueCandidate | null;
   /** Why this cue's Take would air the graphic's sample in a connected field (#4119), or null. */
   unread: string | null;
-  /** The values a Take of the cue would air, over its own (#4831). */
-  takeValues: (cue: ShowCue, own: Record<string, string>) => Record<string, string>;
+  /** What a Take of the cue would air its graphic without (#4831), by its values as typed. */
+  emptyOf: (cue: ShowCue, own: Record<string, string>) => string | null;
   /** Which person the cue shows (E7.2a), null when no collection serves its graphic. */
   picker: CandidatePicker | null;
   /** The typed data switch (E1.2a), null when the cue's graphic declares no OGraf schema. */
@@ -1813,8 +1812,7 @@ export default function CueEditor({
    *  by itself. Undo brings back every cell nobody has written in since. */
   const buttons = eventButtons(poolGraphic.template.js);
   const clockSetting = clockSettingFields(poolGraphic.template.html, poolGraphic.template.js);
-  const willAir = takeValues(editingCue, editingView.values);
-  const emptyNote = editingCue.typed === undefined && emptySaid(poolGraphic.template.html, (key) => String(willAir[key] ?? descriptorByKey.get(key)?.defaultValue ?? ''));
+  const emptyNote = emptyOf(editingCue, editingView.values);
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {

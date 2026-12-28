@@ -3517,6 +3517,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     ...Object.fromEntries(unreadOf(cue, cueGraphicName(cue) ?? '', values).filter((f) => sourceIdOf(bindings?.[cueGraphicName(cue) ?? '']?.[f.key])).map((f) => [f.key, ''])),
     ...candidateOverlay(cue),
   });
+  /** What a Take of this cue would air a graphic without (#4831), or null. Not while a field waits for its
+   *  source: its Take is refused then, and says why (`unreadOf`). `values`: the cue's own, as typed. */
+  const emptyOf = (cue: ShowCue, values: Record<string, string>): string | null => {
+    const graphic = cue.typed === undefined ? show?.graphics.find((g) => g.id === cue.sourceId) : undefined;
+    if (!graphic) return null;
+    let airs: Record<string, string> | undefined;
+    const said = emptySaid(graphic.template.html, (key) => (airs ??= takeValuesOf(cue, values))[key] ?? graphic.template.fields.find((f) => f.field === key)?.value ?? '');
+    return said && unreadOf(cue, graphic.name, values).length === 0 ? said : null;
+  };
   // The PREVIEW settles with bound fields overlaid too, for the same reason Take does: the
   // monitor has to show what a Take would actually put on air, not the cue's prepared value. The
   // monitor reads the cue's values from the draft itself (D12) and settles them through this.
@@ -4709,11 +4718,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     empty: Object.fromEntries(
       pinnedItemsOf(show?.profile).flatMap((p) => {
-        const cue = p.kind === 'cue' ? cues.find((c) => c.id === p.id && c.typed === undefined) : undefined;
-        const template = cue && show?.graphics.find((g) => g.id === cue.sourceId)?.template;
-        if (!cue || !template) return [];
-        const airs = () => takeValuesOf(cue, cueDraft.view(cue).values);
-        const said = emptySaid(template.html, (key) => airs()[key] ?? template.fields.find((f) => f.field === key)?.value ?? '');
+        const cue = p.kind === 'cue' ? cues.find((c) => c.id === p.id) : undefined;
+        const said = cue && emptyOf(cue, cueDraft.view(cue).values);
         return said ? [[cue.id, said]] : [];
       }),
     ),
@@ -7407,7 +7413,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             ownReader={ownReaderOf(poolGraphic)}
             candidate={candidateOf(editingCue)}
             unread={unreadReasonOf(editingCue, poolGraphic.name)}
-            takeValues={takeValuesOf}
+            emptyOf={emptyOf}
             picker={candidatePicker(editingCue)}
             typed={typedSwitch(editingCue)}
             typedForm={typedFormOf(editingCue)}
@@ -7737,6 +7743,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         pinnedItems={pinnedItemsOf(show.profile)}
         onPinItem={writePinItem}
         takeValues={takeValuesOf}
+        emptyOf={emptyOf}
         typedSummaryOf={(cue) => typedSummaries.get(cue.id) ?? null}
         accentPreview={accentPreview?.productionId === show.id ? accentPreview : null}
         onAccentPreview={(cueId, color) => setAccentPreview(color ? { productionId: show.id, cueId, color } : null)}

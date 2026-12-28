@@ -1,7 +1,8 @@
 // WHETHER THE BACKEND CAN BE REACHED AT ALL, whatever state it is in (#4830,
 // docs/work-specs/live-publishing/evidence/fix-4830.md L3). The health address does not use the
-// database, and `no-cors` lets a gateway's error page without CORS headers count: any response means
-// the connection works. Only silence, or no network, is a no.
+// database, and `no-cors` lets a gateway's error page without CORS headers count: any response
+// means the connection works. Only silence, no network, or a page that forbids being read from another
+// site (Cross-Origin-Resource-Policy, which a browser reports like silence) is a no.
 
 import { loadBackendConfig } from './config';
 

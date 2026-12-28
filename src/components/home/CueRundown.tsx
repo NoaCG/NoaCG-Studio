@@ -28,7 +28,6 @@ import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
-import { emptySaid } from '../../control/emptyFields';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
@@ -179,6 +178,7 @@ export default function CueRundown({
   onPin,
   onePin,
   takeValues,
+  emptyOf,
   typedSummaryOf,
   accentPreview,
   onAccentPreview,
@@ -263,6 +263,8 @@ export default function CueRundown({
   /** The values a Take of a cue would air, given its own: its row and the find read those, so a
    *  connected field or a live candidate (E7.1) never shows the cue's prepared text (#4123). */
   takeValues: (cue: ShowCue, own: Record<string, string>) => Record<string, string>;
+  /** What a Take of a cue would air its graphic without (#4831), by its values as typed. */
+  emptyOf: (cue: ShowCue, own: Record<string, string>) => string | null;
   /** A cue with typed OGraf data names itself from those values (E2.1, control/ografForm.ts
    *  `typedSummary`, which leaves out what the schema marks `hidden`); null for any other cue. */
   typedSummaryOf?: (cue: ShowCue) => string | null;
@@ -541,17 +543,6 @@ export default function CueRundown({
       .filter(Boolean)
       .slice(0, 2)
       .join(' · ') || cueGraphic || '';
-  };
-
-  /** What the cue would go on air without, in a graphic that says it makes no sense so (#4831). */
-  const emptyOf = (cue: ShowCue): string | null => {
-    const graphic = cue.typed === undefined ? graphicByPoolId.get(cue.sourceId) : undefined;
-    if (!graphic) return null;
-    let shown: Record<string, string> | undefined;
-    return emptySaid(graphic.template.html, (key) => {
-      shown ??= takeValues(cue, viewOf(typed, cue).values);
-      return shown[key] ?? wordFields.get(graphic.id)?.find((d) => d.key === key)?.defaultValue ?? '';
-    });
   };
 
   // ── THE FIND (docs/work-specs/show-control-surfaces/spec.md AC-4): `/` or Ctrl+K puts the caret
@@ -1295,7 +1286,7 @@ export default function CueRundown({
           const timedAuto = cueArms && cueGraphic && cue.auto ? readAuto(cue) : null;
           const armingArm = !cueIsLive ? armedBy?.get(cue.id) : undefined;
           const adjusted = adjustedSays(poolEntry?.adjust, cue.adjust);
-          const empty = emptyOf(cue);
+          const empty = emptyOf(cue, view.values);
           const rowMenuId = row.id;
           const inFolder = !!row.folderId;
           const ownFolder = row.folderId ? rundown.folders.get(row.folderId) : undefined;

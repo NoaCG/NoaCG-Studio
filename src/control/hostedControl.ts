@@ -1959,7 +1959,8 @@ export function subscribeStillSending(listener: () => void): () => void {
 
 /** Per production slug and graphic, the presses of this page on the numbered road still out (sent
  *  or waiting in their lane), each with what ends it: a later press that REPLACES the graphic ends
- *  every earlier one there (#2655 R7, newest wins). Ending one stops further attempts and ends a
+ *  every earlier one there (#2655 R7, newest wins), but a Play that may be dropped ends no press made
+ *  only of Outs (`outs`, #4830 L7). Ending one stops further attempts and ends a
  *  wait in its lane; an attempt already on its way gets its answer, as before. All out is never
  *  in here: no later press ends the panic control. */
 const laneEnders = new Map<string, Map<() => void, { outs: boolean }>>();
