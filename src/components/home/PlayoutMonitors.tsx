@@ -69,7 +69,7 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
   const draw = useCallback(() => {
     const f = latest.current;
     const win = ref.current?.contentWindow;
-    postPreviewCmd(win, { cmd: 'style', vars: f.style?.vars ?? null, faces: f.style?.faces ?? '' });
+    postPreviewCmd(win, { cmd: 'style', vars: f.style?.vars ?? null, faces: f.style?.faces ?? '', logo: f.style?.logo });
     postPreviewCmd(win, { cmd: 'settle', data: f.settle });
     if (f.snap) postPreviewCmd(win, snapCommand(f.snap));
   }, []);
@@ -389,7 +389,7 @@ export default function PlayoutMonitors({
     const want = styleRef.current?.id ?? '';
     if (want === styleSent.current) return;
     styleSent.current = want;
-    postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'style', vars: styleRef.current?.vars ?? null, faces: styleRef.current?.faces ?? '' });
+    postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'style', vars: styleRef.current?.vars ?? null, faces: styleRef.current?.faces ?? '', logo: styleRef.current?.logo });
   }, []);
   useEffect(() => {
     postStyle();

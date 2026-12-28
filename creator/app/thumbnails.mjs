@@ -1,7 +1,7 @@
 // The small pictures above the large one: each graphic is played once out of sight, at its own size.
 import { BrowserWindow, session } from 'electron';
 import { firstPlay, only } from './frames.mjs';
-import { playOnce } from './outside.mjs';
+import { LISTENS } from '../src/serve.mjs';
 
 const WIDTH = 300; // twice what the page shows, for sharp screens
 const QUIET = 700; // files often change several at a time
@@ -14,8 +14,9 @@ export class Thumbnails {
   #busy = false;
   #closed = false;
 
-  /** @param {(width: number, height: number) => BrowserWindow} window opens one out of sight */
-  constructor(onChange, window) { Object.assign(this, { onChange, window }); }
+  /** @param {(width: number, height: number) => BrowserWindow} window opens one out of sight
+   *  @param {(page: object, graphic: object) => Promise<unknown>} play plays one that was made elsewhere */
+  constructor(onChange, window, play) { Object.assign(this, { onChange, window, play }); }
 
   /** The newest picture of each graphic, as an address for an image. */
   of(graphic) { return this.#kept.get(graphic.origin)?.picture ?? null; }
@@ -23,10 +24,11 @@ export class Thumbnails {
   /** Takes what is new or changed, one at a time. */
   follow(graphics) {
     for (const origin of this.#kept.keys()) if (!graphics.some((one) => one.origin === origin)) this.#kept.delete(origin);
-    for (const { origin, address: url, changes: stamp, width, height, elsewhere } of graphics) {
+    for (const graphic of graphics) {
+      const { origin, changes: stamp } = graphic;
       const kept = this.#kept.get(origin);
       if (kept?.stamp === stamp) continue;
-      this.#kept.set(origin, { stamp, picture: kept?.picture ?? null, due: Date.now() + QUIET, url, width, height, elsewhere });
+      this.#kept.set(origin, { stamp, picture: kept?.picture ?? null, due: Date.now() + QUIET, graphic });
     }
     void this.#work();
   }
@@ -67,12 +69,13 @@ export class Thumbnails {
     this.#busy = false;
   }
 
-  async #take({ url, width, height, elsewhere }) {
+  async #take({ graphic }) {
+    const { address, width, height, elsewhere } = graphic;
     this.#window ??= this.window(width, height);
     const { webContents } = this.#window;
     this.#window.setContentSize(width, height);
-    await this.#window.loadURL(url);
-    if (elsewhere) await playOnce(webContents, { elsewhere });
+    await this.#window.loadURL(address);
+    if (elsewhere) await this.play(webContents, graphic);
     else await webContents.executeJavaScript(firstPlay());
     // Some come in later than others, and a busy computer is slower.
     for (let left = 3; ; left -= 1) {
@@ -88,8 +91,7 @@ export class Thumbnails {
 /** Windows that nobody sees, for the pictures. They keep nothing.
  *  @param {() => string[]} origins as for `closed`
  *  @returns {(width: number, height: number) => BrowserWindow} */
-export function outOfSight(origins) {
-  const own = session.fromPartition('creator-thumbnails');
+export function outOfSight(origins, own = session.fromPartition('creator-thumbnails')) {
   closed(own, origins);
   return (width, height) => {
     const window = new BrowserWindow({
@@ -102,6 +104,16 @@ export function outOfSight(origins) {
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     return window;
   };
+}
+
+/** The same for the window that looks for the fields of a page. Nothing that a page stores there reaches another
+ *  one, and its requests say where they come from.
+ *  @returns {(width: number, height: number) => Promise<BrowserWindow>} */
+export function listener(origins) {
+  const own = session.fromPartition('creator-listening');
+  const open = outOfSight(origins, own);
+  own.webRequest.onBeforeSendHeaders(({ requestHeaders }, done) => done({ requestHeaders: { ...requestHeaders, [LISTENS]: '1' } }));
+  return async (...size) => { await own.clearStorageData(); return open(...size); };
 }
 
 /** A graphic gets no camera, no notifications and no downloads, and nothing fetches dictionaries.

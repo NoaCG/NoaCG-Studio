@@ -89,11 +89,12 @@ export class Stage {
     for (const [name, one] of [...this.#shown]) await this.#end(name, one);
   }
 
-  /** A template from elsewhere can get another name without a change of its files. */
+  /** A template from elsewhere can get another name, or a field by hand, without a change of its files. */
   #name(one, note) {
-    if (!note || note.title === one.about.title) return;
+    if (!note || (note.title === one.about.title && JSON.stringify(note.fields) === JSON.stringify(one.note.fields))) return;
     one.note = note;
     one.about.title = note.title;
+    one.about.elsewhere = { ...one.about.elsewhere, fields: note.fields };
     this.onChange();
   }
 
@@ -146,8 +147,8 @@ export class Stage {
     };
   }
 
-  #asTemplate({ format, top = '', out = [], zip }, { title, width, height, manifest }) {
-    return { title, width, height, entry: null, panel: false, elsewhere: { format, manifest, out: out.map((name) => (name.startsWith(top) ? name.slice(top.length) : name)), came: Boolean(zip) } };
+  #asTemplate({ format, top = '', out = [], zip, fields }, { title, width, height, manifest }) {
+    return { title, width, height, entry: null, panel: false, elsewhere: { format, manifest, fields, out: out.map((name) => (name.startsWith(top) ? name.slice(top.length) : name)), came: Boolean(zip) } };
   }
 
   /** The preview tells its page of every change. Here the window is that page. */

@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { buildOutputPayload, type OutputPayload } from '../../control/hostedControl';
-import { lookImportedFace } from '../../control/productionLook';
+import { lookFiles } from '../../control/productionLook';
 import PayloadStage, { type PayloadStageHandle } from './PayloadStage';
 import type { GraphicDoc } from '../../model/library';
 import type { Show } from '../../model/shows';
@@ -19,7 +19,7 @@ export type ProgramStageHandle = PayloadStageHandle;
 
 /**
  * The production's own output payload, built from the LOCAL show, and the production look's
- * imported face: what PROGRAM draws, and what the multiview's cards scope (control/multiview.ts).
+ * own files: what PROGRAM draws, and what the multiview's cards scope (control/multiview.ts).
  */
 export function useLocalPayload(show: Show | null, library: GraphicDoc[], enabled = true): { payload: OutputPayload | null; error: string | null; faceAsset: (src: string) => string | null } {
   const [payload, setPayload] = useState<OutputPayload | null>(null);
@@ -52,13 +52,13 @@ export function useLocalPayload(show: Show | null, library: GraphicDoc[], enable
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poolSignature, library]);
 
-  // The production look's imported face, read when a style names it: the payload above is built
+  // The production look's own files, read when a style names it: the payload above is built
   // once per pool, and a look turned on later must reach PROGRAM without reloading what airs.
   const showRef = useRef(show);
   showRef.current = show;
   const faceAsset = (src: string) => {
-    const own = showRef.current ? lookImportedFace(showRef.current) : null;
-    return own && own.asset.path === src && typeof own.asset.data === 'string' ? own.asset.data : null;
+    const data = lookFiles(showRef.current).find((a) => a.path === src)?.data;
+    return typeof data === 'string' ? data : null;
   };
 
   return { payload, error, faceAsset };

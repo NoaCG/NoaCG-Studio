@@ -35,7 +35,7 @@ import {
 import type { ControlEventRow, OutputGraphicSpec, OutputPayload } from '../control/hostedControl';
 import type { ControlMessage } from '../control/controlModel';
 import { frameCss, isIdentity, MEASURE_QUALIFY, placedAppearance, readAppearance, samePlace, styleKey, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
-import { facesCss } from '../control/cueStyle';
+import { documentStyle, hasStyle } from '../control/cueStyle';
 import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
 import { ografLoadData, type OgrafOutcome } from '../control/ografOutcome';
@@ -74,6 +74,9 @@ export interface OutputStage {
   onSound(cb: (graphic: string) => void): void;
   /** Mute catch-up execution without changing the picture; restore current loops once. */
   setSoundQuiet(quiet: boolean): void;
+  /** A published version arrived whose files `faceAsset` now answers: a graphic whose applied look
+   *  names a logo this output did not hold is told its style again, with the picture in it. */
+  restyle(): void;
   /** Route one command to its graphic's document. Unknown graphics and the log's status rows
    *  ('cue'/'staged'/'live') are ignored, so a caller can feed rows straight through. `at`, the
    *  row's position, asks for its outcome (`onOutcome`): exactly one per command (live-publishing
@@ -259,7 +262,7 @@ export interface OutputStageOptions {
   ografReplaced?: Record<string, string>;
   /** An imported face's bytes this stage's payload does not hold, by path, read when a style names
    *  it: the production page's PROGRAM monitor, whose payload is built once per pool, hands the
-   *  production look's own face in here, so a look turned on later reaches it with no rebuild. */
+   *  production look's own files in here, so a look turned on later reaches it with no rebuild. */
   faceAsset?: (src: string) => string | null;
   /** A graphic was sent another place or size than the one it held: `look`, as sent. */
   onPlaced?: (graphic: string, look: AppliedAppearance) => void;
@@ -364,6 +367,8 @@ export function createOutputStage(
     whenLoaded: Promise<void>;
     /** The style its document was last told (control/cueAdjust.ts `styleKey`), '' for none. */
     styled?: string;
+    /** Its style names a logo this output holds no picture for yet (`restyle`). */
+    lacksLogo?: boolean;
   }
 
   /** Each graphic's current frame, by key. */
@@ -422,9 +427,15 @@ export function createOutputStage(
   const paintStyle = (frame: Frame, alone = false) => {
     const look = appearances.get(frame.key);
     const key = styleKey(look);
-    if ((frame.styled ?? '') === key) return;
+    // A logo whose picture this output did not hold yet is told again once it does (`restyle`).
+    const lacked = frame.lacksLogo === true;
+    if ((frame.styled ?? '') === key && !lacked) return;
+    const style = documentStyle(look, (src) => assetData(frame.key, src));
+    const lacks = !!look?.logo && !style.logo;
+    if ((frame.styled ?? '') === key && lacks) return;
     frame.styled = key;
-    postTo(frame, { cmd: 'style', vars: look?.vars ?? null, faces: facesCss(look?.fonts, (src) => assetData(frame.key, src)), ...(alone ? { alone: true } : {}) });
+    frame.lacksLogo = lacks;
+    postTo(frame, { cmd: 'style', ...style, ...(alone ? { alone: true } : {}) });
   };
   const overflow = new Map<string, string[]>();
   const motion = new Map<string, number>();
@@ -1213,12 +1224,12 @@ export function createOutputStage(
       const capMs = deadline - Date.now();
       if (!frame || capMs <= 0) return null;
       const template = templateFromSpec(frame.spec);
-      const styled = !!look && (!!look.vars || !!look.fonts);
+      const styled = hasStyle(look);
       const box = await measureDocument({
         srcdoc: composeDocument(template, { liveControl: true }),
         size: template.resolution,
         values,
-        style: styled ? { vars: look.vars ?? null, faces: facesCss(look.fonts, (src) => assetData(graphic, src)) } : null,
+        style: styled ? documentStyle(look, (src) => assetData(graphic, src)) : null,
         capMs,
         invisible: true,
       }, MEASURE_QUALIFY);
@@ -1264,6 +1275,11 @@ export function createOutputStage(
   return {
     sounds,
     onSound: cb=>soundCbs.push(cb),
+    restyle: () => {
+      frames.forEach((frame) => {
+        if (frame.lacksLogo) paintStyle(frame, true);
+      });
+    },
     setSoundQuiet: (on) => {
       quiet = on;
       for (const frame of frames.values()) postTo(frame, { cmd: 'sound-quiet', on: on || frame.hidden });

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import JSZip from 'jszip';
-import { isForeign, keepZip, knownIn, leftOut, outAgain, strangeIn, templatesIn, topOf, touchesForeign } from '../src/elsewhere.mjs';
+import { asksFor, formOf, inLetters, isForeign, keepZip, knownIn, leftOut, outAgain, sorted, strangeIn, topOf, touchesForeign } from '../src/elsewhere.mjs';
 import { readZip } from '../src/zip.mjs';
 
 let root;
@@ -18,7 +18,7 @@ const zipOf = (files, options = {}) => {
   for (const [name, data] of Object.entries(files)) zip.file(name, data, { createFolders: false, ...options });
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', platform: 'UNIX' });
 };
-const found = (files) => templatesIn(Object.keys(files), (name) => files[name]).map(({ format, at, title }) => [format, at, title]);
+const found = (files) => sorted(Object.keys(files), (name) => files[name]).templates.map(({ format, at, title }) => [format, at, title]);
 const page = (definition, rest = '') => `<html><head><title>From the title</title>${rest}<script>window.SPXGCTemplateDefinition = ${definition};</script></head><body></body></html>`;
 
 test('a ZIP that wants more than its place is refused as a whole', async () => {
@@ -114,11 +114,10 @@ test('what NoaCG made opens as before', () => {
 
 test('what tells an agent what to do stays out, and so do programs', () => {
   const names = ['a.html', 'CLAUDE.md', 'x/claude.local.md', '.claude/settings.json', '.mcp.json', 'x/.git/config', '_agents/one.md', 'AGENTS.override.md', 'Gemini.md', 'run.bat', 'x/node_modules/y/z.js', '__MACOSX/._a.html', '.DS_Store', 'Thumbs.db', 'agents.html'];
-  assert.deepEqual(leftOut(names, true).told, names.slice(1, 11));
-  assert.deepEqual(leftOut(names, false).told, names.slice(1, 9));
-  assert.deepEqual(leftOut(names, true).out, names.slice(1, 14));
+  assert.deepEqual(leftOut(names).told, names.slice(1, 11));
+  assert.deepEqual(leftOut(names).out, names.slice(1, 14));
   // Letters that a computer can take for the plain ones.
-  assert.deepEqual(leftOut(['AGENT\u017f.md', 'run.p\u017f1'], true).told, ['AGENT\u017f.md', 'run.p\u017f1']);
+  assert.deepEqual(leftOut(['AGENT\u017f.md', 'run.p\u017f1']).told, ['AGENT\u017f.md', 'run.p\u017f1']);
   assert.deepEqual([topOf(['p/a', 'p/b/c']), topOf(['p/a', 'q']), topOf(['a']), topOf([])], ['p/', '', '', '']);
 });
 
@@ -126,7 +125,7 @@ test('it goes out as the very file that came, and after a change with only that 
   const [store, folder] = [path.join(root, 'store'), path.join(root, 'graphic')];
   const files = { 'pack/a.html': page('{}'), 'pack/css/a.css': 'a{}', 'pack/old.js': '1', 'pack/run.bat': 'x', 'pack/desktop.ini': 'y' };
   const came = await zipOf(files);
-  const { out } = leftOut(Object.keys(files), true);
+  const { out } = leftOut(Object.keys(files));
   const note = { zip: await keepZip(store, came), top: 'pack/', out };
   for (const [name, data] of await readZip(came)) if (!out.includes(name)) { const at = path.join(folder, name.slice(5)); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, data); }
   // Windows writes this one by itself.
@@ -199,4 +198,63 @@ test('a page made to be slow to read is read at once', () => {
   const began = performance.now();
   assert.deepEqual(found({ 'a.html': '<script '.repeat(200_000) }), []);
   assert.ok(performance.now() - began < 2000);
+});
+
+const CALLS = '<script>const play = () => {}; window["update"] = (text) => {};</script>';
+
+test('a page counts only where nothing says more, and those for playout come first', () => {
+  const look = (files) => { const { templates, pages, ours } = sorted(Object.keys(files), (name) => files[name]); return [...[templates, pages].map((all) => all.map(({ at }) => at)), ours]; };
+  const files = { 'about.html': '<title>About &amp; more</title>', 'strap.htm': CALLS, 'controlpanel.html': CALLS, 'far/bug.html': '<script src="../js/bug.js"></script>', 'js/bug.js': 'webcg.on("play", go)', 'gdd.html': '<script name="graphics-data-definition">{}</script>' };
+  const pages = ['strap.htm', 'far/bug.html', 'gdd.html', 'about.html'];
+  assert.deepEqual(look(files), [[], pages, []]);
+  assert.deepEqual(sorted(['about.html'], () => files['about.html']).pages, [{ format: 'html', at: 'about.html', title: 'About & more' }]);
+  // One of the two functions is in many a page with a video in it.
+  assert.deepEqual(look({ 'a.html': '<script>function play() { video.play(); } if (window.update == null) go()</script>', 'b.html': CALLS })[1], ['b.html', 'a.html']);
+  assert.deepEqual(look({ ...files, 'spx/a.html': page('{}') }), [['spx/a.html'], pages, []]);
+  assert.deepEqual(look({ ...files, 'x/a.html': '<meta name="noacg-project-format">', 'x/css/template.css': '', 'x/js/template.js': '' }), [[], pages, ['x/a.html']]);
+});
+
+test('a page is read in the letters that it has', () => {
+  const words = 'Päivä „1“ €';
+  const old = Buffer.from([0x50, 0xe4, 0x69, 0x76, 0xe4, 0x20, 0x84, 0x31, 0x93, 0x20, 0x80]);
+  const [little, big] = [Buffer.from(`\ufeff${words}`, 'utf16le'), Buffer.from(`\ufeff${words}`, 'utf16le').swap16()];
+  for (const bytes of [Buffer.from(words), Buffer.from(`\ufeff${words}`), old, little, big]) assert.equal(inLetters(bytes), words);
+  assert.equal(inLetters(old, 'windows-1252'), words);
+  assert.equal(inLetters(old, 'no such letters'), words);
+  assert.equal(inLetters(Buffer.concat([Buffer.from(words), Buffer.from([0xe4])])), `${words}\ufffd`, 'one broken letter does not change the others');
+  for (const text of ['“HYVÄ” päivää Jyväskylä', '«CAFÉ» à Orléans, été']) assert.equal(inLetters(Buffer.from([...text].map((sign) => ({ '“': 0x93, '”': 0x94 })[sign] ?? sign.charCodeAt(0)))), text, 'two old letters that look like one of today');
+  assert.equal(inLetters(Buffer.concat([Buffer.from('<meta charset="iso-8859-5">'), Buffer.from([0xb4])])).at(-1), 'Д');
+  assert.equal(inLetters(Buffer.alloc(0)), '');
+});
+
+test('beside such a page every other counts that is new and not in NoaCG’s form, and a real template goes first', () => {
+  const put = (name, data) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), data); };
+  for (const name of ['came', 'copy', 'mine']) put(`${name}/a.html`, CALLS);
+  put('pack/index.html', CALLS);
+  put('pack/spx/a.html', page('{ "description": "A" }'));
+  put('page/a.html', '<p>Only words</p>');
+  for (const [name, words] of [['a.html', '<meta name="noacg-project-format">'], ['css/template.css', ''], ['js/template.js', ''], ['more/b.html', CALLS]]) put(`made/${name}`, words);
+  assert.deepEqual(Object.keys(strangeIn(root)), ['pack'], 'a folder that is opened is not looked through for pages');
+  const note = (format) => ({ format, at: 'a.html', title: 'A' });
+  const known = (format) => Object.entries(knownIn(root, { elsewhere: { came: note(format) }, ours: ['mine'] }).elsewhere).map(([name, one]) => [name, one.format, one.at]);
+  assert.deepEqual(known('spx'), [['came', 'spx', 'a.html'], ['pack', 'spx', 'spx/a.html']]);
+  assert.deepEqual(known('html'), [['came', 'html', 'a.html'], ['copy', 'html', 'a.html'], ['pack', 'spx', 'spx/a.html'], ['page', 'html', 'a.html']]);
+  assert.deepEqual([undefined, {}, { a: note('ograf') }, { a: note('ograf'), b: note('html') }].map(formOf), [1, 2, 2, 3]);
+});
+
+test('a single page goes out as one, and as a ZIP when files came beside it', async () => {
+  const [store, folder] = [path.join(root, 'store'), path.join(root, 'graphic')];
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'a.html'), CALLS);
+  const note = { zip: await keepZip(store, await zipOf({ 'a.html': CALLS })), single: true };
+  const out = async () => { const { bytes, same, page: one, changed, added } = await outAgain(folder, note, store); return [one ? String(bytes) : [...(await readZip(bytes)).keys()], same, changed, added]; };
+  assert.deepEqual(await out(), [CALLS, true, [], []]);
+  fs.writeFileSync(path.join(folder, 'a.html'), '<p>');
+  assert.deepEqual(await out(), ['<p>', false, ['a.html'], []]);
+  fs.writeFileSync(path.join(folder, 'a.css'), '');
+  assert.deepEqual(await out(), [['a.html', 'a.css'], false, ['a.html'], ['a.css']]);
+});
+
+test('a page names the files that lie beside it, and no address', () => {
+  assert.deepEqual(asksFor('<link rel="stylesheet" href="css/a.css?1"><script src=\'js/a%20b.js\'></script><img alt="" src=logo.png><img src="logo.png"><script src="https://cdn.example/x.js"></script><img src="data:image/png;base64,x"><img src="../up.png"><a href="other.html">'), ['css/a.css', 'js/a b.js', 'logo.png']);
 });

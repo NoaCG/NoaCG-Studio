@@ -28,7 +28,7 @@ export interface MeasureDocument {
   size: { width: number; height: number };
   values: Record<string, string>;
   /** The type and colour to draw in first (previewProtocol.ts `style`), or none. */
-  style: { vars: Record<string, string> | null; faces: string } | null;
+  style: { vars: Record<string, string> | null; faces: string; logo?: { field: string; data: string } } | null;
   /** How long the whole measurement may take before it answers null. */
   capMs: number;
   /** Paint nothing, even a speck, and start no media (an output's window is the picture). */
@@ -96,7 +96,7 @@ export function measureDocument<M>(job: MeasureDocument, qualify: Qualify<M>): P
       // queue lets a settle through after 400 ms, and a box measured in the fallback face would be
       // stored as this style's.
       if (!job.style) return settle();
-      postPreviewCmd(iframe.contentWindow, { cmd: 'style', vars: job.style.vars, faces: job.style.faces });
+      postPreviewCmd(iframe.contentWindow, { ...job.style, cmd: 'style' });
     });
     iframe.srcdoc = job.srcdoc;
     document.body.appendChild(iframe);
