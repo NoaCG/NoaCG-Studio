@@ -1033,9 +1033,16 @@ function draw() {
 let project = null;
 /** The project that was left last, and what was on the picture. */
 let left = null;
+/** What is written and not sent yet, for each project. The program keeps it too, for the next start. */
 const drafts = new Map();
+const keepDraft = (id, text) => {
+  if ((drafts.get(id) ?? '') === text) return;
+  drafts.set(id, text);
+  void creator.do('draft', id, text).catch(() => { /* it is still here until Creator closes */ });
+};
+by('message').addEventListener('input', () => { if (project) keepDraft(project, by('message').value); });
 /** Puts a text back into the message of a project that is not on the screen any more. */
-const keepFor = (id, text) => { drafts.set(id, [text, drafts.get(id)].filter(Boolean).join('\n')); };
+const keepFor = (id, text) => keepDraft(id, [text, drafts.get(id)].filter(Boolean).join('\n'));
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
 const goBack = () => { if (backTo()) void act('open', left.id); };
 creator.onView((next) => {
@@ -1046,8 +1053,9 @@ creator.onView((next) => {
   if (other) {
     leaveSpeech();
     // What is written stays with its project.
-    if (project) drafts.set(project, by('message').value);
+    if (project) keepDraft(project, by('message').value);
     project = view.project?.id;
+    if (project && !drafts.has(project)) drafts.set(project, view.draft);
     by('message').value = drafts.get(project) ?? '';
     ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
     selected = null;
@@ -1060,6 +1068,8 @@ creator.onView((next) => {
   }
   hearSignIn();
   draw();
+  // Sent, or put back without a key.
+  if (project) keepDraft(project, by('message').value);
   if (other) begin();
 });
 creator.onNews((news) => say(news, () => act('open', news.project)));
@@ -1122,6 +1132,8 @@ const send = async () => {
   if (!text) return;
   if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
   by('message').value = '';
+  // Before it goes, so that it is never both sent and still to be sent.
+  keepDraft(project, '');
   spokenSent();
   const of = project;
   const who = chosenMakers();
@@ -1136,6 +1148,7 @@ const send = async () => {
   // It was refused before it was sent: the words are not lost, and stay with their project.
   if (of !== project) return keepFor(of, text);
   by('message').value = [text, by('message').value].filter(Boolean).join('\n');
+  keepDraft(project, by('message').value);
   wantVersions(Boolean(three), three);
   if (about.fresh) clear();
 };
