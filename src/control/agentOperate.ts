@@ -245,7 +245,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
         if (wave > 0) await new Promise((resolve) => setTimeout(resolve, BURST_WINDOW_MS));
         done.push(...(await Promise.all(up.filter((_, i) => waves[i] === wave).map((g) => send(() => page.verbs.outGraphic(g, undefined, made))))));
       }
-      const failed = done.find((r) => !r.ok);
+      const failed = done.find((r) => !r.ok && !r.replaced);
       return failed ? said(failed.uncertain ? 'unknown' : 'failed', failed.note) : said('ran');
     }
     if (press.verb === 'action') {

@@ -1321,7 +1321,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
   /** Each graphic's newest Take that was sent, whoever made it, by press order. A refused one holds no place. */
   const takesPressed = new Map<string, number>();
-  /** Its cue. */
+  /** The cue of the Take sent last: not the newest press where a pressed Take followed a timed one (T5). */
   const lastTaken = new Map<string, string>();
   /** The same, of the Takes somebody pressed: only these end a pressed Take that still waits (T4, T5). */
   const handTakes = new Map<string, number>();
@@ -1397,10 +1397,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Its Outs would take a graphic of another OBS scene off: refused whole, nothing sent (AC-2).
     const clash = p.sceneOf ? (crossSceneLayerMates(graphic, peers, p.sceneOf)[0] ?? null) : null;
     if (clash) return { ok: false, note: crossSceneRefusal(cue.label, clash, p.layerOf?.(graphic) ?? null) };
-    if (order > (takesPressed.get(graphic) ?? 0)) {
-      takesPressed.set(graphic, order);
-      lastTaken.set(graphic, cue.id);
-    }
+    newest(takesPressed, graphic, order);
+    lastTaken.set(graphic, cue.id);
     if (byHand) newest(handTakes, graphic, s.folder ?? order);
     // A Take that takes another graphic off its layer carries no place hint: an output would clear
     // that graphic at once and hold this one for its measurement, leaving the layer blank meanwhile.
@@ -1760,6 +1758,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const outOf: GraphicVerbs['outOf'] = (cueIds, press = pressed()) => {
     for (const id of cueIds) newest(outs.cues, id, press);
   };
+  /** One command of a press (`made`), an Out: somebody took the graphic since, and that cue stands there. */
+  const takenSince = (graphic: string, made?: number) => made !== undefined && (handTakes.get(graphic) ?? 0) > made && onLayer(graphic) === lastTaken.get(graphic);
   const allOutPressed = () => (outs.all = pressed());
 
   /** WHETHER AN OUT MADE FOR ONE CUE GOES (fix-4863.md G1, G2). It waits only while this page's own press
@@ -1806,6 +1806,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (action === 'out') {
       if (ready) {
         outPressed(s.press, graphic);
+        if (takenSince(graphic, made)) return notLanded(REPLACED_NOTE, { replaced: true });
         return clearOne({ ...s, dropLate: ready }, graphic);
       }
       newest(outs.cues, cue.id, s.press);
@@ -1850,7 +1851,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const outGraphic: GraphicVerbs['outGraphic'] = (graphic, say, made) => {
     const s = sender(say);
     outPressed(made ?? s.press, graphic);
-    return clearOne(s, graphic);
+    return takenSince(graphic, made) ? Promise.resolve(notLanded(REPLACED_NOTE, { replaced: true })) : clearOne(s, graphic);
   };
 
   /** All out's rows: what is up first, then what a folder may still send. */

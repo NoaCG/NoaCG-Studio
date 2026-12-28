@@ -6476,3 +6476,41 @@ test('#4878: of two timed Takes that wait the later one airs last', async () => 
   await release(r);
   assert.equal(plays(r).length, 1);
 });
+
+test('#4878: a late Out of a Ready or of an agent\'s All out leaves a graphic taken since, unless that Take failed', async () => {
+  for (const out of [(r, made) => r.verbs.press(graphicCue('c0', 'Strap'), 'out', 'ready', made), (r, made) => r.verbs.outGraphic('Strap', undefined, made)]) {
+    for (const failed of [false, true]) {
+      const r = rig({ liveCue: { Strap: 'c0' } });
+      const made = r.verbs.pressed();
+      const take = r.verbs.takeGraphic(graphicCue('c2', 'Strap'), 'Take');
+      await settle();
+      if (failed) {
+        r.sends[0].answer.reject(new Error('refused'));
+        await take;
+      }
+      const done = out(r, made);
+      await settle();
+      const outs = sentOf(r).filter((what) => what.includes('stop')).length;
+      assert.equal(outs, failed ? 1 : 0);
+      if (!failed) assert.equal((await done).replaced, true);
+    }
+  }
+});
+
+test('#4878: a pressed Take that follows a timed one is the cue an older Out is judged by', async () => {
+  const r = slowRig({ liveCue: { Strap: 'b0' } });
+  void r.verbs.takeGraphic(graphicCue('b', 'Strap'), 'Take');
+  await settle();
+  const x = slowCue('x', 'Strap');
+  void r.verbs.press(x, 'out', 'button');
+  await settle();
+  void r.verbs.takeGraphic(x, 'Take');
+  await settle();
+  void r.verbs.takeGraphic(graphicCue('t', 'Strap'), 'Auto', false, Promise.resolve(true));
+  await settle();
+  await release(r);
+  for (const s of r.sends) s.answer.resolve({ ...noneLeft });
+  await settle();
+  assert.equal(plays(r).length, 3);
+  assert.equal(sentOf(r).filter((what) => what.startsWith('Strap:stop')).length, 0);
+});
