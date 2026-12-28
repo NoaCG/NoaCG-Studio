@@ -434,6 +434,10 @@ test('the exported controller: a press just after something else turned TAKE doe
   // Take, Out and Take again, faster than a double click: the button says Take, so the click takes.
   await ctl.locator('#v-out').click();
   await expect(take).not.toContainText('TAKE OFF');
+  let read = () => {};
+  const unread = new Promise<void>((resolve) => { read = resolve; });
+  const logged = (url: URL) => url.origin === origin && url.pathname === '/relay/log';
+  await ctl.route(logged, async (route) => { await unread; return serve(route); });
   await ctl.waitForTimeout(500);
   const quick = program();
   await ctl.evaluate(() => {
@@ -442,8 +446,10 @@ test('the exported controller: a press just after something else turned TAKE doe
     document.getElementById('v-take')!.click();
   });
   await expect.poll(() => rows.filter((r) => r.stream === 'program').slice(quick).map((r) => (r.msg as { t: string }).t).filter((t) => t === 'play' || t === 'stop')).toEqual(['play', 'stop', 'play']);
+  // The three come back in one read, which is one change, and this page's own: Take off goes.
+  read();
   await expect(take).toContainText('TAKE OFF');
-  // The three came back in one read or in several; either way they were this page's own.
+  await ctl.unroute(logged);
   await ctl.waitForTimeout(500);
   await take.click();
   await expect(take).not.toContainText('TAKE OFF');
