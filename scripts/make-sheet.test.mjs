@@ -259,8 +259,9 @@ function onDisk(name, text, more = {}) {
 async function save(pick, taken = []) {
   let offeredName = '';
   globalThis.showSaveFilePicker = async ({ suggestedName }) => { offeredName = suggestedName; pick.text = ''; return pick; };
-  return { ...(await saveNewWorkbook(Buffer.from('new'), 'Home Ice', new Set(taken))), offeredName };
+  return { ...(await saveNewWorkbook(Buffer.from('new'), 'Home Ice', taken)), offeredName };
 }
+const fed = (id, name) => ({ production: 'p', id, config: { ...SOURCE.config, name, file: name } });
 const link = (id, file) => saveFileHandle({ production: 'p', id, config: SOURCE.config }, file);
 
 test('a linked file gets its content back, also when nothing uses it now or another linked file does not answer', async () => {
@@ -280,7 +281,7 @@ test('a read that ends after the file was emptied is not taken for its content',
   late.getFile = () => new Promise((resolve) => { setTimeout(() => resolve(new Blob([late.text])), 1_700); });
   await link('d', late);
   globalThis.showSaveFilePicker = async () => { late.text = ''; await new Promise((resolve) => { setTimeout(resolve, 500); }); return late; };
-  const { error } = await saveNewWorkbook(Buffer.from('new'), 'Home Ice', new Set());
+  const { error } = await saveNewWorkbook(Buffer.from('new'), 'Home Ice', []);
   assert.match(error, /is linked to NoaCG already.*may now be empty/);
 });
 
@@ -288,11 +289,25 @@ test('a file that cannot be given back is not written over, and the page says so
   // Linked, but the browser asks before it may be read; and one that NoaCG Bridge reads, known by its name.
   const asks = onDisk('Asks.xlsx', 'typed', { queryPermission: async () => 'prompt' });
   await link('c', asks);
-  for (const [file, taken] of [[asks, []], [onDisk('Bridge.xlsx', 'typed'), ['bridge.xlsx']]]) {
+  for (const [file, taken] of [[asks, []], [onDisk('Bridge.xlsx', 'typed'), [fed('gone', 'bridge.xlsx')]]]) {
     const { error } = await save(file, taken);
     assert.match(error, /is linked to NoaCG already.*may now be empty/);
     assert.equal(file.text, '');
   }
+});
+
+test('a new file with the name of one in another folder is written, and the other one is left alone', async () => {
+  const old = onDisk('Night soccer.xlsx', 'typed');
+  await link('night', old);
+  const now = onDisk('Night soccer.xlsx', '');
+  assert.equal((await save(now, [fed('night', 'Night soccer.xlsx')])).handle, now);
+  assert.deepEqual([now.text, old.text], ['new', 'typed']);
+  // The file itself, one that cannot be compared, and one more source of that name on another computer.
+  assert.match((await save(old, [fed('night', 'Night soccer.xlsx')])).error, /linked to NoaCG already/);
+  assert.equal(old.text, 'typed');
+  const unsure = onDisk('Night soccer.xlsx', '', { isSameEntry: async () => { throw new Error('no'); } });
+  assert.match((await save(unsure, [fed('night', 'Night soccer.xlsx')])).error, /linked to NoaCG already/);
+  assert.match((await save(onDisk('Night soccer.xlsx', ''), [fed('night', 'Night soccer.xlsx'), fed('far', 'night soccer.xlsx')])).error, /linked to NoaCG already/);
 });
 
 test('a new file is written', async () => {

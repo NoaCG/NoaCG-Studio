@@ -236,7 +236,7 @@ export function makeBook(view: BookView, newId: () => string): MadeBook {
         ...(d.kind === 'lines' ? { wrap: true } : {}),
         ...(d.kind === 'toggle' ? { menu: ['yes', 'no'] } : d.kind === 'select' ? { menu: d.options?.map((o) => wordOf(d, o.value)) } : {}),
       })),
-      { heading: NUMBER_HEADING, width: 16, grey: true },
+      { heading: NUMBER_HEADING, width: 20, grey: true },
     ];
     return { kind: 'table', name: tabs[i], columns, rows, off };
   });

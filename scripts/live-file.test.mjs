@@ -108,6 +108,13 @@ test('a list is a grid: rows added, removed, left open, and the "|" a person typ
   const row = (n) => told.sheets.find((s) => s.name === 'Card').rows[n - 1][4];
   assert.deepEqual([row(5), row(7)], ['', 'Fill every column, or type -']);
 
+  // A column that some rows leave empty is not asked for. The others are.
+  const table = list('North|3|\nSouth|2|x', 'Table: Team | Played | Playing now');
+  assert.equal((await shows(table, { 'Card!A7': 'East', 'Card!B7': '1' })).f0, 'North|3|\nSouth|2|x\nEast|1|');
+  assert.equal((await shows(table, { 'Card!A5': null, 'Card!A8': 'North' })).f0, null);
+  const lacks = await parseWorkbook(await typeAndSave((await made(table)).bytes, { 'Card!A5': null }));
+  assert.equal(lacks.sheets.find((s) => s.name === 'Card').rows[4][4], 'Fill Team, Played, or type -');
+
   // Lines with as many "|", some parts open: a new one gets them all. Others end at their last filled part.
   assert.equal((await shows(list('a | b |\nc |  | d'), { 'Card!A7': 'e' })).f0, 'a|b|\nc||d\ne||');
   assert.equal((await shows(list('# Crew\nCamera | Anna | Ben'), { 'Card!A7': 'Sound', 'Card!B7': 'Cleo' })).f0, '# Crew\nCamera | Anna | Ben\nSound | Cleo');

@@ -11,7 +11,7 @@ import { FILE_MAX_BYTES, parseWorkbook, type FileHandleLike, type FileLike } fro
 import { uuid } from '../../model/id';
 import { loadShows, writeCueBook, type Show } from '../../model/shows';
 import { useModalGate } from '../spaceKey';
-import { takenNames } from './MakeSheet';
+import { fedFiles } from './MakeSheet';
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Excel opens a file that a browser saved for reading only. */
@@ -215,7 +215,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const bytes = await bookFile(made.sheets);
     if (bytes.byteLength > FILE_MAX_BYTES) return setSaid({ text: `The words of this production are more than ${FILE_MAX_BYTES / 1_000_000} MB, too much for one file.` });
     if (canSaveFiles()) {
-      const kept = await saveNewWorkbook(bytes, cuesName(now.name), takenNames(), await loadBookNames(now.id));
+      const kept = await saveNewWorkbook(bytes, cuesName(now.name), fedFiles(), await loadBookNames(now.id));
       if ('error' in kept) return setSaid({ text: kept.error });
       await saveBookName(now.id, kept.handle.name);
       const remembered = await saveBookHandle(now.id, kept.handle);

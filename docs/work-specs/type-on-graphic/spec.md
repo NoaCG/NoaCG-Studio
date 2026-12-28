@@ -467,7 +467,7 @@ the file is connected.
    now. After a reload that file is connected with Connect data, as today.
 8. **A file that feeds something is never written over.** The browser empties a file that is picked again before
    the page can stop it. So the suggested name is one that no file source of any production here has, nor any file this browser has linked, and the page says beside the button that picking an old file
-   replaces it. A picked file that this browser has linked, a picked name that such a source has, read by the browser or by NoaCG Bridge, or one that does not end in .xlsx, is refused: nothing is
+   replaces it. A picked file that this browser has linked, a picked name that such a source has, read by NoaCG Bridge or on another computer, so that this browser cannot tell the two apart, or one that does not end in .xlsx, is refused: nothing is
    written, but the linked files that could be read just before the window opened are kept in memory, and a picked one of
    them gets its content back. Otherwise the page says that the file may now be empty. A file that only another computer
    has linked cannot be recognised; the line beside the button is all that covers it.
@@ -535,8 +535,8 @@ or more graphics can go into a file. A production with a kit's workbook keeps th
    - Rows after the last filled one are no lines; an empty row between two filled ones is an empty line.
    - Where every line has as many "|" when the file is made, each row gets them all, also after its last filled part. In any other list empty parts at the end of a line are
      dropped with their "|"; one with a line that really ends in "|" does not come back, so rule 1 leaves its graphic out.
-   - Where every line had all its parts when the file was made, a row that lacks one is not finished: the list gives an error, so the graphic keeps what it had, corrections in other rows too.
-     The row says so beside it. A part that is to stay open gets a "-", which the graphic shows as it is.
+   - Where every line has as many "|", a column that every line had filled when the file was made is needed: a row that lacks it is not finished, and the list gives an error, so the graphic keeps what it had, corrections in other rows too.
+     So a team's name cut and pasted elsewhere never leaves a row of numbers without a team on air, also in a table with a column like "playing now", which most rows leave empty. The row names what it lacks beside it. A part that is to stay open gets a "-", which the graphic shows as it is.
    - A list is joined on its own tab by a locked helper cell for each row. One formula for a whole list is too long for Excel (8,192 characters). No TEXTJOIN: older Excel does not have it.
 7. **What a formula gives is what NoaCG wrote.** The file is read before any spreadsheet program has opened it, so NoaCG writes each formula's result itself.
    When Excel, Google Sheets or LibreOffice calculates it, the result must be the same text. A difference would go on air at the first save, with nothing typed.
@@ -641,7 +641,7 @@ field one value for all its cues. "Import cues" makes new cues from a file of on
 8. **What is in the file.** One tab for each graphic with a cue: a column for each field that the cue editor types. Left out for the whole graphic: a field that a button of the graphic changes, one that follows data, a picture, a package with typed values.
    Left out for one cue, with a grey cell that is not read: a field from a prepared message or a live candidate. Left out whole: quiz boards ("Import questions" stays their way), graphics that read a sheet of their own, Join cards, and cues that a vote, a word cloud, an answer wall writes.
    A graphic with nothing left has no tab, and the page names it. The cue's own name is the first column. A changed name shows at once on Companion's keys, as today; it does not follow the guest's name, nor the other way round.
-9. **The form of a tab.** A row for each cue in the rundown's order. Two fields of one title get a number ("Name 1", "Name 2"). A text of several lines and a list are one cell with a line break for each row, as the box in the cue editor shows them ("7 | Virtanen"). A list as its own grid is a second step. Tab names keep rule 11 of the live file.
+9. **The form of a tab.** A row for each cue in the rundown's order. Two fields of one title get a number ("Name 1", "Name 2"). A text of several lines and a list are one cell with a line break for each row, as the box in the cue editor shows them ("7 | Virtanen"). A long heading is wrapped and its row made high enough to show it whole. A list as its own grid is a second step. Tab names keep rule 11 of the live file.
 10. **What a column belongs to is written, not guessed.** The hidden tab says which graphic and field each heading stands for, by id, so renamed titles and graphics go on working. It lists the numbers too: a tab is known by most of its numbers, so it may be renamed; a copied tab is named once: "This tab is there twice. Delete the copy." Neither of the two is read. A column is found by its heading, so it may be moved.
     A heading that was changed or is there twice, a missing column, and a field or graphic that is gone are left out and named, and the rest is read. Without the hidden tab the file is not read: "Make a new file, and copy the words into it."
 11. **Text stays text.** Every cell is formatted as Text, number fields too. NoaCG writes no formula, but the person may. An error, a formula without a saved result, and a value the field cannot hold keep what the cue had, and are named

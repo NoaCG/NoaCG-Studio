@@ -250,23 +250,35 @@ async function writeWhole(handle: NewFileHandle, bytes: ArrayBuffer | Uint8Array
   }
 }
 
+/** Whether a picked file may be one that feeds a production: it has the name of one that this browser does not
+ *  have itself, or cannot tell from it. */
+async function maybeFed(handle: NewFileHandle, fed: readonly LinkedFile[]): Promise<boolean> {
+  const named = fed.filter((f) => fileNameOf(f.config).toLowerCase() === handle.name.toLowerCase());
+  const other = await Promise.all(named.map(async (f) => {
+    const own = await loadFileHandle(f);
+    return own !== null && !isBridge(own) && (await handle.isSameEntry?.(own).catch(() => true)) === false;
+  }));
+  return other.includes(false);
+}
+
 /** Reading the linked files must not use up the click that opens the save window. */
 const COPIES_MS = 1_500;
 const MAYBE_EMPTY = 'If you picked a file that was there already, it may now be empty.';
 
 /**
  * Save a new workbook where the operator chooses, by a name after `production`. The browser empties a file
- * that is picked again before the page sees which one it is, so a file that is linked here, or that has the
- * name of one that feeds a production (`taken`, in lower case), is never written over: it gets back what it
- * held, where that is known. A name in `avoid` (lower case) is only not offered.
+ * that is picked again before the page sees which one it is, so a file that is linked here is never written over:
+ * it gets back what it held, where that is known. Nor is one with the name of a file that feeds a production
+ * (`fed`), unless this browser has that file and it is another one, in another folder. A name in `avoid` (lower
+ * case) is only not offered.
  */
-export async function saveNewWorkbook(bytes: Uint8Array, production: string, taken: ReadonlySet<string>, avoid: readonly string[] = []): Promise<{ handle: FileHandleLike } | { error: string }> {
+export async function saveNewWorkbook(bytes: Uint8Array, production: string, fed: readonly LinkedFile[], avoid: readonly string[] = []): Promise<{ handle: FileHandleLike } | { error: string }> {
   const picker = (window as unknown as { showSaveFilePicker: (o: unknown) => Promise<NewFileHandle> }).showSaveFilePicker;
   const copies: LinkedCopy[] = [];
   await Promise.race([linkedCopies(copies), new Promise<void>((resolve) => setTimeout(resolve, COPIES_MS))]);
   // A read that ends later may find the file already emptied, so only what is here now is given back.
   const held = new Map(copies.flatMap((c) => (c.bytes?.byteLength ? [[c.handle, c.bytes] as const] : [])));
-  const suggestedName = freeFileName(production, new Set([...taken, ...avoid, ...copies.map((c) => c.handle.name.toLowerCase())]));
+  const suggestedName = freeFileName(production, new Set([...fed.map((f) => fileNameOf(f.config).toLowerCase()), ...avoid, ...copies.map((c) => c.handle.name.toLowerCase())]));
   let handle: NewFileHandle;
   try {
     handle = await picker({ suggestedName, excludeAcceptAllOption: true, types: [{ description: 'Excel workbook', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
@@ -277,8 +289,9 @@ export async function saveNewWorkbook(bytes: Uint8Array, production: string, tak
   const same = await Promise.all(copies.map(async (c) => Boolean(await handle.isSameEntry?.(c.handle).catch(() => false))));
   const found = copies.filter((_, i) => same[i]);
   const content = found.map((c) => held.get(c.handle)).find(Boolean);
-  if (found.length > 0 || taken.has(handle.name.toLowerCase()) || !/\.xlsx$/i.test(handle.name)) {
-    const why = found.length > 0 || taken.has(handle.name.toLowerCase()) ? `${handle.name} is linked to NoaCG already. Choose another name.` : 'Give the file a name that ends in .xlsx.';
+  const linked = found.length > 0 || (await maybeFed(handle, fed));
+  if (linked || !/\.xlsx$/i.test(handle.name)) {
+    const why = linked ? `${handle.name} is linked to NoaCG already. Choose another name.` : 'Give the file a name that ends in .xlsx.';
     const back = content ? await writeWhole(handle, content).then(() => true, () => false) : false;
     return { error: back ? why : `${why} ${MAYBE_EMPTY}` };
   }

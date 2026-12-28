@@ -3,8 +3,8 @@
 // It is saved once and connected to every graphic it fills.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { canSaveFiles, saveFileHandle, saveNewWorkbook } from '../../control/fileHandles';
-import { fileChoice, fileNameOf, fileRead, parseXlsx, type FileHandleLike } from '../../control/fileSource';
+import { canSaveFiles, saveFileHandle, saveNewWorkbook, type LinkedFile } from '../../control/fileHandles';
+import { fileChoice, fileRead, parseXlsx, type FileHandleLike } from '../../control/fileSource';
 import { hasOwnWords, liveBook, liveFileFor, liveView, MAX_GRAPHICS, planLive, tooMuch, type LiveBook } from '../../control/liveBook';
 import { kitSheetFor, planSheet, samePlan, sheetView, type SheetPlan } from '../../control/makeSheet';
 import { offeredValues, sheetContent, SHEET_TIMEOUT_MS, type SheetRead, type SourceRead, type SourceStatusStore } from '../../control/sheetSource';
@@ -22,8 +22,8 @@ const sameCells = (a: Rows, b: Rows) => JSON.stringify([a.rows, a.noValue, a.bla
 const readBack = (handle: FileHandleLike): Promise<SourceRead> =>
   fileRead({ handle: async () => handle, format: 'xlsx', sheet: TAB, shape: 'values', once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS));
 
-/** The names of every file a production here reads, in lower case. */
-export const takenNames = () => new Set(loadShows().flatMap((s) => (s.sources ?? []).flatMap((o) => (o.kind === 'file' ? [fileNameOf(o.config).toLowerCase()] : []))));
+/** Every file a production here reads. */
+export const fedFiles = (): LinkedFile[] => loadShows().flatMap((s) => (s.sources ?? []).flatMap((o) => (o.kind === 'file' ? [{ production: s.id, id: o.id, config: o.config }] : [])));
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -151,7 +151,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     try {
       let { handle } = book;
       if (!handle) {
-        const saved = await saveNewWorkbook(book.bytes, book.live ? `${show.name} live` : show.name, takenNames());
+        const saved = await saveNewWorkbook(book.bytes, book.live ? `${show.name} live` : show.name, fedFiles());
         if ('error' in saved) return say(saved.error);
         handle = saved.handle;
       }

@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
+import JSZip from 'jszip';
 import './lib/tsResolve.mjs';
 
 const store = new Map();
@@ -643,4 +644,13 @@ test('the same after another program has saved it', { skip: !office && 'LibreOff
 
 test('a text as a cell gives it back', () => {
   assert.deepEqual([' ', 'a\r\nb', 'x\u0001', 'half \ud83d', 'whole 😀', ' a '].map(asCell), ['', 'a\nb', 'x', 'half ', 'whole 😀', ' a ']);
+});
+
+test('a heading longer than its column shows whole', async () => {
+  const of = showOf();
+  of.graphics[1].template.fields[5].title = 'Table: Team | Played | Won | Drawn | Lost | Goals for | Goals against | Points | playing now';
+  const zip = await JSZip.loadAsync(await bookFile(makeBook(bookView(of, true), newId).sheets));
+  const firstRow = async (part) => /<row r="1"[^>]*>/.exec(await zip.file(`xl/worksheets/${part}.xml`).async('string'))[0];
+  // The Name tab's headings are short; the Card tab's list has the long one.
+  assert.deepEqual([await firstRow('sheet2'), await firstRow('sheet3')], ['<row r="1">', '<row r="1" ht="30" customHeight="1">']);
 });
