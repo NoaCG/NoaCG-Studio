@@ -5,7 +5,8 @@
 // THE KEY Google gives stays in the variable of the open card. It goes to Google's two addresses below and
 // nowhere else: no storage, no address, no error text.
 
-import type { SheetLink } from './sheetSource';
+import { typedCells, type CellRange } from './googleBook';
+import type { SheetLink, SheetRead, SourceRead } from './sheetSource';
 
 /** Public, and good from HOME only. Null until the owner has made it: no button then. */
 export const GOOGLE_CLIENT_ID: string | null = null;
@@ -17,6 +18,9 @@ const SHEETS = 'https://sheets.googleapis.com';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const GOOGLE_SHEET = 'application/vnd.google-apps.spreadsheet';
 const WAIT_MS = 30_000;
+/** The warnings are only a help, so nobody waits long for them. */
+const WARN_WAIT_MS = 10_000;
+const READ_FOR_MS = 30_000;
 
 export const canMakeGoogleSheets = (origin: string, clientId = GOOGLE_CLIENT_ID): boolean => clientId !== null && origin === HOME;
 
@@ -65,7 +69,7 @@ export type Access = { key: string } | { error: string };
 /** Ask for the permission. Call it in the press itself: after a wait, browsers block Google's window. */
 export function askGoogle(oauth: GoogleOauth, clientId: string): Promise<Access> {
   return new Promise((resolve) => {
-    const refused = { error: 'Google was not allowed to make the Sheet. Nothing was made.' };
+    const refused = { error: 'Google did not get your permission.' };
     oauth.initTokenClient({
       client_id: clientId,
       scope: SCOPE,
@@ -98,13 +102,13 @@ export type GoogleFetch = (url: string, init: { method: string; headers: Record<
 
 type Answer = { ok: true; body: Record<string, unknown> } | { ok: false; status: number | null };
 
-async function ask(fetcher: GoogleFetch, key: string, url: string, method: string, body?: BodyInit, type?: string): Promise<Answer> {
+async function ask(fetcher: GoogleFetch, key: string, url: string, method: string, body?: BodyInit, type?: string, wait = WAIT_MS): Promise<Answer> {
   try {
     const response = await fetcher(url, {
       method,
       headers: { Authorization: `Bearer ${key}`, ...(type ? { 'Content-Type': type } : {}) },
       ...(body === undefined ? {} : { body }),
-      signal: AbortSignal.timeout(WAIT_MS),
+      signal: AbortSignal.timeout(wait),
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
     });
@@ -134,19 +138,29 @@ export async function uploadSheet(fetcher: GoogleFetch, key: string, name: strin
   if (answer.ok && idLike(answer.body.id)) return { sheet: { id: answer.body.id, gid: null, shared: false } };
   if (!answer.ok && answer.status === 401) return EXPIRED;
   // A refusal made nothing. Without an answer, or with one that names no file, there may be one.
-  if (!answer.ok && answer.status !== null && answer.status < 500) return { error: `Google refused to make the Sheet (${answer.status}). Nothing was made.` };
+  if (!answer.ok && answer.status !== null && answer.status < 500) return { error: `Google refused to make the Sheet (${answer.status}).` };
   return { error: `Google did not say whether it made the Sheet. Look for “${name}” in your Google Drive before you press again.`, made: 'unknown' };
 }
 
-/** Find the tab the graphics follow, by its name, and keep its number. */
-export async function findTab(fetcher: GoogleFetch, key: string, sheet: MadeSheet, tab: string): Promise<{ sheet: MadeSheet } | Failure> {
+/** Find the tab the graphics follow, by its name, and keep its number. `tabs`: every tab's number, by name. */
+export async function findTab(fetcher: GoogleFetch, key: string, sheet: MadeSheet, tab: string): Promise<{ sheet: MadeSheet; tabs: Map<string, number> } | Failure> {
   const answer = await ask(fetcher, key, `${SHEETS}/v4/spreadsheets/${encodeURIComponent(sheet.id)}?fields=sheets.properties(sheetId%2Ctitle)`, 'GET');
   if (!answer.ok) return answer.status === 401 ? EXPIRED : { error: 'Google did not name the Sheet’s tabs.' };
   const tabs = Array.isArray(answer.body.sheets) ? (answer.body.sheets as { properties?: { sheetId?: unknown; title?: unknown } }[]) : [];
-  const found = tabs.filter((t) => t.properties?.title === tab);
   // Google leaves a number out of its answer when it is 0.
-  const id = found.length === 1 ? found[0].properties!.sheetId ?? 0 : null;
-  return Number.isInteger(id) && (id as number) >= 0 ? { sheet: { ...sheet, gid: String(id) } } : { error: `The Sheet has no ${tab} tab.` };
+  const numbers = tabs.map((t) => [t.properties?.title, t.properties?.sheetId ?? 0] as const).filter((t): t is [string, number] => typeof t[0] === 'string' && Number.isInteger(t[1]) && (t[1] as number) >= 0);
+  const found = numbers.filter(([title]) => title === tab);
+  return found.length === 1 ? { sheet: { ...sheet, gid: String(found[0][1]) }, tabs: new Map(numbers) } : { error: `The Sheet has no ${tab} tab.` };
+}
+
+/** Google drops a workbook's locks. A warning takes their place: it asks before anything but a cell to type in is
+ *  changed. It is only a help, so nothing waits on whether it came. */
+export async function warnOfTyping(fetcher: GoogleFetch, key: string, sheet: MadeSheet, tabs: ReadonlyMap<string, number>, typed: ReadonlyMap<string, readonly CellRange[]>): Promise<void> {
+  const requests = [...typed].flatMap(([name, ranges]) => {
+    const sheetId = tabs.get(name);
+    return sheetId === undefined ? [] : [{ addProtectedRange: { protectedRange: { range: { sheetId }, warningOnly: true, description: 'NoaCG works this out', unprotectedRanges: ranges.map((at) => ({ sheetId, ...at })) } } }];
+  });
+  if (requests.length > 0) await ask(fetcher, key, `${SHEETS}/v4/spreadsheets/${encodeURIComponent(sheet.id)}:batchUpdate?fields=spreadsheetId`, 'POST', JSON.stringify({ requests }), 'application/json', WARN_WAIT_MS);
 }
 
 /** Let anyone with the link view it. Search does not find it. */
@@ -160,3 +174,45 @@ export async function shareSheet(fetcher: GoogleFetch, key: string, sheet: MadeS
 }
 
 export const linkOf = (sheet: MadeSheet): SheetLink | null => (sheet.gid === null ? null : { sheetId: sheet.id, gid: sheet.gid });
+
+/** Make the Sheet, or go on with the one that was made: its tab, its warnings, its link. `went` hears of every step
+ *  that leaves something in the person's Drive; `going` false stops before the next one. */
+export async function makeGoogleSheet(fetcher: GoogleFetch, key: string, name: string, tab: string, bytes: Uint8Array, made: MadeSheet | null, went: (sheet: MadeSheet) => void, going: () => boolean): Promise<{ sheet: MadeSheet } | Failure | null> {
+  let sheet = made;
+  if (!sheet) {
+    const answer = await uploadSheet(fetcher, key, name, bytes, `noacg-${crypto.randomUUID()}`);
+    if ('error' in answer) return answer;
+    went((sheet = answer.sheet));
+  }
+  if (sheet.gid === null) {
+    if (!going()) return null;
+    const answer = await findTab(fetcher, key, sheet, tab);
+    if ('error' in answer) return answer;
+    went((sheet = answer.sheet));
+    const typed = await typedCells(bytes).catch(() => new Map<string, CellRange[]>());
+    if (!going()) return null;
+    await warnOfTyping(fetcher, key, sheet, answer.tabs, typed);
+  }
+  if (sheet.shared !== true) {
+    if (!going()) return null;
+    // Until Google answers, it may be shared.
+    went({ ...sheet, shared: 'unknown' });
+    const answer = await shareSheet(fetcher, key, sheet);
+    went((sheet = answer.sheet));
+    if ('error' in answer) return answer;
+  }
+  return { sheet };
+}
+
+/** Read the Sheet by its link until it holds what was sent: Google works its formulas out after the upload. Answers
+ *  the last read, also when that differs, and null when `going` ends. */
+export async function readWhenReady(read: () => Promise<SourceRead>, same: (rows: SheetRead & { ok: true }) => boolean, going: () => boolean, waitMs = READ_FOR_MS, pauseMs = 1_500): Promise<SourceRead | null> {
+  const end = Date.now() + waitMs;
+  for (;;) {
+    const got = await read();
+    if (!going()) return null;
+    if ((got.ok && 'rows' in got && same(got)) || Date.now() + pauseMs >= end) return got;
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    if (!going()) return null;
+  }
+}
