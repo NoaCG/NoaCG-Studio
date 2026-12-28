@@ -1,6 +1,6 @@
 // The small pictures above the large one: each graphic is played once out of sight, at its own size.
 import { BrowserWindow, session } from 'electron';
-import { firstPlay, mayAsk } from './frames.mjs';
+import { firstPlay, only } from './frames.mjs';
 import { playOnce } from './outside.mjs';
 
 const WIDTH = 300; // twice what the page shows, for sharp screens
@@ -107,14 +107,11 @@ export function outOfSight(origins) {
 /** A graphic gets no camera, no notifications and no downloads, and nothing fetches dictionaries.
  *  @param {() => string[]} origins the addresses of the graphics */
 export function closed(own, origins) {
-  own.webRequest.onBeforeRequest((details, done) => done({ cancel: !mayAsk(details, origins) }));
+  only(own, origins);
   own.setSpellCheckerEnabled(false);
   own.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   own.setPermissionCheckHandler(() => false);
   own.on('will-download', (event) => event.preventDefault());
-  // Its pages come from this computer. A call between browsers (WebRTC) is not held back by the policy
-  // of a page: with this and the window's own setting it finds no way out.
-  void own.setProxy({ proxyRules: 'http://127.0.0.1:9', proxyBypassRules: '127.0.0.1' });
 }
 
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession, modelsIn } from '../src/session.mjs';
-import { Workbench } from '../src/workbench.mjs';
+import { foundIn, Workbench } from '../src/workbench.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
 const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
@@ -174,6 +174,15 @@ test('without the internet nothing is said against a graphic, and it is checked 
   for (let left = 60; left && !checked.length; left -= 1) await wait(50);
   await bench.settled();
   assert.deepEqual([checked, (await bench.view()).notice, (await bench.projects.list())[0].unchecked], [['strap'], null, []]);
+});
+
+test('the window says in one line what a check found', () => {
+  const said = (output) => foundIn('Strap', output);
+  assert.equal(said('Its page reports: “a is not defined”\nIts page reports: “b is not defined”'), 'The check found something in “Strap”. Its page reports: “a is not defined”. Ask the agent to look at it.');
+  assert.equal(said('It cannot be shown.'), 'The check found something in “Strap”. It cannot be shown. Ask the agent to look at it.');
+  assert.equal(said('FAIL - 1 error(s), 0 warning(s)\n- NOTE one: Not this.\n- ERROR two-words: The text leaves the frame.'), 'The check found something in “Strap”. The text leaves the frame. Ask the agent to look at it.');
+  assert.equal(said('The browser went away'), 'The check found something in “Strap”. Ask the agent to look at it.');
+  assert.ok(said(`Its page reports: “${'x'.repeat(5000)}”`).length < 300);
 });
 
 test('what a check elsewhere found is kept for the files that it looked at', async () => {

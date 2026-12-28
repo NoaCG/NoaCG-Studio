@@ -24,7 +24,7 @@ import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
 import { STUCK, Templates } from './outside.mjs';
 import { closed, outOfSight, Thumbnails } from './thumbnails.mjs';
-import { answerOf, apart, living, Watch } from './watch.mjs';
+import { answerOf, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
@@ -83,7 +83,6 @@ export async function start(options = {}) {
   // Asked for only when a page loads, and then the workbench is there.
   const origins = () => bench.graphics.map((one) => one.origin);
   closed(own, origins);
-  apart(own);
 
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 620, show: false,

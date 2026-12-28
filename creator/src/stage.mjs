@@ -117,7 +117,7 @@ export class Stage {
     const preview = await begin(5);
     const { hostname, port } = new URL(preview.contentUrl);
     const known = new Map();
-    const about = await this.#read(dir);
+    const about = await this.#read(dir).catch(async (error) => { await preview.close(); throw error; });
     const origin = `http://${hostname}:${port}`;
     const one = { preview, folder, stop: new AbortController(), known, seen: marks(dir, known), about: { ...about, origin, address: `${origin}${addressOf(about.entry)}`, stamp: 0, panelStamp: 0, changes: 0 } };
     this.#shown.set(name, one);
@@ -132,7 +132,14 @@ export class Stage {
   }
 
   async #read(dir) {
-    const { entry, name: title, width, height } = await readPreviewPackage(dir);
+    let found = await readPreviewPackage(dir);
+    // A page that says no title goes by its folder's name. So does one that is only being written, and that one is
+    // empty until it is whole: it would stand beside its own place in the show for a moment.
+    if (found.name === path.basename(found.root)) {
+      if (!fs.statSync(path.join(found.root, found.entry)).size) throw new Error(`"${found.entry}" is empty.`);
+      found = await readPreviewPackage(dir);
+    }
+    const { entry, name: title, width, height } = found;
     return {
       title: words(title), width, height, entry,
       panel: fs.existsSync(path.join(dir, 'controlpanel.html')),

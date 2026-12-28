@@ -1126,7 +1126,7 @@ export class Workbench {
         open.owed.delete(graphic);
         await this.#keepOwed(open);
         await this.#found(open, [{ graphic, ...result }]);
-        if (!result.ok) this.#say([open.notice, `The check found something in ${graphic}. Ask the agent to look at it.`].filter(Boolean).join(' '));
+        if (!result.ok) this.#say([open.notice, foundIn(this.graphics.find((one) => one.name === graphic)?.title ?? graphic, result.output)].filter(Boolean).join(' '));
       }
     }, { keepNotice: true })));
     open.check = { stop, done };
@@ -1172,6 +1172,14 @@ export class Workbench {
     const { names, elsewhere } = this.#knownOf(open);
     await open.stage.follow(names, writing, elsewhere);
   }
+}
+
+/** What a check that nobody asked for found, in one line: the first fault, in the check's own words. What a template's page
+ *  reports is quoted in it, and can be of any length. */
+export function foundIn(title, output) {
+  const line = /^- ERROR [\w-]+: (.+)/m.exec(output)?.[1] ?? /^Its? .+/.exec(output)?.[0] ?? '';
+  const why = line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line;
+  return [`The check found something in “${title}”.`, why && (/[.!?…]$/.test(why) ? why : `${why}.`), 'Ask the agent to look at it.'].filter(Boolean).join(' ');
 }
 
 const count = ({ added, removed, changed }) => {
