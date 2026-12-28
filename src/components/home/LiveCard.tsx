@@ -7,6 +7,7 @@ import { said } from '../../control/practiceWords';
 import { IconPin } from '../icons';
 import ActionArranger from './ActionArranger';
 import OgrafSteps from './OgrafSteps';
+import { holdPlaceOf } from './strayPress';
 import type { LiveBlockView } from './LiveControls';
 
 /** What the card shows beside its controls: the graphic's fields, and what they hold. */
@@ -194,7 +195,10 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
             disabled={pin.disabled}
             title={pin.pinned ? 'Unpin' : 'Pin'}
             aria-label={pin.pinned ? 'Unpin' : 'Pin'}
-            onClick={pin.toggle}
+            onClick={(e) => {
+              holdPlaceOf(e.currentTarget, e.timeStamp);
+              pin.toggle();
+            }}
             data-testid="live-pin"
           >
             <IconPin size={13} />

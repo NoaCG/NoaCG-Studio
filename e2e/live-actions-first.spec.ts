@@ -2,13 +2,13 @@
 // covers: src/components/home/CueEditor.tsx
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
-// covers: src/components/home/{CueActions,LiveCard}.tsx, src/control/liveCard.ts, src/styles/live-card.css
+// covers: src/components/home/{CueActions,LiveCard}.tsx, src/components/home/strayPress.ts, src/control/liveCard.ts, src/styles/live-card.css
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts, src/control/{takesOut,pinChips}.ts
 // covers: src/components/home/CueRundown.tsx, src/model/profile.ts
 // covers: src/control/cueDraft.ts
 // focus
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { settleDurableWrites } from './_durable';
 import { refuseNextProductionSave } from './_storage';
@@ -479,6 +479,71 @@ test('the live card: one Pin brings a cue and its buttons, and Play and Out keep
 });
 
 // The widest cards there are: the two sports sets' scoreboards, the hockey one also with two buttons lifted out.
+// Unpinning with nothing on air takes the card away at once and the one below moves up into its place.
+test('a quick series of presses on Unpin stops there: it never reaches what moved up, and Space takes nothing', async ({ page }) => {
+  await catalogProduction(page, 'sb26', 'Duel');
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    for (const [variant, name] of [['sb26', 'Final'], ['lt01', 'Strap'], ['lt01', 'Guest'], ['lt01', 'Host']]) {
+      const tpl = variantById(variant)!.create({});
+      tpl.name = name;
+      shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name }).doc!.id });
+    }
+  });
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(5);
+  const row = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
+  const marked = rows.filter({ has: page.getByRole('img', { name: 'Pinned' }) }).locator('.pd-cue-label strong');
+  await row('Host').locator('.pd-cue-label').click();
+  for (const name of ['Sticker Score', 'Final', 'Strap', 'Guest']) {
+    await row(name).getByTestId('cue-menu').click();
+    await page.getByTestId('cue-pin').click();
+  }
+  await expect(marked).toHaveText(['Sticker Score', 'Final', 'Strap', 'Guest']);
+  const cards = page.getByTestId('live-block');
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByTestId('pin-chip')).toHaveCount(2);
+  const middle = async (what: Locator) => {
+    const box = (await what.boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+
+  // Another card's pin is under the pointer after the first press. The series ends at the first.
+  const at = await middle(cards.first().getByTestId('live-pin'));
+  for (let press = 0; press < 5; press++) {
+    await page.mouse.click(...at);
+    await page.waitForTimeout(120);
+  }
+  await expect(marked).toHaveText(['Final', 'Strap', 'Guest']);
+  expect(await middle(cards.first().getByTestId('live-pin'))).toEqual(at);
+  // A press elsewhere is taken at once, and there too once the moment is over.
+  await page.waitForTimeout(800);
+  await page.mouse.click(...at);
+  await expect(marked).toHaveText(['Strap', 'Guest']);
+
+  // A chip's own cross, the same.
+  await page.waitForTimeout(800);
+  const cross = await middle(page.getByTestId('pin-unpin').first());
+  await page.mouse.dblclick(...cross);
+  await expect(marked).toHaveCount(1);
+  await page.waitForTimeout(800);
+  await expect(marked).toHaveCount(1);
+
+  // From the keyboard the focus falls to the page, where Space is Take.
+  await page.getByTestId('pin-unpin').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(marked).toHaveCount(0);
+  await page.waitForTimeout(800);
+  await expect(row('Host')).not.toHaveClass(/\bon-?air\b|\bup\b/);
+  await expect(page.getByTestId('verb-take')).toHaveText(/^TAKE(?! OFF)/);
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('verb-take')).toContainText('TAKE OFF');
+});
+
 test('the live card: in every window its buttons are read whole, inside the card and off each other', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/app');

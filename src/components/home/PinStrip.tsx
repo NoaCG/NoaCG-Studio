@@ -1,5 +1,6 @@
 import { said } from '../../control/practiceWords';
 import type { PinChip, PinState } from '../../control/pinChips';
+import { holdPlaceOf } from './strayPress';
 
 /**
  * THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2): one compact chip per
@@ -50,7 +51,7 @@ export default function PinStrip({
               <button type="button" className="pd-pin-play" disabled data-testid="pin-play">
                 Play
               </button>
-              <button type="button" className="pd-pin-unpin" onClick={() => onUnpin(c)} aria-label={`Unpin ${c.kind}`} title={`Unpin ${c.kind}`} data-testid="pin-unpin">
+              <button type="button" className="pd-pin-unpin" onClick={(e) => { holdPlaceOf(e.currentTarget, e.timeStamp); onUnpin(c); }} aria-label={`Unpin ${c.kind}`} title={`Unpin ${c.kind}`} data-testid="pin-unpin">
                 ✕
               </button>
             </>
