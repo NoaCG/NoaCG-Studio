@@ -467,7 +467,9 @@ the file is connected.
    now. After a reload that file is connected with Connect data, as today.
 8. **A file that feeds something is never written over.** The browser empties a file that is picked again before
    the page can stop it. So the suggested name is one that no file source of any production here has, nor any file this browser has linked, and the page says beside the button that picking an old file
-   replaces it. A picked file that this browser has linked, a picked name that such a source has, read by NoaCG Bridge or on another computer, so that this browser cannot tell the two apart, or one that does not end in .xlsx, is refused: nothing is
+   replaces it. A picked file that this browser has linked is refused, and so is one that does not end in .xlsx.
+   A picked file with the name of one that such a source reads is refused too, unless this browser itself reads that source's file and finds it elsewhere, still with something in it: two files in two folders may
+   have one name. One that NoaCG Bridge reads, that was moved, or that may not be read now is not told apart, so it is refused. After a refusal nothing is
    written, but the linked files that could be read just before the window opened are kept in memory, and a picked one of
    them gets its content back. Otherwise the page says that the file may now be empty. A file that only another computer
    has linked cannot be recognised; the line beside the button is all that covers it.
@@ -535,8 +537,9 @@ or more graphics can go into a file. A production with a kit's workbook keeps th
    - Rows after the last filled one are no lines; an empty row between two filled ones is an empty line.
    - Where every line has as many "|" when the file is made, each row gets them all, also after its last filled part. In any other list empty parts at the end of a line are
      dropped with their "|"; one with a line that really ends in "|" does not come back, so rule 1 leaves its graphic out.
-   - Where every line has as many "|", a column that every line had filled when the file was made is needed: a row that lacks it is not finished, and the list gives an error, so the graphic keeps what it had, corrections in other rows too.
-     So a team's name cut and pasted elsewhere never leaves a row of numbers without a team on air, also in a table with a column like "playing now", which most rows leave empty. The row names what it lacks beside it. A part that is to stay open gets a "-", which the graphic shows as it is.
+   - A row that lacks a part it needs is not finished: the list gives an error, so the graphic keeps what it had, corrections in other rows too. The row says beside it which part is missing first.
+     Where every line had all its parts when the file was made, and the design's own lines do not leave one empty, a row needs them all. Where some part may stay empty, as an assist or the score of a later match,
+     it needs the parts that all its lines and all the design's own lines have, if the design shows an empty one; else only its first part, if every line had that. So a team's name that was cut and pasted elsewhere does not leave its numbers on air without it. A part that is to stay open gets a "-", which the graphic shows as it is.
    - A list is joined on its own tab by a locked helper cell for each row. One formula for a whole list is too long for Excel (8,192 characters). No TEXTJOIN: older Excel does not have it.
 7. **What a formula gives is what NoaCG wrote.** The file is read before any spreadsheet program has opened it, so NoaCG writes each formula's result itself.
    When Excel, Google Sheets or LibreOffice calculates it, the result must be the same text. A difference would go on air at the first save, with nothing typed.

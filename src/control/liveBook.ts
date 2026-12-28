@@ -139,8 +139,18 @@ interface List {
   separator: string;
   /** Every line has as many "|", so a new one gets them all, also after its last filled part. */
   even: boolean;
-  /** The parts that every line has filled, so a line that lacks one of them is not finished. */
-  needed: boolean[];
+  /** The parts a line must have: one that lacks some of them is not finished. */
+  needed: number[];
+}
+
+/** Which parts a line must have, as far as the lines tell. Where some part may stay empty, as an assist or the
+ *  score of a later match, only the design's own lines show which. Otherwise it is only what a line starts with. */
+export function neededParts(parts: number, now: string[][], own: string[][]): number[] {
+  if (parts === 1 || now.length === 0) return [];
+  const always = (lines: string[][]) => Array.from({ length: parts }, (_, c) => c).filter((c) => lines.every((l) => (l[c] ?? '') !== ''));
+  const like = own.length > 0 && Math.max(...own.map((l) => l.length)) === parts ? own : [];
+  const both = always([...now, ...like]);
+  return both.length === parts || always(like).length < parts ? both : both.filter((c) => c === 0);
 }
 
 function listOf(d: FieldDescriptor, value: string): List | string {
@@ -159,7 +169,7 @@ function listOf(d: FieldDescriptor, value: string): List | string {
   const between = new Set(source.match(/ *\| */g));
   const filled = like.filter((l) => l.some((c) => c !== ''));
   const even = parts > 1 && filled.every((l) => l.length === parts);
-  return { lines, parts, separator: between.size === 1 ? [...between][0] : '|', even, needed: Array.from({ length: parts }, (_, c) => even && filled.length > 0 && filled.every((l) => l[c] !== '')) };
+  return { lines, parts, separator: between.size === 1 ? [...between][0] : '|', even, needed: neededParts(parts, filled, read(String(d.defaultValue ?? '')).filter((l) => l.some((c) => c !== ''))) };
 }
 
 /** What stands over a list: its title and its columns' names. A title like "Table: Team | Played | Points" names them. */
@@ -172,8 +182,7 @@ function headsOf(d: FieldDescriptor, title: string, parts: number): { title: str
 
 /** Put a list on a tab from `row` on. Answers its text and the row after it. */
 function putList(put: (row: number, col: number, cell: GridCell) => void, heads: { title: string; columns: string[] }, list: List, row: number, aside: number): { value: Typed[]; next: number } {
-  const { lines, parts, separator, even } = list;
-  const needed = list.needed.flatMap((is, c) => (is ? [c] : []));
+  const { lines, parts, separator, even, needed } = list;
   const many = Math.min(MAX_ROWS, Math.max(lines.length + 10, 12));
   const head = row + 1;
   const end = head + many + 1;
@@ -182,9 +191,6 @@ function putList(put: (row: number, col: number, cell: GridCell) => void, heads:
   // Hidden, and locked: each cell as a part, whether its row is filled, its line, and the lines joined.
   const [filledAt, lineAt, joinedAt] = [aside + MAX_PARTS, aside + MAX_PARTS + 1, aside + MAX_PARTS + 2];
   put(head, filledAt, { text: lines.length, formula: `MAX(${ref(filledAt, head + 1)}:${ref(filledAt, end - 1)})`, look: 'worked' });
-  // What a row that is not finished says.
-  const some = needed.map((c) => heads.columns[c]).join(', ');
-  const said = quoted(needed.length === parts ? 'Fill every column, or type -' : `Fill ${some.length > 60 ? 'the columns that every other row has filled' : some}, or type -`);
   const texts: string[] = [];
   for (let i = 1; i <= many; i += 1) {
     const at = head + i;
@@ -212,7 +218,12 @@ function putList(put: (row: number, col: number, cell: GridCell) => void, heads:
     if (needed.length > 0) line.formula = `IF(AND(${any},OR(${needed.map((c) => `${names[c]}=""`).join(',')})),NA(),${line.formula})`;
     const text = i > lines.length ? '' : (i > 1 ? '\n' : '') + line.text;
     put(at, lineAt, { text, formula: `IF(${i}>${ref(filledAt, head)},"",${i > 1 ? 'CHAR(10)&' : ''}${line.formula})`, look: 'worked' });
-    if (needed.length > 0) put(at, parts + 1, { text: '', formula: `IF(ISERROR(${ref(lineAt, at)}),${said},"")`, look: 'wrong' });
+    if (needed.length > 0) {
+      // The first one that is missing, short enough for its column.
+      const lacks = needed.map((c) => ({ name: names[c], said: quoted([...heads.columns[c]].length > 14 ? `${[...heads.columns[c]].slice(0, 13).join('')}…` : heads.columns[c]) }));
+      const which = lacks.slice(0, -1).reduceRight((rest, l) => `IF(${l.name}="",${l.said},${rest})`, lacks[lacks.length - 1].said);
+      put(at, parts + 1, { text: '', formula: `IF(ISERROR(${ref(lineAt, at)}),"Fill "&${which}&", or type -","")`, look: 'wrong' });
+    }
     texts.push(text);
   }
   const value: Typed[] = [];

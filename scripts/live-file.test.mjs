@@ -106,14 +106,26 @@ test('a list is a grid: rows added, removed, left open, and the "|" a person typ
   assert.equal((await shows(whole, { 'Card!A7': 'East', 'Card!A5': 'Nord' })).f0, null);
   const told = await parseWorkbook(await typeAndSave((await made(whole)).bytes, { 'Card!A7': 'East' }));
   const row = (n) => told.sheets.find((s) => s.name === 'Card').rows[n - 1][4];
-  assert.deepEqual([row(5), row(7)], ['', 'Fill every column, or type -']);
+  assert.deepEqual([row(5), row(7)], ['', 'Fill Column 2, or type -']);
 
-  // A column that some rows leave empty is not asked for. The others are.
+  // Where some part may stay empty, a line needs what it starts with, and what the design's own lines all have.
+  const note = async (show, typed, n) => (await parseWorkbook(await typeAndSave((await made(show)).bytes, typed))).sheets.find((t) => t.name === 'Card').rows[n - 1][4];
   const table = list('North|3|\nSouth|2|x', 'Table: Team | Played | Playing now');
   assert.equal((await shows(table, { 'Card!A7': 'East', 'Card!B7': '1' })).f0, 'North|3|\nSouth|2|x\nEast|1|');
-  assert.equal((await shows(table, { 'Card!A5': null, 'Card!A8': 'North' })).f0, null);
-  const lacks = await parseWorkbook(await typeAndSave((await made(table)).bytes, { 'Card!A5': null }));
-  assert.equal(lacks.sheets.find((s) => s.name === 'Card').rows[4][4], 'Fill Team, Played, or type -');
+  const moved = { 'Card!A5': null, 'Card!A8': 'North' };
+  assert.equal((await shows(table, moved)).f0, null);
+  assert.equal(await note(table, moved, 5), 'Fill Team, or type -');
+  assert.equal((await shows(list('North|3\nSouth|2|x'), moved)).f0, null);
+  // The first goal had an assist; the design shows one without.
+  const goals = showOf([graphic('Card', [field('f0', 'textarea', 'Rows', '16:20|Aho||\n18:02|Virtanen|Koivu|')])], [['Card', { f0: '04:12|Virtanen|Koivu|' }]]);
+  assert.equal((await shows(goals, { 'Card!A6': '05:00', 'Card!B6': 'Aho' })).f0, '04:12|Virtanen|Koivu|\n05:00|Aho||');
+  // `defaultValue` is what the design came with: a later match has no score there.
+  const { neededParts } = await import('../src/control/liveBook.ts');
+  const lines = (text) => text.split('\n').map((l) => l.split('|'));
+  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('16:00|A|2\n18:00|B|')), [0, 1]);
+  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('16:00|A|1')), [0, 1, 2]);
+  assert.deepEqual(neededParts(3, lines('16:00|A|'), lines('16:00|A|1')), [0]);
+  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('x|y')), [0, 1, 2]);
 
   // Lines with as many "|", some parts open: a new one gets them all. Others end at their last filled part.
   assert.equal((await shows(list('a | b |\nc |  | d'), { 'Card!A7': 'e' })).f0, 'a|b|\nc||d\ne||');

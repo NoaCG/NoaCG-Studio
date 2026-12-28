@@ -308,6 +308,14 @@ test('a new file with the name of one in another folder is written, and the othe
   const unsure = onDisk('Night soccer.xlsx', '', { isSameEntry: async () => { throw new Error('no'); } });
   assert.match((await save(unsure, [fed('night', 'Night soccer.xlsx')])).error, /linked to NoaCG already/);
   assert.match((await save(onDisk('Night soccer.xlsx', ''), [fed('night', 'Night soccer.xlsx'), fed('far', 'night soccer.xlsx')])).error, /linked to NoaCG already/);
+  // The file that feeds was moved to where the picked one is, or is the picked one by another path, or may not be read now.
+  const gone = () => { throw new Error('NotFoundError'); };
+  for (const more of [{ getFile: async () => gone() }, { getFile: async () => new Blob([]) }, { getFile: () => new Promise(() => {}) }, { queryPermission: async () => 'prompt' }]) {
+    await link('night', onDisk('Night soccer.xlsx', 'typed', more));
+    const pick = onDisk('Night soccer.xlsx', '');
+    assert.match((await save(pick, [fed('night', 'Night soccer.xlsx')])).error, /linked to NoaCG already.*may now be empty/);
+    assert.equal(pick.text, '');
+  }
 });
 
 test('a new file is written', async () => {

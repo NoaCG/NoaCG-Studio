@@ -250,26 +250,28 @@ async function writeWhole(handle: NewFileHandle, bytes: ArrayBuffer | Uint8Array
   }
 }
 
-/** Whether a picked file may be one that feeds a production: it has the name of one that this browser does not
- *  have itself, or cannot tell from it. */
+/** Reading the linked files must not use up the click that opens the save window. */
+const COPIES_MS = 1_500;
+/** Whether a picked file may be one that feeds a production: it has the name of one, and nothing shows that they are
+ *  two. `isSameEntry` compares places only, so a file that was moved, or reached another way, counts as another one
+ *  there. The browser has emptied the picked file, so the one that feeds must still be there with something in it. */
 async function maybeFed(handle: NewFileHandle, fed: readonly LinkedFile[]): Promise<boolean> {
   const named = fed.filter((f) => fileNameOf(f.config).toLowerCase() === handle.name.toLowerCase());
   const other = await Promise.all(named.map(async (f) => {
     const own = await loadFileHandle(f);
-    return own !== null && !isBridge(own) && (await handle.isSameEntry?.(own).catch(() => true)) === false;
-  }));
+    if (!own || isBridge(own) || (await handle.isSameEntry?.(own)) !== false || (await own.queryPermission?.({ mode: 'read' })) === 'prompt') return false;
+    return (await own.getFile()).size > 0;
+  }).map((look) => Promise.race([look, new Promise<false>((resolve) => setTimeout(() => resolve(false), COPIES_MS))]).catch(() => false)));
   return other.includes(false);
 }
 
-/** Reading the linked files must not use up the click that opens the save window. */
-const COPIES_MS = 1_500;
 const MAYBE_EMPTY = 'If you picked a file that was there already, it may now be empty.';
 
 /**
  * Save a new workbook where the operator chooses, by a name after `production`. The browser empties a file
  * that is picked again before the page sees which one it is, so a file that is linked here is never written over:
  * it gets back what it held, where that is known. Nor is one with the name of a file that feeds a production
- * (`fed`), unless this browser has that file and it is another one, in another folder. A name in `avoid` (lower
+ * (`fed`), unless this browser reads that file and sees that it is another one. A name in `avoid` (lower
  * case) is only not offered.
  */
 export async function saveNewWorkbook(bytes: Uint8Array, production: string, fed: readonly LinkedFile[], avoid: readonly string[] = []): Promise<{ handle: FileHandleLike } | { error: string }> {
