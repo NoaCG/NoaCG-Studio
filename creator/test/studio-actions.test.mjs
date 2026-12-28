@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { nowShown } from '../app/frames.mjs';
+import { nowShown, panelLook } from '../app/frames.mjs';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
 import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
@@ -217,6 +217,43 @@ test('a row that is still typed goes along to Studio, but is not in the picture 
   const run = [];
   await studioActions({ ...rest, shown: async () => now, where: async (name) => path.join(root, name), studio: { onCopy: (project, names, work) => work(names) }, command: async (args) => { run.push(args); return { ok: true, output: '' }; } }).actions.still('strap');
   assert.ok(run.at(-1).includes('f0=Bo'));
+});
+
+test('what is typed after Clear all goes along to Studio, as the panel tells it, but is not in the picture that is saved', async () => {
+  // The log of such a panel knows only what was sent. A row that it kept from before does not count any more.
+  const log = { data: { f0: 'Bo', f1: '3' }, typed: { f0: 'Old row' }, sent: [] };
+  const from = { was: { f0: 'Anna', f1: 3 }, files: { f0: 'Anna', f1: '3' } };
+  const now = (typedNow) => new Function('localStorage', 'GRAPHICS', 'window', `return ${nowShown()}`)({ getItem: () => JSON.stringify(log) }, [{ channel: 'strap', typedNow }], { creatorFrom: from });
+  const it = typing();
+  // One name typed, and a cell that was only cleared.
+  Object.assign(it.on, now(() => ({ f0: 'Cy', f1: '' })));
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Cy', f1: '' } });
+  const run = [];
+  await studioActions({ ...rest, shown: async () => it.on, where: async (name) => path.join(root, name), studio: { onCopy: (project, names, work) => work(names) }, command: async (args) => { run.push(args); return { ok: true, output: '' }; } }).actions.still('strap');
+  assert.ok(run.at(-1).includes('f0=Bo') && run.at(-1).includes('f1=3'));
+  // It has nothing to tell after Update.
+  Object.assign(it.on, now(() => ({})));
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Bo' } });
+});
+
+test('a panel tells what is typed in it before another graphic takes its place, and an older one what its log kept', () => {
+  const tells = (typedNow) => {
+    const store = { 'noacg-log-strap': JSON.stringify({ data: { f0: 'Bo' }, typed: { f0: 'Row' } }), 'creator-strap': JSON.stringify({ f0: 'Anna' }) };
+    const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: () => {} };
+    const [heard, said] = [{}, []];
+    const page = {
+      document: { head: { append: () => {} }, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({}) },
+      window: { addEventListener: (kind, run) => { heard[kind] = run; } }, localStorage: storage, sessionStorage: storage,
+      GRAPHICS: [{ channel: 'strap', controls: [{ key: 'f0', defaultValue: 'Anna' }], typedNow }],
+      BroadcastChannel: class { postMessage() {} }, setInterval: () => {}, parent: { postMessage: (message) => said.push(message.creatorValues) },
+    };
+    new Function(...Object.keys(page), panelLook({ f0: 'Anna' }))(...Object.values(page));
+    heard.click();
+    return said.map(({ data }) => data);
+  };
+  assert.deepEqual(tells(() => ({ f0: 'Cy' })), [{ f0: 'Cy' }]);
+  assert.deepEqual(tells(() => ({})), [{ f0: 'Bo' }]);
+  assert.deepEqual(tells(undefined), [{ f0: 'Row' }]);
 });
 
 test('a panel that is still loading says nothing, and makes no fault in its page', () => {

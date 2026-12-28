@@ -578,6 +578,13 @@ GRAPHICS.forEach(function (g) {
   // Lists whose box holds rows that a button's press left staged: until they are sent, a button works from air.
   var unsent = {};
   function sendsAsTyped() { return live() && !held; }
+  // What stands in the boxes and was not sent. Only read, and only by a page around this one: NoaCG Creator
+  // takes it along when the graphic goes to a production.
+  g.typedNow = function () {
+    var typed = {};
+    for (var k in state) if (state[k] !== lastSent[k]) typed[k] = state[k];
+    return typed;
+  };
   // A ROW OF A RANKING GOES OUT WHEN IT IS LEFT, not letter by letter: a 12 typed as 1 and 2 would throw a
   // team to the bottom and back on air. waiting names the lists with such a row. The log keeps them apart
   // from the data it replays to a graphic, so a reload brings them back staged (below).
