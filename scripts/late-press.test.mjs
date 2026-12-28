@@ -92,7 +92,7 @@ beforeEach(() => {
     net.copies.push({ at: Date.now() - 1_000_000, t: args.p_items[0].msg.t });
     const lost = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 };
     if (!net.online) return lost;
-    if (!net.wire || net.answer === 'hang') return until(signal);
+    if (!net.wire || net.answer === 'hang' || net.hangs?.(args.p_items)) return until(signal);
     if (net.answer === 'lost') return apply(args), until(signal);
     if (net.answer !== 'apply') return net.answer;
     return { data: apply(args), error: null, status: 200 };
@@ -448,4 +448,80 @@ test('Stop sending before 4 s ends it as today, and nothing is asked afterwards'
   await pass(10_000);
   assert.equal(net.asked, 0);
   assert.deepEqual(net.log, []);
+});
+
+// ── An Out of one graphic leaves another graphic's Take alone (#4878, evidence/fix-4878.md L1 to L3) ──
+
+test('#4878: a Take of B that takes A off its layer goes on being sent after an Out of A, and B airs once', async () => {
+  const p = await page();
+  p.take('A');
+  await pass(200);
+  net.answer = 'hang';
+  const items = [{ graphic: 'A', msg: { t: 'stop' } }, { graphic: 'B', msg: { t: 'play' } }];
+  const take = p.press(items, { dropLate: 'play' });
+  await pass(500);
+  const out = p.out('A');
+  await pass(3000);
+  net.answer = 'apply';
+  await pass(12_000);
+  assert.deepEqual([take.state, out.state], ['landed', 'landed']);
+  assert.deepEqual([net.air.A, net.air.B], [false, true]);
+  assert.equal(net.log.filter((l) => l === 'play B').length, 1);
+});
+
+test('#4878: an Out of the graphic the Take puts up still ends that Take, whatever else it took off', async () => {
+  const p = await page();
+  net.answer = 'hang';
+  const take = p.press([{ graphic: 'A', msg: { t: 'stop' } }, { graphic: 'B', msg: { t: 'play' } }], { dropLate: 'play' });
+  await pass(500);
+  p.out('B');
+  await pass(3000);
+  net.answer = 'apply';
+  await pass(12_000);
+  assert.equal(take.state, 'failed');
+  assert.ok(!net.log.includes('play B'), net.log.join());
+});
+
+test('#4878: a Take ends no more of an Out of several graphics than its own graphic', async () => {
+  const p = await page();
+  for (const g of ['A', 'B']) p.take(g);
+  await pass(200);
+  net.answer = 'hang';
+  const both = p.out('A', 'B');
+  await pass(500);
+  p.take('A');
+  await pass(3000);
+  net.answer = 'apply';
+  await pass(12_000);
+  assert.equal(both.state, 'landed');
+  assert.deepEqual([net.air.A, net.air.B], [true, false]);
+});
+
+test('#4878: an Out of A leaves at once behind a waiting Take that also takes A off', async () => {
+  const p = await page();
+  net.answer = 'hang';
+  p.take('A');
+  await pass(100);
+  p.press([{ graphic: 'A', msg: { t: 'stop' } }, { graphic: 'B', msg: { t: 'play' } }], { dropLate: 'play' });
+  await pass(100);
+  const before = net.copies.length;
+  p.out('A');
+  await pass(200);
+  assert.deepEqual(net.copies.slice(before).map((c) => c.t), ['stop']);
+});
+
+test('#4878: a later batch of an earlier press does not end a Take pressed since', async () => {
+  const p = await page();
+  for (const g of ['A', 'B']) p.take(g);
+  await pass(200);
+  // Unanswered: the Out of B for its first copy, the Take for longer.
+  const from = Date.now();
+  net.hangs = (items) => Date.now() - from < (items[0].msg.t === 'play' ? 12_000 : 5000);
+  const off = (g) => [{ graphic: g, msg: { t: 'stop' } }];
+  p.m.sendControlVerbs({ slug: SLUG, showId: null, batches: [off('B'), off('A')] }).catch(() => {});
+  await pass(500);
+  const take = p.take('A');
+  await pass(40_000);
+  assert.equal(take.state, 'landed');
+  assert.deepEqual([net.air.A, net.air.B], [true, false]);
 });

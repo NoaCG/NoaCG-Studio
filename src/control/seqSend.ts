@@ -315,7 +315,8 @@ export function createPressBook() {
  * wait is transitive: a press waiting behind a held one is waited for whole. A press that KEEPS the
  * Outs before it (`keepsOuts`, #4830 L7) ends none of them, so when it did not land, a modifying
  * press after it waits for those Outs too: over them it would make the server skip them. A payload touching
- * several graphics waits for all of them. `stop` ends a wait at once, rejecting with its reason.
+ * several graphics waits for all of them. One that takes over a graphic from a press that goes on for its
+ * others (`passes`, #4878) does not wait behind it there: the server skips the older one on that graphic. `stop` ends a wait at once, rejecting with its reason.
  * All out does not queue (it is the panic control, and the server never lets it undo this page's
  * later press). The keys are the caller's: per production and graphic.
  */
@@ -338,7 +339,7 @@ export function createGraphicFifo(releaseAfterMs: number) {
     run<T>(
       keys: readonly string[],
       send: (lane: { waitedBehindHeld: boolean }) => Promise<T>,
-      opts: { held?: boolean; replaces?: (key: string) => boolean; stop?: AbortSignal; outs?: boolean; keepsOuts?: boolean } = {},
+      opts: { held?: boolean; replaces?: (key: string) => boolean; passes?: (key: string) => boolean; stop?: AbortSignal; outs?: boolean; keepsOuts?: boolean } = {},
     ): Promise<T> {
       const before = keys.flatMap((k) => {
         const entry = tails.get(k);
@@ -362,7 +363,7 @@ export function createGraphicFifo(releaseAfterMs: number) {
       });
       const gate = ({ key, entry: e }: { key: string; entry: Entry }) =>
         e.slow && !opts.replaces?.(key) ? e.done : Promise.race([e.done, e.released]);
-      const waited = Promise.all(before.map(gate)).then(() => {});
+      const waited = Promise.all(before.filter(({ key }) => !opts.passes?.(key)).map(gate)).then(() => {});
       const stop = opts.stop;
       const ready = !stop
         ? waited
