@@ -11,6 +11,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
   one typeface for all of it.
 - Change a color once, and it changes in every graphic that has the same one.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
