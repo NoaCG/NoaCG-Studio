@@ -57,7 +57,7 @@ const animates = (data: AnimData | null, owner: string, channel: string) => !!da
 
 export function animationSource(template: SpxTemplate): AnimData {
   const data = losslessAnimData(template.js);
-  if (!data) throw new Error('This animation contains data the writer cannot preserve exactly.');
+  if (!data) throw new Error('The motion cannot be edited here, because the editor does not know all of this graphic’s animation.');
   return data;
 }
 /** The channels of a control a layer animates (under its owner), the pixel or per-axis one first. */
@@ -258,7 +258,7 @@ export function anchorKeyReason(template: SpxTemplate, selector: string): string
       if (!base.anchor && animates(data, owner, channel)) return 'This pivot has keys but no editable base value.';
     }
     writeChannel(data, owner, channels.x);
-    if (!canWriteAnchorData(template.js)) return 'This interpreter cannot animate the pivot without changing unknown source.';
+    if (!canWriteAnchorData(template.js)) return 'The anchor point cannot be animated here, because the player code of this graphic was changed by hand.';
     return anchorCssReason(template, base, true);
   } catch (cause) { return cause instanceof Error ? cause.message : String(cause); }
 }
@@ -476,7 +476,7 @@ export function applyKeyPaste(template: SpxTemplate, operation: KeyPasteOperatio
   const exit = data.steps.length > 1 && operation.step === data.steps.length - 1;
   const patched = writeKeys(template, next, exit, 'the pasted keys');
   if (patched.js !== spliceAnimData(template.js, next)) {
-    throw new Error('Paste would upgrade this animation’s interpreter. The graphic stays as it is.');
+    throw new Error('These keys need a newer version of this graphic’s player code, so they cannot be pasted here. The graphic stays as it is.');
   }
   return patched;
 }

@@ -189,7 +189,9 @@ export class PreviewController {
     const cssOnly = previouslyReady && previousEnvelope && previousTemplate &&
       previousTemplate.html === template.html && previousTemplate.js === template.js &&
       previousTemplate.css !== template.css && digest === this.digest &&
-      JSON.stringify(previousTemplate.resolution) === JSON.stringify(template.resolution);
+      JSON.stringify(previousTemplate.resolution) === JSON.stringify(template.resolution) &&
+      // The frame learns its layers at load, and coloring a blank's unused artwork box adds one.
+      readTimeline(previousTemplate).parts.map(p => p.selector).join() === view.parts.map(p => p.selector).join();
     this.template = template;
     this.digest = digest;
     const position = { ...segmentAt(view.segments, time, cue), inspect: cue !== undefined };

@@ -51,7 +51,7 @@ export function soundTargets(template: SpxTemplate): SoundTarget[] {
 /** One bounded edit, including an optional imported asset, is one undo transaction. */
 export function applySound(template: SpxTemplate, operation: SoundOperation): SpxTemplate {
   const data = editableData(template.js);
-  if (!data) throw new Error('This graphic’s own code moves it, so sounds cannot be added here.');
+  if (!data) throw new Error('Sounds cannot be added here, because the editor does not know all of this graphic’s animation.');
   const binding = bindings(data).find(target => target.key === operation.target);
   if (!binding) throw new Error('This move changed. Choose it again.');
   let next = template;

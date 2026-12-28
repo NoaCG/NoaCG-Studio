@@ -583,8 +583,8 @@ export function withPlacedLayer(data: AnimData, selector: string, time: number, 
     }
     // A flag is the held pose a cue arrives at, so artwork added there belongs to the whole cue: it
     // is on screen from the cue's start, not from its last millisecond. The end of Out is no pose to
-    // hold, so there the layer keeps only that last stored millisecond.
-    const start = local !== duration ? local : index < data.steps.length - 1 ? 0 : round(Math.max(0, duration - .001));
+    // hold, so there the layer keeps only that last stored millisecond. A lone first cue is In.
+    const start = local !== duration ? local : index === 0 || index < data.steps.length - 1 ? 0 : round(Math.max(0, duration - .001));
     return { ...step, layers: { ...step.layers, [selector]: { opacity: [{ time: 0, value: 1, ease: 'none' }] } },
       spans: { ...step.spans, [selector]: start >= duration ? [] : [{ start, end: duration }] } };
   });

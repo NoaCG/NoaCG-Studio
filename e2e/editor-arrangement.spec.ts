@@ -216,7 +216,7 @@ test('mixed unsupported selection and collapsed parent refuse without partial so
     s.applyTemplate({...s.template,html:s.template.html.replace(node,'<div style="position:absolute;scale:0">'+node+'</div>')});
   },ids[0]);await ready(page);await select(page,[ids[0]]);const collapsed=await source(page);
   await page.getByTestId('foundation-canvas').focus();await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.ef-arrangement-error')).toContainText('singular');expect(await source(page)).toEqual(collapsed);
+  await expect(page.locator('.ef-arrangement-error')).toContainText('scaled to nothing');expect(await source(page)).toEqual(collapsed);
 });
 
 test('template search, UI-created artwork, save/reopen and executed exports at desktop and laptop sizes', async ({ page })=>{

@@ -83,7 +83,7 @@ export function createPath(template: SpxTemplate, geometry: PathGeometry, time: 
   validatePath(geometry);
   if (!Number.isFinite(time) || time < 0 || time > 100000) throw new Error('Use a finite, nonnegative path placement time.');
   const data = losslessAnimData(template.js);
-  if (!data) throw new Error('This graphic moves with its own code, so new artwork cannot be added to its timeline here. The graphic stays as it is.');
+  if (!data) throw new Error('New artwork cannot be added here, because the editor does not know all of this graphic’s animation. The graphic stays as it is.');
   const parent = creationParent(template), doc = new DOMParser().parseFromString(template.html, 'text/html');
   let n = 1; while (doc.getElementById('pen-' + n)) n++;
   const selector = '#pen-' + n, box = pathBounds(geometry);

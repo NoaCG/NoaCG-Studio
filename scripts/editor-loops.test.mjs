@@ -998,6 +998,8 @@ test('new artwork uses derived cue starts and only representable stored spans', 
     [], [{ start: 0, end: .4 }], [{ start: 0, end: .5 }],
   ]);
   assert.deepEqual(spans(edit.withPlacedLayer(baseline(), selector, 2.2, false)), [[], [], [{ start: .499, end: .5 }]]);
+  const single = { ...baseline(), steps: baseline().steps.slice(0, 1) };
+  assert.deepEqual(spans(edit.withPlacedLayer(single, selector, 1.3, false)), [[{ start: 0, end: 1.3 }]]);
 
   const legacy = addLoop(baseline(), { repeat: 2, repeatDelay: .25 });
   assert.deepEqual(spans(edit.withPlacedLayer(legacy, selector, 1.4, false)), reveal);

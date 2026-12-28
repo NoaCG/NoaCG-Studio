@@ -43,7 +43,7 @@ async function tryKey(page: Page, key: { selector: string; property: string; val
   if (!message) await ready(page);
   return message;
 }
-const LOOK = 'This graphic shows and hides this layer on air. It takes no keys; The graphic stays as it is.';
+const LOOK = 'This graphic shows and hides this layer on air. It takes no keys. The graphic stays as it is.';
 /** The ownership rule's answer for each (layer, channel) of the working graphic (#1982). */
 async function ownership(page: Page, asks: [string, string][]) {
   return page.evaluate(async asks => {

@@ -14,7 +14,7 @@ test('Quiz source-controlled animation is preserved and explains the base editin
   await page.getByTestId('wz-skip-to-finish').click(); await page.getByTestId('wz-finish-edit-artwork').click(); await ready(page);
   const before = await source(page);
   await select(page, '#f0');
-  await expect(page.locator('.ef-inspector')).toContainText('Canvas edits base placement');
+  await expect(page.locator('.ef-inspector')).toContainText('You can still move and style it on the canvas');
   expect((await source(page)).js).toBe(before.js);
 });
 

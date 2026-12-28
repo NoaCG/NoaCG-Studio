@@ -496,12 +496,12 @@ export function editBase(template: SpxTemplate, selector: string, patch: BasePat
     // Moving its authored coordinates preserves motion instead of writing a CSS
     // translate that GSAP would fold into (and then overwrite in) its own matrix.
     const node = artworkNode(template, selector), tag = node.tagName.toLowerCase();
-    if (!['rect', 'text', 'image', 'circle', 'ellipse'].includes(tag)) throw new Error('Base offsets on this animated SVG shape require a geometry adapter. The graphic stays as it is.');
+    if (!['rect', 'text', 'image', 'circle', 'ellipse'].includes(tag)) throw new Error('The editor cannot move or resize this kind of animated SVG shape. The graphic stays as it is.');
     const axes = tag === 'circle' || tag === 'ellipse' ? ['cx', 'cy'] : ['x', 'y'];
     const values = axes.map(axis => node.getAttribute(axis) ?? '0');
     if (values.some(value => !/^-?(?:\d+\.?\d*|\.\d+)$/.test(value))) throw new Error('This SVG uses nonnumeric or multiple placement coordinates. The graphic stays as it is.');
     const matrix = parseTransform(node.getAttribute('transform')), determinant = matrix.a * matrix.d - matrix.b * matrix.c;
-    if (Math.abs(determinant) < 1e-8) throw new Error('This SVG transform is singular. Restore a nonzero scale first.');
+    if (Math.abs(determinant) < 1e-8) throw new Error('This shape is scaled to nothing. Give it a scale above 0 first.');
     const dx = x - base.x, dy = y - base.y;
     const local = [(matrix.d * dx - matrix.c * dy) / determinant, (-matrix.b * dx + matrix.a * dy) / determinant];
     const range = artworkRange(html, node);

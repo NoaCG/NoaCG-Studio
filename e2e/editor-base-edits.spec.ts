@@ -548,7 +548,7 @@ test('B03 linked/unlinked, negative and zero scale, Shift/Alt pivot and singular
   expect(await page.evaluate(async () => {
     try { (await __noacgImport('/src/components/editorFoundation/useArtworkGesture.ts')).inverseDelta([0, 0, 0, 1], { x: 5, y: 0 }); return ''; }
     catch (e) { return String(e); }
-  })).toContain('singular');
+  })).toContain('scaled to nothing');
 });
 
 for (const name of ['catalog', 'svg']) test('B04 edited ' + name + ' survives save/reopen and SPX/CasparCG/OGraf export', async ({ page }) => {

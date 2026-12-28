@@ -189,7 +189,7 @@ export function arrangementTargets(template: SpxTemplate, parts: RenderedPart[],
     if (matches.length !== 1 || !part) throw new Error(selector + ' has no uniquely measured artwork. Inspect it again.');
     requireCurrentPose(part.appearance, time, revision, cue);
     // Validate every target, including a distribution endpoint which will stay still.
-    try { baseValues(template, selector); invert(part.parent ?? [1, 0, 0, 1], 'This parent transform is singular. Restore a nonzero parent scale first.'); }
+    try { baseValues(template, selector); invert(part.parent ?? [1, 0, 0, 1], 'The artwork around this is scaled to nothing. Give it a scale above 0 first.'); }
     catch (cause) { throw Object.assign(new Error(selector + ': ' + (cause instanceof Error ? cause.message : String(cause))), { cause }); }
     return part;
   });
