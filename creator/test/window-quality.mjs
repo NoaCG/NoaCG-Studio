@@ -181,11 +181,13 @@ async function pressOwn(name) {
 }
 /** What the graphic shows as a clock, in seconds. */
 const clock = async () => { const found = (await window.frameLocator('#picture iframe').locator('body').innerText()).match(/\b(\d{1,2}):(\d\d)\b/); return found ? Number(found[1]) * 60 + Number(found[2]) : null; };
-/** The time runs ahead in the graphic and in its controls, so that nobody waits for 20 minutes. */
+/** The time runs ahead in the graphic and in its controls, so that nobody waits for 20 minutes. A page that loads again
+ *  after that has the real time, and `kept` tells. */
 async function ahead(seconds) {
-  const jump = (ms) => { const now = Date.now.bind(Date); Date.now = () => now() + ms; const tick = performance.now.bind(performance); performance.now = () => tick() + ms; };
+  const jump = (ms) => { const now = Date.now.bind(Date); Date.now = () => now() + ms; const tick = performance.now.bind(performance); performance.now = () => tick() + ms; window.ahead = true; };
   for (const frame of window.frames()) if (frame !== window.mainFrame()) await frame.evaluate(jump, seconds * 1000).catch(() => {});
 }
+const kept = () => window.frameLocator('#picture iframe').locator('body').evaluate(() => window.ahead === true);
 async function own(tag, kind, step) {
   let buttons = [];
   await step('its own buttons', async () => { buttons = (await mine().allInnerTexts()).map(label); return buttons.join(' | ') || 'none'; });
@@ -193,11 +195,15 @@ async function own(tag, kind, step) {
   if (kind === 'score') {
     await step('the clock at 20 minutes', async () => {
       if (!start || !await pressOwn(start)) return 'NOT TRIED, there is no button that starts it';
-      const from = await clock();
-      if (from === null) return 'NOT TRIED, no clock was found in the graphic';
+      const first = await clock();
+      if (first === null) return 'NOT TRIED, no clock was found in the graphic';
+      let from = first;
+      for (let left = 10; left && (from === null || from <= first); left -= 1) { await wait(1); from = await clock(); }
+      if (from === null || from <= first) return `NOT TRIED, the clock stayed at ${first} s`;
       await ahead(19 * 60 + 56 - from);
       const seen = [];
       for (let n = 1; n <= 3; n += 1) { await wait(n === 1 ? 1 : 3); seen.push(`${await clock()} s in ${await see(`${tag} clock ${n}`)}`); }
+      if (!await kept()) return `NOT TRIED, the graphic loaded again and lost the time of this test: ${seen.join(', ')}`;
       return `started at ${from} s, then ${seen.join(', ')} (1200 s is 20:00)`;
     });
     const next = buttons.find((one) => /next|period/i.test(one));
@@ -213,13 +219,16 @@ async function own(tag, kind, step) {
       for (const cell of await rows.nth(i).locator('input').all()) cells.push({ cell, was: await cell.inputValue() });
     }
     if (!cells.length) return 'NOT TRIED, the rows 6 to 8 were not found';
-    for (const { cell } of cells) await cell.fill('');
+    // A control panel can take a field away once another one is empty.
+    const gone = [];
+    const fill = async (textOf) => { for (const [n, one] of cells.entries()) await one.cell.fill(textOf(one), { timeout: 5000 }).catch(() => { if (!gone.includes(n + 1)) gone.push(n + 1); }); };
+    await fill(() => '');
     await press(await find('update'));
     await wait(1);
     const seen = await see(`${tag} five rows`);
-    for (const { cell, was } of cells) await cell.fill(was);
+    await fill(({ was }) => was);
     await press(await find('update'));
-    return `${cells.length} fields emptied, ${seen}`;
+    return `${cells.length - gone.length} of ${cells.length} fields emptied${gone.length ? ` (NOT TRIED: field ${gone.join(', ')} could not be filled)` : ''}, ${seen}`;
   });
 }
 

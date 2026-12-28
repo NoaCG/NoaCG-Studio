@@ -312,6 +312,18 @@ test('without the internet it says so, signed in or not', async () => {
   }
 });
 
+test('the answer of a command counts though the command does not end', async () => {
+  const entry = path.join(root, 'lingers.mjs');
+  const pid = path.join(root, 'lingers.pid');
+  // The answer comes in two pieces, and the first one ends with a brace, too.
+  fs.writeFileSync(entry, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(pid)}, String(process.pid)); process.stdout.write('{ "ok": true, "production": { "name": "A" }'); setTimeout(() => process.stdout.write(', "graphics": [] }\\n'), 300); setTimeout(() => {}, 60_000);`);
+  const from = Date.now();
+  const answer = await answerOf(['save'], { entry });
+  process.kill(Number(fs.readFileSync(pid, 'utf8')));
+  assert.deepEqual(answer, { ok: true, production: { name: 'A' }, graphics: [] });
+  assert.ok(Date.now() - from < 30_000);
+});
+
 test('nothing of the account or its key comes back from a sign-in', async () => {
   const said = ['Open this page in your browser', 'https://studio/app?agent=1', 'Logged in as a@b.c - key "NoaCG Creator" (noacg_ak_1234)'];
   const one = new Studio({ scratch: root, answer: async (args, { onLine }) => { said.forEach((line) => onLine(line)); return { ok: true, prefix: 'noacg_ak_1234', account: { email: 'a@b.c' } }; } });
