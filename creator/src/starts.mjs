@@ -7,7 +7,7 @@ import JSZip from 'jszip';
 import { BASICS, basics } from './basics.mjs';
 import { inWords } from './check.mjs';
 import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
-import { fieldsOf } from './handedit.mjs';
+import { fieldsOf, withDefault } from './handedit.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
 import { freshPage } from './page.mjs';
 import { toCsv } from './tables.mjs';
@@ -152,7 +152,16 @@ export async function readPackage(file) {
       const top = inside.map(([one]) => one).filter((one) => /^[^/]+\.html?$/i.test(one) && one !== 'controlpanel.html');
       const manifest = inside.map(([one]) => one).find((one) => /^[^/]+\.ograf\.json$/i.test(one))?.replace(/\.ograf\.json$/i, '');
       if (top.length > 1 && !top.some((one) => one.replace(/\.html?$/i, '') === manifest)) throw new Error(`"${title}" has several pages (${top.join(', ')}), and nothing in it says which one is the graphic. Keep only that page and try again.`);
-      return { name: title, files: new Map(inside.map(([one, data]) => [/^[^/]+\.htm$/i.test(one) ? `${one}l` : one, data])) };
+      const all = inside.map(([one]) => one);
+      const asKnown = (one, data) => {
+        if (!top.includes(one)) return data;
+        let html;
+        // A page in other letters stays as it is: writing it again would spoil them.
+        try { html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); } catch { return data; }
+        const page = withPictures(html, all);
+        return page === html ? data : Buffer.from(page);
+      };
+      return { name: title, files: new Map(inside.map(([one, data]) => [/^[^/]+\.htm$/i.test(one) ? `${one}l` : one, asKnown(one, data)])) };
     }) };
   }
   // Saved projects: the newest state of each.
@@ -165,6 +174,19 @@ export async function readPackage(file) {
   throw new Error(names.some((one) => /\.ograf\.json$/i.test(one))
     ? BROKEN
     : 'There is no graphic in this ZIP.');
+}
+
+/** The page with its pictures named by their path in the package, as its controls list them. SPX writes the same
+ *  picture as `./images/logo.png` or by its name alone, and a picture that is not in the list shows as none. */
+function withPictures(html, names) {
+  let page = html;
+  for (const { field, ftype, value } of fieldsOf(html)) {
+    if (ftype !== 'filelist' || typeof value !== 'string' || !value || names.includes(value) || /^(\w+:|\/\/)/.test(value)) continue;
+    const same = names.filter((one) => value === `./${one}`);
+    const found = same.length ? same : names.filter((one) => one.startsWith('images/') && path.posix.basename(one) === path.posix.basename(value));
+    if (found.length === 1) page = withDefault(page, field, found[0]) ?? page;
+  }
+  return page;
 }
 
 /**
