@@ -397,6 +397,24 @@ function textOf(layer: Layer, area: Area): (PsdText & { notes: string[] }) | str
   };
 }
 
+/** Where a colour without pixels stands: in its outline, else where its mask lets it through, else everywhere. */
+function placeOfFill(layer: Layer, area: Area): Box {
+  const corners = (layer.vectorMask?.disable ? undefined : layer.vectorMask)?.paths.flatMap((p) => p.knots.map((k) => k.points)) ?? [];
+  if (corners.length) {
+    const [xs, ys] = [corners.map((p) => p[2] - area.left), corners.map((p) => p[3] - area.top)];
+    return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+  }
+  const everywhere = { left: 0, top: 0, right: area.width, bottom: area.height };
+  const painted = paintedMask(layer);
+  if (!painted || painted.density < 1 || painted.mask.defaultColor) return everywhere;
+  const cover = sizeOf(painted.mask).width ? painted.open() : undefined;
+  if (!cover) return everywhere;
+  const light = to8(cover, true);
+  for (let i = 0; i < light.data.length; i += 4) light.data[i + 3] = light.data[i];
+  const cut = crop(light, { left: painted.mask.left ?? 0, top: painted.mask.top ?? 0 }, area);
+  return (cut && inkOf(cut, 32)) ?? everywhere;
+}
+
 export async function readLayers(bytes: Uint8Array, wanted: string | undefined): Promise<PsdRead> {
   const opened = openStructure(bytes);
   const { psd, structure, boards } = opened;
@@ -475,9 +493,12 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
       notes.push(`a picture, because ${text}`);
     } else if (layer.text) notes.push('a picture, because the text has a mask');
 
+    /** A colour that is not drawn is looked for where it was. */
+    const missed = () => { if (!hidden && !hiddenAbove) lost.push({ report: index, box: placeOfFill(layer, area) }); };
     // Without the layer under it or its way of blending, such a colour would be one opaque sheet over all.
     if (layer.vectorFill && !layer.text && !(layer.vectorMask && !layer.vectorMask.disable) && (layer.clipping || blended)) {
       line.notes = [`a colour ${layer.clipping ? 'cut to the layer under it' : `blended as "${layer.blendMode}"`}, which cannot be drawn yet`];
+      missed();
       return [];
     }
     if (layer.vectorFill && !layer.text) {
@@ -495,15 +516,7 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     const ink = got && inkOf(got, 1);
     if (!got || !ink) {
       line.notes = [layer.vectorFill && !sizeOf(layer).width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? 'it is empty' : sizeOf(layer).width ? 'nothing of it is inside the picture' : 'it is empty'];
-      if (layer.vectorFill && !sizeOf(layer).width && !hidden && !hiddenAbove) {
-        // Where it was: in its outline, else where its mask shows it, else everywhere.
-        const corners = (layer.vectorMask?.disable ? undefined : layer.vectorMask)?.paths.flatMap((p) => p.knots.map((k) => k.points)) ?? [];
-        const [xs, ys] = [corners.map((p) => p[2] - area.left), corners.map((p) => p[3] - area.top)];
-        const shown = painted && painted.density === 1 && sizeOf(painted.mask).width && !painted.mask.defaultColor ? painted.mask : undefined;
-        lost.push({ report: index, box: corners.length
-          ? { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
-          : { left: (shown?.left ?? area.left) - area.left, top: (shown?.top ?? area.top) - area.top, right: (shown?.right ?? area.left + area.width) - area.left, bottom: (shown?.bottom ?? area.top + area.height) - area.top } });
-      }
+      if (layer.vectorFill && !sizeOf(layer).width) missed();
       return [];
     }
     if (painted?.soft) notes.push('the edge of its mask is not softened');

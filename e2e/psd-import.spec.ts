@@ -160,8 +160,10 @@ test('a missing typeface hides no other fault, and a layer that is not kept is m
   // The same mark as a colour that a painted mask cuts out: under a hundredth of the picture.
   const colour = (name: string, mask: object, fill = '#ffb400'): Layer => ({ ...shape(name, fill, [], {}), vectorMask: undefined, mask });
   const spot = await paint(page, [{ d: outlineOf(box(800, 60, 50, 50)), fill: '#ffffff' }]);
-  const masked = colour('Masked', { ...spot, defaultColor: 0 });
-  expect(await judged([plate, masked], [strap('#0b1f3a'), { d: outlineOf(box(800, 60, 50, 50)), fill: '#ffb400' }])).toMatchObject({ result: 'differs', layers: [{ name: 'Masked' }] });
+  const wide = await paint(page, [{ d: outlineOf(box(0, 0, 960, 540)), fill: '#000000' }, { d: outlineOf(box(800, 60, 50, 50)), fill: '#ffffff' }]);
+  for (const masked of [colour('Masked', { ...spot, defaultColor: 0 }), colour('Masked', { ...wide, defaultColor: 0 }), { ...colour('Masked', { ...spot, defaultColor: 0 }), blendMode: 'screen' as const }]) {
+    expect(await judged([plate, masked], [strap('#0b1f3a'), { d: outlineOf(box(800, 60, 50, 50)), fill: '#ffb400' }])).toMatchObject({ result: 'differs', layers: [{ name: 'Masked' }] });
+  }
   // Under a text in a stand-in nothing can be said of it.
   const under = colour('Under', { ...(await paint(page, [{ d: outlineOf(box(150, 425, 40, 25)), fill: '#ffffff' }])), defaultColor: 0 }, '#0b1f3a');
   expect((await judged([plate, under, await words()], [strap('#0b1f3a'), name])).unchecked).toContain('Under');
