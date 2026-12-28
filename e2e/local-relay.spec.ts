@@ -334,6 +334,104 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await ctl.close();
 });
 
+// A PRESS ON A TAKE BUTTON THAT CHANGED UNDER IT, on the exported controller (#4915): the rule the
+// production page keeps (src/control/takeTurned.ts), carried here as its source.
+test('the exported controller: a press just after something else turned TAKE does nothing and says so, and a double click is one Take', async ({ page, context }) => {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const downloading = page.waitForEvent('download');
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { downloadShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const show = shows.createShowNamed('Late Show');
+    const tpl = variantsFor('lower-third')[0].create({});
+    shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name: 'Guest' }).doc!.id });
+    const cue = shows.loadShows().find((s) => s.id === show.id)!.cues![0];
+    shows.updateShowCue(show.id, cue.id, { label: 'Guest', values: { f0: 'Guest' } });
+    await downloadShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+  });
+  const zip = await JSZip.loadAsync(readFileSync(await (await downloading).path()));
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://ctl-late.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#live-line')).toContainText('nothing on air');
+  const take = ctl.locator('#v-take');
+  const last = ctl.locator('#feed-last');
+  await ctl.locator('.cue', { hasText: 'Guest' }).click();
+  await expect(ctl.locator('#pvw-label')).toHaveText('Guest');
+  const cueRow = rows.find((r) => (r.msg as { t: string; cue?: string }).t === 'cue' && (r.msg as { cue?: string }).cue)!;
+  const graphic = cueRow.graphic;
+  const cue = (cueRow.msg as { cue: string }).cue;
+  /** Another window's rows, straight into the relay's log. */
+  const elsewhere = (...msgs: unknown[]) => {
+    for (const msg of msgs) rows.push({ id: rows[rows.length - 1].id + 1, at: Date.now(), graphic, stream: 'program', msg });
+  };
+  const program = () => rows.filter((r) => r.stream === 'program').length;
+  /** Click, or press SPACE, `ms` after the button's words change to `words`. */
+  const pressAfterTurn = (words: string, key = false, ms = 40) => ctl.evaluate(({ words, key, ms }) => new Promise<void>((done) => {
+    const button = document.getElementById('v-take')!;
+    const press = () => setTimeout(() => {
+      if (key) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      else button.click();
+      done();
+    }, ms);
+    const watch = new MutationObserver(() => { if (button.textContent!.includes(words)) { watch.disconnect(); press(); } });
+    watch.observe(button, { childList: true, subtree: true, characterData: true });
+  }), { words, key, ms });
+
+  // Another window takes the cue; this page's click, meant as Take, comes just after.
+  let pressed = pressAfterTurn('TAKE OFF');
+  elsewhere({ t: 'play' }, { t: 'cue', cue });
+  await pressed;
+  await ctl.waitForTimeout(400);
+  expect.soft(program(), 'the late click sent nothing').toBe(2);
+  await expect.soft(last).toContainText('Guest had just gone on air', { timeout: 100 });
+  // Another window takes it off; this page's SPACE, meant as Take off, must not put it back.
+  pressed = pressAfterTurn('⟳ TAKE', true);
+  elsewhere({ t: 'stop' }, { t: 'cue', cue: null });
+  await pressed;
+  await ctl.waitForTimeout(400);
+  expect.soft(program(), 'the late SPACE sent nothing').toBe(4);
+  await expect.soft(last).toContainText('changed back to Take', { timeout: 100 });
+
+  // Pressed again, it goes. This page's own Take never holds the Take off after it.
+  await ctl.waitForTimeout(700);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+  await ctl.waitForTimeout(400);
+  await take.click();
+  await expect(take).not.toContainText('TAKE OFF');
+  // Nor does its own Out hold the next Take.
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+
+  // Out is never held, whatever turned the button.
+  await ctl.keyboard.press('0');
+  await expect(take).not.toContainText('TAKE OFF');
+  await ctl.waitForTimeout(800);
+  elsewhere({ t: 'play' }, { t: 'cue', cue });
+  await expect(take).toContainText('TAKE OFF');
+  await ctl.locator('#v-out').click();
+  await expect(take).not.toContainText('TAKE OFF');
+
+  // A double click on Take whose second click comes after the relay has answered the first.
+  await ctl.waitForTimeout(800);
+  const before = program();
+  pressed = pressAfterTurn('TAKE OFF', false, 0);
+  await take.click();
+  await pressed;
+  await ctl.waitForTimeout(500);
+  await expect(take).toContainText('TAKE OFF');
+  expect.soft(rows.filter((r) => r.stream === 'program').slice(before).map((r) => (r.msg as { t: string }).t)).not.toContain('stop');
+  await ctl.close();
+});
+
 // ── PLACE AND SIZE over the relay (docs/work-specs/playout-adjustments/spec.md, phase 1b) ──
 // The overlay a package ships for an adjusted graphic shows its default from load (the bake); the
 // controller's Take and ✎ Update carry the cue's own place and size on the row, which REPLACES the

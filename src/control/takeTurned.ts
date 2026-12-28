@@ -8,7 +8,12 @@
 // A change this page's operator just asked for is no surprise. Everything else is: another computer,
 // a panel, a timed step, a graphic that clears itself, and an answer that came long after its press.
 // A route that forgets to say `asked` costs one explained press, never the wrong verb.
-// Runs in Node (scripts/verb-dispatch.test.mjs).
+//
+// The production page imports it; the exported controller (productionControllerHtml.ts), one
+// self-contained file, carries its source (`TAKE_TURNED_PAGE_JS`). So `takeTurned`, `turnedNote` and
+// `endsCard` each read nothing outside their own body, their arguments aside, and use no syntax the
+// build lowers into a helper (no `?.`, no `??`, no spread), as livePress.ts does.
+// Runs in Node (scripts/verb-dispatch.test.mjs, scripts/controller-take.test.mjs).
 
 import type { FolderStep } from './folderStep';
 
@@ -20,6 +25,8 @@ export const OWN_TURN_MS = 1000;
 /** The same for a press that ends a card, as Clear or Next can: the page draws it off once an output
  *  says the exit has run. */
 export const OWN_END_MS = 4000;
+/** The three as `takeTurned` takes them. */
+export const TURN_TIMES = { hold: TURN_HOLD_MS, own: OWN_TURN_MS, ownEnd: OWN_END_MS };
 
 /** What a press on the button does, as far as air is concerned: `on` and `off` say how the cue or
  *  folder stands, and anything else names a One-by-one folder's step. */
@@ -46,48 +53,91 @@ export function leadsButton(button: TakeParty, action: 'take' | 'out', pressed: 
   return pressed.graphic && pressed.graphic === button.graphic ? 'off' : null;
 }
 
+/** What a folder plays: its mode and its cues in order. An edit of the rundown moves a One-by-one step
+ *  by changing this, and nothing on air ever does. Null for a cue. */
+export type FolderList = string | null;
+
+export function folderListOf(rundown: { cues?: readonly { id: string; sourceId: string; folderId?: string }[]; folders?: readonly { id: string; mode?: string }[] }, folderId: string): string {
+  const folder = (rundown.folders ?? []).find((f) => f.id === folderId);
+  return JSON.stringify([folder?.mode ?? null, ...(rundown.cues ?? []).filter((c) => c.folderId === folderId).map((c) => [c.id, c.sourceId])]);
+}
+
 export interface TakeTurned {
   /** The button as this render drew it, for the selected cue or held folder. */
-  drew: (target: string | null, meaning: TakeMeaning) => void;
+  drew: (target: string | null, meaning: TakeMeaning, list?: FolderList) => void;
   /** This page's operator pressed something that leads the button drawn now to `to`. The first such
    *  change uses it up, and another target drops it. A One-by-one step is drawn in several changes, so
    *  there it stands for its whole time: another page's step inside it is the one case missed. */
   asked: (to: 'on' | 'off') => void;
   /** This page's operator pressed what ends the button's graphic: an `off` that may come late. */
   ended: () => void;
-  /** This page's operator changed what the button plays, as with a folder's mode: the next drawing,
-   *  and only that one, shows their own change. */
-  edited: () => void;
+  /** This page's operator edited the held folder's list to this one, or gave that up (null). The change to
+   *  exactly this list is theirs, whenever it is drawn: a store's own announcement can draw it first. */
+  edited: (list: FolderList) => void;
   /** What a press of `target` made at `at` (an event's timeStamp) would answer wrongly, else null. */
   held: (target: string, at: number) => 'on' | 'off' | 'step' | null;
 }
 
-export function takeTurned(now: () => number): TakeTurned {
-  let drawn: { target: string | null; meaning: TakeMeaning } | null = null;
+export function takeTurned(now: () => number, times = TURN_TIMES): TakeTurned {
+  let drawn: { target: string | null; meaning: TakeMeaning; list: FolderList } | null = null;
   let turnedAt: number | null = null;
   let own: { at: number; to: 'on' | 'off'; ms: number } | null = null;
-  let editing = false;
+  let editing: FolderList = null;
+  /** The same next cue with fewer graphics to take off: one went off meanwhile, and a press does what it did. */
+  const lessToTakeOff = (was: TakeMeaning, is: TakeMeaning): boolean => {
+    if (was.charAt(0) !== '{' || is.charAt(0) !== '{') return false;
+    const a = JSON.parse(was) as { kind: string; cueId?: string; off?: string[] };
+    const b = JSON.parse(is) as typeof a;
+    const before = a.off || [];
+    return a.kind === 'take' && b.kind === 'take' && a.cueId === b.cueId && (b.off || []).every((id) => before.indexOf(id) !== -1);
+  };
   return {
-    drew: (target, meaning) => {
-      const edit = editing;
-      editing = false;
-      if (drawn && drawn.target === target && drawn.meaning === meaning) return;
-      const same = drawn !== null && drawn.target === target;
-      drawn = { target, meaning };
+    drew: (target, meaning, list = null) => {
+      const was = drawn;
+      const same = was !== null && was.target === target;
+      drawn = { target, meaning, list };
+      const edit = same && was.list !== list && list !== null && editing === list;
+      if (!same || was.list !== list) editing = null;
+      if (same && was.meaning === meaning) return;
       if (!same) own = null;
+      if (same && lessToTakeOff(was.meaning, meaning)) return;
       const stepped = meaning !== 'on' && meaning !== 'off';
-      const mine = edit || (own !== null && now() - own.at < (stepped ? OWN_TURN_MS : own.ms) && (stepped || own.to === meaning));
+      const mine = edit || (own !== null && now() - own.at < (stepped ? times.own : own.ms) && (stepped || own.to === meaning));
       if (mine && !stepped) own = null;
       turnedAt = same && !mine ? now() : null;
     },
-    asked: (to) => { own = { at: now(), to, ms: OWN_TURN_MS }; },
-    ended: () => { own = { at: now(), to: 'off', ms: OWN_END_MS }; },
-    edited: () => { editing = true; },
+    asked: (to) => { own = { at: now(), to, ms: times.own }; },
+    ended: () => { own = { at: now(), to: 'off', ms: times.ownEnd }; },
+    edited: (list) => { editing = drawn !== null && drawn.list === list ? null : list; },
     held: (target, at) => {
-      if (turnedAt === null || drawn?.target !== target || at >= turnedAt + TURN_HOLD_MS) return null;
+      if (turnedAt === null || drawn === null || drawn.target !== target || at >= turnedAt + times.hold) return null;
       return drawn.meaning === 'on' || drawn.meaning === 'off' ? drawn.meaning : 'step';
     },
   };
+}
+
+/** The main group of a graphic's machine, as `endsCard` reads it. */
+export interface EndingGroup {
+  initial: string;
+  defaultPath?: readonly string[];
+  transitions: readonly { trigger: string; from: string; to: string; event?: string }[];
+}
+
+/**
+ * Whether a press ends the graphic as it stands in state `cur`: the operator event it fires, or null for
+ * » Next, takes the main group to its exit or back to off. Next walks the default path and enters the
+ * exit only along an arrow the author drew (`canAdvance` in ./controlModel.ts).
+ */
+export function endsCard(main: EndingGroup, cur: string | undefined, event: string | null): boolean {
+  if (cur === undefined || cur === main.initial) return false;
+  const path = main.defaultPath || [];
+  const exit = path[path.length - 1];
+  const at = path.indexOf(cur);
+  return main.transitions.some((t) => {
+    if (t.trigger !== 'operator' || t.from !== cur || (t.to !== main.initial && t.to !== exit)) return false;
+    if (event !== null) return t.event === event;
+    return at < 0 ? t.event === 'next' : at + 1 === path.length - 1 && t.to === exit;
+  });
 }
 
 /** Why the press did nothing, and what to press instead. */
@@ -97,3 +147,8 @@ export function turnedNote(name: string, now: 'on' | 'off' | 'step'): string {
   if (now === 'off') return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;
   return `${name} had just moved on, so that press did nothing. Press again for its next step.`;
 }
+
+/** These as a page's script declares them: the exported controller's copy. */
+export const TAKE_TURNED_PAGE_JS = `var takeTurned = (${String(takeTurned)});
+var turnedNote = (${String(turnedNote)});
+var endsCard = (${String(endsCard)});`;
