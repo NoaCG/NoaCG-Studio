@@ -342,8 +342,9 @@ function stagedLines() {
     // A one- or two-character leaf is a glyph, a letter chip or a single digit: it cannot
     // wrap, so it has no room to be held to - and reserving one clipped sn03's avatar, whose
     // icon sits inside a fixed circular frame that was never ours to resize.
-    // A line that last held a long name gives its smaller size back here: "NY" kept it.
-    if (text.length < 3) { if (el.noacgStageFitted) stageDesignSize(el); continue; }
+    // A line fitted before goes through the fit all the same: "NY" after a long name kept its smaller
+    // size, its second row and its centring.
+    if (text.length < 3 && !el.noacgStageFitted) continue;
     if (el.className && String(el.className).indexOf('noacg-data-source') >= 0) continue;
     if (el.noacgStageRows) stageUnpin(el);                  // the clamp a strip set is not the design's
     // A DESIGN THAT ALREADY BOUNDS ITS OWN LINE IS LEFT ALONE. \`-webkit-line-clamp\` is the
@@ -607,7 +608,7 @@ function stageDesignSize(el) {
 }
 
 function fitOneStagedLine(el) {
-  el.noacgStageFitted = true;                   // its size is this function's from here on
+  el.noacgStageFitted = true;                   // a one-letter text is fitted from here on too
   stageDesignSize(el);                          // back to the design size before measuring
   el.style.minHeight = '';
   el.style.paddingBottom = '';

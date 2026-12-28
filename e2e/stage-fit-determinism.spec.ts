@@ -328,20 +328,24 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
       const values = (more) => JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? f.value + more : f.value])));
       const sizes = () => Object.fromEntries([...doc.querySelectorAll('[id]')].filter((el) => /^f\\d+$/.test(el.id) && el.offsetParent && el.textContent.trim())
         .map((el) => [el.id, Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10]));
+      const two = JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? 'NY' : f.value])));
+      const shapes = () => Object.fromEntries(Object.entries(sizes()).map(([f, px]) => [f, [px, doc.getElementById(f).offsetHeight, win.getComputedStyle(doc.getElementById(f)).textAlign].join(' ')]));
       const seek = (at) => win.gsap.globalTimeline.getChildren(false).forEach((tl) => tl.progress(at));
       const run = { id, during: [] };
       win.update(values(''));
       win.play(); seek(1);
       win.update(values(''));
       run.own = sizes();
+      win.update(two);
+      run.fresh = shapes();
       for (const at of [0, 0.05, 0.15, 0.3]) { win.play(); seek(at); win.update(values('')); run.during.push(sizes()); }
       const long = values(' Maximilian Oberhausen-Westerholt of Mönchengladbach');
       win.update(long); win.play(); seek(1); win.update(long);
       run.long = sizes();
       win.noacgSnap(win.noacgMachineState().groups);
       run.snapped = sizes();
-      win.update(JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? 'NY' : f.value]))));
-      run.short = sizes();
+      win.update(two);
+      run.short = shapes();
       if (id === 'sb21') {
         // Every transform from the name to the top, as one: no lean may be left in it.
         let turn = new DOMMatrix();
@@ -355,11 +359,11 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
       frame.remove();
     }
     return out;
-  })()`) as { id: string; own: Record<string, number>; during: Record<string, number>[]; long: Record<string, number>; snapped: Record<string, number>; short: Record<string, number>; upright?: boolean }[];
-  for (const { id, own, during, long, snapped, short } of runs) {
+  })()`) as { id: string; own: Record<string, number>; during: Record<string, number>[]; long: Record<string, number>; snapped: Record<string, number>; fresh: Record<string, string>; short: Record<string, string>; upright?: boolean }[];
+  for (const { id, own, during, long, snapped, fresh, short } of runs) {
     during.forEach((sizes, i) => expect(sizes, `${id}: updated during the entrance (${i})`).toEqual(own));
     expect(snapped, `${id}: after a snap`).toEqual(long);
-    expect(Object.keys(short).filter((f) => short[f] < own[f]), `${id}: two letters after a long name`).toEqual([]);
+    expect(short, `${id}: two letters after a long name`).toEqual(fresh);
   }
   expect(runs.filter(({ own, long }) => Object.keys(own).some((f) => long[f] < own[f])).length, 'the long name shrinks on most of them').toBeGreaterThan(6);
   expect(runs.find(({ id }) => id === 'sb21')?.upright, 'Sport Podiums: a leaning slab with upright type').toBe(true);
