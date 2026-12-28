@@ -211,7 +211,6 @@ test('without the browser’s file windows the file is downloaded and chosen, an
 });
 
 test('every template of the catalogue comes back from its file with nothing to change', async ({ page }) => {
-  test.slow();
   await page.goto('/app');
   await awaitDurableReady(page);
   const found = await page.evaluate(async () => {
