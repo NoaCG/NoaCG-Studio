@@ -454,8 +454,6 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   await tab.goto(`/app#/multiview/${showId}`);
   await expect(tab.getByTestId('multiview')).toBeVisible({ timeout: 30_000 });
   await page.bringToFront();
-  await page.getByTestId('select-cue').filter({ hasText: 'Glass Mark' }).first().click();
-  await page.getByTestId('verb-take').click();
   const mark = (at: Page, frame = 'iframe[title="Glass Mark"]:not([data-prepared])') => at.frameLocator(frame).first().locator('img[class*="-logo"]').first();
   const onAir = () => [...airs.map((air) => mark(air)), ...[page, tab].map((at) => mark(at, '[data-testid="mv-stage"] iframe'))];
   const NAMES = ['the output', 'the scene link', 'the multiview on the production page', 'the multiview tab'];
@@ -466,7 +464,8 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
       await expect(img, where).toBeVisible();
     }
   };
-  await everywhere(FIRST, 'taken');
+  // The first publish takes a scene's own graphic (control/sceneJoin.ts), so nothing is pressed here.
+  await everywhere(FIRST, 'on air');
   /** Every picture an output's slot is given from here on: the design's own must never be among them. */
   const watch = async (air: Page) => {
     await mark(air).evaluate((img) => {
@@ -503,7 +502,7 @@ test('a replaced brand logo leaves the old one on air until its slow publish is 
   await everywhere(FIRST, 'reloaded before the publish');
   await watch(airs[0]);
   await page.getByTestId('select-cue').filter({ hasText: 'Glass Mark' }).first().click();
-  await sent(() => page.getByTestId('verb-take').click());
+  await sent(() => page.getByTestId('verb-retake').click());
   await everywhere(FIRST, 'taken again before the publish');
   await page.screenshot({ path: test.info().outputPath('sent-before-publish.png') });
   let release = () => {};
