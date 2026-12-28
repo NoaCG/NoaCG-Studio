@@ -839,7 +839,8 @@ test('a match clock and a shot clock both go on through a reload of the output, 
   // match clock's Reset and a reload. scripts/clock-at-zero.test.mjs has the rest of the cases.
   show.write({ t: 'update', data: { f5: '0:20' } }, 41_000);
   show.write({ t: 'event', event: 'clockStart' }, 40_000);
-  show.write({ t: 'event', event: 'shotNew' }, 30_000);
+  // Half a second into its second: at exactly ten gone, a millisecond between these rows reads 15.
+  show.write({ t: 'event', event: 'shotNew' }, 30_500);
   show.write({ t: 'update', data: { ...cue, f5: '0:20', f1: '91' } });
   await expect.poll(shot, { timeout: 20_000 }).toBe(14);
   show.write({ t: 'event', event: 'clockReset' });
