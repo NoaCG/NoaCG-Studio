@@ -51,8 +51,12 @@ export type StopReason = 'out' | 'all-out' | 'ended';
 
 interface Run {
   stop: null | StopReason;
-  /** What its late Outs came to, oldest first: the slot each cleared, or its note when it did not. */
-  late: { at: string; failed: string | null }[];
+  /** What the Outs that stopped it came to, oldest first, by slot: the clip taken off, already gone, or why not. */
+  outs: { at: string; came: 'off' | 'gone' | { failed: string } }[];
+  /** The vMix players its accepted Takes went to; '' when the page no longer knows. */
+  taken: string[];
+  /** A Take of it broke off with no answer at all. */
+  broke?: true;
   /** The run is over, its late Outs answered. */
   ended: Promise<void>;
 }
@@ -110,6 +114,8 @@ export interface FolderPage {
   flush: () => Promise<void>;
   /** `of`: the id of the folder or cue a refused Take was for. */
   note: (text: string, of?: string) => void;
+  /** Say `text` only where `shown` still stands: a later press's own note is never covered. */
+  noteOver: (shown: string, text: string) => void;
 }
 
 export interface FolderPlayoutIo {
@@ -317,11 +323,14 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   const runFolder = async (folderId: string, work: (run: Run) => Promise<void>) => {
     if (!session.alive()) return;
     let end = () => {};
-    const run: Run = { stop: null, late: [], ended: new Promise((resolve) => { end = resolve; }) };
+    const run: Run = { stop: null, outs: [], taken: [], ended: new Promise((resolve) => { end = resolve; }) };
     runs.set(folderId, run);
     writeFolders(session, (f) => ({ ...f, sending: new Set(f.sending).add(folderId) }));
     try {
       await work(run);
+    } catch (failure) {
+      run.broke = true;
+      throw failure;
     } finally {
       runs.delete(folderId);
       writeFolders(session, (f) => {
@@ -339,6 +348,14 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     return live ? slotAddress(live.slot) : '';
   };
 
+  const mayBeOn = (at: string) => `It may still be on ${at || 'its vMix player'}.`;
+  const onVmix = (p: FolderPage, cue: ShowCue) => p.itemOf(cue)?.adapter === 'vmix';
+  /** Keep where a vMix Take of a run went up. */
+  const wentUp = (run: Run, took: ServerVerbOutcome) => {
+    const up = took.ok && took.accepted.find((a) => a.verb === 'take');
+    if (up && up.slot.adapter === 'vmix') run.taken.push(slotAddress(up.slot));
+  };
+
   /** Take back off a member whose take landed after Out or All out stopped its folder's Take. After
    *  the session's end nothing is sent: what the server accepted stands. `at`: where a Take that may
    *  still air was sent, since the page knows nothing of it up there. */
@@ -350,10 +367,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', { late: true, ...(cut ? { cut: true } : {}), ...(at ? { at } : {}) });
       // The Out or All out that stopped the Take may have taken this off already, or said why not:
       // that stands, and this second one adds nothing (#4692).
-      if (off && !off.unheld) {
-        if (where) run.late.push({ at: where, failed: off.ok ? null : off.note });
-        if (!off.ok) p.note(off.note);
-      }
+      if (where && !cut) run.outs.push({ at: where, came: !off ? { failed: mayBeOn(where) } : off.ok ? 'off' : off.unheld ? 'gone' : { failed: off.note } });
+      if (off && !off.ok && !off.unheld) p.note(off.note);
       return;
     }
     const settle = p.selectionAired ? pressOuts(p.selectionAired, [m.graphic]) : null;
@@ -377,6 +392,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       if (folderMode(folder) === 'through') {
         const outcome = await p.serverVerb(members[0], 'take', `Take of ${p.folderName(folder)}`);
         if (!outcome) return;
+        wentUp(run, outcome);
         if (run.stop) {
           // Out came while the Take was on its way: what it put up goes back off. A Take the server
           // did not answer in time may still air (#2811): its Out goes too, and the server runs it
@@ -397,7 +413,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       const t0 = io.now();
       const rank = clockRank(plan.server);
       const results: MemberResult[] = await runTogether(plan, {
-        server: async (m) => (await p.serverVerb(m.cue, 'take', `Take of ${m.cue.label}`, { takenAt: t0 + (rank.get(m.cue.id) ?? 0) })) ?? { ok: false, note: `${m.cue.label} plays a file this production no longer lists.` },
+        server: async (m) => {
+          const took = await p.serverVerb(m.cue, 'take', `Take of ${m.cue.label}`, { takenAt: t0 + (rank.get(m.cue.id) ?? 0) });
+          if (took) wentUp(run, took);
+          return took ?? { ok: false, note: `${m.cue.label} plays a file this production no longer lists.` };
+        },
         graphic: async (g) => (await p.takeGraphic(g.cue, `Take of ${g.cue.label}`)) ?? { ok: false, note: `${g.cue.label} points at a graphic this production no longer has.` },
         ...(p.controlTake ? {
           control: async (c: { cue: ShowCue }) => {
@@ -449,30 +469,63 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const notes: string[] = [];
     // An Out that found its clip already gone from its player (vMix), because the Take this press
     // stopped put another clip of the folder there: that run's late Out has the answer (#4697).
-    const stopped = run?.stop === 'out' ? run : undefined;
+    const stopped = run?.stop === 'out' && members.some((c) => onVmix(p, c)) ? run : undefined;
     const unheld: { at: string; note: string; since: number }[] = [];
+    // What a Take put up before this press is on air now, or was seen to leave.
+    const upBefore = stopped?.taken.length;
+    /** The players this note already speaks for. */
+    const told = new Set<string>();
     const up = members.filter((c) => isServerCue(c) && onAirNow(p, c)).map((cue) => ({ cue, at: heldAt(p, p.itemOf(cue)?.id ?? '') }));
     for (const { cue, at } of up) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
-      if (stopped && off?.unheld) unheld.push({ at, note: off.note, since: stopped.late.length });
-      else if (off && !off.ok) notes.push(off.note);
+      if (off?.ok) stopped?.outs.push({ at, came: 'off' });
+      else if (stopped && off?.unheld) unheld.push({ at, note: off.note, since: stopped.outs.length });
+      else if (off) {
+        notes.push(off.note);
+        told.add(at);
+      }
     }
     const graphicsFailed = await graphicsOff(p, members.filter((c) => isGraphicCue(c) && onAirNow(p, c)));
     if (graphicsFailed) notes.push(graphicsFailed);
     notes.push(...(await outs));
-    if (stopped && unheld.length) {
+    const name = p.folderName(folder);
+    const said = () => (notes.length ? `Out: ${name} did not take all of it off. ${notes.join(' ')}` : '');
+    let shown = '';
+    if (stopped && runs.get(folder.id) === stopped) {
+      if (stopped.stop === 'out') p.note((shown = `${said() || `Out: ${name}.`} Waiting for vMix to answer.`));
       await stopped.ended;
-      // All out, pressed since, has cut it and says so itself.
-      if (stopped.stop === 'out') {
-        for (const { at, note, since } of unheld) {
-          // Only one answered after this refusal: a clip taken in between may have gone up since an earlier one.
-          const last = stopped.late.slice(since).filter((o) => o.at === at).pop();
-          const failed = last ? last.failed : note;
-          if (failed) notes.push(failed);
-        }
-      } else if (!notes.length) return;
+      if (!session.alive()) return;
     }
-    p.note(notes.length ? `Out: ${p.folderName(folder)} did not take all of it off. ${notes.join(' ')}` : `✓ Out: ${p.folderName(folder)}`);
+    const tell = (at: string, note: string) => {
+      if (!told.has(at)) notes.push(note);
+      told.add(at);
+    };
+    // A Take vMix did not confirm may play, also once its run is over: no Out can name it (#4715).
+    for (const [at, { cues }] of Object.entries(p.ownership().vmixUnsure ?? {})) {
+      const why = members.filter((c) => c.id in cues).map((c) => cues[c.id]);
+      if (why.length) tell(at, [mayBeOn(at), ...why].join(' '));
+    }
+    if (stopped && stopped.stop !== 'out') {
+      // All out, pressed since, cuts what went up and says itself what stayed.
+      if (!notes.length) {
+        p.noteOver(shown, `Out: ${name}. All out was pressed after it.`);
+        return;
+      }
+    } else if (stopped) {
+      const { outs, taken } = stopped;
+      for (const at of new Set([...unheld, ...outs].map((o) => o.at))) {
+        // Only an Out answered after this refusal: a clip taken in between may have gone up since an earlier one.
+        const refused = unheld.find((u) => u.at === at);
+        const last = outs.slice(refused?.since ?? 0).filter((o) => o.at === at && o.came !== 'gone').pop()?.came;
+        if (typeof last === 'object') tell(at, last.failed);
+        else if (!last && refused) tell(at, refused.note);
+      }
+      for (const at of taken.slice(upBefore)) if (!outs.some((o) => o.came === 'off' && (!at || o.at === at))) tell(at, mayBeOn(at));
+      if (stopped.broke) tell('', `${mayBeOn('')} Its Take broke off.`);
+      // Up again, by a reading or a Take of its own while this waited.
+      for (const cue of members) if (onVmix(p, cue) && onAirNow(p, cue)) tell(heldAt(p, cue.sourceId), `${cue.label} is on ${heldAt(p, cue.sourceId)}.`);
+    }
+    p.note(said() || `✓ Out: ${name}`);
   };
 
   const offWith = async (p: FolderPage, cues: readonly ShowCue[]): Promise<boolean> => {
@@ -531,6 +584,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       // Out or All out came while the take was on its way: what it put up goes back off, and the
       // folder stays back at the top, where Out put it, whatever that take remembered.
       if (!run.stop) return;
+      // Its accepted Take put the step on it (`noteStep`), after Out had put the step back at the top.
+      if (onVmix(p, cue) && session.folders.get().folderSteps[folder.id] === cue.id) run.taken.push(heldAt(p, cue.sourceId));
       if (isControlCue(cue)) {
         // Its Take landed after Out or All out had sent what the folder owed: its On Out goes now.
         if (run.stop !== 'ended') {

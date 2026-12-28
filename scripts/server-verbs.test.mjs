@@ -1021,7 +1021,7 @@ test('a Play-through folder on vMix taken again, then Out or All out: one Out is
       cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
       folderSteps: {}, stepMembers: () => [], folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
       ownership: () => h.store.ownership.get(), liveCueOf: () => ({}), setLiveCue: () => {},
-      serverVerb, flush: async () => {}, note: text => notes.push(text),
+      serverVerb, flush: async () => {}, note: text => notes.push(text), noteOver: () => {},
     }));
     await folders.take(T);
     const answer = Promise.withResolvers();
@@ -1042,7 +1042,7 @@ test('a Play-through folder on vMix taken again, then Out or All out: one Out is
 });
 
 /** A folder of two clips on one vMix player, on its page's own verbs: its first clip is up, a Take or step of it is
- *  waiting for its answer, and `press` stops it. `up` is the clip on air by then; `take` and `out` are what the
+ *  waiting for its answer, and `press` stops it. `up` is the clip on air by then, or none; `take` and `out` are what the
  *  player says to that Take and to the late Out, and `second` to any other Take. */
 async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, second, press = (r) => r.folders.out(r.T) }) {
   const T = { id: 'T', name: 'Opening', mode };
@@ -1074,17 +1074,17 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, seco
     cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
     folderSteps: step ? { T: cues[step - 1].id } : {}, stepMembers: () => cues.map(c => ({ id: c.id, graphic: false, replaces: 'item:' + c.sourceId })), folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
     ownership: () => h.store.ownership.get(), liveCueOf: () => ({}), setLiveCue: () => {},
-    serverVerb, takeCue: async c => { const said = await serverVerb(c, 'take', 'Take'); if (!said.ok) notes.push(said.note); },
-    flush: async () => {}, note: text => notes.push(text),
+    serverVerb, takeCue: async c => { const said = await serverVerb(c, 'take', 'Take'); if (said.ok) folders.noteStep(c); else notes.push(said.note); },
+    flush: async () => {}, note: text => notes.push(text), noteOver: (shown, text) => { if (notes.at(-1) === shown) notes.push(text); },
   }));
   const go = () => mode === 'manual' ? folders.step(T) : folders.take(T);
-  await go();
-  step = 1;
+  if (up) await go();
+  step = up ? 1 : 0;
   if (up === 'two') h.store.apply(parts => applyVmixReading(parts, {
     player: 'clips', layer: 0, producer: 'video', generation, paused: false, loop: false, file: 'two.mov', playerSource: 'two.mov',
     instance: 'mix.1', cueId: 'vmix:["show","two","two"]', position: 1, segment: { start: 0, length: 10 },
   }, 'mix', { showId: 'show', cues, items, slotOf: () => vmixSlot('clips'), now: 2000 }));
-  assert.deepEqual(Object.keys(h.store.ownership.get().onAir), [up]);
+  assert.deepEqual(Object.keys(h.store.ownership.get().onAir), up ? [up] : []);
   sent.length = notes.length = 0;
   answers.push('now');
   const answer = Promise.withResolvers();
@@ -1095,17 +1095,19 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, seco
   await tick();
   answer.resolve();
   await Promise.all([again, pressed]);
-  return { sent, notes, onAir: Object.keys(h.store.ownership.get().onAir) };
+  const read = (row) => h.store.apply(parts => applyVmixReading(parts, { player: 'clips', layer: 0, generation, paused: false, loop: false, ...row }, 'mix', { showId: 'show', cues, items, slotOf: () => vmixSlot('clips'), now: 3000 }));
+  return { sent, notes, onAir: Object.keys(h.store.ownership.get().onAir), folders, T, h, read, cues, serverVerb };
 }
 
 test('Out of a vMix folder whose next Take is on its way says what its late Out came to (#4697)', async () => {
   const OFF = '✓ Out: Opening';
+  const WAIT = 'Out: Opening. Waiting for vMix to answer.';
   const GONE = /did not take all of it off\..* This cue is no longer on its vMix player\.$/;
   const lost = { state: 'unreachable', detail: 'vMix did not answer', playerUncertain: true, uncertain: true };
   for (const [mode, up] of [['through', 'two'], ['manual', 'one']]) {
     const verb = mode === 'manual' ? 'take' : 'sequence';
     const off = await vmixFolderStopped({ mode, up });
-    assert.deepEqual([off.sent, off.notes, off.onAir], [[verb, 'out mix.2'], [OFF], []], mode);
+    assert.deepEqual([off.sent, off.notes, off.onAir], [[verb, 'out mix.2'], [WAIT, OFF], []], mode);
 
     // The late Out failed: its own reason, and not that the first one found its clip gone.
     const failed = await vmixFolderStopped({ mode, up, out: { state: 'refused', detail: 'vMix said no' } });
@@ -1116,7 +1118,7 @@ test('Out of a vMix folder whose next Take is on its way says what its late Out 
     // The Take was not confirmed, so its clip may play and no late Out can name it: never a tick.
     const unsure = await vmixFolderStopped({ mode, up, take: lost });
     assert.deepEqual(unsure.sent, [verb], mode);
-    assert.match(unsure.notes.at(-1), GONE);
+    assert.match(unsure.notes.at(-1), /^Out: Opening did not take all of it off\. It may still be on NoaCG Clips\. .*vMix did not answer$/);
     assert.ok(!unsure.notes.includes(OFF));
 
     // Refused before it was sent: the clip from before still plays, and the Out itself takes it off.
@@ -1125,10 +1127,55 @@ test('Out of a vMix folder whose next Take is on its way says what its late Out 
   }
 });
 
+test('a Take vMix did not confirm is remembered on its player, so Out of its folder never ticks (#4715)', async () => {
+  const lost = { state: 'unreachable', detail: 'vMix did not answer', playerUncertain: true, uncertain: true };
+  const refused = { state: 'refused', detail: 'vMix said no', playerUncertain: true };
+  const MAY = /^Out: Opening did not take all of it off\. It may still be on NoaCG Clips\. /;
+  const OFF = '✓ Out: Opening';
+  const again = async (r) => { await r.folders.out(r.T); return r.notes.at(-1); };
+  for (const mode of ['through', 'manual']) {
+    for (const up of [null, 'one']) for (const take of [lost, refused]) {
+      const r = await vmixFolderStopped({ mode, up, take });
+      assert.equal(r.sent.length, 1, 'no Out goes for a playback the page cannot name');
+      assert.match(r.notes.at(-1), MAY, `${mode} ${up} ${take.state}`);
+      assert.ok(!r.notes.includes(OFF));
+    }
+    // Refused before vMix was asked: nothing was on air, and nothing went up.
+    assert.equal((await vmixFolderStopped({ mode, up: null, take: { state: 'refused', detail: 'no' } })).notes.at(-1), OFF);
+    assert.deepEqual((await vmixFolderStopped({ mode, up: null })).sent.at(-1), 'out mix.1');
+  }
+  // What settles it, and what does not.
+  const kept = [
+    r => r.serverVerb(r.cues[1], 'take', 'Take'),
+    r => r.read({ producer: 'video', file: 'someone.mov', playerSource: 'someone.mov', position: 1 }),
+    r => r.h.store.bindVmix('another'),
+  ];
+  for (const event of kept) {
+    const r = await vmixFolderStopped({ up: null, take: lost, second: lost });
+    await event(r);
+    assert.match(await again(r), MAY, String(event));
+  }
+  const settled = [
+    r => r.serverVerb(r.cues[1], 'take', 'Take'),
+    r => r.read({ producer: 'empty' }),
+    r => r.read({ producer: 'video', file: 'one.mov', playerSource: 'one.mov', instance: 'mix.9', cueId: 'vmix:["show","one","one"]', position: 1, segment: { start: 0, length: 10 } }),
+  ];
+  for (const event of settled) {
+    const r = await vmixFolderStopped({ up: null, take: lost });
+    await event(r);
+    assert.equal(await again(r), OFF, String(event));
+    assert.deepEqual([r.h.store.ownership.get().vmixUnsure, r.h.store.ownership.get().onAir], [undefined, {}]);
+  }
+  // A failed Take of a cue outside the folder hides nothing.
+  const other = await vmixFolderStopped({ up: null, take: lost, second: lost });
+  await other.serverVerb({ ...other.cues[1], id: 'elsewhere' }, 'take', 'Take');
+  assert.match(await again(other), MAY);
+});
+
 test('Out of a vMix folder pressed twice, or followed by All out, says nothing false (#4697)', async () => {
   const twice = ({ folders, T }) => Promise.all([folders.out(T), folders.out(T)]);
   const r = await vmixFolderStopped({ press: twice });
-  assert.deepEqual([r.sent, r.notes, r.onAir], [['sequence', 'out mix.2'], ['✓ Out: Opening', '✓ Out: Opening'], []]);
+  assert.deepEqual([r.sent, r.notes, r.onAir], [['sequence', 'out mix.2'], [...Array(2).fill('Out: Opening. Waiting for vMix to answer.'), ...Array(2).fill('✓ Out: Opening')], []]);
   // A clip of the folder taken on its own between the two: the first Out's success says nothing of it.
   for (const second of [undefined, { state: 'unreachable', detail: 'vMix did not answer', playerUncertain: true, uncertain: true }]) {
     const between = await vmixFolderStopped({
