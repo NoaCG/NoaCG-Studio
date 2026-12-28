@@ -87,6 +87,8 @@ import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { practised } from './practicePage.ts';
+import { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, seedValues } from './poolGraphic.ts';
+export { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, seedValues };
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -1696,13 +1698,6 @@ function storedPatch(
   };
 }
 
-/** A cue's starting values: the template's own field defaults (what update() falls back to). */
-export function seedValues(fields: SpxTemplate['fields']): Record<string, string> {
-  const values: Record<string, string> = {};
-  for (const f of fields) values[f.field] = f.value ?? '';
-  return values;
-}
-
 /** The playout item a cue drives, when it is that kind of cue. */
 export function playoutItemOf(show: Pick<Show, 'playoutItems'>, cue: Pick<ShowCue, 'sourceId' | 'source'>): PlayoutItem | null {
   if (!isServerCue(cue)) return null;
@@ -2882,6 +2877,19 @@ export function writeCueBook(showId: string, edit: (stored: Show) => CueBookEdit
     show.cues = cues;
     show.folders = folders;
     pruneShowFolders(show);
+    return true;
+  }, true);
+}
+
+/** A SUGGESTION'S TICKED CHANGES (docs/work-specs/change-show/spec.md): all of them in one write, or none.
+ *  `edit` makes the list again from the production as it is stored at the write, and refuses another one
+ *  (control/showChange.ts `agreedChange`); the production it answers is the stored one with those changes. */
+export function writeShowChange(showId: string, edit: (stored: Show, deps: ReturnType<typeof separationDeps>) => Show | string): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const next = edit(show, separationDeps(show));
+    if (typeof next === 'string') return next;
+    for (const key of Object.keys(show)) if (!(key in next)) delete (show as unknown as Record<string, unknown>)[key];
+    Object.assign(show, next);
     return true;
   }, true);
 }
@@ -4259,21 +4267,6 @@ export function setShowAudienceSlugs(
 // construction (owner decision, 2026-08-05) — two graphics on one layer replace each other on
 // air, and nothing is gained by starting from a state the operator has to repair. The number
 // stays fully editable; nobody has to think about it.
-
-/** Where the count starts, and what a record saved before the field reads as. */
-export const DEFAULT_PLAYOUT_LAYER = 20;
-/** The range CasparCG accepts, and therefore the range the control offers. */
-export const MIN_PLAYOUT_LAYER = 1;
-export const MAX_PLAYOUT_LAYER = 100;
-
-/** A pool graphic's layer — the stored number, or the default for a record saved before the
- *  field existed (additive-optional read, `root/version-every-persisted-format-ship-breaking`). */
-export function graphicLayer(graphic: Pick<SavedGraphic, 'layer'>): number {
-  const n = Number(graphic.layer);
-  return Number.isFinite(n) && n >= MIN_PLAYOUT_LAYER && n <= MAX_PLAYOUT_LAYER
-    ? Math.round(n)
-    : DEFAULT_PLAYOUT_LAYER;
-}
 
 /** The lowest layer no graphic of the pool is using, from the default upward — what the
  *  duplicate-layer warning offers as its one-click fix. */
