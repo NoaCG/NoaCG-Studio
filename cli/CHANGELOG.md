@@ -10,6 +10,13 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **A large picture goes into a graphic smaller.** An image model often answers with a PNG of several megabytes, and
+  a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
+  WebP, usually a tenth of the size, with its transparency, and at most 3840 pixels on its longest side. A photo that
+  was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
+
 ## 0.24.0 - 2026-12-27
 
 This version turns a transition graphic into the file a mixer plays, and makes tables that put themselves in order.

@@ -5,9 +5,13 @@
 // Copying one in by shell means leaving the project folder; this verb is the narrow way in: one
 // file, only if its bytes are a picture, never over another file. A server held to a folder reads
 // it from there or from a `--pictures-from` folder (folderGuard.ts).
+//
+// A large one is written as WebP: an image model answers with a PNG of 2 to 8 MB, so a handful of
+// topics would fill the one graphic that shows them.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { launchBrowser, withTimeout } from '../browser.js';
 import { mustBeInside, pictureSource } from '../folderGuard.js';
 import { EXIT_OK, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
 
@@ -17,6 +21,16 @@ export const PACKAGE_LIMITS = { mediaBytes: 12 * 1024 * 1024, files: 24 };
 
 /** The same ceiling as file bytes: a data URL is base64, which adds a third. */
 const MOST = Math.floor((PACKAGE_LIMITS.mediaBytes * 3) / 4);
+/** More than this is not opened to be made smaller. */
+const READS = 60_000_000;
+/** A picture below this stays as it is, to the byte. */
+const LARGE = 500_000;
+/** The longest side that a graphic can use: a 4K program. */
+const LONGEST = 3840;
+/** The first keeps a smooth sky smooth, which shows bands at 0.9. A picture with so much detail that it
+ *  stays above FITS takes the second, where nobody sees them. */
+const QUALITIES = [0.98, 0.9];
+const FITS = 1_000_000;
 const mb = (bytes: number): string => (bytes < 1e5 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 /** Whether a JPEG reaches its own end marker, segment by segment: the thumbnail inside a photo has
@@ -65,6 +79,41 @@ export function pictureType(b: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
   return null;
 }
 
+/** The same picture as WebP, transparency kept, or null when it cannot be made or saves nothing. */
+async function asWebp(bytes: Buffer, type: string): Promise<Buffer | null> {
+  // An animated PNG would keep only its first frame.
+  if (!['png', 'jpg'].includes(type) || (type === 'png' && bytes.includes('acTL'))) return null;
+  const context = await launchBrowser().then((b) => b.newContext({ offline: true, serviceWorkers: 'block' })).catch(() => null);
+  if (!context) return null;
+  try {
+    const made = await withTimeout((async () => {
+      const page = await context.newPage();
+      return page.evaluate(async ({ src, longest, qualities, fits }) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const scale = Math.min(1, longest / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext('2d')!;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        let made = '';
+        for (const quality of qualities) if (!made || (made.length * 3) / 4 > fits) made = canvas.toDataURL('image/webp', quality);
+        return made;
+      }, { src: `data:image/${type === 'jpg' ? 'jpeg' : type};base64,${bytes.toString('base64')}`, longest: LONGEST, qualities: QUALITIES, fits: FITS });
+    })(), 60_000, 'Making the picture smaller');
+    // A browser that cannot write WebP answers with a PNG.
+    const webp = made.startsWith('data:image/webp;base64,') ? Buffer.from(made.slice(made.indexOf(',') + 1), 'base64') : null;
+    return webp && webp.length < bytes.length && pictureType(webp) ? webp : null;
+  } catch {
+    return null;
+  } finally {
+    await context.close().catch(() => undefined);
+  }
+}
+
 /** A name that is safe in a URL, in CSS and on every file system, with the extension the bytes ask for. */
 function safeStem(file: string): string {
   const stem = path.basename(file, path.extname(file)).normalize('NFKD').replace(/[^\w-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60);
@@ -103,6 +152,8 @@ export interface AddedPicture {
   /** The path to write in the html, relative to the package folder. */
   path: string;
   bytes: number;
+  /** What the file held, when the graphic got it smaller. */
+  madeFrom?: number;
   /** All files under `images/` now: they all count and are all saved, used or not. */
   imagesBytes: number;
   imagesFiles: number;
@@ -114,25 +165,30 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
   if (!entries?.some((e) => /\.html$|\.ograf\.json$/i.test(e))) throw new UsageError(`${dir} is not a graphic's folder. Name the folder \`noacg scaffold\` made.`);
   const stat = await fs.stat(source).catch(() => null);
   if (!stat?.isFile()) throw new UsageError(`${file}: no such file.`);
-  if (stat.size > MOST) throw new UsageError(`${file} is ${mb(stat.size)}; the pictures, fonts and video of one graphic may come to ${mb(MOST)}. Make it smaller first.`);
-  const bytes = await fs.readFile(source);
-  const type = pictureType(bytes);
-  if (!type) throw new UsageError(`${file} is not a whole PNG, JPEG, WebP or GIF picture.`);
+  const tooLarge = () => new UsageError(`${file} is ${mb(stat.size)}; the pictures, fonts and video of one graphic may come to ${mb(MOST)}. Make it smaller first.`);
+  if (stat.size > READS) throw tooLarge();
+  const original = await fs.readFile(source);
+  const kind = pictureType(original);
+  if (!kind) throw new UsageError(`${file} is not a whole PNG, JPEG, WebP or GIF picture.`);
+  const smaller = original.length > LARGE ? await asWebp(original, kind) : null;
+  const bytes = smaller ?? original;
+  if (bytes.length > MOST) throw tooLarge();
 
   const images = path.join(dir, 'images');
   await mustBeInside(images);
   await fs.mkdir(images, { recursive: true });
-  const name = await writeUnderFreeName(images, safeStem(file), type, bytes);
+  const name = await writeUnderFreeName(images, safeStem(file), smaller ? 'webp' : kind, bytes);
   const sizes = await Promise.all((await fs.readdir(images, { recursive: true })).map(async (f) => fs.lstat(path.join(images, f)).then((s) => (s.isFile() ? [s.size] : []))));
   const all = sizes.flat();
-  return { path: `images/${name}`, bytes: bytes.length, imagesBytes: all.reduce((a, b) => a + b, 0), imagesFiles: all.length };
+  return { path: `images/${name}`, bytes: bytes.length, ...(smaller && { madeFrom: original.length }), imagesBytes: all.reduce((a, b) => a + b, 0), imagesFiles: all.length };
 }
 
 export function describePicture(p: AddedPicture): string {
   return [
     `${p.path} (from css/template.css: ../${p.path})`,
     `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. The pictures, fonts and video of one graphic may come to ${mb(MOST)}, in ${PACKAGE_LIMITS.files} files.`,
-    ...(p.imagesBytes > MOST ? ['Too large as it is: every file in images/ counts, used or not, and validate refuses the graphic. Add a smaller picture (JPEG or WebP where nothing is transparent) and delete the one it replaces.'] : []),
+    ...(p.madeFrom ? [`Written as WebP, which looks the same: the file was ${mb(p.madeFrom)}. In a picture field, "extension": "" lets SPX offer it.`] : []),
+    ...(p.imagesBytes > MOST ? ['Too large as it is: every file in images/ counts, used or not, and validate refuses the graphic. Add a smaller picture and delete the one it replaces.'] : []),
     ...(p.imagesFiles > PACKAGE_LIMITS.files ? [`Too many files as it is: images/ alone holds ${p.imagesFiles}, and validate refuses the graphic. Delete the ones it does not use.`] : []),
   ].join('\n');
 }

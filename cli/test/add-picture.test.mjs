@@ -10,7 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, beforeEach, test } from 'node:test';
+import { crc32, deflateSync } from 'node:zlib';
 
+import { closeBrowser, launchBrowser } from '../dist/browser.js';
 import { addPicture, describePicture, PACKAGE_LIMITS, pictureType } from '../dist/commands/picture.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +35,7 @@ beforeEach(async () => {
   await fs.mkdir(pkg);
   await fs.writeFile(path.join(pkg, 'title.html'), '<html></html>');
 });
+after(closeBrowser);
 after(() => Promise.all(made.map((d) => fs.rm(d, { recursive: true, force: true }))));
 
 const put = async (name, bytes) => {
@@ -87,9 +90,83 @@ test('the answer names the limits, and says when images/ is past what validate t
   assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 9_300_000 }), /24 files\.$/);
   assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 9_500_000 }), /Too large as it is/);
   assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 1, imagesFiles: 25 }), /Too many files as it is: images\/ alone holds 25/);
-  const huge = await put('huge.png', PNG);
-  await fs.truncate(huge, 10_000_000);
-  await assert.rejects(addPicture(huge, pkg), /huge\.png is 10\.0 MB; .* 9\.4 MB/);
+  // One that is not made smaller, and one that is too large to open.
+  for (const [name, bytes, size, says] of [['huge.gif', GIF, 10_000_000, /huge\.gif is 10\.0 MB; .* 9\.4 MB/], ['huge.png', PNG, 70_000_000, /huge\.png is 70\.0 MB; .* 9\.4 MB/]]) {
+    const huge = await put(name, bytes);
+    await fs.truncate(huge, size);
+    await assert.rejects(addPicture(huge, pkg), says);
+  }
+  assert.deepEqual(await images(), []);
+});
+
+/** A PNG as an image model answers: soft colors with grain, and its left half see-through. */
+function painted(width, height, extra = []) {
+  const chunk = (name, data) => {
+    const all = Buffer.concat([Buffer.alloc(4), Buffer.from(name), data, Buffer.alloc(4)]);
+    all.writeUInt32BE(data.length, 0);
+    all.writeUInt32BE(crc32(all.subarray(4, -4)), all.length - 4);
+    return all;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 6, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width * 4 + 1) * height);
+  let grain = 1;
+  for (let y = 0, at = 0; y < height; y++) {
+    at++;
+    for (let x = 0; x < width; x++) {
+      grain = (grain * 16807) % 2147483647;
+      rows.set([(200 * x) / width + (grain % 8), (200 * y) / height + ((grain >> 4) % 8), 90 + ((grain >> 8) % 8), x < width / 2 ? 0 : 255], at);
+      at += 4;
+    }
+  }
+  return Buffer.concat([PNG.subarray(0, 8), chunk('IHDR', head), ...extra, chunk('IDAT', deflateSync(rows, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('a large picture goes in as WebP: smaller, as many pixels, still see-through, and the same twice', async () => {
+  const bytes = painted(1600, 900);
+  const added = await addPicture(await put('stage.png', bytes), pkg);
+  assert.deepEqual([added.path, added.madeFrom, pictureType(await fs.readFile(path.join(pkg, added.path)))], ['images/stage.webp', bytes.length, 'webp']);
+  assert.ok(added.bytes < bytes.length / 4, `${added.bytes} of ${bytes.length}`);
+  assert.match(describePicture(added), /Written as WebP, which looks the same: the file was \d\.\d MB\./);
+  const page = await (await launchBrowser()).newPage();
+  const seen = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return { size: [canvas.width, canvas.height], clear: ctx.getImageData(200, 450, 1, 1).data[3], drawn: [...ctx.getImageData(1200, 450, 1, 1).data] };
+  }, `data:image/webp;base64,${(await fs.readFile(path.join(pkg, added.path))).toString('base64')}`);
+  await page.close();
+  assert.deepEqual([seen.size, seen.clear, seen.drawn[3]], [[1600, 900], 0, 255]);
+  for (const [i, color] of [153, 103, 93].entries()) assert.ok(Math.abs(seen.drawn[i] - color) < 12, `${seen.drawn}`);
+  assert.equal((await addPicture(path.join(base, 'stage.png'), pkg)).path, 'images/stage.webp');
+  assert.deepEqual(await images(), ['stage.webp']);
+});
+
+test('what moves, what is WebP and what cannot be drawn go in as they are', async () => {
+  const chunk = Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from('acTL'), Buffer.from([0, 0, 0, 1, 0, 0, 0, 0]), Buffer.alloc(4)]);
+  const moving = painted(700, 500, [chunk]);
+  assert.ok(moving.length > 500_000);
+  const broken = Buffer.concat([JPEG, Buffer.alloc(600_000)]);
+  const webp = Buffer.concat([WEBP, Buffer.alloc(600_000)]);
+  for (const [name, bytes] of [['moving.png', moving], ['broken.jpg', broken], ['done.webp', webp]]) {
+    const added = await addPicture(await put(name, bytes), pkg);
+    assert.deepEqual([added.path, added.bytes, added.madeFrom], [`images/${name}`, bytes.length, undefined]);
+  }
+});
+
+test('one that was too large for a graphic goes in smaller', async () => {
+  const bytes = painted(4400, 1100);
+  assert.ok(bytes.length > 9_437_184, String(bytes.length));
+  const added = await addPicture(await put('wall.png', bytes), pkg);
+  assert.equal(added.path, 'images/wall.webp');
+  // VP8X, the kind with transparency, holds its size less one.
+  const made = await fs.readFile(path.join(pkg, added.path));
+  assert.deepEqual([made.readUIntLE(24, 3) + 1, made.readUIntLE(27, 3) + 1], [3840, 960]);
 });
 
 test('the limits are the ones validate checks', async () => {
