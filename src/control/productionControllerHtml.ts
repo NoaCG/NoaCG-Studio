@@ -41,6 +41,8 @@ import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { RELAY_FOLLOW_PAGE_JS } from './relayFollow';
 import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
+import { TAKE_BOUNCE_MS, TAKE_BOUNCE_PAGE_JS } from './takeBounce';
+import { TAKE_TURNED_PAGE_JS, TURN_TIMES } from './takeTurned';
 import {
   CONTROLLER_SPACE_MODE_KEY,
   PREVIEW_EMPTY_LABEL,
@@ -542,6 +544,38 @@ function pressGate() {
 function cueRow(cue, stream) {
   return { graphic: cue.graphic, stream: stream, cue: cue };
 }
+// ── A PRESS ON TAKE JUST AFTER SOMETHING ELSE TURNED IT DOES NOTHING (#4915): the production page's own
+// rule (control/takeTurned.ts) and its double click (control/takeBounce.ts), carried as their source.
+// The button is told once per read of the log, never per row: this page's own Take and Out answered in
+// one read are one change. ──
+${TAKE_TURNED_PAGE_JS}
+${TAKE_BOUNCE_PAGE_JS}
+var pageNow = function () { return performance.now(); };
+var turned = takeTurned(pageNow, ${jsonForScript(TURN_TIMES)});
+var bounce = takeBounce(pageNow, ${TAKE_BOUNCE_MS});
+var readingRows = false;
+function takeDrawn() {
+  if (readingRows) return;
+  var sel = cueById(selectedId);
+  turned.drew(sel ? sel.id : null, sel && pgmLive[sel.graphic] === sel.id ? 'on' : 'off');
+}
+// What this page sends to the selected cue's graphic leads the button there. A Clear or Next counts when
+// it ends the cue, as the graphic on PROGRAM stands.
+function noteOwn(items) {
+  var sel = cueById(selectedId);
+  if (!sel) return;
+  items.forEach(function (it) {
+    var m = it.msg;
+    if (it.stream === 'preview' || it.graphic !== sel.graphic || !m) return;
+    if (m.t === 'cue') turned.asked(m.cue === sel.id ? 'on' : 'off');
+    if ((m.t !== 'event' && m.t !== 'next') || m.refused || pgmLive[sel.graphic] !== sel.id) return;
+    try {
+      var w = stageFrames.program[it.graphic].contentWindow;
+      var main = w.noacgMachine.groups[0];
+      if (endsCard(main, w.noacgMachineState().groups[main.id], m.t === 'event' ? m.event : null)) turned.ended();
+    } catch (e) { /* no machine to ask: nothing is claimed */ }
+  });
+}
 // EVERY SEND GOES AT ONCE, whatever is still out: a Take, an Out, All out and ✎ Update never wait
 // for a press. A live press (pressLive) and » Next wait for them. The promise ends with the relay's
 // answer, or when the send's window ends without one, and so lets the next press go (of a send held
@@ -571,6 +605,7 @@ function send(items, said, at, press, more) {
       cues = cues.concat(noteCues(ahead.filter(function (it) { return rule.cueDue(it.graphic) === undefined; })));
       items = ahead.concat(items);
     }
+    noteOwn(items);
     return rule.behind(graphics, new Promise(function (done) { post(items, said, at, cues, press, done); }));
   };
   if (bootRead || press) return go();
@@ -1838,9 +1873,14 @@ function allOut() {
 // gesture - and the button says which of the two it is about to do. Re-take (replaying a live
 // cue's entrance) is a separate control with its own key, never this one wearing a second
 // meaning while a cue happens to be live.
-function toggleProgram() {
+// e: the click or the key. Only a click bounces, and only while the layer holds the cue or this page's
+// own Take of it is still out.
+function toggleProgram(e) {
   var cue = cueById(selectedId);
   if (!cue) return;
+  if (e.type === 'click' && layerCue(cue.graphic) === cue.id && bounce.justTook(cue.id)) return;
+  var stale = turned.held(cue.id, e.timeStamp);
+  if (stale) { feed(turnedNote(cue.label, stale)); return; }
   var next = spaceAction(spaceMode, { live: pgmLive[cue.graphic] === cue.id, previewed: stagedId === cue.id });
   if (next === 'take-off') {
     outCue('program');
@@ -1849,7 +1889,7 @@ function toggleProgram() {
     // the row.
     if (stagedId !== cue.id) takeTo('preview');
   } else if (next === 'preview') takeTo('preview');
-  else takeTo('program');
+  else { bounce.took(cue.id); takeTo('program'); }
 }
 function retake() {
   var cue = cueById(selectedId);
@@ -1909,7 +1949,9 @@ document.addEventListener('keydown', function (e) {
     arrowup: function () { stepSelection(-1); }, arrowdown: function () { stepSelection(1); } }[key];
   if (!run) return;
   e.preventDefault();
-  run();
+  // One press per key held down, as on the production page: a held SPACE would take and stop over and over.
+  if (e.repeat && key.indexOf('arrow') !== 0) return;
+  run(e);
 });
 
 // ── The log follow: the tally comes from the LOG (never assumed locally), so a second
@@ -2068,7 +2110,10 @@ function poll() {
         for (var fk in clocks) if (fk.split('|').length > 2) delete clocks[fk];
         return;
       }
-      for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
+      readingRows = true;
+      try { for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); } }
+      finally { readingRows = false; }
+      takeDrawn();
       if (airMoved) followEvery();
     })
     .catch(function () {
@@ -2157,6 +2202,7 @@ function paint() {
   paintEditor();
   paintStack();
   paintPins();
+  takeDrawn();
 }
 
 // Which cue the FIELDS were built for. paint() runs on every log poll that brings a tally, and rebuilding

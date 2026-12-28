@@ -159,7 +159,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
-import { leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
+import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
@@ -1150,10 +1150,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** What the Take button means, as each render draws it, and when something else changed that (#4835). */
   const [turned] = useState(() => takeTurned(() => performance.now()));
-  const takeDrawn = useRef<{ target: string | null; meaning: string } | null>(null);
+  const takeDrawn = useRef<{ target: string | null; meaning: string; list: string | null } | null>(null);
   useLayoutEffect(() => {
-    if (takeDrawn.current) turned.drew(takeDrawn.current.target, takeDrawn.current.meaning);
+    if (takeDrawn.current) turned.drew(takeDrawn.current.target, takeDrawn.current.meaning, takeDrawn.current.list);
   });
+  /** This operator's edit of the rundown, as it will be drawn (null: given up): a step it moves in the
+   *  held folder is no surprise (#4876). */
+  const rundownIsMine = (edited: Parameters<typeof folderListOf>[0] | null) => {
+    const drawn = takeDrawn.current;
+    if (drawn?.target && drawn.list !== null) turned.edited(edited && folderListOf(edited, drawn.target));
+  };
+  const setOwnShows = (next: Show[]) => {
+    rundownIsMine(next.find((s) => s.id === id) ?? null);
+    setShows(next);
+  };
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
   /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/serverTakesOut.ts). */
@@ -2479,9 +2489,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       cancelDraft();
     },
     cueDraft.rebased,
-    (before, after) => rundownEdited.current(before, after),
+    (before, after) => { rundownIsMine(after); rundownEdited.current(before, after); },
     cueDraft.carried,
     cueDraft.pressed,
+    rundownIsMine,
   );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
@@ -5536,7 +5547,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (selectedFolder
       ? !enabledHeldMembers.some(isServerCue) && enabledHeldMembers.some(isGraphicCue)
       : !selectedPlayoutItem && !isControlCue(selectedCue));
-  takeDrawn.current = { target: selectedFolder?.id ?? selectedCue?.id ?? null, meaning: takeMeaning(selectedFolder ? view.folderUp : view.selectedCueIsLive, heldStep) };
+  takeDrawn.current = { target: selectedFolder?.id ?? selectedCue?.id ?? null, meaning: takeMeaning(selectedFolder ? view.folderUp : view.selectedCueIsLive, heldStep), list: selectedFolder ? folderListOf(show, selectedFolder.id) : null };
   const takeButton = {
     ...view.take,
     face: view.take.step ? { ...view.take.step, className: takeFace(view.take.space).className } : takeFace(view.take.space),
@@ -5680,7 +5691,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, savedShow, editIds, removeCues, cutIds,
     newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
-    id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
+    id, show, setShows, setOwnShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
     // Before its row goes, a vMix clip is cut: the answer is then the player read empty, while a fade
@@ -7575,8 +7586,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 onMode={(mode) => {
                   const r = setFolderMode(show.id, id, mode);
                   if (r.error) return r.error;
-                  turned.edited();
-                  setShows(r.shows);
+                  setOwnShows(r.shows);
                   return null;
                 }}
                 onEnd={(end) => setShows(setFolderPlayback(show.id, id, { end }))}
@@ -8066,7 +8076,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         openCueBook={practised === null ? () => setCueBookOpen(true) : undefined}
         refreshRundown={refreshRundown}
         refreshing={refreshingRundown}
-        setShows={setShows}
+        setShows={setOwnShows}
       />
       </PanelBoundary>
       </>)}

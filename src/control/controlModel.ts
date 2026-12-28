@@ -22,6 +22,7 @@ import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/produ
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
 import { adjustedValue } from './adjustedValue.ts';
+import { endsCard } from './takeTurned.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
 /** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
@@ -749,14 +750,7 @@ export function advanceTarget(
  */
 export function pressEnds(js: string, state: { groups?: Record<string, string> } | null | undefined, event: string | null): boolean {
   const main = machineOf(js)?.groups[0];
-  const cur = main && state?.groups?.[main.id];
-  if (!main || cur === undefined || cur === main.initial) return false;
-  const ends = (to: string | undefined) => to === main.initial || to === main.defaultPath?.[main.defaultPath.length - 1];
-  if (event === null) {
-    const next = advanceTarget(js, state);
-    return !!next && ends(next.state);
-  }
-  return main.transitions.some((t) => t.trigger === 'operator' && t.from === cur && t.event === event && ends(t.to));
+  return !!main && endsCard(main, state?.groups?.[main.id], event);
 }
 
 /**
