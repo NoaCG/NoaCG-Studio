@@ -380,10 +380,11 @@ test('a file that is broken, hostile or too large is refused in plain words, and
     return new Uint8Array(Buffer.concat([file.subarray(0, from), new Uint8Array(4), file.subarray(from + 4 + view.getUint32(from))]));
   };
   /** One layer that says it is `side` pixels wide and high. The numbers are changed after it is written. */
-  const claims = (bits: 'layer' | 'mask', side: number) => {
-    const file = psd([{ name: 'Huge', left: 11, top: 12, right: 13, bottom: 14, imageData: { width: 2, height: 2, data: new Uint8ClampedArray(16) }, ...(bits === 'mask' ? { mask: { left: 21, top: 22, right: 23, bottom: 24, defaultColor: 0, imageData: { width: 2, height: 2, data: new Uint8ClampedArray(16) } } } : {}) }], finished);
+  const claims = (bits: 'layer' | 'mask' | 'real mask', side: number) => {
+    const small = { left: 21, top: 22, right: 23, bottom: 24, defaultColor: 0, imageData: { width: 2, height: 2, data: new Uint8ClampedArray(16) } };
+    const file = psd([{ name: 'Huge', left: 11, top: 12, right: 13, bottom: 14, imageData: { width: 2, height: 2, data: new Uint8ClampedArray(16) }, ...(bits === 'layer' ? {} : bits === 'mask' ? { mask: small } : { mask: { ...small, left: 31, right: 33, fromVectorData: true }, realMask: small }) }], finished);
     const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
-    const from = bits === 'mask' ? [22, 21, 24, 23] : [12, 11, 14, 13];
+    const from = bits === 'layer' ? [12, 11, 14, 13] : [22, 21, 24, 23];
     for (let i = 0; i + 16 <= file.byteLength; i++) {
       if (!from.every((v, n) => view.getInt32(i + n * 4) === v)) continue;
       view.setInt32(i + 8, side); view.setInt32(i + 12, side);
@@ -397,13 +398,14 @@ test('a file that is broken, hostile or too large is refused in plain words, and
     ['a third version', at(4, 0, 3), /^This is not a Photoshop file/],
     ['cut at 10 %', good.slice(0, good.length / 10), /is broken or was not saved to its end/],
     ['cut at half', good.slice(0, good.length / 2), /is broken or was not saved to its end/],
-    ['300,000 on a side', at(14, 0, 4, 0x93, 0xe0, 0, 4, 0x93, 0xe0), /300000 x 300000 pixels; the limit is 8192|is broken/],
+    ['300,000 on a side', at(14, 0, 4, 0x93, 0xe0, 0, 4, 0x93, 0xe0), /300000 x 300000 pixels; the limit is 8192/],
     ['no size', at(14, 0, 0, 0, 0), /its size makes no sense/],
     ['Lab', at(24, 0, 9), /is in Lab mode\. Change it to RGB/],
     ['duotone', at(24, 0, 8), /is in duotone mode/],
     ['multichannel', at(24, 0, 7), /is in multichannel mode/],
-    ['a layer that claims 100,000 pixels a side', claims('layer', 100_000), /The layer "Huge" needs \d+ MB of memory when opened; the limit is 256 MB|is broken/],
-    ['a mask that claims it', claims('mask', 100_000), /The mask of the layer "Huge" needs \d+ MB|is broken/],
+    ['a layer that claims 100,000 pixels a side', claims('layer', 100_000), /The layer "Huge" needs \d+ MB of memory when opened; the limit is 256 MB/],
+    ['a mask that claims it', claims('mask', 100_000), /The mask of the layer "Huge" needs \d+ MB/],
+    ['a painted mask beside a drawn one that claims it', claims('real mask', 100_000), /The mask of the layer "Huge" needs \d+ MB/],
     ['301 layers', psd(Array.from({ length: 301 }, (_, i) => ({ name: `L${i}` })), finished), /has 301 layers; the limit is 300/],
     ['31 levels', psd([deep(31)], finished), /more than 30 deep/],
     ['no layers', flat(good), /holds one flat picture and no layers/],
@@ -412,9 +414,14 @@ test('a file that is broken, hostile or too large is refused in plain words, and
     const got = await convert(page, file);
     expect.soft(got.refused ?? 'it was read', what).toMatch(says);
   }
+  // Packed data of 16 million values behind a layer that says it has four pixels: no more than those are opened.
+  const packed = psd([{ name: 'Bomb', left: 11, top: 12, right: 4011, bottom: 4012, imageData: { width: 4000, height: 4000, data: new Uint16Array(4000 * 4000 * 4) } }], null, { bitsPerChannel: 16 });
+  const view = new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
+  for (let i = 0; i + 16 <= packed.byteLength; i++) if ([12, 11, 4012, 4011].every((v, n) => view.getInt32(i + n * 4) === v)) { view.setInt32(i + 8, 14); view.setInt32(i + 12, 13); break; }
+  const bomb = await convert(page, packed);
+  expect(bomb.refused ?? bomb.layers.map((l) => `${l.state}: ${l.notes.join()}`).join()).toBe('not kept: it is empty');
   // Cut near its end only the finished picture is gone, and that is said.
-  const late = await convert(page, good.slice(0, Math.floor(good.length * 0.999)));
-  expect(late.refused ?? 'read').toMatch(/^read$|broken/);
+  for (const share of [0.95, 0.999]) expect((await convert(page, good.slice(0, Math.floor(good.length * share)))).refused ?? 'read', String(share)).toMatch(/^read$|broken/);
   // A worker that takes too long is ended, and the next call has its own.
   expect((await ask(page, good, 'psdConvert', null, 1)).refused).toMatch(/takes too long to read/);
   expect((await convert(page, good)).refused).toBeUndefined();

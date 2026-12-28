@@ -103,9 +103,9 @@ test('the answer names what is not as in Photoshop, and shortens long lists', ()
   assert.match(said, /1 editable, 0 as pictures, 1 not kept/);
   assert.match(said, /DIFFERS from Photoshop's picture: 3\.1% of the pixels, most in "Board \/ Logo" \(50\.0%\)/);
   assert.match(said, /On air it arranges itself by its texts.*Board \/ Panel/);
-  assert.match(said, /L7 and 3 more\./);
-  assert.match(said, /stand-in: Gotham-Bold \(Name\)/);
-  assert.match(said, /- Board \/ Shine: not kept: an adjustment layer/);
+  assert.match(said, /"L7" and 3 more\./);
+  assert.match(said, /stand-in: "Gotham-Bold" \("Name"\)/);
+  assert.match(said, /- "Board \/ Shine": not kept: an adjustment layer/);
 });
 
 test('names from the file are said on one line, short and without signs for the terminal', () => {
