@@ -698,8 +698,8 @@ test('an agent that ends at a no without a word is named, one that says somethin
 test('what a stopped agent still writes belongs to its own step', async () => {
   const conversation = await talk();
   const sent = conversation.send(agent, 'Write after the stop');
-  await until(() => conversation.state === 'working');
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The agent has it. A stop before that would find nothing to write.
+  await until(() => fs.existsSync(path.join(root, 'memory.json')) && fs.readFileSync(path.join(root, 'memory.json'), 'utf8').includes('Write after the stop'));
   await conversation.stop();
   await sent;
   assert.deepEqual([last(conversation, 'done').end, last(conversation, 'done').changed], ['stopped', ['lower-third']]);
@@ -712,8 +712,8 @@ test('what a stopped agent still writes belongs to its own step', async () => {
 test('an agent that was stopped hears whether its work was taken back', async () => {
   const conversation = await talk();
   const sent = conversation.send(agent, 'Write after the stop');
-  await until(() => conversation.state === 'working');
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The agent has it. A stop before that would find nothing to write.
+  await until(() => fs.existsSync(path.join(root, 'memory.json')) && fs.readFileSync(path.join(root, 'memory.json'), 'utf8').includes('Write after the stop'));
   await conversation.stop();
   await sent;
   await conversation.history.undo();
