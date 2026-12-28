@@ -156,11 +156,11 @@ between the two columns is a handle: the rundown is as wide as the operator drag
     scrolling the rundown to its end chained into the page. Measured before the fix, the
     document scrolled 611px at 1366×768, 687px at 1280×720 and 238px at 1920×1080. Now the
     shell is `100dvh` with `overflow: clip`, the document has nothing to scroll (0px at all
-    three), and `.pd-control-area` - the editor, the ⚡ actions, the ± live numbers, the
+    three), and `.pd-control-area` - the live cards, the editor, the
     controls panel and the activity log - is the one scroll container, with
     `overscroll-behavior: contain`. The stage head and the rail are plain grid areas that do
     not scroll and have no sticky positioning left to fail. Inside the control area,
-    `.pd-editor`, `.pd-actions` and `.pd-activity` stay content-sized with no `overflow` of
+    `.pd-editor`, `.pd-card` and `.pd-activity` stay content-sized with no `overflow` of
     their own, so the 2026-08-19 complaint cannot come back: the editor is never a small box.
     `e2e/playout-fixed-panes.spec.ts` pins it at 1366×768, 1280×720 and 1920×1080 by sampling
     every frame while a wheel scrolls the area: the monitors, the verbs, the rail and the header
@@ -572,6 +572,12 @@ about the mode is written twice. Both modes are pinned
 on the in-app page and the exported controller in `e2e/production-controls.spec.ts`, the storage
 contract in `e2e/hosted-control.spec.ts`.
 
+**A button that something else turned** (#4835, `src/control/takeTurned.ts`). Another screen, a panel, a
+timed step or a graphic that clears itself can turn TAKE into TAKE OFF, or back, under an operator's
+finger. A click or SPACE made before that, or within 0.7 s after the page drew it, does nothing, and the
+note says why. What the operator's own press asked for never holds the next one, also a Clear or Next
+that ends a card. A panel's key is never held, and Out and All out always go.
+
 ### 2g. The clip clock and the server's word (built 2026-09-28)
 
 `docs/CLIP_PLAYBACK_PLAN.md` §6.3, §6.4 and §6.7, phase 2. The operator counts the director out of
@@ -885,7 +891,17 @@ audience link with its readable name (public), each marked as such. There is no 
 the page: links persist (`control_show_identity`, migration 0040), and a publication costs one
 row.
 
-## 7b. The ⚡ GRAPHIC ACTIONS block, in the operator's words
+## 7b. The live card and its ⚡ actions, in the operator's words
+
+**One card per graphic, under the monitors** (#4685, `LiveCard.tsx`): its state in words with Play and
+Out at the left, a line per team or player with name, figure, −/+ and its actions, and the rest beside
+them. A pinned graphic's card stays whatever is selected, in pin order; the selected cue's graphic has
+one after them. **Pin** in a rundown row's ⋯ menu pins the cue, and its graphic's live controls where it
+has any, in one write; a graphic without them is a chip in the strip above. Buttons are greyed off air
+and keep their places, and Play and Out never share one spot, so a second press on either changes nothing.
+After Unpin a quick next press in the same place does nothing (`strayPress.ts`), because the card below
+has moved up under the pointer. **Edit buttons** opens the arranger under the card, which stays usable.
+The exported control page still draws the blocks this card replaced.
 
 Two of its controls were unreadable to their first real operator (acceptance pass, 2026-08-06),
 so both explain themselves ON the surface — a control that needs a document read to be understood
@@ -903,18 +919,17 @@ is a control that will not be used.
   whose "Back to start" only ever took a graphic off air and whose state entries never went back
   a step). « Back sits beside » Next on the verb bar and moves the live graphic one step back:
   the step before the current one on the route a snap replays (`controlModel.ts backTarget`; the
-  previous waypoint on the walk, the shortest authored way in for a branch). ⟲ Reset, in the ⚡ block's head, puts it on its first step, still on air
+  previous waypoint on the walk, the shortest authored way in for a branch). ⟲ Reset, on the card, puts it on its first step, still on air
   (`resetTarget`). Both move the main group only: a parallel group such as a match clock keeps
   where it is. Both jump with NO animation and ride with a re-send
   of the on-air cue's values, because recovery is two operations (`docs/STATE_MACHINE_SCHEMA.md`:
   reset the visual state and reset the data are never conflated, and a lone snap replays
   intermediate states with suppressed callbacks, so call-painted looks need the trailing data
   write). They are also what to press when air and the dashboard have got out of step.
-- **The production page carries the whole block**: header (its help in the heading's hover),
-  Reset, section grouping. Sections come from `controlModel.ts arrangeControls`, the author's own
+- **Sections** come from `controlModel.ts arrangeControls`, the author's own
   `machine.controls` metadata, grouped identically by both deployments.
 
-**A PRODUCTION MAY ARRANGE THE BLOCK, and only the block.** The control profile's ARRANGE half
+**A PRODUCTION MAY ARRANGE THE ACTIONS, and only the actions.** The control profile's ARRANGE half
 (`docs/CONTROL_PANEL_ANY_GRAPHIC.md` §6b) orders, renames, pins and hides the ⚡ controls per
 pool graphic: a pinned control sits above a hairline at the top, the rest keep their author's
 sections under it, and a hidden one goes behind one collapsed **More** — behind, not gone, because
@@ -923,8 +938,7 @@ authoring panel. One function decides it for both deployments (`arrangeControls`
 exported controller reads the answer BAKED AT EXPORT rather than re-deriving it, because an
 arrangement is authored state that cannot change while a package is offline. Nothing about a press
 changes: the declaration still carries the payload, and the same table still greys the button, so a
-hidden control is guarded exactly as a shown one is. The production page's **Controls** panel, under
-this block, is where it is authored, and deleting the profile is one action that restores the
+hidden control is guarded exactly as a shown one is. **Edit buttons** on the card is where it is authored, and deleting the profile is one action that restores the
 generated panel everywhere.
 
 **The field bands are NOT arrangeable, deliberately.** §2e's grouping stays DERIVED from the field
@@ -934,9 +948,9 @@ field at all, which is what keeps that true by construction rather than by agree
 that wants its fields in a different order has found a request about the GRAPHIC, not about the
 show.
 
-## 7c. The ± LIVE NUMBERS block — the one data write that airs immediately
+## 7c. The ± live numbers: the one data write that airs immediately
 
-Under the ⚡ actions, same doctrine, opposite direction: the ⚡ buttons are STATE that carries
+On the same card as the ⚡ actions, same doctrine, opposite direction: the ⚡ buttons are STATE that carries
 data, these are DATA with no state at all. One press bumps a `number` field on the live graphic
 — a score, a goal total, a stock count — as a **PARTIAL update carrying just that field**,
 mirrored into the edited cue so the cue and the air never drift. Partial is the load-bearing
@@ -947,8 +961,8 @@ fields a message carries and the logs merge partial data, so recovery replays it
 
 Three derivation rules, all template-driven (no category is ever consulted):
 
-- Any graphic with an operator-visible `number` field gets the block — scoreboards, podium
-  boards, goal meters — with no per-graphic code.
+- Any graphic with an operator-visible `number` field gets the pair (scoreboards, podium
+  boards, goal meters) with no per-graphic code.
 - A number field an ⚡ event carries as PAYLOAD is excluded (the podium's spotlight index, a
   focused row): it is set by its own action, and a second road to it would air a value without
   the state that gives it meaning. A field an ⚡ event ADJUSTS (a scoreboard's goal moving that

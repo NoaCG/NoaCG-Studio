@@ -49,7 +49,7 @@ Derived choices, all reversible.
   a row per pinned graphic cue (name, "On air" or "Off air", Play, Out), and "Also on air": every other
   graphic that is up, with Out only. While the air is unknown a row says "Last heard on air" or "Last heard
   off air", never more. If folders or equipment cues are pinned, one line says "More on the
-  computer." The route turns the card on itself, never through `?livecard`, and follows saved changes as the
+  computer." The page follows saved changes as the
   dock and Operate do, so a new pin arrives without a reload.
 - D4. With nothing pinned the page says "Pin buttons on the computer to see them here." and still
   shows "Also on air" and All out.
@@ -95,8 +95,7 @@ exports, saved productions, the database. A show already on air is not touched b
   phone must prove it; tests here only imitate them.
 - A press may feel slow on mobile data. Slow presses are a separate job; measure, promise nothing.
 - The production page's code is large for a phone. Measure the first load and memory on a real phone.
-- The compact card is still behind a trial link and Mirko has not approved its look for everybody. If it
-  changes, it changes here too.
+- The live card is the production page's own (#4685). If it changes, it changes here too.
 
 ## Acceptance
 

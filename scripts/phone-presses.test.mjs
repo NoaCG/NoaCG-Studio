@@ -5,8 +5,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-const { ASLEEP_MS, HOLD_MS, PHONE_PRESS_MS, PHONE_TAP_MS, createHold, createPhonePresses, phonePressLine } = await import('../src/control/phonePresses.ts');
+const { ASLEEP_MS, HOLD_MS, PHONE_PRESS_MS, PHONE_TAP_MS, createHold, createPhonePresses, phonePressLine, takesHold } = await import('../src/control/phonePresses.ts');
 const { onBeforeAttempt } = await import('../src/control/beforeAttempt.ts');
 const { sendWithResend, unansweredError } = await import('../src/control/failedSends.ts');
 const { createCueArmWire } = await import('../src/control/cueArmWire.ts');
@@ -234,6 +235,16 @@ test('a hold takes its second with the finger down, and a timer that woke late i
   time.sleep(30_000);
   await time.tick(0);
   assert.equal(done, 1);
+});
+
+test('a hold is asked for what a graphic declares destructive, and for the built-in match clock\'s reset, which declares nothing', () => {
+  const declared = readFileSync(new URL('../src/templates/types/sportsBugs.ts', import.meta.url), 'utf8');
+  const [reset] = declared.match(/\{ event: '\w+', label: 'Reset clock'[^}]*\}/) ?? [];
+  assert.ok(reset, 'the sports bugs have a Reset clock');
+  assert.ok(!reset.includes('destructive'));
+  assert.equal(takesHold({ event: reset.match(/event: '(\w+)'/)[1] }), true);
+  assert.equal(takesHold({ event: 'final', destructive: true }), true);
+  for (const event of ['goalA', 'clockStart', 'clockStop', 'reset']) assert.equal(takesHold({ event, destructive: false }), false);
 });
 
 test('a page that only follows timed cues asks the server for no anchor and no end', async () => {

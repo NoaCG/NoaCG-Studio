@@ -118,6 +118,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
                   return { ok: true, note: null };
                 },
                 live: () => true,
+                stops: () => 0,
               },
               scene,
               key,

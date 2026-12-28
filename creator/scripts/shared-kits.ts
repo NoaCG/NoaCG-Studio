@@ -8,6 +8,8 @@ import squadCup from '../../public/packs/squad-cup.noacgpack.json';
 import toonCup from '../../public/packs/toon-cup.noacgpack.json';
 import { paletteById } from '../../src/model/wizard';
 import { PACKS, resolvePack } from '../../src/templates/packs';
+import { emitAnimRegion } from '../../src/templates/shared/animRuntime';
+import { clockRuntimeJs } from '../../src/templates/shared/clock';
 import { typeById } from '../../src/templates/types/registry';
 
 /** The kits that look best stand first. */
@@ -37,3 +39,10 @@ const made = [...PACKS].sort((a, b) => rank(a) - rank(b)).map((pack) => {
   return { id: pack.id, name: pack.name, description: pack.description, ...(palette && { palette }), graphics: graphics.sort((a, b) => place(a) - place(b)) };
 });
 export const kits = [...made.slice(0, BEST.length), ...sets, ...made.slice(BEST.length)];
+
+/** What the graphics of Basics (../src/basics) take from NoaCG as it is: the code that plays an
+ *  animation, with a place for the graphic's own, and the countdown of its starting screen. */
+export const basics = {
+  'animation.js': `${emitAnimRegion({ version: 2, root: '', steps: [] }).replace(/^var NOACG_ANIM = \{[\s\S]*?^\};$/m, '/* ANIMATION DATA */')}\n`,
+  'clock.js': `${clockRuntimeJs('starting-soon', 'f2').trim()}\n`,
+};
