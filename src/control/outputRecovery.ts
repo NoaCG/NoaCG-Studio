@@ -42,6 +42,7 @@
 
 import type { ControlEventRow, ControlSendItem, LiveReportMap } from './hostedControl';
 import { countState, type CountState } from '../model/countRecovery.ts';
+import { epochTag, readRun } from './runReport.ts';
 import { typedOutputGate, typedValuesOf, type TypedOutputState, type TypedValues } from '../model/ografTyped.ts';
 
 export interface OutputRecoveryPlan {
@@ -251,6 +252,36 @@ export function reportedSnap(report: { state?: unknown } | null | undefined): { 
   if (typeof given !== 'object' || given === null || Array.isArray(given)) return pose;
   const awards = Object.fromEntries(Object.entries(given).filter(([, field]) => typeof field === 'string')) as Record<string, string>;
   return Object.keys(awards).length > 0 ? { ...pose, awards } : pose;
+}
+
+/**
+ * WHAT AN OUTPUT REPORTS OF A GRAPHIC IT CARRIES FROM BEFORE A REPUBLISH (#4859). Stop publishing and
+ * Publish start a new log with nothing on air, while an output that was cut off keeps its picture. Its
+ * report says what the graphic holds and never that it is on air: a reported pose is put on air by
+ * every other output that starts after it. Only these members go, so a new one is left out until it is
+ * named here.
+ */
+export function carriedState(state: unknown): Record<string, unknown> | null {
+  if (typeof state !== 'object' || state === null) return null;
+  const told = state as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  for (const key of ['appearance', 'design', 'run']) if (told[key] !== undefined) kept[key] = told[key];
+  if (told.typed !== undefined) Object.assign(kept, { typed: told.typed, steps: 0, on: false });
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
+/** The reports a boot may trust: one an output wrote on a log a republish has ended, before it heard of
+ *  the new one, says no more than `carriedState`. A report naming no log is read as it always was. */
+export function reportsOfLog(live: LiveReportMap, epoch: string | null): LiveReportMap {
+  const log = epochTag(epoch);
+  if (!log) return live;
+  return Object.fromEntries(
+    Object.entries(live).map(([graphic, report]) => {
+      const written = readRun((report?.state as { run?: unknown } | null | undefined)?.run)?.e;
+      if (!report || !written || written === log) return [graphic, report];
+      return [graphic, { ...report, state: carriedState(report.state) as typeof report.state }];
+    }),
+  );
 }
 
 /** A held list as a graphic answered it or a report banked it (field id -> list, #2075): the plain

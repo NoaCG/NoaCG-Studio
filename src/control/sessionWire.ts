@@ -50,7 +50,7 @@ import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
 import { holdFastRoad, oidOf, resolveOut } from './commandRoads.ts';
 import { withLiveCue } from './liveCue.ts';
-import { rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped, type SelfClearSpecs } from './selfClear.ts';
+import { leavesCleared, rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped, type SelfClearSpecs } from './selfClear.ts';
 import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
 import { SEQ_TAIL_PAGE } from './seqFollow.ts';
 
@@ -565,7 +565,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         seen();
         // The same door the broadcast comes through; the second copy is dropped there. A row the
         // boot's catch-up already handed over is not handed again.
-        if (!handed.delete(row.id)) {
+        if (!handed.delete(row.id) && !leavesCleared(session.air.get(), row)) {
           page().hear([{ graphic: row.graphic, msg, id: row.id }]);
           if (msg.t === 'cue') seen();
         }

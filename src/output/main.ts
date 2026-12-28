@@ -66,12 +66,14 @@ import {
 import { outputReadiness, outputStateWords, type ChangePrep, type GraphicCheck, type HeldVersion } from '../control/readiness';
 import {
   alreadyInSnapshot,
+  carriedState,
   heldFirst,
   MAX_CATCH_UP_PAGES,
   planOutputRecovery,
   reportedSnap,
   reportedSteps,
   reportedTyped,
+  reportsOfLog,
   seqBaselines,
   stepsAfter,
   stepsBack,
@@ -650,6 +652,14 @@ async function boot(): Promise<void> {
       headCue.set(graphic, graphics[graphic].cue);
     }
   };
+  /**
+   * CARRIED (#4859; control/outputRecovery.ts `carriedState`): what this renderer had on air, or a Take
+   * it still held, when its production was unpublished and published again. The new log starts with
+   * nothing on air, so until it brings a Take, a snap or an Out of the graphic, no report says it is on
+   * air: one that did would put it on every other output at its next start. The picture here stays, and
+   * for this page's own swaps and reloads it is on air while it shows.
+   */
+  const carried = new Set<string>();
   /** Graphics a play, snap or stop has reached since boot: for them `liveGraphics` is this
    *  renderer's own truth about what it shows. */
   const commanded = new Set<string>();
@@ -659,7 +669,7 @@ async function boot(): Promise<void> {
   // A graphic outside a scene link's scope is never on air there (OS1a R6): it leaves at the publish
   // that took it out, and holds neither a swap nor a reload, whose Out this link reads past.
   const onAirHere = (graphic: string): boolean =>
-    inScope(graphic) && (!commanded.has(graphic) && seqMode && headHeard ? headOn.get(graphic) === true : liveGraphics.has(graphic));
+    inScope(graphic) && ((carried.has(graphic) && liveGraphics.has(graphic)) || (!commanded.has(graphic) && seqMode && headHeard ? headOn.get(graphic) === true : liveGraphics.has(graphic)));
   const airCount = () => {
     let n = 0;
     for (const graphic of stage.graphics) if (onAirHere(graphic)) n += 1;
@@ -729,7 +739,7 @@ async function boot(): Promise<void> {
       bootUnloaded.delete(graphic);
       if (bootHidden.has(graphic)) flagWithoutFrame.add(graphic);
       for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, declaredClocks, machines, standsIn, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
-      for (const set of [released, touched, liveGraphics, commanded, forcedReports, changedReports]) set.delete(graphic);
+      for (const set of [released, touched, liveGraphics, commanded, carried, forcedReports, changedReports]) set.delete(graphic);
       clearTimeout(reportTimers.get(graphic));
       reportTimers.delete(graphic);
       readyChanged();
@@ -936,6 +946,7 @@ async function boot(): Promise<void> {
   // catch-up past the package's own rows.
   const bootPackages = [...packages];
   const recoverable = [...stage.graphics, ...bootPackages];
+  if (seqMode) resolved.live = reportsOfLog(resolved.live, followEpoch);
   const byId = planOutputRecovery(recoverable, resolved.live);
   const { followFrom, snapshotAt } = seqMode ? planOutputRecovery(recoverable, seqBaselines(resolved.live)) : byId;
   let lastAppliedId = byId.followFrom;
@@ -1030,6 +1041,8 @@ async function boot(): Promise<void> {
           const withOgraf = ograf ? { ...(typedState ?? {}), ograf } : typedState;
           // WHAT THIS OUTPUT HAS RUN (G2 section 1): every page judges its light from it.
           const state = seqMode ? { ...(withOgraf ?? {}), run: runNow() } : withOgraf;
+          // Up here since before a republish: what it holds, never that it is on air (#4859).
+          const told = carried.has(graphic) ? carriedState(state) : state;
           // Byte-identical truth needs no second write (the 1 s state poll answers every second),
           // unless the write is due for its baseline.
           // The run report is left out of the comparison, so a graphic writes only when it changed or
@@ -1041,7 +1054,7 @@ async function boot(): Promise<void> {
           lastReported.set(graphic, key);
           if (seqMode) banked(graphic);
           void (seqMode
-            ? controlOutputReportSeq(outputSlug, graphic, data, state, { seq: lastAppliedSeq, epoch: followEpoch, event: lastAppliedId })
+            ? controlOutputReportSeq(outputSlug, graphic, data, told, { seq: lastAppliedSeq, epoch: followEpoch, event: lastAppliedId })
             : controlOutputReport(outputSlug, graphic, data, state, lastAppliedId));
         },
         delay,
@@ -1904,6 +1917,9 @@ async function boot(): Promise<void> {
       return;
     }
     const t0 = row.msg.t;
+    // The log this renderer follows decides the graphic from here on (`carried`). Here, where a row
+    // arrives, and not where a command runs: a Take held since the old log runs too.
+    if (t0 === 'play' || t0 === 'snap' || t0 === 'stop') carried.delete(row.graphic);
     const command = t0 === 'update' || t0 === 'play' || t0 === 'stop' || t0 === 'next' || t0 === 'step' || t0 === 'event' || t0 === 'snap';
     if (following && seqMode && command && holdOrSettle(row, road)) {
       presence.touch();
@@ -2392,6 +2408,8 @@ async function boot(): Promise<void> {
       onEpoch: (epoch, reset) => {
         followEpoch = epoch;
         if (!reset) return;
+        // Read from the old log's head, before it goes: a pose put back at boot can be an off one.
+        for (const graphic of [...stage.graphics, ...packages]) if (onAirHere(graphic)) carried.add(graphic);
         headOn.clear();
         headHeard = false;
         snapshotAt.clear();
@@ -2404,6 +2422,8 @@ async function boot(): Promise<void> {
         for (const graphic of typedRefused.keys()) staleFrom.add(graphic);
         for (const graphic of offAirFrom.keys()) staleFrom.add(graphic);
         for (const graphic of stage.graphics) if (stage.waitingFor(graphic) !== null) staleFrom.add(graphic);
+        // A Take of the old log still waiting here airs from it when it can run.
+        for (const graphic of staleFrom) carried.add(graphic);
         for (const graphic of stage.graphics) {
           if (liveGraphics.has(graphic) || mergedData.has(graphic) || typed.airing.has(graphic)) scheduleReport(graphic, true);
         }

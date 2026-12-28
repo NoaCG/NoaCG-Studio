@@ -55,6 +55,14 @@ async function celebrate(page: Page, pins: string[], goal: string) {
   const moment = page.frameLocator('[data-testid="program-stage"] iframe[title="Goal celebration"]');
   await expect(moment.locator('#moment')).toBeVisible();
   await expect(moment.locator('#card')).toBeHidden();
+  // It leaves by itself and says so, which is what takes its ON AIR mark off (control/selfClear.ts, #4860).
+  const shown = () => moment.locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => unknown }).noacgMachineState());
+  expect(await shown()).toEqual({ shown: true });
+  await expect.poll(shown).toEqual({ shown: false });
+  await expect(moment.locator('#moment')).toBeHidden();
+  // The card with the scorer is the same code and stays until its Out: it must never say it has left.
+  const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Goal"]').locator('body');
+  expect(await card.evaluate(() => typeof (window as unknown as { noacgMachineState?: unknown }).noacgMachineState)).toBe('undefined');
   await page.getByTestId('live-stack').getByRole('button', { name: goal }).click();
   await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Score and clock"]').locator('#much2')).toHaveText('1');
 }
