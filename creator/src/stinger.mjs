@@ -26,6 +26,17 @@ export async function transitionIn(folder) {
   } catch { return null; }
 }
 
+/** The WAV that lies with a graphic, which is the sound its agent made for it. With several, the newest.
+ *  @returns {Promise<string | null>} the file */
+export async function soundIn(folder) {
+  const all = await fs.readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
+  const wavs = await Promise.all(all.filter((one) => one.isFile() && /\.wav$/i.test(one.name)).map(async (one) => {
+    const file = path.join(one.parentPath, one.name);
+    return { file, at: (await fs.stat(file).catch(() => null))?.mtimeMs ?? 0 };
+  }));
+  return wavs.sort((a, b) => b.at - a.at)[0]?.file ?? null;
+}
+
 /** What the show can run at. */
 export const ratesFor = (program, { width, height }) => (program === 'casparcg' && width === 1920 && height === 1080 ? [...RATES, ...INTERLACED] : RATES);
 
