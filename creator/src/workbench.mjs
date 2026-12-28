@@ -1,5 +1,6 @@
 // Everything the window can show and do, without the window: the projects, the open one with its
 // conversation, its graphics, undo and the edits by hand. The window only draws `view()`.
+import { firstModel } from './session.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -144,8 +145,8 @@ export class Workbench {
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
       runs,
       project: open && { id: project.id, name: project.name },
-      // An agent without a row for its own choice: the one it takes by itself.
-      models: models?.choices.map((one) => (one.value === models.own && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
+      // An agent that recommends none: the one it takes by itself.
+      models: models?.choices.map((one) => (one.value === models.own && one.value === firstModel(models) && !one.usual ? { ...one, usual: 'default' } : one)) ?? null,
       model: this.#model() ?? null,
       later: project?.later ?? [],
       draft: project?.draft ?? '',
@@ -394,9 +395,7 @@ export class Workbench {
 
   /** The model for this project's next message, or undefined when the agent decides. */
   #model(open = this.#open, agent = this.#agent) {
-    const { own, choices = [] } = this.#models[agent] ?? {};
-    // An update of the agent can take a model away, its default too.
-    return this.#sameModel(agent, open?.project.models?.[agent], open?.project.modelNames?.[agent]) ?? choices.find(({ value }) => value === own)?.value;
+    return this.#sameModel(agent, open?.project.models?.[agent], open?.project.modelNames?.[agent]) ?? firstModel(this.#models[agent]);
   }
 
   /** A model in the list that the agent offers now. The row "Default" keeps its value when it begins to lead to

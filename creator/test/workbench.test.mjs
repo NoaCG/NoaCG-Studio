@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AgentSession, modelsIn } from '../src/session.mjs';
+import { AgentSession, modelsIn, firstModel } from '../src/session.mjs';
 import { foundIn, Workbench } from '../src/workbench.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
@@ -648,12 +648,23 @@ test('the model of a project never changes by itself, also when the agent begins
   await bench.newConversation();
   assert.deepEqual(await said(), ['large-3', 'large-3']);
   assert.equal((await bench.view()).notice, null);
-  // Another project begins with what the agent takes by itself, and that is said beside its name.
+  // Another project begins with what the agent recommends, also when its own program is set to another one.
+  // Claude Code does so: "Default (recommended)" is Opus, and a new conversation can still begin with Fable.
   usual({ own: 'small' });
+  await bench.newConversation();
+  await bench.send('Hello');
   await bench.create('Second');
   await bench.send('Hello');
-  const { model, models } = await bench.view();
-  assert.deepEqual([model, models.find(({ value }) => value === model).usual], ['small', 'default']);
+  const now = async () => { const { model, models } = await bench.view(); return [model, models.find(({ value }) => value === model).usual, models.filter((one) => one.usual).length]; };
+  assert.deepEqual(await now(), ['large', 'recommended', 1]);
+  assert.deepEqual(await said(), ['large', 'large']);
+  // An agent that recommends none: the one that it takes by itself, and that is said beside its name.
+  usual({ own: 'small', alone: true });
+  await bench.newConversation();
+  await bench.send('Hello');
+  await bench.create('Third');
+  await bench.send('Hello');
+  assert.deepEqual(await now(), ['small', 'default', 1]);
 });
 
 test('what is written and not sent is there after the next start', async () => {
@@ -938,6 +949,19 @@ test('an agent that does not listen to Stop is ended, and the next message goes 
   wrong = '';
   await bench.send('Hello');
   assert.equal((await bench.view()).entries.at(-1).end, 'end_turn');
+});
+
+test('a new project begins with the model that the agent recommends', () => {
+  const from = (currentValue, options) => { const models = modelsIn([{ id: 'model', type: 'select', currentValue, options }]); return firstModel({ own: models.value, choices: models.choices }); };
+  const rows = [{ value: 'opus', name: 'Opus 5.6' }, { value: 'fable', name: 'Fable 5.2' }, { value: 'haiku', name: 'Haiku 5.5' }];
+  // What Claude Code gave on a Mac: it recommends one model, and its conversation begins with a dearer one.
+  assert.equal(from('fable', [{ value: 'default', name: 'Default (recommended)', description: 'Opus 5.6' }, ...rows]), 'default');
+  // It does not tell which model that is.
+  assert.equal(from('fable', [{ value: 'default', name: 'Default (recommended)', description: 'The one for your plan' }, ...rows]), 'default');
+  // Nothing is recommended: the one that the agent begins with.
+  assert.equal(from('fable', [{ value: 'default', name: 'Default', description: 'Opus 5.6' }, ...rows]), 'fable');
+  assert.equal(from('haiku', rows), 'haiku');
+  assert.equal(firstModel(undefined), undefined);
 });
 
 test('"Default" gets the name of the model behind it, and keeps its own when the agent does not tell', () => {
