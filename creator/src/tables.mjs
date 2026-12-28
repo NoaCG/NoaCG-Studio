@@ -10,6 +10,54 @@ import { fieldsOf } from './handedit.mjs';
 const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const filled = (cells) => cells.some((cell) => cell.trim() !== '');
 
+const letters = (col) => (col < 26 ? '' : letters(Math.floor(col / 26) - 1)) + String.fromCharCode(65 + (col % 26));
+/** The name that a spreadsheet gives a cell: B3. */
+export const cellName = (row, col) => `${letters(col)}${row + 1}`;
+
+/** The rows with something in them. A cell with an error in it reads as empty, so `broken` tells where those are:
+ *  what depends on one is not known, and that is no reason to empty a graphic. */
+function usable({ rows, noValue = [] }) {
+  const all = rows.map((cells, row) => ({ cells, errors: noValue.filter((one) => one.row === row) })).filter(({ cells, errors }) => errors.length || filled(cells));
+  const cells = all.flatMap(({ errors }, row) => errors.map((one) => ({ row, col: one.col, at: cellName(one.row, one.col) })));
+  return { rows: rows.filter(filled), ...(cells.length && { broken: { rows: all.map((one) => one.cells), cells } }) };
+}
+
+/** Whether two readings differ when something else stands in the broken cells.
+ *  @param {{ rows: string[][], cells: { row: number, col: number }[] }} [broken]
+ *  @param {(rows: string[][]) => Promise<Record<string, unknown>>|Record<string, unknown>} read what the rows give, by name
+ *  @returns {Promise<string[]>} the names that depend on one of them */
+async function unknownIn(broken, read) {
+  if (!broken) return [];
+  const [one, ...others] = await Promise.all(['', '7', '8'].map((word) => read(broken.rows.map((cells, row) => {
+    const at = broken.cells.filter((cell) => cell.row === row).map(({ col }) => col);
+    return at.length ? Array.from({ length: Math.max(cells.length, ...at.map((col) => col + 1)) }, (_, col) => (at.includes(col) ? word : cells[col] ?? '')) : cells;
+  }))));
+  const names = new Set([one, ...others].flatMap((values) => Object.keys(values)));
+  return [...names].filter((name) => others.some((values) => JSON.stringify(values[name]) !== JSON.stringify(one[name])));
+}
+
+/** Whether what a graphic takes from a table depends on a cell with an error in it. */
+export async function isUnknown({ broken }, about, link) {
+  if (!broken) return false;
+  const place = placeOf(broken.rows, link.row);
+  const own = ({ row }) => place < 0 || row === 0 || row === place;
+  const tried = (read) => (rows) => { try { return read(rows); } catch (error) { return { error: error.message }; } };
+  // A row is read only when all rows can be: a menu refuses the word that is tried in the row of another graphic.
+  // So the other rows count only for what comes from the whole table.
+  const format = graphicListFormat(about);
+  const whole = link.lists || link.cells || format;
+  // The name that is looked for can be under the error itself, and no word that is tried brings it back.
+  const { column, cells: marked } = link.row ?? {};
+  const key = broken.rows[0].findIndex((name) => norm(name) === norm(column));
+  const hides = ({ row, col }) => row === 0 || link.cells || format || (marked ? marked.every((cell, at) => broken.cells.some((one) => one.row === row && one.col === at) || cell === (broken.rows[row][at] ?? '')) : col === key);
+  if (broken.cells.some(hides)) try { valuesFrom(broken.rows, about, link); } catch { return true; }
+  const found = await Promise.all([
+    unknownIn({ ...broken, cells: broken.cells.filter(own) }, tried((rows) => valuesFrom(rows, about, link))),
+    whole ? unknownIn({ ...broken, cells: broken.cells.filter((cell) => !own(cell)) }, tried((rows) => fill(rows, about, link).values)) : [],
+  ]);
+  return found.flat().length > 0;
+}
+
 export const isTable = (name) => ['csv', 'xlsx'].includes(fileFormatOf(name)) || /\.json$/i.test(name);
 
 /** @returns {{ sheetId: string, gid: string|null }|null} when the whole text is a link to a Google Sheet */
@@ -21,7 +69,8 @@ export function sheetLink(text) {
 /** Studio's own reading stops at 1 MB, so Creator does too: a larger table could not go there. */
 const TOO_LARGE = `This table is larger than ${FILE_MAX_BYTES / 1e6} MB. Keep the rows of this show in it.`;
 
-async function open(file) {
+/** The bytes of a spreadsheet, or a plain reason why they cannot be read now. */
+export async function bytesOf(file) {
   const name = path.basename(file);
   const stat = await fs.stat(file).catch(() => { throw new Error(`${name} is not where it was. Add it again.`); });
   if (stat.size > FILE_MAX_BYTES) throw new Error(TOO_LARGE);
@@ -49,11 +98,11 @@ async function listedIn(bytes) {
  *  @returns {Promise<{ rows: string[][], tab?: string, only?: boolean }>} with the name that the sheet has now */
 async function sheetOf(name, bytes, { tab, only }) {
   const read = await parseXlsx(bytes, tab);
-  if (read.ok) return { rows: read.rows, tab, only: only && (await listedIn(bytes)).length === 1 };
+  if (read.ok) return { rows: read.rows, noValue: read.noValue, tab, only: only && (await listedIn(bytes)).length === 1 };
   if (tab !== undefined && /find the sheet/.test(read.error)) {
     if (only) {
       const now = await parseXlsx(bytes, null);
-      if (now.ok && (await listedIn(bytes)).length === 1) return { rows: now.rows, tab: now.workbook.sheet, only };
+      if (now.ok && (await listedIn(bytes)).length === 1) return { rows: now.rows, noValue: now.noValue, tab: now.workbook.sheet, only };
     }
     throw new Error(`${name} has no sheet "${tab}" any more. Give the sheet that name again, or add the file again.`);
   }
@@ -80,18 +129,19 @@ async function sheetsIn(name, bytes) {
  */
 export async function readTables(file, wanted) {
   const name = path.basename(file);
-  const bytes = await open(file);
+  const bytes = await bytesOf(file);
   const book = fileFormatOf(name) === 'xlsx';
   // The Excel file of a set shows its own pages first. What NoaCG reads is on this one.
   const own = !wanted && book ? await parseXlsx(bytes, SET) : null;
-  if (own?.ok && isSetSheet(own.rows)) return [{ file: name, name, tab: SET, rows: own.rows.filter(filled) }];
+  if (own?.ok && isSetSheet(own.rows)) return [{ file: name, name, tab: SET, ...usable(own) }];
   const all = wanted ?? (book ? await sheetsIn(name, bytes) : [{ first: true }]);
   return Promise.all(all.map(async (one) => {
     const about = { ...one, file: name, name: one.tab === undefined || one.only ? name : `${name}, ${one.tab}` };
     try {
       const read = book ? await sheetOf(name, bytes, one) : { rows: plainRows(name, bytes) };
-      const rows = read.rows.filter(filled);
-      return rows.length < 2 ? { ...about, problem: noRows(about.name), blank: !rows.length } : { ...about, ...read, rows };
+      const { rows, broken } = usable(read);
+      const { noValue: _, ...sheet } = read;
+      return rows.length < 2 ? { ...about, problem: noRows(about.name), blank: !rows.length } : { ...about, ...sheet, rows, ...(broken && { broken }) };
     } catch (error) { return { ...about, problem: error.message }; }
   }));
 }
@@ -122,21 +172,21 @@ async function fromSheet(link, request) {
     } };
   }, link, AbortSignal.timeout(SHEET_TIMEOUT_MS));
   if (!read.ok) throw new Error(`Google Sheet: ${read.error}. ${read.fix}`);
-  return { name: name || 'Google Sheet', rows: read.rows };
+  return { name: name || 'Google Sheet', rows: read.rows, noValue: read.noValue };
 }
 
 /** @param {{ file: string, tab?: string, only?: boolean }|{ sheet: object }} source
- *  @returns {Promise<{ name: string, rows: string[][], tab?: string, only?: boolean }>} the first row names the columns */
+ *  @returns {Promise<{ name: string, rows: string[][], broken?: object, tab?: string, only?: boolean }>} the first row names the columns */
 export async function readTable(source, request = fetch) {
   if (!source.sheet) {
-    const [{ name, rows, problem, tab, only }] = await readTables(source.file, [{ tab: source.tab, only: source.only }]);
+    const [{ name, rows, broken, problem, tab, only }] = await readTables(source.file, [{ tab: source.tab, only: source.only }]);
     if (problem) throw new Error(problem);
-    return { name, rows, ...(tab !== undefined && { tab, only }) };
+    return { name, rows, ...(broken && { broken }), ...(tab !== undefined && { tab, only }) };
   }
-  const table = await fromSheet(source.sheet, request);
-  const rows = table.rows.filter(filled);
-  if (rows.length < 2) throw new Error(noRows(table.name));
-  return { ...table, rows };
+  const { name, ...read } = await fromSheet(source.sheet, request);
+  const { rows, broken } = usable(read);
+  if (rows.length < 2) throw new Error(noRows(name));
+  return { name, rows, ...(broken && { broken }) };
 }
 
 // ── One spreadsheet for all values of a graphic ──
@@ -163,13 +213,17 @@ export const isSetSheet = ([header]) => ['name', 'value'].every((one, at) => nor
 
 /** What every field takes from a spreadsheet that somebody filled in.
  *  @returns {Promise<{ values: Record<string, string>, missing: string[], problems: string[] }>} */
-export async function sheetValues(about, { name, rows }) {
-  const read = await checkGraphicSheet(templateOf(about), new File([toCsv(rows)], 'values.csv'));
+export async function sheetValues(about, { name, rows, broken }) {
+  const check = (rows) => checkGraphicSheet(templateOf(about), new File([toCsv(rows)], 'values.csv'));
+  const read = await check(rows);
   if (!read.ok) throw new Error(`${name}: ${read.error}`);
+  const unknown = await unknownIn(broken, async (rows) => Object.fromEntries(((await check(rows)).fields ?? []).map(({ field, value, problem }) => [field, [value, problem]])));
+  const known = read.fields.filter(({ field }) => !unknown.includes(field));
   return {
-    values: Object.fromEntries(read.fields.filter(({ value }) => value !== null).map(({ field, value }) => [field, value])),
+    values: Object.fromEntries(known.filter(({ value }) => value !== null).map(({ field, value }) => [field, value])),
+    unknown,
     missing: read.missing,
-    problems: [...read.problems, ...read.fields.filter(({ problem }) => problem).map(({ label, problem }) => `${label}: ${problem}`)],
+    problems: [...read.problems, ...known.filter(({ problem }) => problem).map(({ label, problem }) => `${label}: ${problem}`)],
   };
 }
 
@@ -348,12 +402,16 @@ const holds = (all, one) => {
  * @param {string[][]} old rows of all tables in use before. A text that was in none is a sample or typed by hand
  * @param {string[][]} [rows] of all tables in use, as they are now
  * @param {string[]} [follow] the graphics that have a table
+ * @param {string[]} [cells] those of them that one file fills cell by cell. One where the text was not replaced is left behind,
+ *   also when its own cell still holds it
  * @returns {{ text: string, graphics: string[] }[]}
  */
-export function stillThere(before, after, old, rows = [], follow = []) {
+export function stillThere(before, after, old, rows = [], follow = [], cells = []) {
   const low = (text) => text.toLowerCase();
   const other = (graphic, field) => Boolean(before[graphic]) && String(before[graphic][field] ?? '') !== String(after[graphic][field] ?? '');
   const held = new Set(rows.flat().flatMap(textsIn).map(low));
+  const lost = (graphic, text) => Object.keys(after[graphic]).some((field) => other(graphic, field) && textsIn(before[graphic][field]).some((one) => low(one) === text));
+  const excused = (graphic, text) => held.has(text) && follow.includes(graphic) && (!cells.includes(graphic) || lost(graphic, text));
   const now = new Set();
   const had = new Set(old.flat().flatMap(textsIn).map(low));
   const gone = new Set();
@@ -364,7 +422,7 @@ export function stillThere(before, after, old, rows = [], follow = []) {
       if (other(graphic, field)) {
         for (const text of textsIn(before[graphic][field])) if (had.has(low(text))) gone.add(text);
         for (const text of textsIn(value)) now.add(low(text));
-      } else for (const text of textsIn(value).map(low)) if (!held.has(text) || !follow.includes(graphic)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
+      } else for (const text of textsIn(value).map(low)) if (!excused(graphic, text)) shown.set(text, (shown.get(text) ?? new Set()).add(graphic));
     }
   }
   // A name that a table holds is that name, also when an old one is a part of it.
@@ -374,7 +432,7 @@ export function stillThere(before, after, old, rows = [], follow = []) {
   // Numbers, times and scores say nothing: they are in other graphics by chance.
   return [...gone].filter((text) => text.length > 2 && /\p{L}/u.test(text) && !now.has(low(text)) && holds(together, low(text))).map((text) => {
     const graphics = new Set(left.filter(([one]) => one === low(text) || (!held.has(one) && holds(one, low(text)))).flatMap(([, all]) => [...all]));
-    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic) && !(held.has(low(text)) && follow.includes(graphic))) };
+    return { text, graphics: Object.keys(after).filter((graphic) => graphics.has(graphic) && !excused(graphic, low(text))) };
   }).filter(({ graphics }) => graphics.length);
 }
 

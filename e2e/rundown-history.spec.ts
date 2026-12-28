@@ -170,6 +170,32 @@ test('typing across idle saves is one step, native text undo owns focus, and no 
   await page.reload(); await expect(row(page, 'Alpha')).toBeVisible(); await expectSlice(page, ids.show, initial);
 });
 
+test('text typed without a pause is stored while the typing goes on, the caret stays, and it is one step (#4629)', async ({ page }) => {
+  const ids = await seed(page), before = await snapshot(page, ids.show);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+  // What a crash would leave: the stored record itself, read past the page.
+  const stored = () => page.evaluate(({ show, cue }) => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open('noacg-studio');
+    open.onerror = () => reject(open.error as Error);
+    open.onsuccess = () => {
+      const get = open.result.transaction('kv').objectStore('kv').get(`spx-gfx-shows/${show}`);
+      get.onsuccess = () => { open.result.close(); resolve((JSON.parse(get.result as string).v as Show).cues!.find(c => c.id === cue)!.label); };
+    };
+  }), { show: ids.show, cue: ids.cues[0] });
+  await select(page, 'Alpha'); const input = page.getByTestId('cue-label');
+  await input.press('Home'); await input.press('ArrowRight'); await input.press('ArrowRight');
+  // Eight seconds of letters, 100 ms apart: never the 300 ms pause that saves.
+  let typing = true;
+  const text = 'typing on and '.repeat(6).slice(0, 80);
+  const typed = input.pressSequentially(text, { delay: 100 }).then(() => { typing = false; });
+  await expect.poll(stored, { timeout: 7500, intervals: [100] }).toMatch(/^Altyping on/);
+  expect(typing, 'stored before the typing ended').toBe(true);
+  await typed;
+  await expect(input).toHaveValue(`Al${text}pha`);
+  await expect.poll(stored).toBe(`Al${text}pha`);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
+});
+
 test('failed forward edits preserve redo and a failed inverse remains retryable', async ({ page }) => {
   const ids = await seed(page), before = await snapshot(page, ids.show);
   await duplicate(page); const after = await snapshot(page, ids.show);
