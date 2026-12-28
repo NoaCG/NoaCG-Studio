@@ -55,7 +55,7 @@ export interface PretendStudioOptions {
 }
 
 /** What the page may ask of this Bridge. Setups, media folders, audio and data files are the real one's. */
-const FEATURES: BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'ending', 'image-fit', 'gain-20', 'osc', 'http', 'midi', 'companion', 'vmix-output-key', 'vmix-media', 'vmix-player-out-guard', 'vmix-player-transport-guard', 'vmix-player-timed', 'ograf-types', 'ograf-cues', 'obs-scenes'];
+const FEATURES: BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'ending', 'image-fit', 'gain-20', 'osc', 'http', 'midi', 'companion', 'vmix-output-key', 'vmix-media', 'vmix-player-out-guard', 'vmix-player-transport-guard', 'vmix-player-timed', 'ograf-types', 'ograf-cues', 'obs-scenes', 'out-guard'];
 
 /** Where the output is a page the system opens. */
 const OUTPUT_ELSEWHERE = new Set<Target['adapter']>(['vmix', 'obs']);
