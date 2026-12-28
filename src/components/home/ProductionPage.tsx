@@ -1123,12 +1123,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** The version now published carries these files; null: nobody here knows (`AirPart.logos`, #4824). */
   const logosPublished = (files: readonly { path: string; data?: unknown }[] | null) =>
     session.apply((parts) => ({ ...parts, air: { ...parts.air, logos: files ? publishedLogos(parts.air.logos, files) : undefined } }));
-  /** Another page's publish: its files are read only while a logo can differ. A failed read leaves
-   *  those known, so PROGRAM never turns to a logo the outputs may lack. */
-  const readPublishedLogos = async () => {
+  /** Another page's publish that changed what the outputs render (`h`): its files are read only while a
+   *  logo can differ. A failed read leaves those known, so PROGRAM never turns to a logo the outputs may
+   *  lack, and is tried again a few times. */
+  const readPublishedLogos = async (tries = 5) => {
     if (!lookFiles(latestShow.current).some((f) => isLogoSrc(f.path)) && !session.air.get().logos?.size) return logosPublished(null);
     const files = await publishedAssetsNow(id);
     if (files) logosPublished(files);
+    else if (tries > 1) setTimeout(() => session.alive() && void readPublishedLogos(tries - 1), 5_000);
   };
   const sessionEnd = useRef<{ session: PlayoutSession; timer: ReturnType<typeof setTimeout> } | null>(null);
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,
@@ -1680,9 +1682,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (!stored || heldStamp.current.id !== id) return false;
       // A publish of this page's own that landed meanwhile stands over an older read.
       if (stampAfterAdd(heldStamp.current.stamp, stored.ver, from) !== stored.ver) return true;
-      // The read of this page's own publish says nothing new about the files it carried.
-      const own = heldStamp.current.stamp;
-      if (own?.n !== stored.ver.n || own.h !== stored.ver.h) void readPublishedLogos();
+      // The same `h`, a publish of cue edits alone or this page's own, carries the same files.
+      if (heldStamp.current.stamp?.h !== stored.ver.h) void readPublishedLogos();
       setPublishedStamp(stored.ver);
       setPublishedScenes(stored.scenes);
       return true;
@@ -1768,7 +1769,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Written or read, the stored scenes: the multiview draws them, and a scene move already
       // published elsewhere is not tried again.
       if (scenes) setPublishedScenes((cur) => (cur && JSON.stringify(cur) === JSON.stringify(scenes.after) ? cur : scenes.after));
-      if (!output) return void readPublishedLogos();
+      if (!output) return from?.h === ver.h ? undefined : void readPublishedLogos();
       logosPublished(output.graphics.flatMap((g) => g.assets));
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
