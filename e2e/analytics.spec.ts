@@ -1,5 +1,5 @@
 // covers: src/backend/events.ts, api/{events.ts,_lib/funnelEvents*}
-// covers: src/components/{AnalyticsConsentBanner,SettingsDialog}.tsx
+// covers: src/App.tsx, src/components/{AnalyticsConsentBanner,SettingsDialog}.tsx
 // covers: src/styles/{base,template-gallery,wizard-and-dialogs,app-shell,mobile}.css
 // covers: supabase/migrations/0037_funnel_opt_in_retention.sql
 // focus
@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { pickDesign } from './_browse';
+import { settleDurableWrites } from './_durable';
 
 test('offline builds have no analytics prompt, storage, or Settings surface', async ({ page }) => {
   const eventRequests: string[] = [];
@@ -69,3 +70,32 @@ for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) 
     await expect.poll(async () => (await page.getByTestId('creation-wizard').boundingBox())!.y).toBe(0);
   });
 }
+
+test('an undecided visitor\'s notice never lies over a production\'s Take, and asks again on Home', async ({ page }) => {
+  await configured(page);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto('/app#/home');
+  const consent = page.getByTestId('analytics-consent');
+  await expect(consent).toBeVisible();
+  const id = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const template = variantById('lt01')!.create({});
+    const { doc } = createGraphic(template, { name: 'Strap' });
+    const show = shows.createShowNamed('Phone show');
+    shows.addGraphicToShow(show.id, template, { graphicId: doc!.id });
+    return show.id;
+  });
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${id}`);
+  const take = page.getByTestId('verb-take');
+  await expect(take).toBeEnabled();
+  await expect(consent).toHaveCount(0);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
+
+  // Still undecided: nothing was stored for the visitor, and Home asks again.
+  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
+  await expect(consent).toBeVisible();
+});
