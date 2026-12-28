@@ -27,7 +27,10 @@ async function pictureOf(design) {
 /** @param {{ bench: import('../src/workbench.mjs').Workbench, window: import('electron').BrowserWindow, start?: (() => void)|null, open?: Pick<typeof shell, 'openPath'|'openExternal'|'showItemInFolder'> }} parts */
 export function materialActions({ bench, window, start = dictation(Menu), open = shell }) {
   const { own } = bench;
-  const opened = async ({ url, file }) => {
+  /** @param {{ url?: string, file?: string } | null} where null when something is asked first */
+  const opened = async (where) => {
+    if (!where) return;
+    const { url, file } = where;
     if (url) await open.openExternal(url);
     // Without a program for spreadsheets the person at least sees where the file is.
     else if (await open.openPath(file)) open.showItemInFolder(file);
@@ -70,6 +73,7 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
       refresh: (table) => own.refresh(String(table)),
       edit: async (table) => opened(await own.edit(String(table))),
       fill: async (graphic, another) => opened(await own.sheetFor(String(graphic), another === true)),
+      show: async (answer) => opened(await own.showSheet(answer === undefined || answer === null ? undefined : String(answer))),
       refreshfrom: (graphic) => own.refreshFrom(String(graphic)),
       kits: () => own.kits(),
       pictures: async (designs) => Object.fromEntries(await Promise.all(designs.slice(0, ONCE).map(async (design) => [design, await pictureOf(design)]))),
