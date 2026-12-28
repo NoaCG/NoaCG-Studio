@@ -1610,10 +1610,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const gridShown = monitorMode === 'grid' && !dock && !MEASURE_GRID_OFF;
   // Another monitor stands in PROGRAM's place, and says again what counts.
   useEffect(() => dropCounts(), [gridShown, dropCounts]);
-  /** The local payload the cards scope, built only while they show (PROGRAM builds its own). */
   /** The look's logo files the outputs hold; a production that is not published has no outputs. */
   const heldLogos = usePacedPart(session.air, logosOf);
   const outputLogos = hostedSlug ? heldLogos : undefined;
+  /** The local payload the cards scope, built only while they show (PROGRAM builds its own). */
   const gridPayload = useLocalPayload(show ?? null, library, gridShown, outputLogos);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
   useEffect(() => setPublishedScenes(null), [show?.id]);
