@@ -12,7 +12,7 @@ function build() {
     });
   });
   // Without quarters only the teams stand, and a team without a name or a logo leaves no colour behind.
-  var gone = [1, 2].map(function (n) { return !val('f' + n) && !val('f' + (n + 4)); });
+  var gone = [1, 2].map(function (n) { return !val('f' + n) && !el('f' + (n + 4)).parentNode.classList.contains('has-image'); });
   one('body').classList.toggle('is-alone', !rows.length);
   one('body').classList.toggle('is-nameless', gone[0] && gone[1]);
   [1, 2].forEach(function (n) { one('row' + n).classList.toggle('is-blank', gone[n - 1]); });
