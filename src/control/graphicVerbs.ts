@@ -1325,6 +1325,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const lastTaken = new Map<string, string>();
   /** The same, of the Takes somebody pressed: only these end a pressed Take that still waits (T4, T5). */
   const handTakes = new Map<string, number>();
+  /** The newest of those that landed. */
+  const handLanded = new Map<string, number>();
   /** Each graphic's newest Take, sent or not. */
   const takesMade = new Map<string, number>();
   const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>, joined = false): Promise<GraphicTake> => {
@@ -1420,6 +1422,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     const latest = lookStands(graphic);
     const sent = await sending;
+    if (byHand && (sent.ok ? reachedOutput(sent, graphic) : sent.landed)) newest(handLanded, graphic, s.folder ?? order);
     if (!sent.ok) {
       // The Take's own call landed and a later one of only Outs did not (more graphics up on the layer
       // than one call takes): it is taken, and what may still be up beside it is named.
@@ -1758,8 +1761,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const outOf: GraphicVerbs['outOf'] = (cueIds, press = pressed()) => {
     for (const id of cueIds) newest(outs.cues, id, press);
   };
-  /** One command of a press (`made`), an Out: somebody took the graphic since, and that cue stands there. */
-  const takenSince = (graphic: string, made?: number) => made !== undefined && (handTakes.get(graphic) ?? 0) > made && onLayer(graphic) === lastTaken.get(graphic);
+  /** One command of a press (`made`), an Out that leaves late: whether a Take pressed since has the graphic.
+   *  That Take's answer is waited for, 4 s at most: one that failed holds nothing, and the Out goes. */
+  const takenSince = async (graphic: string, made: number): Promise<boolean> => {
+    if ((handTakes.get(graphic) ?? 0) <= made) return false;
+    let timer: unknown;
+    const limit = new Promise<void>((resolve) => { timer = io.setTimeout(resolve, RESEND_WINDOW_MS); });
+    await Promise.race([Promise.all(rule.outs(graphic)), limit]);
+    io.clearTimeout(timer);
+    return (handLanded.get(graphic) ?? 0) > made && onLayer(graphic) === lastTaken.get(graphic);
+  };
   const allOutPressed = () => (outs.all = pressed());
 
   /** WHETHER AN OUT MADE FOR ONE CUE GOES (fix-4863.md G1, G2). It waits only while this page's own press
@@ -1806,7 +1817,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (action === 'out') {
       if (ready) {
         outPressed(s.press, graphic);
-        if (takenSince(graphic, made)) return notLanded(REPLACED_NOTE, { replaced: true });
+        if (made !== undefined && (await takenSince(graphic, made))) return notLanded(REPLACED_NOTE, { replaced: true });
         return clearOne({ ...s, dropLate: ready }, graphic);
       }
       newest(outs.cues, cue.id, s.press);
@@ -1851,7 +1862,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const outGraphic: GraphicVerbs['outGraphic'] = (graphic, say, made) => {
     const s = sender(say);
     outPressed(made ?? s.press, graphic);
-    return takenSince(graphic, made) ? Promise.resolve(notLanded(REPLACED_NOTE, { replaced: true })) : clearOne(s, graphic);
+    if (made === undefined) return clearOne(s, graphic);
+    return takenSince(graphic, made).then((since) => (since ? notLanded(REPLACED_NOTE, { replaced: true }) : clearOne(s, graphic)));
   };
 
   /** All out's rows: what is up first, then what a folder may still send. */
