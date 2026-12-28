@@ -342,7 +342,8 @@ function stagedLines() {
     // A one- or two-character leaf is a glyph, a letter chip or a single digit: it cannot
     // wrap, so it has no room to be held to - and reserving one clipped sn03's avatar, whose
     // icon sits inside a fixed circular frame that was never ours to resize.
-    if (text.length < 3) continue;
+    // A line that last held a long name gives its smaller size back here: "NY" kept it.
+    if (text.length < 3) { if (el.noacgStageFitted) stageDesignSize(el); continue; }
     if (el.className && String(el.className).indexOf('noacg-data-source') >= 0) continue;
     if (el.noacgStageRows) stageUnpin(el);                  // the clamp a strip set is not the design's
     // A DESIGN THAT ALREADY BOUNDS ITS OWN LINE IS LEFT ALONE. \`-webkit-line-clamp\` is the
@@ -360,12 +361,7 @@ function stagedLines() {
 ${STAGE_FIT_HEAD_V2}  // Every line back to its design size first: a line fitted beside a neighbour that still had its last
   // size found another width than it would find next time, and the same names took one row on one
   // update and two on the next.
-  for (var k = 0; k < lines.length; k++) {
-    lines[k].style.fontSize = '';
-    lines[k].style.maxWidth = '';
-    lines[k].style.whiteSpace = '';
-    lines[k].style.overflowWrap = '';
-  }
+  for (var k = 0; k < lines.length; k++) stageDesignSize(lines[k]);
   for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
   // A line fitted early can lose width to one fitted after it (the columns of a bracket share the
   // panel), wrap again inside its pin and lie on the line below. Such a line is fitted once more.
@@ -599,16 +595,22 @@ function stageUnpin(el) {
   el.noacgStageRows = null;
 }
 
-function fitOneStagedLine(el) {
-  el.style.fontSize = '';                       // back to the design size before measuring
+// A line back at its design's size and wrapping. Its pinned height stays: that is the room it has.
+function stageDesignSize(el) {
+  el.style.fontSize = '';
   el.style.maxWidth = '';
-  el.style.minHeight = '';
-  el.style.paddingBottom = '';
-  // …and back to the design's own wrapping. A line this function let wrap stays wrapping, so the next
-  // update (a goal, with the same names) would not see it run out of its width and would fit it by
-  // another rule: a long period name left sb05 97px tall after one update and 145px after two.
+  // …and at the design's own wrapping. A line the fit let wrap stays wrapping, so the next update (a
+  // goal, with the same names) would not see it run out of its width and would fit it by another
+  // rule: a long period name left sb05 97px tall after one update and 145px after two.
   el.style.whiteSpace = '';
   el.style.overflowWrap = '';
+}
+
+function fitOneStagedLine(el) {
+  el.noacgStageFitted = true;                   // its size is this function's from here on
+  stageDesignSize(el);                          // back to the design size before measuring
+  el.style.minHeight = '';
+  el.style.paddingBottom = '';
   el.style.textAlign = '';
   el.noacgStageRows = null;
   var cs = window.getComputedStyle(el);

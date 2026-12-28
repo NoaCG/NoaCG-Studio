@@ -308,7 +308,8 @@ test('an update that changes nothing leaves every list as the take showed it', a
 // A FITTED SIZE HOLDS THROUGH WHAT AN OPERATOR DOES NEXT. A snap (Back, Reset, a recovery) clears every
 // inline style, the fitted size among them (#4199), and an update during an entrance read the widths
 // through its motion and shrank a text that fits (#4198). One design per category, and those the
-// second fault was measured on.
+// second fault was measured on. A text of two letters needs no fitting, and gives the smaller size of
+// the long name before it back all the same.
 test('a long name keeps its size through a snap, and an update mid-entrance shrinks nothing', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/app');
@@ -339,6 +340,8 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
       run.long = sizes();
       win.noacgSnap(win.noacgMachineState().groups);
       run.snapped = sizes();
+      win.update(JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? 'NY' : f.value]))));
+      run.short = sizes();
       if (id === 'sb21') {
         // Every transform from the name to the top, as one: no lean may be left in it.
         let turn = new DOMMatrix();
@@ -352,10 +355,11 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
       frame.remove();
     }
     return out;
-  })()`) as { id: string; own: Record<string, number>; during: Record<string, number>[]; long: Record<string, number>; snapped: Record<string, number>; upright?: boolean }[];
-  for (const { id, own, during, long, snapped } of runs) {
+  })()`) as { id: string; own: Record<string, number>; during: Record<string, number>[]; long: Record<string, number>; snapped: Record<string, number>; short: Record<string, number>; upright?: boolean }[];
+  for (const { id, own, during, long, snapped, short } of runs) {
     during.forEach((sizes, i) => expect(sizes, `${id}: updated during the entrance (${i})`).toEqual(own));
     expect(snapped, `${id}: after a snap`).toEqual(long);
+    expect(Object.keys(short).filter((f) => short[f] < own[f]), `${id}: two letters after a long name`).toEqual([]);
   }
   expect(runs.filter(({ own, long }) => Object.keys(own).some((f) => long[f] < own[f])).length, 'the long name shrinks on most of them').toBeGreaterThan(6);
   expect(runs.find(({ id }) => id === 'sb21')?.upright, 'Sport Podiums: a leaning slab with upright type').toBe(true);
