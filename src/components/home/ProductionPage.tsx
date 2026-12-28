@@ -119,7 +119,7 @@ import { createCueDraft, unsentFields as fieldsUnsent, unsentNow, type CueDraft,
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, startsOver, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -2082,6 +2082,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   const clockSpecsRef = useRef(clockSpecs);
   clockSpecsRef.current = clockSpecs;
+  const newRunOn = (graphic: string) => startsOver(clockSpecs, graphic);
   /**
    * The graphics whose machine EVENTS may ride the fast road like a Take: every one that runs no
    * clock, so needs no server instant (matchClockWire `eventsNeedServerTime`, and
@@ -5152,6 +5153,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     lookStands: verbs.lookStands,
     graphicOf: cueGraphicName,
     layerPeers: (graphic) => layerPeersOf(graphic),
+    newRun: newRunOn,
     isUp: verbs.isUp,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
@@ -5332,6 +5334,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
+    newRun: newRunOn,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
     sceneOf: (graphic) => scenesOfGraphic.get(graphic) ?? null,
@@ -5670,10 +5673,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
     serverVerb,
-    takeGraphic: verbs.pressGraphic,
+    takeGraphic: (cue, label, press) => verbs.pressGraphic(cue, label, false, press),
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,
     judgeOut: verbs.judgeOut,
+    pressed: verbs.pressed,
+    outOf: verbs.outOf,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,
@@ -6200,6 +6205,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     takeFolder, stepFolder, outFolder,
     stepAt: (folder) => session.folders.get().folderSteps[folder.id],
     missed: (cue) => session.folders.get().takeMisses[cue.id],
+    fixed: (cue) => [...Object.keys(boundFields(cueGraphicName(cue) ?? '')), ...candidateFields(cue), ...Object.keys(followPart.get()[cue.id] ?? {})],
+    give: (cueId, values) => verbPage.current?.writeLive(cueId, values),
     said: () => noteNow.current ?? '',
     allOut: async () => { await outAll(); },
     keeps: (cue) => isGraphicCue(cue) && sceneGraphicNames(show).has(cueGraphicName(cue) ?? ''),
@@ -6544,13 +6551,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
    *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
-  const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false) => {
+  const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false, made?: number) => {
     let outcome: DockOutcome | null = null;
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
     const judged = await dockPresses.press(cue.id, action, view, async () => {
       askedPress(action, partyOf(cue));
-      return (outcome = await verbs.press(cue, action, by));
+      return (outcome = await verbs.press(cue, action, by, made));
     });
     return { judged, outcome: outcome as DockOutcome | null };
   };
@@ -6659,13 +6666,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sendSceneReadyNow = async (sceneId: string, key: string) => {
     const scene = obsSceneList.find((sc) => sc.id === sceneId);
     if (!scene) return;
+    // One press, whenever its commands leave: a Take or an Out pressed meanwhile is the later one (#4878).
+    const made = verbs.pressed();
     const note = await sendSceneReady(
       {
         view: () => readyOf(session.air.get(), session.held.get()).get(sceneId),
         record: () => loadShows().find((x) => x.id === show.id),
         cueOnAir: (graphic) => cues.find((c) => c.id === session.air.get().liveCue[graphic]) ?? null,
         press: async (cue, action, retake) => {
-          const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake);
+          const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake, made);
           if ('refused' in judged) return { ok: false, note: judged.refused };
           if ('ignored' in judged) return { ok: false, note: 'an earlier press of it has no answer yet' };
           return outcome ?? { ok: false, uncertain: true, note: 'the page could not tell what became of it' };

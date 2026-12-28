@@ -100,6 +100,8 @@ export interface CueArmPage {
   placeTaken?: (cue: ShowCue, graphic: string, sent: AppliedAppearance, values: Record<string, string>, place: PlaceHint, latest: () => boolean) => void;
   lookStands?: (graphic: string) => () => boolean;
   graphicOf: (cue: ShowCue) => string | null;
+  /** As a pressed Take's (./graphicVerbs.ts `GraphicPage`). */
+  newRun: (graphic: string) => boolean;
   /** The graphics a Take of this one replaces on its layer (./ografOutcome.ts `layerPeers`). */
   layerPeers?: (graphic: string) => readonly string[];
   /** Up on air, this page's own presses still out counted (./graphicVerbs.ts `isUp`). Absent: the
@@ -207,7 +209,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
       const clearsLayer = peers.length > 0 || (out && graphic !== nextGraphic && !!p.layerPeers?.(nextGraphic).includes(graphic));
       const place = clearsLayer ? undefined : hint;
       if (appearance && place) settlePlace = (latest) => p.placeTaken?.(next, nextGraphic, appearance, values, place, latest);
-      items.push(...withPeersOff(peers, takeCueItems({ id: next.id, graphic: nextGraphic, values, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}) })));
+      items.push(...withPeersOff(peers, takeCueItems({ id: next.id, graphic: nextGraphic, values, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(p.newRun(nextGraphic) ? { newRun: true } : {}) })));
     }
     const words = `Auto ${END_WORDS[arm.then]}`;
     if (candidate) p.note(candidate.selection !== undefined ? `${candidate.label} shows a live candidate, so a timed end does not take it.` : `${candidate.label} has typed data, so a timed end does not take it.`);

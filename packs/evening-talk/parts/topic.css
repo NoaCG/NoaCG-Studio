@@ -1,0 +1,7 @@
+.topic { position: absolute; left: 120px; bottom: 108px; opacity: 0; }
+.topic-box { position: relative; display: flex; width: -moz-fit-content; width: fit-content; max-width: 1680px; }
+.topic-drape { flex: none; width: S(108); margin-bottom: S(-22); }
+.topic-cover { left: S(108); right: 0; top: 0; bottom: S(-22); }
+.topic-panel { min-width: S(320); padding: S(24) S(72) S(34) S(44); }
+.topic-small { color: var(--text-dim); font-size: Z(36); font-weight: 700; line-height: 1.25; }
+.topic-text { font-size: Z(88); font-weight: 800; line-height: 1.08; letter-spacing: -0.015em; }
