@@ -23,6 +23,8 @@
 //                                   public/packs/squad-cup/;
 //   packs/home-ice               -> the kit step's ice hockey set, and its sheet in
 //                                   public/packs/home-ice/;
+//   packs/full-court             -> the basketball set that NoaCG Creator offers, and its sheet in
+//                                   public/packs/full-court/;
 //   packs/home-ground            -> the kit step's soccer set, and its sheet in
 //                                   public/packs/home-ground/;
 //   packs/community/<slug>       -> public/packs/community/<slug>.noacgpack.json plus its
@@ -268,5 +270,6 @@ if (process.argv[2]) {
   buildOne(join(repo, 'packs', 'election-night'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ice'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ground'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'full-court'), join(repo, 'public', 'packs'));
   buildCommunityShelf();
 }

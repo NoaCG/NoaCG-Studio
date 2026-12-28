@@ -1,0 +1,37 @@
+.P { left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.P-box { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.P-half { position: absolute; top: 0; width: 960px; height: 1080px; overflow: hidden; }
+.P-left { left: 0; }
+.P-right { left: 960px; text-align: right; }
+.P-court { position: absolute; left: 0; top: 0; width: 960px; height: 1080px; opacity: 0.2; }
+.P-side { position: absolute; top: 58px; left: 110px; width: 760px; height: 968px; display: flex; flex-direction: column; }
+.P-right .P-side { left: 90px; }
+.P-head { flex: none; height: 150px; display: flex; align-items: center; }
+.P-right .P-head { flex-direction: row-reverse; }
+.P-head .P-mask { flex: 0 1 auto; max-width: 760px; }
+.P-name { font-size: Z(124); font-weight: 900; line-height: 1.05; padding: 0.05em 0; }
+.P-logo { flex: none; height: S(130); max-width: S(200); margin-right: S(28); }
+.P-right .P-logo { margin: 0 0 0 S(28); }
+.P-logo img { height: 100%; }
+.P-list { flex: 1; margin: 14px 0 20px; display: flex; flex-direction: column; }
+.P-row { flex: 0 1 126px; min-height: -moz-min-content; min-height: min-content; display: flex; align-items: center; }
+.P-right .P-row { flex-direction: row-reverse; }
+.P-number { flex: none; width: 150px; text-align: left; }
+.P-right .P-number { text-align: right; }
+.P-number-text { font-size: Z(112); font-weight: 900; line-height: 1; font-family: var(--font-numeric); }
+.P-who { flex: none; width: 520px; }
+.P-right .P-row .P-number { margin-left: 0; }
+.P-player-text { font-size: Z(58); font-weight: 800; line-height: 1.1; }
+.P-role-text { font-size: Z(32); font-weight: 600; line-height: 1.2; }
+.P-coach { flex: none; }
+.P-coach .P-mask { max-width: 760px; }
+.P-side.is-full .P-list { margin: 4px 0; }          /* names of three rows and more: the numbers give room */
+.P-side.is-full .P-number-text { font-size: Z(72); }
+.P-side.is-full .P-row { flex-basis: auto; }
+.P-word { font-size: Z(32); font-weight: 600; line-height: 1.2; }
+.P-trainer { font-size: Z(54); line-height: 1.15; }
+.P-right .P-mask { margin-left: auto; }
+.P-middle { position: absolute; left: 960px; top: 555px; width: 0; height: 0; display: flex; align-items: center; justify-content: center; }
+.P-circle { flex: none; min-width: S(240); height: S(240); border-radius: S(120); padding: 0 S(20); display: flex; align-items: center; justify-content: center; text-align: center; }
+.P-title { font-size: Z(56); line-height: 1.08; }
+.P-circle .P-mask { max-width: S(260); margin: 0; }

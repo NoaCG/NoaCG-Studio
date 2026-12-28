@@ -705,6 +705,81 @@
   ]
  },
  {
+  "id": "full-court",
+  "name": "Full Court",
+  "description": "A whole basketball game: opening, starting fives, score with clock, fouls and timeouts, big plays, a player, timeout, score by quarter, team numbers, player of the game, standings and commentators.",
+  "set": "full-court",
+  "sheet": "full-court/full-court-sheet",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "full-court/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "full-court/Commentators",
+    "name": "Commentators",
+    "starter": true
+   },
+   {
+    "type": "matchup",
+    "design": "full-court/Starting fives",
+    "name": "Starting fives",
+    "starter": true
+   },
+   {
+    "type": "scoreboard",
+    "design": "full-court/Score and clock",
+    "name": "Score and clock",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "full-court/Big play",
+    "name": "Big play",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "full-court/Player",
+    "name": "Player",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "full-court/Timeout",
+    "name": "Timeout",
+    "starter": true
+   },
+   {
+    "type": "scoreboard",
+    "design": "full-court/Score by quarter",
+    "name": "Score by quarter",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "full-court/Team numbers",
+    "name": "Team numbers",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "full-court/Player of the game",
+    "name": "Player of the game",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "full-court/Standings",
+    "name": "Standings",
+    "starter": true
+   }
+  ]
+ },
+ {
   "id": "home-ice",
   "name": "Home Ice",
   "description": "A whole ice hockey game: score bug with the period clock and running penalties, opening, line-ups on the rink, goals, penalties, score by period, a player, three stars, league table and commentators. Buttons run the clock and the score, one sheet fills the rest.",

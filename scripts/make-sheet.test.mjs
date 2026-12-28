@@ -37,6 +37,7 @@ const why = (plan, graphic) => plan.left.find((l) => l.graphic === graphic)?.why
 const PACKS = [
   ['home-ice', 'Home Ice'],
   ['home-ground', 'Home Ground'],
+  ['full-court', 'Full Court', ['Big play']],
   ['squad-cup', 'Squad Cup'],
   ['election-night', 'Election Night'],
   ['duel-cup', 'Duel Cup'],
