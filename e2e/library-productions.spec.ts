@@ -9,6 +9,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 
 // WHICH GRAPHICS BELONG TO WHICH PRODUCTION (https://github.com/NoaCG/NoaCG-Studio/blob/01f6cfd26c21be5205177e7f2b540c7fb06f9bb4/docs/backlog/browse-a-productions-graphics.md).
 //
@@ -238,6 +239,7 @@ test('a library with no productions grows no filter and no column', async ({ pag
 // not move is asserted beside it: the production keeps its design until its own Update, and a draft
 // of the replaced design can no longer save itself over the restored one.
 test('restoring the version an agent replaced leaves productions alone and lets go of open drafts', async ({ page, context }) => {
+  await armStorageFailure(page);
   const seeded = await seedLibrary(page);
   const id = seeded.bothId;
   // Written into Friday's copy as well; Saturday's (a team's, say) was not, and holds the old design.
@@ -289,6 +291,17 @@ test('restoring the version an agent replaced leaves productions alone and lets 
   const row = page.getByTestId(`graphic-row-${id}`);
   const before = await records(page);
   expect(before.agent).toBe(true);
+
+  // Refused by the storage, nothing happened: the design, the kept version and both drafts stay.
+  await fillStorage(page);
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('“Weekend shared” was not restored.');
+  await freeStorage(page);
+  expect(await records(page)).toEqual(before);
+  expect(await draft(page)).toMatchObject({ graphicId: id, dirty: false, agent: true });
+  expect(await draft(other)).toMatchObject({ graphicId: id, dirty: true });
+
   await row.getByTestId('row-menu').click();
   await row.getByTestId('restore-graphic').click();
   await expect(page.getByTestId('bulk-note')).toHaveText('✓ Restored the previous version of “Weekend shared”. To use it in “Friday Quiz Night”, press Update there.');
