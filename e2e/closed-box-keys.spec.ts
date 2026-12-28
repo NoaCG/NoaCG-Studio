@@ -10,18 +10,13 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
-import { awaitDurableReady } from './_durable';
+import { awaitDurableReady, switchLibraryAndReload } from './_durable';
 
 /** A production of an account's library, its graphic on air and its cue open. */
 async function onAir(page: Page, design = 'Hairline') {
   await page.goto('/app#/home');
   await awaitDurableReady(page);
-  const reloaded = page.waitForEvent('load');
-  await page.evaluate(async () => {
-    const { bindLibraryToAccount } = await __noacgImport('/src/backend/accountLibrary.ts');
-    void bindLibraryToAccount('typing-account');
-  });
-  await reloaded;
+  await switchLibraryAndReload(page, 'typing-account');
   await awaitDurableReady(page);
   await bootstrapGraphic(page, { name: design });
   await openProductionWithCurrent(page, 'Pause Night');

@@ -40,5 +40,5 @@ export async function makeFile(page: Page, file: string) {
   await fileWindows(page, file);
   await openCueBook(page);
   await page.getByTestId('cue-book-make').click();
-  await expect(page.getByTestId('cue-book-said')).toHaveText(`${file} is saved. Type in it, save it, then press Read again.`);
+  await expect(page.getByTestId('cue-book-said')).toHaveText(`${file} is saved. Type in it, save it, then press Read again. If Excel shows a yellow bar, press Enable Editing.`);
 }
