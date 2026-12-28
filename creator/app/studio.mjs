@@ -70,10 +70,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   let page = null;
   /** The stinger that is being drawn: { graphic, frames, stop }. */
   let drawing = null;
-  /** The sound for one graphic's stinger: { folder, file, own }. `own`: it lies with the graphic, and the
+  /** The sounds for the stingers, by the graphic's folder: { file, own }. `own`: it lies with the graphic, and the
    *  person has not chosen. The page hears only its name, and that one goes in the movie. */
-  let heard = null;
-  const soundOf = (graphic) => (heard?.folder === folderOf(graphic) ? heard.file : null);
+  const heard = new Map();
+  const soundOf = (graphic) => heard.get(folderOf(graphic))?.file ?? null;
   const about = (name) => bench.graphics.find((one) => one.name === String(name));
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
@@ -503,9 +503,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const made = stings && !about(graphic)?.elsewhere && await transitionIn(folderOf(graphic));
         if (!made) return null;
         const folder = folderOf(graphic);
-        if (heard?.folder !== folder || heard.own) {
+        if (heard.get(folder)?.own !== false) {
           const file = await soundIn(folder);
-          heard = { folder, file, own: true };
+          // Unless the person chose while the folder was read.
+          if (heard.get(folder)?.own !== false) heard.set(folder, { file, own: true });
         }
         const last = bench.project.stinger;
         const programs = Object.entries(PROGRAMS).map(([id, name]) => ({ id, name, rates: ratesFor(id, about(graphic)) }));
@@ -515,9 +516,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       /** @param {boolean} wanted false takes the sound away again
        *  @returns {Promise<string | null>} its name */
       stingersound: async (graphic, wanted) => {
-        const file = wanted ? await sound() ?? soundOf(graphic) : null;
+        const folder = folderOf(graphic);
+        const file = wanted ? await sound() : null;
+        // The person closed the list of files: nothing is chosen.
+        if (wanted && !file) return soundOf(graphic) && path.basename(soundOf(graphic));
         // Also without one: what the person took away is not offered again.
-        heard = { folder: folderOf(graphic), file };
+        heard.set(folder, { file, own: false });
         return file && path.basename(file);
       },
       /** A transition graphic as the movie that OBS or CasparCG plays over a cut.
