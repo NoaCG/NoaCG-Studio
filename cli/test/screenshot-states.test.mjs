@@ -681,6 +681,10 @@ test('ticker label coverage reads the settled block independently of the story',
   assert.equal(await check('', `<div class="ticker-label" hidden>${field}</div>`), null);
 });
 
+/** Wait until the page has drawn, as the command does before every picture (`rasterSettledFrame`). A
+ *  page that has drawn nothing yet may refuse the capture (#4025). */
+const drawn = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
 test('two frames differ by the share of pixels a press changed, and identical ones by none', async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const { changedShare } = await import('../dist/screenshot.js');
@@ -694,11 +698,13 @@ test('two frames differ by the share of pixels a press changed, and identical on
   try {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     await page.setContent('<body style="margin:0;background:#123"><div id="b" style="position:absolute;left:900px;top:500px;width:120px;height:40px;background:#123"></div></body>');
+    await drawn(page);
     const before = new Uint8Array(await page.screenshot({ type: 'jpeg', quality: 85 }));
     const again = new Uint8Array(await page.screenshot({ type: 'jpeg', quality: 85 }));
     await page.evaluate(() => {
       document.getElementById('b').style.background = '#fc0';
     });
+    await drawn(page);
     const after = new Uint8Array(await page.screenshot({ type: 'jpeg', quality: 85 }));
     await page.close();
     assert.equal(await changedShare(before, again), 0, 'the same frame twice');
@@ -746,6 +752,7 @@ test("a strip draws a timeline's moments as one picture, three across with their
   }
   try {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    await drawn(page);
     const frame = new Uint8Array(await page.screenshot({ type: 'jpeg' }));
     await page.close();
     const moments = [20, 120, 300, 600, 1500, 10000].map((atMs) => ({ atMs, image: frame }));
