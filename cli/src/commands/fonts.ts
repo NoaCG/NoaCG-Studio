@@ -13,7 +13,7 @@ import { promises as fs, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient } from '../bridgeClient.js';
 import { mustBeInside } from '../folderGuard.js';
-import { declaresFamily, FontRefused, planGoogleFont, type Fetch, type FontPlan } from '../googleFonts.js';
+import { declaresFamily, facesUsed, FontRefused, planGoogleFont, type Fetch, type FontPlan } from '../googleFonts.js';
 import { EXIT_FINDINGS, EXIT_OK, refuseStray, table, UsageError, type Out, type ParsedArgs } from '../output.js';
 
 /** The package's stylesheet: the contract's `css/template.css` (which reaches fonts/ as
@@ -26,6 +26,14 @@ async function stylesheet(dir: string): Promise<{ file: string; css: string; ref
   return null;
 }
 
+/** The package's page, where its artwork says which faces it is set in. Nothing where a stylesheet
+ *  names the family too: which of its weights that wants is the author's to know. */
+async function usedIn(dir: string, css: string, family: string) {
+  if (css.replace(/\/\*[\s\S]*?\*\//g, '').toLowerCase().includes(family.trim().toLowerCase())) return [];
+  const pages = (await fs.readdir(dir)).filter((name) => /\.html$/i.test(name) && name !== 'controlpanel.html');
+  return facesUsed((await Promise.all(pages.map((name) => fs.readFile(path.join(dir, name), 'utf8')))).join('\n'), family);
+}
+
 /**
  * Add one Google family to the package at `dir`. Writes the font files and the licence text under
  * `fonts/`, then appends the licence and the @font-face rules to the stylesheet. Refuses, writing
@@ -36,7 +44,7 @@ export async function addGoogleFont(family: string, dir: string, fetchFn: Fetch)
   if (!sheet) throw new UsageError(`${dir} has no css/template.css (or template.css), so it is not a graphic package. Scaffold one first, or name the package folder.`);
   const { css, file } = sheet;
   if (declaresFamily(css, family)) throw new FontRefused(`${file} already has an @font-face for "${family}". Nothing was changed.`);
-  const plan = await planGoogleFont(family, fetchFn, sheet.refPrefix);
+  const plan = await planGoogleFont(family, fetchFn, sheet.refPrefix, await usedIn(dir, css, family));
   if (plan.family !== family && declaresFamily(css, plan.family)) {
     throw new FontRefused(`${file} already has an @font-face for "${plan.family}". Nothing was changed.`);
   }

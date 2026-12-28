@@ -96,17 +96,17 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const width = (s: string) => pen.measureText(s).width + t.tracking * Math.max(0, s.length - 1);
     // A box breaks its lines by itself, and the file does not say where.
     const lines = t.lines.flatMap(({ text: line, gap, leading }) => {
-      if (!t.width || width(line) <= t.width + 1) return [{ line, gap, leading }];
+      if (!t.width || width(line) <= t.width + 1) return [{ line, gap, leading, typed: true }];
       const out: string[] = [];
       for (const word of line.split(' ')) {
         const longer = out.length ? `${out[out.length - 1]} ${word}` : word;
         if (out.length && width(longer) > t.width) out.push(word);
         else out[Math.max(0, out.length - 1)] = longer;
       }
-      return out.map((l, i) => ({ line: l, gap: i ? 0 : gap, leading }));
+      return out.map((l, i) => ({ line: l, gap: i ? 0 : gap, leading, typed: !i }));
     });
     let y = 0;
-    const placed = lines.map(({ line, gap, leading }, i) => ({ line, y: (y += i ? leading + gap : 0) }));
+    const placed = lines.map(({ line, gap, leading, typed }, i) => ({ line, typed, y: (y += i ? leading + gap : 0) }));
     const first = placed.find((l) => l.line.trim()) ?? placed[0];
     const baseline = t.baseline ?? node.box.top + pen.measureText(first.line).actualBoundingBoxAscent - first.y;
     const drawn = Math.max(...lines.map(({ line }) => { const m = pen.measureText(line.trim()); return m.actualBoundingBoxLeft + m.actualBoundingBoxRight + t.tracking * Math.max(0, line.trim().length - 1); }));
@@ -117,7 +117,11 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     if (!face.bundled) notes.push(`drawn in a stand-in for ${plainName(t.font)}, which NoaCG does not carry`);
     const style = `font-family="${face.bundled ? esc(face.family) : `'${face.family}', Arial, sans-serif`}" font-size="${f(t.size)}" font-weight="${weight}"${italic ? ' font-style="italic"' : ''}${t.tracking ? ` letter-spacing="${f(t.tracking)}px"` : ''}${t.underline ? ' text-decoration="underline"' : ''} fill="${t.color}" text-anchor="${t.align}"${lines.some(({ line }) => /^\s|\s\s/.test(line)) ? ' xml:space="preserve"' : ''}`;
     if (placed.length === 1) return `<text${attrs} ${style} x="${f(t.x)}" y="${f(baseline)}">${esc(first.line)}</text>`;
-    return `<text${attrs} ${style}>${placed.filter((l) => l.line.trim()).map((l) => `<tspan x="${f(t.x)}" y="${f(baseline + l.y)}">${esc(l.line)}</tspan>`).join('')}</text>`;
+    // A typed Return stays one; where a box broke the line the graphic may break it elsewhere.
+    const drawnLines = placed.filter((l) => l.line.trim());
+    const steps = drawnLines.slice(1).map((l, i) => l.y - drawnLines[i].y);
+    if (steps.some((s) => Math.abs(s - steps[0]) > t.size * 0.1)) notes.push('its lines stand at even distances once the text is set');
+    return `<text${attrs} ${style}>${drawnLines.map((l, i) => `<tspan${i && l.typed ? ' data-noacg-line="break"' : ''} x="${f(t.x)}" y="${f(baseline + l.y)}">${esc(l.line)}</tspan>`).join('')}</text>`;
   };
 
   // No layer has a name that begins like the name of a mask.

@@ -360,6 +360,26 @@ test('an artboard is drawn alone, and a file with several asks which one', async
   expect(gone).toMatchObject({ pictureBytes: 0, layers: [{ name: 'Panel', state: 'editable' }] });
 });
 
+test('a list stays one name to a line on air, and a tight title stays tight', async ({ page }) => {
+  await toBridge(page);
+  const names = ['Anna Koskinen', 'Johan Berg', 'Leena Aalto', 'Maya Lindholm', 'Elias Niemi', 'Sara Holm'];
+  const list: Ink[] = names.map((text, i) => ({ text, x: 500, y: 100 + i * 60, size: 30, fill: '#ffffff' }));
+  const title: Ink[] = ['MATCH', 'NIGHT'].map((text, i) => ({ text, x: 80, y: 200 + i * 71, size: 90, fill: '#ffb400' }));
+  const ground: Ink = { d: outlineOf(box(0, 0, 960, 540)), fill: '#0b1f3a' };
+  const leading = (leading: number) => ({ autoLeading: false, leading });
+  const made = await convert(page, psd([
+    shape('Ground', '#0b1f3a', [{ at: box(0, 0, 960, 540), does: 'combine' }], await paint(page, [ground])),
+    text('Title', 'MATCH\rNIGHT', { x: 80, y: 200, size: 90, fill: '#ffb400' }, await paint(page, title), {}, leading(71)),
+    text('Names', names.join('\r'), { x: 500, y: 100, size: 30, fill: '#ffffff' }, await paint(page, list), {}, leading(60)),
+  ], await paint(page, [ground, ...title, ...list], { whole: true })));
+  expect(await compare(page, made, true)).toMatchObject({ result: 'agrees' });
+  const values = await page.evaluate(async (svg) => {
+    const { template } = (await (window.noacgBridge as unknown as Bridge).scaffold({ svg, fileName: 'a.svg' })) as { template: { fields: Array<{ value: string }> } };
+    return template.fields.map((f) => f.value);
+  }, made.svg);
+  expect(values).toEqual(['MATCH\nNIGHT', names.join('\n')]);
+});
+
 test('names and words from the file stay names and words', async ({ page }) => {
   await toBridge(page);
   const red = await paint(page, [{ d: outlineOf(box(100, 100, 80, 80)), fill: '#ff0000' }]);
