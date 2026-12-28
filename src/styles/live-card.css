@@ -14,23 +14,21 @@
 .pd-card button:focus-visible, .pd-card-stack .pd-pin-chip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* The state, in words in a filled block, the same on a card and on a pinned cue's chip. */
-.pd-card-state, .pd-card-stack .pd-pin-dot::before { display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; font-weight: 600; color: var(--quiet); white-space: nowrap; }
+.pd-card-state, .pd-pin-state { display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 5px; font-weight: 600; color: var(--quiet); white-space: nowrap; }
 .pd-card-state { box-sizing: border-box; height: 28px; padding: 0 4px; font-size: 12px; line-height: 1; text-align: center; white-space: normal; overflow: hidden; }
 .pd-card.live .pd-card-state { border-color: var(--quiet); color: var(--text); }
-.pd-card.live:not(.local) .pd-card-state, .pd-card-stack:not(.local) .pd-pin-chip.live .pd-pin-dot::before { background: var(--up); border-color: var(--up); color: #fff; text-transform: uppercase; letter-spacing: 0.03em; }
+.pd-card.live:not(.local) .pd-card-state, .pd-pin-chip.is-air .pd-pin-state { background: var(--up); border-color: var(--up); color: #fff; text-transform: uppercase; letter-spacing: 0.03em; }
 /* Out of hearing it is what was last heard, which is no sure thing: the same red, not filled. */
 .pd-card.live.unheard:not(.local) .pd-card-state { background: none; color: var(--text); text-transform: none; letter-spacing: 0; }
-.pd-card-stack .pd-pin-dot { width: auto; height: auto; border: 0; border-radius: 0; background: none; }
-.pd-card-stack .pd-pin-dot::before { content: 'Off air'; width: 47px; height: 20px; font-size: 11px; }
-.pd-card-stack .pd-pin-chip.live .pd-pin-dot { background: none; }
-.pd-card-stack .pd-pin-chip.live .pd-pin-dot::before { content: 'On air'; }
-.pd-card-stack.local .pd-pin-chip.live .pd-pin-dot::before { content: 'Not live'; border-color: var(--quiet); color: var(--text); }
+.pd-pin-state { width: 53px; height: 20px; font-size: 11px; flex: 0 0 auto; }
+.pd-pin-chip:is(.is-local, .is-unsure, .is-sending).live .pd-pin-state { border-color: var(--quiet); color: var(--text); }
+.pd-pin-chip.is-unsure.live .pd-pin-state { border-color: var(--up); }
 .pd-card-stack .pd-pin-chip { padding: 2px 3px 2px 4px; gap: 5px; }
+.pd-card-stack .pd-pin-chip.live { border-color: var(--up); }
+.pd-card-stack .pd-pin-chip.live:is(.is-local, .is-sending) { border-color: var(--quiet); background: var(--bg-2, #14161c); }
 .pd-card-stack .pd-pin-chip button { padding: 0 8px; }
-.pd-card-stack:not(.local) .pd-pin-chip.live { border-color: var(--up); }
-.pd-card-stack.local .pd-pin-chip.live { border-color: var(--quiet); background: var(--bg-2, #14161c); }
 /* What is up is taken off here: the one lit button of the pair. */
-:is(.pd-card.live:not(.local) .pd-card-out, .pd-card-stack:not(.local) .pd-pin-out):not(:disabled) { border-color: var(--up); background: color-mix(in srgb, var(--up) 22%, transparent); }
+:is(.pd-card.live:not(.local) .pd-card-out, .pd-card-stack .pd-pin-chip.live:not(.is-local) .pd-pin-out):not(:disabled) { border-color: var(--up); background: color-mix(in srgb, var(--up) 22%, transparent); }
 
 .pd-card-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
 .pd-card-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
@@ -58,14 +56,16 @@
 .pd-card .pd-card-raises .pd-action { font-weight: 700; }
 .pd-card .pd-card-raises .pd-action:not(:disabled) { background: #33445f; border-color: #6b83a6; color: #fff; }
 .pd-card .pd-card-raises .pd-action:hover:not(:disabled) { background: #3d5273; }
+/* The choice that is up is still told from the others while none of them can be pressed. */
+.pd-card .pd-action.active:disabled { border-color: var(--accent); color: var(--accent); }
 /* A Reset clock looks like no other button and stands off from the one before it: a wrong press cannot be taken back. */
 .pd-card .pd-action.destructive { margin-left: 10px; background: none; border: 1px dashed #a8683c; color: #eba877; }
 .pd-card .pd-action.destructive:disabled { border-color: #6b4a33; color: var(--quiet); }
 /* A press's mark sits in the button's corner, so it widens nothing. */
 .pd-card .pd-action[data-press] { position: relative; }
 .pd-card .pd-action[data-press]::after { position: absolute; top: 2px; right: 3px; margin: 0; font-size: 9px; line-height: 1; }
-.pd-card .pd-action:is([data-press='unheard'], [data-press='unknown']) { border-color: var(--amber); }
-.pd-card .pd-action:is([data-press='refused'], [data-press='failed']) { border-color: var(--danger); }
+.pd-card .pd-action.pd-action:is([data-press='unheard'], [data-press='unknown']) { border-color: var(--amber); }
+.pd-card .pd-action.pd-action:is([data-press='refused'], [data-press='failed']) { border-color: var(--danger); }
 /* A button that reads a name from air holds its place; beside its team it says only its own word. */
 .pd-card-rest .pd-action.named { width: 9.5em; }
 
@@ -100,15 +100,17 @@
 .pd-card.band .pd-pin-toggle { grid-column: 2; }
 .pd-card.band .pd-card-edit { grid-column: 1 / -1; }
 @container (min-width: 900px) {
-  /* The names give way first, by the room there is and never by their own length. */
-  .pd-card.band .pd-card-body:not(:has(> .cells)) { flex-wrap: nowrap; }
-  .pd-card.band .pd-card-teams:not(.cells) + .pd-card-rest { padding-left: 11px; border-left: 1px solid var(--border); }
-  .pd-card.band .pd-card-teams:not(.cells) { flex: 0 1000 auto; min-width: auto; }
-  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) { display: grid; grid-template-rows: 16px auto; row-gap: 3px; }
-  .pd-card.band .pd-card-teams.columns + .pd-card-rest > .pd-card-section:not(.picks) > .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: 28px 28px; grid-auto-flow: column; gap: 3px 4px; }
+  /* A clock beside the teams, two lines high. The names give way first, by the room there is and never by their own length. */
+  .pd-card.band .pd-card-body:has(> .beside) { flex-wrap: nowrap; }
+  .pd-card.band .pd-card-body:has(> .beside) > .pd-card-teams { flex: 0 1000 auto; min-width: auto; }
+  .pd-card.band .beside { flex-wrap: nowrap; padding-left: 11px; border-left: 1px solid var(--border); }
+  .pd-card.band .beside > .pd-card-section { display: grid; grid-template-rows: 16px auto; row-gap: 3px; }
+  .pd-card.band .beside .pd-card-buttons { grid-row: 2; display: grid; grid-template-rows: 28px 28px; grid-auto-flow: column; gap: 3px 4px; }
+  .pd-card.band .beside .destructive { align-self: end; height: 24px; }
 }
-@container (max-width: 899.9px) {
-  .pd-card.band .pd-card-rest { flex: 0 0 100%; }
+@container (min-width: 1060px) {
+  /* With the room, a column of its own instead of a place under another button. */
+  .pd-card.band .beside .destructive { grid-row: 1 / span 2; height: 28px; }
 }
 
 /* THE LINE: a graphic with no teams, its few buttons beside its state. Each has a fixed place. */
@@ -119,10 +121,11 @@
 .pd-card.stack .pd-card-main { grid-area: main; }
 .pd-card.stack .pd-card-body { grid-area: body; align-items: flex-end; }
 
-@container (max-width: 700px) {
-  .pd-card:is(.band, .line, .stack) .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
-  .pd-card-row > .pd-card-main { grid-area: main; }
-  .pd-card-row > .pd-card-body { grid-area: body; }
+/* Its columns need the whole width: below this the block at the left is a line above them. */
+@container (max-width: 899.9px) {
+  .pd-card.band .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
+  .pd-card.band .pd-card-main { grid-area: main; }
+  .pd-card.band .pd-card-body { grid-area: body; }
   .pd-card.band .pd-card-main { width: auto; }
   .pd-card.band .pd-live-name { flex: 0 1 auto; }
   .pd-card.band .pd-card-state { width: 104px; }
@@ -130,6 +133,16 @@
   .pd-card.band :is(.pd-card-play, .pd-card-out) { flex: none; }
   .pd-card.band .pd-card-body { padding-left: 0; border-left: 0; }
   .pd-card.band .pd-card-tools { display: flex; padding-top: 0; }
+}
+@container (max-width: 1199.9px) {
+  .pd-card.many .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
+  .pd-card.many .pd-card-main { grid-area: main; }
+  .pd-card.many .pd-card-body { grid-area: body; }
+}
+@container (max-width: 700px) {
+  .pd-card.line .pd-card-row { grid-template: 'main tools' 'body body' / minmax(0, 1fr) auto; row-gap: 5px; }
+  .pd-card.line .pd-card-main { grid-area: main; }
+  .pd-card.line .pd-card-body { grid-area: body; }
 }
 @container (max-width: 560px) {
   .pd-card .pd-card-teams.columns { display: block; }

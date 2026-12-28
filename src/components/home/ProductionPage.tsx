@@ -370,7 +370,7 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
-import { cardPlays, folderPlayRefusal, onePinned, pinChips, playedCues, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
+import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
 import { createTakesOut } from '../../control/takesOut';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
@@ -6391,8 +6391,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
     else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
   };
+  const chipState = (chip: PinChip) => {
+    const members = chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []) : cues.filter((c) => c.id === chip.id);
+    return pinState(chip, members.map((c) => ({ graphic: isGraphicCue(c), up: cueOnAirNow(c) })), { published: !!hostedSlug, airKnown: airKnown.current });
+  };
   const pinStrip = chips.length > 0 && (
-    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} />
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} />
   );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
@@ -7218,7 +7222,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
-        {pinStrip && (liveCardTrial ? <div className={`pd-card-stack${hostedSlug ? '' : ' local'}`}><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div> : <PanelBoundary name="pins">{pinStrip}</PanelBoundary>)}
+        {pinStrip && (liveCardTrial ? <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div> : <PanelBoundary name="pins">{pinStrip}</PanelBoundary>)}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook

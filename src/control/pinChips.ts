@@ -46,6 +46,34 @@ export interface PinChipInput {
   folderRefusal: (folder: ShowFolder) => string | null;
 }
 
+/** What a chip says of its target in words. `sure` is false where the page is out of hearing: up is
+ *  then what was last heard, and nothing is called off air. */
+export interface PinState {
+  kind: 'off' | 'air' | 'local' | 'unsure' | 'sending';
+  /** On the chip, which has room for one short word. */
+  short: string;
+  /** In full, for its hover and a screen reader. */
+  words: string;
+}
+
+/** `members`: the cue itself, or the folder's. Only graphics air by publishing and are heard through the
+ *  show's log; a clip plays through NoaCG Bridge either way, so with one of those up it is on air.
+ *  A gone target has no state: its cue may still be up. */
+export function pinState(chip: PinChip, members: readonly { graphic: boolean; up: boolean }[], now: { published: boolean; airKnown: boolean }): PinState | null {
+  if (chip.gone) return null;
+  const up = members.filter((m) => m.up);
+  const graphics = up.every((m) => m.graphic);
+  if (chip.live) {
+    // A folder whose Take is still going out, with none of its cues up yet.
+    if (up.length === 0) return { kind: 'sending', short: 'Sending', words: 'Sending' };
+    if (graphics && !now.published) return { kind: 'local', short: 'Not live', words: 'Up, not live' };
+    if (graphics && !now.airKnown) return { kind: 'unsure', short: 'On air?', words: 'Last heard on air' };
+    return { kind: 'air', short: 'On air', words: 'On air' };
+  }
+  if (!now.airKnown && members.some((m) => m.graphic)) return { kind: 'unsure', short: 'Checking', words: 'Checking what is on air' };
+  return { kind: 'off', short: 'Off air', words: 'Off air' };
+}
+
 export const CUE_GONE = 'This cue was deleted';
 export const TAKE_STILL_OUT = 'Its Take is still being sent.';
 export const FOLDER_UP = 'On air. Out takes it off.';

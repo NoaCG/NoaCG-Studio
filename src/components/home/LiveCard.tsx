@@ -99,7 +99,10 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   // Only figures: they stand side by side as cells, where rows with buttons need a line each.
   const cells = layout.teams.length > 0 && layout.teams.every((t) => t.sections.length === 0 && t.numbers.length === 1);
   // Teams make a band, the state, Play and Out one block at its left. With cues to tell apart, those need a line of their own.
-  const shape = layout.teams.length === 0 ? 'line' : out && (card.cue !== null || plays.some((p) => p.name)) ? 'stack' : 'band';
+  const band = layout.teams.length > 0;
+  const shape = out && (plays.some((p) => p.name) || (band && card.cue !== null)) ? 'stack' : band ? 'band' : 'line';
+  // More buttons than stand beside the state in a laptop's window: there they get the line below it, whole.
+  const many = layout.lifted.length + layout.numbers.length * 2 + layout.sections.reduce((n, s) => n + s.controls.reduce((m, c) => m + (c.control.options?.length ?? 1), 0), 0) > 6;
   const columns = cells ? null : layout.columns;
   // The state has the heading's place over the names and the figures that need no heading.
   const bare = columns ? [...columns, ''].findIndex((c) => c !== null) : 0;
@@ -124,9 +127,12 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       ))}
     </div>
   );
+  // One short group (a clock) stands beside the teams, two lines high; more than that has the lines below them.
+  const [only] = layout.sections;
+  const beside = !!columns && layout.sections.length === 1 && only.controls.length <= 4 && !only.controls.some((c) => c.control.options) && layout.lifted.length + layout.numbers.length + layout.more.length === 0;
   const rest = layout.lifted.length + layout.sections.length + layout.numbers.length + layout.more.length > 0 && (
-    <div className="pd-card-rest">
-      {layout.lifted.length > 0 && <span className="pd-card-section" data-testid="cue-actions-pinned">{layout.lifted.map((c) => a.actionButton(c, undefined, c.label))}</span>}
+    <div className={`pd-card-rest${beside ? ' beside' : ''}`}>
+      {layout.lifted.length > 0 && <span className="pd-card-section" data-testid="cue-actions-pinned"><span className="pd-card-buttons">{layout.lifted.map((c) => a.actionButton(c, undefined, c.label))}</span></span>}
       {layout.sections.map(section)}
       {layout.numbers.map((n) => figure(n))}
       {layout.more.length > 0 && (
@@ -140,7 +146,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
 
   return (
     <section
-      className={`pd-card ${shape}${live ? ' live' : ''}${card.published ? '' : ' local'}${card.airKnown ? '' : ' unheard'}${block.selected ? ' selected' : ''}`}
+      className={`pd-card ${shape}${shape === 'line' && many ? ' many' : ''}${live ? ' live' : ''}${card.published ? '' : ' local'}${card.airKnown ? '' : ' unheard'}${block.selected ? ' selected' : ''}`}
       aria-label={graphic}
       data-testid="live-block"
       data-graphic={graphic}
