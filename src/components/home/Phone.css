@@ -44,7 +44,7 @@
 /* The card, for a finger. */
 .phone .pd-card-stack { margin: 0; }
 .phone .pd-card button { min-height: 44px; min-width: 44px; }
-.phone .pd-card-head, .phone .pd-card-section, .phone .pd-card-team-controls { gap: 7px; }
+.phone .pd-card :is(.pd-card-main, .pd-card-body, .pd-card-rest, .pd-card-team, .pd-card-section, .pd-card-figure) { gap: 7px; }
 .phone .pd-card-state { flex: 1 1 100%; }
 .phone .pd-card-value { min-width: 24px; }
 .phone .pd-card .pd-action { max-width: 100%; }

@@ -23,10 +23,11 @@ function bench() {
 }
 
 test('a Take holds its own graphic until it is answered, landed or not', async () => {
-  const { take, now } = bench();
+  const { takes, take, now } = bench();
   const a = take('Score', 'c1');
   const b = take('Strap', 'c2');
   assert.deepEqual(now(), { Score: 'sending', Strap: 'sending' });
+  assert.deepEqual([takes.of('c1'), takes.of('c3')], ['sending', undefined], 'the cue it is of, not another of its graphic');
   await a.answer({ ok: true });
   assert.deepEqual(now(), { Strap: 'sending' });
   await b.answer({ ok: false });

@@ -10,6 +10,7 @@
 import type { PinnedItem } from '../model/profile.ts';
 import type { ShowCue, ShowFolder } from '../model/shows';
 import { folderMode } from '../model/showFolders.ts';
+import type { TakeOut } from './takesOut.ts';
 
 export interface PinChip {
   kind: PinnedItem['kind'];
@@ -44,6 +45,48 @@ export interface PinChipInput {
   playRefusal: (cue: ShowCue) => string | null;
   /** Why the folder's own Take would not go now, or null (asked only of a folder with Play). */
   folderRefusal: (folder: ShowFolder) => string | null;
+}
+
+/** One cue of a chip's target, as the page has it. */
+export interface PinMember {
+  up: boolean;
+  /** What says so is heard now: the show's log for a graphic, NoaCG Bridge for a server cue. */
+  known: boolean;
+  /** Not known, and no answer is on its way: no NoaCG Bridge answers this page. */
+  unheard?: boolean;
+  /** Up and yet not on air: on this page only, in an OBS scene that is not on program, or not confirmed. */
+  held?: 'local' | 'offProgram' | 'unsure';
+  /** Its Take from this page has no answer yet. */
+  taking?: TakeOut;
+}
+
+/** What a chip says of its target in words. */
+export interface PinState {
+  /** `air` is the one that says a viewer sees it; `last`, that it was so when last heard. */
+  kind: 'off' | 'air' | 'last' | 'up';
+  /** On the chip, which has room for one short word. */
+  short: string;
+  /** In full, for its hover and a screen reader. */
+  words: string;
+}
+
+/** `members`: the cue itself, or the folder's. On air is said while one of them surely is, and off air only
+ *  when every one of them is heard. A gone target has no state: its cue may still be up. */
+export function pinState(chip: PinChip, members: readonly PinMember[]): PinState | null {
+  if (chip.gone) return null;
+  const up = members.filter((m) => m.up);
+  const airing = up.filter((m) => !m.held);
+  if (airing.some((m) => m.known)) return { kind: 'air', short: 'On air', words: 'On air' };
+  if (airing.length > 0) return { kind: 'last', short: 'On air?', words: 'Last heard on air' };
+  if (up.some((m) => m.held === 'unsure')) return { kind: 'up', short: 'On air?', words: 'May be on air' };
+  if (up.some((m) => m.held === 'local')) return { kind: 'up', short: 'Not live', words: 'Up, not live' };
+  if (up.length > 0) return { kind: 'up', short: 'Not live', words: 'Scene not on program' };
+  // A folder's Take on its way is `live` before any of its cues is up.
+  if (chip.live || members.some((m) => m.taking === 'sending')) return { kind: 'up', short: 'Sending', words: 'Sending' };
+  if (members.some((m) => m.taking)) return { kind: 'up', short: 'No reply', words: 'Not answered yet' };
+  if (members.some((m) => m.unheard)) return { kind: 'off', short: 'Unknown', words: 'Not known on this computer' };
+  if (members.some((m) => !m.known)) return { kind: 'off', short: 'Checking', words: 'Checking what is on air' };
+  return { kind: 'off', short: 'Off air', words: 'Off air' };
 }
 
 export const CUE_GONE = 'This cue was deleted';

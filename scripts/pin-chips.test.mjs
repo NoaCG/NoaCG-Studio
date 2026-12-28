@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { cardPlays, onePinned, pinChips, playedCues, folderPlayRefusal, CUE_GONE, FOLDER_GONE, FOLDER_UP, PLAY_UP, TAKE_NOT_ANSWERED, TAKE_STILL_OUT } = await import('../src/control/pinChips.ts');
+const { cardPlays, onePinned, pinChips, pinState, playedCues, folderPlayRefusal, CUE_GONE, FOLDER_GONE, FOLDER_UP, PLAY_UP, TAKE_NOT_ANSWERED, TAKE_STILL_OUT } = await import('../src/control/pinChips.ts');
 
 const cues = [
   { id: 'sponsor', sourceId: 'g-sponsor', label: 'Sponsor', values: {} },
@@ -131,4 +131,25 @@ test('the one Pin reads Unpin for a pinned cue, and for a pinned graphic none of
   assert.equal(onePinned('h1', own, [pin('h2')], true), false);
   // A pin of a deleted cue is not one of the graphic's cues.
   assert.equal(onePinned('h1', own, [pin('deleted')], true), true);
+});
+
+test('a chip says what is known: on air only for what surely airs, off air only when every cue is heard', () => {
+  const m = (over = {}) => ({ up: false, known: true, ...over });
+  const state = (members, live = members.some((x) => x.up)) => pinState({ live, gone: null }, members).words;
+  assert.equal(state([m({ up: true })]), 'On air');
+  assert.equal(state([m()]), 'Off air');
+  assert.equal(state([m({ up: true, known: false })]), 'Last heard on air');
+  assert.equal(state([m(), m({ known: false })]), 'Checking what is on air');
+  // A page with no Bridge cannot say of a clip that another computer may be playing.
+  assert.equal(state([m(), m({ known: false, unheard: true })]), 'Not known on this computer');
+  // Up, and no viewer sees it for certain.
+  assert.equal(state([m({ up: true, held: 'local' })]), 'Up, not live');
+  assert.equal(state([m({ up: true, held: 'offProgram' })]), 'Scene not on program');
+  assert.equal(state([m({ up: true, held: 'local' }), m({ up: true, held: 'unsure' })]), 'May be on air');
+  assert.equal(state([m({ up: true, held: 'local' }), m({ up: true })]), 'On air', 'a clip airs beside a graphic that is not published');
+  // On its way, or never answered.
+  assert.equal(state([m({ taking: 'sending' })]), 'Sending');
+  assert.equal(state([m()], true), 'Sending', "a folder's Take with nothing up yet");
+  assert.equal(state([m({ taking: 'unanswered', known: false })]), 'Not answered yet');
+  assert.equal(pinState({ live: false, gone: CUE_GONE }, []), null);
 });

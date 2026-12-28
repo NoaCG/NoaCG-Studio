@@ -145,7 +145,7 @@ import LockedCuesDialog from './LockedCuesDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
-import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp } from '../../control/ografCues';
+import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp, ografSure } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
@@ -230,7 +230,7 @@ import { FONTS } from '../../model/fonts';
 import type { BookAir } from '../../control/cueBook';
 import { getCssVariable } from '../../model/cssVars';
 import type { PreviewStyle } from './measureCue';
-import { measureCue } from './measureCue';
+import { measureCue, PHONE_MEASURE_CAP_MS } from './measureCue';
 import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, setShowLookLogo, stepAdjust } from '../../model/shows';
 import { ADJUST_ROWS, patchWithin, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
 import CueAdjust from './CueAdjust';
@@ -374,7 +374,7 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
-import { cardPlays, folderPlayRefusal, onePinned, pinChips, playedCues, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
+import { cardPlays, folderPlayRefusal, onePinned, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
 import { createPhonePresses, phonePressLine, phoneStopOf, type PhonePress } from '../../control/phonePresses';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
 import type { PressDone } from '../../control/panelActions';
@@ -844,7 +844,7 @@ interface MeasureInput {
 /** Both background measurers compose a cue through measureCue. */
 const MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style) };
 /** The phone page's: it has no PREVIEW that would measure the cue again (control/cueAdjust.ts). */
-const PHONE_MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style, MEASURE_PATIENTLY) };
+const PHONE_MEASURE_IO = { measure: (input: unknown) => measureCue((input as MeasureInput).template, (input as MeasureInput).values, (input as MeasureInput).style, MEASURE_PATIENTLY, PHONE_MEASURE_CAP_MS) };
 const bootLiveOf = (air: AirPart) => air.bootLive;
 const entriesOf = (log: LogPart) => log.entries;
 
@@ -3819,7 +3819,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const playsPlaced = (record: Show, cueId: string): boolean => {
     const cue = record.cues?.find((c) => c.id === cueId);
     const g = cue && record.graphics.find((x) => x.id === cue.sourceId);
-    if (!g || !needsBox(g.adjust, cue.adjust)) return false;
+    if (!g || !preparedCue(cue) || !needsBox(g.adjust, cue.adjust)) return false;
     const pins = pinnedItemsOf(record.profile);
     const own = (record.cues ?? []).filter((c) => isGraphicCue(c) && c.sourceId === g.id);
     return pins.some((p) => p.kind === 'cue' && p.id === cueId) || (pinnedGraphicsOf(record.profile).includes(g.name) && playedCues(own, pins).includes(cue));
@@ -6563,8 +6563,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // The graphic's own Out, the Live dock's bound press (D2), and its failure said.
     else if (isGraphicCue(cue)) void verbs.press(cue, 'out').then((r) => !r.ok && r.note && setNote(r.note));
   };
+  /** A chip's cues as their rows judge them: a server cue plays through NoaCG Bridge whether or not the
+   *  production is published, so publishing and the show's log say nothing of it. */
+  const pinMember = (c: ShowCue): PinMember => {
+    if (isControlCue(c)) return { up: false, known: true };
+    const up = cueOnAirNow(c);
+    if (isGraphicCue(c)) return { up, known: airKnown.current, held: started ? undefined : 'local', taking: takesOut.of(c.id) };
+    const on = serverOnAir[c.sourceId];
+    const known = bridgeOk || (bridgeAnswers && answersForItself(c, playoutItemFor));
+    return { up, known, unheard: !known && (!!bridgeStatus || !playoutIsConfigured), held: on?.offProgram ? 'offProgram' : ografSure(on) ? undefined : 'unsure' };
+  };
+  const chipState = (chip: PinChip) => pinState(chip, chip.kind === 'folder' ? (rundown.members.get(chip.id) ?? []).map(pinMember) : cues.filter((c) => c.id === chip.id).map(pinMember));
   const pinStrip = chips.length > 0 && (
-    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} />
+    <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} stateOf={liveCardTrial ? chipState : undefined} />
   );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */

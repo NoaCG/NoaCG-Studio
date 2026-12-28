@@ -13,6 +13,8 @@ import type { SpxTemplate } from '../../model/types';
 
 /** How long one cue may take before it has no measurement. */
 const MEASURE_CAP_MS = 5_000;
+/** The same on the phone page, where nothing waits for it and a slow phone may need seconds to load it. */
+export const PHONE_MEASURE_CAP_MS = 15_000;
 
 /** The type and colour a document is told to draw in (previewProtocol.ts `style`). */
 export interface PreviewStyle extends DocumentStyle {
@@ -20,12 +22,12 @@ export interface PreviewStyle extends DocumentStyle {
   id: string;
 }
 
-export function measureCue(template: SpxTemplate, values: Record<string, string>, style: PreviewStyle | null = null, qualify = MEASURE_QUALIFY): Promise<Measurement | null> {
+export function measureCue(template: SpxTemplate, values: Record<string, string>, style: PreviewStyle | null = null, qualify = MEASURE_QUALIFY, capMs = MEASURE_CAP_MS): Promise<Measurement | null> {
   return measureDocument({
     srcdoc: composeDocument(template, { liveControl: true }),
     size: template.resolution,
     values,
     style: style ? { vars: style.vars, faces: style.faces, logo: style.logo } : null,
-    capMs: MEASURE_CAP_MS,
+    capMs,
   }, qualify);
 }
