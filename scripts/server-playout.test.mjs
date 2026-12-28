@@ -288,7 +288,7 @@ test('a re-take after a move takes the old copy off first, and reads the values 
     act: bridge.act,
   });
   assert.deepEqual(bridge.sent, [
-    { verb: 'out', slot: slot(1, 21), item: { kind: 'template', name: 'HOUSE_STRAP/HOUSE_STRAP' } },
+    { verb: 'out', slot: slot(1, 21), item: { kind: 'template', name: 'HOUSE_STRAP/HOUSE_STRAP' }, expectedCue: 'c1' },
     { verb: 'take', item: { kind: 'template', name: 'HOUSE_STRAP/HOUSE_STRAP' }, slot: slot(2, 21), data: { f0: 'Ben' }, cueId: 'c1' },
   ]);
   assert.equal(read, 1, 'the values are read once the old copy is off');

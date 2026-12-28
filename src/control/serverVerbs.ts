@@ -17,7 +17,7 @@ import type { TakeContext } from './takeBlockers';
 import type { ServerTakeOut } from './serverTakesOut';
 import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
 import { obsRefused } from './obsTally.ts';
-import { applyAccepted, applyClearedSlot, applyEnding, applyUnsureTake, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
+import { applyAccepted, applyClearedSlot, applyEnding, applyGone, applyUnsureTake, namesItem, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
 
@@ -51,6 +51,24 @@ export interface ServerVerbIntent {
   /** The Bridge reads the server (control/playoutLink.ts `stateReadable`). */
   readable: boolean;
   rundown: Pick<TakeContext, 'cues' | 'items' | 'folders' | 'members' | 'places' | 'itemOf' | 'slots'>;
+  /** A Take of this cue is not answered or not confirmed (./serverTakesOut.ts): it may be on. */
+  mayBeOn?: () => boolean;
+}
+
+/** How old the page's last reading of a channel may be for an Out to trust that its cue is off. */
+export const READ_LATELY_MS = 7_000;
+
+/** Whether the page knows the clip an Out was pressed for has left its slot (fix-4863.md C10). */
+function alreadyOff(store: Pick<ServerPlayoutStore, 'ownership'> & Partial<Pick<ServerPlayoutStore, 'readAt'>>, now: () => number, intent: ServerVerbIntent, slot: Slot): boolean {
+  const { item, verb, options = {}, readable } = intent;
+  if (verb !== 'out' || slot.adapter !== 'casparcg' || options.cut || options.at || !readable || intent.mayBeOn?.()) return false;
+  const read = store.readAt?.(slot.channel);
+  if (read === undefined || now() - read > READ_LATELY_MS) return false;
+  const own = store.ownership.get();
+  // Its file plays there, but not as a take of this Bridge: the Bridge restarted, or another computer took it.
+  const replaced = own.replaced[item.id];
+  if (replaced?.file && slotAddress(replaced.slot) === slotAddress(slot) && namesItem(item.name, replaced.file)) return false;
+  return !own.onAir[item.id] && !own.unidentified.some((u) => slotAddress(u.slot) === slotAddress(slot) && !!u.file && namesItem(item.name, u.file));
 }
 
 export interface VmixAllOutCut {
@@ -337,7 +355,7 @@ export function runVmixAndRecord(
  * from itself to the folder's end - round again with Loop the folder - on the folder's slot.
  */
 export async function runAndRecord(
-  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'>,
+  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'> & Partial<Pick<ServerPlayoutStore, 'readAt'>>,
   io: ServerVerbIo,
   intent: ServerVerbIntent,
   verifyReply?: (accepted: ServerVerbOutcome['accepted']) => string | undefined,
@@ -356,7 +374,7 @@ export async function runAndRecord(
 }
 
 async function runVerb(
-  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'>,
+  store: Pick<ServerPlayoutStore, 'ownership' | 'apply'> & Partial<Pick<ServerPlayoutStore, 'readAt'>>,
   io: ServerVerbIo,
   intent: ServerVerbIntent,
   verifyReply?: (accepted: ServerVerbOutcome['accepted']) => string | undefined,
@@ -390,12 +408,14 @@ async function runVerb(
       if (!m || !live || live.cueId !== member.id || slotAddress(live.slot) === slotAddress(slotNow)) continue;
       const off = await runServerVerb({ verb: 'out', cue: member, item: m, label, live, slotNow: live.slot, values: () => ({}), act: (action) => io.act(settings, action), cut: true });
       for (const a of off.accepted) store.apply((parts) => applyAccepted(parts, { ...a, itemId: m.id, cueId: member.id, now: io.now(), readable }));
-      if (!off.ok) return off;
+      if (off.gone) store.apply((parts) => applyGone(parts, m.id, live));
+      else if (!off.ok) return off;
     }
   }
   // Read from the store as it stands now, not from the press: a reading may have moved it
   // while the verb was waiting its turn.
   const before = store.ownership.get().onAir[item.id];
+  if (alreadyOff(store, io.now, intent, slotNow)) return { ok: false, note: `${label} was not sent: ${item.name} is no longer on ${slotAddress(slotNow)}.`, accepted: [], unheld: true, gone: true };
   const outcome = await runServerVerb({
     verb,
     cue: first.cue,
@@ -407,11 +427,12 @@ async function runVerb(
     act: (action) => io.act(settings, action),
     sequence: members,
     loop,
-    ...(options.cut ? { cut: true } : {}),
+    ...(options.cut ? { cut: true, whatever: true } : {}),
   });
   // Authority can change between the action reply and this synchronous acceptance fold.
   const rejected = verifyReply?.(outcome.accepted);
   if (rejected) return { ok: false, note: `${label}: ${rejected}`, accepted: [] };
+  if (outcome.gone && before) store.apply((parts) => applyGone(parts, item.id, before));
   for (const a of outcome.accepted) {
     store.apply((parts) =>
       applyAccepted(parts, {
@@ -435,7 +456,7 @@ async function runVerb(
   }
   // Read the server at once rather than at the next half second: the clock and the rows then
   // show the server's own word for the clip that was just taken.
-  if (outcome.accepted.length) io.wake();
+  if (outcome.accepted.length || outcome.gone) io.wake();
   return outcome;
 }
 
