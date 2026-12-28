@@ -98,7 +98,9 @@ export interface PreviousVersion {
   template: SpxTemplate;
   baseline?: SpxTemplate;
   origin?: GraphicOrigin | null;
-  /** The stamp of the write that replaced it, so it also names this copy: every swap makes a new one. */
+  /** The stamp of the last write that left this copy here: an agent's save, one more in a row, or a
+   *  Restore. It names the copy for a Restore, and equal to the record's `updatedAt` it tells the
+   *  database that nobody touched the graphic since (migration 0205). */
   replacedAt: string;
 }
 

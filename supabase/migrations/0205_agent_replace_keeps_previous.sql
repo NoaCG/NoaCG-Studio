@@ -284,16 +284,19 @@ begin
       raise exception '0205: a changed field did not keep the design before it';
     end if;
 
-    -- Saves in a row (7 to 9, the same design again as 8) leave the slot. After an hour (10), or once
-    -- somebody touched the graphic (11), the design written over takes it.
+    -- Saves in a row (7 to 9, the same design again as 8) leave the slot. After an hour (10), once
+    -- somebody touched the graphic (11) and once somebody restored it, which leaves the two stamps
+    -- equal and removes the design stamp (12), the design written over takes it.
     select d.body -> 'previous' into v_body from public.documents d where d.id = v_g;
-    for v_n in 7..11 loop
+    for v_n in 7..12 loop
       if v_n = 11 then
         update public.documents d set body = d.body || '{"updatedAt": "2026-12-01T17:05:00.000Z"}'::jsonb where d.id = v_g;
+      elsif v_n = 12 then
+        update public.documents d set body = d.body #- '{origin,design}' where d.id = v_g;
       end if;
       v_answer := public.agent_replace_graphic_kept(v_owner, null, ('00000000-0205-4000-8000-0000000001' || lpad(v_n::text, 2, '0'))::uuid, v_hash, v_g,
         jsonb_set(v_v2, '{template,html}', to_jsonb('row ' || case v_n when 8 then 7 else v_n end)),
-        (array['2026-12-01T14:40:00.000Z', '2026-12-01T15:20:00.000Z', '2026-12-01T16:00:00.000Z', '2026-12-01T17:00:00.000Z', '2026-12-01T17:10:00.000Z'])[v_n - 6]);
+        (array['2026-12-01T14:40:00.000Z', '2026-12-01T15:20:00.000Z', '2026-12-01T16:00:00.000Z', '2026-12-01T17:00:00.000Z', '2026-12-01T17:10:00.000Z', '2026-12-01T17:20:00.000Z'])[v_n - 6]);
       if exists (select 1 from public.documents d where d.id = v_g and case when v_n < 10
            then d.body -> 'previous' is distinct from v_body || jsonb_build_object('replacedAt', v_answer -> 'updatedAt')
            else d.body -> 'previous' -> 'template' ->> 'html' is distinct from 'row ' || (v_n - 1) end) then
