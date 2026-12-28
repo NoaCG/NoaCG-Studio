@@ -623,6 +623,18 @@ test('another table chosen in the menu takes the second sheet of its file along,
   assert.deepEqual([await values('results'), linked().results.beside.table], [{ f0: 'Foxes', f1: '28', f2: '38.4', f3: '20:15' }, 'at 20 Status.csv']);
 });
 
+test('a newer file for the first table alone says that the second is still the old one', async () => {
+  page('results', [['f0', 'textfield', 'Name', 'Foxes'], ['f1', 'textfield', 'Role', '28'], ['f2', 'textfield', 'Share', '38.4']]);
+  await bench.settled();
+  await bench.own.add([file('results 20.csv', 'Name,Role\nFoxes,28\n'), file('status 20.csv', 'Counted %,38.4\nUpdated,20:15\n')]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ results: { table: 'results 20.csv', row: { column: 'Name', value: 'Foxes' }, beside: { table: 'status 20.csv', cells: { f2: 'Counted %' } } } }));
+  await bench.own.add([file('results 22.csv', 'Name,Role\nFoxes,33\n')]);
+  const { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead.find(({ name }) => name === 'results 20.csv').id);
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '33', f2: '38.4' });
+  assert.match((await bench.view()).notice, /Still from status 20\.csv: Share\./);
+});
+
 test('Refresh reads the second table of a graphic too, also when it is another file', async () => {
   const at = await count();
   const more = file('time.xlsx', await workbook({ Status: [['Counted %', '38.4'], ['Updated', '20:15']] }));

@@ -1121,6 +1121,7 @@ export class Own {
           }
         }
       }
+      for (const graphic of old.followers) if (await this.#besideToo(project, graphic, links[graphic], said) && !changed.includes(graphic)) changed.push(graphic);
       await this.#keepLinks(project, links);
       said.unshift(`${old.followers.length === 1 ? '1 graphic is' : `${old.followers.length} graphics are`} connected to ${found.name} now.`);
       const others = this.bench.graphics.filter(({ name }) => !partsOf(links[name]).some(({ table }) => found.tables.includes(table))).map(({ title }) => title);
