@@ -1074,7 +1074,7 @@ async function vmixFolderStopped({ mode = 'through', up = 'two', take, out, seco
     cues, items, folders: new Map([['T', T]]), members: new Map([['T', cues]]), itemOf: rundown.itemOf, graphicOf: () => null,
     folderSteps: step ? { T: cues[step - 1].id } : {}, stepMembers: () => cues.map(c => ({ id: c.id, graphic: false, replaces: 'item:' + c.sourceId })), folderName: f => f.name, takeBlocker: () => null, stepBlocker: () => null,
     ownership: () => h.store.ownership.get(), liveCueOf: () => ({}), setLiveCue: () => {},
-    serverVerb, takeCue: async c => { const said = await serverVerb(c, 'take', 'Take'); if (said.ok) folders.noteStep(c); else notes.push(said.note); },
+    serverVerb, stepOuts: () => async () => ({ ok: true, skipped: [], superseded: [], pressedAgain: [] }), isUp: () => false, takeCue: async c => { const said = await serverVerb(c, 'take', 'Take'); if (said.ok) folders.noteStep(c); else notes.push(said.note); },
     flush: async () => {}, note: text => notes.push(text), noteOver: (shown, text) => { if (notes.at(-1) === shown) notes.push(text); },
   }));
   const go = () => mode === 'manual' ? folders.step(T) : folders.take(T);
