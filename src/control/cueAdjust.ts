@@ -69,6 +69,19 @@ export interface FontDeclaration {
 export interface LogoSlot {
   field: string;
   src: string;
+  /** On an output that does not hold `src` yet: the look's logo the graphic drew before, which it goes
+   *  on drawing until a publish brings the new file (`standInLogo`). Only an output writes it, and
+   *  its report carries it, so a reload draws the same. */
+  was?: string;
+}
+
+/** `look` as an output that holds the files `holds` names takes it over `before`, what the graphic
+ *  held: a logo whose file is not here names the one it stands in with, if it drew one. */
+export function standInLogo<A extends AppearanceStyle>(look: A, before: AppearanceStyle | null | undefined, holds: (src: string) => boolean): A {
+  if (!look.logo) return look;
+  const { field, src, was } = look.logo;
+  const drawn = holds(src) ? undefined : [before?.logo?.src, before?.logo?.was, was].find((s) => s !== undefined && s !== src && holds(s));
+  return drawn === was ? look : { ...look, logo: { field, src, ...(drawn ? { was: drawn } : {}) } };
 }
 
 /** What travels on `update.appearance` and what is restored: the frame transform (phase 1) and the
@@ -350,11 +363,11 @@ const LOGO_SRC = /^images\/look\/[\w./-]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
 /** An appearance's logo, checked: one this build cannot read is dropped and the rest applies, so the
  *  design's own logo shows, which is what an output that does not know the member draws. */
 function readLogoOf(raw: unknown): LogoSlot | undefined {
-  const l = raw as { field?: unknown; src?: unknown } | null | undefined;
+  const l = raw as { field?: unknown; src?: unknown; was?: unknown } | null | undefined;
   if (!l || typeof l !== 'object') return undefined;
   if (typeof l.field !== 'string' || !/^\w{1,40}$/.test(l.field) || l.field === '__proto__') return undefined;
   if (!isLogoSrc(l.src)) return undefined;
-  return { field: l.field, src: l.src };
+  return { field: l.field, src: l.src, ...(isLogoSrc(l.was) ? { was: l.was } : {}) };
 }
 
 /** A received appearance, checked: null for anything this build cannot apply (a later `v`, a
@@ -529,11 +542,13 @@ export type AppliedLooks = Readonly<Record<string, AppliedAppearance>>;
 
 /** RULES 1 AND 3 over a command: an `update` carrying an appearance replaces the one held (the
  *  identity clears it); anything else, a stop included, keeps it, as the renderer's frame keeps
- *  its transform while the graphic is off air. */
-export function lookAfter(looks: AppliedLooks, graphic: string, msg: { t: string; appearance?: unknown }): AppliedLooks {
+ *  its transform while the graphic is off air. `logos`: the logo files the outputs hold, when known
+ *  (`standInLogo`). */
+export function lookAfter(looks: AppliedLooks, graphic: string, msg: { t: string; appearance?: unknown }, logos?: ReadonlyMap<string, string>): AppliedLooks {
   if (msg.t !== 'update' || msg.appearance === undefined) return looks;
-  const read = readAppearance(msg.appearance);
-  if (!read) return looks;
+  const sent = readAppearance(msg.appearance);
+  if (!sent) return looks;
+  const read = logos ? standInLogo(sent, looks[graphic], (src) => logos.has(src)) : sent;
   if (isIdentity(read)) {
     if (!(graphic in looks)) return looks;
     const next = { ...looks };

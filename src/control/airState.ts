@@ -163,7 +163,7 @@ export function rememberAired(air: AirPart, items: readonly ControlSendItem[]): 
   const aired = items.reduce<AiredMap>((next, item) => airedAfter(next, item.graphic, item.msg), air.aired);
   // The place and size each graphic holds applied, by the same commands (./cueAdjust.ts rules 1, 3).
   const was = air.looks ?? {};
-  const looks = items.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg), was);
+  const looks = items.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg, air.logos), was);
   const typedWas = air.typedAired ?? {};
   const stepsWas = air.typedSteps ?? {};
   const { typedAired, typedSteps } = items.reduce((next, item) => typedStepAfter(next, item.graphic, item.msg), { typedAired: typedWas, typedSteps: stepsWas });
@@ -622,7 +622,7 @@ export function seedFromResolve(
       looks = rest;
     }
   }
-  looks = replay.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg), looks);
+  looks = replay.reduce<AppliedLooks>((next, item) => lookAfter(next, item.graphic, item.msg, air.logos), looks);
   // The envelopes the reports bank (E1.2b, ./outputRecovery.ts `reportedTyped`), with the steps since
   // each entrance, then what the rows after them leave on air. A graphic no report banks has its
   // rows as its only word. Only a live layer keeps one.

@@ -50,7 +50,8 @@ const PayloadStage = forwardRef<
      * each graphic's document has loaded its listener.
      */
     onReady?: () => void;
-    /** An imported face's bytes the payload does not hold (output/stage.ts `faceAsset`). */
+    /** An imported face's bytes the payload does not hold (output/stage.ts `faceAsset`). Another
+     *  function once it can answer more: a graphic waiting for its logo is drawn again. */
     faceAsset?: (src: string) => string | null;
     /** Every Take drawn settled, as on a scene link (output/stage.ts `settled`): a multiview card. */
     settled?: boolean;
@@ -83,6 +84,7 @@ const PayloadStage = forwardRef<
   onReadyRef.current = onReady;
   const faceAssetRef = useRef(faceAsset);
   faceAssetRef.current = faceAsset;
+  useEffect(() => stage.current?.restyle(), [faceAsset]);
 
   useEffect(() => {
     const root = host.current;

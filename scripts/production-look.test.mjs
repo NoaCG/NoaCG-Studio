@@ -370,6 +370,17 @@ describe('the look carries the brand\'s logo (#4758)', () => {
     assert.equal(L.replacedLogoOnAir(withLogo({ look: LOOK }), applied, []), false, 'off air');
   });
 
+  test('a picture of what is on air finds a logo only among those the outputs hold (#4824)', () => {
+    const face = { path: 'fonts/a.woff2', data: 'data:,face' };
+    const next = 'images/look/b/m.png';
+    const first = L.publishedLogos(undefined, [{ path: LOGO_PATH, data: MARK.data }, face, { path: next }]);
+    assert.deepEqual([...first], [[LOGO_PATH, MARK.data]], 'only a logo, and only with its bytes');
+    assert.deepEqual([...L.publishedLogos(first, [{ path: next, data: 'data:,b' }]).keys()], [LOGO_PATH, next], 'a graphic on air may wear the replaced one');
+    assert.equal(L.onAirLookFile(withLogo(), new Map(), LOGO_PATH), null, 'chosen here, not published');
+    assert.equal(L.onAirLookFile(withLogo(), first, LOGO_PATH), MARK.data);
+    assert.equal(L.onAirLookFile(withLogo(), undefined, LOGO_PATH), MARK.data, 'no outputs, or not known');
+  });
+
   test('a saved brand that changed is offered; an equal, deleted or unnamed one is not', () => {
     const show = withLogo({ brandId: 'b' });
     const shuffled = { logo: { data: MARK.data, path: MARK.path }, ...LOOK };

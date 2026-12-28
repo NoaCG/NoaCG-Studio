@@ -218,12 +218,12 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, effectiveAdjust, isLogoSrc, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, checksInOffChannel, liveInstanceId } from '../../control/livePath';
 import { NO_GEOMETRY, createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
-import { brandIsNewer, lightPanel, lookExceptions, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
+import { brandIsNewer, lightPanel, lookExceptions, lookFiles, lookFilesUnpublished, lookFontRef, lookImportedFace, lookLogoFile, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, onAirLookFile, publishedLogos, replacedFacesOnAir, replacedLogoOnAir, withLookAssets } from '../../control/productionLook';
 import { asDesignedPatch, assetDataIn, documentStyle, facePickPatch, hasStyle, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
 import { FONTS } from '../../model/fonts';
 import type { BookAir } from '../../control/cueBook';
@@ -821,6 +821,7 @@ const PLACE_UNSENT = '@place';
 /** How long Publish waits for the adjusted cues to be measured. */
 const PUBLISH_MEASURE_CAP_MS = 8_000;
 const looksOf = (air: AirPart) => air.looks ?? NO_LOOKS;
+const logosOf = (air: AirPart) => air.logos;
 const NO_TYPED_AIR: NonNullable<AirPart['typedAired']> = {};
 /** No Presence: PREVIEW asks no output whether it reads typed data. */
 const NO_PRESENCE = { showId: null, status: 'joined', peers: [] } as const;
@@ -1118,6 +1119,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  effect cancels it: StrictMode's extra cleanup in development (src/main.tsx) must not end the
    *  session, because effects that never restart (the log follower) keep the one they first saw. */
   const session = useMemo(() => createPlayoutSession(id), [id]);
+  /** The version now published carries these files; null: it was read without them, so nobody here
+   *  knows (`AirPart.logos`, #4824). */
+  const logosPublished = (files: readonly { path: string; data?: unknown }[] | null) =>
+    session.apply((parts) => ({ ...parts, air: { ...parts.air, logos: files ? publishedLogos(parts.air.logos, files) : undefined } }));
   const sessionEnd = useRef<{ session: PlayoutSession; timer: ReturnType<typeof setTimeout> } | null>(null);
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,
    *  so a page mounted again in its place keeps its own presses. */
@@ -1606,7 +1611,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // Another monitor stands in PROGRAM's place, and says again what counts.
   useEffect(() => dropCounts(), [gridShown, dropCounts]);
   /** The local payload the cards scope, built only while they show (PROGRAM builds its own). */
-  const gridPayload = useLocalPayload(show ?? null, library, gridShown);
+  /** The look's logo files the outputs hold; a production that is not published has no outputs. */
+  const heldLogos = usePacedPart(session.air, logosOf);
+  const outputLogos = hostedSlug ? heldLogos : undefined;
+  const gridPayload = useLocalPayload(show ?? null, library, gridShown, outputLogos);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
   useEffect(() => setPublishedScenes(null), [show?.id]);
   /** Every scene of each scene graphic, in rundown order (one cue can be in several,
@@ -1667,6 +1675,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (stampAfterAdd(heldStamp.current.stamp, stored.ver, from) !== stored.ver) return true;
       setPublishedStamp(stored.ver);
       setPublishedScenes(stored.scenes);
+      logosPublished(null);
       return true;
     },
   });
@@ -1699,6 +1708,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     onPublished: ({ version: ver, scenes, record }) => {
       setPublishedStamp(ver);
       if (scenes) setPublishedScenes(scenes.after);
+      logosPublished(lookFiles(record));
       const facts = publishedFacts(record.graphics);
       fastEventGraphicsRef.current = facts.fast;
       setPublishedReaders(facts.readers);
@@ -1749,6 +1759,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Written or read, the stored scenes: the multiview draws them, and a scene move already
       // published elsewhere is not tried again.
       if (scenes) setPublishedScenes((cur) => (cur && JSON.stringify(cur) === JSON.stringify(scenes.after) ? cur : scenes.after));
+      logosPublished(output ? output.graphics.flatMap((g) => g.assets) : null);
       if (!output) return;
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
@@ -3285,6 +3296,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (!resolved.seq) setUnordered(true);
       setOutputSeenAt(resolved.outputSeenAt);
       setPublishedStamp(resolved.output?.ver ?? null);
+      logosPublished(resolved.output ? resolved.output.graphics.flatMap((g) => g.assets) : null);
       setPublishedScenes(resolved.output ? (resolved.output.scenes ?? []) : null);
       publishedSchemas.held(resolved.output?.ver ?? null, resolved.panel);
       fastEventGraphicsRef.current = fastEventGraphics(resolved.output?.graphics ?? []);
@@ -4340,6 +4352,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       onFirstPublish: endRehearsal,
       onPublished: (published) => {
         if (published.scenes) setPublishedScenes(published.scenes.after);
+        logosPublished(lookFiles(loadShows().find((s) => s.id === show.id)));
         if (published.version && published.scenes) sceneJoinRef.current?.({ version: published.version, scenes: published.scenes });
       },
     },
@@ -4546,7 +4559,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
     const style: PreviewStyle | null = live
       ? applied && hasStyle(applied)
-        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null, applied.logo ?? null]), ...documentStyle(applied, assetDataIn(faceAssets)) }
+        ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null, applied.logo ?? null, !!applied.logo && !!outputLogos?.has(applied.logo.src)]), ...documentStyle(applied, (src) => (isLogoSrc(src) ? onAirLookFile(show, outputLogos, src) : assetDataIn(faceAssets)(src))) }
         : null
       : previewStyleOf(state);
     return {
@@ -6607,6 +6620,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   const monitors = (
     <PlayoutMonitors
+      logos={outputLogos}
       // Server media goes through NoaCG Bridge whether or not the production is started, so
       // with a clip up the monitor is showing air even offline (studio-day-playout D16).
       live={started || sureServerLayers.length > 0}

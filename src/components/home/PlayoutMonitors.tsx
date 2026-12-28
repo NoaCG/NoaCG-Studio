@@ -182,6 +182,7 @@ export default function PlayoutMonitors({
   programClip = null,
   show,
   library,
+  logos,
   programRef,
   onState,
   onWaits,
@@ -245,6 +246,8 @@ export default function PlayoutMonitors({
   programClip?: PlayoutItem | null;
   show: Show;
   library: GraphicDoc[];
+  /** ProgramStage's `logos`. */
+  logos?: ReadonlyMap<string, string>;
   programRef: Ref<ProgramStageHandle>;
   onState: (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => void;
   /** PROGRAM's held lists with a newer one waiting (ProgramStage.onWaits). */
@@ -760,6 +763,7 @@ export default function PlayoutMonitors({
                 ref={programRef}
                 show={show}
                 library={library}
+                logos={logos}
                 empty={liveLayers.length === 0 && !(programClip && programThumb)}
                 emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp}
                 onState={onState}
