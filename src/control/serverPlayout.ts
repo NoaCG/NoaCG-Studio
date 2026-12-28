@@ -16,6 +16,7 @@ import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult } from './playoutLink';
 import type { OgrafLive } from './ografCues';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
+import { RESEND_WINDOW_MS } from './failedSends.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
 import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughPlayer, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
@@ -716,11 +717,13 @@ export interface TogetherSend {
   off: (m: SequenceMember | GraphicMember, at?: Slot) => Promise<void>;
   /** Out or All out has been pressed since the run began. */
   stopped: () => boolean;
-  /** Wait this long before a delayed member (`togetherDelayMs`). Absent: a real timer that ends
-   *  early once `stopped()`, so an Out frees the folder for a new Take at once. */
+  /** Wait this long before a delayed member (`togetherDelayMs`), ending early once the run is
+   *  stopped, so an Out frees the folder for a new Take at once. Absent: a page timer. */
   wait?: (ms: number) => Promise<void>;
   /** The clock delays count on, in ms. Absent: `performance.now()`. */
   now?: () => number;
+  /** The wall clock (ms), which goes on while the computer sleeps. Absent: `Date.now()`. */
+  wall?: () => number;
 }
 
 /**
@@ -754,12 +757,20 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
   // earlier send is not waited again. A member still waiting when Out or All out comes is skipped
   // (`one` and the loop below ask after the wait).
   const start = now();
-  const untilDue = async (cue: ShowCue) => {
+  // A computer that slept through a member's turn wakes long after it was due: the show has moved
+  // on, so the member is not sent (#4862 F7). Only the wait counts, never a slow send before it.
+  const wall = send.wall ?? Date.now;
+  /** Wait for the member's turn; false when that ended too late to send it. */
+  const untilDue = async (cue: ShowCue): Promise<boolean> => {
     const left = togetherDelayMs(cue) - (now() - start);
-    if (left > 0) await wait(left);
+    if (left <= 0) return true;
+    const from = wall();
+    await wait(left);
+    return wall() - from - left <= RESEND_WINDOW_MS;
   };
+  const slept = (cue: ShowCue) => ({ cueId: cue.id, label: cue.label, ok: false, sent: false, note: `${cue.label} was not sent: its time passed while this computer slept.` });
   const graphic = async (g: GraphicMember): Promise<MemberResult> => {
-    await untilDue(g.cue);
+    if (!(await untilDue(g.cue)) && !send.stopped()) return slept(g.cue);
     return one(g, () => send.graphic(g));
   };
   // OSC goes in the same phase as the graphics, without waiting for the cloud's answer to them, so
@@ -770,8 +781,9 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
     const out: MemberResult[] = [];
     for (const c of plan.controls) {
       const { cue } = c;
-      await untilDue(cue);
-      if (send.stopped()) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: `${cue.label} was not sent: the folder was taken off first.` });
+      const due = await untilDue(cue);
+      if (!due && !send.stopped()) out.push({ ...slept(cue), control: true });
+      else if (send.stopped()) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: `${cue.label} was not sent: the folder was taken off first.` });
       else if (!send.control) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: OSC_NOT_YET(cue.label) });
       else out.push({ ...(await send.control(c)), cueId: cue.id, label: cue.label, sent: true, control: true });
     }

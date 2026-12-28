@@ -42,7 +42,9 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
   let revision = 0;
   const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null,
     /** Who saved last, and whether a save that lands is left without its answer. */
-    by: owner, silent: false };
+    by: owner, silent: false,
+    /** Every document a save landed, in order. */
+    landed: [] as Show[] };
   const advance = () => { state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++revision).toISOString(); };
   const answer = async (route: Route) => {
     const request = route.request(), url = new URL(request.url());
@@ -62,7 +64,7 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
       if (state.fail) return respond({ message: 'Injected team save failure', code: 'XX000' }, 503);
       const body = request.postDataJSON();
       if (body.p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: state.by, doc: state.doc });
-      state.doc = structuredClone(body.p_doc); state.by = owner; advance();
+      state.doc = structuredClone(body.p_doc); state.by = owner; advance(); state.landed.push(state.doc!);
       if (state.silent) return;
       return respond({ saved: true, updated_at: state.token, updated_by: owner, doc: state.doc });
     }
@@ -1013,7 +1015,9 @@ test('ordinary cue writes back to the sent draft text revoke draft-only merge au
     const team = await __noacgImport('/src/backend/teamProductions.ts');
     return team.getTeamState().saving[id] ?? null;
   }, ids.show)).toBeNull();
-  expect(state.doc?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', entryId: 'entry-2' });
+  // The merge's own save. The refused text stays typed in the box, and an account sync that starts before
+  // this line rightly saves it as a new edit over their cue.
+  expect(state.landed[0]?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', entryId: 'entry-2' });
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
