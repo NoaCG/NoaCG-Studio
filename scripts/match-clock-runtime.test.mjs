@@ -18,11 +18,11 @@ const MACHINE = `var noacgMachine = { groups: [{ id: 'main', initial: 'off' }, {
   function noacgMachinePlay() {} function noacgMachineStop() {} function noacgEnterTimeline() {} function noacgArmTimer() {}`;
 
 /** One clock on a driven page: its element, its wall clock and its timers. */
-function clock({ down = false, start = '0:00' } = {}) {
+function clock({ down = false, start = '0:00', stopAt = null } = {}) {
   let now = 1_800_000_000_000;
   let id = 0;
   const timers = new Map();
-  const el = { id: 'f5', textContent: start, getAttribute: (name) => (name === 'data-count' ? (down ? 'down' : 'up') : start) };
+  const el = { id: 'f5', textContent: start, getAttribute: (name) => (name === 'data-count' ? (down ? 'down' : 'up') : name === 'data-stop-at' ? stopAt : start) };
   const root = { classList: { add() {}, remove() {} } };
   const document = { readyState: 'complete', querySelector: (q) => (q === '.scoreboard-clock' ? el : root) };
   const setTimeout = (run, ms) => { timers.set(++id, { run, at: now + ms }); return id; };
@@ -98,6 +98,46 @@ test('a countdown ends at zero, keeps nothing and does not start again', () => {
   assert.equal(c.timers(), 0);
   c.start(); c.wait(5000); reads(c, '0:00');
   c.send('0:10'); c.start(); c.wait(1000); reads(c, '0:09', 'a typed time runs from its own second');
+});
+
+test('a clock that counts up ends at its stop, keeps nothing and does not start again (#4737)', () => {
+  const c = clock({ stopAt: '20:00' });
+  const press = () => { c.current.clock = 'running'; c.start(); };
+  c.send('19:57'); press(); c.wait(2700); c.stop(); reads(c, '19:59'); c.wait(5000);
+  press(); c.wait(299); reads(c, '19:59');
+  c.wait(1); reads(c, '20:00');
+  assert.equal(c.timers(), 0);
+  assert.equal(c.current.clock, 'stopped');
+  c.wait(60_000); reads(c, '20:00');
+  c.stop(); reads(c, '20:00');
+  press(); c.wait(5000); reads(c, '20:00');
+  assert.equal(c.current.clock, 'stopped');
+  c.send(`19:50@${c.now() - 24_300}/0:00/19:50`); reads(c, '20:00', 'a page that loads again after the stop');
+  c.wait(1000); assert.equal(c.timers(), 0);
+  c.send('5:00'); c.wait(3000); reads(c, '5:00', 'a time typed after the stop waits');
+  press(); c.wait(1000); reads(c, '5:01');
+  c.reset(); reads(c, '0:00');
+});
+
+test('a time typed at or past the stop stands as typed and does not run (#4737)', () => {
+  for (const [typed, shows] of [['20:00', '20:00'], ['25:10', '25:10']]) {
+    const c = clock({ stopAt: '20:00' });
+    c.start(); c.wait(2000);
+    c.send(typed); c.wait(9000); reads(c, shows);
+    assert.equal(c.timers(), 0);
+    c.start(); c.wait(3000); reads(c, shows);
+  }
+});
+
+test('a clock runs on past a stop that is none: no time, not later than its start, or on a countdown (#4737)', () => {
+  for (const stopAt of [null, '', '20', '1:00:00', '0:75', 'soon', '0:00']) {
+    const c = clock({ stopAt });
+    c.send('19:59'); c.start(); c.wait(3000); reads(c, '20:02', String(stopAt));
+  }
+  const later = clock({ start: '45:00', stopAt: '45:00' });
+  later.start(); later.wait(3000); reads(later, '45:03');
+  const down = clock({ down: true, start: '0:30', stopAt: '0:40' });
+  down.start(); down.wait(3000); reads(down, '0:27');
 });
 
 test('Start pressed at zero leaves the clock stopped, so the next Start is not refused (#4175)', () => {

@@ -1278,17 +1278,18 @@ async function boot(): Promise<void> {
       const prior = mergedData.get(row.graphic);
       const data = msg.data;
       const clockFields: string[] = [];
-      const keepOrigin = (field: string, after = clockValueAfterUpdate) => {
+      const keepOrigin = (field: string, after: (held: string | undefined, incoming: string) => string) => {
         clockFields.push(field);
         if (data[field] === undefined) return;
         merged[field] = after(prior?.[field], data[field]);
       };
-      if (clock) keepOrigin(clock.field);
+      for (const own of [...(clock ? [clock] : []), ...(declared ?? [])]) {
+        keepOrigin(own.field, (was, incoming) => clockValueAfterUpdate(was, incoming, own.stopsAt));
+      }
       // Both speaking clocks, for the same reason: the cue stores the plain allowance forever, so
       // every Take mid-debate re-sends "05:00" over a speech that has moved on (#2161).
       const pair = speakingClocks.get(row.graphic);
       if (pair) { keepOrigin(pair.fieldA, speakingClockAfterUpdate); keepOrigin(pair.fieldB, speakingClockAfterUpdate); }
-      for (const other of declared ?? []) keepOrigin(other.field);
       mergedData.set(row.graphic, merged);
       // AND THE STAGE IS SENT WHAT WE NOW HOLD, not what the row carried. The template runs its
       // own guard against a resend, but it can only compare the value it last RECEIVED — and
