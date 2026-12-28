@@ -181,11 +181,13 @@ export class Templates {
     if (controls.wrong) return bad(`${controls.wrong}.`);
     if (await ask(page, presses('play', valuesFor(elsewhere, controls, {}))) === undefined) return bad(STUCK);
     // Some come in later than others, and a busy computer is slower.
-    for (let left = 3; left === 3 || (one.empty && left >= 0); left -= 1) {
+    let empty = true;
+    for (let left = 4; empty && left; left -= 1) {
       await later(SETTLED);
       const plain = await within(PATIENCE, page.capturePage());
-      one.empty = Boolean(plain) && !plain.isEmpty() && !plain.toBitmap().some((byte) => byte > 0);
+      empty = Boolean(plain) && !plain.isEmpty() && !plain.toBitmap().some((byte) => byte > 0);
     }
+    one.empty = empty;
     const said = await ask(page, says());
     if (said === undefined) return bad(STUCK);
     const { faults } = saidOf(said);
