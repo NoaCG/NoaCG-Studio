@@ -17,6 +17,7 @@
 
 import { contentHash } from '../model/contentHash';
 import JSZip from 'jszip';
+import { liftEmbeddedMediaToKeep } from '../assets/embeddedMedia';
 import { parseAnimData } from '../blocks/animData';
 import { spxSteps } from '../blocks/animMachine';
 import { buttonLabel } from '../blocks/controlLabels';
@@ -736,12 +737,13 @@ async function productionPackage(packJson: string, target: string): Promise<{ zi
   }
 }
 
-/** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). */
+/** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). Large
+ *  pictures written into its code become its files, as in a publish, so what validates can be saved. */
 export function graphicDoc(
   template: SpxTemplate,
   opts: { name: string; folder?: string; origin?: GraphicOrigin },
 ): GraphicDocBase {
-  return newGraphicDoc(template, {
+  return newGraphicDoc(liftEmbeddedMediaToKeep(template), {
     name: opts.name,
     ...(opts.folder ? { folder: opts.folder } : {}),
     origin: opts.origin ?? { tool: 'noacg-cli' },

@@ -13,7 +13,7 @@ async function load(input) {
 const { publishGate } = await load('src/validation/publishGate.ts');
 const { validateTemplate, inlineClassicScripts, inlineScripts } = await load('src/validation/validateTemplate.ts');
 const { runBench } = await load('src/validation/templateBench.ts');
-const { liftEmbeddedMedia } = await load('src/assets/embeddedMedia.ts');
+const { liftEmbeddedMedia, liftEmbeddedMediaToKeep } = await load('src/assets/embeddedMedia.ts');
 const { inlineAssetRefs } = await load('src/assets/assetUtils.ts');
 const runtime = 'function play(){} function stop(){} function update(data){}';
 const definition = 'window.SPXGCTemplateDefinition={description:"Imported",DataFields:[]}';
@@ -133,6 +133,30 @@ test('embedded media is taken out in every form exporters write it, and what sta
   const message = t => runBench(t, true).errors.find(e => e.rule === 'too-large').message;
   assert.match(message({ ...fixture(), js: `var a="data:image/png;base64,${run}"` }), /601 KB of it pictures or fonts/);
   assert.match(message({ ...fixture(), js: ' '.repeat(600 * 1024) }), /not counting its pictures and fonts/);
+});
+
+test('a saved record takes a picture out only as a sound file, and otherwise stays as written', () => {
+  const run = 'A'.repeat(600 * 1024);
+  const face = { path: 'fonts/own.woff2', data: 'data:font/woff2;base64,AAAA' };
+  const holding = (url) => ({ ...fixture(), css: '@font-face{font-family:X;src:url(fonts/own.woff2)}', html: fixture().html + `<img src="${url}" alt="x">`, assets: [face] });
+
+  const sound = holding(`data:image/webp;base64,${run}`);
+  const kept = liftEmbeddedMediaToKeep(sound);
+  assert.deepEqual(kept.assets, [face, { path: 'images/embedded-webp.webp', data: `data:image/webp;base64,${run}` }]);
+  assert.equal(inlineAssetRefs(kept.html, kept.assets), inlineAssetRefs(sound.html, sound.assets));
+  assert.equal(inlineAssetRefs(kept.css, kept.assets), inlineAssetRefs(sound.css, sound.assets));
+
+  // Storage, a ZIP and the content names read the payload, so a wrapped or odd one is left in place.
+  const wrap = (join) => run.replace(/.{76}/g, (line) => line + join);
+  for (const payload of [wrap(' '), wrap('\r\n'), wrap('&#10;'), wrap('&#xA;'), `${run}AB==`, `${run}A`]) {
+    const odd = holding(`data:image/png;base64,${payload}`);
+    assert.equal(liftEmbeddedMediaToKeep(odd), odd, payload.slice(70, 90) + payload.slice(-4));
+  }
+  const upper = holding(`data:image/PNG;base64,${run}`);
+  assert.equal(liftEmbeddedMediaToKeep(upper), upper);
+
+  const small = fixture();
+  assert.equal(liftEmbeddedMediaToKeep(small), small);
 });
 
 // These are executable under the HTML parser even when a start/end-tag regexp misses them.

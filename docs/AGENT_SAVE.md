@@ -731,6 +731,12 @@ the reference the studio's own sync writes. A set that fits goes as it always di
 2. Each part is a raw body of at most 4 MB, `?file=&type=&bytes=&part=`. The part that completes a file
    puts it together, and it is stored only when its content hash is its name.
 
+**Pictures written into the code.** An imported SVG carries its pictures inside `template.html`. When a
+graphic's code is over 512 KB, the bridge's `graphicDoc` takes the largest ones out as files, as a publish
+does (`src/assets/embeddedMedia.ts`), so a graphic that validates also fits the record's limits. A picture
+whose data would not make a sound file (wrapped base64) keeps the whole record as it was. The item
+identity and a recorded digest describe the package, not this record.
+
 No limit moved: about 9 MB of files in one graphic (`noacg validate` refuses more, naming the largest,
 before anything is sent), one request 4 MB, one file 20 MB, one account what `storage_quotas` says, one team
 200 MB, and the save's own rate limits. Storage policies do not hold the service role, so the route

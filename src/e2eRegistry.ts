@@ -38,251 +38,252 @@ import * as m34 from './ai/svgInterpretation/contract.ts';
 import * as m35 from './ai/telemetry.ts';
 import * as m36 from './app/router.ts';
 import * as m37 from './assets/assetInfo.ts';
-import * as m38 from './assets/fileImport.ts';
-import * as m39 from './assets/graphicSoundRuntime.ts';
-import * as m40 from './assets/graphicSoundRuntimeV1.ts';
-import * as m41 from './assets/imageImport.ts';
-import * as m42 from './assets/productionSounds.ts';
-import * as m43 from './assets/soundAssets.ts';
-import * as m44 from './assets/svgImport.ts';
-import * as m45 from './audience/audienceBrand.ts';
-import * as m46 from './audience/audienceData.ts';
-import * as m47 from './audience/hostView.ts';
-import * as m48 from './audience/joinClient.ts';
-import * as m49 from './audience/joinQr.ts';
-import * as m50 from './audience/joinSurface.ts';
-import * as m51 from './audience/localAudience.ts';
-import * as m52 from './backend/accountLibrary.ts';
-import * as m53 from './backend/agentAccess.ts';
-import * as m54 from './backend/agentPackages.ts';
-import * as m55 from './backend/assets.ts';
-import * as m56 from './backend/auth.ts';
-import * as m57 from './backend/config.ts';
-import * as m58 from './backend/storage.ts';
-import * as m59 from './backend/supabase.ts';
-import * as m60 from './backend/supabaseProvider.ts';
-import * as m61 from './backend/sync.ts';
-import * as m62 from './backend/syncController.ts';
-import * as m63 from './backend/teamProductions.ts';
-import * as m64 from './backend/teams.ts';
-import * as m65 from './backend/unitPatch.ts';
-import * as m66 from './backend/username.ts';
-import * as m67 from './blocks/animData.ts';
-import * as m68 from './blocks/animEdit.ts';
-import * as m69 from './blocks/animEval.ts';
-import * as m70 from './blocks/animImport.ts';
-import * as m71 from './blocks/animMachine.ts';
-import * as m72 from './blocks/animMigration.ts';
-import * as m73 from './blocks/baseEdits.ts';
-import * as m74 from './blocks/behaviourLook.ts';
-import * as m75 from './blocks/compositionEdits.ts';
-import * as m76 from './blocks/designLayout.ts';
-import * as m77 from './blocks/edit.ts';
-import * as m78 from './blocks/editorAnimation.ts';
-import * as m79 from './blocks/editorImages.ts';
-import * as m80 from './blocks/editorLoops.ts';
-import * as m81 from './blocks/editorOut.ts';
-import * as m82 from './blocks/editorPaths.ts';
-import * as m83 from './blocks/lottieInsert.ts';
-import * as m84 from './blocks/machineEdit.ts';
-import * as m85 from './blocks/motionPresets.ts';
-import * as m86 from './blocks/presetApply.ts';
-import * as m87 from './blocks/presetRegistry.ts';
-import * as m88 from './blocks/productionSoundEdit.ts';
-import * as m89 from './blocks/svgIdentity.ts';
-import * as m90 from './bridge/bridgeApi.ts';
-import * as m91 from './community/packChecks.ts';
-import * as m92 from './community/packSources.ts';
-import * as m93 from './community/packStamp.ts';
-import * as m94 from './community/packs.ts';
-import * as m95 from './components/ExportWindow.tsx';
-import * as m96 from './components/PanelBoundary.tsx';
-import * as m97 from './components/editorFoundation/Canvas.tsx';
-import * as m98 from './components/editorFoundation/PreviewController.ts';
-import * as m99 from './components/editorFoundation/animationAuthoring.ts';
-import * as m100 from './components/editorFoundation/commandAdapter.ts';
-import * as m101 from './components/editorFoundation/commands.ts';
-import * as m102 from './components/editorFoundation/documentAdapter.ts';
-import * as m103 from './components/editorFoundation/openNewEditor.ts';
-import * as m104 from './components/editorFoundation/operations.ts';
-import * as m105 from './components/editorFoundation/proposals.ts';
-import * as m106 from './components/editorFoundation/protocol.ts';
-import * as m107 from './components/editorFoundation/session.ts';
-import * as m108 from './components/editorFoundation/timelineView.ts';
-import * as m109 from './components/editorFoundation/useArtworkGesture.ts';
-import * as m110 from './components/home/bringProduction.ts';
-import * as m111 from './components/home/exportAppearances.ts';
-import * as m112 from './components/home/liveDockHarness.tsx';
-import * as m113 from './components/home/measureCue.ts';
-import * as m114 from './components/home/useRundownAuthoring.ts';
-import * as m115 from './components/playoutKeys.ts';
-import * as m116 from './components/wizard/draft.ts';
-import * as m117 from './components/wizard/draft/core.ts';
-import * as m118 from './components/wizard/draft/template.ts';
-import * as m119 from './components/wizard/import/draft.ts';
-import * as m120 from './components/wizard/import/stageMeasure.ts';
-import * as m121 from './components/wizard/import/svgDefault.ts';
-import * as m122 from './components/wizard/template/kitPlan.ts';
-import * as m123 from './control/airState.ts';
-import * as m124 from './control/appearanceRuntime.ts';
-import * as m125 from './control/bookFile.ts';
-import * as m126 from './control/commandRoads.ts';
-import * as m127 from './control/controlModel.ts';
-import * as m128 from './control/controlPanelHtml.ts';
-import * as m129 from './control/cueAdjust.ts';
-import * as m130 from './control/cueBook.ts';
-import * as m131 from './control/cueFieldGroups.ts';
-import * as m132 from './control/cueStyle.ts';
-import * as m133 from './control/eventLog.ts';
-import * as m134 from './control/fileSource.ts';
-import * as m135 from './control/hostedControl.ts';
-import * as m136 from './control/hostedReceiver.ts';
-import * as m137 from './control/litNames.ts';
-import * as m138 from './control/liveData.ts';
-import * as m139 from './control/livePath.ts';
-import * as m140 from './control/matchClockWire.ts';
-import * as m141 from './control/ografContract.ts';
-import * as m142 from './control/outputRecovery.ts';
-import * as m143 from './control/payloadVersion.ts';
-import * as m144 from './control/playoutLink.ts';
-import * as m145 from './control/pretendBridge.ts';
-import * as m146 from './control/productionControllerHtml.ts';
-import * as m147 from './control/productionDataApi.ts';
-import * as m148 from './control/projectInstallation.ts';
-import * as m149 from './control/publishParts.ts';
-import * as m150 from './control/publishedRead.ts';
-import * as m151 from './control/publishedTidy.ts';
-import * as m152 from './control/resultStaging.ts';
-import * as m153 from './control/sessionWire.ts';
-import * as m154 from './control/sheetCues.ts';
-import * as m155 from './control/sourceMapping.ts';
-import * as m156 from './control/spaceMode.ts';
-import * as m157 from './control/webLockLead.ts';
-import * as m158 from './editor/commentVisibility.ts';
-import * as m159 from './export/noacgPackage.ts';
-import * as m160 from './export/registry.ts';
-import * as m161 from './export/selfContained.ts';
-import * as m162 from './export/showExport.ts';
-import * as m163 from './export/targets/casparcg.ts';
-import * as m164 from './export/targets/h2r.ts';
-import * as m165 from './export/targets/htmlOverlay.ts';
-import * as m166 from './export/targets/liveos.ts';
-import * as m167 from './export/targets/ograf.ts';
-import * as m168 from './export/targets/ografForeign.ts';
-import * as m169 from './export/targets/ografImport.ts';
-import * as m170 from './export/targets/ografSchema.ts';
-import * as m171 from './export/targets/spxStarter.ts';
-import * as m172 from './format/formatCode.ts';
-import * as m173 from './model/brand.ts';
-import * as m174 from './model/brandApplication.ts';
-import * as m175 from './model/contentHash.ts';
-import * as m176 from './model/cssVars.ts';
-import * as m177 from './model/cueClipboard.ts';
-import * as m178 from './model/durableStore.ts';
-import * as m179 from './model/editorOrganization.ts';
-import * as m180 from './model/fonts.ts';
-import * as m181 from './model/foreignPackage.ts';
-import * as m182 from './model/generationSpec.ts';
-import * as m183 from './model/googleFonts.ts';
-import * as m184 from './model/graphicDoc.ts';
-import * as m185 from './model/importTemplate.ts';
-import * as m186 from './model/keptWrite.ts';
-import * as m187 from './model/library.ts';
-import * as m188 from './model/obsScenes.ts';
-import * as m189 from './model/ografTyped.ts';
-import * as m190 from './model/outputSetup.ts';
-import * as m191 from './model/owedCueEdit.ts';
-import * as m192 from './model/ownReaderHolds.ts';
-import * as m193 from './model/packets.ts';
-import * as m194 from './model/pictureTrial.ts';
-import * as m195 from './model/prefs.ts';
-import * as m196 from './model/productionData.ts';
-import * as m197 from './model/productionState.ts';
-import * as m198 from './model/profile.ts';
-import * as m199 from './model/project.ts';
-import * as m200 from './model/projectFormat.ts';
-import * as m201 from './model/projectInstallation.ts';
-import * as m202 from './model/publishedRecord.ts';
-import * as m203 from './model/readyMemory.ts';
-import * as m204 from './model/rundownHistory.ts';
-import * as m205 from './model/serverTime.ts';
-import * as m206 from './model/shows.ts';
-import * as m207 from './model/slug.ts';
-import * as m208 from './model/spxDefinition.ts';
-import * as m209 from './model/structure.ts';
-import * as m210 from './model/svgGroupTransform.ts';
-import * as m211 from './model/taxonomy.ts';
-import * as m212 from './model/teamOutbox.ts';
-import * as m213 from './model/teamShows.ts';
-import * as m214 from './model/templateSet.ts';
-import * as m215 from './model/types.ts';
-import * as m216 from './model/videoTypes.ts';
-import * as m217 from './model/wizard.ts';
-import * as m218 from './ograf/starters.ts';
-import * as m219 from './output/foreignOgraf.ts';
-import * as m220 from './output/prepare.ts';
-import * as m221 from './output/stage.ts';
-import * as m222 from './packs/graphicsPack.ts';
-import * as m223 from './preview/composeDocument.ts';
-import * as m224 from './preview/previewProtocol.ts';
-import * as m225 from './render/limits.ts';
-import * as m226 from './render/schedule.ts';
-import * as m227 from './showchat/chatGraphicBlock.ts';
-import * as m228 from './store/docKindStore.ts';
-import * as m229 from './store/saveActions.ts';
-import * as m230 from './store/templateStore.ts';
-import * as m231 from './store/videoProjectStore.ts';
-import * as m232 from './templates/behaviours/clock.ts';
-import * as m233 from './templates/behaviours/registry.ts';
-import * as m234 from './templates/blank.ts';
-import * as m235 from './templates/catalog.ts';
-import * as m236 from './templates/cornerBug/index.ts';
-import * as m237 from './templates/defaultTemplate.ts';
-import * as m238 from './templates/gameTimers/index.ts';
-import * as m239 from './templates/importedDesign/creditsRoll.ts';
-import * as m240 from './templates/importedDesign/reimport.ts';
-import * as m241 from './templates/importedDesign/stretch.ts';
-import * as m242 from './templates/importedDesign/svg.ts';
-import * as m243 from './templates/infoCards/index.ts';
-import * as m244 from './templates/infographics/index.ts';
-import * as m245 from './templates/kit.ts';
-import * as m246 from './templates/lowerThirds/animPresets.ts';
-import * as m247 from './templates/lowerThirds/index.ts';
-import * as m248 from './templates/lowerThirds/lt01.ts';
-import * as m249 from './templates/packs.ts';
-import * as m250 from './templates/picture.ts';
-import * as m251 from './templates/quiz/index.ts';
-import * as m252 from './templates/scoreboards/index.ts';
-import * as m253 from './templates/search.ts';
-import * as m254 from './templates/shared/animRuntime.ts';
-import * as m255 from './templates/shared/animRuntimeLegacy.ts';
-import * as m256 from './templates/shared/base.ts';
-import * as m257 from './templates/shared/clock.ts';
-import * as m258 from './templates/shared/easeRuntime.ts';
-import * as m259 from './templates/shared/stageFit.ts';
-import * as m260 from './templates/shared/textFit.ts';
-import * as m261 from './templates/startingSoon/index.ts';
-import * as m262 from './templates/structuralAnchor.ts';
-import * as m263 from './templates/templateMeta.ts';
-import * as m264 from './templates/tickers/index.ts';
-import * as m265 from './templates/types/graphicType.ts';
-import * as m266 from './templates/types/neutralDesign.ts';
-import * as m267 from './templates/types/recipeTemplate.ts';
-import * as m268 from './templates/types/registry.ts';
-import * as m269 from './validation/clipBox.ts';
-import * as m270 from './validation/designRulesWarnings.ts';
-import * as m271 from './validation/fieldPaint.ts';
-import * as m272 from './validation/productionGate.ts';
-import * as m273 from './validation/publishGate.ts';
-import * as m274 from './validation/runtimeBench.ts';
-import * as m275 from './validation/stressValues.ts';
-import * as m276 from './validation/structuralIntentCheck.ts';
-import * as m277 from './validation/templateBench.ts';
-import * as m278 from './validation/validateTemplate.ts';
-import * as m279 from './video/bridgeRegistry.ts';
-import * as m280 from './video/compile.ts';
-import * as m281 from './video/hyperframes/bridge.ts';
-import * as m282 from './video/hyperframes/validate.ts';
+import * as m38 from './assets/embeddedMedia.ts';
+import * as m39 from './assets/fileImport.ts';
+import * as m40 from './assets/graphicSoundRuntime.ts';
+import * as m41 from './assets/graphicSoundRuntimeV1.ts';
+import * as m42 from './assets/imageImport.ts';
+import * as m43 from './assets/productionSounds.ts';
+import * as m44 from './assets/soundAssets.ts';
+import * as m45 from './assets/svgImport.ts';
+import * as m46 from './audience/audienceBrand.ts';
+import * as m47 from './audience/audienceData.ts';
+import * as m48 from './audience/hostView.ts';
+import * as m49 from './audience/joinClient.ts';
+import * as m50 from './audience/joinQr.ts';
+import * as m51 from './audience/joinSurface.ts';
+import * as m52 from './audience/localAudience.ts';
+import * as m53 from './backend/accountLibrary.ts';
+import * as m54 from './backend/agentAccess.ts';
+import * as m55 from './backend/agentPackages.ts';
+import * as m56 from './backend/assets.ts';
+import * as m57 from './backend/auth.ts';
+import * as m58 from './backend/config.ts';
+import * as m59 from './backend/storage.ts';
+import * as m60 from './backend/supabase.ts';
+import * as m61 from './backend/supabaseProvider.ts';
+import * as m62 from './backend/sync.ts';
+import * as m63 from './backend/syncController.ts';
+import * as m64 from './backend/teamProductions.ts';
+import * as m65 from './backend/teams.ts';
+import * as m66 from './backend/unitPatch.ts';
+import * as m67 from './backend/username.ts';
+import * as m68 from './blocks/animData.ts';
+import * as m69 from './blocks/animEdit.ts';
+import * as m70 from './blocks/animEval.ts';
+import * as m71 from './blocks/animImport.ts';
+import * as m72 from './blocks/animMachine.ts';
+import * as m73 from './blocks/animMigration.ts';
+import * as m74 from './blocks/baseEdits.ts';
+import * as m75 from './blocks/behaviourLook.ts';
+import * as m76 from './blocks/compositionEdits.ts';
+import * as m77 from './blocks/designLayout.ts';
+import * as m78 from './blocks/edit.ts';
+import * as m79 from './blocks/editorAnimation.ts';
+import * as m80 from './blocks/editorImages.ts';
+import * as m81 from './blocks/editorLoops.ts';
+import * as m82 from './blocks/editorOut.ts';
+import * as m83 from './blocks/editorPaths.ts';
+import * as m84 from './blocks/lottieInsert.ts';
+import * as m85 from './blocks/machineEdit.ts';
+import * as m86 from './blocks/motionPresets.ts';
+import * as m87 from './blocks/presetApply.ts';
+import * as m88 from './blocks/presetRegistry.ts';
+import * as m89 from './blocks/productionSoundEdit.ts';
+import * as m90 from './blocks/svgIdentity.ts';
+import * as m91 from './bridge/bridgeApi.ts';
+import * as m92 from './community/packChecks.ts';
+import * as m93 from './community/packSources.ts';
+import * as m94 from './community/packStamp.ts';
+import * as m95 from './community/packs.ts';
+import * as m96 from './components/ExportWindow.tsx';
+import * as m97 from './components/PanelBoundary.tsx';
+import * as m98 from './components/editorFoundation/Canvas.tsx';
+import * as m99 from './components/editorFoundation/PreviewController.ts';
+import * as m100 from './components/editorFoundation/animationAuthoring.ts';
+import * as m101 from './components/editorFoundation/commandAdapter.ts';
+import * as m102 from './components/editorFoundation/commands.ts';
+import * as m103 from './components/editorFoundation/documentAdapter.ts';
+import * as m104 from './components/editorFoundation/openNewEditor.ts';
+import * as m105 from './components/editorFoundation/operations.ts';
+import * as m106 from './components/editorFoundation/proposals.ts';
+import * as m107 from './components/editorFoundation/protocol.ts';
+import * as m108 from './components/editorFoundation/session.ts';
+import * as m109 from './components/editorFoundation/timelineView.ts';
+import * as m110 from './components/editorFoundation/useArtworkGesture.ts';
+import * as m111 from './components/home/bringProduction.ts';
+import * as m112 from './components/home/exportAppearances.ts';
+import * as m113 from './components/home/liveDockHarness.tsx';
+import * as m114 from './components/home/measureCue.ts';
+import * as m115 from './components/home/useRundownAuthoring.ts';
+import * as m116 from './components/playoutKeys.ts';
+import * as m117 from './components/wizard/draft.ts';
+import * as m118 from './components/wizard/draft/core.ts';
+import * as m119 from './components/wizard/draft/template.ts';
+import * as m120 from './components/wizard/import/draft.ts';
+import * as m121 from './components/wizard/import/stageMeasure.ts';
+import * as m122 from './components/wizard/import/svgDefault.ts';
+import * as m123 from './components/wizard/template/kitPlan.ts';
+import * as m124 from './control/airState.ts';
+import * as m125 from './control/appearanceRuntime.ts';
+import * as m126 from './control/bookFile.ts';
+import * as m127 from './control/commandRoads.ts';
+import * as m128 from './control/controlModel.ts';
+import * as m129 from './control/controlPanelHtml.ts';
+import * as m130 from './control/cueAdjust.ts';
+import * as m131 from './control/cueBook.ts';
+import * as m132 from './control/cueFieldGroups.ts';
+import * as m133 from './control/cueStyle.ts';
+import * as m134 from './control/eventLog.ts';
+import * as m135 from './control/fileSource.ts';
+import * as m136 from './control/hostedControl.ts';
+import * as m137 from './control/hostedReceiver.ts';
+import * as m138 from './control/litNames.ts';
+import * as m139 from './control/liveData.ts';
+import * as m140 from './control/livePath.ts';
+import * as m141 from './control/matchClockWire.ts';
+import * as m142 from './control/ografContract.ts';
+import * as m143 from './control/outputRecovery.ts';
+import * as m144 from './control/payloadVersion.ts';
+import * as m145 from './control/playoutLink.ts';
+import * as m146 from './control/pretendBridge.ts';
+import * as m147 from './control/productionControllerHtml.ts';
+import * as m148 from './control/productionDataApi.ts';
+import * as m149 from './control/projectInstallation.ts';
+import * as m150 from './control/publishParts.ts';
+import * as m151 from './control/publishedRead.ts';
+import * as m152 from './control/publishedTidy.ts';
+import * as m153 from './control/resultStaging.ts';
+import * as m154 from './control/sessionWire.ts';
+import * as m155 from './control/sheetCues.ts';
+import * as m156 from './control/sourceMapping.ts';
+import * as m157 from './control/spaceMode.ts';
+import * as m158 from './control/webLockLead.ts';
+import * as m159 from './editor/commentVisibility.ts';
+import * as m160 from './export/noacgPackage.ts';
+import * as m161 from './export/registry.ts';
+import * as m162 from './export/selfContained.ts';
+import * as m163 from './export/showExport.ts';
+import * as m164 from './export/targets/casparcg.ts';
+import * as m165 from './export/targets/h2r.ts';
+import * as m166 from './export/targets/htmlOverlay.ts';
+import * as m167 from './export/targets/liveos.ts';
+import * as m168 from './export/targets/ograf.ts';
+import * as m169 from './export/targets/ografForeign.ts';
+import * as m170 from './export/targets/ografImport.ts';
+import * as m171 from './export/targets/ografSchema.ts';
+import * as m172 from './export/targets/spxStarter.ts';
+import * as m173 from './format/formatCode.ts';
+import * as m174 from './model/brand.ts';
+import * as m175 from './model/brandApplication.ts';
+import * as m176 from './model/contentHash.ts';
+import * as m177 from './model/cssVars.ts';
+import * as m178 from './model/cueClipboard.ts';
+import * as m179 from './model/durableStore.ts';
+import * as m180 from './model/editorOrganization.ts';
+import * as m181 from './model/fonts.ts';
+import * as m182 from './model/foreignPackage.ts';
+import * as m183 from './model/generationSpec.ts';
+import * as m184 from './model/googleFonts.ts';
+import * as m185 from './model/graphicDoc.ts';
+import * as m186 from './model/importTemplate.ts';
+import * as m187 from './model/keptWrite.ts';
+import * as m188 from './model/library.ts';
+import * as m189 from './model/obsScenes.ts';
+import * as m190 from './model/ografTyped.ts';
+import * as m191 from './model/outputSetup.ts';
+import * as m192 from './model/owedCueEdit.ts';
+import * as m193 from './model/ownReaderHolds.ts';
+import * as m194 from './model/packets.ts';
+import * as m195 from './model/pictureTrial.ts';
+import * as m196 from './model/prefs.ts';
+import * as m197 from './model/productionData.ts';
+import * as m198 from './model/productionState.ts';
+import * as m199 from './model/profile.ts';
+import * as m200 from './model/project.ts';
+import * as m201 from './model/projectFormat.ts';
+import * as m202 from './model/projectInstallation.ts';
+import * as m203 from './model/publishedRecord.ts';
+import * as m204 from './model/readyMemory.ts';
+import * as m205 from './model/rundownHistory.ts';
+import * as m206 from './model/serverTime.ts';
+import * as m207 from './model/shows.ts';
+import * as m208 from './model/slug.ts';
+import * as m209 from './model/spxDefinition.ts';
+import * as m210 from './model/structure.ts';
+import * as m211 from './model/svgGroupTransform.ts';
+import * as m212 from './model/taxonomy.ts';
+import * as m213 from './model/teamOutbox.ts';
+import * as m214 from './model/teamShows.ts';
+import * as m215 from './model/templateSet.ts';
+import * as m216 from './model/types.ts';
+import * as m217 from './model/videoTypes.ts';
+import * as m218 from './model/wizard.ts';
+import * as m219 from './ograf/starters.ts';
+import * as m220 from './output/foreignOgraf.ts';
+import * as m221 from './output/prepare.ts';
+import * as m222 from './output/stage.ts';
+import * as m223 from './packs/graphicsPack.ts';
+import * as m224 from './preview/composeDocument.ts';
+import * as m225 from './preview/previewProtocol.ts';
+import * as m226 from './render/limits.ts';
+import * as m227 from './render/schedule.ts';
+import * as m228 from './showchat/chatGraphicBlock.ts';
+import * as m229 from './store/docKindStore.ts';
+import * as m230 from './store/saveActions.ts';
+import * as m231 from './store/templateStore.ts';
+import * as m232 from './store/videoProjectStore.ts';
+import * as m233 from './templates/behaviours/clock.ts';
+import * as m234 from './templates/behaviours/registry.ts';
+import * as m235 from './templates/blank.ts';
+import * as m236 from './templates/catalog.ts';
+import * as m237 from './templates/cornerBug/index.ts';
+import * as m238 from './templates/defaultTemplate.ts';
+import * as m239 from './templates/gameTimers/index.ts';
+import * as m240 from './templates/importedDesign/creditsRoll.ts';
+import * as m241 from './templates/importedDesign/reimport.ts';
+import * as m242 from './templates/importedDesign/stretch.ts';
+import * as m243 from './templates/importedDesign/svg.ts';
+import * as m244 from './templates/infoCards/index.ts';
+import * as m245 from './templates/infographics/index.ts';
+import * as m246 from './templates/kit.ts';
+import * as m247 from './templates/lowerThirds/animPresets.ts';
+import * as m248 from './templates/lowerThirds/index.ts';
+import * as m249 from './templates/lowerThirds/lt01.ts';
+import * as m250 from './templates/packs.ts';
+import * as m251 from './templates/picture.ts';
+import * as m252 from './templates/quiz/index.ts';
+import * as m253 from './templates/scoreboards/index.ts';
+import * as m254 from './templates/search.ts';
+import * as m255 from './templates/shared/animRuntime.ts';
+import * as m256 from './templates/shared/animRuntimeLegacy.ts';
+import * as m257 from './templates/shared/base.ts';
+import * as m258 from './templates/shared/clock.ts';
+import * as m259 from './templates/shared/easeRuntime.ts';
+import * as m260 from './templates/shared/stageFit.ts';
+import * as m261 from './templates/shared/textFit.ts';
+import * as m262 from './templates/startingSoon/index.ts';
+import * as m263 from './templates/structuralAnchor.ts';
+import * as m264 from './templates/templateMeta.ts';
+import * as m265 from './templates/tickers/index.ts';
+import * as m266 from './templates/types/graphicType.ts';
+import * as m267 from './templates/types/neutralDesign.ts';
+import * as m268 from './templates/types/recipeTemplate.ts';
+import * as m269 from './templates/types/registry.ts';
+import * as m270 from './validation/clipBox.ts';
+import * as m271 from './validation/designRulesWarnings.ts';
+import * as m272 from './validation/fieldPaint.ts';
+import * as m273 from './validation/productionGate.ts';
+import * as m274 from './validation/publishGate.ts';
+import * as m275 from './validation/runtimeBench.ts';
+import * as m276 from './validation/stressValues.ts';
+import * as m277 from './validation/structuralIntentCheck.ts';
+import * as m278 from './validation/templateBench.ts';
+import * as m279 from './validation/validateTemplate.ts';
+import * as m280 from './video/bridgeRegistry.ts';
+import * as m281 from './video/compile.ts';
+import * as m282 from './video/hyperframes/bridge.ts';
+import * as m283 from './video/hyperframes/validate.ts';
 
 export const MODULES: Record<string, unknown> = {
   '/e2e/_env-probe.ts': m0,
@@ -323,251 +324,252 @@ export const MODULES: Record<string, unknown> = {
   '/src/ai/telemetry.ts': m35,
   '/src/app/router.ts': m36,
   '/src/assets/assetInfo.ts': m37,
-  '/src/assets/fileImport.ts': m38,
-  '/src/assets/graphicSoundRuntime.ts': m39,
-  '/src/assets/graphicSoundRuntimeV1.ts': m40,
-  '/src/assets/imageImport.ts': m41,
-  '/src/assets/productionSounds.ts': m42,
-  '/src/assets/soundAssets.ts': m43,
-  '/src/assets/svgImport.ts': m44,
-  '/src/audience/audienceBrand.ts': m45,
-  '/src/audience/audienceData.ts': m46,
-  '/src/audience/hostView.ts': m47,
-  '/src/audience/joinClient.ts': m48,
-  '/src/audience/joinQr.ts': m49,
-  '/src/audience/joinSurface.ts': m50,
-  '/src/audience/localAudience.ts': m51,
-  '/src/backend/accountLibrary.ts': m52,
-  '/src/backend/agentAccess.ts': m53,
-  '/src/backend/agentPackages.ts': m54,
-  '/src/backend/assets.ts': m55,
-  '/src/backend/auth.ts': m56,
-  '/src/backend/config.ts': m57,
-  '/src/backend/storage.ts': m58,
-  '/src/backend/supabase.ts': m59,
-  '/src/backend/supabaseProvider.ts': m60,
-  '/src/backend/sync.ts': m61,
-  '/src/backend/syncController.ts': m62,
-  '/src/backend/teamProductions.ts': m63,
-  '/src/backend/teams.ts': m64,
-  '/src/backend/unitPatch.ts': m65,
-  '/src/backend/username.ts': m66,
-  '/src/blocks/animData.ts': m67,
-  '/src/blocks/animEdit.ts': m68,
-  '/src/blocks/animEval.ts': m69,
-  '/src/blocks/animImport.ts': m70,
-  '/src/blocks/animMachine.ts': m71,
-  '/src/blocks/animMigration.ts': m72,
-  '/src/blocks/baseEdits.ts': m73,
-  '/src/blocks/behaviourLook.ts': m74,
-  '/src/blocks/compositionEdits.ts': m75,
-  '/src/blocks/designLayout.ts': m76,
-  '/src/blocks/edit.ts': m77,
-  '/src/blocks/editorAnimation.ts': m78,
-  '/src/blocks/editorImages.ts': m79,
-  '/src/blocks/editorLoops.ts': m80,
-  '/src/blocks/editorOut.ts': m81,
-  '/src/blocks/editorPaths.ts': m82,
-  '/src/blocks/lottieInsert.ts': m83,
-  '/src/blocks/machineEdit.ts': m84,
-  '/src/blocks/motionPresets.ts': m85,
-  '/src/blocks/presetApply.ts': m86,
-  '/src/blocks/presetRegistry.ts': m87,
-  '/src/blocks/productionSoundEdit.ts': m88,
-  '/src/blocks/svgIdentity.ts': m89,
-  '/src/bridge/bridgeApi.ts': m90,
-  '/src/community/packChecks.ts': m91,
-  '/src/community/packSources.ts': m92,
-  '/src/community/packStamp.ts': m93,
-  '/src/community/packs.ts': m94,
-  '/src/components/ExportWindow.tsx': m95,
-  '/src/components/PanelBoundary.tsx': m96,
-  '/src/components/editorFoundation/Canvas.tsx': m97,
-  '/src/components/editorFoundation/PreviewController.ts': m98,
-  '/src/components/editorFoundation/animationAuthoring.ts': m99,
-  '/src/components/editorFoundation/commandAdapter.ts': m100,
-  '/src/components/editorFoundation/commands.ts': m101,
-  '/src/components/editorFoundation/documentAdapter.ts': m102,
-  '/src/components/editorFoundation/openNewEditor.ts': m103,
-  '/src/components/editorFoundation/operations.ts': m104,
-  '/src/components/editorFoundation/proposals.ts': m105,
-  '/src/components/editorFoundation/protocol.ts': m106,
-  '/src/components/editorFoundation/session.ts': m107,
-  '/src/components/editorFoundation/timelineView.ts': m108,
-  '/src/components/editorFoundation/useArtworkGesture.ts': m109,
-  '/src/components/home/bringProduction.ts': m110,
-  '/src/components/home/exportAppearances.ts': m111,
-  '/src/components/home/liveDockHarness.tsx': m112,
-  '/src/components/home/measureCue.ts': m113,
-  '/src/components/home/useRundownAuthoring.ts': m114,
-  '/src/components/playoutKeys.ts': m115,
-  '/src/components/wizard/draft.ts': m116,
-  '/src/components/wizard/draft/core.ts': m117,
-  '/src/components/wizard/draft/template.ts': m118,
-  '/src/components/wizard/import/draft.ts': m119,
-  '/src/components/wizard/import/stageMeasure.ts': m120,
-  '/src/components/wizard/import/svgDefault.ts': m121,
-  '/src/components/wizard/template/kitPlan.ts': m122,
-  '/src/control/airState.ts': m123,
-  '/src/control/appearanceRuntime.ts': m124,
-  '/src/control/bookFile.ts': m125,
-  '/src/control/commandRoads.ts': m126,
-  '/src/control/controlModel.ts': m127,
-  '/src/control/controlPanelHtml.ts': m128,
-  '/src/control/cueAdjust.ts': m129,
-  '/src/control/cueBook.ts': m130,
-  '/src/control/cueFieldGroups.ts': m131,
-  '/src/control/cueStyle.ts': m132,
-  '/src/control/eventLog.ts': m133,
-  '/src/control/fileSource.ts': m134,
-  '/src/control/hostedControl.ts': m135,
-  '/src/control/hostedReceiver.ts': m136,
-  '/src/control/litNames.ts': m137,
-  '/src/control/liveData.ts': m138,
-  '/src/control/livePath.ts': m139,
-  '/src/control/matchClockWire.ts': m140,
-  '/src/control/ografContract.ts': m141,
-  '/src/control/outputRecovery.ts': m142,
-  '/src/control/payloadVersion.ts': m143,
-  '/src/control/playoutLink.ts': m144,
-  '/src/control/pretendBridge.ts': m145,
-  '/src/control/productionControllerHtml.ts': m146,
-  '/src/control/productionDataApi.ts': m147,
-  '/src/control/projectInstallation.ts': m148,
-  '/src/control/publishParts.ts': m149,
-  '/src/control/publishedRead.ts': m150,
-  '/src/control/publishedTidy.ts': m151,
-  '/src/control/resultStaging.ts': m152,
-  '/src/control/sessionWire.ts': m153,
-  '/src/control/sheetCues.ts': m154,
-  '/src/control/sourceMapping.ts': m155,
-  '/src/control/spaceMode.ts': m156,
-  '/src/control/webLockLead.ts': m157,
-  '/src/editor/commentVisibility.ts': m158,
-  '/src/export/noacgPackage.ts': m159,
-  '/src/export/registry.ts': m160,
-  '/src/export/selfContained.ts': m161,
-  '/src/export/showExport.ts': m162,
-  '/src/export/targets/casparcg.ts': m163,
-  '/src/export/targets/h2r.ts': m164,
-  '/src/export/targets/htmlOverlay.ts': m165,
-  '/src/export/targets/liveos.ts': m166,
-  '/src/export/targets/ograf.ts': m167,
-  '/src/export/targets/ografForeign.ts': m168,
-  '/src/export/targets/ografImport.ts': m169,
-  '/src/export/targets/ografSchema.ts': m170,
-  '/src/export/targets/spxStarter.ts': m171,
-  '/src/format/formatCode.ts': m172,
-  '/src/model/brand.ts': m173,
-  '/src/model/brandApplication.ts': m174,
-  '/src/model/contentHash.ts': m175,
-  '/src/model/cssVars.ts': m176,
-  '/src/model/cueClipboard.ts': m177,
-  '/src/model/durableStore.ts': m178,
-  '/src/model/editorOrganization.ts': m179,
-  '/src/model/fonts.ts': m180,
-  '/src/model/foreignPackage.ts': m181,
-  '/src/model/generationSpec.ts': m182,
-  '/src/model/googleFonts.ts': m183,
-  '/src/model/graphicDoc.ts': m184,
-  '/src/model/importTemplate.ts': m185,
-  '/src/model/keptWrite.ts': m186,
-  '/src/model/library.ts': m187,
-  '/src/model/obsScenes.ts': m188,
-  '/src/model/ografTyped.ts': m189,
-  '/src/model/outputSetup.ts': m190,
-  '/src/model/owedCueEdit.ts': m191,
-  '/src/model/ownReaderHolds.ts': m192,
-  '/src/model/packets.ts': m193,
-  '/src/model/pictureTrial.ts': m194,
-  '/src/model/prefs.ts': m195,
-  '/src/model/productionData.ts': m196,
-  '/src/model/productionState.ts': m197,
-  '/src/model/profile.ts': m198,
-  '/src/model/project.ts': m199,
-  '/src/model/projectFormat.ts': m200,
-  '/src/model/projectInstallation.ts': m201,
-  '/src/model/publishedRecord.ts': m202,
-  '/src/model/readyMemory.ts': m203,
-  '/src/model/rundownHistory.ts': m204,
-  '/src/model/serverTime.ts': m205,
-  '/src/model/shows.ts': m206,
-  '/src/model/slug.ts': m207,
-  '/src/model/spxDefinition.ts': m208,
-  '/src/model/structure.ts': m209,
-  '/src/model/svgGroupTransform.ts': m210,
-  '/src/model/taxonomy.ts': m211,
-  '/src/model/teamOutbox.ts': m212,
-  '/src/model/teamShows.ts': m213,
-  '/src/model/templateSet.ts': m214,
-  '/src/model/types.ts': m215,
-  '/src/model/videoTypes.ts': m216,
-  '/src/model/wizard.ts': m217,
-  '/src/ograf/starters.ts': m218,
-  '/src/output/foreignOgraf.ts': m219,
-  '/src/output/prepare.ts': m220,
-  '/src/output/stage.ts': m221,
-  '/src/packs/graphicsPack.ts': m222,
-  '/src/preview/composeDocument.ts': m223,
-  '/src/preview/previewProtocol.ts': m224,
-  '/src/render/limits.ts': m225,
-  '/src/render/schedule.ts': m226,
-  '/src/showchat/chatGraphicBlock.ts': m227,
-  '/src/store/docKindStore.ts': m228,
-  '/src/store/saveActions.ts': m229,
-  '/src/store/templateStore.ts': m230,
-  '/src/store/videoProjectStore.ts': m231,
-  '/src/templates/behaviours/clock.ts': m232,
-  '/src/templates/behaviours/registry.ts': m233,
-  '/src/templates/blank.ts': m234,
-  '/src/templates/catalog.ts': m235,
-  '/src/templates/cornerBug/index.ts': m236,
-  '/src/templates/defaultTemplate.ts': m237,
-  '/src/templates/gameTimers/index.ts': m238,
-  '/src/templates/importedDesign/creditsRoll.ts': m239,
-  '/src/templates/importedDesign/reimport.ts': m240,
-  '/src/templates/importedDesign/stretch.ts': m241,
-  '/src/templates/importedDesign/svg.ts': m242,
-  '/src/templates/infoCards/index.ts': m243,
-  '/src/templates/infographics/index.ts': m244,
-  '/src/templates/kit.ts': m245,
-  '/src/templates/lowerThirds/animPresets.ts': m246,
-  '/src/templates/lowerThirds/index.ts': m247,
-  '/src/templates/lowerThirds/lt01.ts': m248,
-  '/src/templates/packs.ts': m249,
-  '/src/templates/picture.ts': m250,
-  '/src/templates/quiz/index.ts': m251,
-  '/src/templates/scoreboards/index.ts': m252,
-  '/src/templates/search.ts': m253,
-  '/src/templates/shared/animRuntime.ts': m254,
-  '/src/templates/shared/animRuntimeLegacy.ts': m255,
-  '/src/templates/shared/base.ts': m256,
-  '/src/templates/shared/clock.ts': m257,
-  '/src/templates/shared/easeRuntime.ts': m258,
-  '/src/templates/shared/stageFit.ts': m259,
-  '/src/templates/shared/textFit.ts': m260,
-  '/src/templates/startingSoon/index.ts': m261,
-  '/src/templates/structuralAnchor.ts': m262,
-  '/src/templates/templateMeta.ts': m263,
-  '/src/templates/tickers/index.ts': m264,
-  '/src/templates/types/graphicType.ts': m265,
-  '/src/templates/types/neutralDesign.ts': m266,
-  '/src/templates/types/recipeTemplate.ts': m267,
-  '/src/templates/types/registry.ts': m268,
-  '/src/validation/clipBox.ts': m269,
-  '/src/validation/designRulesWarnings.ts': m270,
-  '/src/validation/fieldPaint.ts': m271,
-  '/src/validation/productionGate.ts': m272,
-  '/src/validation/publishGate.ts': m273,
-  '/src/validation/runtimeBench.ts': m274,
-  '/src/validation/stressValues.ts': m275,
-  '/src/validation/structuralIntentCheck.ts': m276,
-  '/src/validation/templateBench.ts': m277,
-  '/src/validation/validateTemplate.ts': m278,
-  '/src/video/bridgeRegistry.ts': m279,
-  '/src/video/compile.ts': m280,
-  '/src/video/hyperframes/bridge.ts': m281,
-  '/src/video/hyperframes/validate.ts': m282,
+  '/src/assets/embeddedMedia.ts': m38,
+  '/src/assets/fileImport.ts': m39,
+  '/src/assets/graphicSoundRuntime.ts': m40,
+  '/src/assets/graphicSoundRuntimeV1.ts': m41,
+  '/src/assets/imageImport.ts': m42,
+  '/src/assets/productionSounds.ts': m43,
+  '/src/assets/soundAssets.ts': m44,
+  '/src/assets/svgImport.ts': m45,
+  '/src/audience/audienceBrand.ts': m46,
+  '/src/audience/audienceData.ts': m47,
+  '/src/audience/hostView.ts': m48,
+  '/src/audience/joinClient.ts': m49,
+  '/src/audience/joinQr.ts': m50,
+  '/src/audience/joinSurface.ts': m51,
+  '/src/audience/localAudience.ts': m52,
+  '/src/backend/accountLibrary.ts': m53,
+  '/src/backend/agentAccess.ts': m54,
+  '/src/backend/agentPackages.ts': m55,
+  '/src/backend/assets.ts': m56,
+  '/src/backend/auth.ts': m57,
+  '/src/backend/config.ts': m58,
+  '/src/backend/storage.ts': m59,
+  '/src/backend/supabase.ts': m60,
+  '/src/backend/supabaseProvider.ts': m61,
+  '/src/backend/sync.ts': m62,
+  '/src/backend/syncController.ts': m63,
+  '/src/backend/teamProductions.ts': m64,
+  '/src/backend/teams.ts': m65,
+  '/src/backend/unitPatch.ts': m66,
+  '/src/backend/username.ts': m67,
+  '/src/blocks/animData.ts': m68,
+  '/src/blocks/animEdit.ts': m69,
+  '/src/blocks/animEval.ts': m70,
+  '/src/blocks/animImport.ts': m71,
+  '/src/blocks/animMachine.ts': m72,
+  '/src/blocks/animMigration.ts': m73,
+  '/src/blocks/baseEdits.ts': m74,
+  '/src/blocks/behaviourLook.ts': m75,
+  '/src/blocks/compositionEdits.ts': m76,
+  '/src/blocks/designLayout.ts': m77,
+  '/src/blocks/edit.ts': m78,
+  '/src/blocks/editorAnimation.ts': m79,
+  '/src/blocks/editorImages.ts': m80,
+  '/src/blocks/editorLoops.ts': m81,
+  '/src/blocks/editorOut.ts': m82,
+  '/src/blocks/editorPaths.ts': m83,
+  '/src/blocks/lottieInsert.ts': m84,
+  '/src/blocks/machineEdit.ts': m85,
+  '/src/blocks/motionPresets.ts': m86,
+  '/src/blocks/presetApply.ts': m87,
+  '/src/blocks/presetRegistry.ts': m88,
+  '/src/blocks/productionSoundEdit.ts': m89,
+  '/src/blocks/svgIdentity.ts': m90,
+  '/src/bridge/bridgeApi.ts': m91,
+  '/src/community/packChecks.ts': m92,
+  '/src/community/packSources.ts': m93,
+  '/src/community/packStamp.ts': m94,
+  '/src/community/packs.ts': m95,
+  '/src/components/ExportWindow.tsx': m96,
+  '/src/components/PanelBoundary.tsx': m97,
+  '/src/components/editorFoundation/Canvas.tsx': m98,
+  '/src/components/editorFoundation/PreviewController.ts': m99,
+  '/src/components/editorFoundation/animationAuthoring.ts': m100,
+  '/src/components/editorFoundation/commandAdapter.ts': m101,
+  '/src/components/editorFoundation/commands.ts': m102,
+  '/src/components/editorFoundation/documentAdapter.ts': m103,
+  '/src/components/editorFoundation/openNewEditor.ts': m104,
+  '/src/components/editorFoundation/operations.ts': m105,
+  '/src/components/editorFoundation/proposals.ts': m106,
+  '/src/components/editorFoundation/protocol.ts': m107,
+  '/src/components/editorFoundation/session.ts': m108,
+  '/src/components/editorFoundation/timelineView.ts': m109,
+  '/src/components/editorFoundation/useArtworkGesture.ts': m110,
+  '/src/components/home/bringProduction.ts': m111,
+  '/src/components/home/exportAppearances.ts': m112,
+  '/src/components/home/liveDockHarness.tsx': m113,
+  '/src/components/home/measureCue.ts': m114,
+  '/src/components/home/useRundownAuthoring.ts': m115,
+  '/src/components/playoutKeys.ts': m116,
+  '/src/components/wizard/draft.ts': m117,
+  '/src/components/wizard/draft/core.ts': m118,
+  '/src/components/wizard/draft/template.ts': m119,
+  '/src/components/wizard/import/draft.ts': m120,
+  '/src/components/wizard/import/stageMeasure.ts': m121,
+  '/src/components/wizard/import/svgDefault.ts': m122,
+  '/src/components/wizard/template/kitPlan.ts': m123,
+  '/src/control/airState.ts': m124,
+  '/src/control/appearanceRuntime.ts': m125,
+  '/src/control/bookFile.ts': m126,
+  '/src/control/commandRoads.ts': m127,
+  '/src/control/controlModel.ts': m128,
+  '/src/control/controlPanelHtml.ts': m129,
+  '/src/control/cueAdjust.ts': m130,
+  '/src/control/cueBook.ts': m131,
+  '/src/control/cueFieldGroups.ts': m132,
+  '/src/control/cueStyle.ts': m133,
+  '/src/control/eventLog.ts': m134,
+  '/src/control/fileSource.ts': m135,
+  '/src/control/hostedControl.ts': m136,
+  '/src/control/hostedReceiver.ts': m137,
+  '/src/control/litNames.ts': m138,
+  '/src/control/liveData.ts': m139,
+  '/src/control/livePath.ts': m140,
+  '/src/control/matchClockWire.ts': m141,
+  '/src/control/ografContract.ts': m142,
+  '/src/control/outputRecovery.ts': m143,
+  '/src/control/payloadVersion.ts': m144,
+  '/src/control/playoutLink.ts': m145,
+  '/src/control/pretendBridge.ts': m146,
+  '/src/control/productionControllerHtml.ts': m147,
+  '/src/control/productionDataApi.ts': m148,
+  '/src/control/projectInstallation.ts': m149,
+  '/src/control/publishParts.ts': m150,
+  '/src/control/publishedRead.ts': m151,
+  '/src/control/publishedTidy.ts': m152,
+  '/src/control/resultStaging.ts': m153,
+  '/src/control/sessionWire.ts': m154,
+  '/src/control/sheetCues.ts': m155,
+  '/src/control/sourceMapping.ts': m156,
+  '/src/control/spaceMode.ts': m157,
+  '/src/control/webLockLead.ts': m158,
+  '/src/editor/commentVisibility.ts': m159,
+  '/src/export/noacgPackage.ts': m160,
+  '/src/export/registry.ts': m161,
+  '/src/export/selfContained.ts': m162,
+  '/src/export/showExport.ts': m163,
+  '/src/export/targets/casparcg.ts': m164,
+  '/src/export/targets/h2r.ts': m165,
+  '/src/export/targets/htmlOverlay.ts': m166,
+  '/src/export/targets/liveos.ts': m167,
+  '/src/export/targets/ograf.ts': m168,
+  '/src/export/targets/ografForeign.ts': m169,
+  '/src/export/targets/ografImport.ts': m170,
+  '/src/export/targets/ografSchema.ts': m171,
+  '/src/export/targets/spxStarter.ts': m172,
+  '/src/format/formatCode.ts': m173,
+  '/src/model/brand.ts': m174,
+  '/src/model/brandApplication.ts': m175,
+  '/src/model/contentHash.ts': m176,
+  '/src/model/cssVars.ts': m177,
+  '/src/model/cueClipboard.ts': m178,
+  '/src/model/durableStore.ts': m179,
+  '/src/model/editorOrganization.ts': m180,
+  '/src/model/fonts.ts': m181,
+  '/src/model/foreignPackage.ts': m182,
+  '/src/model/generationSpec.ts': m183,
+  '/src/model/googleFonts.ts': m184,
+  '/src/model/graphicDoc.ts': m185,
+  '/src/model/importTemplate.ts': m186,
+  '/src/model/keptWrite.ts': m187,
+  '/src/model/library.ts': m188,
+  '/src/model/obsScenes.ts': m189,
+  '/src/model/ografTyped.ts': m190,
+  '/src/model/outputSetup.ts': m191,
+  '/src/model/owedCueEdit.ts': m192,
+  '/src/model/ownReaderHolds.ts': m193,
+  '/src/model/packets.ts': m194,
+  '/src/model/pictureTrial.ts': m195,
+  '/src/model/prefs.ts': m196,
+  '/src/model/productionData.ts': m197,
+  '/src/model/productionState.ts': m198,
+  '/src/model/profile.ts': m199,
+  '/src/model/project.ts': m200,
+  '/src/model/projectFormat.ts': m201,
+  '/src/model/projectInstallation.ts': m202,
+  '/src/model/publishedRecord.ts': m203,
+  '/src/model/readyMemory.ts': m204,
+  '/src/model/rundownHistory.ts': m205,
+  '/src/model/serverTime.ts': m206,
+  '/src/model/shows.ts': m207,
+  '/src/model/slug.ts': m208,
+  '/src/model/spxDefinition.ts': m209,
+  '/src/model/structure.ts': m210,
+  '/src/model/svgGroupTransform.ts': m211,
+  '/src/model/taxonomy.ts': m212,
+  '/src/model/teamOutbox.ts': m213,
+  '/src/model/teamShows.ts': m214,
+  '/src/model/templateSet.ts': m215,
+  '/src/model/types.ts': m216,
+  '/src/model/videoTypes.ts': m217,
+  '/src/model/wizard.ts': m218,
+  '/src/ograf/starters.ts': m219,
+  '/src/output/foreignOgraf.ts': m220,
+  '/src/output/prepare.ts': m221,
+  '/src/output/stage.ts': m222,
+  '/src/packs/graphicsPack.ts': m223,
+  '/src/preview/composeDocument.ts': m224,
+  '/src/preview/previewProtocol.ts': m225,
+  '/src/render/limits.ts': m226,
+  '/src/render/schedule.ts': m227,
+  '/src/showchat/chatGraphicBlock.ts': m228,
+  '/src/store/docKindStore.ts': m229,
+  '/src/store/saveActions.ts': m230,
+  '/src/store/templateStore.ts': m231,
+  '/src/store/videoProjectStore.ts': m232,
+  '/src/templates/behaviours/clock.ts': m233,
+  '/src/templates/behaviours/registry.ts': m234,
+  '/src/templates/blank.ts': m235,
+  '/src/templates/catalog.ts': m236,
+  '/src/templates/cornerBug/index.ts': m237,
+  '/src/templates/defaultTemplate.ts': m238,
+  '/src/templates/gameTimers/index.ts': m239,
+  '/src/templates/importedDesign/creditsRoll.ts': m240,
+  '/src/templates/importedDesign/reimport.ts': m241,
+  '/src/templates/importedDesign/stretch.ts': m242,
+  '/src/templates/importedDesign/svg.ts': m243,
+  '/src/templates/infoCards/index.ts': m244,
+  '/src/templates/infographics/index.ts': m245,
+  '/src/templates/kit.ts': m246,
+  '/src/templates/lowerThirds/animPresets.ts': m247,
+  '/src/templates/lowerThirds/index.ts': m248,
+  '/src/templates/lowerThirds/lt01.ts': m249,
+  '/src/templates/packs.ts': m250,
+  '/src/templates/picture.ts': m251,
+  '/src/templates/quiz/index.ts': m252,
+  '/src/templates/scoreboards/index.ts': m253,
+  '/src/templates/search.ts': m254,
+  '/src/templates/shared/animRuntime.ts': m255,
+  '/src/templates/shared/animRuntimeLegacy.ts': m256,
+  '/src/templates/shared/base.ts': m257,
+  '/src/templates/shared/clock.ts': m258,
+  '/src/templates/shared/easeRuntime.ts': m259,
+  '/src/templates/shared/stageFit.ts': m260,
+  '/src/templates/shared/textFit.ts': m261,
+  '/src/templates/startingSoon/index.ts': m262,
+  '/src/templates/structuralAnchor.ts': m263,
+  '/src/templates/templateMeta.ts': m264,
+  '/src/templates/tickers/index.ts': m265,
+  '/src/templates/types/graphicType.ts': m266,
+  '/src/templates/types/neutralDesign.ts': m267,
+  '/src/templates/types/recipeTemplate.ts': m268,
+  '/src/templates/types/registry.ts': m269,
+  '/src/validation/clipBox.ts': m270,
+  '/src/validation/designRulesWarnings.ts': m271,
+  '/src/validation/fieldPaint.ts': m272,
+  '/src/validation/productionGate.ts': m273,
+  '/src/validation/publishGate.ts': m274,
+  '/src/validation/runtimeBench.ts': m275,
+  '/src/validation/stressValues.ts': m276,
+  '/src/validation/structuralIntentCheck.ts': m277,
+  '/src/validation/templateBench.ts': m278,
+  '/src/validation/validateTemplate.ts': m279,
+  '/src/video/bridgeRegistry.ts': m280,
+  '/src/video/compile.ts': m281,
+  '/src/video/hyperframes/bridge.ts': m282,
+  '/src/video/hyperframes/validate.ts': m283,
 };
 
 export const LAZY: Record<string, () => Promise<unknown>> = {

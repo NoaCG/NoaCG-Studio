@@ -79,6 +79,26 @@ export function liftEmbeddedMedia(template: SpxTemplate): SpxTemplate {
   return comesBack ? lifted : template;
 }
 
+/** A data URL that decodes and encodes back to the same text, as a stored file must: storage, a ZIP
+ *  and the content names on the server all read the payload, where an exporter's line breaks and
+ *  entities would damage it or give it another name. */
+function isCanonicalDataUrl(url: string): boolean {
+  const payload = /^data:[a-z0-9/+.-]+;base64,([A-Za-z0-9+/]+={0,2})$/.exec(url)?.[1];
+  if (!payload) return false;
+  try {
+    return btoa(atob(payload)) === payload;
+  } catch {
+    return false;
+  }
+}
+
+/** `template` as a saved record keeps it: lifted as a publish lifts it, or as it was when a file
+ *  taken out would not be a sound one. */
+export function liftEmbeddedMediaToKeep(template: SpxTemplate): SpxTemplate {
+  const lifted = liftEmbeddedMedia(template);
+  return lifted.assets.slice(template.assets.length).every((a) => typeof a.data === 'string' && isCanonicalDataUrl(a.data)) ? lifted : template;
+}
+
 /** The pictures and fonts still written into the code, in bytes: in a script, or in a form
  *  `liftEmbeddedMedia` does not take. */
 export function embeddedMediaBytes(template: Pick<SpxTemplate, 'html' | 'css' | 'js'>): number {
