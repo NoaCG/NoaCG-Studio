@@ -38,7 +38,7 @@ async function packaged(page: Page, last = 'Final'): Promise<Map<string, string>
     const [score, semi, strap] = show().cues!;
     shows.updateShowCue(id, score.id, { label: 'Kick-off', values: { ...score.values, ...names } });
     shows.updateShowCue(id, semi.id, { label: 'Semi' });
-    shows.updateShowCue(id, strap.id, { label: 'Anna' });
+    shows.updateShowCue(id, strap.id, { label: last === 'Final' ? 'Anna' : last });
     shows.addShowCue(id, semi.sourceId, { label: last });
     const final = show().cues!.find((c) => c.label === last)!;
     let profile = [final, semi, strap].reduce((p, c) => withPinnedItem(p, { kind: 'cue', id: c.id }, true), undefined as ReturnType<typeof withPinnedItem> | undefined);
@@ -317,6 +317,10 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
     await expect(a.state).toHaveText('On air');
     await expect(ctl.locator('#v-take')).toContainText('TAKE OFF');
     expect(await places(), `${width}: nothing moves, the card or the buttons beside TAKE`).toEqual(off);
+    // Nor when a second graphic, with a long name, joins it.
+    await ctl.getByTestId('pin-play').click();
+    await expect(ctl.getByTestId('pin-state')).toHaveText('On air');
+    expect(await places(), `${width}: nor with two on air`).toEqual(off);
     const outside = await ctl.evaluate(() =>
       Array.from(document.querySelectorAll('.pd-card')).flatMap((c) => {
         const box = c.getBoundingClientRect();
@@ -331,7 +335,8 @@ test('the card fits a big screen, a laptop and a phone, on air and off', async (
     expect(await ctl.evaluate(() => document.querySelector('main')!.scrollWidth - innerWidth), `${width}: no sideways scroll`).toBeLessThanOrEqual(0);
     await expect(ctl.locator('#v-allout'), `${width}: a long show name leaves All out in the window`).toBeInViewport({ ratio: 1 });
     if (width <= 375) expect((await a.plus.boundingBox())!.height, 'a finger’s height').toBeGreaterThanOrEqual(40);
-    await a.out.click();
+    await ctl.locator('#v-allout').click();
     await expect(a.state).toHaveText('Off air');
+    await expect(ctl.getByTestId('pin-state')).toHaveText('Off air');
   }
 });

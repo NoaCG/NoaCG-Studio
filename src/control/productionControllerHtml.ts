@@ -226,7 +226,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
        red one - auto-placement would drop it wherever its DOM position landed. */
     .stagehead .verbs .take { grid-area:1 / 1 / 2 / 3; }
     .stagehead .verbs button { min-height:40px; justify-content:center; gap:6px; }
-    .stagehead .onair-line { grid-column:1 / -1; margin-left:0; margin-top:2px; white-space:normal;
+    .stagehead .onair-line { grid-column:1 / -1; margin-top:2px;
       text-align:center; }
   }
 
@@ -281,7 +281,8 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
   .verbs .take.preview { background:rgba(246,166,35,.12); border-color:rgba(246,166,35,.75); color:#f8c675; }
   .verbs .take.preview:hover:not(:disabled) { background:rgba(246,166,35,.2); }
   .verbs .take.preview kbd { background:rgba(0,0,0,.22); border-color:rgba(246,166,35,.45); color:#f8c675; }
-  .onair-line { margin-left:auto; font-size:12px; color:var(--dim); white-space:nowrap; }
+  /* One line however much is up, cut at its end: a second one would push the cards down under a press. */
+  .onair-line { flex:1 1 9em; min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:right; font-size:12px; color:var(--dim); white-space:nowrap; }
   .onair-line b { color:var(--air); font-weight:600; }
   /* The SPACE-mode checkbox, beside the key it changes; the on-air line's size and colour. */
   .space-mode { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--dim);
@@ -298,7 +299,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload, cardC
   .ed-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:9px; }
   .ed-kicker { font-family:var(--mono); font-size:10.5px; letter-spacing:.14em; color:var(--amber); white-space:nowrap; }
   .editor.live .ed-kicker { color:var(--air); }
-  .ed-name { font-size:14px; font-weight:600; }
+  .ed-name { min-width:0; overflow-wrap:anywhere; font-size:14px; font-weight:600; }
   .ed-fate { font-size:12px; color:var(--dim); }
   /* TOO LONG TO FIT. Red, not the amber beside it: an unsent change is a step still to take,
      this is the picture already being wrong. */
@@ -383,7 +384,7 @@ ${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*
   .events button.pick-option.active { border-color:var(--amber); color:var(--amber); }
 
   /* Activity: one collapsed line. */
-  .feed { flex:none; font-size:12.5px; color:var(--dim); padding-bottom:12px; }
+  .feed { flex:none; overflow-wrap:anywhere; font-size:12.5px; color:var(--dim); padding-bottom:12px; }
   .feed summary { cursor:pointer; padding:2px 0; }
   .feed div { padding:1px 0; }
   .feed .t { font-family:var(--mono); font-size:11px; color:#5c6371; margin-right:8px; }
@@ -2165,6 +2166,7 @@ function paint() {
   document.getElementById('live-line').innerHTML = pgmNames.length
     ? 'on air: <b>● ' + esc(pgmNames.join(' · ')) + '</b>'
     : bootLog ? '' : '○ nothing on air';
+  document.getElementById('live-line').title = pgmNames.join(' · ');
   document.getElementById('v-allout').disabled = !relayOk;
   // The toggle's faces, painted from the same decision the key runs.
   var selLive = !!(sel && pgmLive[sel.graphic] === sel.id);
