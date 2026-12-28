@@ -241,13 +241,15 @@ export function phoneStopOf(marks: readonly PhoneMark[], graphics: readonly stri
   return marks.find((m) => graphics.some((graphic) => m.up?.[graphic] !== undefined));
 }
 
-/** What the page's one line says about its presses, or null. The newest one not confirmed is named. */
-export function phonePressLine(marks: readonly PhoneMark[]): string | null {
+/** What the page's one line says about its presses, or null. The newest one not confirmed is named.
+ *  `waits`: a Play of the graphic is held, because the one before may still land (takesOut.ts). */
+export function phonePressLine(marks: readonly PhoneMark[], waits: (graphic: string) => boolean = () => false): string | null {
   const unsure = marks.filter((m) => m.state === 'unconfirmed');
   const last = unsure[unsure.length - 1];
   if (!last) return null;
   const what = last.kind === 'all' ? 'All out' : last.kind === 'out' ? `Out, ${last.label}` : last.label;
-  return `Not confirmed: ${what}. Look at the output.`;
+  const held = last.kind === 'play' && waits(last.graphic!) ? ' Play is back within 30 seconds.' : '';
+  return `Not confirmed: ${what}. Look at the output.${held}`;
 }
 
 export interface Hold {

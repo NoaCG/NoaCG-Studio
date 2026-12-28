@@ -34,8 +34,11 @@
      `hidden` that `.app` sets: a `hidden` box is still a scroll container that
      `scrollIntoView` or a focus change can scroll by script, which would move everything in
      it. A `clip` box cannot be scrolled by anything. */
-  height: calc(100vh - var(--account-notice-height, 0px));
-  height: calc(100dvh - var(--account-notice-height, 0px));
+  height: calc(100vh - var(--notice-height));
+  height: calc(100dvh - var(--notice-height));
+  /* On a phone `.app` is as tall as the window at least, which would put the verbs under a notice. */
+  min-height: 0;
+  padding-bottom: 0;
   overflow: clip;
   /* The header's own height. */
   --pd-header-h: 50px;
@@ -3407,4 +3410,6 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pic-editor input:focus { z-index: 2; border-color: var(--accent); background: var(--bg); color: var(--text); font-size: min(var(--size), 26px); width: max(var(--wide), var(--typed)); }
 .pic-editor p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 0 16px; text-align: center; color: var(--text-dim); }
 .pic-going { position: absolute; z-index: 3; left: 10px; bottom: 8px; padding: 3px 9px; border-radius: 6px; background: var(--bg); color: var(--accent); font-size: 12px; }
-.typing-gone { position: fixed; left: 50%; bottom: 24px; z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }
+.typing-gone { position: fixed; left: 50%; bottom: calc(24px + var(--notice-height)); z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }
+/* On a phone the production page's verbs stand there, so it goes under the header. */
+@media (max-width: 900px) { .typing-gone { top: 52px; bottom: auto; } }

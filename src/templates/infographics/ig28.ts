@@ -100,8 +100,9 @@ export const ig28: TemplateVariant = defineInfographicVariant(
   font-size: calc(20px * var(--scale) * var(--type-scale));  /* clearly subordinate */
   font-weight: 600;                /* semibold — present without shouting */
   color: var(--text-dim);          /* dimmed — never full accent twice in one header */
-  white-space: nowrap;             /* "Group 1" stays on one line */
-  text-wrap: nowrap;               /* the longhand that beats the assembler's \`balance\` */
+  max-width: 60%;                  /* past this it wraps, so the heading keeps a column */
+  white-space: normal;             /* "Group 1" still stays on one line */
+  text-align: right;               /* wrapped rows keep to the panel's right edge */
 }
 
 /* The rule — a glass keyline under the header. */

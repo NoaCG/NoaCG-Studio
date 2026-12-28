@@ -6889,7 +6889,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const stopping: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => m.up));
     const shown = new Set([...blockViews.map((b) => b.graphic), ...own.filter((r) => r.row.live || stopping[r.graphic] === r.row.id).map((r) => r.graphic)]);
     const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping)])].filter((g) => !shown.has(g));
-    const unsure = phonePressLine(phoneState.marks);
+    const unsure = phonePressLine(phoneState.marks, (g) => takesNow.has(g));
     // What went wrong last comes before an older press that was not confirmed: each press clears the note.
     const wrong = note && !note.startsWith('✓') ? note : null;
     const text = phoneAway ?? (airing ? (wrong ?? unsure ?? note) : 'Checking what is on air.');

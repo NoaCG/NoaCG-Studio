@@ -154,7 +154,6 @@ ${maskLines([maskLine('lower-third', o, 3, 'lower-third-publication', '        '
   display: flex;  /* so the publication centres against the byline, while the RULE stretches */
   flex-direction: column;  /* one line, but it may wrap to two */
   justify-content: center;  /* the masthead sits on the byline block's centre line */
-  min-width: 0;  /* the folio may shrink rather than push the strap off frame */
   max-width: calc(300px * var(--scale));  /* a long masthead wraps inside its own column */
   margin-top: calc(10px * var(--scale));  /* the two columns start on the same line */
   margin-left: calc(30px * var(--scale));  /* the gutter between the byline and the rule */
@@ -178,7 +177,13 @@ ${maskLines([maskLine('lower-third', o, 3, 'lower-third-publication', '        '
   display: none;  /* an empty field takes no space at all */
 }
 
-${keepWordsWholeCss('lower-third', 'lower-third-writer')}`,
+${keepWordsWholeCss('lower-third', 'lower-third-writer')}
+
+/* The publication beside it keeps its longest word whole too, held by the column's max-width. */
+.lower-third-mask > .lower-third-publication {
+  overflow-wrap: break-word;       /* the longest word is the column's minimum */
+  max-width: 100%;                 /* never wider than its mask */
+}`,
     hasAccent: true,
   }),
 );

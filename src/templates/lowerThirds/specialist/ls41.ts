@@ -22,6 +22,8 @@
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
 import { defineVariant } from '../shared';
+import { keepWordsWholeCss } from '../../shared/standard';
+import { keepWordsFitJs } from '../../shared/keepWords';
 import { slot } from './shared';
 
 export const ls41: TemplateVariant = defineVariant(
@@ -197,7 +199,11 @@ ${slot(o, 2, 'lower-third-extra', '      ')}
   text-transform: uppercase;       /* reads as a status stamp, whatever they type */
   color: var(--accent-ink);        /* the dark-on-accent ink token */
   white-space: nowrap;             /* the chip never wraps */
-}`,
+}
+
+/* A long handle comes down in size before it breaks in two; the layout keeps its measure. */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
+      runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
       hasAccent: true,
     };
   },

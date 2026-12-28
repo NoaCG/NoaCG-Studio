@@ -1,7 +1,7 @@
 /* THE PHONE PAGE (#/phone/<id>, docs/work-specs/phone-page/spec.md): one column, a head and a foot that
    stay, and what was pinned between them. Every button is at least 44 px both ways. */
 .phone {
-  height: 100dvh;
+  height: calc(100dvh - var(--notice-height));
   display: flex;
   flex-direction: column;
   background: var(--bg);
