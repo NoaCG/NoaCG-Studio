@@ -1051,7 +1051,7 @@ try {
   await window.click('#style');
   await window.click('#styles label:has-text("Bold")');
   await window.click('#styles label:has-text("Alive")');
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
   await see('1b style');
   await window.keyboard.press('Escape');
 
@@ -1212,7 +1212,7 @@ try {
   await window.waitForSelector('text=Not allowed');
   assert.equal(await window.inputValue('#message'), 'Not sent yet');
   await window.fill('#message', '');
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);
     const { redo } = await view();

@@ -42,7 +42,7 @@ Everything below is a derived choice.
 - **S1.** The plan of a show is `rundown.json` in the project, in the format of `noacg save --rundown`. There is no
   second list and no new format. Undo, the agents and "Add to Studio" already use this file.
 - **S2.** An agent that is asked for several graphics of one show writes the file first, with every graphic it is going to
-  make, and then makes them. The first message of a conversation says so in one sentence and names
+  make, and then makes them. The first message of a conversation says so in a few sentences and names
   `noacg docs show`. This is a help and no condition: the rules below work on whatever the file holds.
   With three or more new graphics the agent ends its turn after the file. When two or more new graphics are planned then and
   the message made no graphic, Creator shows the list and asks once whether it is right, in Ask and in Auto. The answer

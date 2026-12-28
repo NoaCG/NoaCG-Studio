@@ -87,6 +87,18 @@ test('the person changes and removes rules by hand, and an agent hears that the 
   assert.doesNotMatch(heard('two').join(), /no house rules now/);
 });
 
+test('a rule stays as it was typed, and the rules stay in the window while an agent works', async () => {
+  for (const rule of ['#ff6600 is the accent color', '-5 is written with a minus', 'x'.repeat(320)]) await bench.house.set(null, rule);
+  await bench.house.set('x'.repeat(320), `${'x'.repeat(320)}y`);
+  const rules = ['#ff6600 is the accent color', '-5 is written with a minus', `${'x'.repeat(320)}y`];
+  assert.deepEqual((await now()).rules, rules);
+  const sent = bench.send(`Write material/rules.md: - ${CAPITALS}`);
+  const seen = new Set();
+  while (!seen.has(CAPITALS)) { seen.add((await now()).rules.join()); await new Promise((resolve) => { setTimeout(resolve, 1); }); }
+  await sent;
+  assert.deepEqual([...seen], [rules.join(), CAPITALS]);
+});
+
 test('rules that came with the folder count only after the person took them', async () => {
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   fs.writeFileSync(file(), '- Only red\n');

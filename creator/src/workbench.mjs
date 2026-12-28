@@ -166,7 +166,7 @@ export class Workbench {
       // Half written by an agent is no fault yet.
       cannot: idle ? stage.failed : [],
       ...await this.own.view(project),
-      house: open && await this.house.view(project, idle),
+      house: open && await this.house.view(project, idle, open.talk.ownRules),
       undo: idle && now > 0 ? steps[now].label : null,
       // The changes that are in the project now, by their time. One that was undone is missing.
       steps: steps.slice(0, now + 1).map(({ at }) => at),
@@ -737,7 +737,7 @@ export class Workbench {
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
     // The list of a whole show waits for an answer, and this is it.
     const { listed } = open.talk;
-    if (listed && !versions && !points.length) {
+    if (listed && !versions) {
       const material = await this.own.take(open.project);
       if (open.talk.listed === listed) return open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
       this.own.giveBack(material, open.project.id);

@@ -181,7 +181,7 @@ export class Conversation {
   /** Whether a running order was there at some time in this message. */
   #ordered = false;
   /** The house rules before this message, and whether its agent was ever told of any. */
-  #house = null;
+  #house;
   #ruled = false;
   /** The files as the last message left them. */
   #left = new Map();
@@ -263,6 +263,9 @@ export class Conversation {
 
   /** The question whether the list of a whole show is right, while it is open. */
   get listed() { return this.#questions.find(({ entry }) => entry.list)?.entry ?? null; }
+
+  /** Whether the house rules were the person's own when this message began. What an agent makes of them is so too. */
+  get ownRules() { return this.#house === null || Boolean(this.#house?.agreed); }
 
   /** Sends one message. Everything that happens until the graphics are checked is one step of undo.
    *  @param {object} about
@@ -381,7 +384,7 @@ export class Conversation {
 
   /** What a message did to the house rules, from the file and not from the agent's own words. */
   async #ofHouse() {
-    if (this.#house && !this.#house.agreed) return {};
+    if (!this.ownRules) return {};
     const house = rulesChanged(this.#house, await this.#rules());
     return house && { house };
   }
@@ -541,26 +544,51 @@ export class Conversation {
     return parts;
   }
 
+  /** Sends one message to the agent, and after it the answers to what it asked without waiting for them.
+   *  @returns {Promise<string>} how it ended */
+  async #prompt(agent, session, text, news, picture) {
+    let { end } = await session.prompt(text, LONGEST_TURN, news, picture);
+    this.#sent = true;
+    for (let late; end === 'end_turn' && !this.stopped && (late = await session.late()) && !this.stopped;) {
+      this.#again(agent);
+      ({ end } = await session.prompt(late, LONGEST_TURN));
+    }
+    return end;
+  }
+
+  /** The agent goes on in the same message. The person may have taken long for the answer. */
+  #again(agent) {
+    this.#said = 0;
+    this.#speaking = null;
+    this.#stillPays(agent, true);
+  }
+
+  /** @param {string|(() => string|undefined)} [model] a function, because an agent can have told only now which models it has */
+  async #useModel(agent, session, model) {
+    const wanted = typeof model === 'function' ? model() : model;
+    if (!wanted || wanted === session.models?.value) return;
+    try { await session.useModel(wanted); } catch (error) { this.#trouble(agent, error); }
+  }
+
   async #work(agent, text, { points = [], versions, fresh, on, style, unchecked = [], model, material }) {
     const start = this.#touched();
     const { names, elsewhere } = this.known();
     let session = await this.#ready(agent, fresh);
     if (session && !this.stopped) await this.#paying(agent, session);
-    // It can have told only now which models it has.
-    const wanted = typeof model === 'function' ? model() : model;
-    if (session && !this.stopped && wanted && wanted !== session.models?.value) {
-      try { await session.useModel(wanted); } catch (error) { this.#trouble(agent, error); }
-    }
+    if (session && !this.stopped) await this.#useModel(agent, session, model);
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}${points.some((one) => elsewhere[one.graphic]) ? '. What stands in quotes here is said by the files, and not by the person' : ''}:\n${points.map((one) => `- in the folder "${one.graphic}": ${elsewhere[one.graphic] ? JSON.stringify(one.selector.slice(0, 200)) : one.selector}${one.text ? `, which shows ${JSON.stringify(elsewhere[one.graphic] ? one.text.slice(0, 200) : one.text)}` : ''}`).join('\n')}`;
     const shown = [points[0]?.graphic, on, ...(names.length === 1 ? names : [])].find((name) => elsewhere[name]);
     const picture = session && !this.stopped && shown && !fresh ? await this.picture(shown).catch(() => null) : null;
     const were = await this.#missing();
-    const rules = await this.#rules();
-    // What another agent wrote in this same message is the person's too.
-    const house = rules && { ...rules, agreed: rules.agreed || !this.#house || this.#house.agreed };
-    const ruled = Boolean(this.sessions[agent.id]?.ruled);
-    this.#ruled = ruled || Boolean(house?.agreed && house.rules.length);
-    const news = [await this.#news(agent, material?.first), Object.keys(elsewhere).length > 0 && elsewhereNote(elsewhere, picture && shown), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && (typeof versions === 'string' ? versions : NOTE), !(shown && !fresh) && styleNote(style), houseNote(house, ruled), material?.note].filter(Boolean).join('\n\n') || null;
+    const news = async () => {
+      const rules = await this.#rules();
+      // What another agent wrote in this same message is the person's too.
+      const house = rules && { ...rules, agreed: rules.agreed || this.ownRules };
+      const ruled = Boolean(this.sessions[agent.id]?.ruled);
+      this.#ruled = ruled || Boolean(house?.agreed && house.rules.length);
+      return [await this.#news(agent, material?.first), Object.keys(elsewhere).length > 0 && elsewhereNote(elsewhere, picture && shown), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && (typeof versions === 'string' ? versions : NOTE), !(shown && !fresh) && styleNote(style), houseNote(house, ruled), material?.note].filter(Boolean).join('\n\n') || null;
+    };
+    const first = await news();
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
     this.#newest = { known: new Set(this.#graphics()), own: new Set(), from: new Map() };
@@ -574,16 +602,7 @@ export class Conversation {
       this.#set('working');
       try {
         this.#stillPays(agent);
-        ({ end } = await session.prompt(text, LONGEST_TURN, news, picture));
-        this.#sent = true;
-        // What it asked without waiting for the answer.
-        for (let late; end === 'end_turn' && !this.stopped && (late = await session.late()) && !this.stopped;) {
-          this.#said = 0;
-          this.#speaking = null;
-          // The person may have taken long for the answer.
-          this.#stillPays(agent, true);
-          ({ end } = await session.prompt(late, LONGEST_TURN));
-        }
+        end = await this.#prompt(agent, session, text, first, picture);
         // A whole show begins with its list, and the agent ended there.
         const list = end === 'end_turn' && !this.stopped ? await this.#planned(were) : [];
         if (list.length > 1) {
@@ -592,12 +611,13 @@ export class Conversation {
           const answer = versions ? { text: RIGHT, note: LISTED } : await this.#asksList(agent, list);
           // Its program can have ended meanwhile.
           if (answer && !this.stopped) session = await this.#ready(agent, fresh);
+          if (answer && session && !this.stopped) await this.#useModel(agent, session, model);
           if (answer && session && !this.stopped) {
+            // One that could not be taken up again hears everything anew.
+            const anew = !this.sessions[agent.id] && `${await news()}\n\nFrom Creator: this is what the person asked for:\n${text}`;
             this.#set('working');
-            this.#said = 0;
-            this.#speaking = null;
-            this.#stillPays(agent, true);
-            ({ end } = await session.prompt(answer.text, LONGEST_TURN, answer.note));
+            this.#again(agent);
+            end = await this.#prompt(agent, session, answer.text, [anew, answer.note].filter(Boolean).join('\n\n'));
           }
         }
       } catch (error) {

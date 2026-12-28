@@ -6,8 +6,6 @@ import path from 'node:path';
 import { writeWhole } from './history.mjs';
 import { brought, FOLDER, folderIn, RULES } from './material.mjs';
 
-/** No single rule is longer than this when it is typed in the window. */
-const LONGEST = 300;
 /** More than this does not go along with each message. The agent reads the file then. */
 const MOST = 4000;
 /** A person agrees only to what the window can show to its end. */
@@ -62,17 +60,18 @@ export class House {
   }
 
   /** @param {boolean} idle an agent that works can have written into the file just now
+   *  @param {boolean} own whether the rules were the person's own when it began
    *  @returns {Promise<{ rules: string[], strange: string|null }>} `strange`: rules that nobody agreed to yet */
-  async view(project, idle) {
+  async view(project, idle, own) {
     const house = await this.of(project);
-    return { rules: house?.agreed ? house.rules : [], strange: house && !house.agreed && idle ? house.text.slice(0, SHOWN) : null };
+    return { rules: house?.agreed || (house && !idle && own) ? house.rules : [], strange: house && !house.agreed && idle ? house.text.slice(0, SHOWN) : null };
   }
 
   /** Adds a rule, changes one, or takes one away.
    *  @param {string|null} was the rule as the window showed it, null for a new one
    *  @param {string} rule how it reads now, empty to take it away */
   async set(was, rule) {
-    const next = rule.replace(/\s+/g, ' ').replace(/^[\s#*•-]+/, '').slice(0, LONGEST).trim();
+    const next = rule.replace(/\s+/g, ' ').trim().replace(/^[-*•] /, '');
     if (next === (was ?? '')) return;
     await this.bench.step(next ? `House rule: ${next}` : `House rule removed: ${was}`, async ({ project }) => {
       const house = await this.of(project);

@@ -376,7 +376,8 @@ async function answer(sessionId, prompt) {
     const left = cues.filter(({ graphic: title }) => !text.includes(`No ${title}`));
     if (left.length < cues.length) await edit(sessionId, 'rundown.json', JSON.stringify({ cues: left }));
     for (const { graphic: title } of left) await edit(sessionId, `${title}/index.html`, `<b>${title}</b>`);
-    talk('Everything is there.');
+    talk(`Everything is there, by ${model}.`);
+    if (text.includes('ask me')) void ask(sessionId, 'Codex question', COLORS, { _meta: { codex: { delivery: 'async' } } });
   } else if (/^Plan a map/.test(text)) {
     if (text.includes('and begin')) await edit(sessionId, 'lower-third/index.html', '<b>MAP</b>');
     talk(text.includes('a page') ? 'It is on https://example.org/?map=1 now.' : 'I read what is there.\n\nWhich region should the map cover? I suggest five cities. You can leave it to me.');

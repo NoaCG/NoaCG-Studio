@@ -802,12 +802,29 @@ test('Stop at the list keeps the running order and makes nothing', async () => {
   assert.deepEqual([done.end, done.missing, conversation.listed, conversation.state, made()], ['stopped', ['Scorebug', 'Goal', 'Table'], null, 'idle', []]);
 });
 
-test('an agent whose program ended while the person read the list goes on after the answer', async () => {
+for (const forgets of [false, true]) {
+  test(`an agent whose program ended while the person read the list goes on after the answer${forgets ? ', and hears everything anew when it forgot' : ''}`, async () => {
+    const start = (options) => AgentSession.start({ ...options, project, mcpServers: [], stopLimit: 500, start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } });
+    const conversation = await talk('', { ...called, house: async () => ({ rules: ['No red'], agreed: true }), connect: async (options) => { if (options.resume && forgets) throw new Error('no such conversation'); return start(options); } });
+    const sent = conversation.send(agent, 'Plan a lost show: Scorebug, Goal, Table', { model: 'small' });
+    await until(() => conversation.listed);
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+    await sent;
+    assert.deepEqual([made(), last(conversation, 'done').end], [['Goal', 'Scorebug', 'Table'], 'end_turn']);
+    assert.equal(last(conversation, 'agent').text, 'Everything is there, by small.');
+    const heard = memory().at(-2);
+    assert.equal(/^You work in NoaCG Creator[^]*- No red[^]*asked for:\nPlan a lost show: Scorebug, Goal, Table[^]*answer to the running order/.test(heard), forgets);
+  });
+}
+
+test('an answer that the agent did not wait for while it made the show still goes to it', async () => {
   const conversation = await talk('', called);
-  const sent = conversation.send(agent, 'Plan a lost show: Scorebug, Goal, Table');
+  const sent = conversation.send(agent, 'Plan a show: Scorebug, Goal, Table');
   await until(() => conversation.listed);
-  await new Promise((resolve) => { setTimeout(resolve, 500); });
-  conversation.answer(conversation.listed.id, { go: { picks: [0] } });
+  conversation.answer(conversation.listed.id, { go: { own: 'All of them, and ask me the color' } });
+  await until(() => conversation.waiting.length && !conversation.listed);
+  conversation.answer(conversation.waiting[0].id, { question_0: { picks: [0] } });
   await sent;
-  assert.deepEqual([made(), last(conversation, 'done').end], [['Goal', 'Scorebug', 'Table'], 'end_turn']);
+  assert.equal(memory().at(-1), '> Color\n\nRed');
 });
