@@ -40,7 +40,10 @@
 .pd-card-teams.cells { grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 3px 22px; }
 .pd-card-team { display: flex; align-items: center; gap: 5px; min-width: 0; }
 /* The name gives way before the buttons wrap, by the room there is and never by its own length. */
-.pd-card-team-name { flex: 0 1000 7em; min-width: 2.7em; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card-team-name { flex: 0 1000 7em; min-width: 2.7em; font-size: 13px; font-weight: 600; display: flex; }
+.pd-card-team-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* What tells two names that begin alike apart is the last to go. */
+.pd-card-team-name > .end { flex: none; max-width: 75%; }
 .pd-card-teams.cells .pd-card-team-name { flex: 1 1 7em; }
 .pd-card-team-controls { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .pd-card-team .pd-action { padding: 0 7px; }

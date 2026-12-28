@@ -1634,6 +1634,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   useEffect(() => () => takesOut.dispose(), [takesOut]);
   const takesNow = useSyncExternalStore(takesOut.subscribe, takesOut.get);
   useEffect(() => takesOut.reconcile(liveCue), [takesOut, liveCue]);
+  /** The last "Play now …" said of a graphic cue that went up. It goes once that cue is off air, or it reads as on air. */
+  const playSaid = useRef<{ graphic: string; cueId: string; note: string } | null>(null);
+  useEffect(() => {
+    const said = playSaid.current;
+    if (!said || liveCue[said.graphic] === said.cueId) return;
+    playSaid.current = null;
+    setNote((shown) => (shown === said.note ? null : shown));
+  }, [liveCue]);
   useEffect(() => setSceneWatch(EMPTY_WATCH), [show?.id]);
   const sceneWatchJoined = livePresence.status === 'joined' && livePresence.showId === (show?.id ?? null);
   // Only while the switch is on (M1): a production without OBS scenes reads nothing new.
@@ -5808,7 +5816,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           void controlSend(cue, label).then((sent) => sent !== false && oweOscOut(cue, since));
         }
         else if (isServerCue(cue)) void serverVerb(cue, 'take', label, { direct: true }).then((r) => r && setNote(r.note));
-        else void takeGraphicCue(cue, label, true).then((r) => r && !r.replaced && setNote(r.note));
+        else {
+          void takeGraphicCue(cue, label, true).then((r) => {
+            if (!r || r.replaced) return;
+            // A note naming what is still up beside it stays: that is not over with this cue.
+            const graphic = r.unconfirmed || r.note.startsWith('✓') ? cueGraphicName(cue) : null;
+            // Its Out may have gone before the Take's answer came.
+            if (graphic && session.air.get().liveCue[graphic] !== cue.id) return;
+            setNote(r.note);
+            playSaid.current = graphic ? { graphic, cueId: cue.id, note: r.note } : null;
+          });
+        }
         return;
       }
       case 'hold':

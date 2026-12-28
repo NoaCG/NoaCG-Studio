@@ -578,8 +578,10 @@ test('the live card, published: a Play still being sent goes once, and its Out g
   await expect(card.getByTestId('machine-state-chip')).toHaveText(/^Last heard on air/);
   expect(sends).toBe(1);
   await expect(play).toHaveAttribute('title', /Out takes it off/);
+  await expect(page.getByTestId('production-note')).toHaveText(/^✓ Play now /);
   await card.getByTestId('live-block-out').dblclick();
   await expect(card.getByTestId('machine-state-chip')).toHaveText('Checking what is on air');
+  await expect(page.getByTestId('production-note')).toHaveCount(0);
   await expect(play).toBeEnabled();
 });
 
