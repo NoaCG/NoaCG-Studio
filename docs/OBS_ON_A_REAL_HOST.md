@@ -445,6 +445,9 @@ steps that came out of it are in `docs/OBS_SCENES.md`, "Take and Out inside OBS"
   a browser shows. Both docks open together shared the one sign-in.
 - **The Operate page** at 328 pixels shows the pictures, the text with Update and Next, and Take and
   Out for each cue, with 4 pixels of sideways scroll.
+- **Another production.** With the first production's overlay still loaded, Switch production was
+  refused ("reports no OBS position"). Within a second or so of the browser source getting the second
+  production's link, the first one's link was gone, and after Cancel the switch went through.
 
 Not covered: Windows, macOS, browser hardware acceleration, OBS on Wayland.
 

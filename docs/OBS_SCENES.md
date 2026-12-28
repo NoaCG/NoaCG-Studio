@@ -40,8 +40,8 @@ files instead of links.
 
 ### Take and Out inside OBS
 
-OBS can show NoaCG's buttons in a panel of its own window, which OBS calls a dock. You add it once,
-and it works for every production in your account.
+OBS can show NoaCG's buttons in a panel of its own window, which OBS calls a dock. You add it once
+and use it for all your productions.
 
 1. Publish the production.
 2. In OBS, choose **Docks**, **Custom Browser Docks**. Type a name, such as NoaCG, paste
@@ -63,6 +63,10 @@ and it works for every production in your account.
 If you close the dock, its name in OBS's **Docks** menu opens it again. Without OBS scenes it shows
 the rundown's graphic cues as one **Overlay** block. What else it does is under
 [The Live dock](#the-live-dock).
+
+**For another production**, first put its link in the browser source in place of the old one. Then
+press **Switch production** in the dock. The overlay's link never reports where OBS has it, so while
+the old one is loaded the dock refuses to switch and says why.
 
 **To change text or the score inside OBS**, add the production page as a second dock. Open the
 production in your browser, copy the address from the address bar and add it in the same window under
