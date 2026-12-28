@@ -985,12 +985,15 @@ test('the exported panel: a match clock half typed is not kept once its Reset is
   const box = panel.locator('.field[data-key="f5"] input');
   await panel.getByRole('button', { name: '▶ Play' }).click();
   const stood = await graphic.locator('#f5').textContent();
+  await panel.getByRole('button', { name: /Start clock/ }).click();
+  await expect(graphic.locator('#f5')).not.toHaveText(stood!);
   await box.press('Control+a');
   await box.pressSequentially('8');
   expect(await keptTyped(panel)).toEqual([{ f5: '8' }]);
   // A tablet's tap leaves the box where it is.
   await tap(panel.getByRole('button', { name: /Reset clock/ }));
   await expect(graphic.locator('#f5')).toHaveText(stood!);
+  await expect(box).toHaveValue(stood!);
   expect(await keptTyped(panel)).toEqual([null]);
 });
 
