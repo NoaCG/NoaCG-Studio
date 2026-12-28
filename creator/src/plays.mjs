@@ -17,9 +17,10 @@ function around() {
   /** @param {object} does by the names of the buttons */
   const offer = (does, more) => Object.defineProperty(window, 'creatorTemplate', { value: Object.freeze({
     ...more,
-    /** Presses a button. An animation can take longer than anybody waits here. */
+    /** Presses a button. An animation can take longer than anybody waits here.
+     *  @returns {Promise<boolean>} false only for a page that loads again first */
     async press(what, ...args) {
-      try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) === true; } catch (error) { fault(error); return false; }
+      try { return await Promise.race([does[what](...args), new Promise((resolve) => { setTimeout(resolve, 1000); })]) !== false; } catch (error) { fault(error); return true; }
     },
     said: () => ({ asked: [...asked], faults: [...faults] }),
   }) });
@@ -44,7 +45,7 @@ function asSpx({ offer, short }, most, choices) {
   addEventListener('beforeunload', (event) => event.stopImmediatePropagation(), true);
   /** SPX loads the page for each Play: a template can count its steps, or read its texts only then. The first Play
    *  is for the page as it is. One that cannot be told of new texts is loaded again with them.
-   *  Who asked for the Play hears that the page has loaded, and asks again. Until it played, it does not say so. */
+   *  Who asked for the Play hears that the page has loaded, and asks again. */
   const anew = (values, again) => {
     typed = values;
     const now = JSON.stringify(values);

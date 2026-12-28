@@ -47,9 +47,9 @@ export class Thumbnails {
       one.due = null;
       const taken = this.#take(one).catch(() => null);
       const told = await Promise.race([taken, later(STUCK).then(() => undefined)]);
-      const { picture, blank } = told ?? {};
-      // An empty picture can be the window's fault. The graphic gets one more turn, after the others.
-      const again = Boolean(blank) && !one.again && this.#kept.get(origin) === one;
+      const { picture, blank = true } = told ?? {};
+      // An empty picture, or none, can be the window's fault. The graphic gets one more turn, after the others.
+      const again = told !== undefined && blank && !one.again && this.#kept.get(origin) === one;
       if ((told === undefined || again) && !this.#closed) {
         // Its process answers nobody any more, so the next graphic gets a new one.
         this.#window?.webContents.forcefullyCrashRenderer();

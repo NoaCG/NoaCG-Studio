@@ -98,6 +98,14 @@ test('the time of a template begins when it plays, not while it loads again', as
   t.mock.timers.tick(300);
   await rest();
   assert.deepEqual([...calls], ['in', 'in', 'out']);
+  // One that comes in with an error is on too.
+  one = page('function play() { calls.push("in"); throw new Error("late"); } function stop() { calls.push("out"); } window.SPXGCTemplateDefinition = { out: "300", DataFields: [] };', more);
+  calls.length = 0;
+  templates.follow([]);
+  await templates.loaded(graphic);
+  t.mock.timers.tick(300);
+  await rest();
+  assert.deepEqual([...calls], ['in', 'out']);
   // A page that keeps nothing plays where it is.
   more.again = false;
   more.sessionStorage.setItem = () => {};
