@@ -14,6 +14,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.
+- Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - Fill a graphic from an Excel file or a Google Sheet, or all graphics of a project from one Excel file, and read it again with Refresh.

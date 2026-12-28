@@ -22,8 +22,9 @@ const quoted = (text) => JSON.stringify([...String(text).replace(/[\p{Cc}\p{Cf}\
 const some = (names) => ({ first: names.slice(0, SOME), more: Math.max(0, names.length - SOME) });
 const list = ({ first, more }, say = quoted) => first.map(say).join(', ') + (more ? ` and ${more} more` : '');
 
-/** What a person and an agent have to know of the report. */
-export function aboutOf({ layers = [], comparison = {}, typefaces = [], pictureBytes = 0, pictureOpaque = false }) {
+/** What a person and an agent have to know of the report.
+ *  @param {boolean} picture whether the finished picture came with it */
+export function aboutOf({ layers = [], comparison = {}, typefaces = [], pictureOpaque = false }, picture) {
   const label = ({ path: groups = [], name }) => [...groups, name].join(' / ');
   return {
     result: comparison.result ?? 'not compared',
@@ -33,8 +34,8 @@ export function aboutOf({ layers = [], comparison = {}, typefaces = [], pictureB
     unchecked: some(comparison.unchecked ?? []),
     moves: some(comparison.moves ?? []),
     typefaces: some(typefaces.filter(({ carried }) => !carried).map(({ name, family, layers: texts = [] }) => ({ name, family, texts: some(texts) }))),
-    picture: pictureBytes > 0,
-    box: pictureBytes > 0 && pictureOpaque,
+    picture,
+    box: picture && pictureOpaque,
   };
 }
 
@@ -197,7 +198,7 @@ export class Photoshop {
       if (boards.length > 1) { one.boards = boards; this.changed(); return null; }
       return `${one.label}: ${answer(said)?.error ?? 'It could not be read.'}`;
     }
-    const about = aboutOf(JSON.parse(await fs.readFile(path.join(made, REPORT), 'utf8')));
+    const about = aboutOf(JSON.parse(await fs.readFile(path.join(made, REPORT), 'utf8')), (await fs.readdir(made)).includes(PICTURE));
     const label = board === undefined ? one.label : `${one.label}, ${JSON.parse(quoted(board)) || 'without a name'}`;
     if (!await this.done({ ...one, label, signal }, made, about)) return null;
     return toPerson(label, about);
