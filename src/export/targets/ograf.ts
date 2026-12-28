@@ -2093,6 +2093,10 @@ class Graphic extends HTMLElement {
     const canvas = this._claimCanvas(withPackageUrls.css(TEMPLATE_CSS));
     this._holdHeadCss();
     canvas.insertAdjacentHTML('beforeend', withPackageUrls.html(TEMPLATE_HTML));
+    // The files that CSS in the markup names, too. Read from the page: an attribute writes quotes as entities.
+    const ownCss = (css, set) => { const resolved = withPackageUrls.css(css); if (resolved !== css) set(resolved); };
+    canvas.querySelectorAll('style').forEach((el) => ownCss(el.textContent, (css) => { el.textContent = css; }));
+    canvas.querySelectorAll('[style]').forEach((el) => ownCss(el.getAttribute('style'), (css) => el.setAttribute('style', css)));
     if (this._fit) {
       canvas.querySelectorAll('style').forEach((el) => { el.textContent = canvasUnits(el.textContent); });
       canvas.querySelectorAll('[style]').forEach((el) => { el.setAttribute('style', canvasUnits(el.getAttribute('style'))); });

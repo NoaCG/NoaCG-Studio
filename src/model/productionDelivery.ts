@@ -410,11 +410,13 @@ interface LibraryItem {
   template: Code;
 }
 
-/** A graphic a package carries: its name, origin and code. */
+/** A graphic a package carries: its name, origin and code, and the code as a save would keep it
+ *  (assets/embeddedMedia.ts takes large pictures out as files). */
 interface PackageItem {
   name: string;
   origin?: { item?: string };
   template: Code;
+  saved?: Code;
 }
 
 const sameCode = (a: Code, b: Code): boolean => a.html === b.html && a.css === b.css && a.js === b.js;
@@ -429,9 +431,10 @@ interface PoolingProduction {
  *  (graphicDoc.ts GraphicOrigin) and still the same code - a record edited since is the user's
  *  work now, not the package's graphic. Never a name match: two graphics may share a name and be
  *  different work. */
-export function deliveredCopy<T extends LibraryItem>(graphic: Pick<PackageItem, 'origin' | 'template'>, library: readonly T[]): T | null {
-  const item = graphic.origin?.item;
-  return item ? library.find((d) => !d.deleted && d.origin?.item === item && sameCode(d.template, graphic.template)) ?? null : null;
+export function deliveredCopy<T extends LibraryItem>(graphic: Omit<PackageItem, 'name'>, library: readonly T[]): T | null {
+  const { origin, template, saved = template } = graphic;
+  const item = origin?.item;
+  return item ? library.find((d) => !d.deleted && d.origin?.item === item && (sameCode(d.template, template) || sameCode(d.template, saved))) ?? null : null;
 }
 
 /**

@@ -49,6 +49,7 @@ import { readPackStamp, shapeOrigin, type GraphicOrigin, type PackStamp } from '
 import { isProductionSounds } from '../assets/productionSounds';
 import { foreignRefusal, readForeignPackage } from '../model/foreignPackage';
 import { rememberSound, soundBlob, materializeSoundAssets, isSoundAssetRef } from '../assets/soundAssets';
+import { liftEmbeddedMediaToKeep } from '../assets/embeddedMedia';
 import { fileToDataUrl as blobToDataUrl, dataUrlToBlob } from '../assets/assetUtils';
 import { readSound } from '../assets/graphicSound';
 import type { ProductionSounds, SoundAssetRef } from '../model/types';
@@ -540,7 +541,7 @@ export function installOverlap(
   library: readonly GraphicDoc[] = loadGraphics(),
   shows: readonly Show[] = loadShows(),
 ): { production: Show | null; unidentified: string[] } {
-  return deliveryOverlap(pack.graphics.map((g) => ({ name: g.template.name, origin: g.origin, template: g.template })), library, shows);
+  return deliveryOverlap(pack.graphics.map((g) => ({ name: g.template.name, origin: g.origin, template: g.template, saved: liftEmbeddedMediaToKeep(g.template) })), library, shows);
 }
 
 /** A cue's length as the file carries it, for a file `badCue` let through. */
@@ -771,7 +772,7 @@ export async function installPack(
       dest ?? { kind: 'new', name: pack.name },
       pack.graphics.map((g) => fromPack ?? g.fromPack),
       {
-        reuse: pack.graphics.map((g) => deliveredCopy(g, library)),
+        reuse: pack.graphics.map((g) => deliveredCopy({ ...g, saved: liftEmbeddedMediaToKeep(g.template) }, library)),
         origins: pack.graphics.map((g) => g.origin),
         finish: (id) => fillProduction(pack, made = id),
       },

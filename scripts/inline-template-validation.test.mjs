@@ -155,6 +155,15 @@ test('a saved record takes a picture out only as a sound file, and otherwise sta
   const upper = holding(`data:image/PNG;base64,${run}`);
   assert.equal(liftEmbeddedMediaToKeep(upper), upper);
 
+  // The sound one of two still goes, and a stylesheet has a limit of its own.
+  const both = holding(`data:image/webp;base64,${run}`);
+  both.html += `<img src="data:image/png;base64,${wrap(' ').slice(0, 700_000)}" alt="y">`;
+  const mixed = liftEmbeddedMediaToKeep(both);
+  assert.deepEqual(mixed.assets.map((a) => a.path), ['fonts/own.woff2', 'images/embedded-webp.webp']);
+  assert.ok(mixed.html.length < 1_500_000);
+  const sheet = { ...fixture(), css: `.a{background:url("data:image/png;base64,${run.slice(0, 1_000_000)}")}` };
+  assert.equal(liftEmbeddedMediaToKeep(sheet).css, '.a{background:url("images/embedded-png.png")}');
+
   // A record takes 1,500,000 characters of html: up to there nothing changes, over 512 KB too.
   const url = 'data:image/webp;base64,';
   const room = 1_500_000 - holding(url).html.length;

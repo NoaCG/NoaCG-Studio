@@ -734,7 +734,8 @@ the reference the studio's own sync writes. A set that fits goes as it always di
 **Pictures written into the code.** An imported SVG carries its pictures inside `template.html`. When its
 html or css is over the record's limit, the bridge's `graphicDoc` takes the largest ones out as files, as
 a publish does (`src/assets/embeddedMedia.ts`); a smaller graphic is recorded as it is. A picture whose
-data would not make a sound file (wrapped base64) stays, and the save is refused for its size. The item
+data would not make a sound file (wrapped base64) stays, and the save is refused when that leaves
+the code over the limit. The item
 identity and a recorded digest describe the package, not this record.
 
 No limit moved: about 9 MB of files in one graphic (`noacg validate` refuses more, naming the largest,
