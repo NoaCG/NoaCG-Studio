@@ -3123,6 +3123,16 @@ test('Tab goes past the monitors, so the playout keys work wherever it has been 
   await expect(page.getByTestId('production-preview').locator('iframe')).not.toHaveCount(0);
   await expect(page.getByTestId('program-stage').locator('iframe')).not.toHaveCount(0);
   expect(await tabTo(page, page.getByTestId('verb-out-all'), page.getByTestId('verb-take'))).not.toContain('IFRAME');
+
+  // An imported package that this version cannot read: the output is not built again, and what airs stays.
+  await page.evaluate(async () => {
+    const { addGraphicToShow, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    addGraphicToShow(show.id, { ...structuredClone(show.graphics[0].template), foreign: { v: 99 } } as never);
+  });
+  await expect(page.getByTestId('program-stage')).toContainText('Could not build the output');
+  await expect(page.getByTestId('program-stage').locator('iframe')).not.toHaveCount(0);
+  expect(await tabTo(page, page.getByTestId('verb-out-all'), page.getByTestId('verb-take'))).not.toContain('IFRAME');
   await page.keyboard.press('0');
   await expect(chip).toContainText('nothing on air');
 });

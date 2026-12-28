@@ -155,7 +155,7 @@ const PayloadStage = forwardRef<
 
   return (
     // Inert as soon as it holds frames: Tab into one would take the playout keys along (#4783).
-    <div className="prod-monitor-stage" ref={host} inert={!!payload && !error} data-testid={testId ?? 'program-stage'}>
+    <div className="prod-monitor-stage" ref={host} inert={!!payload} data-testid={testId ?? 'program-stage'}>
       {!payload && !error && <p className="hint prod-monitor-note">Building the output…</p>}
       {error && <p className="status-bad prod-monitor-note">Could not build the output: {error}</p>}
       {/* An empty frame is the CORRECT picture with nothing up, and it looks identical to a
