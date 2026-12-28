@@ -134,6 +134,7 @@ Events the probe received, in order (times in UTC):
 | Show it again | `obsSourceVisibleChanged {visible:true}`, `visibilitychange visible`, `obsSourceActiveChanged {active:true}` |
 | Program to another scene | `obsSceneChanged {name:"NoaCG Other"}`, `visibilitychange hidden`, visible false, active false |
 | Program back | visible true, active true, `obsSceneChanged {name:"Scene"}` |
+| Program back over a 1.87 s stinger (OBS 32.2.2 on Linux, 2026-12-28) | visible and active true within 0.2 s, `obsSceneChanged` only when the stinger has ended, 2.1 s after the press |
 | Studio mode: program elsewhere, this scene on preview | active false only; the page stays visible |
 | Transition preview to program | active true |
 
