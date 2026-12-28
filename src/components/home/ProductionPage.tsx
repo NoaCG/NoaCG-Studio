@@ -1455,7 +1455,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     [markWaits, poses, setMachineStates, setProgramOverflow],
   );
-  const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
+  /** The outputs' newest check-in with the server, and when this page first read it (its own clock). */
+  const [outputSeen, setOutputSeen] = useState<{ at: string | null; readAt: number }>({ at: null, readAt: 0 });
+  const outputSeenAt = outputSeen.at;
+  const setOutputSeenAt = useCallback((at: string | null) => setOutputSeen((held) => (held.at === at ? held : { at, readAt: Date.now() })), []);
   const [now, setNow] = useState(() => Date.now());
   const hostedSlug = show?.hostedSlug ?? null;
   /** The boot's rebuild of what is on air has run (the `bootLive` effect below), for the publication
@@ -1928,13 +1931,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     setFormerReadersState(next);
     setStoredFormerReaders(show.id, next);
   }, [show, hostedSlug, liveRecovered, publishedReaders, ownReaders, formerReaders, stops, livePresence.status, outputsBehind, liveCue]);
-  /** Something that can air a graphic is reporting right now: a renderer, on the live channel or
-   *  (#4740) only by its check-in since it left it, or this production on its CasparCG slot. Read by
-   *  the send path, which decides "No output" (AC-2). */
+  /** Something that can air a graphic is reporting right now: a renderer on the live channel, one
+   *  that left it and has checked in with the server since (#4740), or this production on its
+   *  CasparCG slot. Read by the send path, which decides "No output" (AC-2). */
   const usableOutput =
     readiness.outputs.some((line) => line.present) ||
     (readiness.summary.source !== 'ready' && readiness.summary.outputs > 0) ||
-    checksInOffChannel({ presence: livePresence.status, peers: livePresence.peers, seenAt: outputSeenAt, outputLeftAt: livePresence.outputLeftAt, now }) ||
+    checksInOffChannel({ presence: livePresence.status, peers: livePresence.peers, seenAt: outputSeenAt, readAt: outputSeen.readAt, outputLeftAt: livePresence.outputLeftAt, now }) ||
     outputSlot?.holds === 'ours';
   const usableOutputRef = useRef(usableOutput);
   usableOutputRef.current = usableOutput;

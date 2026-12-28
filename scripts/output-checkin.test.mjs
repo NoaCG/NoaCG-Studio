@@ -1,4 +1,4 @@
-// guards: src/output/checkin.ts
+// guards: src/output/checkin.ts, src/control/livePath.ts
 //
 // THE OUTPUT'S CHECK-IN (migration 0140): which program renders the page, what OBS says, one
 // session id per page, and the fall back to the old heartbeat. Above all: a host that is missing,
@@ -542,7 +542,7 @@ test('an output off the live channel answers by its check-ins, and a closed one 
   const now = Date.parse('2026-12-28T12:00:00Z');
   const answers = (over = {}) => {
     const { seen = now - 30_000, ...rest } = over;
-    return checksInOffChannel({ presence: 'joined', peers: [], outputLeftAt: now - 90_000, now, seenAt: seen === null ? null : new Date(seen).toISOString(), ...rest });
+    return checksInOffChannel({ presence: 'joined', peers: [], outputLeftAt: now - 90_000, now, readAt: now - 10_000, seenAt: seen === null ? null : new Date(seen).toISOString(), ...rest });
   };
   const peer = (kind) => ({ kind, id: 'abcdefabcdef', engine: 'OBS', build: '1a2b3c4', proto: 2, surface: 'output', log: true, cmd: true, at: now });
   assert.equal(answers(), true, 'a check-in after it left');
@@ -553,9 +553,11 @@ test('an output off the live channel answers by its check-ins, and a closed one 
   assert.equal(answers({ seen: now - 95_000 }), false);
   assert.equal(answers({ seen: now - 90_000 + LEFT_MARGIN_MS }), false);
   // Closed later, off the channel: the last check-in runs out.
-  const longAgo = { outputLeftAt: now - 3_600_000 };
-  assert.equal(answers({ ...longAgo, seen: now - OFF_CHANNEL_FRESH_MS }), true);
-  assert.equal(answers({ ...longAgo, seen: now - OFF_CHANNEL_FRESH_MS - 1 }), false);
+  const longAgo = { outputLeftAt: now - 3_600_000, seen: now - 200_000 };
+  assert.equal(answers({ ...longAgo, readAt: now - OFF_CHANNEL_FRESH_MS }), true);
+  assert.equal(answers({ ...longAgo, readAt: now - OFF_CHANNEL_FRESH_MS - 1 }), false);
+  // A page clock 10 minutes slow takes the last check-in for a new one, and that ends just the same.
+  assert.equal(answers({ seen: now + 510_000, readAt: now - OFF_CHANNEL_FRESH_MS - 1 }), false);
   assert.equal(answers({ seen: null }), false);
   // The channel answers for itself where it can, and a page that saw no output leave asks nothing here.
   assert.equal(answers({ peers: [peer('output')] }), false);
