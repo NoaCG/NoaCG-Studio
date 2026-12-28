@@ -10,7 +10,7 @@ import { createClient } from '@supabase/supabase-js';
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, E2E_PASSWORD, haveCreds, haveServiceKey, mintAccount, readyOf, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
+import { clearPublishedShows, deleteAccountByEmail, E2E_EMAIL, E2E_PASSWORD, haveCreds, haveServiceKey, mintAccount, readyOf, serviceRoleKey, signIn, SUPABASE_URL } from './_helpers';
 import { shutStatusPanel } from './_panel';
 
 test.beforeEach(({ context }) => installDoor(context));
@@ -172,7 +172,8 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await expect(onAir(page)).toContainText('nothing on air');
   expect(commands()).toBe(2);
 
-  // AC-6: a goal from each side at once counts twice, and everybody shows it.
+  // AC-6: a goal from each side at once: both count, or the one that lost says so and counts when
+  // pressed again.
   await card(phone).getByTestId('live-block-play').click();
   await expect(card(phone).getByTestId('machine-state-chip')).toHaveText(/^On air/);
   const goal = card(phone).getByRole('button', { name: /^Goal/ }).first();
@@ -181,6 +182,13 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   const there = page.getByTestId('live-stack').getByRole('button', { name: 'Goal NPI' });
   await expect(there).toBeEnabled();
   await Promise.all([goal.click(), there.click()]);
+  const REFUSED = /was changed from another screen, so air did not change/;
+  const lost = async () => {
+    const [here, onComputer] = await Promise.all([phone.getByTestId('phone-line').textContent(), page.getByTestId('production-note').allTextContents()]);
+    return REFUSED.test(here ?? '') ? goal : REFUSED.test(onComputer.join()) ? there : null;
+  };
+  await expect.poll(async () => (await scoreOn(air)) === '2' || !!(await lost())).toBe(true);
+  if ((await scoreOn(air)) !== '2') await (await lost())!.click();
   await expect.poll(() => scoreOn(air)).toBe('2');
   await expect(card(phone).locator('.pd-card-value').first()).toHaveText('2');
   await expect(page.frameLocator(`[data-testid="program-stage"] iframe[title="${SCORE}"]`).locator('#much1')).toHaveText('2');

@@ -139,4 +139,17 @@ suite for AC-5, AC-6 and AC-8.
 
 ## Phase notes
 
-None yet.
+Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a local backend.
+
+- An Out is drawn as "Sending" until it is answered. The page's own air drops the graphic at the press,
+  and the row then said "Off air" with nothing answered.
+- A Take replaces what is on its layer, so a pending Play also carries the Out of the graphic it replaces. An
+  Out pressed on that graphic ends such a Play at once: the row says "Not confirmed".
+- Two operators adding to a figure that is not connected to production data at the same moment: the server
+  refuses one, and that screen says so. On a connected figure both count.
+- All out clears graphics. It does not stop clips or OBS items that the computer started, because the phone
+  holds no Bridge connection.
+- After a page slept during an Out, a score card on air can show no names or figures until the next press of
+  it or a reload.
+- The production record keeps the figure a press leaves on air, from the phone as from any other page.
+- Pinned graphics without live controls and without a pinned cue are not drawn.
