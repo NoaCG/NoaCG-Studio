@@ -247,6 +247,7 @@ const HALL_CUP_GRAPHICS = [
 async function fillTree(page, showId) {
   await page.goto(`${base}/app#/production/${showId}/data`);
   await page.getByTestId('production-data').waitFor();
+  await page.getByTestId('data-advanced-toggle').click();
   await page.getByTestId('data-raw-toggle').click();
   await page.getByTestId('data-raw-text').fill(JSON.stringify(HALL_CUP_TREE, null, 2));
   await page.getByTestId('data-raw-apply').click();
@@ -454,7 +455,8 @@ await shot('data-cue', async (page) => {
   // No pad above or below: the next panel is close on either side, and a slice of a card that is
   // not the subject would show.
   return clipBetween(page, '[data-testid="live-block"]', '[data-testid="cue-editor"]', { top: 0, bottom: 0 });
-});
+  // Tall, so the control area shows the whole editor: what it scrolls is not in the picture.
+}, { ...VIEWPORT, height: 1400 });
 
 // ── 7. A table, and the cue that loads a row out of it ───────────────────────
 await shot('data-table', async (page) => {
