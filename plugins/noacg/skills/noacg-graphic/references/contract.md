@@ -556,6 +556,25 @@ since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. `1:05@p700/
 700 ms into that second, and the next start is stamped 700 ms earlier. On another playout server a
 reload shows the last time it was sent: tell the user.
 
+**A clock that stops by itself**, a period of 20 minutes that ends at 20:00, says so on its element:
+`data-stop-at="20:00"`, minutes and seconds, later than `data-start`. The operator's pages and the
+output cannot see your code: without the attribute they count on, and the next Stop puts 20:14 on air.
+Stop the picture there too: `clockNow` returns `Math.max(clockBase, Math.min(1200, clockBase + ...))`, so
+a time typed past the stop stands, and the repaint calls `holdClock()` once a running clock reads 1200 or
+more, so a time typed after the stop waits for Start. Leave the attribute out when the clock runs past that time, for
+added time in soccer, or on into the next period or overtime.
+
+**A clock for one competitor after another**, each with a cue of their own, carries `data-new-run` on
+its element. A cue that holds the time the clock was last sent moves nothing, so a match keeps its time through a Take;
+a run clock would then show the next competitor with the last one's time. With the attribute, a Take of
+another cue puts a stopped clock at that cue's time. Taking the same cue again keeps its result, until another
+cue is taken: a result to show later is typed into the cue or a results graphic. Never on a match clock.
+
+The operator takes the competitor's cue first, then starts the clock. Still give it a Reset button: the
+same time typed again moves nothing here either, so a second run on the same cue starts by Reset. A clock that ended
+by itself, one cue reused for everybody, and another playout server need it too. The third part of the
+stamped value then names the cue too, `0:00~<cue>`: your code only keeps it.
+
 **More clocks in one graphic** (a shot clock, two penalties) each get a field, variables, functions
 and a state group of their own, and name the events that move them on their element:
 
@@ -568,9 +587,17 @@ whose function sets the time and `Date.now()`, but does nothing when the last va
 sent was stamped, because the stamp has already done both and is exact after a reload. A clock that
 counts down rounds up (`Math.ceil`) and stops at 0.
 
-A match clock that counts down stops by itself at 0:00, and no event says so. NoaCG then holds every
+**What can happen twice with the same values starts by a button, never by typing.** Number 14 gets a
+second 2:00: typed again, 14 and 2:00 are what the graphic has already, and it cannot tell that from
+a resend. Give it an event of its own that sends the number and puts the time back,
+`{ "event": "penaltyA1", "label": "Penalty {f0|A} 1", "payload": ["f6"], "set": { "f7": "2:00" } }`,
+in a one-state group of its own (below), whose `call` starts the time anew on every press. `validate` warns
+`controls-no-start` when a button clears such a thing and none starts it.
+
+A match clock stops by itself at 0:00, or at its `data-stop-at`, and no event says so. NoaCG then holds every
 clock that names `clockStop` in `data-stop-on` at the time it had, and sends that time with the next
-press or Update. Hold yours at that instant too, or it runs on until then.
+press or Update. Hold yours at that instant too, or it runs on until then. When the operator ends the
+clock by typing (0:00 in a countdown, or a time at or past the stop), NoaCG sends your graphic `clockStop`.
 
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)
@@ -589,7 +616,8 @@ other side's power play); one press fires them all.
 A label stays a word or two (the validator warns over 16 characters). One that acts on a player
 or a team can NAME it: `"label": "+1 {f0|P1}"` reads "+1 ANNA" on the operator page, from the
 value of `f0` that is on air, and "+1 P1" while that is empty, before the Take and in every
-export. Two fields that read the same on air get the fallback in front ("P1 ANNA", "P2 ANNA").
+export. Name a team that way on EVERY button, with one word after the bar (`"Goal {f0|A}"`,
+`"-1 {f0|A}"`, `"Clear {f0|A} 1"`), never by the name or its short form written out. Two fields that read the same on air get the fallback in front ("P1 ANNA", "P2 ANNA").
 
 ## 6. Frame, safety, legibility
 
