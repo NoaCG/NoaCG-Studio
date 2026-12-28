@@ -12,6 +12,9 @@ internal names.
 
 ## Unreleased
 
+- **A command ends when its work is done.** The browser that checks a graphic can start a helper of its own, such as
+  an updater, that lives on after it. `validate` then printed its whole report and did not return until that helper
+  ended. It now gives the browser five seconds to close and ends.
 - **A large picture goes into a graphic smaller.** An image model often answers with a PNG of several megabytes, and
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
