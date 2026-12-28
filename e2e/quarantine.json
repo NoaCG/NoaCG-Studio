@@ -26,6 +26,11 @@
       "since": "2026-12-28",
       "count": 6,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52312122418"
+    },
+    "e2e/production-controls.spec.ts": {
+      "since": "2026-12-28",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52334663977"
     }
   },
   "released": {
