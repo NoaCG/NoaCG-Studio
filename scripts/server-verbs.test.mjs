@@ -245,7 +245,7 @@ test('an Out the Bridge did not send, because another clip is there, drops the m
   const r = plain();
   const h = harness({ states: ['replaced'], onAir: upA() });
   const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out of A' }));
-  assert.deepEqual(outcome, { ok: false, note: 'Out of A was not sent: another clip is on 2-10 now.', accepted: [], unheld: true, gone: true });
+  assert.deepEqual(outcome, { ok: false, note: 'Out of A was not sent. refused (replaced)', accepted: [], unheld: true, gone: true });
   assert.deepEqual(h.store.ownership.get().onAir, {});
   assert.ok(h.log.includes('wake'), 'the server is read at once');
 });

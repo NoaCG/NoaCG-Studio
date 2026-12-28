@@ -1740,7 +1740,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       for (let own = rule.outs(graphic); own.length && !late && !again(); own = rule.outs(graphic)) await Promise.race([Promise.all(own), limit]);
       io.clearTimeout(timer);
       if (again()) return { goes: false };
-      if (late) return later() ? { goes: false, up: lastTaken.get(graphic), later: true } : { goes: true, up: at };
+      if (late) {
+        const last = lastTaken.get(graphic);
+        // A later Take that failed meanwhile holds nothing: neither due nor on air.
+        const stands = later() && (onLayer(graphic) === last || session.air.get().liveCue[graphic] === last);
+        return stands ? { goes: false, up: last, later: true } : { goes: true, up: at };
+      }
     }
     const up = session.air.get().liveCue[graphic];
     return up && up !== cueId ? { goes: false, up } : { goes: true };

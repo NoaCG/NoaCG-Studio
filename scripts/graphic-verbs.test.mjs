@@ -6169,22 +6169,25 @@ test('#4864: with this page\'s Take of another cue unanswered the Out waits for 
 });
 
 test('#4864: a Take of a third cue pressed while the Out waits is waited for too: failed, the Out goes; landed or unanswered, that cue stays', async () => {
-  for (const how of ['fails', 'lands', 'silent']) {
+  for (const how of ['fails', 'lands', 'silent', 'fails first', 'lands first']) {
     const r = outRig('c1');
+    const first = how.endsWith('first');
     void r.verbs.press(B1, 'take', 'button');
     await settle();
     const out = r.verbs.press(A1, 'out', 'button');
     await settle();
     void r.verbs.press(C1, 'take', 'button');
     await settle();
-    r.sends[0].answer.reject(new Error('offline'));
+    if (!first) r.sends[0].answer.reject(new Error('offline'));
     await settle();
     assert.equal(stopsOf(r), 0, 'it waits for the second Take');
-    if (how === 'fails') r.sends.slice(1).forEach((s) => s.answer.reject(new Error('offline')));
-    else if (how === 'lands') r.sends.slice(1).forEach((s) => s.answer.resolve({ ...noneLeft }));
-    else r.timers.splice(0).forEach((t) => t());
+    if (how.startsWith('fails')) r.sends.slice(1).forEach((s) => s.answer.reject(new Error('offline')));
+    else if (how.startsWith('lands')) r.sends.slice(1).forEach((s) => s.answer.resolve({ ...noneLeft }));
     await settle();
-    assert.equal(stopsOf(r), how === 'fails' ? 1 : 0, how);
+    // The first Take never gets its answer.
+    if (first || how === 'silent') r.timers.splice(0).forEach((t) => t());
+    await settle();
+    assert.equal(stopsOf(r), how.startsWith('fails') ? 1 : 0, how);
     if (how === 'lands') assert.deepEqual(await out, { ok: false, note: 'Out of ANNA was not sent: CID is on Strap now.', leftOn: 'c3' });
     if (how === 'silent') assert.deepEqual(await out, { ok: false, note: 'Out of ANNA was not sent: CID was taken on Strap after it.', leftOn: 'c3' });
   }

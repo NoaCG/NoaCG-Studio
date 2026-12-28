@@ -36,14 +36,16 @@ export async function actOn(on: ActOn, action: PlayoutAction, context: ActAsked 
  *  waits for a slow server once. */
 export const OUT_READING_MS = 250;
 const OUT_READING_SLOW_MS = 60;
+/** The same beside an unanswered Take of another cue, when no reading means the Out is not sent. */
+export const OUT_READING_BESIDE_TAKE_MS = 1_200;
 export const OUT_READING_PAUSE_MS = 5_000;
 
-async function quickReading(memory: SlotMemoryBank, adapter: PlayoutAdapter, target: Target, { channel, layer }: CasparSlot): Promise<SlotReading | null> {
+async function quickReading(memory: SlotMemoryBank, adapter: PlayoutAdapter, target: Target, { channel, layer }: CasparSlot, wait: number): Promise<SlotReading | null> {
   if (!adapter.state) return null;
   const from = performance.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), OUT_READING_MS);
+    timer = setTimeout(() => resolve(null), wait);
   });
   const read = adapter.state(target, channel).then((r) => (r.ok && r.value.find((l) => l.layer === layer)) || null, () => null);
   try {
@@ -80,8 +82,14 @@ async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: Pl
   const replaced = async (): Promise<AgentError | undefined> => {
     if (!named || slot.adapter !== 'casparcg') return undefined;
     let judged = memory.outMeansAnother(target, slot, action);
-    if (judged === 'read') judged = memory.outMeansAnother(target, slot, action, await quickReading(memory, adapter, target, slot));
-    return judged === true ? { hop: 'agent', code: 'replaced', detail: `Another clip is on ${slot.channel}-${slot.layer} now.` } : undefined;
+    let read: SlotReading | null | undefined;
+    if (judged === 'read') {
+      read = await quickReading(memory, adapter, target, slot, memory.takeUnanswered(target, slot) ? OUT_READING_BESIDE_TAKE_MS : OUT_READING_MS);
+      judged = memory.outMeansAnother(target, slot, action, read);
+    }
+    if (judged !== true) return undefined;
+    const where = `${slot.channel}-${slot.layer}`;
+    return { hop: 'agent', code: 'replaced', detail: read === null ? `Another Take on ${where} has no answer yet.` : `Another clip is on ${where} now.` };
   };
   const early = notOurs();
   if (early) {

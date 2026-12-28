@@ -425,7 +425,7 @@ export class SlotMemoryBank {
     const sameCue = !!expectedCue && !!last?.entries.some((e) => e.cueId === expectedCue);
     const meant = last && (last.id === expectedInstance || sameCue) ? last : undefined;
     const shows = (run: { entries: { item: ItemRef }[] }) => !!reading?.file && run.entries.some((e) => playsItem(e.item, reading.file));
-    if (m.pending && this.now() - m.pending.startedAt < PENDING_MS) {
+    if (m.pending && this.takeUnanswered(target, slot)) {
       if (!expectedCue || !m.pending.cueId || m.pending.cueId === expectedCue) return false;
       // Another cue's Take has no answer: the named clip goes only while the layer is read to show it.
       // Without a reading the server is still busy with that Take, and an Out would reach it.
@@ -438,6 +438,12 @@ export class SlotMemoryBank {
     if (this.now() - last.startedAt < LOADING_GRACE_MS) return false;
     if (reading === undefined) return this.now() < (this.slowUntil.get(targetKey(target)) ?? 0) ? false : 'read';
     return !!reading?.file && reading.producer !== 'empty' && reading.producer !== 'colour' && !shows(last);
+  }
+
+  /** Whether a Take there has no answer yet and may still land. */
+  takeUnanswered(target: Target, slot: Slot): boolean {
+    const { pending } = this.memory(target, slot);
+    return !!pending && this.now() - pending.startedAt < PENDING_MS;
   }
 
   /** A reading before an Out was slow: for `ms` the next ones are not judged by one. */

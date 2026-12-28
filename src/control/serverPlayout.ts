@@ -986,7 +986,7 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : named(serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue));
   const result = await act(action);
-  if (result.replaced) return { ok: false, note: `${label} was not sent: another clip is on ${slotAddress(slot)} now.`, accepted, unheld: true, gone: true };
+  if (result.replaced) return { ok: false, note: `${label} was not sent. ${result.detail}`, accepted, unheld: true, gone: true };
   // A Take OBS may have done is held as up, so Out and All out still reach its source until a
   // reading says OBS does not show it (./obsTally.ts).
   if (result.state !== 'ok' && result.uncertain && verb === 'take' && slot.adapter === 'obs') took(verb, slot, result);

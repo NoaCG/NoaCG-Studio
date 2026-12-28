@@ -190,6 +190,20 @@ test('with a Take of B unanswered through the server: Out of A goes while A is s
   assert.equal(outs(late.caspar).length, 1);
 });
 
+test('beside an unanswered Take a slow reading is waited for longer, and none at all is said as such', async (t) => {
+  let ms = 0;
+  const intercept = (line, { answer }) => (line.startsWith('PLAY 2-10 "B"') ? new Promise((r) => setTimeout(() => r('502 PLAY FAILED\r\n'), 4_300)) : ms && line.startsWith('INFO') ? new Promise((r) => setTimeout(() => r(answer()), ms)) : undefined);
+  const { caspar, bridges: [b] } = await studio(t, ['b1'], { intercept });
+  const { instance } = await b.take('A');
+  caspar.advance(3_000);
+  assert.equal((await b.take('B')).error.code, 'uncertain');
+  ms = 1_600;
+  const { error } = await b.out('a', instance);
+  assert.deepEqual([error.code, error.detail], ['replaced', 'Another Take on 2-10 has no answer yet.']);
+  ms = 500;
+  assert.equal((await b.out('a', instance)).ok, true, 'A is on');
+});
+
 test('an Out the server does not answer has ended the list too', async (t) => {
   const { caspar, bridges: [b] } = await studio(t, ['b1'], { intercept: (line) => (/^(STOP|CLEAR)/.test(line) ? new Promise((r) => setTimeout(() => r('202 STOP OK\r\n'), 4_300)) : undefined) });
   const { instance } = await b.act({ verb: 'sequence', entries: ['C', 'D'].map((n) => ({ item: clip(n), cueId: n.toLowerCase(), media: { kind: 'movie', seconds: n === 'C' ? 5 : 60 } })) });
