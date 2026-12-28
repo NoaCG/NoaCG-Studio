@@ -207,7 +207,7 @@ body { position: relative; overflow: visible !important; margin: ${options.autho
   // Uploaded assets exist as in-memory data URLs, so an image path the template sets at RUNTIME
   // (update() writing an <img> src, a rebuild injecting <img src="images/...">) can't resolve
   // inside the srcdoc iframe.
-  const assetShimTag = namedPicturesTag('spx-preview-assets', template.assets);
+  const assetShimTag = namedPicturesTag('spx-preview-assets', template.assets, options.liveControl);
 
   // Capture runtime errors and report them to the builder (for the validator / inline feedback).
   // Defined before the template JS so it also catches errors thrown there.
@@ -747,10 +747,17 @@ window.addEventListener('unhandledrejection', function (ev) {
     for (var i = 0; i < fields.length; i++) if (fields[i] && fields[i].field === field) return fields[i].value;
     return '';
   }
+  /* A picture is named by its path in a value and stands inlined in the definition here
+     (assets/namedPictures.ts): both read as the file itself. */
+  function pictureFile(value) {
+    var path = String(value == null ? '' : value).trim().replace(/^\\.\\//, '');
+    var held = window.noacgPictures;
+    return held && Object.prototype.hasOwnProperty.call(held, path) ? held[path] : path;
+  }
   function pictureNow(value) {
     var own = ownPicture(logoField);
     var given = value === undefined ? own : value;
-    return logo && String(given == null ? '' : given).trim() === String(own == null ? '' : own).trim() ? logo.data : given;
+    return logo && pictureFile(given) === pictureFile(own) ? logo.data : given;
   }
   function dressValues(values, whole) {
     if (!logoField || !values || typeof values !== 'object' || Array.isArray(values)) return values;
