@@ -3102,6 +3102,40 @@ test('the default SPACE mode is unchanged: selecting previews, SPACE airs, SPACE
   expect(table.previewThenTake).toEqual(['preview', 'take', 'take-off', 'take-off']);
 });
 
+/** Press Tab until `to` has the focus, and say every kind of element it stopped at on the way. */
+async function tabTo(page: Page, from: Locator, to: Locator): Promise<Set<string>> {
+  const stops = new Set<string>();
+  await from.focus();
+  for (let i = 0; i < 40 && !(await to.evaluate((el) => el === document.activeElement)); i += 1) {
+    await page.keyboard.press('Tab');
+    stops.add(await page.evaluate(() => document.activeElement?.tagName ?? ''));
+  }
+  await expect(to).toBeFocused();
+  return stops;
+}
+
+test('Tab goes past the monitors, so the playout keys work wherever it has been (#4783)', async ({ page }) => {
+  const rows = await twoCueRundown(page);
+  const chip = page.getByTestId('live-cue-chip');
+  await page.keyboard.press('Space');
+  await expect(rows.nth(1)).toHaveClass(/up-here/);
+  await expect(page.getByTestId('production-preview').locator('iframe')).not.toHaveCount(0);
+  await expect(page.getByTestId('program-stage').locator('iframe')).not.toHaveCount(0);
+  expect(await tabTo(page, page.getByTestId('verb-out-all'), page.getByTestId('verb-take'))).not.toContain('IFRAME');
+
+  // An imported package that this version cannot read: the output is not built again, and what airs stays.
+  await page.evaluate(async () => {
+    const { addGraphicToShow, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    addGraphicToShow(show.id, { ...structuredClone(show.graphics[0].template), foreign: { v: 99 } } as never);
+  });
+  await expect(page.getByTestId('program-stage')).toContainText('Could not build the output');
+  await expect(page.getByTestId('program-stage').locator('iframe')).not.toHaveCount(0);
+  expect(await tabTo(page, page.getByTestId('verb-out-all'), page.getByTestId('verb-take'))).not.toContain('IFRAME');
+  await page.keyboard.press('0');
+  await expect(chip).toContainText('nothing on air');
+});
+
 test('the EXPORTED controller carries both SPACE modes, read off the relay: preview stream first, then program', async ({
   page,
   context,
@@ -3157,6 +3191,16 @@ test('the EXPORTED controller carries both SPACE modes, read off the relay: prev
   const ben = ctl.locator('.cue', { hasText: 'Ben' });
   const take = ctl.locator('#v-take');
   const mode = ctl.locator('#space-mode');
+
+  // Tab stops at no monitor picture: a key pressed there would reach nobody (#4783).
+  await ctl.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const stops = new Set<string>();
+  for (let i = 0; i < 40; i += 1) {
+    await ctl.keyboard.press('Tab');
+    stops.add(await ctl.evaluate(() => document.activeElement?.tagName ?? ''));
+  }
+  expect(stops).toContain('BUTTON');
+  expect(stops).not.toContain('IFRAME');
 
   // DEFAULT MODE: the page opens with the first cue selected, and selecting a row previews it.
   await expect(mode).not.toBeChecked();

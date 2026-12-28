@@ -210,6 +210,18 @@ test('#2162: a Take of one graphic while the read was out stands on its layer, a
   assert.deepEqual(empty.bootLive, {});
 });
 
+test('a logo sent before its publish leaves the old one on air here too, from a press, a row or a report (#4824)', () => {
+  const look = (src, was) => ({ v: 1, frame: { dx: 0, dy: 0, s: 1, ox: 0, oy: 0 }, logo: { field: 'f1', src: `images/look/${src}/m.png`, ...(was ? { was: `images/look/${was}/m.png` } : {}) } });
+  const send = (appearance) => ({ graphic: 'lt', msg: { t: 'update', data: {}, appearance } });
+  const published = { ...NO_AIR, logos: new Map([['images/look/a/m.png', 'data:,']]) };
+  const pressed = rememberAired(rememberAired(published, [send(look('a'))]), [send(look('b'))]);
+  assert.deepEqual(pressed.looks.lt, look('b', 'a'));
+  // A page opened between the two: the report's own word, or the row its report has not told yet.
+  const resolved = (appearance) => ({ liveCue: { lt: 'c1' }, live: { lt: { data: {}, state: { appearance } } } });
+  assert.deepEqual(seedFromResolve(published, resolved(look('b', 'a')), [], airAtRequest(published), CUES, NO_CLOCKS).looks.lt, look('b', 'a'));
+  assert.deepEqual(seedFromResolve(published, resolved(look('a')), [send(look('b'))], airAtRequest(published), CUES, NO_CLOCKS).looks.lt, look('b', 'a'));
+});
+
 test('an Out while the read was out skips the whole seed, a Take beside it or not', () => {
   const asked = airAtRequest(NO_AIR);
   // All out from a page that knows nothing on air yet moves nothing here, and may have on air.

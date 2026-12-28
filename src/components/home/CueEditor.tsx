@@ -19,7 +19,8 @@ import { loadGraphics } from '../../model/library';
 import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
 import { clockSettingFields } from '../../control/airState';
 import { eventButtons } from '../../control/controlModel';
-import { listColumns, listEdits } from '../../control/listTable';
+import { listColumns, listShape } from '../../control/listTable';
+import { listClearing, underHeadings } from '../../control/listShapes';
 import { orderRuleOf } from '../../control/listOrder';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
@@ -1632,8 +1633,7 @@ export default function CueEditor({
   listWaits,
   overflowKeys,
   overflowSet,
-  descriptors,
-  descriptorByKey,
+  descriptors: graphicFields,
   fieldGroups,
   pickedFields,
   boundFields,
@@ -1713,7 +1713,6 @@ export default function CueEditor({
   overflowKeys: string[];
   overflowSet: ReadonlySet<string>;
   descriptors: FieldDescriptor[];
-  descriptorByKey: ReadonlyMap<string, FieldDescriptor>;
   fieldGroups: CueFieldGroup[];
   /** The fields a one-press pick group sets from LIVE (pinned live controls D8): kept editable
    *  here under ▸ Advanced, for the hidden-choice flow. */
@@ -1786,7 +1785,7 @@ export default function CueEditor({
   /** What a band HEADING reads, resolved the way the field boxes under it resolve: the live tree
    *  for a bound field, then the cue's own value, then the authored default. */
   const headingValues: Record<string, FieldValue> = Object.fromEntries(
-    descriptors.map((d) => [
+    graphicFields.map((d) => [
       d.key,
       (candidate?.fields.has(d.key) ? candidate.values[d.key] ?? '' : undefined) ??
         (bound[d.key] ? resolved[selectedGraphic ?? '']?.[d.key] : undefined) ??
@@ -1795,12 +1794,14 @@ export default function CueEditor({
         '',
     ]),
   );
+  const descriptors = underHeadings(graphicFields, (key) => headingValues[key]);
+  const descriptorByKey = new Map(descriptors.map((d) => [d.key, d]));
   /** Rows and columns, where the graphic's titles say them (control/fieldTable.ts): the bands are then
    *  what stands before the table, the table, and what stands after it. */
   const table = useMemo(() => {
     const here = new Set(fieldGroups.flatMap((g) => g.keys));
-    return fieldTable(descriptors.filter((d) => here.has(d.key)));
-  }, [descriptors, fieldGroups]);
+    return fieldTable(graphicFields.filter((d) => here.has(d.key)));
+  }, [graphicFields, fieldGroups]);
   const inTable: CueFieldGroup | null = table && { id: 'table', side: null, keys: [] };
   const bands = table
     ? [{ id: 'before', side: null, keys: table.before }, inTable!, { id: 'after', side: null, keys: table.after }].filter((g) => g === inTable || g.keys.length > 0)
@@ -1816,8 +1817,9 @@ export default function CueEditor({
     const was = clearedCues.of(editingCue.id);
     // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
     const list = (key: string) => {
-      const columns = listColumns(descriptorByKey.get(key)!);
-      return columns && listEdits(columns.length);
+      const field = descriptorByKey.get(key)!;
+      const columns = listColumns(field);
+      return columns && listClearing(columns, listShape(field));
     };
     for (const key of Object.keys(empty)) empty[key] = list(key)?.emptied(valueNow(key)) ?? empty[key];
     const restored = (key: string) => list(key)?.restored(was[key], valueNow(key)) ?? was[key];

@@ -26,6 +26,16 @@ export interface LiveCardFacts {
   taking: TakeOut | undefined;
   /** Unpublished, a graphic is up on this page and on no output, as its rundown row says. */
   published: boolean;
+  /** Drawn on the phone page (docs/work-specs/phone-page/spec.md D3): without the tools, and with what is greyed there. */
+  phone?: PhoneCard;
+}
+
+export interface PhoneCard {
+  /** Nothing can be started now. */
+  startOff: boolean;
+  outOff: boolean;
+  /** The page has heard once what is on air. */
+  heard: boolean;
 }
 
 /**
@@ -51,7 +61,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const operated = a.events.length > 0;
   // With the log out of hearing, what the page has is what it last heard: another operator may have moved it.
   const where = !card.published ? 'Up, not live' : said(card.airKnown ? 'On air' : 'Last heard on air');
-  const state = live ? where : card.taking ? (card.taking === 'sending' ? said('Sending') : 'Not answered yet') : card.airKnown ? 'Off air' : said('Checking what is on air');
+  const state = live ? where : card.taking ? (card.taking === 'sending' ? said('Sending') : 'Not answered yet') : card.airKnown ? 'Off air' : card.phone?.heard ? 'Last heard off air' : said('Checking what is on air');
   // Where its machine stands. The main state is often itself called "On air", which the card says already.
   const step = !live || !operated ? '' : a.stateLabel === null ? 'No state reported yet' : a.stateLabel.replace(/^on air(?: · |$)/i, '');
   const now = operated && <span className="pd-card-now" title={step} data-testid="machine-state-chip">{step}</span>;
@@ -70,7 +80,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       <button
         type="button"
         className="pd-card-step"
-        disabled={!!why}
+        disabled={!!why || card.phone?.startOff}
         title={why ?? name}
         aria-label={`${name} ${delta > 0 ? '+1' : '−1'}`}
         onClick={() => void a.bumpLive(field.key, delta)}
@@ -168,13 +178,15 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           <span className="pd-card-state" data-testid="live-card-state" title={state}>
             {state}
           </span>
-          {plays.map((p) => (
-            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
+          {plays.map((p) => p.elsewhere ? (
+            <span key={p.cueId} className="phone-elsewhere">{p.name && `${p.name}: `}{p.elsewhere}</span>
+          ) : (
+            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.phone?.startOff} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
               Play{p.name && <span> {p.name}</span>}
             </button>
           ))}
           {out && (
-            <button type="button" className="pd-card-out" disabled={!out.live} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
+            <button type="button" className="pd-card-out" disabled={!out.live || card.phone?.outOff} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
               Out
             </button>
           )}
@@ -185,7 +197,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {teams}
           {rest}
         </div>
-        <div className="pd-card-tools">
+        {!card.phone && <div className="pd-card-tools">
           {operated && a.resetTo && (
             <button type="button" className="quiet pd-card-reset" disabled={!live} onClick={() => void a.snap(a.resetTo)} title={said('Back to the first step, still on air')} data-testid="cue-actions-reset">
               ⟲ Reset
@@ -219,7 +231,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
               {a.arranging ? 'Done' : 'Edit buttons'}
             </button>
           )}
-        </div>
+        </div>}
       </div>
       {a.arranging && (
         // Keyed on the graphic: a half-typed rename must not carry to another graphic's control of the same id.
@@ -232,7 +244,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           onClearAll={a.clearAllArrangements}
         />
       )}
-      {a.steps && <OgrafSteps steps={a.steps} />}
+      {a.steps && !card.phone && <OgrafSteps steps={a.steps} />}
     </section>
   );
 }

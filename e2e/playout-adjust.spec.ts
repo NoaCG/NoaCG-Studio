@@ -718,6 +718,94 @@ test('the brand logo stands in for the design\'s own picture only, and arrives w
   await shows('own', 'off');
 });
 
+test('a logo replaced on air stays up until the publish that brings the new one, whatever is pressed before it (#4824)', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app#/home');
+  const src = (name: string) => `images/look/${name}/mark.gif`;
+  await page.evaluate(async ([pixel, first]) => {
+    const { createOutputStage } = await __noacgImport('/src/output/stage.ts');
+    document.body.innerHTML = '';
+    const root = document.createElement('div');
+    root.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px';
+    document.body.appendChild(root);
+    const RES = { width: 1920, height: 1080, label: '1080p' };
+    const html = `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: 'Logo', value: '' }] })};</script><div class="lower-third"><img id="f1" class="x-logo"></div>`;
+    // Every picture the slot is ever given, so one frame of the empty design is seen too.
+    const js = 'window.__drawn = []; window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) { document.getElementById("f1").setAttribute("src", v.f1); window.__drawn.push(v.f1); } };';
+    const spec = { key: 'L3', html, css: '#f1 { width: 80px; height: 40px }', js, assets: [{ path: 'images/guest.gif', data: pixel.guest }], resolution: RES, fps: 50, layer: 20 };
+    const w = window as unknown as Record<string, unknown>;
+    const held = (w.__files = new Map<string, string>([[first, pixel.brand]])) as Map<string, string>;
+    w.__stage = createOutputStage(root, { v: 1, resolution: RES, graphics: [spec, { ...spec, key: 'New' }], cues: [] }, { fit: () => ({ width: 1920, height: 1080 }), faceAsset: (path) => held.get(path) ?? null });
+    for (const iframe of root.querySelectorAll('iframe')) for (let i = 0; i < 100 && iframe.style.visibility !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
+  }, [PIXEL, src('a')] as const);
+  const look = (name: string, more: object = {}) => ({ v: 1, ...more, logo: { field: 'f1', src: src(name) } });
+  const send = (graphic: string, ...msgs: object[]) => page.evaluate(([g, all]) => {
+    for (const m of all) (window as unknown as { __stage: { apply: (g: string, m: unknown) => void } }).__stage.apply(g, m);
+  }, [graphic, msgs] as const);
+  const publish = (name: string, data: string) => page.evaluate(([path, bytes]) => {
+    const w = window as unknown as { __files: Map<string, string>; __stage: { restyle: () => void } };
+    w.__files.set(path, bytes);
+    w.__stage.restyle();
+  }, [src(name), data] as const);
+  const doc = (graphic: string) => page.frameLocator(`iframe[title="${graphic}"]`);
+  const shows = (graphic: string, picture: string, why: string) => expect(doc(graphic).locator('#f1'), why).toHaveAttribute('src', picture);
+  const colour = (graphic: string, value: string) => expect.poll(() => doc(graphic).locator('html').evaluate((el) => el.style.getPropertyValue('--accent'))).toBe(value);
+  const reported = async () => (JSON.parse((await page.locator('iframe[title="L3"]').getAttribute('data-appearance')) ?? 'null') as { logo?: object } | null)?.logo;
+  const NEW = PIXEL.own;
+
+  await send('L3', { t: 'update', data: { f1: '' }, appearance: look('a') }, { t: 'play' });
+  await shows('L3', PIXEL.brand, 'on air');
+  await doc('L3').locator('html').evaluate(() => ((window as unknown as { __drawn: string[] }).__drawn = []));
+
+  // Sent before its publish, with a colour that says it arrived; replaced again; taken again.
+  await send('L3', { t: 'update', data: {}, appearance: look('b', { vars: { accent: '#111111' } }) });
+  await colour('L3', '#111111');
+  await shows('L3', PIXEL.brand, 'the old logo stays');
+  expect(await reported(), 'what a reload is told').toEqual({ field: 'f1', src: src('b'), was: src('a') });
+  await send('L3', { t: 'update', data: { f1: '' }, appearance: look('c', { vars: { accent: '#222222' } }) }, { t: 'play' });
+  await colour('L3', '#222222');
+  await shows('L3', PIXEL.brand, 'two changes and a Take before one publish');
+  // Another picture in the slot is still the operator's, and the design's own brings the logo back.
+  await send('L3', { t: 'update', data: { f1: 'images/guest.gif' } });
+  await shows('L3', PIXEL.guest, 'an edit');
+  await send('L3', { t: 'update', data: { f1: '' } });
+  await shows('L3', PIXEL.brand, 'and its way back');
+  // A publish without this logo changes nothing; the one that brings it completes the graphic.
+  await publish('b', PIXEL.guest);
+  await shows('L3', PIXEL.brand, 'an earlier choice published');
+  await publish('c', NEW);
+  await shows('L3', NEW, 'published');
+  expect(await doc('L3').locator('html').evaluate(() => (window as unknown as { __drawn: string[] }).__drawn), 'never the empty design').not.toContain('');
+
+  // Published first: Send alone moves it. Turned off after a Send: the publish brings nothing back.
+  await publish('d', PIXEL.brand);
+  await shows('L3', NEW, 'a publish moves nothing by itself');
+  await send('L3', { t: 'update', data: {}, appearance: look('d') });
+  await shows('L3', PIXEL.brand, 'sent');
+  await send('L3', { t: 'update', data: {}, appearance: look('e') }, { t: 'update', data: {}, appearance: { v: 1 } });
+  await shows('L3', '', 'off');
+  await publish('e', NEW);
+  await shows('L3', '', 'still off');
+
+  // A graphic that never drew a logo has none to keep: the design's own until the publish.
+  await send('New', { t: 'update', data: { f1: '' }, appearance: look('f', { vars: { accent: '#333333' } }) }, { t: 'play' });
+  await colour('New', '#333333');
+  await shows('New', '', 'no logo before');
+  await publish('f', PIXEL.brand);
+  await shows('New', PIXEL.brand, 'published');
+});
+
+for (const link of ['', '&scene=scA']) for (const published of [false, true]) test(`an /output reloaded between a new logo's Send and its publish shows the ${published ? 'new' : 'old'} one ${published ? 'once it is published' : 'until then'}${link ? ' (an OBS scene link)' : ''}`, async ({ page }) => {
+  const [src, was] = ['images/look/b/mark.gif', 'images/look/a/mark.gif'];
+  const row = production({ Strap: { data: { f1: '' }, state: { groups: { main: 'in' }, appearance: { v: 1, logo: { field: 'f1', src, was } } }, event: 0 } });
+  const js = 'window.update = function (d) { var v = JSON.parse(d); if ("f1" in v) document.getElementById("f1").setAttribute("src", v.f1); }; window.noacgMachineState = function () { return { groups: { main: "in" } }; };';
+  row.output.graphics = row.output.graphics.map((g) => ({ ...g, html: `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: [{ field: 'f1', ftype: 'filelist', title: 'Logo', value: '' }] })};</script><img id="f1" class="x-logo">`, js, assets: g.key === 'Bug' ? [published ? { path: src, data: PIXEL.brand } : { path: was, data: PIXEL.guest }] : [] })) as never;
+  (row.output as { scenes?: unknown }).scenes = [{ id: 'scA', name: 'A', graphics: ['Strap'] }];
+  await standInBackend(page, row);
+  await page.goto(`/output?production=adjust-probe${link}`);
+  await expect(page.frameLocator('iframe[title="Strap"]').locator('#f1')).toHaveAttribute('src', published ? PIXEL.brand : PIXEL.guest, { timeout: 20_000 });
+});
+
 for (const link of ['', '&scene=scA']) test(`a reloaded /output shows the logo that was on air, though another graphic carries its file and it was turned off since${link ? ' (an OBS scene link)' : ''}`, async ({ page }) => {
   // Published after Off and before Send: the file still travels, the report still names it.
   const src = 'images/look/a/mark.gif';

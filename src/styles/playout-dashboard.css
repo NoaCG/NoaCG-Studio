@@ -1027,7 +1027,8 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
    dead until the operator clicks something else, with nothing on screen saying why. The
    exported controller has always set this on its own screens; the React surfaces had not,
    which is a parity gap that only became reachable once the capped monitors stopped leaving a
-   gap under the pointer (docs/CONTROL_PANEL_PARITY.md §4). */
+   gap under the pointer (docs/CONTROL_PANEL_PARITY.md §4). The Tab key is kept out by `inert`
+   on the stage inside. */
 .pd-frame iframe { pointer-events: none; }
 .pd-frame-empty { display: flex; align-items: center; justify-content: center; }
 .pd-frame-note { padding: 0 12px; text-align: center; }
