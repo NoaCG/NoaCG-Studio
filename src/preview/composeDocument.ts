@@ -54,6 +54,46 @@ export function stripLocalAssetTags(html: string): string {
     .replace(/<script\b[^>]*src=["'](?:\.\/)?(?:js\/|css\/)[^"']*["'][^>]*>\s*<\/script>/gi, '');
 }
 
+/** What a document drawn again and again needs beside the runtime. The elements made since it was first
+ *  drawn are noted for the snap's reset (`ComposeOptions.redrawn`)
+ *  as animRuntime.ts `noacgNoteAllInline` notes those that stood before: never what GSAP moved. An older
+ *  saved runtime without notes is left as it is. And a match clock held on air is held here. For the
+ *  inside of the control script. */
+const REDRAWN_JS = `
+  var stood = null;
+  function noteStood() {
+    stood = new WeakSet();
+    var all = document.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) stood.add(all[i]);
+  }
+  function noteMade() {
+    if (typeof noacgInlineNoted === 'undefined' || !noacgInlineNoted || typeof noacgInlineNames !== 'function' || typeof noacgAnimated === 'undefined') return;
+    // An element update() has since replaced is let go.
+    noacgInlineNoted = noacgInlineNoted.filter(function (element) { return element.isConnected || stood.has(element); });
+    var all = document.querySelectorAll('[style]');
+    for (var i = 0; i < all.length; i++) {
+      var element = all[i];
+      if (stood.has(element) || element.__noacgInline) continue;
+      var note = document.createElement('i').style;
+      note.cssText = element.getAttribute('style');
+      if (element._gsap) noacgInlineNames(note).forEach(function (name) { if (noacgAnimated.test(name)) note.removeProperty(name); });
+      if (!note.length) continue;
+      element.__noacgInline = note.cssText;
+      noacgInlineNoted.push(element);
+    }
+  }
+  /* A clock that runs here takes a held value as a correction and runs on from it: on air the press
+     that held it came first, and here only its value comes. */
+  function holdClock(data) {
+    if (typeof matchClockEl !== 'function' || typeof matchClockOriginOf !== 'function' || typeof stopMatchClock !== 'function') return;
+    var el = matchClockEl();
+    var value = el && JSON.parse(data)[el.id];
+    if (value == null || matchClockOriginOf(String(value)) !== null) return;
+    if (matchClockOriginOf(el.getAttribute('data-start') || '') !== null) return; // counts to a fixed instant
+    stopMatchClock();
+    matchClockSent = null; // the same plain time again is this time, not a resend
+  }`;
+
 /** Options for the live preview composition. */
 export interface ComposeOptions {
   /** Only output documents opt in. Authoring and monitor compositions are silent. */
@@ -107,6 +147,16 @@ export interface ComposeOptions {
    * font choice shows whether the play/settle comes from the initial load or a later command.
    */
   liveControl?: boolean;
+  /**
+   * With `liveControl`: this document is drawn again and again by a settle and a snap, as PREVIEW
+   * draws a graphic that is on air around the selected cue. The reset inside a snap puts back only
+   * the inline styles noted before the first cue, which is right for an output, whose document meets
+   * that reset only when it is new. Here `update()` has made elements since (a score's digit), and
+   * theirs are noted before each snap, or they lose their size (#4825). A match clock's held value
+   * holds it, since the press that stopped it never comes here (#4828). PROGRAM and the outputs
+   * never set this.
+   */
+  redrawn?: boolean;
   /**
    * The legacy simulator channel: play/stop/next/settle/scrub/snap,
    * distinct from `liveControl`'s plain commands because these prefer the house builder contract
@@ -268,7 +318,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(reportGraphicBox, 'report')}
   ${serializeHelper(measureGraphic, 'measureBox')}
   ${COUNT_RECOVERY_JS}
-  ${HIDDEN_TIME_JS}
+  ${HIDDEN_TIME_JS}${options.redrawn ? REDRAWN_JS : ''}
   /* The wait the queue stands on now, or null: is it over, and what ends it. A hidden page's timers run
      rarely, so a page that comes back ends a wait that is over itself (below), or an old command would
      play after its return. A wait that is not over yet goes on as on any page. */
@@ -937,7 +987,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   });
   function run(msg) {
     var moves = msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch';
-    if (moves || msg.cmd === 'settle') stopEndWatch();
+    if (moves || msg.cmd === 'settle') stopEndWatch();${options.redrawn ? '\n    if (!stood) noteStood();' : ''}
     if (moves) releaseStill();
     /* The rest a later Take returns to is the graphic before ANYTHING animated it, not only before
        a Take: an output that reloads mid-show snaps a graphic straight back on air, and the Out and
@@ -953,7 +1003,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       }
       /* An update with no values (an appearance-only one, phase 3) merges nothing, so it leaves
          the values a refit gives the graphic as they were. */
-      if (msg.data != null) keepData(msg.data);
+      if (msg.data != null) keepData(msg.data);${options.redrawn ? '\n      try { holdClock(msg.data); } catch (e) {}' : ''}
       try { window.update && window.update(dress(msg.data)); } catch (e) {}
     } else if (msg.cmd === 'play') {
       stepsUntil = 0;
@@ -1042,7 +1092,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     } else if (msg.cmd === 'snap') {
       // Recovery semantics (docs/CLOUD_PLAYOUT.md §3): the output renderer restores a live
       // graphic's pose instantly — timers arm unless the sender says otherwise, exactly like
-      // the exported receivers' noacgSnap path.
+      // the exported receivers' noacgSnap path.${options.redrawn ? '\n      try { noteMade(); } catch (e) {}' : ''}
       try {
         window.noacgSnap && window.noacgSnap(
           msg.assignments || null,

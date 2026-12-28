@@ -119,7 +119,7 @@ import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type C
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSettingFields, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -815,6 +815,8 @@ function entitiesIn(recipe: CollectionRecipe, tree: object): ReturnType<typeof c
   return byRecipe.get(key)!;
 }
 const airedOf = (air: AirPart) => air.aired;
+const clocksOf = (air: AirPart) => air.clocks;
+const speakingOf = (air: AirPart) => air.speaking;
 const NO_LOOKS: AppliedLooks = {};
 /** The unsent entry a waiting place-and-size change adds: no field has this id. */
 const PLACE_UNSENT = '@place';
@@ -1190,6 +1192,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const pressMarks = useMemo(() => createPressMarks(session.air), [session]);
   useEffect(() => pressMarks.follow(), [pressMarks]);
   const airedData = usePacedPart(session.air, airedOf);
+  const programClocks = usePacedPart(session.air, clocksOf);
+  const programSpeaking = usePacedPart(session.air, speakingOf);
   const airedRef = useRef(airedData);
   airedRef.current = airedData;
   /** When a choice's on-air mark can be trusted: not between this page's send to a graphic and its
@@ -4544,20 +4548,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const state = live ? null : adjustStateOf(cue);
     const aired = live ? airedData[graphic] : undefined;
     const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
+    // Its clocks as PROGRAM holds them, not the plain times its cue keeps (#4828).
+    const held = aired && heldClockData(aired, graphic, { clocks: programClocks, speaking: programSpeaking }, clockSpecs);
+    const clocked = clockSpecs.clocks.has(graphic) || clockSpecs.pairs.has(graphic) || !!clockSpecs.declared?.has(graphic);
     const style: PreviewStyle | null = live
       ? applied && hasStyle(applied)
         ? { id: JSON.stringify([applied.vars ?? null, applied.fonts ?? null, applied.logo ?? null]), ...documentStyle(applied, assetDataIn(faceAssets)) }
         : null
       : previewStyleOf(state);
     return {
-      // A document that counted starts afresh once its graphic is not drawn as on air.
-      key: `${g.id}:${g.savedAt}${live && programCounts[graphic] ? ':up' : ''}`,
+      // A document that counted, or ran a clock, starts afresh once its graphic is not drawn as on air.
+      key: `${g.id}:${g.savedAt}${live && (clocked || programCounts[graphic]) ? ':up' : ''}`,
       graphic,
       live,
       template: templateForSavedGraphic(g, library),
       // What air holds for a graphic up (only these are measured for the overlap line).
       job: overlapJob(cue, g, aired ?? (JSON.parse(settle) as Record<string, string>), style),
-      settle,
+      settle: held ? JSON.stringify(held) : settle,
       snap: live ? snapOf(graphic) : null,
       z: previewZ(graphic),
       look: live ? (applied ?? null) : (state?.look ?? null),

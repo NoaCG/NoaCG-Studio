@@ -3,7 +3,7 @@
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/control/machineFollow.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
+// covers: src/output/main.ts, src/model/countRecovery.ts, src/preview/composeDocument.ts, src/components/home/PlayoutMonitors.tsx, src/control/matchClockWire.ts, src/control/machineFollow.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -992,6 +992,83 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
   await expect.poll(() => left(own), { timeout: 20_000 }).toBe(600);
   await page.waitForTimeout(1_200);
   expect(await left(own), 'PREVIEW after its Out').toBe(600);
+});
+
+// A graphic drawn in PREVIEW behind another cue shows what PROGRAM shows of it: its match clock through
+// an Out, a Take and a page reload (#4828), and a score digit made since at its own size (#4825).
+test('a score bug on air shows the same time and the same digits in PREVIEW as in PROGRAM', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  await awaitDurableReady(page);
+  const id = await page.evaluate(async (raw) => {
+    const packs = await __noacgImport('/src/packs/graphicsPack.ts');
+    return (await packs.installPack(packs.parsePack(raw).pack!)).id;
+  }, readFileSync(fileURLToPath(new URL('../public/packs/home-ground.noacgpack.json', import.meta.url)), 'utf8'));
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${id}`);
+  const BUG = 'Score and clock';
+  const air = page.frameLocator(`[data-testid="program-stage"] iframe[title="${BUG}"]`);
+  const behind = page.frameLocator(`[data-testid="preview-companion"][data-graphic="${BUG}"]`);
+  type Frame = typeof air;
+  const left = async (frame: Frame) => {
+    const [m, s] = ((await frame.locator('#digits').textContent({ timeout: 1_000 }).catch(() => '')) ?? '').trim().split(':').map(Number);
+    return m * 60 + s;
+  };
+  const cue = (name: string) => page.getByTestId('cue-list').locator('.pd-cue .pd-cue-label', { hasText: name }).first();
+  /** Press the bug's own button, then look at it behind the other cue. */
+  const press = async (event: string) => {
+    await cue(BUG).click();
+    await page.getByTestId(`cue-action-${event}`).click();
+    await cue('Line-ups').click();
+  };
+  const same = async (message: string) => {
+    await expect.poll(async () => Math.abs((await left(behind)) - (await left(air))), { timeout: 20_000, message }).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(2_500);
+    expect(Math.abs((await left(behind)) - (await left(air))), `${message}, a while after`).toBeLessThanOrEqual(1);
+  };
+  /** A team's score as it is drawn: the digits, and how large each stands. */
+  const drawn = (frame: Frame, side: 1 | 2) =>
+    frame.locator(`#much${side}`).evaluate((el) => [el.textContent, ...[el, ...el.querySelectorAll('*')].map((e) => getComputedStyle(e).fontSize)].join(' '));
+
+  await cue(BUG).click();
+  await page.getByTestId('verb-take').click();
+  await press('clockStart');
+  await expect.poll(() => left(air), { timeout: 20_000 }).toBeGreaterThanOrEqual(6);
+  await same('running');
+
+  await cue(BUG).click();
+  await page.getByTestId('verb-out').click();
+  await page.waitForTimeout(1_000);
+  await page.getByTestId('verb-take').click();
+  await cue('Line-ups').click();
+  await expect.poll(() => left(air), { timeout: 20_000 }).toBeGreaterThanOrEqual(10);
+  await same('after an Out and a Take');
+
+  for (const [event, side] of [['goal1', 1], ['goal1', 1], ['goal2', 2]] as const) {
+    await press(event);
+    await page.waitForTimeout(1_500);
+    await expect.poll(async () => (await drawn(behind, side)) === (await drawn(air, side)), { timeout: 20_000, message: `after ${event}` }).toBe(true);
+  }
+  await same('after three goals');
+
+  await press('clockStop');
+  await same('held');
+  expect(await left(behind), 'held at the very second').toBe(await left(air));
+  await press('clockStart');
+  await same('running again');
+  await press('clockReset');
+  await expect.poll(() => left(air), { timeout: 20_000 }).toBe(0);
+  await same('after a Reset of a running clock');
+  expect(await left(behind), 'a clock at its start stands').toBe(0);
+
+  await press('clockStart');
+  await expect.poll(() => left(air), { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+  await settleDurableWrites(page);
+  await page.reload();
+  await cue('Line-ups').click();
+  await expect.poll(() => left(air), { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+  await same('after a page reload');
 });
 
 // ── A BUTTON THAT CARRIES A CLOCK TIME (#4546): the soccer set's score bug, as its set publishes it. ──
