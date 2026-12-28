@@ -296,6 +296,51 @@ test('a save that names the graphic itself replaces it whatever changed, as befo
   assert.match(w.store.graphics[0].doc.template.html, /v2 fixed/);
 });
 
+test('the version replaced is kept, one only; a replay, a refusal and the same design leave it', async () => {
+  const { store, send, fixed } = await world();
+  const doc = store.graphics[0].doc;
+  const v1 = structuredClone({ template: doc.template, origin: doc.origin });
+  const next = (html: string) => ({ ...fixed(), template: template('Built', html) });
+  assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v2</p>') })).status, 201);
+  const kept = structuredClone(doc.previous);
+  assert.deepEqual(kept, { template: v1.template, origin: v1.origin, replacedAt: doc.updatedAt });
+
+  assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v2</p>') })).status, 200, 'a replay');
+  assert.equal((await send({ replace: GRAPHIC, graphic: { ...fixed(), template: template('Built', '<p>v3</p>', 'fullscreen') } }, { op: OTHER_OP })).status, 400);
+  assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v2</p>') }, { op: crypto.randomUUID() })).status, 201, 'the same design again');
+  assert.deepEqual(doc.previous, kept);
+
+  assert.equal((await send({ replace: GRAPHIC, graphic: next('<p>v3</p>') }, { op: crypto.randomUUID() })).status, 201);
+  assert.match(doc.previous!.template.html, /v2/);
+  assert.equal('previous' in doc.previous!, false, 'one copy, never a chain');
+  assert.doesNotMatch(JSON.stringify(store.productions), /"previous"/);
+});
+
+test('a database without migration 0205 saves as before it, keeping no version', async (t) => {
+  process.env.SUPABASE_URL = 'https://db.noacg.test';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service';
+  for (const unedited of [false, true]) {
+    const w = await delivered(() => {});
+    const asked: string[] = [];
+    const mocked = t.mock.method(globalThis, 'fetch', async (url: string | URL | Request) => {
+      const fn = String(url).split('/rpc/')[1];
+      if (!fn) return Response.json([]);
+      asked.push(fn);
+      return fn === 'agent_replace_graphic_kept'
+        ? Response.json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 })
+        : Response.json({ outcome: 'replaced', name: 'Strap', updatedAt: '2026-12-01T12:00:00.000Z', productions: [], dropped: [] });
+    });
+    const warned = t.mock.method(console, 'warn', () => {});
+    const store: AgentAccessStore = { ...w.store, replaceGraphic: supabaseAgentAccessStore().replaceGraphic };
+    const res = await createGraphicReplaceHandler({ store, configured: () => true }).fetch(req({ replace: GRAPHIC, graphic: w.fixed(), ...(unedited ? { unedited } : {}) }));
+    assert.equal(res.status, 201);
+    assert.deepEqual(asked, ['agent_replace_graphic_kept', unedited ? 'agent_replace_graphic_seen' : 'agent_replace_graphic']);
+    assert.match(String(warned.mock.calls[0].arguments[0]), /version before is not kept/);
+    mocked.mock.restore();
+    warned.mock.restore();
+  }
+});
+
 test('a database without migration 0203 writes the update as before, and says so in the log', async (t) => {
   process.env.SUPABASE_URL = 'https://db.noacg.test';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service';
@@ -313,9 +358,10 @@ test('a database without migration 0203 writes the update as before, and says so
   const store: AgentAccessStore = { ...w.store, replaceGraphic: supabaseAgentAccessStore().replaceGraphic };
   const res = await createGraphicReplaceHandler({ store, configured: () => true }).fetch(req({ replace: GRAPHIC, graphic: w.fixed(), unedited: true }));
   assert.equal(res.status, 201);
-  assert.deepEqual(asked.map(([fn]) => fn), ['agent_replace_graphic_seen', 'agent_replace_graphic']);
-  const { p_seen, ...same } = asked[0][1];
+  assert.deepEqual(asked.map(([fn]) => fn), ['agent_replace_graphic_kept', 'agent_replace_graphic_seen', 'agent_replace_graphic']);
+  const { p_seen, ...same } = asked[1][1];
   assert.ok(p_seen);
-  assert.deepEqual(asked[1][1], same);
-  assert.match(String(warned.mock.calls[0].arguments[0]), /without comparing/);
+  assert.deepEqual(asked[0][1], asked[1][1]);
+  assert.deepEqual(asked[2][1], same);
+  assert.match(String(warned.mock.calls[1].arguments[0]), /without comparing/);
 });

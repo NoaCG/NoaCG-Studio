@@ -702,6 +702,7 @@ export default function GraphicsSection({
             }}
             onOpen={onOpen}
             onChanged={onChanged}
+            onNote={setNote}
             selected={selected.has(g.id)}
             onToggleSelect={(shiftKey) => toggle(i, shiftKey)}
           />

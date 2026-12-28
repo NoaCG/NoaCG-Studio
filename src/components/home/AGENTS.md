@@ -34,7 +34,7 @@ stays there, because every surface owes it.
   The CARD carries the same fact as a pill under the name, which has to `align-self: flex-start`
   or the column's stretch turns a tag into a full-width bar.
   Both carry Open, the "+ Production" popover and the `home/RowMenu` ⋯ overflow
-  (control panel / export / rename / duplicate / publish / two-step delete).
+  (control panel / export / rename / duplicate / restore the version an agent replaced / publish / two-step delete).
   **SELECTION HAS NO CHECKBOXES** (handoff §5b): the item takes the click, shift-click extends
   over the VISIBLE order, a press on the container's own background clears, and `.lib-select`
   is a PIP reporting state rather than a control column beside every row - INVISIBLE at rest

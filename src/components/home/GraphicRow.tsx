@@ -2,20 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from '../../app/router';
 import { syncSampleData } from '../../store/templateStore';
 import { useExportUi } from '../ExportWindow';
-import { deleteGraphic, duplicateGraphic, updateGraphic, type GraphicDoc } from '../../model/library';
+import { deleteGraphic, duplicateGraphic, loadGraphics, newerLibraryDesign, updateGraphic, type GraphicDoc } from '../../model/library';
 import { graphicKindLabel } from '../../model/types';
 import { libraryKind } from '../../model/foreignPackage';
-import { createShowNamedChecked } from '../../model/shows';
+import { createShowNamedChecked, productionsContaining } from '../../model/shows';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { dropsOnAdd } from '../../control/addAgainDrops';
 import { raiseStorageAlert } from '../../store/storageAlert';
 import { keptWrite } from '../../model/keptWrite';
+import { designLocked } from '../../model/graphicDoc';
+import { restorePreviousVersion } from '../../store/saveActions';
+import { readyPreviousVersion } from '../../backend/previousVersion';
 import GraphicThumb from './GraphicThumb';
 import ProductionPicker from './ProductionPicker';
 import RowMenu, { type RowMenuItem } from './RowMenu';
 import ShareWithNoacgDialog from './ShareWithNoacgDialog';
 import { useAuthState } from '../auth/useAuthState';
-import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconStar, IconTrash, IconTv, IconUpload } from '../icons';
+import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconStar, IconTrash, IconTv, IconUndo, IconUpload } from '../icons';
 import { FAVOURITE_NOTE_MAX, favouriteOf, loadProfile, removeFavourite, setFavourite } from '../../model/accountProfile';
 import { useAccountProfile } from '../profile/useAccountProfile';
 import { useDeferredEdits } from './useDeferredEdits';
@@ -81,6 +84,7 @@ export default function GraphicRow({
   g,
   onOpen,
   onChanged,
+  onNote,
   selected,
   onToggleSelect,
   view = 'list',
@@ -92,6 +96,8 @@ export default function GraphicRow({
   g: GraphicDoc;
   onOpen: (g: GraphicDoc) => void;
   onChanged: () => void;
+  /** What an action of this row did, said where the list says such things; null clears it. */
+  onNote: (note: string | null) => void;
   /** Multi-select (the Graphics section's bulk bar). Present = the row offers a checkbox;
    *  shift-click range logic lives with the LIST, which knows the visible order. */
   selected?: boolean;
@@ -181,6 +187,27 @@ export default function GraphicRow({
     return ok;
   };
 
+  /** The version an agent's save replaced, back as this graphic. Productions are left alone: each
+   *  keeps its design until its own Update, so the note says which ones offer one. */
+  const [restoring, setRestoring] = useState(false);
+  const restore = async (replacedAt: string) => {
+    if (restoring) return;
+    setRestoring(true);
+    onNote(null);
+    const ready = await readyPreviousVersion(g.id, replacedAt);
+    const error = 'error' in ready ? ready.error : await restorePreviousVersion(g.id, ready.version);
+    setRestoring(false);
+    const library = loadGraphics();
+    const names = productionsContaining(g.id)
+      .filter((p) => p.graphics.some((copy) => copy.graphicId === g.id && newerLibraryDesign(copy, library)))
+      .map((p) => `“${p.name}”`)
+      .join(', ');
+    onNote(error
+      ? `“${g.name}” was not restored. ${error}`
+      : `✓ Restored the previous version of “${g.name}”.${names ? ` To use it in ${names}, press Update there.` : ''}`);
+    onChanged();
+  };
+
   const commitRename = () => {
     setRenaming(false);
     if (name.trim() && name.trim() !== g.name) {
@@ -215,6 +242,9 @@ export default function GraphicRow({
       : { label: 'Add to favourites', icon: <IconStar />, onClick: () => { setFavourite(g.id); setNoting(true); }, testid: 'favourite-graphic' },
     { label: 'Rename', icon: <IconPencil />, onClick: () => { setName(g.name); setRenaming(true); }, testid: 'rename-graphic' },
     { label: 'Duplicate', icon: <IconCopy />, onClick: () => { duplicateGraphic(g.id); onChanged(); }, testid: 'duplicate-graphic' },
+    ...(g.previous && !designLocked(g)
+      ? [{ label: restoring ? 'Restoring…' : 'Restore previous version', icon: <IconUndo />, onClick: () => void restore(g.previous!.replacedAt), testid: 'restore-graphic' }]
+      : []),
     ...(backendConfigured && authStatus === 'signed-in'
       ? [{ label: 'Share with NoaCG…', icon: <IconUpload />, onClick: () => setSharing(true), testid: 'share-graphic-noacg' }]
       : []),

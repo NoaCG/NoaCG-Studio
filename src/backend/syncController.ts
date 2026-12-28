@@ -65,6 +65,9 @@ const local = new LocalStorageProvider();
 // Writes only into the account whose library this page loaded (see SupabaseProvider).
 const remote = new SupabaseProvider({ onlyInto: libraryInUse });
 
+/** `value` with the account's stored files in it fetched; throws when one cannot be. */
+export const withStoredFiles = <T>(value: T): Promise<T> => remote.withStoredFiles(value);
+
 let state: SyncState = { phase: 'offline' };
 const listeners = new Set<(s: SyncState) => void>();
 let unconfirmedSince: number | undefined;

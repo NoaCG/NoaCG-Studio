@@ -219,6 +219,17 @@ export class SupabaseProvider implements StorageProvider {
     return toStoredRecord(kind, row.id, body);
   }
 
+  /** `value` with every stored file it names fetched. Throws when one cannot be read, a file that is
+   *  gone included: what comes back is whole. */
+  async withStoredFiles<T>(value: T): Promise<T> {
+    const sb = await this.client();
+    return await rehydrateAssets(value, async (key) => {
+      const data = await this.download(sb, key);
+      if (data === null) throw new Error('Cloud get(asset) failed: the file is gone');
+      return data;
+    }, () => true) as T;
+  }
+
   /** Per production record: the unit map and revision of the body last written or read as stored
    *  (live-publishing G4 section 1), the base the next patch is built against. Shared by every
    *  provider of this page, so a base read when the production opened serves its first save. */

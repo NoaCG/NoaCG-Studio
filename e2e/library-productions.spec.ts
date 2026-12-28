@@ -233,3 +233,79 @@ test('a library with no productions grows no filter and no column', async ({ pag
   await expect(page.getByTestId('library-thead')).not.toContainText('Productions');
   await expect(page.getByTestId('row-productions')).toHaveCount(0);
 });
+
+// RESTORE (issue #4849): the version an agent's save replaced comes back as the graphic. What must
+// not move is asserted beside it: the production keeps its design until its own Update, and a draft
+// of the replaced design can no longer save itself over the restored one.
+test('restoring the version an agent replaced leaves productions alone and lets go of open drafts', async ({ page, context }) => {
+  const seeded = await seedLibrary(page);
+  const id = seeded.bothId;
+  // Written into Friday's copy as well; Saturday's (a team's, say) was not, and holds the old design.
+  await page.evaluate(async ({ id, showId }) => {
+    const { graphicById, loadGraphics, newerLibraryDesign, upsertGraphic } = await __noacgImport('/src/model/library.ts');
+    const { loadShows, updateCopyFromLibrary } = await __noacgImport('/src/model/shows.ts');
+    const doc = graphicById(id)!;
+    const at = new Date(Date.now() + 1000).toISOString();
+    upsertGraphic({ ...doc, template: { ...doc.template, css: `${doc.template.css}\n.agent-v2{}` }, updatedAt: at, previous: { template: doc.template, replacedAt: at } });
+    const copy = loadShows().find((s) => s.id === showId)!.graphics.find((g) => g.graphicId === id)!;
+    updateCopyFromLibrary(showId, copy.id, newerLibraryDesign(copy, loadGraphics())!, copy.savedAt);
+  }, { id, showId: seeded.productionAId });
+  await settleDurableWrites(page);
+
+  const draft = (p: Page) => p.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { saved, template } = useTemplateStore.getState();
+    return { graphicId: saved.graphicId, dirty: saved.dirty, agent: template.css.includes('.agent-v2'), mine: template.css.includes('.by-hand') };
+  });
+  const openDraft = async (p: Page) => {
+    await p.goto(`/app#/control/${id}`);
+    await p.getByRole('button', { name: 'Edit graphic' }).click();
+  };
+  const records = (p: Page) => p.evaluate(async ({ id, showId }) => {
+    const { graphicById, newerLibraryDesign, loadGraphics } = await __noacgImport('/src/model/library.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const doc = graphicById(id)!;
+    const show = loadShows().find((s) => s.id === showId)!;
+    const copy = show.graphics.find((g) => g.graphicId === id)!;
+    return { agent: doc.template.css.includes('.agent-v2'), kept: doc.previous!.template.css.includes('.agent-v2'), show: JSON.stringify(show), offersUpdate: !!newerLibraryDesign(copy, loadGraphics()) };
+  }, { id, showId: seeded.productionAId });
+
+  // Two tabs have it open: this one unchanged, the other with an edit of its own.
+  await openDraft(page);
+  await expect.poll(() => draft(page)).toMatchObject({ graphicId: id, dirty: false, agent: true });
+  const other = await context.newPage();
+  await openDraft(other);
+  await expect.poll(() => draft(other)).toMatchObject({ graphicId: id, agent: true });
+  await other.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { template, applyTemplate } = useTemplateStore.getState();
+    applyTemplate({ ...template, css: `${template.css}\n.by-hand{}` });
+  });
+  await expect.poll(() => draft(other)).toMatchObject({ graphicId: id, dirty: true, mine: true });
+  await settleDurableWrites(other);
+
+  await page.goto('/app#/home/graphics');
+  await page.getByTestId('home-search').fill('Weekend');
+  const row = page.getByTestId(`graphic-row-${id}`);
+  const before = await records(page);
+  expect(before.agent).toBe(true);
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toHaveText('✓ Restored the previous version of “Weekend shared”. To use it in “Friday Quiz Night”, press Update there.');
+
+  const after = await records(page);
+  expect(after).toMatchObject({ agent: false, kept: true, offersUpdate: true });
+  expect(after.show, 'the production is as it was').toBe(before.show);
+  expect(await draft(page), 'the unchanged draft shows the restored design').toMatchObject({ graphicId: id, dirty: false, agent: false });
+  await expect.poll(() => draft(other), 'the edited one keeps its work and is no longer this graphic').toMatchObject({ graphicId: null, dirty: true, mine: true });
+
+  // The same press undoes it, and a graphic that keeps nothing offers nothing.
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect.poll(async () => (await records(page)).agent).toBe(true);
+  await page.getByTestId('home-search').fill('');
+  const plain = page.getByTestId(`graphic-row-${seeded.neitherId}`);
+  await plain.getByTestId('row-menu').click();
+  await expect(plain.getByTestId('duplicate-graphic')).toBeVisible();
+  await expect(plain.getByTestId('restore-graphic')).toHaveCount(0);
+});

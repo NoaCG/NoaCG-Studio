@@ -836,7 +836,12 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
         p_design: r.design,
         p_at: r.at,
       };
-      let { data, error } = r.seen ? await db.rpc('agent_replace_graphic_seen', { ...sent, p_seen: r.seen }) : await db.rpc('agent_replace_graphic', sent);
+      // Migration 0205 also keeps the version written over. Deployed before it is applied: saved as before it.
+      let { data, error } = await db.rpc('agent_replace_graphic_kept', { ...sent, p_seen: r.seen ?? null });
+      if (error?.code === 'PGRST202') {
+        console.warn('[agent-replace] agent_replace_graphic_kept is not there yet: the version before is not kept', error.message);
+        ({ data, error } = r.seen ? await db.rpc('agent_replace_graphic_seen', { ...sent, p_seen: r.seen }) : await db.rpc('agent_replace_graphic', sent));
+      }
       if (r.seen && error?.code === 'PGRST202') {
         // Deployed before migration 0203 is applied: written as before it, without the comparison.
         console.warn('[agent-replace] agent_replace_graphic_seen is not there yet: written without comparing', error.message);
@@ -1268,6 +1273,12 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const doc = record.doc;
       const kept = new Set(r.design.template.fields.map((f) => f.field));
       const dropped = [...new Set(doc.template.fields.map((f) => f.field).filter((f) => !kept.has(f)))].sort();
+      // 0205: the version written over is kept, unless this is that same design. The database also
+      // knows a file under its stored name; here a file is only ever inline.
+      const design = (t: SpxTemplate) => JSON.stringify({ ...t, name: '' });
+      if (design(doc.template) !== design(r.design.template)) {
+        doc.previous = structuredCopy({ template: doc.template, ...(doc.baseline ? { baseline: doc.baseline } : {}), ...(doc.origin ? { origin: doc.origin } : {}), replacedAt: at });
+      }
       doc.template = { ...structuredCopy(r.design.template), name: doc.name };
       if (r.design.baseline) doc.baseline = structuredCopy(r.design.baseline);
       else delete doc.baseline;

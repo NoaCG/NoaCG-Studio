@@ -84,6 +84,22 @@ export interface GraphicDocBase<TSpec = unknown, TThread = unknown, TLegibility 
    * (AC-5) reads it. Additive optional (rule 6), absent on everything else.
    */
   fromPack?: PackStamp | null;
+  /**
+   * The version an agent's save wrote over, ONE only (docs/SAVED_CONTENT_MODEL.md): the database
+   * keeps it here as it replaces the design (migration 0205), and Restore swaps the two. Its files
+   * may be references to stored ones, fetched when it is restored (backend/assets.ts). Additive
+   * optional (rule 6).
+   */
+  previous?: PreviousVersion | null;
+}
+
+/** A design a graphic had before (`GraphicDocBase.previous`). */
+export interface PreviousVersion {
+  template: SpxTemplate;
+  baseline?: SpxTemplate;
+  origin?: GraphicOrigin | null;
+  /** The stamp of the write that replaced it, so it also names this copy: every swap makes a new one. */
+  replacedAt: string;
 }
 
 /** Where a record came from (`GraphicDocBase.origin`). `item` is the DELIVERED ITEM's identity: a

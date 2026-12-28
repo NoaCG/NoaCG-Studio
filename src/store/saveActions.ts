@@ -13,11 +13,12 @@ import {
   createGraphic,
   freeGraphicName,
   graphicById,
+  restoreGraphicVersion,
   updateGraphic,
   type GraphicDoc,
 } from '../model/library';
-import { authoringWorkspace, bindWorkspaceDocument, workspaceGeneration, workspaceDocumentOwner, workspaceRefusal, restoreRefusedDocument, conflictCopyOf, endMint, isConflictCopy, isGraphicSuperseded, linkAfterLoss, mintReservedGraphicId, releaseReservation, saveProject } from '../model/project';
-import { designLocked } from '../model/graphicDoc';
+import { authoringWorkspace, bindWorkspaceDocument, workspaceGeneration, workspaceDocumentOwner, workspaceRefusal, restoreRefusedDocument, conflictCopyOf, endMint, graphicSuperseded, isConflictCopy, isGraphicSuperseded, linkAfterLoss, mintReservedGraphicId, releaseReservation, saveProject } from '../model/project';
+import { designLocked, type PreviousVersion } from '../model/graphicDoc';
 import { captureDurableWrites, commitDurableReceipt, commitDurableWrites, unsettledWrites, libraryInUse, type DurableWriteReceipt } from '../model/durableStore';
 import { normalizeThread } from '../model/aiThread';
 import { useDocKindStore } from './docKindStore';
@@ -378,6 +379,35 @@ function applyGraphicDoc(doc: GraphicDoc, opts?: { keepGalleryOpen?: boolean }):
     }
   }
   useTemplateStore.getState().setSaved({ graphicId: doc.id, dirty: false, status: 'idle' });
+}
+
+/**
+ * Put the version an agent's save replaced back as graphic `id` (model/library.ts
+ * `restoreGraphicVersion`; `version` comes from backend/previousVersion.ts). Answers why not.
+ *
+ * A draft of the graphic holds the design just replaced, or an edit of it, and its next Save would
+ * write that over the restored one. So once the restore is kept, every draft linked to the graphic,
+ * other tabs' included, is detached as after a sync conflict and keeps its work; the working
+ * document, when it was clean, opens the restored design instead.
+ */
+export function restorePreviousVersion(id: string, version: PreviousVersion): Promise<string | null> {
+  return transaction(async () => {
+    // Drafts cannot be detached while the slot refuses writes.
+    const refusal = workspaceRefusal();
+    if (refusal) return refusal;
+    const before = useTemplateStore.getState();
+    const { result: { doc, error }, receipts } = captureDurableWrites(LIBRARY_KEY, () => restoreGraphicVersion(id, version));
+    const failure = error ?? (await commitSaveWrites(receipts));
+    if (failure || !doc) return failure;
+    const reopen = before.saved.graphicId === id && !before.saved.dirty && !replacedSince(before) && !changedSince(before);
+    const { kind } = useDocKindStore.getState();
+    graphicSuperseded(id);
+    if (reopen) {
+      openGraphicDoc(doc, { keepGalleryOpen: true });
+      useDocKindStore.getState().setKind(kind);
+    }
+    return null;
+  });
 }
 
 export function openGraphicById(id: string): boolean {
