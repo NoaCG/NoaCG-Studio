@@ -20,8 +20,15 @@ interface Still { height: number; file: Blob | null }
 /** The picture as a file, at once: `toBlob` waits for a quiet moment, which on a busy computer took
  *  seconds, and a Take must not wait for it. */
 function jpegOf(canvas: HTMLCanvasElement): Blob | null {
-  const body = canvas.toDataURL('image/jpeg', 0.95).split(',')[1];
-  return body ? new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }) : null;
+  try {
+    const body = atob(canvas.toDataURL('image/jpeg', 0.95).split(',')[1] ?? '');
+    const bytes = new Uint8Array(body.length);
+    // A plain loop: `Uint8Array.from` with a function took half a second for a large picture.
+    for (let i = 0; i < body.length; i++) bytes[i] = body.charCodeAt(i);
+    return bytes.length ? new Blob([bytes], { type: 'image/jpeg' }) : null;
+  } catch {
+    return null;
+  }
 }
 
 const NOTHING: DrawView = { windows: [], held: null, press: 'none' };
@@ -44,7 +51,7 @@ export default function DrawPage() {
   const [tool, setTool] = useState<Tool>('tidy');
   const [color, setColor] = useState<string>(COLORS[0][1]);
   const lastStroke = useRef(0);
-  /** Counts frozen and opened pictures: the newest one wins, however long an earlier one takes to open. */
+  /** Counts frozen and opened pictures and new sources: the newest one wins, however long an earlier one takes to open. */
   const newest = useRef(0);
   const [loading, setLoading] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -94,7 +101,10 @@ export default function DrawPage() {
     setVideoSize(null);
     setTrimming(false);
     setLive(!!source);
-    if (source) void el.play().catch(() => undefined);
+    if (!source) return;
+    newest.current += 1;
+    setLoading(false);
+    void el.play().catch(() => undefined);
   }, [source]);
   const sized = () => {
     const el = video.current;
@@ -108,11 +118,11 @@ export default function DrawPage() {
   };
 
   const freezeFrom = useCallback((from: CanvasImageSource, x: number, y: number, w: number, h: number) => {
+    newest.current += 1;
+    setLoading(false);
     const el = canvas.current;
     const ctx = el?.getContext('2d');
     if (!el || !ctx) return;
-    newest.current += 1;
-    setLoading(false);
     const scale = Math.min(1, 3840 / w, 4320 / h);
     el.width = Math.max(1, Math.round(w * scale));
     el.height = Math.max(1, Math.round(h * scale));

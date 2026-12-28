@@ -72,7 +72,7 @@ Derived choices, all reversible.
   reloads every page that has it open. An open studio page whose address becomes `#/draw` loads anew, after any
   question about unsaved work and only when that work is saved.
 - R9. Take is shut while an opened or pasted picture loads, so a quick press never sends the one before it.
-  Of several, the newest wins. Space and Enter never press Take or Marks off, also when that button was clicked last.
+  The newest picture or source wins over one that is still loading. Space and Enter never press Take or Marks off, also when that button was clicked last.
 - R10. The still is made into a file at the freeze, so a Take waits for nothing on the drawing page. A Take is prepared whole and then put up in one drawing step: no half picture, no empty frame. The
   picture window answers with the number of the Take it put up. With no answer in two seconds the page
   says "The picture window did not answer", never that it worked; a late answer corrects the line. The
@@ -148,8 +148,11 @@ Seen on 28 December 2026 with OBS 32.0.4 and Chrome 159 on Windows Server 2025: 
 110 ms with the window in front or in full screen, and 12 of 12 with as little as 10 pixels of it showing
 beside another window; 0 of 16 when it was completely covered or minimised, while the window itself
 reported "hidden". OBS's older BitBlt method showed black.
-The same try with this page itself, window capture on Automatic: every Take arrived within 125 ms in full
-screen and with 10 pixels showing, and Take was shut while the window was completely covered.
+The same try with this page itself, window capture on Automatic, on six machines: 420 of 420 Takes arrived
+within 116 ms, in front, in full screen and with 60 or 10 pixels showing, also when Take was pressed the
+moment it opened after a new picture. Take was shut while the window was completely covered. An earlier
+round found a quick Take sending the picture before (R9) and a Take that waited 1 to 7 seconds for the
+browser to be idle (R10); both rules come from it.
 On Windows and on a Mac, with OBS: Take arrives with the picture window in front, covered, on another
 desktop and in full screen on a second display. What does not work is said on the page or in the guide.
 On a Mac with OBS 33.0.3 and Chrome 159 the trial page behaved the same: followed in front, 97 % covered and in
