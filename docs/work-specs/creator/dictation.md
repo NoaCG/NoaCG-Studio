@@ -13,8 +13,9 @@ has no Finnish or Swedish. On Linux there is no button at all.
 A press on the microphone, and what they say stands in the message: Finnish, Swedish, English and 22 more languages, without
 choosing one. Nothing they say leaves the computer. Nothing is sent before they send it.
 
-**Not part of it:** voice commands, words that appear while a sentence is still being said, translation, dictation in other
-fields than the message, languages that the model does not know (Norwegian, Japanese, Chinese, Arabic and others).
+**Not in the first version:** the Mac (it keeps its own dictation until the points under "The Mac" are tried on a real one),
+sending while it still listens, words that appear while a sentence is being said, voice commands, translation, other fields
+than the message, and languages that the model does not know (Norwegian, Japanese, Chinese, Arabic and others).
 
 **What stays as it is:** the computer's own dictation, for those languages and for everybody who does not want the download.
 A person who never presses the microphone downloads nothing and sees nothing new.
@@ -30,7 +31,7 @@ On a cloud machine (Xeon at 2.1 GHz), two threads, the model in its small form (
 | Ready after the press | 1.8 seconds |
 | A sentence of 4 to 6 seconds | 0.3 to 0.5 seconds after it ends |
 | Memory | 0.9 GB while it is ready |
-| One minute without a cut | right, but 1.6 GB, and the makers warn that long pieces get much worse |
+| One minute in one piece | right, but 1.6 GB, and the makers warn that long pieces get much worse |
 
 Seven sentences by computer voices, as a first look and no proof: English, German and French came out right, and one of the
 Finnish and one of the Swedish ones. The others had one or two wrong words each: "lupee" for "lukee", "ilmes" for "Ilves",
@@ -42,78 +43,101 @@ cloud and has to be read before release). The engine is Apache 2.0. Both allow t
 ## Rules
 
 ### The first press
-1. The first press asks, in one small list: a download of about 490 MB for 25 languages that stays on this computer, or the
-   computer's own dictation where there is one. The choice is remembered. Settings change it, and remove the download.
-2. The download starts only from that press. It shows how far it is, can be stopped, and goes on after a lost connection.
-   Creator can be used meanwhile.
-3. Every file is checked against a checksum that Creator brings. A file that is not the one is never opened.
-4. The parts have their name only when all of them are there and right. Half a download is never taken for a whole one.
-5. Too little room on the disk is said before the download, with what is needed.
+1. The first press asks, in one small list: the download, with its size and the names of the languages, or the computer's own
+   dictation where there is one. The choice is remembered. Settings change it and remove the download. The computer's own
+   dictation stays one press away, for a language that the model does not know: it would write wrong words, not an error.
+2. The download starts only from that press. It shows how far it is, can be stopped, and goes on where it was after a lost
+   connection. It ends when nothing comes any more, not after a fixed time. Creator can be used meanwhile.
+3. It goes to the disk piece by piece, into a folder of its own that no other part of Creator clears.
+4. Every file is checked against a checksum that Creator brings, and the engine again before each start. Nothing else is
+   opened, and nothing is unpacked outside that folder. The parts have their name only when all are there and right.
+5. Too little room on the disk is said before the download, packed and unpacked counted together.
+6. Removing Creator asks about the model apart from the chats, since it is large.
 
-### Listening
-6. The microphone is open only between a press and the end of listening. The end is a second press, Escape, sending the
-   message, leaving the project, closing the window, a computer that goes to sleep, or a minute without speech.
-7. While it is open the button says so with its color, its name and how loud it is. It never looks the same as closed.
-8. Only the window itself can open it, and only after the press. A graphic, its control panel and the hidden windows that
-   take pictures never can, whatever their pages ask for. The answer to every other wish of a page stays no.
-9. The sound stays in memory and goes when it is written down. It is in no file, no log and no problem report.
-   What was said is in no log either.
-10. The model runs in a process of its own. If that ends or hangs, Creator goes on, says so, and the next press starts it
-    anew. It ends five minutes after the last use, so its memory is free again.
+### The microphone
+7. It is open only between a press and the end of listening. The end is a second press, Escape while no list or dialog is
+   open, Send, leaving the project, a window that is hidden, minimised or closed (before it disappears), a locked or sleeping
+   computer, a minute without speech, five minutes in any case, or an engine that ended. The page and the program both keep
+   these times, never the engine.
+8. Each press has a number. A microphone that opens for an older one, because the question of the system took long, is closed
+   at once.
+9. As long as it is open, a sign outside the message says so, in words and color. While it starts it says that too, and what
+   is said from the press on is kept.
+10. Only the page of Creator's own window can open it, for sound alone, once after each press. The rule that every graphic,
+    control panel and hidden window gets a no for everything stays as it is. The narrower rule stands beside it.
+11. The sound stays in memory and goes when it is written down. No sound and no text of it is in a file, a log, a problem
+    report or a request.
+
+### The engine
+12. It runs in a process of its own that gets sound and gives text. It needs no microphone, no network and no settings of the
+    person. It ends five minutes after the last use, so its memory is free again.
+13. When it ends or does not answer, the microphone closes, the window says that the last words are lost, and the next press
+    starts it anew.
 
 ### The words
-11. Sound is cut where the person is silent, at 15 seconds at the latest where it is quietest. Each piece is written when it
-    is ready, in the order it was said.
-12. The words go in at the cursor of the message, with a space where one is needed, and keep what was typed there. Typing at
-    the same time works. One Ctrl+Z takes back one piece.
-13. Dictation never sends. A person who presses Send while it listens sends the message with the last words in it: listening
-    ends, the last piece is written, then it goes. If that piece does not come within five seconds, the message is not sent,
-    and the window says why.
-14. The words belong to the project in which they were said. A piece that is ready after the person went to another project
-    goes into the draft of the first one, never into the other.
-15. Silence, a cough or music gives no words.
+14. Sound is cut where the person is silent, at 15 seconds at the latest where it is quietest. The pieces come in the order
+    in which they were said. Silence, a cough or music gives no words.
+15. The words go only into the message, at its cursor, with a space where one is needed. They replace nothing, take the
+    cursor from no other field, and wait while a dialog is open, a word is being typed or an input method is composing.
+16. While it listens or writes, Ctrl+Z never reaches the project. Otherwise a person who takes back words would change a
+    graphic.
+17. **Send while it listens only ends listening** and writes the last words. The person reads them and presses Send again.
+    Nothing is ever sent by itself, also not later.
+18. Leaving the project ends listening. What is not written yet is dropped, and the window says so. Words never come into
+    another project.
 
 ### When it does not work
-Each has its own sentence, and what to do. None of them is silent.
-16. No microphone. The system refuses it (with a button to that page of the settings). Another program holds it. It is
-    unplugged while it listens: what was said until then is written.
-17. The model cannot start, for example without enough memory: the window offers the computer's own dictation.
-18. Offline: everything after the download works.
+19. Each has a sentence of its own with what to do: no microphone; the system refuses it, with a button to that page of the
+    settings; it cannot be opened, for example because another program holds it; it was unplugged; nothing but silence
+    arrives (after a few seconds, with the name of the device); the engine cannot start.
+20. Creator offers the computer's own dictation then, and never changes to it by itself: on Windows it sends the voice to
+    Microsoft.
+21. Everything after the download works without internet.
+
+## The Mac
+
+Before it comes there, on a real Mac: the yes for the microphone counts for Creator alone, and a program that an agent starts
+still has to ask; the question does not come back after each update, with a signature that names no company; a yes that comes
+after a no counts only after a new start, and the window says that. The text that the Mac shows for the microphone changes.
 
 ## Failure cases and where each is tried
 
 | Case | Where |
 | --- | --- |
-| Wrong checksum, lost connection, full disk, stopped, two presses, an older version there | Node tests with a local server |
+| Wrong checksum, lost connection and going on, a stall, full disk, stopped, two presses, an older version there, the part for Claude Code fetched beside it | Node tests with a local server |
 | Cutting at silence, order of the pieces, the space at the cursor | Node tests with short sound files |
-| The process ends, hangs or is slow; five minutes; Send while the last piece is on its way | Node tests with a stand-in engine |
-| A graphic, a control panel or a hidden window asks for the microphone | window walk, with Chromium's pretend microphone |
-| Press, speak, text at the cursor, Ctrl+Z, change of project, Send | window walk, the same way, with a stand-in engine |
-| The real engine and model on Windows, Mac and Linux: one sentence in Finnish, Swedish and English | started by hand on GitHub, since the download is large |
-| A real microphone, real voices, an ordinary laptop, the question of Windows and macOS for the microphone | a person's own computer |
+| Who may open the microphone: each kind of page and wish, directly at the rule | Node tests |
+| The engine ends, hangs or is slow; five minutes; a changed engine file | Node tests with a stand-in engine |
+| A graphic, a control panel and the hidden window ask for it, before, during and after | window walk, with Chromium's pretend microphone, without its switch that says yes to everything |
+| A late microphone after a second press, after leaving, after closing | window walk with a delayed one |
+| Press, speak, words at the cursor, typing meanwhile, an open dialog, Ctrl+Z, leaving, Send | window walk, with a stand-in engine |
+| The real engine inside Electron, from the real address, on Windows and Linux: Finnish, Swedish, English | started by hand on GitHub, since the download is large |
+| A real microphone, real voices, an ordinary laptop, Windows' own switch for the microphone | a person's own computer |
 
 ## Accepted when
 
-- AC-1: on a fresh installation one press and one yes lead to dictated Finnish in the message, also with the network off
-  after the download.
-- AC-2: no request leaves the computer while a person dictates, and no file with sound is written.
-- AC-3: a graphic that asks for the microphone gets a no, before, during and after dictation.
-- AC-4: nothing is ever sent without the person's own Send.
+- AC-1: on a fresh installation on Windows one press and one yes lead to dictated Finnish in the message, also with the
+  network off after the download.
+- AC-2: dictation causes no request, no sound of it is in a file, and no text of it is anywhere but in the message.
+- AC-3: a graphic, a control panel and a hidden window that ask for the microphone get a no at every moment.
+- AC-4: nothing is sent without a press on Send after the last words stood there.
 - AC-5: a sentence of five seconds stands there within two seconds on an ordinary laptop of the last five years.
-- AC-6: names of the 30 sentences read by at least two people are right in 4 of 5, or the window tells people to look.
-- AC-7: the privacy page in Creator and the Privacy Policy say what is downloaded, from where, and that the voice stays.
+- AC-6: of 30 Finnish and Swedish sentences read by at least two people, 24 need no more than one word corrected.
+- AC-7: the privacy page in Creator and the Privacy Policy say what is downloaded, from which hosts, and that the voice stays.
+- AC-8: there is no way to have the microphone open while no sign of it is on the screen.
 
 ## Risk
 
-High: it opens a microphone. The rules above get a second reader before the code, and the final diff another one.
-Shows on air are not touched. Saved work is not touched, except the text of an unsent message.
+High: it opens a microphone, runs a downloaded program, and its words go to an agent that can run commands. A second reader
+went through these rules before the code (agreed, with corrections that are in this text). The final diff gets another one,
+and a real Windows computer comes before a release. Shows on air and saved graphics are not touched.
 
 ## Open
 
-1. **Where the download comes from.** The makers' own file on GitHub is replaced from time to time (the one measured is of
-   25 December), and then the checksum refuses it and nobody can download. Two ways: the same files at a fixed version on
-   Hugging Face, or our own copy as a file of a release. Proposed: Hugging Face at a fixed version, and our own copy only
-   if that proves undependable. To try from GitHub's machines, since the cloud here cannot reach it.
+1. **Where the download comes from.** The file that was measured is replaced by its makers from time to time, and then the
+   checksum refuses it. An installed Creator knows only the addresses that it came with. Proposed: two addresses with the
+   same files from the first day, a fixed version on Hugging Face and our own copy as a file of a release, with NVIDIA
+   named. Putting up our own copy needs a yes. To try from GitHub's machines, since the cloud here cannot reach Hugging Face.
+   If the files are only there unpacked, the download is 671 MB and not 488.
 2. **The new privacy text** needs a yes before release.
-3. **The engine:** fetched together with the model, by the same press, as the part for Claude Code is. The installer
-   does not grow.
+3. **The engine** comes from npm at a fixed version, with the checksum in Creator's own lock file, by the same press.
