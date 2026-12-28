@@ -2383,7 +2383,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         },
         // A team save goes to the server, where a teammate could take half a word; a library stored as
         // one text is written whole, which would hold up the letters.
-        savesWhileTyping: () => personal.current && libraryStoredByRecord(),
+        savesWhileTyping: () => personal.current && libraryStoredByRecord('spx-gfx-shows'),
         setTimeout: (run, ms) => setTimeout(run, ms),
         clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
       }),
