@@ -189,8 +189,8 @@ async function getText(fetchFn: Fetch, url: string): Promise<string | null> {
 
 /** Find, license-check and download one Google family. Writes nothing; the caller does. */
 /** `refPrefix` is the way from the stylesheet to the package root: `../` for the contract's
- *  `css/template.css`, '' for a stylesheet at the root. `used`: the faces the artwork names, so that a
- *  slanted text gets the drawn slanted face and a family of static files brings only what is used. */
+ *  `css/template.css`, '' for a stylesheet at the root. `slanted`: the weights the artwork uses
+ *  slanted, whose files come beside every upright one. */
 export async function planGoogleFont(family: string, fetchFn: Fetch, refPrefix = '', slanted: number[] = []): Promise<FontPlan> {
   const slug = repoSlug(family);
   if (!slug) throw new FontRefused(`"${family}" is not a font family name.`);

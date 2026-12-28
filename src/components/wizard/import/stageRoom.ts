@@ -47,6 +47,8 @@ export interface RoomAlign {
   width: number;
   /** The middle a centred block is put back on. */
   boxCy: number;
+  /** Kept where it was drawn and set from the top, though not drawn there (`align.hung`). */
+  hung: boolean;
   /** Found by the loose sits-on test rather than held outright (`svgFitLoose`). */
   loose: boolean;
   /** How far a line the author sent to its box's top or bottom stands from where it was drawn. */
@@ -955,6 +957,10 @@ export function roomsOf(
         : mid + own.height / 2 - inside.top;
       if (symmetric > room.height && !room.held) room.height = symmetric;
     }
+    if (align.hung && !band.textBelow) {
+      const stop = run ? runBand(drawn, el, boxEl, panel, band, run).bottom : null;
+      room.height = Math.max(room.height, Math.min(stop ?? band.bottom, band.bottom) - (drawnStep(el) || size * SVG_LINE_HEIGHT) / 2 - room.top);
+    }
   }
   return out;
 }
@@ -1073,6 +1079,7 @@ export function roomAlignOf(p: {
     away,
     width,
     boxCy: keepY ? cy : (band.top + band.bottom) / 2,
+    hung: keepNudge && v === 'top' && p.placedV !== 'top',
     loose: p.loose,
     // A held line (under another line of its stack) stands its snap away, a middle one too.
     stand: v !== 'middle' || band.textAbove ? snapY : 0,

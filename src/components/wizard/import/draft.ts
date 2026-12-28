@@ -261,7 +261,7 @@ export interface SvgFieldDraft {
    * drawing has one. Absent = false: the block snaps onto its anchor, the owner's default. A
    * Photoshop file's texts start with it set, since its artwork is to stand as it was drawn.
    */
-  keepNudge?: boolean;
+  keepNudge?: boolean | 'file';
   /** STAYS ON ONE LINE - the too-long answer of a row with no box of its own, where nothing can
    *  grow. Absent = wraps into the room the drawing has, which is every row's start. */
   oneLine?: boolean;
@@ -1946,7 +1946,7 @@ function svgDropAnswers(result: SvgImportResult): Pick<SvgImportDraft, 'svgField
         clock: c.clock,
         // Text until the user says otherwise — "22:40" may be the time of day.
         kind: 'text',
-        ...(c.place ? { keepNudge: true, ...c.place } : {}),
+        ...(c.place ? { keepNudge: 'file' as const, ...c.place } : {}),
       })),
       proposed,
     ),
@@ -2148,7 +2148,7 @@ export function svgDesignOptions(draft: SvgImportDraft): DesignSvg | undefined {
         // Both ABSENT unless set, for the same reason `hidden` is: an untouched import must
         // build the bytes it built before the alignment grid existed.
         ...(f.align ? { align: f.align } : {}),
-        ...(f.keepNudge ? { nudge: true } : {}),
+        ...(f.keepNudge ? { nudge: f.keepNudge } : {}),
         ...(f.oneLine ? { oneLine: true } : {}),
         ...(f.max ? { max: f.max } : {}),
         ...(f.box && svgBoxExists(draft, f.box) ? { box: f.box } : {}),

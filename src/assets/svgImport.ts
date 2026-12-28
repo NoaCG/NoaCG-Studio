@@ -1991,6 +1991,9 @@ export function importSvgMarkup(source: string): SvgImportResult {
     };
   });
 
+  // A hidden text or a choice's words are no candidate, and need no mark.
+  svg.querySelectorAll(`[${SVG_PLACE_ATTR}]`).forEach((el) => el.removeAttribute(SVG_PLACE_ATTR));
+
   // Picture layers, in document order: every surviving <image> that is drawn where it stands
   // (the sanitizer already dropped external ones), plus every shape PAINTED with one through a
   // pattern fill - which is the only form Figma ever exports a placed raster in, and the reason

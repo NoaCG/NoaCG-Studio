@@ -1650,13 +1650,13 @@ export default function MapSvgFieldsStep({
                                 type="button"
                                 role="radio"
                                 aria-checked={chosen}
-                                className={chosen && f.align ? 'set' : undefined}
+                                className={chosen && f.align && f.keepNudge !== 'file' ? 'set' : undefined}
                                 disabled={!f.on}
                                 /* The words ride the DOT, because a child's title is the one
                                    the pointer sees: on the grid itself they would show only in
                                    the gaps between dots. */
                                 title={`${SVG_ALIGN_WORD[h]}, ${v}${
-                                  drawn ? ' - read from your drawing' : chosen ? ' - set by you' : ''
+                                  drawn || (chosen && f.keepNudge === 'file') ? ' - read from your drawing' : chosen ? ' - set by you' : ''
                                 }`}
                                 onClick={() =>
                                   patchField(f.candidateId, {
@@ -1664,7 +1664,7 @@ export default function MapSvgFieldsStep({
                                     // declaration rather than restating it - and a nudge kept on the
                                     // drawn anchor survives only there.
                                     align: drawn ? undefined : { h, v },
-                                    keepNudge: drawn ? f.keepNudge : undefined,
+                                    keepNudge: drawn && f.keepNudge ? true : undefined,
                                   })
                                 }
                                 data-testid={`map-svg-align-${f.candidateId}-${h}-${v}`}

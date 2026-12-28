@@ -216,3 +216,34 @@ test('drawn breaks: a list with a wider gap ends where it was drawn to end', asy
   await own.close();
   assert.ok(Math.abs(steps.reduce((a, b) => a + b, 0) - 160) < 1, String(steps));
 });
+
+/** A kept block on a plate, and where it stands with each value: [top of its first line's em, size]. */
+async function keptOn(ys, said, values) {
+  const own = await browser.newPage({ viewport: { width: 1100, height: 500 } });
+  const lines = ys.map((y, i) => `<tspan x="85" y="${y}" data-noacg-line="${i ? 'break' : ''}">Name ${i}</tspan>`).join('');
+  await own.setContent(PAGE.replace(/<text .*<\/text>/s, `<rect x="60" y="50" width="900" height="400" fill="#333"/><text x="85" y="${ys[0]}" font-size="30" id="f1">${lines}</text>`));
+  await own.addScriptTag({ content: `var NOACG_LAYOUT = { version: 1, rules: [], lines: [{ el: 'f1', ${said} nudge: 'file' }] };\n${FIT}` });
+  const got = await own.evaluate((vals) => {
+    const el = document.getElementById('f1');
+    const first = () => el.getStartPositionOfChar(0).y;
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    return [[first(), parseFloat(getComputedStyle(el).fontSize)], ...vals.map((v) => {
+      el.textContent = v;
+      window.refitSvgText();
+      return [first(), parseFloat(getComputedStyle(el).fontSize)];
+    })].map(([y, size]) => [Math.round(y), size]);
+  }, values);
+  await own.close();
+  return got;
+}
+
+test('a kept title of two lines low in its plate stands as drawn, and rises only by a line it gains', async () => {
+  assert.deepEqual(await keptOn([360, 400], '', ['A\nB\nC']), [[360, 30], [320, 30]]);
+});
+
+test('a kept list in the middle or low in its plate keeps its first line and has room for more names', async () => {
+  const names = (n) => Array.from({ length: n }, (_, i) => `Name ${i}`).join('\n');
+  assert.deepEqual(await keptOn([200, 240, 280, 320], "h: 'start', v: 'top',", [names(2), names(6)]), [[200, 30], [200, 30], [200, 30]]);
+  assert.deepEqual(await keptOn([240, 280, 320, 360], "h: 'start', v: 'top',", [names(5)]), [[240, 30], [240, 30]]);
+});
