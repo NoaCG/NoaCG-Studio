@@ -1,0 +1,215 @@
+// PAGES OF BUTTONS (docs/work-specs/dashboard-pages/spec.md D8): what `Show.dashboardPages` holds, and
+// how two people's edits of it are merged.
+//
+// A page holds groups and a group holds buttons, each with an id of its own. A button points at a cue
+// or a folder and carries no values. The list is an arrangement: no output reads it, so it is no
+// unpublished change (./publishedRecord.ts).
+//
+// THE MERGE works on the pages, the groups and the buttons rather than on whole pages, so two people can
+// arrange one page. Each of them is one thing with a place, and each member of it and its place get the
+// three-way rule of ./teamShowMerge.ts: the side that changed it wins, and where both did, the saved
+// side's stands and the loss is said. So whatever was moved where, a button is there exactly once.
+//
+//   removed by them            it goes; our change to it, if any, is the loss
+//   removed by us              it goes, unless they changed it, moved it or put something in it
+//   moved by us into a page
+//   or group they removed      it returns to its saved place
+//   added by us in one         that page or group stays, with only what was added
+//   made by both, not in base  the first page, which has one fixed id: theirs stands whole
+//
+// Pure, no imports, run by scripts/dashboard-pages.test.mjs in Node.
+
+/** Small, Normal, Large. */
+export type DashboardSize = 'S' | 'N' | 'L';
+/** The own colours. None is red or amber: those say what is live. */
+export type DashboardColor = 'blue' | 'teal' | 'green' | 'purple' | 'sand' | 'white';
+
+export interface DashboardButton {
+  id: string;
+  kind: 'cue' | 'folder';
+  /** The cue's or the folder's id. */
+  target: string;
+  /** Absent: the colour the cue has in the rundown. */
+  color?: DashboardColor;
+  /** Absent: as the group. */
+  size?: DashboardSize;
+}
+
+export interface DashboardGroup {
+  id: string;
+  /** May be empty. */
+  name: string;
+  size: DashboardSize;
+  color?: DashboardColor;
+  buttons: DashboardButton[];
+}
+
+export interface DashboardPage {
+  id: string;
+  name: string;
+  groups: DashboardGroup[];
+}
+
+/** The id of a production's first page, whoever makes it: two people who fill an empty dashboard at the
+ *  same moment then made one page, and the merge keeps one. Every later page has a random id. */
+export const FIRST_PAGE_ID = 'first';
+
+/** One page, group or button without what stands in it. `parent`: what it stands in, '' for a page. */
+interface Part {
+  members: Record<string, unknown>;
+  parent: string;
+}
+/** A list of pages taken apart: each level's parts by id, in reading order. */
+type Level = Map<string, Part>;
+type Levels = [pages: Level, groups: Level, buttons: Level];
+
+const HOLDS = ['groups', 'buttons'] as const;
+
+/** Null where the list is not pages, groups and buttons with an id each, once each. */
+function takeApart(list: unknown): Levels | null {
+  const levels: Levels = [new Map(), new Map(), new Map()];
+  const read = (items: unknown, depth: number, parent: string): boolean =>
+    Array.isArray(items) && items.every((item: unknown) => {
+      const id = (item as { id?: unknown } | null)?.id;
+      if (typeof id !== 'string' || levels[depth].has(id)) return false;
+      const { [HOLDS[depth] ?? '']: held, ...members } = item as Record<string, unknown>;
+      levels[depth].set(id, { members, parent });
+      return depth === HOLDS.length || read(held, depth + 1, id);
+    });
+  return read(list ?? [], 0, '') ? levels : null;
+}
+
+/** What stands in each page or group, in order. Made once a level: 99 full pages merge while presses go on. */
+function idsByParent(level: Level): Map<string, string[]> {
+  const ids = new Map<string, string[]>();
+  for (const [id, { parent }] of level) {
+    const beside = ids.get(parent);
+    if (beside) beside.push(id);
+    else ids.set(parent, [id]);
+  }
+  return ids;
+}
+
+/** Key order is no difference: the database hands a record back with its keys in another order. */
+const text = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v) ?? '';
+const same = (a: unknown, b: unknown): boolean => a === b || text(a) === text(b);
+
+/** What a button points at is one choice of two members. */
+const TOGETHER: Record<string, string> = { kind: 'target', target: 'kind' };
+
+/**
+ * Merge our pages onto the saved ones, from the version both started from. `lost`: something we changed
+ * did not stand. Null where one of the three is not a list this build can take apart.
+ */
+export function mergeDashboardPages(base: unknown, ours: unknown, theirs: unknown): { pages: DashboardPage[]; lost: boolean } | null {
+  const [b, o, t] = [takeApart(base), takeApart(ours), takeApart(theirs)];
+  if (!b || !o || !t) return null;
+  // Before anything of ours is put back: that is no order we gave.
+  const ourOrder = o.map(idsByParent);
+  let lost = dropPagesBothMade(b, o, t) && !same(ours, theirs);
+
+  // WHAT STAYS, from the buttons up: a page or group stays while anything that stays is in it.
+  const kept: Levels = [new Map(), new Map(), new Map()];
+  /** What must stay on a level because something on the level below it stands in it. */
+  let needed = new Set<string>();
+  for (const depth of [2, 1, 0]) {
+    const [was, our, their] = [b[depth], o[depth], t[depth]];
+    /** Whether they left a page or group out that we put something in. */
+    const gone = (parent: string) => depth > 0 && b[depth - 1].has(parent) && !t[depth - 1].has(parent);
+    for (const id of new Set([...their.keys(), ...our.keys()])) {
+      const [w, m, s] = [was.get(id), our.get(id), their.get(id)];
+      if (m && s) {
+        const merged = mergePart(w, m, s, gone);
+        lost ||= merged.lost;
+        kept[depth].set(id, merged.part);
+      } else if (!w) {
+        kept[depth].set(id, (m ?? s)!);
+      } else if (m) {
+        // They removed it.
+        if (needed.has(id)) kept[depth].set(id, m);
+        else lost ||= !same(m, w);
+      } else if (s && (needed.has(id) || !same(s, w))) {
+        // We removed it, and they changed it or something they put in it stays.
+        kept[depth].set(id, s);
+        lost = true;
+      }
+    }
+    needed = new Set([...kept[depth].values()].map((part) => part.parent));
+  }
+
+  const [wasOrder, theirOrder, keptOrder] = [b, t, kept].map((levels) => levels.map(idsByParent));
+  const build = (depth: number, parent: string): Record<string, unknown>[] => {
+    const inside = (levels: Map<string, string[]>[]) => levels[depth].get(parent) ?? [];
+    const order = mergeOrder(inside(wasOrder), inside(ourOrder), inside(theirOrder), inside(keptOrder));
+    lost ||= order.lost;
+    return order.ids.map((id) => {
+      const { members } = kept[depth].get(id)!;
+      return depth === HOLDS.length ? members : { ...members, [HOLDS[depth]]: build(depth + 1, id) };
+    });
+  };
+  const pages = build(0, '') as unknown as DashboardPage[];
+  return { pages, lost };
+}
+
+/** A page both sides made since `base` is theirs, whole: what we put on ours goes with it. True where
+ *  there was one. */
+function dropPagesBothMade(b: Levels, o: Levels, t: Levels): boolean {
+  let found = false;
+  const inside = (level: Level, parents: readonly string[]) => [...level].filter(([, part]) => parents.includes(part.parent)).map(([id]) => id);
+  for (const id of o[0].keys()) {
+    if (b[0].has(id) || !t[0].has(id)) continue;
+    found = true;
+    const groups = inside(o[1], [id]);
+    const held = [[id], groups, inside(o[2], groups)];
+    held.forEach((ids, depth) => {
+      for (const x of ids) {
+        const saved = t[depth].get(x);
+        if (saved) o[depth].set(x, saved);
+        // Made there, so not theirs either. One from before that we moved there is judged as any other.
+        else if (!b[depth].has(x)) o[depth].delete(x);
+      }
+    });
+  }
+  return found;
+}
+
+/** One page, group or button that both sides still have. */
+function mergePart(was: Part | undefined, ours: Part, theirs: Part, gone: (parent: string) => boolean): { part: Part; lost: boolean } {
+  let lost = false;
+  const members = { ...theirs.members };
+  const differs = (key: string, a: Part, c: Part | undefined) => !same(a.members[key], c?.members[key]);
+  for (const key of new Set([...Object.keys(was?.members ?? {}), ...Object.keys(ours.members), ...Object.keys(theirs.members)])) {
+    const keys = key in TOGETHER ? [key, TOGETHER[key]] : [key];
+    if (!keys.some((k) => differs(k, ours, was)) || !keys.some((k) => differs(k, ours, theirs))) continue;
+    if (keys.some((k) => differs(k, theirs, was))) lost = true;
+    else if (ours.members[key] === undefined) delete members[key];
+    else members[key] = ours.members[key];
+  }
+  let { parent } = theirs;
+  if (ours.parent !== was?.parent && ours.parent !== theirs.parent) {
+    if (theirs.parent !== was?.parent || gone(ours.parent)) lost = true;
+    else ({ parent } = ours);
+  }
+  return { part: { members, parent }, lost };
+}
+
+/** The order of what stands in one page or group: theirs, or ours where they left theirs alone, with
+ *  what only we put there after what it followed. */
+function mergeOrder(base: string[], ours: string[], theirs: string[], kept: string[]): { ids: string[]; lost: boolean } {
+  const stays = new Set(kept);
+  const common = (list: string[]) => list.filter((id) => stays.has(id) && base.includes(id) && ours.includes(id) && theirs.includes(id));
+  const [was, mine, saved] = [common(base), common(ours), common(theirs)];
+  const reordered = !same(mine, was) && !same(mine, saved);
+  const lost = reordered && !same(saved, was);
+  let next = 0;
+  const ids = theirs.filter((id) => stays.has(id)).map((id) => (reordered && !lost && mine.includes(id) ? mine[next++] : id));
+  ours.forEach((id, at) => {
+    if (!stays.has(id) || ids.includes(id)) return;
+    const before = ours.slice(0, at).reverse().find((prev) => ids.includes(prev));
+    const after = ours.slice(at).find((later) => ids.includes(later));
+    ids.splice(before !== undefined ? ids.indexOf(before) + 1 : after !== undefined ? ids.indexOf(after) : ids.length, 0, id);
+  });
+  return { ids, lost };
+}
