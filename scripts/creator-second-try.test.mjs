@@ -21,10 +21,11 @@ test('the first time opens an issue, and the next one of the same place is a com
   const first = plan(told, [{ number: 3, title: `${title} `, user: bot }, { number: 4, title, user: { login: 'someone' } }], RUN);
   assert.equal(first.path, 'issues');
   assert.equal(first.body.title, title);
-  assert.ok(first.body.body.includes(RUN) && first.body.body.includes("0 !== 1 '''"), 'the run and the error, which cannot end its own block');
+  assert.ok(first.body.body.split('\n').includes(`Run: ${RUN}`));
+  assert.ok(first.body.body.includes("0 !== 1 '''"), 'an error cannot end its own block');
   const next = plan(told, [{ number: 5, title, user: bot }], RUN);
   assert.equal(next.path, 'issues/5/comments');
-  assert.ok(next.body.body.includes(RUN));
+  assert.ok(next.body.body.split('\n').includes(`Run: ${RUN}`));
   assert.equal(plan({ ...told, os: 'Linux' }, [{ number: 5, title, user: bot }], RUN).path, 'issues');
 });
 
