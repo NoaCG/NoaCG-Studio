@@ -624,8 +624,9 @@ test('the exported panel: a ranking orders itself, and with Live on goes out whe
   await expect(auto).not.toBeChecked();
   await auto.click();
 
-  // A reload in the middle of a row: it is back, staged, and nothing goes out before Update.
+  // A reload in the middle of a row, twice: it is back, staged, and nothing goes out before Update.
   await box('Won, row 3').fill('20');
+  await panel.reload();
   await panel.reload();
   await expect(box('Team, row 2')).toHaveValue('Ann');
   await expect(box('Won, row 2')).toHaveValue('20');
