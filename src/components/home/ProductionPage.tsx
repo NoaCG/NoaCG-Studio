@@ -1125,7 +1125,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const logoFiles = createPublishedLogoFiles(session, {
     hasLogo: () => lookFiles(latestShow.current).some((f) => isLogoSrc(f.path)),
     read: () => publishedAssetsNow(id),
-    wait: setTimeout,
+    wait: (run, ms) => void setTimeout(run, ms),
   });
   const sessionEnd = useRef<{ session: PlayoutSession; timer: ReturnType<typeof setTimeout> } | null>(null);
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,

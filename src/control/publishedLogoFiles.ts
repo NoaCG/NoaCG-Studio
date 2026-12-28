@@ -1,6 +1,6 @@
 /**
  * WHICH LOGO FILES THE OUTPUTS HOLD (`AirPart.logos`, #4824): what this page's own publishes carried
- * and, after another page's publish, what is read back. Files are only ever added, so a late or older
+ * and, after another page's publish, what is read back. A read only ever adds files, so a late or older
  * read takes nothing away. Runs in Node: the page hands in the look, the read and the clock.
  */
 import type { PlayoutSession } from './playoutSession';
