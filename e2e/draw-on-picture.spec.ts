@@ -86,6 +86,42 @@ test.beforeEach(async ({ context, page }) => {
   await expect(button(page, 'Camera')).toBeVisible();
 });
 
+test('Take waits for a pasted picture, and the newest one wins', async ({ page }) => {
+  const picture = await openPicture(page);
+  await freezeCamera(page);
+  await expect(button(page, 'Take')).toBeEnabled();
+  // Pictures open only when the test lets them.
+  await page.evaluate(() => {
+    const open = window.createImageBitmap.bind(window);
+    const waiting: (() => void)[] = [];
+    Object.assign(window, { letOpen: (i: number) => waiting[i](), createImageBitmap: async (file: Blob) => {
+      await new Promise<void>((go) => { waiting.push(go); });
+      return open(file);
+    } });
+  });
+  const paste = (color: string) => page.evaluate(async (c) => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const data = new DataTransfer();
+    data.items.add(new File([await new Promise<Blob>((done) => { canvas.toBlob((b) => done(b!)); })], 'a.png', { type: 'image/png' }));
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data }));
+  }, color);
+  const letOpen = (i: number) => page.evaluate((n) => (window as unknown as { letOpen: (i: number) => void }).letOpen(n), i);
+
+  await paste('red');
+  await expect(button(page, 'Take')).toBeDisabled();
+  await paste('blue');
+  await letOpen(1);
+  await expect(button(page, 'Take')).toBeEnabled();
+  await letOpen(0);
+  await button(page, 'Take').click();
+  await expect(page.getByTestId('draw-held').locator('svg')).toBeVisible();
+  const [shown] = await pixels(picture, [[960, 540]]);
+  expect(near(shown, [0, 0, 255]), `the newest picture: ${shown}`).toBe(true);
+});
+
 test('the picture window changes on Take and Marks off alone', async ({ page }) => {
   const picture = await openPicture(page);
   await expect(page.getByTestId('draw-held')).toHaveText('Empty');

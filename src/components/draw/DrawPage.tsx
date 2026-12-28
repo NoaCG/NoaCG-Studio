@@ -15,7 +15,14 @@ const PICTURE_HASH = '#/draw/picture';
 const TOOLS: [Tool, string][] = [['ring', 'Circle'], ['arrow', 'Arrow'], ['free', 'Free line'], ['tidy', 'Tidy my drawing']];
 
 /** The frozen picture: its size on a 1920 wide picture, and its file, made while the hand draws. */
-interface Still { height: number; file: Promise<Blob | null> }
+interface Still { height: number; file: Blob | null }
+
+/** The picture as a file, at once: `toBlob` waits for a quiet moment, which on a busy computer took
+ *  seconds, and a Take must not wait for it. */
+function jpegOf(canvas: HTMLCanvasElement): Blob | null {
+  const body = canvas.toDataURL('image/jpeg', 0.95).split(',')[1];
+  return body ? new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }) : null;
+}
 
 const NOTHING: DrawView = { windows: [], held: null, press: 'none' };
 
@@ -37,6 +44,9 @@ export default function DrawPage() {
   const [tool, setTool] = useState<Tool>('tidy');
   const [color, setColor] = useState<string>(COLORS[0][1]);
   const lastStroke = useRef(0);
+  /** Counts frozen and opened pictures: the newest one wins, however long an earlier one takes to open. */
+  const newest = useRef(0);
+  const [loading, setLoading] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -101,6 +111,8 @@ export default function DrawPage() {
     const el = canvas.current;
     const ctx = el?.getContext('2d');
     if (!el || !ctx) return;
+    newest.current += 1;
+    setLoading(false);
     const scale = Math.min(1, 3840 / w, 4320 / h);
     el.width = Math.max(1, Math.round(w * scale));
     el.height = Math.max(1, Math.round(h * scale));
@@ -108,13 +120,14 @@ export default function DrawPage() {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, el.width, el.height);
     ctx.drawImage(from, x, y, w, h, 0, 0, el.width, el.height);
-    setStill({ height: Math.round((WIDTH * el.height) / el.width), file: new Promise((done) => el.toBlob(done, 'image/jpeg', 0.95)) });
+    const file = jpegOf(el);
+    setStill({ height: Math.round((WIDTH * el.height) / el.width), file });
     setMarks([]);
     setPast([]);
     setChosen(-1);
     setLive(false);
     setTrimming(false);
-    setLine('');
+    setLine(file ? '' : 'The picture could not be prepared. Freeze it again.');
     lastStroke.current = 0;
   }, []);
 
@@ -128,12 +141,17 @@ export default function DrawPage() {
   };
 
   const openFile = async (file: File) => {
+    const mine = ++newest.current;
+    setLoading(true);
     try {
       const picture = await createImageBitmap(file);
+      if (newest.current !== mine) return picture.close();
       end();
       freezeFrom(picture, 0, 0, picture.width, picture.height);
       picture.close();
     } catch {
+      if (newest.current !== mine) return;
+      setLoading(false);
       setLine('That picture could not be opened. Try a JPG or PNG.');
     }
   };
@@ -203,17 +221,11 @@ export default function DrawPage() {
 
   // ── Take ──
   const drawing = !!still && !live;
-  const [preparing, setPreparing] = useState(false);
-  // One press at a time while a picture is made ready, so that none overtakes another.
-  const ready = sender === 'yes' && !preparing && view.windows.length > 0 && view.windows.every((w) => w.visible);
-  const canTake = drawing && ready;
-  const take = async () => {
-    if (!canTake || !still) return;
-    setPreparing(true);
-    const file = await still.file;
-    setPreparing(false);
-    if (file) link.current?.take(file, marks);
-    else setLine('The picture could not be prepared. Freeze it again.');
+  const ready = sender === 'yes' && view.windows.length > 0 && view.windows.every((w) => w.visible);
+  // Nor while a new picture opens: a quick press would send the old one.
+  const canTake = drawing && !!still.file && ready && !loading;
+  const take = () => {
+    if (canTake && still.file) link.current?.take(still.file, marks);
   };
 
   // A mouse press leaves no button focused, so the next Space freezes instead of pressing it again.
@@ -285,7 +297,7 @@ export default function DrawPage() {
           </>
         ) : (
           <>
-            <button className="primary draw-take" disabled={!canTake} onClick={() => void take()} {...noKeys}>Take</button>
+            <button className="primary draw-take" disabled={!canTake} onClick={take} {...noKeys}>Take</button>
             <button disabled={!ready || view.press === 'waiting' || !view.held?.shown} onClick={() => link.current?.marksOff()} {...noKeys}>Marks off</button>
           </>
         )}

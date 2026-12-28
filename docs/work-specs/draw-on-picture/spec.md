@@ -71,8 +71,9 @@ Derived choices, all reversible.
   Both pages are page loads of their own that never open the library: a sign-in or sign-out in another tab
   reloads every page that has it open. An open studio page whose address becomes `#/draw` loads anew, after any
   question about unsaved work and only when that work is saved.
-- R9. Space and Enter never press Take or Marks off, also when that button was clicked last.
-- R10. A Take is prepared whole and then put up in one drawing step: no half picture, no empty frame. The
+- R9. Take is shut while an opened or pasted picture loads, so a quick press never sends the one before it.
+  Of several, the newest wins. Space and Enter never press Take or Marks off, also when that button was clicked last.
+- R10. The still is made into a file at the freeze, so a Take waits for nothing on the drawing page. A Take is prepared whole and then put up in one drawing step: no half picture, no empty frame. The
   picture window answers with the number of the Take it put up. With no answer in two seconds the page
   says "The picture window did not answer", never that it worked; a late answer corrects the line. The
   answer is sent at once; that the picture is up is said only when a frame of it was painted, which a
