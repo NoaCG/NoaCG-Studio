@@ -55,9 +55,17 @@ const NONE: ReadonlySet<string> = new Set();
 /** What the workbook, as it was read, would do to a production. */
 const planOf = (book: Book, show: Show): SheetPlan => (book.live ? planLive(liveView(show), book.read, book.id, book.live, book.kind) : planSheet(sheetView(show), offers(book.read, book.id, book.kind)));
 
+interface Note {
+  text: string;
+  ok: boolean;
+  sheet?: MadeSheet;
+}
+/** What was last said of a Sheet that is not connected, by production: it stands when the tab is opened again. */
+const leftOver = new Map<string, Note>();
+
 /** What a Sheet that is not connected leaves in the person's Drive. */
 const leftInDrive = (name: string, { shared }: MadeSheet) =>
-  `“${name}” is in your Google Drive, not connected. ${shared === true ? 'Anyone who has its link can read it.' : shared === 'unknown' ? 'It is not known whether anyone who has its link can read it.' : 'It is not shared.'}${shared === false ? '' : ' To stop that, delete it there, or press Share in it and set General access to Restricted.'}`;
+  `“${name}” is in your Google Drive, not connected. ${shared === true ? 'Anyone who has its link can read it.' : shared === 'unknown' ? 'It is not known whether anyone who has its link can read it.' : 'It is not shared.'}${shared === false ? '' : ' To stop that, press Share in it and set General access to Restricted.'}`;
 
 /** What the file would change, in words. `picks`: the graphics to choose from. */
 function Changes({ plan, kind, picks }: { plan: SheetPlan; kind: SheetKind; picks: ReactNode }) {
@@ -87,7 +95,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   const kit = useMemo(() => kitSheetFor(show), [show]);
   const offered = useMemo(() => kit !== null || liveFileFor(show), [kit, show]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [note, setNote] = useState<{ text: string; ok: boolean; sheet?: MadeSheet } | null>(null);
+  const [note, setNote] = useState<Note | null>(() => leftOver.get(show.id) ?? null);
   /** The workbook under review: the kit's, or the operator's own once it is saved (`handle`). */
   const [book, setBook] = useState<Book | null>(null);
   /** Graphics whose tick was taken away. */
@@ -106,7 +114,12 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   /** Google may be making the Sheet, and has not said so yet. */
   const uploading = useRef(false);
 
-  const say = (text: string, ok = false, sheet?: MadeSheet) => setNote({ text, ok, sheet });
+  const say = (text: string, ok = false, sheet?: MadeSheet) => {
+    const now = { text, ok, sheet };
+    if (sheet && !ok) leftOver.set(show.id, now);
+    else leftOver.delete(show.id);
+    setNote(now);
+  };
   const nameOf = (made: Book) => (made.live ? `${show.name} live` : show.name);
   // Until it is saved, a file of this production is made again when the production or a tick changes.
   const making = book?.live && !book.handle && !book.sheet && !(book.kind === 'sheet' && busy) ? book.id : null;
@@ -148,10 +161,11 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     setBusy('Getting it…');
     const bytes = await fetch(`/packs/${kit.path}-example.xlsx`).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null);
     const read = bytes && (await parseXlsx(bytes, TAB).catch(() => null));
+    const sent = kind === 'sheet' && read?.ok ? await forGoogle(bytes!).catch(() => null) : bytes;
     if (no !== openNo.current) return;
     setBusy(null);
-    if (!read?.ok) return say('The workbook could not be downloaded. Check your connection and try again.');
-    setBook({ id, kind, read, bytes: kind === 'sheet' ? await forGoogle(bytes!) : bytes!, handle: null, sheet: null, live: null, off: NONE });
+    if (!read?.ok || !sent) return say('The workbook could not be downloaded. Check your connection and try again.');
+    setBook({ id, kind, read, bytes: sent, handle: null, sheet: null, live: null, off: NONE });
   };
 
   /** Connect what was read, by the list on screen. */
@@ -200,16 +214,16 @@ export function MakeSheet({ show, setShows, store, onAir }: {
         else say(leftInDrive(name, now), false, now);
       }, going);
       uploading.current = false;
+      if (!going()) return sheet ? say(leftInDrive(name, sheet), false, sheet) : made && 'error' in made ? say(made.error) : undefined;
       if (!made) return;
       if ('error' in made) {
         if (made.expired) key.current = null;
         return failed(made.error, made.made);
       }
-      if (!going()) return;
       setBusy('Reading it back…');
       const link = linkOf(made.sheet)!;
       const back = await readWhenReady(() => readSheet((url, init) => fetch(url, { ...init, credentials: 'omit', cache: 'no-store' }), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => sameValues(rows, book.read, book, plan), going);
-      if (!back) return;
+      if (!back) return say(leftInDrive(name, made.sheet), false, made.sheet);
       if (!back.ok) return failed(`The Sheet could not be read: ${back.error}.`);
       if (!('rows' in back)) return;
       const read = { ...book, sheet: made.sheet, read: back };

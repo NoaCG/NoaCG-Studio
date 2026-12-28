@@ -238,11 +238,52 @@ test('nothing is connected, and no second Sheet made, when anything is not right
   };
   await save.click();
   await expect(plan).toHaveCount(0);
-  await expect(note).toContainText('Anyone who has its link can read it. To stop that, delete it there');
+  await expect(note).toContainText('Anyone who has its link can read it. To stop that, press Share in it');
   await expect(note.getByRole('link')).toBeVisible();
-  await expect(open).toBeEnabled();
   expect(await sources(data, show)).toEqual(NOTHING);
   expect(google.times('/upload/')).toBe(made);
+
+  // The key went with the card, so Google is asked again. The card is closed before it answers: nothing is made.
+  google.shows = {};
+  await open.click();
+  await expect(note).toHaveCount(0);
+  const before = google.times('/test-permission');
+  google.before['/test-permission'] = async () => {
+    delete google.before['/test-permission'];
+    await cancel.click();
+  };
+  await save.click();
+  await expect(plan).toHaveCount(0);
+  expect(google.times('/test-permission')).toBe(before + 1);
+
+  // Closed while the Sheet is made: it is there, and it is not shared.
+  await open.click();
+  google.shared = false;
+  google.before['/upload/'] = async () => {
+    delete google.before['/upload/'];
+    await cancel.click();
+    await expect(note).toContainText('Google may still make “Evening live” in your Google Drive.');
+  };
+  await save.click();
+  await expect(note).toContainText('“Evening live” is in your Google Drive, not connected. It is not shared.');
+  expect(google.times('/upload/')).toBe(made + 1);
+  expect(google.shared).toBe(false);
+
+  // Another page changes the production while the Sheet is read.
+  await open.click();
+  google.before['/export'] = async () => {
+    delete google.before['/export'];
+    await data.evaluate(async (id) => {
+      const shows = await __noacgImport('/src/model/shows.ts');
+      const s = shows.loadShows().find((o) => o.id === id)!;
+      const topic = s.graphics.find((g) => g.name === 'Topic')!;
+      const cue = s.cues!.find((c) => c.sourceId === topic.id)!;
+      shows.updateShowCue(id, cue.id, { values: { ...cue.values, [topic.template.fields[0].field]: 'Changed meanwhile' } });
+    }, show);
+  };
+  await save.click();
+  await expect(note).toContainText('Not connected: The production has changed.');
+  expect(await sources(data, show)).toEqual(NOTHING);
 });
 
 test('a kit’s own workbook goes to Google too, with words for a Sheet', async ({ page }) => {
@@ -263,5 +304,5 @@ test('a kit’s own workbook goes to Google too, with words for a Sheet', async 
   await data.getByTestId('make-sheet-save').click();
   await expect(data.getByTestId('make-sheet-note')).toContainText('Home Ice now fills 12 graphics.');
   const read = await parseWorkbook(google.book!);
-  expect(read.ok && read.sheets[0].rows.flat().join(' ')).toContain('This Sheet is connected to NoaCG already.');
+  expect(read.ok && read.sheets[0].rows.flat().join(' ')).toContain('NoaCG connects this Sheet for you.');
 });

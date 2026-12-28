@@ -124,17 +124,17 @@ async function ask(fetcher: GoogleFetch, key: string, url: string, method: strin
   }
 }
 
-const EXPIRED = { error: 'Google asks for the permission again. Press Try again.', expired: true } as const;
+const EXPIRED = { error: 'Google asks for the permission again. Press again.', expired: true } as const;
 const idLike = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{10,}$/.test(id);
 
-/** Make the Sheet from the workbook's bytes. */
+/** Make the Sheet from the workbook's bytes, for nobody else yet, also where a workplace shares new files by itself. */
 export async function uploadSheet(fetcher: GoogleFetch, key: string, name: string, bytes: Uint8Array, boundary: string): Promise<{ sheet: MadeSheet } | Failure> {
   const body = new Blob([
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType: GOOGLE_SHEET })}\r\n--${boundary}\r\nContent-Type: ${XLSX}\r\n\r\n`,
     bytes as BlobPart,
     `\r\n--${boundary}--`,
   ]);
-  const answer = await ask(fetcher, key, `${DRIVE}/upload/drive/v3/files?uploadType=multipart&fields=id`, 'POST', body, `multipart/related; boundary=${boundary}`);
+  const answer = await ask(fetcher, key, `${DRIVE}/upload/drive/v3/files?uploadType=multipart&ignoreDefaultVisibility=true&fields=id`, 'POST', body, `multipart/related; boundary=${boundary}`);
   if (answer.ok && idLike(answer.body.id)) return { sheet: { id: answer.body.id, gid: null, shared: false } };
   if (!answer.ok && answer.status === 401) return EXPIRED;
   // A refusal made nothing. Without an answer, or with one that names no file, there may be one.

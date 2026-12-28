@@ -65,6 +65,7 @@ test('a Sheet is made, its tab found and shared, and the key goes only to Google
     assert.ok(!`${a.url}${a.body}`.includes(KEY));
     assert.deepEqual([a.credentials, a.referrerPolicy], ['omit', 'no-referrer']);
   }
+  assert.match(asked[0].url, /ignoreDefaultVisibility=true/);
   assert.match(asked[0].body, /"name":"Evening live","mimeType":"application\/vnd\.google-apps\.spreadsheet"/);
   assert.deepEqual(JSON.parse(asked[2].body), { type: 'anyone', role: 'reader', allowFileDiscovery: false });
 });

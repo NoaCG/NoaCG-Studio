@@ -9,7 +9,7 @@ import { xml } from './xlsxFile';
 const WORDS: [RegExp, string][] = [
   [/^Save the file after each change\.[^]*/, 'What you type goes to the graphics at once, also to one that is on air. A cell counts when you leave it.'],
   [/^Connect it in NoaCG$/, 'In Google Sheets'],
-  [/^In Chrome or Edge, press "Make my sheet"[^]*/, 'This Sheet is connected to NoaCG already. Anyone who has its link can read all of it.'],
+  [/^In Chrome or Edge, press "Make my sheet"[^]*/, 'NoaCG connects this Sheet for you. Anyone who has its link can read all of it.'],
   [/^Excel, without it: [^]*/, 'To take out a row of a list, empty its cells. Do not insert or delete rows, and do not rename or delete a tab.'],
   [/^Google Sheets: upload [^]*/, 'While something in the Sheet is not right, a graphic keeps what it had. A value you emptied may wait until it is put right too.'],
   [/^Then press "Fill more graphics"[^]*/, ''],
