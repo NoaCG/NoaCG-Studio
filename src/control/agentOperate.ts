@@ -211,7 +211,7 @@ export async function runAgentPress(press: AgentPress, read: () => AgentPage, { 
   if (limit.aborted) return refuse('It was stopped before it was sent.');
   const page = read();
   if (page.published !== air) return refuse('The production is no longer published.');
-  // An All out is sent until it lands, whatever its press waits for: given up, it goes on.
+  // An All out may still be on its way when the agent gives it up: answered then, as not known.
   const done = await Promise.race([judged(press, page, (run) => page.verbs.under(limit, run)), ...(press.verb === 'all-out' ? [givenUp(limit)] : [])]);
   return limit.aborted && done.outcome === 'failed' ? { ...done, n: press.n, outcome: 'unknown', note: 'It was given up before NoaCG heard that it arrived.' } : done;
 }
