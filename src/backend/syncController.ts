@@ -589,7 +589,7 @@ export function startAutoSync(): void {
       setAccountAuthoringEnabled(false);
       sessionEpoch++;
       stopRetrying();
-      setState({ phase: 'offline', detail: 'Account session expired. Sign in again. Pending work is preserved.' });
+      setState({ phase: 'offline', firstPass: !!libraryInUse() && !checkedThisPage, detail: 'Account session expired. Sign in again. Pending work is preserved.' });
       window.dispatchEvent(new CustomEvent('spx-session-expired'));
     }, Math.max(0, auth.expiresAt - Date.now()));
     if (user === lastUser) {

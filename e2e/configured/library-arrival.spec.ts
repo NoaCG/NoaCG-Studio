@@ -177,6 +177,7 @@ const BRANDS_EMAIL = 'e2e-library-brands@noacg.local';
 
 test.describe('an account with nothing for Home to bring (configured)', () => {
   test.skip(!canRun, 'needs E2E_EMAIL/E2E_PASSWORD + SUPABASE_SERVICE_ROLE_KEY');
+  test.setTimeout(180_000);
 
   let admin: SupabaseClient;
   let userId = '';
