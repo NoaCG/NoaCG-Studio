@@ -190,7 +190,7 @@ function clockTyped(held, incoming, stopsAt) {
 // runs on, and is that cue's from now on. A value that names no cue, from an older log, moves as it did.
 function clockTakenBy(clock, held, incoming, folded, run, at) {
   if (clockSlots(incoming) || clockOrigin(incoming) !== null) return folded;
-  var read = clockSlots(held), time = clockPlain(incoming);
+  var read = clockSlots(held), time = clockPlain(incoming) || clock.resetTo;
   if (read && read.run && read.run !== run) {
     var end = clockEndOf(clock, held);
     if (clockOrigin(held) === null) return clockSlotValue(time, '', read.length, time, run);
@@ -272,7 +272,7 @@ function clocksTypedAfterEnd(clocks, msg, wireOf, at, typed) {
     if (end === null) return;
     var read = clockSlots(held), time = clockPlain(value);
     data = data || Object.assign({}, msg.data);
-    data[clock.field] = clockSlotValue(time, '0z' + end, read ? read.length : clock.resetTo, time, read ? read.run : undefined);
+    data[clock.field] = clockSlotValue(time, '0z' + end, read ? read.length : clock.resetTo, time);
   });
   return data ? Object.assign({}, msg, { data: data }) : msg;
 }

@@ -2915,7 +2915,45 @@ test('controller.html: a run clock that ended by itself waits at the next cue\'s
   await waits('bella');
   await expect(box()).toHaveValue('0:05');
 
-  // Its own run counts, and ends. The page is reopened, and an Out comes before the next Take.
+  // Its own run counts, and ends. A window that only looked on takes the next cue, and this one goes on.
+  const second = await open();
+  await runsOut();
+  await second.locator('#cue-nalle').click();
+  await takeSettled(second);
+  await second.locator('#v-take').click();
+  await expect(ctl.locator('#cue-nalle')).toHaveClass(/on-air/);
+  await waits('nalle');
+  await second.close();
+
+  // A time typed and not sent is the run's from Start on, so the next cue with that same time starts over.
+  await select('nalle');
+  await box().fill('0:04');
+  await button('Start clock').click();
+  await expect.poll(wire).toMatch(/^0:04@1\d{12}\/0:05\/0:04~nalle$/);
+  await expect(shows('program')).toHaveText('0:00', { timeout: 15_000 });
+  await select('bella');
+  await box().fill('0:04');
+  await take('bella');
+  await expect.poll(wire).toBe('0:04@/0:05/0:04~bella');
+  await expect(shows('program')).toHaveText('0:04');
+  await box().fill('0:05');
+  await ctl.locator('#v-update').click();
+  await waits('bella');
+
+  // PREVIEW ran along with the run, which was stopped on air: the next cue stands still there.
+  await button('Start clock').click();
+  await select('bella');
+  await expect(shows('preview')).toHaveText(/^0:0[1-4]$/);
+  await button('Stop clock').click();
+  await select('nalle');
+  await expect(shows('preview')).toHaveText('0:05');
+  await ctl.waitForTimeout(1_500);
+  await expect(shows('preview')).toHaveText('0:05');
+  await select('bella');
+  await button('Reset clock').click();
+  await expect.poll(wire).toBe('0:05@/0:05/0:05~bella');
+
+  // The page is reopened, and an Out comes before the next Take.
   await runsOut();
   await ctl.locator('#v-out').click();
   await expect(ctl.locator('#cue-bella')).not.toHaveClass(/on-air/);
@@ -2927,18 +2965,19 @@ test('controller.html: a run clock that ended by itself waits at the next cue\'s
   await take('nalle');
   await waits('nalle');
 
-  // A Take the relay refused gives the clock back to the cue it belongs to.
-  await runsOut();
+  // A Take the relay refused while the clock ran gives it back to the cue it belongs to.
+  await button('Start clock').click();
+  await expect.poll(wire).toMatch(/^0:05@1\d{12}\/0:05\/0:05~nalle$/);
   await ctl.route(`${origin}/relay/send`, (route) => {
     const { items } = route.request().postDataJSON() as { items: { stream?: string; msg: Msg }[] };
     return items.some((it) => it.stream === 'program') ? route.fulfill({ status: 500, body: 'no' }) : serve(route);
   });
   const at = wire();
   await select('bella');
-  await takeSettled(ctl);
   await ctl.locator('#v-take').click();
   await expect(ctl.locator('#feed')).toContainText('NOT CONFIRMED');
   await ctl.unroute(`${origin}/relay/send`);
+  await expect(shows('program')).toHaveText('0:00', { timeout: 15_000 });
   await ctl.locator('#cue-nalle').click();
   await takeSettled(ctl);
   await ctl.locator('#v-retake').click();
@@ -2952,6 +2991,71 @@ test('controller.html: a run clock that ended by itself waits at the next cue\'s
   await select('bella');
   await button('Start clock').click();
   await expect.poll(wire).toMatch(/^0:05@1\d{12}\/0:05\/0:05~bella$/);
+  await ctl.close();
+
+  // A page that cannot read the log does not know whose clock it is: its Take goes as it always did.
+  ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.route((url) => url.origin === origin && url.pathname === '/relay/log', (route) => route.abort());
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+  await select('nalle');
+  await takeSettled(ctl);
+  await ctl.locator('#v-take').click();
+  await expect.poll(wire, { timeout: 15_000 }).toBe('0:05');
+  await ctl.close();
+});
+
+test('controller.html: a clock that stopped with the match clock keeps the last cue\'s time out of the next cue (#5123)', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  const board = boardWithShotClock(await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    return { ...variantById('sb09')!.create({}), name: 'Board' };
+  }));
+  board.html = board.html.replace(`id="${SHOT_FIELD}"`, `id="${SHOT_FIELD}" data-new-run`);
+  const controller = await page.evaluate(async (template) => {
+    const { emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const values = Object.fromEntries(template.fields.map((f) => [f.field, String(f.value ?? '')]));
+    return renderProductionControllerHtml({
+      show: 'Linked', width: 1920, height: 1080,
+      graphics: [{ ...emitGraphic(template, null), file: 'g0.html', layer: 1 }],
+      cues: ['nalle', 'bella'].map((id) => ({ id, label: `Run ${id}`, graphic: 'Board', values: { ...values, f0: id, f5: '0:04' }, note: '' })),
+    });
+  }, board);
+  const { serve, rows } = relayServe(new Map([['controller.html', controller], ['g0.html', '<p>g</p>']]));
+  const origin = 'http://linked-run.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+  const wire = (field: string) => rows.map((r) => (r.msg as { data?: Record<string, string> }).data?.[field]).filter((v) => v !== undefined).pop();
+  const button = (name: string) => ctl.getByRole('button', { name: new RegExp(`^(⚡ )?${name}$`) });
+  const box = ctl.locator('.field', { hasText: `${SHOT_FIELD.toUpperCase()} · ` }).locator('input');
+  await ctl.locator('#cue-nalle').click();
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#cue-nalle')).toHaveClass(/on-air/);
+  await button('Start clock').click();
+  await button('Shot start').click();
+  await expect.poll(() => wire(SHOT_FIELD)).toMatch(/^0:24@1\d{12}\/0:24\/0:24~nalle$/);
+  const zero = Number(wire('f5')!.split('@')[1].split('/')[0]) + 4_000;
+  await expect.poll(() => Date.now(), { timeout: 10_000 }).toBeGreaterThan(zero + 500);
+  await ctl.locator('#v-out').click();
+  await expect(ctl.locator('#cue-nalle')).not.toHaveClass(/on-air/);
+  await ctl.locator('#cue-bella').click();
+  await button('Start clock').click();
+  await expect.poll(() => wire(SHOT_FIELD)).toMatch(/^0:2\d@(p\d+)?\/0:24\/0:24~nalle$/);
+  await ctl.waitForTimeout(500);
+  await expect(box).toHaveValue('0:24');
+  await ctl.reload({ waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+  await ctl.locator('#cue-bella').click();
+  await ctl.waitForTimeout(500);
+  await expect(box).toHaveValue('0:24');
+  await takeSettled(ctl);
+  await ctl.locator('#v-take').click();
+  await expect.poll(() => wire(SHOT_FIELD)).toBe('0:24@/0:24/0:24~bella');
   await ctl.close();
 });
 

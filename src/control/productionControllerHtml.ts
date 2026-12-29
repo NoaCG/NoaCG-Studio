@@ -792,7 +792,15 @@ function fieldClocked(it, at, fails) {
       if (value !== undefined) row.data[clock.field] = it.stream === 'preview' ? fieldClockAt(cue, clock.field, clockPlain(value), at) : clockPlain(value);
     });
   }
-  if (it.stream === 'preview') return [{ graphic: it.graphic, stream: it.stream, msg: row }];
+  if (it.stream === 'preview') {
+    var shown = [{ graphic: it.graphic, stream: it.stream, msg: row }];
+    // A held time runs on in a graphic whose clock runs, and nothing else stops the one on PREVIEW.
+    var native = fields.filter(function (clock) { return !clock.on; })[0];
+    if (cue && native && row.data[native.field] !== undefined && ownClockTime(cue, native.field, row.data[native.field], at) !== null) {
+      shown.unshift({ graphic: it.graphic, stream: it.stream, msg: { t: 'event', event: CLOCK_NATIVE_EVENTS.stop } });
+    }
+    return shown;
+  }
   fields.forEach(function (clock) { clockOf(fieldKey(it.graphic, clock.field)).settle(null); });
   var wire = function (field) { return clockOf(fieldKey(it.graphic, field)).held; };
   // While the log is still being read, whose clock it is is not known: the Take goes as an Update does.
@@ -1316,6 +1324,8 @@ function noteLast(last, graphic, id, m, data) {
   var of = last[id] || (last[id] = {});
   for (var k in data) {
     var value = String(data[k]);
+    // A clock held at the match clock's end is still the cue's it belongs to (newRun).
+    if ((clockSlots(value) || {}).run && clockSlots(value).run !== id && clockOn(graphicByName(graphic), k)) continue;
     of[k] = { value: value, prepared: !m.prepared ? (of[k] || {}).prepared : has(m.prepared, k) ? m.prepared[k] : value };
   }
 }
