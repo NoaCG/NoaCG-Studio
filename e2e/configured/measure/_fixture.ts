@@ -58,6 +58,7 @@ export async function buildFixture(page: Page, which: FixtureName): Promise<Buil
       const { formatTemplate } = await __noacgImport('/src/format/formatCode.ts');
       const m = await __noacgImport('/src/model/shows.ts');
       const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      const { isSamplePerson } = await __noacgImport('/src/control/sampleName.ts');
       const { createPictureTemplate, addPictureToTemplate } = await __noacgImport('/src/templates/picture.ts');
 
       // Seeded noise, so every run builds the same bytes.
@@ -127,8 +128,10 @@ export async function buildFixture(page: Page, which: FixtureName): Promise<Buil
         };
       };
 
+      // A name somebody typed: a Take of our own sample asks first (#5073), which is not measured here.
       const add = (t: Parameters<typeof m.addGraphicToShow>[1]) => {
-        const { error } = m.addGraphicToShow(id, t, {});
+        const fields = t.fields.map((f) => (typeof f.value === 'string' && isSamplePerson(f.value) ? { ...f, value: 'Maija Virta' } : f));
+        const { error } = m.addGraphicToShow(id, { ...t, fields }, {});
         if (error) throw new Error(error);
         const g = m.loadShows().find((s) => s.id === id)!.graphics.find((x) => x.name === t.name)!;
         return m.loadShows().find((s) => s.id === id)!.cues!.find((c) => c.sourceId === g.id)!.id;

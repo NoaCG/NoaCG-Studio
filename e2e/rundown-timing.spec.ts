@@ -40,7 +40,9 @@ async function seed(page: Page, then: 'out' | 'next' | 'out-next', published = f
       const shows = await __noacgImport('/src/model/shows.ts');
       const show = shows.createShowNamed('Timed show');
       for (const name of ['Guest', 'Host']) {
-        const tpl = variantById('lt01')!.create({});
+        const made = variantById('lt01')!.create({});
+        // A typed name: a published Take of our own sample asks first (sample-name.spec.ts).
+        const tpl = { ...made, fields: made.fields.map((f) => (f.field === 'f0' ? { ...f, value: name } : f)) };
         const { doc, error } = createGraphic(tpl, { name });
         if (error) throw new Error(error);
         shows.addGraphicToShow(show.id, { ...tpl, name }, { graphicId: doc!.id });

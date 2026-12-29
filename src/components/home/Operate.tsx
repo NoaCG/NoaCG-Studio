@@ -16,7 +16,7 @@ import './Operate.css';
  * rundown on the right. Props only: the page hands it what it shows and its own verbs, so nothing here
  * decides what airs. Preparing the show stays on the production page.
  */
-export default function Operate({ name, published, connection, monitors, text, scene, rundown, jump, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, stillSending, onStopSending, onAllOut, allOutEnabled, allOutKeeps, clearing, productionHref }: {
+export default function Operate({ name, published, connection, monitors, text, scene, rundown, jump, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, question, stillSending, onStopSending, onAllOut, allOutEnabled, allOutKeeps, clearing, productionHref }: {
   name: string;
   published: boolean;
   /** Why the page may not be showing what is on air, or null while it follows it. */
@@ -42,6 +42,8 @@ export default function Operate({ name, published, connection, monitors, text, s
   onReady: (sceneId: string, key: string) => Promise<void>;
   now: number;
   note: string | null;
+  /** The question before a Take airs our sample name, in the note's place (SampleNameQuestion.tsx). */
+  question?: ReactNode;
   stillSending: boolean;
   onStopSending: () => void;
   onAllOut: () => void;
@@ -77,7 +79,8 @@ export default function Operate({ name, published, connection, monitors, text, s
         {!published && <span className="operate-state" data-testid="operate-unpublished">Not published</span>}
         {connection && <span className="operate-state status-bad" data-testid="operate-connection">{connection}</span>}
         {/* The page's own words, in a place that never changes size: no control moves for them. */}
-        <span className={`operate-note ${note?.startsWith('✓') ? 'status-ok' : 'status-bad'}`} role="status" title={note ?? undefined} data-testid="production-note">{note}</span>
+        {question}
+        {(!question || (note && !note.startsWith('✓'))) && <span className={`operate-note ${note?.startsWith('✓') ? 'status-ok' : 'status-bad'}`} role="status" title={note ?? undefined} data-testid="production-note">{note}</span>}
         {stillSending && (
           <button type="button" onClick={onStopSending} data-testid="stop-sending">Stop sending</button>
         )}
