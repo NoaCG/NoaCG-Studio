@@ -483,7 +483,6 @@ function lookup(session = 'session') {
   const api = load('graphicWhenSynced', {
     './config': { isBackendConfigured: () => true }, './auth': { getAccessToken: async () => session },
     './syncController': { syncNow: () => sync.promise, getSyncState: () => ({ phase: 'syncing' }) },
-    './readLog': readLog,
     './pacing': { backoffDelay: (failures, base, max) => Math.min(max, base * 2 ** (failures - 1)) },
     './teamProductions': { refreshTeams: () => { teamReads += 1; return teams.promise; } },
     '../model/library': { graphicById: () => doc }, '../model/shows': { loadShows: () => doc ? [doc] : [] },
