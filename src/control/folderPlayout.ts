@@ -852,12 +852,15 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       else p.note(line);
       waiting = line;
     }
-    const unsent = (await doubted).filter((note) => note !== null);
+    const unsent = (await doubted).flatMap((note, i) => (note === null ? [] : [{ note, graphic: doubt.off[i].graphic }]));
     if (!session.alive()) return;
-    // A later Out of the folder, or an All out, replaced these: it speaks for them.
-    if (unsent.length && (lastOut.get(folder.id) !== mine || stops !== stopsThen)) {
-      if (!notes.length) return;
-    } else notes.push(...unsent);
+    // A later Out of the folder sent these again and speaks for them. All out ended them, but took off
+    // only what it knew to be on: one it did not clear is said here.
+    const later = lastOut.get(folder.id) !== mine;
+    const owedNow = stops !== stopsThen ? page().owedTakes() : null;
+    const missed = later ? [] : unsent.filter(({ graphic }) => !owedNow || graphic in owedNow);
+    if (unsent.length && !missed.length && !notes.length) return;
+    notes.push(...missed.map(({ note }) => note));
     ended = true;
     // After a wait, a later press may have said something since: only what went wrong is said over it.
     if (waiting && !said()) p.noteOver(waiting, `✓ Out: ${name}`);

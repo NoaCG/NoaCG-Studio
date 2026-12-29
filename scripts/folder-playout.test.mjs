@@ -2280,7 +2280,20 @@ test('#5078: a Take the server refused is not said to be maybe on air', async ()
   assert.deepEqual(r.notes, ['✓ Out: Opening']);
 });
 
-test('#5078: an Out replaced by a second one, or by All out, while it waits says nothing', async () => {
+test('#5078: All out that ended a waiting Out without clearing its graphic leaves it said', async () => {
+  const r = inDoubtRig({ Bug: maybe('bug') });
+  r.live({ Hairline: 'strap' });
+  r.hold();
+  const out = r.fp.out(TOGETHER);
+  r.answer('send Out Hairline');
+  await quiet();
+  void r.fp.stopAll('all-out');
+  r.answer('send Out Bug', { ok: false, note: 'Out may not have reached the screens. Send it again.' });
+  await out;
+  assert.equal(r.notes.at(-1), 'Out: Opening did not take all of it off. Out may not have reached the screens. Send it again.');
+});
+
+test('#5078: an Out replaced by a second one, or whose graphic All out cleared, while it waits says nothing', async () => {
   for (const next of ['out', 'all out']) {
     const r = inDoubtRig({ Bug: maybe('bug') });
     r.hold();
@@ -2289,6 +2302,7 @@ test('#5078: an Out replaced by a second one, or by All out, while it waits says
     const second = next === 'out' ? r.fp.out(TOGETHER) : r.fp.stopAll('all-out');
     await quiet();
     const before = [...r.notes];
+    if (next === 'all out') r.page.owedTakes = () => ({});
     r.answer('send Out Bug', { ok: false, note: 'Out may not have reached the screens. Send it again.' });
     await first;
     assert.deepEqual(r.notes, before, next);

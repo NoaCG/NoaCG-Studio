@@ -379,7 +379,9 @@ function attemptWithin(
 interface SendDebts {
   /** A send carrying these items failed. Each item's `msg.oid`, when it has one, is how its row
    *  is recognised if it commits after all. `nothingHere`: it is certain that nothing of it is on
-   *  air, and PROGRAM shows nothing of it: its notice stays up as any other, and nothing is owed (#5062). */
+   *  air, and PROGRAM shows nothing of it: its notice stays up as any other, and nothing is owed (#5062).
+   *  `refused`: it is known not to have landed (the server said no, or it was never sent), though
+   *  this monitor shows it (#5078). */
   failed(items: readonly { graphic: string; msg?: unknown }[], notice: string, order?: number, nothingHere?: boolean, refused?: boolean): void;
   /** A send carrying these items landed. Returns the notice line's next state: cleared if it
    *  still shows a failure this settled (on its own, or inside a folder's summary of its cues),

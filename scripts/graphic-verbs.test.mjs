@@ -77,6 +77,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
   let sending = 0;
   let owedCount = 0;
   let replacedSince = false;
+  let lastRefused;
   const inFlight = [];
   const timers = [];
   const debts = {
@@ -84,8 +85,9 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
       debtCalls.push(['landed', items.length]);
       return (shown) => shown;
     },
-    failed: (items, note, _order, nothingHere) => {
+    failed: (items, note, _order, nothingHere, refused) => {
       debtCalls.push(['failed', items.map((i) => `${i.graphic}:${i.msg.t}`), note]);
+      lastRefused = refused;
       // As the real record does: a failure carrying items is owed (failedSends.ts createSendDebts).
       if (items.length > 0 && !nothingHere) owedCount = Math.max(owedCount, 1);
     },
@@ -238,7 +240,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     return press(view, ...rest);
   };
   const verbs = { ...created, event: seeded(created.event), bump: seeded(created.bump), snap: seeded(created.snap) };
-  return { setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, left, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
+  return { refused: () => lastRefused, setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, left, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
 }
 
 // ── The sender ──────────────────────────────────────────────────────────────────────────────────
@@ -338,7 +340,7 @@ test('a dropped press is taken back once its marker is, and is not owed; one tha
     await settle();
     r.sends[0].answer.reject(Object.assign(error, { landed }));
     await taking;
-    return { said: said.map(([press, ...rest]) => [press.split(':')[1], ...rest]), note: r.notes.at(-1), owed: r.sender.debts().owed() };
+    return { said: said.map(([press, ...rest]) => [press.split(':')[1], ...rest]), note: r.notes.at(-1), owed: r.sender.debts().owed(), refused: r.refused() };
   };
   const sure = await walk(drop());
   assert.deepEqual(sure.said, [['0', 'back', null]], 'the marker is back first');
@@ -354,6 +356,11 @@ test('a dropped press is taken back once its marker is, and is not owed; one tha
   assert.deepEqual((await walk(Object.assign(new Error('sending stopped'), { stopped: true, unanswered: true, aired: true }))).said, [['0', 'unknown']]);
   assert.deepEqual((await walk(Object.assign(new Error('sending stopped'), { stopped: true, unanswered: true, aired: true, neverSent: true }))).said, [['0', 'nothing']]);
   assert.deepEqual((await walk(Object.assign(new Error('no'), { aired: true }))).said, [['0', 'nothing']]);
+  // What a folder's Out may call "may be on air" (#5078): only a Take whose answer is missing.
+  const stopped = (more) => walk(Object.assign(new Error('sending stopped'), { stopped: true, aired: true, ...more }));
+  assert.equal((await stopped({ unanswered: true })).refused, false);
+  assert.equal((await stopped({ unanswered: true, neverSent: true })).refused, true, 'never sent');
+  assert.equal((await walk(Object.assign(new Error('no'), { aired: true }))).refused, true, 'the server said no');
 });
 
 test('an operator\'s Play or Take asks to be dropped when late and says what became of it; a Take nobody pressed then does not (#4830)', async () => {
