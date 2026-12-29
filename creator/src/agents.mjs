@@ -37,6 +37,8 @@ export const AGENTS = {
     usesGit: true,
     needs: 'Needs a paid Claude plan or API billing',
     install: 'https://code.claude.com/docs/en/setup',
+    // The line of the makers for their own program, word for word from the page above. The person runs it.
+    get: { win32: 'irm https://claude.ai/install.ps1 | iex', other: 'curl -fsSL https://claude.ai/install.sh | bash' },
     update: 'claude update',
     signIn: 'Open a terminal, run "claude auth login" for a plan or "claude auth login --console" for API billing.',
     // Both ways to pay stand side by side: neither may be held back.
@@ -61,6 +63,8 @@ export const AGENTS = {
   codex: {
     id: 'codex',
     name: 'Codex',
+    // Its desktop app alone is not enough.
+    program: 'Codex for the terminal',
     command: 'codex',
     minVersion: '0.179.0',
     mode: 'read-only',
@@ -72,6 +76,8 @@ export const AGENTS = {
     usesGit: true,
     needs: 'Needs a ChatGPT account, free or paid',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
+    // From https://github.com/openai/codex#readme: the page above leaves out the one for Windows.
+    get: { win32: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', other: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' },
     update: 'codex update',
     // It gives an outside tool one second, and then answers the first message without it. NoaCG's tools take
     // longer on a slow computer, or while a virus scanner looks at them. The wait ends when they are there.
@@ -89,6 +95,7 @@ export const AGENTS = {
   antigravity: {
     id: 'antigravity',
     name: 'Antigravity',
+    program: 'Antigravity for the terminal',
     command: 'agy',
     minVersion: '1.5.0',
     mode: 'default',
@@ -101,9 +108,12 @@ export const AGENTS = {
     args: ['acp', '--process-per-session'],
     needs: 'Needs a Google account. The free plan has a weekly limit',
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
+    get: { win32: 'irm https://antigravity.google/cli/install.ps1 | iex', other: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' },
     update: 'agy update',
-    signIn: 'Open a terminal and run "agy acp --login".',
-    ways: [{ name: 'Sign in', args: ['acp', '--login'], is: true }],
+    signIn: 'Open a terminal and run "agy login".',
+    // It opens the browser by itself, for every kind of Google account. The older one takes a code from the page, and
+    // only personal accounts.
+    ways: [{ name: 'Sign in', args: ['login'], since: '1.5.28', before: ['acp', '--login'], is: true }],
     // It says it with its exit code alone, and an older one could take this for a wish to sign in.
     signedIn: { args: ['login', '--status'], since: '1.5.28' },
     // Each conversation has a folder of its own in it. The others belong to other work of the person.
@@ -216,7 +226,8 @@ function folders(env, home, windows) {
   for (const dir of ['.local/bin', '.claude/local', '.npm-global/bin', '.bun/bin']) list.push(path.join(home, dir));
   if (windows) {
     if (env.APPDATA) list.push(path.join(env.APPDATA, 'npm'));
-    if (env.LOCALAPPDATA) list.push(path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'));
+    // The makers' own installers add their folders to the PATH, which a program that runs already does not hear of.
+    if (env.LOCALAPPDATA) for (const dir of [['Microsoft', 'WinGet', 'Links'], ['Programs', 'OpenAI', 'Codex', 'bin'], ['agy', 'bin']]) list.push(path.join(env.LOCALAPPDATA, ...dir));
   } else list.push('/opt/homebrew/bin', '/usr/local/bin');
   return [...new Set(list.filter((dir) => dir && path.isAbsolute(dir)))];
 }

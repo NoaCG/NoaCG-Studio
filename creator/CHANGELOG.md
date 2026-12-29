@@ -10,7 +10,9 @@ The first version for everybody to try. It is an alpha: expect faults, and check
   Templates: names, a topic, a list, a corner mark, a title, a starting soon screen and a last one. Choose one color and
   one typeface for all of it.
 - Change a color once, and it changes in every graphic that has the same one.
+- No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
+- What you type below a picture stays with the project, also after you close it.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like.

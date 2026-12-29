@@ -941,7 +941,7 @@ type ReaderPlan = [
  * what was pinned. Like Operate it publishes nothing and answers no panel; besides, it reads no source,
  * ends no timed cue and sends nothing on its own, because a phone comes and goes.
  */
-export default function ProductionPage({ id, sub, dock = false, operate = false, phone = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; phone?: boolean; dockSwitch?: DockSwitchHost }) {
+export default function ProductionPage({ id, sub, obs = false, dock = false, operate = false, phone = false, dockSwitch }: { id: string; sub?: ProductionSub | null; obs?: boolean; dock?: boolean; operate?: boolean; phone?: boolean; dockSwitch?: DockSwitchHost }) {
   /** Preparing the production and answering panels are the production page's (and the dock's). */
   const runsOnly = operate || phone;
   /** The cards' presses run under the phone page's limit and are drawn without tools (obs-scene-operations AC-11). */
@@ -1050,7 +1050,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const teamList = useSyncExternalStore(subscribeTeamState, () => getTeamState().teams, () => getTeamState().teams);
   const openSignIn = useAuthUi((s) => s.openSignIn);
   const signInOpen = useAuthUi((s) => s.signInOpen);
-  const publishState = useProductionPublish({ authStatus, signInOpen });
+  /** Opened by a link that leads to the OBS steps. Once: a reload shows the page as ever. */
+  const [toObs] = useState(obs);
+  useEffect(() => {
+    if (obs) useRouter.getState().replace({ view: 'production', id });
+  }, [obs, id]);
+  const publishState = useProductionPublish({ authStatus, signInOpen, panelOpen: toObs });
   const {
     statusOpen, setStatusOpen, linksOpen, setLinksOpen, busy, publishing, copied, nameDraft, setNameDraft, nameNote,
     setNameNote, renamedFrom, setRenamedFrom, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy,
@@ -7232,6 +7237,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 onTemplate={downloadEmbed}
                 dockCopied={copied === 'dock'}
                 onCopyDock={() => copy('dock', dockLink())}
+                stepsOpen={toObs}
               />
             )}
             <BridgeSection

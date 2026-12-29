@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
-import { askShell, findPath } from '../src/shell-path.mjs';
+import { askShell, askWindows, findPath } from '../src/shell-path.mjs';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
-import { inWords, noacg, wentWrong } from '../src/check.mjs';
+import { hasBrowser, inWords, noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
@@ -210,6 +210,21 @@ test('the folders of the person\'s own shell are found, also from a desktop star
   const bare = { PATH: '/usr/bin', SHELL: '/bin/false' };
   await findPath(bare, { platform: 'darwin' });
   assert.equal(bare.PATH, '/usr/bin:/opt/homebrew/bin:/usr/local/bin');
+});
+
+test('on Windows the folders that an installer added since the start are found', async () => {
+  const env = { SystemRoot: 'C:\\Windows', Path: 'C:\\Windows;C:\\Tools' };
+  const answer = (error, said) => (now) => askWindows(now, (file, _args, _options, done) => { assert.equal(file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'); done(error, said); });
+  await findPath(env, { platform: 'win32', windows: answer(null, '\uFEFFC:\\Windows;D:\\All\r\nC:\\Users\\Jürgen\\new agent\\bin;relative;;c:\\tools\r\n') });
+  const found = 'C:\\Windows;C:\\Tools;D:\\All;C:\\Users\\Jürgen\\new agent\\bin';
+  assert.equal(env.Path, found);
+  // Without an answer it stays as it was.
+  for (const said of ['', undefined]) await findPath(env, { platform: 'win32', windows: answer(new Error('no'), said) });
+  assert.equal(env.Path, found);
+});
+
+test('the computer\'s own answer has the folder of Windows in it', { skip: process.platform !== 'win32' }, async () => {
+  assert.ok((await askWindows()).some((folder) => /\\system32/i.test(folder)));
 });
 
 test('a Windows batch file is started through the command shell', () => {
@@ -576,4 +591,25 @@ test('pictures that all have one name are told apart by their folders', () => {
   open(99);
   assert.equal(looks.order.at(-1).shows, null);
   fs.rmSync(root, { recursive: true });
+});
+
+test('the line to install an agent is the one of its makers, for Windows and for the others', () => {
+  for (const [id, { get }] of Object.entries(AGENTS)) {
+    assert.match(get.win32, /irm https:\/\/\S+\/install\.ps1 \| iex/, id);
+    assert.match(get.other, /^curl -fsSL https:\/\/\S+\/install\.sh \| (ba)?sh$/, id);
+    const [one, two] = [get.win32, get.other].map((line) => new URL(/https:\S+/.exec(line)[0]).host);
+    assert.equal(one, two, id);
+  }
+});
+
+test('Google Chrome or Microsoft Edge is found where it installs itself', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-browser-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  assert.equal(hasBrowser({ LOCALAPPDATA: base, PROGRAMFILES: path.join(base, 'none') }, 'win32'), false);
+  assert.equal(hasBrowser({}, 'win32'), false);
+  assert.equal(hasBrowser({ NOACG_BROWSER: 'any' }, 'win32'), true);
+  const real = fs.existsSync;
+  t.mock.method(fs, 'existsSync', (file) => file === 'D:\\Programs\\Microsoft\\Edge\\Application\\msedge.exe' || real(file));
+  assert.equal(hasBrowser({ PROGRAMFILES: 'D:\\Programs' }, 'win32'), true);
+  assert.equal(hasBrowser({ LOCALAPPDATA: 'E:\\Local' }, 'win32'), false);
 });

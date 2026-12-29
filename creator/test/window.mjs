@@ -946,9 +946,22 @@ async function own() {
 async function firstShow(kept, site) {
   const fresh = path.join(root, 'new computer');
   fs.cpSync(kept, path.join(fresh, 'data', 'page'), { recursive: true });
+  fs.writeFileSync(path.join(fresh, 'no-agent'), '');
   await open({ CREATOR_TEST: fresh, CREATOR_FIRST: 'show', NOACG_URL: site });
   await window.click('#without');
   await window.waitForSelector('#strip button:has-text("Thank you")', { timeout: 60_000 });
+  // Nobody can make anything there without an agent, and one button says so. The others have their whole name.
+  await window.waitForSelector('#noagent:has-text("With an agent, you say here what to make or change.")');
+  for (const button of await window.locator('#write button:visible, #nobody').all()) assert.ok(await button.evaluate((one) => [one, ...one.querySelectorAll('span')].every((part) => part.scrollWidth <= part.clientWidth + 1)), 'a button is cut');
+  await see('9a0 no agent yet');
+  await window.click('#nobody');
+  await window.click('#options button:text-is("Install")');
+  await window.waitForSelector('#options .steps');
+  await see('9a1 getting one from there');
+  await window.keyboard.press('Escape');
+  fs.rmSync(path.join(fresh, 'no-agent'));
+  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await until(() => window.isVisible('#noagent'), false);
   const { project: { name }, graphics } = await view();
   assert.deepEqual([name, graphics.map(({ title }) => title)], ['My first show', ['Starting soon', 'Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']]);
   const show = path.join(fresh, 'documents', name);
@@ -1023,6 +1036,16 @@ try {
   assert.equal(await window.isVisible('#projects'), false);
   await until(focused, 'Install');
   await see('0a not installed');
+  // The line for this computer opens under it, and goes to the clipboard.
+  await window.keyboard.press('Enter');
+  await until(focused, 'Copy');
+  await window.keyboard.press('Enter');
+  await window.waitForSelector('#needed .steps button:has-text("Copied")');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'echo "stand-in" | sh');
+  await see('0a1 how to get it');
+  await window.click('#needed button:text-is("Install")');
+  await until(() => window.locator('#needed .steps').count(), 0);
+  await window.focus('#needed button:text-is("Install")');
   // Everything there works without a mouse, also the way past it and back.
   await window.keyboard.press('Tab');
   await until(focused, 'Look again');
@@ -1317,6 +1340,8 @@ try {
   fs.mkdirSync(path.dirname(signedIn), { recursive: true });
   fs.writeFileSync(signedIn, '{}');
   await window.fill('#message', 'Not sent yet');
+  // Typed below the picture, and the box is not left either.
+  await field('f0').fill('Typed and not left');
   await app.close();
   await open();
   await window.waitForSelector('#list button:has-text("Evening news")');
@@ -1327,6 +1352,14 @@ try {
   await window.waitForSelector('text=Not allowed');
   assert.equal(await window.inputValue('#message'), 'Not sent yet');
   await window.fill('#message', '');
+  await until(shown('#f0'), 'Typed and not left');
+  await until(() => field('f0').inputValue(), 'Typed and not left');
+  assert.deepEqual(files(strap), made);
+  // The words of the files again are nothing typed, also after the list of projects.
+  await field('f0').fill(name);
+  await window.click('#home');
+  await window.click('#list button:has-text("Evening news")');
+  await until(shown('#f0'), name);
   await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);

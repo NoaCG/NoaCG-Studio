@@ -31,6 +31,8 @@ export const REMEMBERED = {
   ended: 'ended',
   /** Texts that were replaced in a graphic while one of its several cues kept them: see `stillOld`. */
   still: 'still',
+  /** What a person typed below the pictures, by the folder of the graphic. */
+  typed: 'typed',
 };
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
