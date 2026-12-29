@@ -61,21 +61,22 @@ Asked at down, with the time of the event itself, so a press the browser deliver
 while the button offered nothing (on "Checking"), delivered after it did, is held with a sentence. In this order:
 
 1. **The second half of a double click.** Less than 0.4 s after the last press of this cue on the board that sent something, or after the turn that press asked for was drawn:
-   nothing, without a word. For Take and for Out. In a run of clicks after an own Out each starts this wait again once the button offers Take.
+   nothing, without a word. For Take and for Out.
 2. **Any other turn.** The press was made before the turn was drawn, or less than 0.7 s after: nothing, and the sentence of #4835 (`turnedNote`).
+   A turn to `take` by an own Out is held like this too, once the 0.4 s of line 1 are over.
 3. Otherwise the press goes on to R2.
 
 - Any other turn: another computer, a panel, the rundown, this page's All out, a timed end, a graphic that clears itself, a Take of another cue of the graphic or of
   another graphic on its layer, a Take that failed or was dropped, and the state read after a reconnect.
 - **A late answer.** When the turn a press asked for is drawn more than 1 s after the first unanswered press of that action, or that action was pressed more than once before the answer, it counts as any other turn (as `OWN_TURN_MS` does today). A press that was refused or left out asks for no turn.
-- **A run of clicks never ends in a Take.** While a turn to `take` is waited out, each held press starts the wait again. Never for a turn to `out`: a needed Out is not put off by
+- **A run of clicks never ends in a Take.** While a turn to `take` is waited out, each press held by line 1 or 2 starts the 0.7 s again, so no run with less than 0.7 s between its clicks gets through, however quickly the server answers. Never for a turn to `out`: a needed Out is not put off by
   pressing for it.
 - Kept per cue, for every cue that has a button on any page, so the wait holds after a page turn and is the same on two buttons of one cue.
 - TAKE's Out, All out and the rundown never ask this.
 
 ## R4. Take
 
-`verbs.pressGraphic(directCue(cue), label, true)`, through `judgeTrigger`, as a pin and a shortcut do: a timed end stays, the next cue of the rundown never
+`verbs.pressGraphic(cue, label, true)`, which leaves out the cue's own continuation itself (`directCue`), through `judgeTrigger`, as a pin and a shortcut do: a timed end stays, the next cue of the rundown never
 starts. The row's `verbs.press(cue, 'take')` is not used.
 
 - From the press on the offer is `out` (line 3), and works after R3's 0.4 s.
@@ -91,6 +92,9 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 
 - It leaves within 1.5 s also when this cue's own Take is hanging (`ATTEMPT_TIMEOUT_MS`), and ends that Take's further copies.
 - It is sent until it lands, without a limit. The offer stays `out` meanwhile, and a second press replaces the first: harmless.
+- **This page's own Take of the cue was never answered**, and another cue was up before it: the marker went back to that cue, and nobody knows which one airs. The board asks by
+  `verbs.press(cue, 'out', 'lost')` while `takesOut.of(cue)` is `unanswered`, and the Out goes: "Out of <name> went, though its Take had no answer: <other> may have gone off instead."
+  Not once another cue was heard there or landed there since that Take, and not when one is taken after the Out: then the next line holds.
 - **Another cue is up:** nothing is sent. The verb's own sentence names it ("Out of <name> was not sent: <other> is on <graphic> now."), and `leftOn` lets the board draw it without the look of an error.
 - **This page has just taken another cue on the graphic and has no answer:** the Out waits for that answer, at most 4 s from the press of Out, then judges. A later press on the
   graphic or All out ends the waiting Out. Still no answer after 4 s: the Out goes, and may take the other cue off; the sentence says so.
@@ -117,10 +121,12 @@ The own colour shows only in line 7 when known. The hue rule of D4 (330 to 60 de
 ## R8. What stays unchanged
 
 The rundown, TAKE, pins, dock, Operate, multiview, phone page, panels and the downloaded page. Nothing that is sent, stored or drawn on an output. A show on air when this
-deploys: no effect; no page calls the module until step 3.
+deploys: no effect; no page calls the module until step 3. One mark in the dock, Operate and the multiview changes: an Out that All out or Stop sending ended while it
+waited clears its row at once, instead of a refusal with no words for 6 seconds.
 
 ## R9. What step 3 must connect, written here so that it is not lost
 
+- Out of a cue whose Take is `unanswered` is pressed as 'lost' (R5), and `takesOut.reconcile` runs before that is asked.
 - `takesOut.follow` is connected from page load since the live card is every page's look (#4685); the board reads the same one.
 - `takesOut.ending()` before every Out and All out of this page, and what it answers called with the graphics that were taken off, only when that landed.
   `verbs.allOut`, `out` and `takeOff` answer nothing today: they must first say whether they landed and which graphics they cleared (All out keeps those of an OBS scene).
@@ -155,10 +161,10 @@ deploys: no effect; no page calls the module until step 3.
 | 4 | deleted, renamed, moved to another folder, and moved to another graphic, before the press and between down and up |
 | 7 | the hue rule on the six colours and on red, amber, pink; own colour gone in every state but known off |
 | 10 | connection lost while up and while off; an Out with no answer for 10 s: never "Off air", and it can be pressed again |
-| 11 | Take never answered: Out runs 0.5 s after the press; the Take's late answer changes nothing; after the Out lands the cue can be taken again. The same with All out |
+| 11 | Take never answered, over an empty graphic and over another cue that was up: Out runs 0.5 s after the press; the Take's late answer changes nothing; after the Out lands the cue can be taken again. The same with All out |
 | 15 | another page's All out while our Take is out; an Out during a Take's save (with #4864) |
 | 16 | own Take out, another cue comes up: Out sends nothing and names it; an unanswered Take does not keep the cue from being taken then |
-| 17 | a cue that continues to the next: the cue sent does not |
+| 17 | a cue that continues to the next: the cue sent does not (the verbs' own test of `pressGraphic`) |
 | 19 | double click on Out, with the answer after 20 ms and after 300 ms |
 | 20 | A, B, A within 0.4 s: A's second press is held; A at 0.5 s is an Out |
 | 21 | away and back between down and up |
@@ -166,7 +172,7 @@ deploys: no effect; no page calls the module until step 3.
 | 24 | reload: before the read nothing is offered and a press says so; Out after it |
 
 Also: All out, then a press at 0.45 s on what was red; the wait of R5 and its 4 s; a graphic replaced on its layer (that its Out leaves the other's Take alone is tested with #4878); A up, then B and C pressed before B's answer; another
-screen's row while an own press is out; Out, Take, then the Out's answer; a real Take through `dockPress` after an unanswered Take and while an Out is out; a click every 450 ms across an Out's answer at 0.95 s and at 3 s; B, then A, then B's answer; a held Enter (its repeats are step 3's to leave out); a click without a down; two buttons of
+screen's row while an own press is out; Out, Take, then the Out's answer; a real Take through `dockPress` after an unanswered Take and while an Out is out; a click every 410, 450 and 600 ms across an Out's answer at 0.1 s, and every 450 ms at 0.95 s and at 3 s; B, then A, then B's answer; a held Enter (its repeats are step 3's to leave out); a click without a down; two buttons of
 one cue; the dock's own tests pass unchanged; 4,000 buttons judged in under 5 ms. A press on "Checking" delivered after the read; a refused press, then another
 screen's turn; two fingers; a Take heard late. That an Out is never sent while another cue is known to be up is the verbs' own rule, tested on them. A random walk checks: one
 double click never sends twice; a press sends only what was drawn at its down; after the first read no button whose cue exists offers nothing; and "Off air" is never shown on a cue that was heard up

@@ -6582,7 +6582,7 @@ async function buttonsOn(r, cues) {
     const cue = cues.find((c) => c.id === id);
     if (action === 'take') return verbs.pressGraphic(cue, cue.label ?? id, true);
     const landed = takes.ending();
-    const out = await verbs.press(cue, 'out', 'button');
+    const out = await verbs.press(cue, 'out', takes.of(id) === 'unanswered' ? 'lost' : 'button');
     if (out.ok) landed([cue.graphic]);
     return out;
   };
@@ -6648,6 +6648,45 @@ test('a dashboard button: its Out waits for another cue\'s Take, then leaves tha
   assert.equal(r.sends.length, 1);
   assert.deepEqual([b.leftOn('c1'), b.said.length, b.state('c2').word], ['c2', 1, 'On air']);
   assert.match(b.said[0], /is on Strap now/);
+});
+
+/** c1 is up, and c2's Take over it was given up with no answer. */
+const lostOver = async (cues = BUTTON_CUES()) => {
+  const r = rig({ fast: true, liveCue: { Strap: 'c1' } });
+  const b = await buttonsOn(r, cues);
+  await b.press('c2');
+  await b.answer(0, Object.assign(new Error('no answer'), { unanswered: true, dropped: true, items: r.sends[0].batches[0] }));
+  assert.deepEqual([r.liveCue().Strap, b.state('c2').word, b.state('c2').offer], ['c1', 'No reply', 'out']);
+  return { r, b, outs: () => sentOf(r).filter((what) => what.startsWith('Strap:stop')).length };
+};
+
+test('a dashboard button: Out of a Take that was never answered goes though another cue was up before it, and says so', async () => {
+  const { r, b, outs } = await lostOver();
+  await b.press('c2');
+  assert.equal(outs(), 1);
+  assert.match(r.notes.at(-1), /C1.* may have gone off instead/);
+  await b.answer(1);
+  assert.deepEqual([r.liveCue().Strap ?? null, b.state('c1').word, b.state('c2').word], [null, 'Off air', 'Off air']);
+});
+
+test('a dashboard button: that Out leaves alone a cue heard or taken there since the Take', async () => {
+  // Another screen's, heard before the page drew it.
+  const theirs = await lostOver([...BUTTON_CUES(), graphicCue('x', 'Strap')]);
+  theirs.r.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'x', oid: 'theirs' } }]);
+  theirs.r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'x' } } }));
+  assert.deepEqual([(await theirs.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'lost')).leftOn, theirs.outs()], ['x', 0]);
+  // This page's own, still out when the Out is pressed: answered it stays, refused the Out goes.
+  for (const [refused, went] of [[undefined, 0], [Object.assign(new Error('refused'), { items: [] }), 1]]) {
+    const own = await lostOver([...BUTTON_CUES(), graphicCue('c3', 'Strap')]);
+    await own.b.press('c3');
+    await own.b.press('c2');
+    assert.equal(own.outs(), 0, 'it waits');
+    await own.b.answer(1, refused);
+    assert.equal(own.outs(), went);
+  }
+  // The dock's own press asks as before.
+  const dock = await lostOver();
+  assert.deepEqual([(await dock.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'button')).leftOn, dock.outs()], ['c1', 0]);
 });
 
 test('a dashboard button: with no answer to the other cue\'s Take in 4 seconds its Out goes', async () => {
