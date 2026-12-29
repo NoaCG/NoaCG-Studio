@@ -11,7 +11,7 @@ waiting Take never follows a later Out, and an Out leaves another graphic's Take
 - `src/control/dockPress.ts` is extended, not copied (R6): it judges, marks and keeps a press's sentence for 6 seconds. The board has a
   `createDockPresses` of its own, as the multiview's cards have, so the dock, Operate and the multiview cannot be affected.
 - `src/control/takesOut.ts` is the one owner of "a Take of this cue has no answer". It gets one method (R4), and asks what was last heard.
-- `src/control/markerSender.ts` gets two read-only methods, `heardUp(graphic)` and `othersHeard(graphic)`, how many cues other screens were heard to put there since this page's last press there left; `graphicVerbs.ts` hands them on with `onLayer`, the cue there once this page's presses still out land.
+- `src/control/markerSender.ts` gets two read-only methods, `heardUp(graphic)` and `mayBeUp(graphic, cue)`, whether this page's Take of the cue got no answer and nothing newer is known to be there; `graphicVerbs.ts` hands them on with `onLayer`, the cue there once this page's presses still out land.
 - `takeTurned.ts` lends its sentence and its 0.7 s, `takeBounce.ts` its 0.4 s, `pinState` (`pinChips.ts`) its words.
 - No new command, table, server function or timer that sends.
 
@@ -69,7 +69,7 @@ while the button offered nothing (on "Checking"), delivered after it did, is hel
 - Any other turn: another computer, a panel, the rundown, this page's All out, a timed end, a graphic that clears itself, a Take of another cue of the graphic or of
   another graphic on its layer, a Take that failed or was dropped, and the state read after a reconnect.
 - **A late answer.** When the turn a press asked for is drawn more than 1 s after the first unanswered press of that action, or that action was pressed more than once before the answer, it counts as any other turn (as `OWN_TURN_MS` does today). A press that was refused or left out asks for no turn.
-- **A run of clicks never ends in a Take.** While a turn to `take` is waited out, each press held by line 1 or 2 starts the 0.7 s again, so no run with less than 0.7 s between its clicks gets through, however quickly the server answers. Never for a turn to `out`: a needed Out is not put off by
+- **A run of clicks on an Out never ends in a Take.** While a turn to `take` is waited out, each press held by line 2, and after an own Out by line 1 too, starts the 0.7 s again, so no run with less than 0.7 s between its clicks gets through, however quickly the server answers. Never for a turn to `out`: a needed Out is not put off by
   pressing for it.
 - Kept per cue, for every cue that has a button on any page, so the wait holds after a page turn and is the same on two buttons of one cue.
 - TAKE's Out, All out and the rundown never ask this.
@@ -94,7 +94,8 @@ starts. The row's `verbs.press(cue, 'take')` is not used.
 - It is sent until it lands, without a limit. The offer stays `out` meanwhile, and a second press replaces the first: harmless.
 - **This page's own Take of the cue was never answered**, and another cue was up before it: the marker went back to that cue, and nobody knows which one airs. The board asks by
   `verbs.press(cue, 'out', 'lost')` while `takesOut.of(cue)` is `unanswered`, and the Out goes: "Out of <name> went, though its Take had no answer: <other> may have gone off instead."
-  Not once another cue was heard there or landed there since that Take, and not when one is taken after the Out: then the next line holds.
+  Not once a later press of this page landed there, the earlier cue taken again included, or another screen's cue was heard since that Take left (`markerSender.ts` `mayBeUp`), and not when
+  one is taken after the Out: then the next line holds.
 - **Another cue is up:** nothing is sent. The verb's own sentence names it ("Out of <name> was not sent: <other> is on <graphic> now."), and `leftOn` lets the board draw it without the look of an error.
 - **This page has just taken another cue on the graphic and has no answer:** the Out waits for that answer, at most 4 s from the press of Out, then judges. A later press on the
   graphic or All out ends the waiting Out. Still no answer after 4 s: the Out goes, and may take the other cue off; the sentence says so.
@@ -135,7 +136,7 @@ waited clears its row at once, instead of a refusal with no words for 6 seconds.
   today says "press Play again".
 - The `pointerId` with `down` and `up`, and the key's name for Enter. `pointerup`, `pointercancel` and `keyup` are heard on the window, not on the button: one
   removed under the finger would lose its up, and every later touch on the board would do nothing. With a test of exactly that.
-- `takesOut`'s `heardUp`, `others`, `next` and `ended` where it is made, and `reconcile` also when
+- `takesOut`'s `mayBeUp`, `next` and `ended` where it is made, and `reconcile` also when
   the answer to a press comes.
 - A real click of the mouse or Enter comes after its own up: only one with no down goes to `click`. A lost up is a `cancel`.
 - Two graphics on one layer in the page itself, with a real server (#4878 repairs the sending).

@@ -31,7 +31,7 @@ function board({ read = true, cues = { A: 'Strap', B: 'Strap', C: 'Score', D: 'B
   const mark = (graphic, cue) => { live = { ...live, [graphic]: cue ?? undefined }; };
   const markers = createMarkerSender({ live: () => live, mark, ordered: () => true, mintOid: (i) => `o${i}` });
   const dock = createDockPresses(clock);
-  const takes = createTakesOut({ ...clock, heardUp: markers.heardUp, others: markers.othersHeard, next: markers.onLayer, ended: dock.over });
+  const takes = createTakesOut({ ...clock, mayBeUp: markers.mayBeUp, next: markers.onLayer, ended: dock.over });
   const log = [];
   const sends = [];
   const notes = [];

@@ -6570,7 +6570,7 @@ async function buttonsOn(r, cues) {
   const timers = { now: () => now, setTimeout: () => 0, clearTimeout: () => {} };
   const { verbs } = r;
   const dock = createDockPresses(timers);
-  const takes = createTakesOut({ ...timers, heardUp: verbs.heardUp, others: verbs.othersHeard, next: verbs.onLayer, ended: dock.over });
+  const takes = createTakesOut({ ...timers, mayBeUp: verbs.mayBeUp, next: verbs.onLayer, ended: dock.over });
   r.page.takeOut = takes.follow;
   r.page.cueById = (id) => cues.find((c) => c.id === id);
   const said = [];
@@ -6684,6 +6684,24 @@ test('a dashboard button: that Out leaves alone a cue heard or taken there since
     await own.b.answer(1, refused);
     assert.equal(own.outs(), went);
   }
+  // The cue that was up before, taken again: it is newer too, answered before the Out or while it waits.
+  for (const before of [true, false]) {
+    const again = await lostOver();
+    const back = again.r.verbs.pressGraphic(graphicCue('c1', 'Strap'), 'C1', true);
+    await settle();
+    if (before) { await again.b.answer(1); await back; assert.equal(again.b.state('c2').offer, 'take', 'the older Take is over'); }
+    const off = again.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'lost');
+    await settle();
+    if (!before) await again.b.answer(1);
+    assert.deepEqual([(await off).leftOn, again.outs()], ['c1', 0], `answered ${before ? 'before' : 'after'} the Out`);
+  }
+  // Another cue taken here and answered, before the page has looked at what that ends.
+  const quick = await lostOver([...BUTTON_CUES(), graphicCue('c3', 'Strap')]);
+  const third = quick.r.verbs.pressGraphic(graphicCue('c3', 'Strap'), 'C3', true);
+  await settle();
+  quick.r.sends[1].answer.resolve({ ...noneLeft });
+  await third;
+  assert.deepEqual([(await quick.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'lost')).leftOn, quick.outs()], ['c3', 0]);
   // The dock's own press asks as before.
   const dock = await lostOver();
   assert.deepEqual([(await dock.r.verbs.press(graphicCue('c2', 'Strap'), 'out', 'button')).leftOn, dock.outs()], ['c1', 0]);

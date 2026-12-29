@@ -520,7 +520,7 @@ export interface GraphicVerbs {
   /** The cue there as last known to have landed, and the one there once this page's presses still out
    *  land (./markerSender.ts). */
   heardUp: (graphic: string) => string | null;
-  othersHeard: (graphic: string) => number;
+  mayBeUp: (graphic: string, cueId: string) => boolean;
   onLayer: (graphic: string) => string | null;
   /** AN AGENT'S PRESS (docs/work-specs/agent-operation/spec.md R20): the verb `press` calls at once is
    *  given up when `limit` aborts, its shared values included, and on air moves this page's PROGRAM only
@@ -1789,7 +1789,6 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const judgeOut: GraphicVerbs['judgeOut'] = async (graphic, cueId, lost = false) => {
     const at = onLayer(graphic);
     if (!at || at === cueId) return { goes: true };
-    const heardAt = markers.heardUp(graphic);
     const from = presses;
     const later = () => (takesPressed.get(graphic) ?? 0) > from;
     const again = () => later() && lastTaken.get(graphic) === cueId;
@@ -1811,8 +1810,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const up = session.air.get().liveCue[graphic];
     if (!up || up === cueId) return { goes: true };
     // The marker went back to what was up before a Take that was never answered, which may still be what airs.
-    const mayBeUp = lost && !later() && !markers.othersHeard(graphic) && markers.heardUp(graphic) === heardAt;
-    return { goes: mayBeUp, up };
+    return { goes: lost && !later() && markers.mayBeUp(graphic, cueId), up };
   };
 
   /**
@@ -2422,5 +2420,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, othersHeard: markers.othersHeard, onLayer, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, onLayer, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }
