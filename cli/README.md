@@ -68,7 +68,8 @@ turns auto-update on only for Anthropic's own marketplaces, so the skill text st
 you installed. Turn it on once in `/plugin`, **Marketplaces**, `noacg-studio`, **Enable
 auto-update**, and new versions arrive at the start of a session. Or update by hand:
 `claude plugin marketplace update noacg-studio`, then `claude plugin update noacg@noacg-studio`.
-`noacg doctor` names the installed version whenever it is behind the CLI you are running.
+`noacg doctor` names the installed version whenever it is behind the CLI you are running. Run by an
+agent, it gives another agent's plugin a line of its own, `other agent`.
 
 **Codex**: the same plugin, from the same repository. `codex plugin add` installs the skill, so
 there is nothing to copy by hand; `codex plugin add noacg-mcp@noacg-studio` adds the optional

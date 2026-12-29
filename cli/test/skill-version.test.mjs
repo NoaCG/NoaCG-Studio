@@ -149,12 +149,15 @@ test('isBehind orders releases and refuses everything it cannot order', () => {
 /** `noacg doctor` against the fake config directories under `home` and the planted `latest` in
  *  `cache`. Its browser cannot exist: doctor reports it as missing and never opens one, so a run
  *  costs no browser launch and no network. */
-function runDoctor(home, cache, cwd = home) {
+function runDoctor(home, cache, cwd = home, agent = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(DIST, 'index.js'), 'doctor'], {
       cwd,
       env: {
         ...process.env,
+        // Whichever agent runs these tests, the command sees the one the test names, or none.
+        CLAUDECODE: '', CODEX_THREAD_ID: '', ANTIGRAVITY_AGENT: '', AGENT: '',
+        ...agent,
         // The personal skill folders live under the home directory: never this machine's own.
         HOME: home,
         USERPROFILE: home,
@@ -204,6 +207,24 @@ test('doctor names the stale install and the command that fixes it', async (t) =
   assert.match(bothOld.stdout, new RegExp(`^skill plugin ${escapeRe(version)} in Claude Code, but npm's latest is 9\\.9\\.9`, 'm'));
   assert.doesNotMatch(bothOld.stdout, /^update /m, 'the CLI matches the plugin, so it is not told to move');
   assert.doesNotMatch(bothOld.stdout, /@latest/);
+});
+
+test('an old plugin of another agent is not told as the one this session uses (#5097)', async (t) => {
+  const home = await tempDir(t, 'doctor-agent');
+  const root = await plantPlugin(home, { dir: '0.2.0', manifest: '.claude-plugin', manifestVersion: '0.2.0' });
+  await plantIndex(home, { 'noacg@noacg-studio': [{ scope: 'user', installPath: root }] });
+  const cache = path.join(home, 'latest.json');
+  await fs.writeFile(cache, JSON.stringify({ latest: '0.2.0', checkedAt: Date.now() }));
+  const run = async (agent) => (await runDoctor(home, cache, home, agent)).stdout;
+  const none = await run({});
+  assert.match(none, /^skill plugin 0\.2\.0 in Claude Code/m);
+  assert.equal(await run({ CLAUDECODE: '1' }), none, 'its own agent hears it as before');
+  assert.equal(await run({ CLAUDECODE: '1', CODEX_THREAD_ID: 't' }), none, 'so does a session with two marks');
+  for (const [mark, name] of [['CODEX_THREAD_ID', 'Codex'], ['ANTIGRAVITY_AGENT', 'Antigravity']]) {
+    const other = await run({ [mark]: 't' });
+    assert.match(other, new RegExp(`^other agent  the skill plugin in Claude Code is 0\\.2\\.0, this CLI ships .* - this session in ${name} does not use it$`, 'm'));
+    assert.doesNotMatch(other, /^skill plugin|claude plugin/m);
+  }
 });
 
 /** A doctor run against fake config directories, a planted `latest` and no browser. */

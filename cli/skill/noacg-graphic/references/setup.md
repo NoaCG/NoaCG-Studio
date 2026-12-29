@@ -35,7 +35,8 @@ changed graphic needs the CLI.
    is <new>. Update it with <the commands doctor printed>, then start a new session." In Claude
    Code, add that `/plugin`, **Marketplaces**, `noacg-studio`, **Enable auto-update** keeps it
    current. Run the update yourself only if they ask, and finish this graphic with the version you
-   have: the new one loads in the next session.
+   have: the new one loads in the next session. An `other agent` line is about the plugin of another
+   agent on this computer. It changes nothing here, so do not pass it on.
 4. Commands use https://noacg.studio by default. For a self-hosted deployment, explicitly set
    `NOACG_URL` to its origin and rerun doctor. Its `/bridge` page must serve the existing CLI
    protocol. Reachability or protocol failures are setup failures, not a validated graphic.
