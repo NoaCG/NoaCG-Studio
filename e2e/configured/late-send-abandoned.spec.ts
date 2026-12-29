@@ -144,9 +144,11 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await expect(notice).toHaveCount(1, { timeout: 10_000 });
   await expect(notice).toContainText('(sending stopped)');
   // The live marker the fast road moved at the press goes back with the failure (#1713): a second
-  // operator reads it to know what is on air, and nothing is. So there is nothing to play out.
+  // operator reads it to know what is on air, and nothing is known to be.
   await expect(chip).toContainText('nothing on air');
-  await expect(op.getByTestId('verb-out')).toBeDisabled();
+  // This page cannot know that no copy of the stopped Take arrived, and its PROGRAM still shows the
+  // graphic, so Out can be pressed (#5062).
+  await expect(op.getByTestId('verb-out')).toBeEnabled();
   await Promise.all(held);
   await op.waitForTimeout(3000);
   expect(await airPlays(), 'an abandoned Take must never reach air').toBe('0');
