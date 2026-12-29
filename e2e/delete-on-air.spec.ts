@@ -320,8 +320,8 @@ test('the cue that is up takes its graphic off, though the graphic keeps another
   await expect(rows(page).first()).toHaveClass(/up-here/);
   await page.keyboard.press('Delete');
   await expect(rows(page)).toHaveCount(2);
-  await expect(page.getByTestId('production-page').locator('.pd-cue.up-here')).toHaveCount(0);
-  await expect(page.getByTestId('production-page').getByText('nothing on air')).toBeVisible();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
 });
 
 test('the question and both answers are in view with a long name and a note, on a phone too', async ({ page }, info) => {
