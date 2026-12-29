@@ -2905,6 +2905,10 @@ span.pd-mv-name { cursor: default; }
   /* The action slot reserves its width only where Setup and ■ All out sit right of it; here Setup
      stands down and the spacer pins All out to the edge, so an empty slot gives its room back. */
   .pd-action-slot { min-width: 0; }
+  /* One of the two fits beside All out: the ⋯ (StopPublishing.tsx) gives way to a due action, and the
+     action to an open menu, so that a question is never taken away while it is read. */
+  .pd-action-slot:not(:empty) + .lib-menu-host:not(:has([aria-expanded='true'])),
+  .pd-action-slot:has(+ .lib-menu-host [aria-expanded='true']) { display: none; }
   /* The cloud chip keeps its dot and drops its word, which its tooltip and accessible name carry:
      a late or failed save still shows, in the room of one icon. */
   .pd-header .sync-status { min-width: 0; min-height: 0; width: 30px; height: 30px; padding: 0; gap: 0; font-size: 0; justify-content: center; }
