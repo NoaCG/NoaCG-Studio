@@ -13,15 +13,25 @@ graphic that re-sizes itself as a broken one, however correct each frame is.
 **The families.** HUG keeps `fit-content`: lower-third, corner-bug, end-credits,
 imported-design, and the already-full-frame frame / transition / versus. Ticker too - its strip
 is `width: 100%` and what grows is the scrolling track, which is the crawl working. FIXED
-declares a stage: every other category. Ratified by the owner 2026-08-20, with the overflow
+declares a stage: every other category. Decided 2026-08-20, with the overflow
 answer - inside a stage text WRAPS first, then SHRINKS to the type floor, never widens the box.
+
+**The width is fixed; the height is what the words need, up to the drawn room.** Decided by Mirko
+2026-12-29, quizzes included. It replaces the part of the 2026-08-20 decision that held the height
+too. A panel is as tall as its current text needs, it grows up to the rows of the design's own
+example text, and only past that does the text get smaller. So it is never taller than the design
+was drawn, a text with as many rows as the example looks as the example does, and a line left empty
+closes up. The panel keeps its anchor and moves in the same frame as the words. A strip that is on
+air all match (`data-stage-strip`, the `STAGE_STEADY` selector in stageFit.ts) keeps its height.
 
 **The mechanism.** `stageBoxCss` (shared/base.ts) emits the width, the `--stage-width` marker,
 `box-sizing` and where the slack goes; `stageExtraJs` (shared/stageFit.ts) emits the runtime that
 holds each line to the rows its design was drawn for. A design declares `stageWidth` (px at
 1080p) and gets both; omit it and the output is byte-identical to before.
-`scripts/footprint-stability-sweep.mjs` is the instrument, `e2e/catalog/footprint-stability.spec.ts`
-the gate - it selects on the marker, never a list, so a category is covered the day it flips.
+`scripts/footprint-stability-sweep.mjs` is the instrument for both axes (a height that is lower with
+short text is the contract, a taller one is not), `e2e/catalog/footprint-stability.spec.ts`
+the gate for the width - it selects on the marker, never a list, so a category is covered the day
+it flips. `e2e/stage-fit-determinism.spec.ts` holds the height: the same words give the same panel.
 
 **The stage fit is the OPERATOR's, never the design's own words.** The size in the CSS is the size
 that airs at the design's own sample, and only text typed PAST that sample shrinks - so the STAGE
@@ -84,16 +94,18 @@ Five more readings, binding on anyone extending this:
   `e2e/catalog/multicol-containment.spec.ts`, and it calibrates BEFORE it types: drive `update()`
   before the webfont swap and the runtime takes its reserve from the long copy instead, everything
   fits by construction, and the gate passes on a build that is losing words.
-- **THE RESERVE IS A HEIGHT, NEVER A MAX-HEIGHT.** A cap stops a line growing and lets it
-  SHRINK, so a short value still moves the panel - the same defect wearing the opposite sign
-  (alert 16px, public-info 27px, entirely at the short end).
+- **THE RESERVE IS A HEIGHT, NEVER A MAX-HEIGHT, WHILE THE TEXT IS FITTED.** Every fit starts from
+  the full drawn room (`stageStartFull`), empty lines included, or the text before this one would
+  decide how this one fits. Only afterwards do the lines at their drawn size and the empty ones let
+  their height go (`stageGiveRowsBack`), and only when the panel gets lower by more than 10px: a
+  rebuilt row differs from the drawn one by up to 6. A line that had to get smaller keeps its room.
 - **A LINE THE DESIGN NEVER SHOWED US IS ONE ROW.** A poll's options, a standings row and a
   queue entry are BUILT by the design's runtime and replaced wholesale on every update, so
   anything remembered on them is gone and re-measuring takes the reserve from the operator's
   value instead of the design's. After calibration, a new leaf gets one row - which is what a
   board does with a long club name: keep the row, shrink the name. `play()` builds the rows again, so
-  it fits them again too: what the Take shows is what the next Update shows. The panel also holds its own
-  measured height, so a reflow the line fit never saw cannot move it either.
+  it fits them again too: what the Take shows is what the next Update shows. The panel holds its own measured height
+  during the fit too, so a reflow the line fit never saw cannot make it taller.
 
 - **MEASURE BOTH AXES.** A `min-width` floor does not stabilise a board, it changes which
   dimension moves. qz01 is pinned at 1080px wide at every length - the floor makes the abspos
@@ -244,16 +256,25 @@ Three separate ways the same number came out differently on two runs of the same
 their frames before they are shown. The calibration used to end there with nothing measured, and the
 next update held every line to one row: gt03's digits sat 147px above the middle of their ring, and
 299 of the 329 staged designs moved by more than a pixel (measured 2026-12-23). The calibration now
-waits for the page (`STAGE_HOLD_JS`) and measures what the graphic held when its fonts were ready:
-words, rows, pictures and the classes its code set. That is what a graphic on the page measures too, so a value
-that arrives before the fonts decides the reserve in both. A graphic saved before this
-gets the same wait through `prepareOutRuntime` (`src/blocks/stageFitUpgrade.ts`); a package exported
-before it keeps the old code until it is exported again.
+waits for the page before it measures.
+
+**The room is the design's own, whenever the text arrives.** The calibration used to measure whatever
+was on the page once the fonts were in. A value sent with the page (OGraf's `load()`, a web page
+file's own values, an output opened again) counted as the design, so a long text kept its full size
+and took more rows, and no later update put it right (#5140: 282 of 565 designs in OGraf). In a
+package whose scripts are files of their own the fonts can be "ready" before there is a body; nothing
+was measured, and every line was held to one row, the example text included (#5142). Now each panel is
+copied at DOM-ready, after the design's own code built its rows and before any value. When the panel
+holds something else by the time it can be measured, the copy stands in its place for that one
+measurement and hands its reserves over (`STAGE_DRAWN_JS`). A value written before DOM-ready still
+counts as the design. A saved graphic gets this through `prepareOutRuntime`
+(`src/blocks/stageFitUpgrade.ts`); an exported package keeps the old code until it is exported again.
 
 **The gate is `e2e/stage-fit-determinism.spec.ts`** (default suite, mutation-tested against all
 three), and it asks the property directly rather than comparing a fingerprint: a reserve must come
-back the same across repeated recalibrations of an unchanged layout, and the same whether the
-webfonts arrive immediately or 900ms late. It is deliberately platform-free - it compares a run
+back the same across repeated recalibrations of an unchanged layout, the same whether the
+webfonts arrive immediately or 900ms late, and the same words give the same panel whether they came
+with the page or later, and whatever was shown before them. It is deliberately platform-free - it compares a run
 against itself, never against a recorded number - so it guards on every runner, while
 `catalog-render-baseline` can only compare on the platform that recorded it (win32 today).
 

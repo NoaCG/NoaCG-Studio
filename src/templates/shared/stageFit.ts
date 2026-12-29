@@ -5,6 +5,8 @@
 // widen a board wraps onto another row and makes it taller instead. Measured 2026-08-20 over the
 // registry, quiz, alert, public-info and results-board move ONLY vertically - their widths were
 // already pinned by a `min-width` floor, which is not a fix but a change of axis.
+// The height follows the words, up to that room: a text with fewer rows makes a lower panel, and
+// only a text past the drawn rows gets smaller (docs/FOOTPRINT_STABILITY.md).
 //
 // THE ROOM IS THE DESIGN'S OWN, AND NOBODY HAS TO TYPE IT. A line's reserve is the number of rows
 // it occupies with the design's OWN sample text - the content the design was calibrated against,
@@ -588,8 +590,9 @@ function holdOneStageBox(box) {
   // level up. The height is what holds the panel; hiding the overflow as well cut content on
   // 17 designs at their OWN default text. If a value ever beats the shrink floor it bleeds a
   // little rather than losing words, and the panel still has not moved.
-  // A FLOOR, not a fixed height. The panel must not SHRINK when a value is short - that is the
-  // wobble - but it has to be allowed to grow when a value is so long that the shrink hits the
+  // A FLOOR, not a fixed height, and only while the words are fitted: a panel whose words need
+  // fewer rows gives them back afterwards (stageGiveRowsBack). It has to be allowed to grow when a
+  // value is so long that the shrink hits the
   // 20px type floor and still does not fit. Pinning it there instead makes the runtime bench
   // fail with siblings overlapping by 71%: with the words held at a legible size and the panel
   // refusing to give, the only thing left to collide is the content.
