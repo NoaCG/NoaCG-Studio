@@ -13,9 +13,19 @@ initializeCanvas(
 );
 
 /** One thing on the canvas: an outline (`out` cuts it), or a line of text in Inter. */
-export type Ink =
+export type Ink = (
   | { d: string; fill?: string; rule?: 'nonzero' | 'evenodd'; alpha?: number; out?: boolean; line?: { color: string; width: number }; /** Only what of it is inside this. */ within?: Ink; /** Clipped to what is there already, which stays as see-through as it is. */ on?: true }
-  | { text: string; x: number; y: number; size: number; weight?: number; fill?: string; align?: 'left' | 'center' | 'right' };
+  | { text: string; x: number; y: number; size: number; weight?: number; fill?: string; align?: 'left' | 'center' | 'right' }
+) & {
+  /** Colours from one place to another, or out from a place as far as the other. */
+  wash?: { from: [number, number]; to: [number, number]; round?: boolean; stops: Array<[number, string]> };
+  /** Blurred by so much, faint, and moved: a shadow. */
+  soft?: { by: number; alpha: number; dx: number; dy: number };
+  /** Its edge alone, with round corners, this far to both sides. */
+  edge?: number;
+  /** Without what of it is inside this. */
+  without?: Ink;
+};
 
 type Placed = { left: number; top: number; right: number; bottom: number; imageData: PixelData };
 
@@ -27,11 +37,30 @@ export async function paint(page: Page, ink: Ink[], { whole = false, size = PSD_
     const sheet = () => Object.assign(document.createElement('canvas'), size).getContext('2d')!;
     const pen = sheet();
     const lay = (pen: CanvasRenderingContext2D, one: Ink): void => {
+      if (one.soft || one.without) {
+        const [whole, hole] = [sheet(), sheet()];
+        lay(whole, { ...one, soft: undefined, without: undefined });
+        if (one.without) { lay(hole, one.without); whole.globalCompositeOperation = 'destination-out'; whole.drawImage(hole.canvas, 0, 0); }
+        pen.save();
+        if (one.soft) { pen.filter = `blur(${one.soft.by}px)`; pen.globalAlpha = one.soft.alpha; }
+        pen.drawImage(whole.canvas, one.soft?.dx ?? 0, one.soft?.dy ?? 0);
+        pen.restore();
+        return;
+      }
       pen.fillStyle = one.fill ?? '#ffffff';
+      if (one.wash) {
+        const { from, to, round, stops } = one.wash;
+        const made = round ? pen.createRadialGradient(...from, 0, ...from, Math.hypot(to[0] - from[0], to[1] - from[1])) : pen.createLinearGradient(...from, ...to);
+        for (const [at, color] of stops) made.addColorStop(at, color);
+        pen.fillStyle = made;
+      }
+      pen.strokeStyle = pen.fillStyle;
+      pen.lineWidth = 2 * (one.edge ?? 0);
+      pen.lineJoin = one.edge ? 'round' : 'miter';
       if ('text' in one) {
         pen.font = `${one.weight ?? 700} ${one.size}px PsdInter`;
         pen.textAlign = one.align ?? 'left';
-        pen.fillText(one.text, one.x, one.y);
+        if (one.edge) pen.strokeText(one.text, one.x, one.y); else pen.fillText(one.text, one.x, one.y);
         return;
       }
       if (one.within) {
@@ -45,7 +74,7 @@ export async function paint(page: Page, ink: Ink[], { whole = false, size = PSD_
       }
       pen.globalAlpha = one.alpha ?? 1;
       pen.globalCompositeOperation = one.out ? 'destination-out' : one.on ? 'source-atop' : 'source-over';
-      pen.fill(new Path2D(one.d), one.rule ?? 'nonzero');
+      if (one.edge) pen.stroke(new Path2D(one.d)); else pen.fill(new Path2D(one.d), one.rule ?? 'nonzero');
       if (one.line) { pen.strokeStyle = one.line.color; pen.lineWidth = one.line.width; pen.stroke(new Path2D(one.d)); }
       pen.globalAlpha = 1;
       pen.globalCompositeOperation = 'source-over';
