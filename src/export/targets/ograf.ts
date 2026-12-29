@@ -5,7 +5,7 @@ import { isIdentity, type AppliedAppearance } from '../../control/cueAdjust';
 import { hasLoopRuntime, prepareOutRuntime, preparePlacedTextOutput } from '../../blocks/animMigration';
 import { authoredCueEnd } from '../../blocks/animLoopTiming';
 import { GLIDE_MAX_SECONDS, GLIDE_SECONDS, usesValueGlide } from '../../blocks/valueGlideTiming';
-import { lifecyclePair } from '../../blocks/animMachine';
+import { lifecyclePair, timerTransition } from '../../blocks/animMachine';
 import { upgradeFontCss } from '../../model/fonts';
 // OGraf export: packages the template as an EBU OGraf v1 Graphic — a manifest
 // (<slug>.ograf.json) plus a JS entry point (graphic.mjs) exporting a Web Component that
@@ -21,7 +21,7 @@ import { EVERY_FILE, PICTURE_EXTENSIONS, timedOutMs } from '../../model/spxDefin
 import lottieSource from '../../assets/lottie.min.js?raw';
 import { inlineAssetRefs, isLottieAsset, parseDataUrl } from '../../assets/assetUtils';
 import { templateUsesLottie } from '../../assets/lottieSupport';
-import { ANIM_CALL_NAME_RE, animSounds, parseAnimData, TRANSITION_STYLES, type AnimData, type AnimStep } from '../../blocks/animData';
+import { ANIM_CALL_NAME_RE, animSounds, hasMeasuredMotion, parseAnimData, TRANSITION_STYLES, type AnimData, type AnimStep, type AnimTransition } from '../../blocks/animData';
 import { SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
 import { hasProductionSound, upgradeSoundRuntime } from '../../assets/productionSounds';
 import { eventButtons, kindForField, type ControlButton } from '../../control/controlModel';
@@ -337,6 +337,64 @@ function actionDurations(template: SpxTemplate, stepCount: number, actionIds: st
   ];
 }
 
+/** The clip DaVinci Resolve makes of a graphic nobody has trimmed yet: at least this long, and
+ *  never without this much time to read it between the entrance and the exit. */
+const CLIP_SECONDS = 6;
+const CLIP_READ_SECONDS = 3;
+/** The same for credits that roll or crawl. That takes as long as its text, which only the page
+ *  can measure, so this is a guess on the long side: too short would drop the last names in silence. */
+const CLIP_CREDITS_SECONDS = 60;
+
+/** The seconds a step really moves for: its timeline with every finite repeat, or the transition
+ *  style of the arrow that leads into it, whichever is longer. */
+function motionSeconds(data: AnimData, index: number, arrow?: AnimTransition): number {
+  const own = authoredCueEnd(data.steps[index], true, data.speed || 1);
+  return Math.max(own, arrow?.style ? arrow.duration || 0.6 : 0);
+}
+
+/**
+ * The seconds a graphic's own timers keep it on air, from the end of its entrance to the end of
+ * its exit, or null when it waits for Stop. Only the default path is followed. A timer starts once
+ * its state's motion has landed.
+ */
+function timedRestSeconds(data: AnimData): number | null {
+  const group = data.machine?.groups[0];
+  const path = group?.defaultPath;
+  if (!group || !path || path.length < 2) return null;
+  let at = 0;
+  let seconds = 0;
+  while (at < path.length - 1) {
+    const timer = timerTransition(group, path[at]);
+    const next = timer ? path.indexOf(timer.to) : -1;
+    if (!timer || next <= at) return null;
+    seconds += (timer.after ?? 0) + motionSeconds(data, next, timer);
+    at = next;
+  }
+  return seconds;
+}
+
+/**
+ * The clip length DaVinci Resolve reads from its vendor block, in seconds (measured in 21.2.2:
+ * without it the clip is the entrance and exit alone, about two seconds). Only a starting length:
+ * the exit follows when the clip is trimmed. A graphic that leaves by itself gets the time that
+ * takes, its hold included. Whole seconds, rounded up, so no exit is cut short.
+ */
+function clipSeconds(template: SpxTemplate): number {
+  const data = parseAnimData(template.js);
+  if (!data || data.steps.length < 2) return CLIP_SECONDS;
+  const arrow = (event: string) =>
+    data.machine?.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === event);
+  const enter = motionSeconds(data, 0, arrow('play'));
+  const leave = motionSeconds(data, data.steps.length - 1, arrow('stop'));
+  const seconds = (own: number) => wallMs(data, own) / 1000;
+  const hold = timedOutMs(template);
+  const rest = timedRestSeconds(data);
+  const credits = template.type === 'end-credits' && hasMeasuredMotion(data) ? CLIP_CREDITS_SECONDS : 0;
+  if (hold !== null) return Math.max(credits, 1, Math.ceil(seconds(enter + leave) + hold / 1000));
+  if (rest !== null) return Math.max(credits, 1, Math.ceil(seconds(enter + rest)));
+  return Math.max(credits, CLIP_SECONDS, Math.ceil(seconds(enter + leave) + CLIP_READ_SECONDS));
+}
+
 /**
  * `renderRequirements` — the canvas and frame rate the graphic was AUTHORED for. Declared as
  * `ideal` rather than `exact`: the spec treats these as matching constraints, and an exact
@@ -562,6 +620,7 @@ export function buildOgrafManifest(
     ...(opts.noacg ? { v_noacg: opts.noacg } : {}),
     ...(hasSounds ? { v_noacg_audio: { version: 1, requires: 'web-audio', receivingHostRehearsal: true } } : {}),
     v_spx: spxManifestHint(template),
+    ...(usage !== 'live' ? { v_bmd: { duration: clipSeconds(template) } } : {}),
   };
 }
 

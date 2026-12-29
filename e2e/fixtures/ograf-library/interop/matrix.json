@@ -102,7 +102,7 @@
         "stepCount": 1,
         "customActions": 0,
         "types": ["single-line"],
-        "vendor": ["v_spx"],
+        "vendor": ["v_bmd", "v_spx"],
         "thumbnails": 0,
         "code": [
           "graphic.mjs",
@@ -151,7 +151,7 @@
         "stepCount": 1,
         "customActions": 0,
         "types": ["single-line"],
-        "vendor": ["v_spx"],
+        "vendor": ["v_bmd", "v_spx"],
         "thumbnails": 0,
         "code": [
           "graphic.mjs",
