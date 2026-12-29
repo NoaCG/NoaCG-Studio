@@ -608,3 +608,6 @@ Two deliberate exceptions, both waiting on the same upgrade, and one pin that mu
   fixed that. The stack's readiness check refuses any other Realtime image. **Remove the pin when
   the CLI pin reaches 2.122.1 or later**, which ships Realtime v2.147.1 itself; left behind, it
   would hold Realtime back. A developer's own `supabase start` is not pinned.
+- **PostgREST is pinned the same way** (`REST_VERSION`, issue #5087). The pinned CLI starts v14.15,
+  which can check a new token against an old clock after a quiet spell and refuse it as "issued at
+  future"; v14.18 repaired it. **Remove the pin when the CLI pin starts v14.18, v16.3 or later.**
