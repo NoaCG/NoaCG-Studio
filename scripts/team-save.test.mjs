@@ -1,6 +1,7 @@
 // guards: src/backend/teamProductions.ts, src/model/teamOutbox.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as readLog from '../src/backend/readLog.ts';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -46,6 +47,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: words => (words === 'Failed to fetch' ? 'no answer' : words), hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_overview' && env.overview) return env.overview(); if (NOT_HERE.has(name)) return NO_FUNCTION; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
     './teams': env.teams ?? {},
     './assets': assets,
+    './readLog': readLog,
     './pacing': pacing,
     // Saves in parts (live-publishing G4) are off here: the whole save these tests pin.
     './partialWrites': { partialWritesOn: async () => env.inParts ?? false, unitPace: async () => {}, noteWritten: () => {} },
@@ -572,6 +574,7 @@ function refreshHarness(env = {}) {
     './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: words => (words === 'Failed to fetch' ? 'no answer' : words), hasSession: async () => env.session ?? true, getSupabase: async () => sb },
     './teams': { listMyTeams: teams, listMyTeamMembers: teams },
     './assets': assets,
+    './readLog': readLog,
     './pacing': pacing,
     './partialWrites': { partialWritesOn: async () => false, unitPace: async () => {}, noteWritten: () => {} },
     './unitPatch': {},
@@ -1174,6 +1177,11 @@ test('a pass reads the teams in one request, keeps them when it fails, and reads
   const one = pass((head) => answer(head));
   await one.h.controller.refreshTeams();
   assert.deepEqual(names(one.h), ['Together']);
+  // Another page's save is looked for in reads that started after it (#5059).
+  assert.equal(one.h.controller.teamReadSince('show', Date.now() + 1), false);
+  assert.equal(one.h.controller.teamReadSince('show', 0), true);
+  await new Promise((r) => setTimeout(r, 2));
+  const failing = Date.now();
   assert.equal(one.h.controller.getTeamState().members.length, 1);
   assert.equal(one.lists.asked, 0, 'no list is read apart');
   for (const bad of [{ data: null, error: { code: '57014', message: 'too slow' } }, { data: null, error: { message: '' } }, { data: null, error: null }, { data: [], error: null }]) {
@@ -1181,6 +1189,7 @@ test('a pass reads the teams in one request, keeps them when it fails, and reads
     await one.h.controller.refreshTeams();
     assert.ok(one.h.controller.getTeamState().loadError);
     assert.deepEqual(names(one.h), ['Together'], 'a failed read empties nothing');
+    assert.equal(one.h.controller.teamReadSince('show', failing), false, 'and brought nothing in');
   }
   assert.equal(one.lists.asked, 0, 'and a failure is not a missing function');
 

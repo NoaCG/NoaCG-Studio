@@ -9,6 +9,7 @@
 // and a client that counts. The pass itself is a stand-in that lists every kind, as runSync does.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import * as readLog from '../src/backend/readLog.ts';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -77,6 +78,7 @@ function page() {
   const noop = () => {};
   const stubs = {
     './config': { isBackendConfigured: () => true },
+    './readLog': readLog,
     './pacing': { focusPassDue: () => true, backoffDelay: () => 1000 },
     './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: (message) => message },
     './auth': { getSignedInUserId: async () => 'owner', subscribeAuth: noop, consumeDeliberateSignOut: () => true },

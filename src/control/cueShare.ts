@@ -20,6 +20,11 @@
  * whoever wrote it and however it arrived, and a write made during a pull is announced all the
  * same. At most one announcement a second, so typing costs little of the command budget.
  *
+ * A READ OR AN ANNOUNCEMENT THAT FAILS IS TRIED AGAIN (#5059, whose rules these are): one failed
+ * request otherwise left this page on the old text with nothing said. Three tries each, `TRY_MS`
+ * apart, and only where nothing else tries: a read the cloud did not answer is sync's own to repeat,
+ * and a team read is its poll's (`PullOutcome` 'away'), so no server in trouble is asked twice.
+ *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
 import { canonicalJson } from '../model/ografTyped.ts';
@@ -38,11 +43,29 @@ export const PRESS_WAIT_MS = 2000;
  *  press for the full wait; an announcement heard after it pulls afresh. */
 export const PULL_GIVE_UP_MS = 15_000;
 
+/** The waits before the tries that follow a failed read or announcement, each counted from the
+ *  failure before it and spread by a quarter either way. */
+export const TRY_MS = [1000, 4000, 15_000] as const;
+
+/** The wait before the one more read after an answered read that did not bring the announced cues. */
+export const LOOK_AGAIN_MS = 4000;
+
+/** What a read came to: it brought this production in; it failed, and nothing else brings the save;
+ *  or it failed or is still out, and something else does (sync's own retry, the team poll). */
+export type PullOutcome = 'read' | 'refused' | 'away';
+
 export interface CueShareIo {
   /** Write the announcement to the live log. Unpublished, nothing to write to: return null. */
   stage: (data: Record<string, string>) => Promise<unknown> | null;
   /** Pull the production's saved copy (account or team sync). */
-  pull: () => Promise<unknown>;
+  pull: () => Promise<PullOutcome>;
+  /** Whether a read that started at `at` or later brought this production in, whoever asked for it. */
+  readSince: (at: number) => boolean;
+  /** Whether this page may look again after an answered read: a personal production, with no edit
+   *  of its own unsaved (its cues then differ from the announced ones by right). */
+  mayLookAgain: () => boolean;
+  /** An announcement failed for good: other open pages may not have this page's last save. */
+  unsaid: () => void;
   /** Resolves once the page has rendered what the pull brought, so a verb reads it. */
   rendered: () => Promise<void>;
   /** `cuesHash` of the production's cues as this page holds them now. */
@@ -51,6 +74,7 @@ export interface CueShareIo {
   clearTimeout: (handle: unknown) => void;
   /** The clock; `Date.now` when not given. */
   now?: () => number;
+  random?: () => number;
 }
 
 export interface CueShare {
@@ -58,11 +82,12 @@ export interface CueShare {
   saved: () => void;
   /** A row from the live log. */
   heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
-  /** Resolves when no pull is owed (true), or after `PRESS_WAIT_MS` (false), whichever comes
-   *  first: a pull that takes longer lets the press go with what the page holds rather than hold
-   *  the show, and the page says so. */
+  /** True when no announced save is missing here. A press while a read is out, or while a failed
+   *  one waits for its next try (which then starts now), waits for it, at most `PRESS_WAIT_MS`.
+   *  False when the press goes without the save: the page says so, and never holds the show. One
+   *  press that waited in full is enough for one announcement: the next ones go at once. */
   settled: () => Promise<boolean>;
-  /** Drop an announcement still waiting for its gap (the page is going). */
+  /** Drop every announcement and read still waiting for its time (the page is going). */
   dispose: () => void;
 }
 
@@ -89,21 +114,57 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     looked = hash;
     return hash;
   };
-  /** The owed pull, then the render of what it brought; null when none is owed. */
+  const spread = (ms: number) => Math.round(ms * (0.75 + (io.random ?? Math.random)() * 0.5));
+  let disposed = false;
+
+  /** The announced save this page does not hold yet; null when it holds what it heard of. */
+  interface Owed {
+    hash: string | null;
+    /** When it was announced, by this page's clock. */
+    at: number;
+    /** The last read of it failed. */
+    failed: boolean;
+    tries: number;
+    lookedAgain: boolean;
+    /** A press has waited in full for it. */
+    waited: boolean;
+  }
+  let owed: Owed | null = null;
+  let tryTimer: unknown = null;
+  const dropTry = () => {
+    if (tryTimer !== null) io.clearTimeout(tryTimer);
+    tryTimer = null;
+  };
+  /** Nothing is missing: these are the announced cues, or a read made after a failed one has them. */
+  const holds = (): boolean => {
+    if (owed && ((owed.hash !== null && owed.hash === look()) || (owed.failed && io.readSince(owed.at)))) {
+      owed = null;
+      dropTry();
+    }
+    return owed === null;
+  };
+
+  /** The read that is out, then the render of what it brought; null when none is. */
   let pulling: Promise<void> | null = null;
   let pullAgain = false;
+  let reads = 0;
 
-  const announce = () => {
-    announceTimer = null;
-    const hash = look();
-    if (hash === lastLog || hash === ownAnnounced) return;
-    lastLog = hash;
-    ownAnnounced = hash;
-    lastAnnounced = now();
-    rev += 1;
-    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${rev}`, '@hash': hash });
-    // An announcement that fails is a pull the other page makes later on its own; nothing to report.
-    if (sent) void Promise.resolve(sent).catch(() => {});
+  const tryLater = (ms: number) => {
+    dropTry();
+    tryTimer = io.setTimeout(() => {
+      tryTimer = null;
+      if (!holds()) pull();
+    }, spread(ms));
+  };
+  /** What the last read came to, for the save still owed. */
+  const conclude = (outcome: PullOutcome) => {
+    if (disposed || holds() || !owed) return;
+    owed.failed = outcome !== 'read';
+    if (outcome === 'refused' && owed.tries < TRY_MS.length) tryLater(TRY_MS[owed.tries++]);
+    else if (outcome === 'read' && !owed.lookedAgain && owed.hash !== null && io.mayLookAgain()) {
+      owed.lookedAgain = true;
+      tryLater(LOOK_AGAIN_MS);
+    } else if (outcome === 'read') owed = null;
   };
 
   const pull = () => {
@@ -112,20 +173,79 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       return;
     }
     const run = async () => {
+      let outcome: PullOutcome;
       do {
         pullAgain = false;
+        const mine = ++reads;
         let giveUp: unknown;
-        await Promise.race([
-          io.pull().catch(() => {}),
-          new Promise<void>((resolve) => (giveUp = io.setTimeout(resolve, PULL_GIVE_UP_MS))),
+        let givenUp = false;
+        const answer = io.pull().catch((): PullOutcome => 'refused');
+        outcome = await Promise.race([
+          answer,
+          new Promise<PullOutcome>((resolve) => (giveUp = io.setTimeout(() => {
+            givenUp = true;
+            resolve('away');
+          }, PULL_GIVE_UP_MS))),
         ]);
         io.clearTimeout(giveUp);
+        // Given up, it still ends one day: what it came to then counts, unless a newer read is out.
+        if (givenUp) void answer.then(async (late) => {
+          await io.rendered();
+          if (mine === reads) conclude(late);
+        });
         await io.rendered();
       } while (pullAgain);
+      conclude(outcome);
     };
     pulling = run().finally(() => {
       pulling = null;
     });
+  };
+
+  /** This page's newest announcement. Only its failure and its echo count. */
+  interface Said {
+    rev: number;
+    hash: string;
+    tries: number;
+    /** Heard on the log: it arrived, whatever its answer says. */
+    arrived: boolean;
+  }
+  let said: Said | null = null;
+  let sayTimer: unknown = null;
+  const dropSay = () => {
+    if (sayTimer !== null) io.clearTimeout(sayTimer);
+    sayTimer = null;
+  };
+  const say = (mine: Said) => {
+    lastLog = mine.hash;
+    ownAnnounced = mine.hash;
+    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
+    if (sent) void Promise.resolve(sent).catch(() => {
+      if (disposed || said !== mine || mine.arrived) return;
+      // Whether it arrived is not known, so neither is what the log holds.
+      if (lastLog === mine.hash) lastLog = null;
+      if (ownAnnounced === mine.hash) ownAnnounced = null;
+      if (mine.tries < TRY_MS.length) sayTimer = io.setTimeout(() => sayAgain(mine), spread(TRY_MS[mine.tries++]));
+      else io.unsaid();
+    });
+  };
+  const sayAgain = (mine: Said) => {
+    sayTimer = null;
+    if (disposed || said !== mine || mine.arrived) return;
+    // Another page's save is being read: what this page holds after it decides.
+    if (pulling) return void pulling.then(() => sayAgain(mine));
+    if (look() === mine.hash && lastLog !== mine.hash) say(mine);
+  };
+
+  const announce = () => {
+    announceTimer = null;
+    const hash = look();
+    if (hash === lastLog || hash === ownAnnounced) return;
+    lastAnnounced = now();
+    rev += 1;
+    dropSay();
+    said = { rev, hash, tries: 0, arrived: false };
+    say(said);
   };
 
   return {
@@ -139,29 +259,54 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       if (graphic !== SHARE_GRAPHIC || msg.t !== 'staged') return;
       const by = msg.data?.['@by'];
       const at = msg.data?.['@rev'];
-      // This page's own echo, a row heard on both roads, or a replay after a reconnect.
       const n = Number(at?.slice(at.lastIndexOf(':') + 1));
-      if (!by || !Number.isFinite(n) || by === pageId || n <= (heardRevs.get(by) ?? 0)) return;
+      if (!by || !Number.isFinite(n)) return;
+      if (by === pageId) {
+        // This page's own echo: it arrived.
+        if (said?.rev === n && !said.arrived) {
+          said.arrived = true;
+          dropSay();
+          lastLog ??= said.hash;
+          if (look() === said.hash) ownAnnounced = said.hash;
+        }
+        return;
+      }
+      // A row heard on both roads, or a replay after a reconnect.
+      if (n <= (heardRevs.get(by) ?? 0)) return;
       heardRevs.set(by, n);
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
+      dropTry();
+      owed = { hash, at: now(), failed: false, tries: 0, lookedAgain: false, waited: false };
       // Already what this page holds: nothing to pull.
-      if (hash !== null && hash === look()) return;
-      pull();
+      if (!holds()) pull();
     },
     settled: () => {
-      if (!pulling) return Promise.resolve(true);
+      if (!pulling && !owed?.failed) return Promise.resolve(true);
+      if (owed && holds()) return Promise.resolve(true);
+      if (owed?.waited) return Promise.resolve(false);
+      if (!pulling) {
+        if (tryTimer === null) return Promise.resolve(false);
+        dropTry();
+        pull();
+      }
       return new Promise<boolean>((resolve) => {
-        const timer = io.setTimeout(() => resolve(false), PRESS_WAIT_MS);
+        const timer = io.setTimeout(() => {
+          if (owed) owed.waited = true;
+          resolve(false);
+        }, PRESS_WAIT_MS);
         void pulling!.then(() => {
           io.clearTimeout(timer);
-          resolve(true);
+          resolve(!owed?.failed || holds());
         });
       });
     },
     dispose: () => {
+      disposed = true;
       if (announceTimer !== null) io.clearTimeout(announceTimer);
       announceTimer = null;
+      dropTry();
+      dropSay();
     },
   };
 }
