@@ -211,6 +211,7 @@ test('Update in the dock sends the text saved on the production page to the cue 
   const onAir = async () => `${await names()}\nThe dock's line: ${await line(dock).textContent()}`;
   const before = await save({ f0: 'TAPPARA' });
   expect(before.f0).not.toBe('TAPPARA');
+  await expect(says).toHaveText('A changed text waits', { timeout: 60_000 });
   await expect(says).toContainText('TAPPARA', { timeout: 60_000 });
   expect(await names(), 'nothing goes by itself').not.toContain('TAPPARA');
   const y = await takeTop(dock);
@@ -240,9 +241,20 @@ test('Update in the dock sends the text saved on the production page to the cue 
   await save({ f1: '1', f0: 'ILVES' });
   await expect(says).toContainText('ILVES', { timeout: 60_000 });
 
+  // Nothing is known of air while the way is closed, and the name never reads as gone.
+  await expect(press).toBeEnabled();
   await dock.context().setOffline(true);
   await expect(press).toBeDisabled();
+  await expect(says).toHaveText('Cannot see what is on air');
+  await dock.evaluate(() => {
+    const said: string[] = ((window as unknown as { __said: string[] }).__said = []);
+    new MutationObserver(() => said.push(document.querySelector('[data-testid="dock-update-says"]')!.textContent!)).observe(document.querySelector('[data-testid="dock-update"]')!, { subtree: true, childList: true, characterData: true });
+  });
   await dock.context().setOffline(false);
+  await expect(press).toBeEnabled({ timeout: 60_000 });
+  const said = await dock.evaluate(() => (window as unknown as { __said: string[] }).__said);
+  expect(said).toContain('A changed text waits');
+  expect(said).not.toContain('No changed text to send');
 
   // Cut off, an Update ends unconfirmed, never comes late, and stands in no Out's way.
   await dock.route('**/rest/v1/rpc/**', (route) => route.abort());

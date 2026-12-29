@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createDockUpdates, DOCK_UPDATE_NEW_MS, DOCK_UPDATE_SETTLED_MS } = await import('../src/control/dockUpdate.ts');
+const { createDockUpdates, noOfferWords, DOCK_UPDATE_NEW_MS, DOCK_UPDATE_SETTLED_MS } = await import('../src/control/dockUpdate.ts');
 
 const cue = (id, fields, more = {}) => ({
   graphic: `G${id}`,
@@ -164,4 +164,26 @@ test('its words: an emptied text, a list and a long text', () => {
   assert.equal(says(''), 'Name: empty');
   assert.equal(says('One\nTwo'), 'Name changed');
   assert.equal(says('x'.repeat(41)), 'Name changed');
+});
+
+test('a text waits again after a time in which air was not known', () => {
+  const { read, after } = dock();
+  const a = [cue('a', { f1: 'Anna' })];
+  read(a);
+  after(DOCK_UPDATE_SETTLED_MS);
+  assert.equal(read(a).cueId, 'a');
+  read([]);
+  assert.equal(read(a), null);
+  after(DOCK_UPDATE_SETTLED_MS - 1);
+  assert.equal(read(a), null);
+});
+
+test('with nothing to offer it says why, and a goal is no changed text', () => {
+  assert.equal(noOfferWords(null, 'checking what is on air'), 'Checking what is on air');
+  assert.equal(noOfferWords(null, 'cannot see what is on air'), 'Cannot see what is on air');
+  assert.equal(noOfferWords(null, null), 'Cannot see what is on air', 'read once, and lost since');
+  assert.equal(noOfferWords([]), 'No changed text to send');
+  assert.equal(noOfferWords([cue('a', { score: '0' })]), 'No changed text to send');
+  assert.equal(noOfferWords([cue('a', {}, { place: true })]), 'No changed text to send');
+  assert.equal(noOfferWords([cue('a', { score: '0' }), cue('b', { f1: 'An' })]), 'A changed text waits');
 });

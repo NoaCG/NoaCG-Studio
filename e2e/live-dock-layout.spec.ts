@@ -581,10 +581,13 @@ test('Update stands in one place, names its cue, and nothing it says moves a row
     await expect(press).toBeDisabled();
     const before = await tops();
     for (const next of [
+      { offer: null, none: 'A changed text waits', line: null },
+      { offer: null, none: 'Cannot see what is on air', line: null },
       { offer: one, line: null },
       { offer: { ...one, can: false, says: 'Place or size differs. Use the production page.' }, line: 'Not confirmed: Update, Score and clock. Look at the output.' },
     ]) {
       await offer(next);
+      if ('none' in next) await expect(place).toContainText(next.none!);
       expect(await tops(), `rows at ${width} px`).toEqual(before);
       const r = (await press.boundingBox())!;
       expect(r.x >= 0 && r.x + r.width <= width && r.height >= 24, `Update at ${width} px`).toBe(true);
