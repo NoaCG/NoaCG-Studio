@@ -62,8 +62,9 @@ export interface HeldClock {
 
 // ── Reading it ──────────────────────────────────────────────────────────────────────────────
 
-/** The match clock's own functions (templates/shared/matchClock.ts) that read or move the machine. */
-const CLOCK_FUNCTIONS = ['matchClockAfterTake', 'matchClockShowState', 'matchClockSettlePress'];
+/** The match clock's own functions (templates/shared/matchClock.ts) that read or move the machine, or have
+ *  a `stop` of their own, which would hide a design's use of the graphic's. */
+const CLOCK_FUNCTIONS = ['matchClockAfterTake', 'matchClockShowState', 'matchClockSettlePress', 'matchClockStopAt', 'matchClockOver', 'matchClockValue'];
 /** What a design may name and still never move its machine: reading the state, wrapping the reset, the
  *  marks the text fitting leaves on an element. */
 const HARMLESS = /^noacg(?:MachineState|ResetGraphic|Stage(?:Late|Rows)|KeptSize)$/;
