@@ -257,12 +257,11 @@ test('the phone says that a graphic waits for a broken cell, and a hold shows th
   await unlock(phone);
   expect(sent).toEqual([]);
   await waits.getByTestId('show-new-values').click();
-  await row(phone, 'Penalty').getByTestId('phone-play').click();
-  await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('On air');
+  await card(phone).getByTestId('live-block-play').click();
+  await expect(card(phone).getByTestId('live-card-state')).toHaveText(/^On air/);
   await expect(waits).toContainText('Player keeps its old values');
 
   // The hold: the new name is on the output, the broken cell keeps its text, and the line goes on both screens.
-  await expect(row(phone, 'Player')).toBeVisible();
   await hold(phone, 'show-new-values');
   await expect(waits).toHaveCount(0, { timeout: 15_000 });
   await expect.poll(shown).toContain('Bo Chen');

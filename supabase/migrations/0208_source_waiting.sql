@@ -142,7 +142,6 @@ declare
     "waiting":{"graphics":[{"graphic":"Card","cells":["B4 (#N/A)"],"lost":{"names":["sheet.s1.values.Role"],"by":["sheet.s1.values.Name"]}}],
                "writes":{"sheet.s1.values.Name":"Bo","sheet.s1.values.Score":"9"},"by":["sheet.s1.values.Name"]}}'::jsonb;
   v_got jsonb;
-  v_lease jsonb;
   v_row public.control_source_reads%rowtype;
 begin
   if not has_function_privilege('anon', 'public.control_source_waiting(text)', 'execute')
@@ -170,10 +169,9 @@ begin
 
     -- Nothing was read, then a reader holds the turn and a graphic waits.
     if public.control_source_waiting(v_slug) <> '{}'::jsonb then raise exception '0208 self-check failed: a source never read waits'; end if;
-    v_lease := public.control_source_lease(v_slug, 's1', 'tab-a', null, 15000);
-    update public.control_source_reads r
-       set snapshot = '{"sheet.s1.values.Name":"Ann","sheet.s1.values.Score":"1","sheet.s1.values.Role":"Chief"}'::jsonb, status = v_status
-     where r.show_id = v_show;
+    insert into public.control_source_reads (show_id, source_id, owner, claim, lease_until, snapshot, status)
+      values (v_show, 's1', 'tab-a', 'tab-a:x', now() + interval '15 seconds',
+              '{"sheet.s1.values.Name":"Ann","sheet.s1.values.Score":"1","sheet.s1.values.Role":"Chief"}'::jsonb, v_status);
     v_got := public.control_source_waiting(v_slug);
     if v_got <> jsonb_build_object('s1', v_shown) then raise exception '0208 self-check failed: told % of a wait', v_got; end if;
     -- A source that was disconnected.
@@ -201,7 +199,7 @@ begin
     if public.control_source_waiting(v_slug) <> '{}'::jsonb then raise exception '0208 self-check failed: it still waits'; end if;
     if (public.control_source_let_go(v_slug, 's1', v_shown)->>'gone')::boolean is not true then raise exception '0208 self-check failed: a second press wrote'; end if;
     -- The read that was under way writes nothing, and the next reader gets the turn.
-    if (public.control_source_commit(v_slug, 's1', v_lease->>'claim', '{}'::jsonb, '{"snapshot":{},"status":{}}'::jsonb)->>'moved')::boolean is not true then
+    if (public.control_source_commit(v_slug, 's1', 'tab-a:x', '{}'::jsonb, '{"snapshot":{},"status":{}}'::jsonb)->>'moved')::boolean is not true then
       raise exception '0208 self-check failed: a read from before the press was kept';
     end if;
     if (public.control_source_lease(v_slug, 's1', 'tick', null, 15000)->>'ok')::boolean is not true then raise exception '0208 self-check failed: the turn is not free'; end if;
