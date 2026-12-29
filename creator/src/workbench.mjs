@@ -835,14 +835,17 @@ export class Workbench {
   #writeDrafts() {
     clearTimeout(this.#drafting);
     this.#drafting = null;
-    const all = [...this.#drafts];
-    this.#drafts.clear();
-    this.#drafted = Promise.allSettled([this.#drafted, ...all.map(([id, change]) => this.projects.update(id, change).catch(() => {
-      if (!change[REMEMBERED.typed]) return;
-      // As on a full disk. The next write takes them along, and the last one is when Creator closes.
-      this.#drafts.set(id, { ...change, ...this.#drafts.get(id) });
-      this.#say(this.#unsaved(this.#open?.project.id));
-    }))]).then(() => {});
+    // One after another: a write that fails late may not put its words over newer ones.
+    this.#drafted = this.#drafted.then(async () => {
+      const all = [...this.#drafts];
+      this.#drafts.clear();
+      await Promise.allSettled(all.map(([id, change]) => this.projects.update(id, change).catch(() => {
+        if (!change[REMEMBERED.typed]) return;
+        // As on a full disk. The next write takes them along, and the last one is when Creator closes.
+        this.#drafts.set(id, { ...change, ...this.#drafts.get(id) });
+        this.#say(this.#unsaved(this.#open?.project.id));
+      })));
+    });
     return this.#drafted;
   }
 

@@ -738,6 +738,28 @@ test('what was typed below a picture is kept with its project, also right before
   assert.deepEqual(['strap', 'clock', 'bug', 'other'].map((name) => bench.typedIn(name).fields), [said('Dan'), { f0: { value: '9:00', was: '10:00' } }, {}, {}]);
 });
 
+test('words whose write failed late never come over the newer ones', async () => {
+  const id = await open();
+  const said = (value) => ({ f0: { value, was: 'Anna' } });
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  let refuse;
+  projects.update = (of, change) => {
+    if (!change.typed || refuse) return update(of, change);
+    return new Promise((resolve, reject) => { refuse = () => reject(new Error('EBUSY')); });
+  };
+  bench.keepTyped(id, 'strap', said('Old'));
+  await until(() => refuse);
+  bench.keepTyped(id, 'strap', said('New'));
+  // The time in which the newer words would go to the disk as well.
+  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  refuse();
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.deepEqual(bench.typedIn('strap').fields, said('New'));
+});
+
 test('the words typed below versions go with the one that is chosen, and come back with its undo', async () => {
   const id = await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
   for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
