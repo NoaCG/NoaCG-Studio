@@ -1,4 +1,4 @@
-// The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
+// The window's actions for "Export": src/studio.mjs does the work. When the person opens
 // the list, NoaCG Studio is asked only whether they are signed in, and which rundowns they have when they want
 // another one. The graphics and the running order go there, for the plan and to be added, when they press the button.
 import { createHash } from 'node:crypto';
@@ -96,7 +96,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const [two] = doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
     if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
     const wrong = fault(file, titles);
-    return wrong && { ...nothing, error: seen(wrong.text), repair: `“Add to Studio” cannot use the running order. ${wrong.text} Repair it.` };
+    return wrong && { ...nothing, error: seen(wrong.text), repair: `NoaCG Studio cannot use the running order. ${wrong.text} Repair it.` };
   };
 
   /** The graphics that cannot go along now, each with its reason. One that is not checked yet goes: the save checks it.
@@ -396,7 +396,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ...without(held),
       ...(renamed.length && { renamed }),
       ...(still.length && { still }),
-      ...(told.repair && { repair: `“Add to Studio” cannot use the running order. ${told.repair} Repair it.` }),
+      ...(told.repair && { repair: `NoaCG Studio cannot use the running order. ${told.repair} Repair it.` }),
     };
   };
   const write = async (name, graphics, args) => {

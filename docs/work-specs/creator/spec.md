@@ -590,7 +590,11 @@ Three versions and upright video worked. The repairs after it:
 - "Refresh" kept old scores when the agent had filled the list in its own way, with names in capitals or a dash for an
   empty cell: Creator took every difference for a change by hand. Now it writes down what a person really wrote into a
   connected graphic (`hand` in `material/data.json`), and only that stays.
-- **Picture (PNG)**, under "Add to Studio" and "Other ways": the graphic as it stands on the picture, with the values that
+- **Export** is the one button for everything that leaves Creator. It opens a panel with the places at the side: NoaCG
+  Studio, SPX, CasparCG, OGraf, a picture, a stinger for a transition, and the NoaCG package. A place that has nothing to
+  take is not there. The panel opens where something went last, in every project. An adding that Studio has not confirmed
+  and a stinger with news come before that. Studio is asked about the account only when its place is open.
+- **Picture (PNG)**, under "Export": the graphic as it stands on the picture, with the values that
   were typed and the buttons that were pressed since the last Play, in its full size and with a transparent background. It
   is a backup without NoaCG, and something to show for an approval. It is `noacg screenshot --background transparent`, so
   an agent can save the same picture when it is asked.

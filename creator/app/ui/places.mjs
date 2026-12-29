@@ -15,7 +15,7 @@ let there = [];
 let place = null;
 let goes; // what studio.mjs does when another place opens
 
-export const isOpen = (name) => place === name;
+export const opens = () => place;
 
 export function openPlace(name) {
   place = name;
@@ -46,9 +46,9 @@ export function drawPlaces(can, kind = '') {
   if (held) by(`to-${place}`)?.focus();
 }
 
-/** @param {(name: string) => void} opens */
-export function startPlaces(opens) {
-  goes = opens;
+/** @param {(name: string) => void} to */
+export function startPlaces(to) {
+  goes = to;
   by('places').addEventListener('keydown', (event) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step) return;

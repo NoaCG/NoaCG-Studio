@@ -1324,6 +1324,19 @@ test('what pays for an agent is the choice of the person, and only that', async 
   assert.equal(await pays(), 'key');
 });
 
+test('where something was exported to last is kept for every project, also after a restart', async () => {
+  await open();
+  const place = async () => (await bench.view()).place;
+  assert.equal(await place(), null);
+  await bench.setPlace('spx');
+  assert.equal(await place(), 'spx');
+  await bench.end();
+  bench = make();
+  await bench.findAgents();
+  await bench.create('Another');
+  assert.equal(await place(), 'spx');
+});
+
 test('of choices made in the same instant the last one is on the disk', async () => {
   await open();
   for (let round = 0; round < 30; round += 1) {

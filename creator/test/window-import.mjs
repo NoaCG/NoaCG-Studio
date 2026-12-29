@@ -52,9 +52,9 @@ async function goesOut(button, how, name = 'out.zip') {
   const file = path.join(root, name);
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, file);
   await window.click('#tostudio');
-  if (!await window.isVisible('#asitcame')) await window.click('#studio summary:has-text("Other ways")');
+  await window.click('#to-asitcame');
   await until(() => window.innerText('#asitcame'), `${button}\n${how}`);
-  assert.deepEqual(await Promise.all(['#still', '#ograf', '#spx'].map((one) => window.isVisible(one))), [false, false, false]);
+  assert.deepEqual(await Promise.all(['#to-still', '#to-ograf', '#to-casparcg', '#to-spx'].map((one) => window.isVisible(one))), [false, false, false]);
   await see(`out ${button}, ${how.slice(0, 7)}`);
   await window.click('#asitcame');
   await window.waitForSelector(`#saved:has-text("Saved as ${name}")`);

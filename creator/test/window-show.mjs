@@ -60,9 +60,10 @@ async function begin(name, way = '', more = {}) {
   await window.press('#name', 'Enter');
   await window.waitForSelector('#message:visible');
 }
-/** Opens "Add to Studio" for a new production, and waits for what it says. */
+/** Opens "Export" at NoaCG Studio for a new production, and waits for what it says. */
 async function studio(production) {
   await window.click('#tostudio');
+  await window.click('#to-studio');
   await window.click('#studioplan button:has-text("Sign in")');
   await window.waitForSelector('#production:visible');
   await window.fill('#production', production);

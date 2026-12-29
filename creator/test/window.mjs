@@ -346,11 +346,14 @@ async function upright() {
   await window.click('#redo');
   await window.waitForSelector('#strip button:has-text("Reporter upright")');
 }
-/** Opens "Add to Studio" with its other ways. The rundown above them comes a moment later and moves them down. A press in that moment counts. */
-async function otherWays() {
-  await window.click('#tostudio');
-  if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
+/** Opens a place of "Export", whichever one is there first. */
+async function exportTo(place) {
+  if (!await window.isVisible('#studio')) await window.click('#tostudio');
+  await window.click(`#to-${place}`);
+  await window.waitForSelector(`#place [data-place="${place}"]:visible`);
 }
+/** Where "Export" is open now. */
+const placed = () => window.getAttribute('#places [aria-selected=true]', 'data-to');
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
@@ -584,8 +587,8 @@ async function studio() {
   // The file goes where the person says, and the list tells that it is there.
   const out = path.join(root, 'strap for air.zip');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, out);
-  await window.click('#studio summary:has-text("Other ways")');
-  await see('5d3 other ways');
+  await exportTo('ograf');
+  await see('5d3 ograf');
   await window.click('#ograf');
   await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
   assert.ok(fs.statSync(out).size > 1000);
@@ -593,10 +596,40 @@ async function studio() {
   // All of them for SPX, with a project that SPX opens.
   const spx = path.join(root, 'evening for SPX.zip');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, spx);
+  await exportTo('spx');
+  assert.equal(await window.innerText('#saved'), '', 'what was said about another place stays');
   await window.click('#spx');
   await window.waitForSelector('#saved:has-text("Saved as evening for SPX.zip")', { timeout: 60_000 });
   const sent = Object.keys((await JSZip.loadAsync(fs.readFileSync(spx))).files);
   assert.equal(sent.filter((name) => /\/DATAROOT\/[^/]+\/(profile|data\/rundown)\.json$/.test(name)).length, 2);
+  // CasparCG has the same file as OGraf, under its own name.
+  await exportTo('casparcg');
+  const caspar = path.join(root, 'strap for CasparCG.zip');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, caspar);
+  await window.click('#casparcg');
+  await window.waitForSelector('#saved:has-text("Saved as strap for CasparCG.zip")');
+  assert.ok(Object.keys((await JSZip.loadAsync(fs.readFileSync(caspar))).files).some((name) => name.endsWith('GETTING-ON-AIR.md')));
+  // The panel opens where something went last, and nobody is asked for Studio then. The keyboard goes through the places.
+  await until(async () => (await view()).place, 'casparcg');
+  await window.keyboard.press('Escape');
+  await window.click('#tostudio');
+  assert.equal(await placed(), 'casparcg');
+  assert.equal(await window.innerText('#saved'), '');
+  assert.equal(await window.locator('#studioplan').innerText(), '');
+  assert.equal(await window.isVisible('#account'), false);
+  await see('5e2 last place');
+  await window.focus('#to-casparcg');
+  await window.keyboard.press('ArrowUp');
+  assert.equal(await placed(), 'spx');
+  assert.equal(await window.evaluate(() => document.activeElement.id), 'to-spx');
+  await window.keyboard.press('ArrowUp');
+  assert.equal(await placed(), 'studio');
+  // Going away and back throws nothing away, and does not ask again.
+  await window.waitForSelector('#account:visible');
+  await window.waitForSelector('#studioplan button');
+  await exportTo('pack');
+  await exportTo('studio');
+  assert.ok(await window.isVisible('#account'));
   // The picture shows the graphic as it stands now, also what was only typed below it, and nothing around it.
   await window.keyboard.press('Escape');
   const panel = window.frameLocator('#panels iframe[title="Strap"]');
@@ -612,7 +645,7 @@ async function studio() {
   await panel.locator('.actions button:has-text("Play")').click();
   await until(() => strength('Update'), '1');
   // Such words cannot go to a graphic that is there already, and the summary says so.
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("What you typed under the picture of “Strap” does not go along")');
   await see('5f1 only typed');
@@ -622,7 +655,7 @@ async function studio() {
   await panel.locator('.field[data-key="f0"] input').evaluate((input) => { input.value = 'Typed last'; input.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.actions button')].find((one) => one.textContent.includes('Update')).click(); });
   await window.locator('#strip button:has-text("Reporter")').evaluate((button) => button.click());
   await until(() => window.locator('#picture iframe').getAttribute('title'), 'Reporter');
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', 'Quiz three');
   await window.press('#production', 'Enter');
@@ -635,7 +668,7 @@ async function studio() {
   await window.keyboard.press('Escape');
   const still = path.join(root, 'strap.png');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
-  await otherWays();
+  await exportTo('still');
   await window.click('#still');
   await window.waitForSelector('#saved:has-text("Saved as strap.png")');
   const saved = await app.evaluate(({ nativeImage }, file) => { const image = nativeImage.createFromPath(file); return { ...image.getSize(), corner: image.toBitmap()[3], filled: image.toBitmap().some((byte, i) => i % 4 === 3 && byte === 255) }; }, still);
@@ -655,8 +688,7 @@ async function stinger() {
   await window.click('#folder');
   await until(async () => (await view()).project?.name, 'Stings');
   await until(async () => (await view()).graphics.length, 1);
-  await otherWays();
-  await window.click('#stinger');
+  await exportTo('stinger');
   await window.selectOption('#sting [aria-label="Program"]', 'casparcg');
   await window.selectOption('#sting [aria-label="Frame rate of the show"]', '50i');
   // A sound that is longer than the movie would be cut off, so there is no movie.
@@ -686,6 +718,7 @@ async function stinger() {
   await window.click('#drawing button');
   await until(() => window.isVisible('#drawing'), false, 60);
   await window.click('#tostudio');
+  await exportTo('stinger');
   await window.waitForSelector('#sting button:has-text("Save the movie")');
   assert.equal(await window.innerText('#stingtold'), '');
   await window.focus('#stingsave');
@@ -702,8 +735,8 @@ async function stinger() {
     await until(async () => (await view()).project?.name, name);
     await until(() => window.isVisible('#drawing'), noted);
   }
-  await otherWays();
-  await window.click('#stinger');
+  // What came of it opens by itself.
+  await window.click('#tostudio');
   await window.waitForSelector('#sting .bad:has-text("The sound is 9000 ms")');
   assert.equal(await window.locator('#sting button:has-text("Let the agent repair it")').count(), 0, 'the sound is the person’s');
   assert.equal(fs.existsSync(movie), false);

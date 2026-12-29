@@ -1061,7 +1061,7 @@ export class Own {
     return true;
   }
 
-  /** "Add to Studio" names the cues that still say a replaced text: by then the person may have forgotten. */
+  /** "Export" names the cues that still say a replaced text: by then the person may have forgotten. */
   async keepStill(project, title, was, is) {
     const still = stillSaying(await readRundown(project.folder).catch(() => null), title, was, is).map((one) => ({ title, ...one }));
     if (still.length) await this.bench.rememberFor(project.id, { [REMEMBERED.still]: [...project[REMEMBERED.still] ?? [], ...still].slice(-100) });

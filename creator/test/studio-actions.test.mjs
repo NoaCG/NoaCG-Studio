@@ -194,7 +194,7 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, { studio: true, unsettled: false, spx: false, drawing: null, inStudio: null, uprightInStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
@@ -477,7 +477,7 @@ test('a graphic that is the project itself or lies deeper in it is found, and it
   const own = { ...bench, project: { ...project }, graphics: [{ name: '.', title: 'Bug' }, { name: 'more/strap', title: 'Strap' }], rememberFor: async (...what) => { kept.push(what); } };
   const asked = [];
   const studio = { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, add: () => { return new Promise((resolve) => { done = () => resolve({ ok: true, production: 'News', url: 'https://noacg.studio' }); sent(); }); } };
-  const { actions } = studioActions({ ...rest, bench: own, studio });
+  const { actions, also } = studioActions({ ...rest, bench: own, studio });
   await actions.plan({ graphics: ['.', 'more/strap'], where: { kind: 'new', name: 'News' } });
   const adding = actions.addtostudio('a1');
   assert.deepEqual(asked[0].graphics, ['.', 'more/strap']);
@@ -522,9 +522,9 @@ function set(rundown, { graphics = [{ name: 'strap', title: 'Strap' }, { name: '
   };
   own.step = (label, work) => work({ project: own.project });
   own.rememberFor = async (_id, change) => { Object.assign(own.project, change); };
-  const { actions } = studioActions({ ...rest, bench: own, studio: { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, ...studio } });
+  const { actions, also } = studioActions({ ...rest, bench: own, studio: { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, ...studio } });
   const all = graphics.map(({ name }) => name);
-  return { actions, asked, kept, own, folder, plan: (extra) => actions.plan({ graphics: all, where: { kind: 'new', name: 'News' }, ...extra }) };
+  return { actions, also, asked, kept, own, folder, plan: (extra) => actions.plan({ graphics: all, where: { kind: 'new', name: 'News' }, ...extra }) };
 }
 const row = (graphic, label = graphic) => ({ graphic, label });
 const SHOW = { cues: [row('Strap', 'Anna'), row('Goal'), { label: 'Goal light', osc: { device: 'Desk', address: '/goal' } }, row('Clock'), row('Table')], folders: [{ name: 'Goal moment', cues: ['Goal', 'Goal light'] }], devices: [{ name: 'Desk' }] };
@@ -692,11 +692,14 @@ test('while an answer is missing the project adds nothing else, until it is foun
   assert.deepEqual((await one.actions.addtostudio('a1')).unconfirmed, { production: 'News', at: sending.at, error: 'No answer came.' });
   assert.equal((await one.plan()).unconfirmed.production, 'News');
   assert.equal(one.asked.length, 1);
+  // "Export" opens at NoaCG Studio while that is so.
+  assert.equal(one.also().unsettled, true);
   assert.equal((await one.actions.settle()).unconfirmed.error, 'no connection');
   assert.equal((await one.actions.settle()).unconfirmed.asks, true);
   assert.deepEqual([one.own.project.pending, one.own.project.production], [sending, undefined]);
   assert.equal((await one.actions.looked(false)).none, true);
   assert.deepEqual([one.own.project.pending, forgot], [null, [sending]]);
+  assert.equal(one.also().unsettled, false);
   assert.equal((await one.plan()).id, 'a1');
 });
 

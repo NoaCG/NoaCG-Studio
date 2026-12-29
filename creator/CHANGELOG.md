@@ -28,10 +28,10 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Ask for a background or a picture. Codex and Antigravity make it themselves, on your own plan (Codex not on the Free plan), and the words on it stay live. Claude Code cannot make pictures: it draws a background, or uses a picture that you add.
 - Say it instead of typing it, in Finnish, Swedish, English and 22 more languages. After a download of about 480 MB your voice stays on your computer. This is for Windows; on a Mac the microphone starts Apple's dictation.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
-- Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or save it as OGraf, as a NoaCG package or as a picture.
+- Add a finished set to NoaCG Studio: to the rundown you used last, to another one, to a new one, or only to your graphics. Before that it names what is not finished, and fields that mean something else now than in your cues there. You see which account you use, and can change it. Or export it for SPX or CasparCG, as OGraf, as a NoaCG package or as a picture. All of it is under one button, Export.
 - Save a transition as a stinger for OBS or CasparCG, with the sound the agent made for it and the steps to set it up.
 - Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
-  "Add to Studio" need the internet.
+  adding to NoaCG Studio need the internet.
 - Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.
 - It is not signed yet. Windows warns that it does not know the publisher, and Apple has not checked the Mac version. The guide says what to press.
 
