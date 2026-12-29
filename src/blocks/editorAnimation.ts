@@ -57,7 +57,7 @@ const animates = (data: AnimData | null, owner: string, channel: string) => !!da
 
 export function animationSource(template: SpxTemplate): AnimData {
   const data = losslessAnimData(template.js);
-  if (!data) throw new Error('This animation contains data the writer cannot preserve exactly.');
+  if (!data) throw new Error('The motion cannot be edited here, because the editor does not know all of this graphic’s animation.');
   return data;
 }
 /** The channels of a control a layer animates (under its owner), the pixel or per-axis one first. */
@@ -86,19 +86,19 @@ export function channelValue(data: AnimData, owner: string, property: keyof Nume
  */
 export function writeChannel(data: AnimData | null, owner: string, property: ControlProperty): Channel {
   if (property !== 'opacity' && animates(data, owner, 'transform')) {
-    throw new Error(`${owner} animates a raw transform string, which cannot be keyed one property at a time. Its source is preserved.`);
+    throw new Error(`${owner} animates a raw transform string, which cannot be keyed one property at a time. The graphic stays as it is.`);
   }
   const armed = armedChannels(data, owner, property);
   const axis = (property === 'scaleX' || property === 'scaleY') && animates(data, owner, 'scale') ? (['scaleX', 'scaleY'] as const).find(c => animates(data, owner, c)) : undefined;
   const clash = axis ? ['scale', axis] : property === 'opacity' && armed.length > 1 ? armed : null;
-  if (clash) throw new Error(`${owner} animates ${NAMES[property]} with both ${clash[0]} and ${clash[1]} tracks, so a key could not say which one it changes. Its source is preserved.`);
+  if (clash) throw new Error(`${owner} animates ${NAMES[property]} with both ${clash[0]} and ${clash[1]} tracks, so a key could not say which one it changes. The graphic stays as it is.`);
   return armed[0] ?? property;
 }
 /** Whether the editor may change the sequence's STRUCTURE: cues, Set Out, bars and group pivots.
  *  A machine, calls, measured motion or loops keep it as authored (R1.1c; on a behaviour graphic
  *  K3 of docs/research/editor-behaviour-keys). Keys ask `keyAuthoringReason`. */
 export function sequenceAuthoringReason(data: AnimData | null): string | null {
-  if (!data) return 'This source has no supported animation data.';
+  if (!data) return 'This graphic moves with its own code, so its motion cannot be edited here.';
   return sequenceOwned(data) ? SEQUENCE_REFUSAL : null;
 }
 /** The behaviour paint runtime's own entry point, which a recipe's table needs to mean anything. */
@@ -216,7 +216,7 @@ export function trackOwners(template: SpxTemplate, data: AnimData, selectors: st
 }
 function requireArtworkLayer(template: SpxTemplate, data: AnimData, selector: string) {
   if (artworkNode(template, selector).matches(data.root)) {
-    throw new Error('The graphic root is owned by playback. Animate an artwork layer.');
+    throw new Error('The whole graphic is shown and hidden by Play and Out. Animate an artwork layer.');
   }
 }
 
@@ -248,17 +248,17 @@ export function anchorKeyReason(template: SpxTemplate, selector: string): string
     if (base.scaleX === 0 || base.scaleY === 0) return 'Restore a nonzero scale before animating this pivot.';
     const channels = anchorChannels(base);
     if (!base.svgGroupPivot && Object.values(SVG_GROUP_ANCHOR_CHANNELS).some(channel => animates(data, owner, channel))) {
-      return 'This layer already has a raw pivot track. Its source is preserved.';
+      return 'This layer’s anchor point is already animated in code. The graphic stays as it is.';
     }
     if (!base.svgGroupPivot && !hasAnchorRuntime(template.js) && Object.values(ORDINARY_ANCHOR_CHANNELS).some(channel => template.js.includes(channel))) {
-      return 'This source already uses an editor pivot channel name with another interpreter. Its source is preserved.';
+      return 'This source already uses an editor pivot channel name with another interpreter. The graphic stays as it is.';
     }
     for (const channel of Object.values(channels)) {
       if (data.steps.some(step => step.layers[owner]?.[channel]?.some(key => typeof key.value !== 'number'))) return 'This pivot has nonnumeric keys in its source.';
       if (!base.anchor && animates(data, owner, channel)) return 'This pivot has keys but no editable base value.';
     }
     writeChannel(data, owner, channels.x);
-    if (!canWriteAnchorData(template.js)) return 'This interpreter cannot animate the pivot without changing unknown source.';
+    if (!canWriteAnchorData(template.js)) return 'The anchor point cannot be animated here, because the player code of this graphic was changed by hand.';
     return anchorCssReason(template, base, true);
   } catch (cause) { return cause instanceof Error ? cause.message : String(cause); }
 }
@@ -274,7 +274,7 @@ function requireZeroPercent(data: AnimData, owner: string, property: ControlProp
   if (!channel || !animates(data, owner, channel)) return;
   const value = resolveValue(data, owner, channel, step, time) ?? 0;
   if (typeof value !== 'number' || Math.abs(value) >= EPS) {
-    throw new Error(`${NAMES[property]} here includes a ${channel} offset of ${typeof value === 'number' ? Math.round(value * 10) / 10 + '%' : `"${value}"`} of ${owner}'s ${property === 'x' ? 'width' : 'height'}, which is a different distance for other text, so no fixed base keeps it. Turn it off where the offset is 0%. Its source is preserved.`);
+    throw new Error(`${NAMES[property]} here includes a ${channel} offset of ${typeof value === 'number' ? Math.round(value * 10) / 10 + '%' : `"${value}"`} of ${owner}'s ${property === 'x' ? 'width' : 'height'}, which is a different distance for other text, so no fixed base keeps it. Turn it off where the offset is 0%. The graphic stays as it is.`);
   }
 }
 /**
@@ -309,7 +309,7 @@ export function animateLayer(source: AnimData, owner: string, operation: Animati
     // A key goes to the channel its control writes; a scale key is both axes'.
     for (const control of controls) {
       const channel = writeChannel(data, owner, control);
-      if (channel !== property) throw new Error(`${selector}'s ${NAMES[control]} is animated as ${channel}, so a key on ${property} would compete with it. Its source is preserved.`);
+      if (channel !== property) throw new Error(`${selector}'s ${NAMES[control]} is animated as ${channel}, so a key on ${property} would compete with it. The graphic stays as it is.`);
     }
     if (data.steps.some(s => s.layers[owner]?.[property]?.some(k => typeof k.value !== 'number'))) throw new Error('This property contains nonnumeric source.');
     return { data: setKeyframe(data, step, owner, property, time, value), ended: [] };
@@ -331,7 +331,7 @@ export function animateLayer(source: AnimData, owner: string, operation: Animati
   for (const c of ended) requireZeroPercent(before, owner, c, step, time);
   // autoAlpha also sets visibility, which a fixed opacity in the base cannot keep.
   if (ended.includes('opacity') && animates(before, owner, 'autoAlpha')) {
-    throw new Error(`${selector} animates autoAlpha, which also sets its visibility, so a fixed opacity cannot keep where it shows. Keep one key, or remove the track in source. Its source is preserved.`);
+    throw new Error(`${selector} animates autoAlpha, which also sets its visibility, so a fixed opacity cannot keep where it shows. Keep one key, or remove the track in source. The graphic stays as it is.`);
   }
   return { data, ended };
 }
@@ -342,7 +342,7 @@ function requireTextPivot(template: SpxTemplate, selector: string, channel: Chan
   if (!['rotation', 'scale', 'scaleX', 'scaleY'].includes(channel) || !template.css.includes('--base-anchor-')) return;
   let base;
   try { base = baseValues(template, selector); } catch { return; }
-  if (base.mode === 'placed' && base.anchor) throw new Error(`${selector} has its anchor on its placed box, but a ${channel} key turns or scales its text inside that box about the text's own centre, not the anchor. Its source is preserved.`);
+  if (base.mode === 'placed' && base.anchor) throw new Error(`${selector} has its anchor on its placed box, but a ${channel} key turns or scales its text inside that box about the text's own centre, not the anchor. The graphic stays as it is.`);
 }
 export function applyAnimation(template: SpxTemplate, operation: AnimationOperation): SpxTemplate {
   const original = template;
@@ -358,7 +358,7 @@ export function applyAnimation(template: SpxTemplate, operation: AnimationOperat
         try { base = baseValues(template, selector); } catch { /* A track can be editable without base placement. */ }
       }
       if (base?.svgGroupPivot === false) throw new Error(base.anchorReason!);
-      if (base?.cssSvgAnchor && base.anchor) throw new Error('This SVG member has a CSS pivot. A GSAP transform key would replace it, so its source is preserved.');
+      if (base?.cssSvgAnchor && base.anchor) throw new Error('This SVG member has a CSS pivot. A key would replace it. The graphic stays as it is.');
     }
   }
   if (operation.kind === 'animation.key' && isAnchorChannel(operation.property)) {
@@ -366,7 +366,7 @@ export function applyAnimation(template: SpxTemplate, operation: AnimationOperat
     if (reason) throw new Error(reason);
     if (Math.abs(operation.value) > 100000) throw new Error('Enter a finite anchor coordinate.');
     const base = baseValues(template, selector);
-    if (!Object.values(anchorChannels(base)).includes(operation.property)) throw new Error('This pivot channel has a different source owner. Its source is preserved.');
+    if (!Object.values(anchorChannels(base)).includes(operation.property)) throw new Error('This pivot channel has a different source owner. The graphic stays as it is.');
     if (operation.action === 'set' && !base.anchor) {
       const { anchorX, anchorY } = operation.baseValues ?? {};
       if (anchorX === undefined || anchorY === undefined) throw new Error('A current rendered pivot is required to create the first anchor key.');
@@ -421,7 +421,7 @@ function keyArtworkResolver(template: SpxTemplate, data: AnimData) {
   return (key: { selector: string; property: string }) => {
     const matches = parts.filter(part => owners[part] === key.selector);
     if (matches.length !== 1 || animationTarget(template, data, matches[0], [key.property]) !== key.selector) {
-      throw new Error('A selected track has no unique editable artwork. Its source is preserved.');
+      throw new Error('A selected track has no unique editable artwork. The graphic stays as it is.');
     }
     return matches[0];
   };
@@ -476,7 +476,7 @@ export function applyKeyPaste(template: SpxTemplate, operation: KeyPasteOperatio
   const exit = data.steps.length > 1 && operation.step === data.steps.length - 1;
   const patched = writeKeys(template, next, exit, 'the pasted keys');
   if (patched.js !== spliceAnimData(template.js, next)) {
-    throw new Error('Paste would upgrade this animation’s interpreter. Its source is preserved.');
+    throw new Error('These keys need a newer version of this graphic’s player code, so they cannot be pasted here. The graphic stays as it is.');
   }
   return patched;
 }
@@ -509,6 +509,6 @@ export function applyKeyEase(template: SpxTemplate, operation: KeyEaseOperation)
  *  Out does; a custom one refuses. */
 function writeKeys(template: SpxTemplate, next: AnimData, exit: boolean, what: string): SpxTemplate {
   const js = exit ? writeOutData(template.js, next) : writeAnimData(template.js, next);
-  if (js === null) throw new Error(`This interpreter has custom source, so ${what} cannot be written safely. Its source is preserved.`);
+  if (js === null) throw new Error(`This graphic’s player code was changed by hand, so ${what} cannot be written here. The graphic stays as it is.`);
   return keepRecipe(template, { ...template, js });
 }

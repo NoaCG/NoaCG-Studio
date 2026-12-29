@@ -852,7 +852,7 @@
             }
           }
         },
-        "agent_replace_graphic": {
+        "agent_replace_graphic_kept": {
           "outcome": "replaced",
           "name": "Strap",
           "updatedAt": "2026-12-01T10:00:00.000Z",
@@ -860,7 +860,7 @@
           "dropped": [ "f1" ]
         }
       },
-      "reaches": { "agent_replace_graphic": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
+      "reaches": { "agent_replace_graphic_kept": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
     },
     {
       "name": "save a new version of an unedited graphic",
@@ -952,7 +952,7 @@
             }
           }
         },
-        "agent_replace_graphic_seen": {
+        "agent_replace_graphic_kept": {
           "outcome": "replaced",
           "name": "Strap",
           "updatedAt": "2026-12-01T10:00:00.000Z",
@@ -960,7 +960,7 @@
           "dropped": []
         }
       },
-      "reaches": { "agent_replace_graphic_seen": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
+      "reaches": { "agent_replace_graphic_kept": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
     },
     {
       "name": "ask which files to send",

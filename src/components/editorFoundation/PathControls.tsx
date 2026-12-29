@@ -41,6 +41,6 @@ export default function PathControls({ template, selector, session, editPoints }
     <p className="ef-muted">Drag points or tangents on the canvas. Select edits the whole layer.</p>
     {(['fill', 'stroke'] as const).map(property => <PaintField key={property + session.version().source} descriptor={{ key: property, label: property === 'fill' ? 'Fill' : 'Stroke', kind: 'color', defaultValue: '#8bd5f6' }} value={node.getAttribute(property) ?? (property === 'fill' ? '#000000' : 'none')} property={property} selector={selector} session={session} testId={'path-' + property} />)}
     {supportedWidth ? <PaintField key={'width' + session.version().source} descriptor={{ key: 'stroke-width', label: 'Stroke width', kind: 'number', defaultValue: 3, min: 0, max: 1000, step: 1 }} value={parseFloat(width)} property="width" selector={selector} session={session} testId="path-stroke-width" />
-      : <p className="ef-muted" data-testid="path-width-reason">Stroke width uses units this control cannot preserve. Its source is preserved.</p>}
+      : <p className="ef-muted" data-testid="path-width-reason">Stroke width uses units this control cannot preserve. The graphic stays as it is.</p>}
   </div>;
 }

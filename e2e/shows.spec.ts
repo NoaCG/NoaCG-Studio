@@ -32,9 +32,9 @@ test('a show collects graphics in rundown order and exports one aggregated panel
   const cueRows = page.getByTestId('cue-list').locator('.pd-cue');
   await expect(cueRows).toHaveCount(2);
   await expect(cueRows.nth(0)).toContainText('Hairline');
-  await expect(cueRows.nth(0).getByTestId('cue-layer')).toHaveText('G20');
+  await expect(cueRows.nth(0).getByTestId('cue-layer')).toHaveText('20');
   await expect(cueRows.nth(1)).toContainText('Arena Quiz');
-  await expect(cueRows.nth(1).getByTestId('cue-layer')).toHaveText('G21');
+  await expect(cueRows.nth(1).getByTestId('cue-layer')).toHaveText('21');
 
   // Export: the target picker (it opens on OBS, with SPX right under it), one folder per graphic + the
   // aggregated show panel. Export is in the header's Setup menu.
@@ -403,6 +403,31 @@ test('the SPX package carries a ready SPX project: the templates as SPX imports 
   expect(result.without.readme).not.toContain('playout server');
 });
 
+test('a production\'s numbers are text fields in its SPX project, and what its cues hold airs as it stands', async ({ page }) => {
+  // Issue #4945. The package reads a figure typed in SPX, but not one nobody typed there.
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const result = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { buildShowZip } = await __noacgImport('/src/export/showExport.ts');
+    const template = variantById('sb05')!.create({});
+    const graphics = [{ id: 'g-0', name: 'Score', type: template.type, savedAt: '2026-01-01T00:00:00.000Z', template, layer: 20 }];
+    const cues = [{ id: 'c-1', sourceId: 'g-0', label: 'Share', values: { f1: '48,1' } }];
+    const zip = await buildShowZip({ id: 'c1c1c1c1-d2d2-4e3e-8f4f-a5a5a5a5a5a5', name: 'Figures', graphics, cues, updatedAt: '2026-01-01T00:00:00.000Z' });
+    const { templates } = JSON.parse(await zip.file('figures/DATAROOT/figures/data/rundown.json')!.async('string'));
+    const html = await zip.file(templates[0].relpath.slice(1))!.async('string');
+    const script = new DOMParser().parseFromString(html, 'text/html').getElementById('noacg-spx-text')!.textContent!;
+    // The script over a page of its own, played by SPX.
+    const seen: string[] = [];
+    const page = { setFieldValue() {}, update: (data: string) => seen.push(JSON.parse(data).f1) };
+    new Function('window', script)(page);
+    for (const f1 of ['48,1', '48,2']) page.update(JSON.stringify({ f1, epochID: '1' }));
+    const { ftype, value } = templates[0].DataFields.find((f: { field: string }) => f.field === 'f1');
+    return { ftype, value, seen };
+  });
+  expect(result).toEqual({ ftype: 'textfield', value: '48,1', seen: ['48,1', '48.2'] });
+});
+
 test('the SPX package says what it leaves behind, and the SPX rule for the votes board Shown field', async ({ page }) => {
   // docs/CONTROL_PANEL_ANY_GRAPHIC.md §6h: the SPX starter package is the proof case's offline
   // fallback, and it carries no bindings and no tree (§6f, by design). What was wrong is that it
@@ -607,14 +632,14 @@ test('the layer stack reorders and removes; deleting the show keeps nothing behi
   // there is no layer list any more.
   const rows = page.getByTestId('cue-list').locator('.pd-cue');
   const rowFor = (name: string) => rows.filter({ hasText: name }).first();
-  await expect(rowFor('Arena Quiz').getByTestId('cue-layer')).toHaveText('G21');
-  await expect(rowFor('Hairline').getByTestId('cue-layer')).toHaveText('G20');
+  await expect(rowFor('Arena Quiz').getByTestId('cue-layer')).toHaveText('21');
+  await expect(rowFor('Hairline').getByTestId('cue-layer')).toHaveText('20');
   await rowFor('Hairline').getByTestId('select-cue').click();
   // The layer lives under the editor's Advanced, closed until asked for (plan §6.5).
   await page.getByTestId('cue-advanced-toggle').click();
   await page.getByTestId('graphic-layer').fill('30');
-  await expect(rowFor('Hairline').getByTestId('cue-layer')).toHaveText('G30');
-  await expect(rowFor('Arena Quiz').getByTestId('cue-layer')).toHaveText('G21');
+  await expect(rowFor('Hairline').getByTestId('cue-layer')).toHaveText('30');
+  await expect(rowFor('Arena Quiz').getByTestId('cue-layer')).toHaveText('21');
 
   // Removal is the row's ⋯. Each graphic has one cue, so removing that cue takes the graphic with
   // it — and the menu item says so before it is pressed.

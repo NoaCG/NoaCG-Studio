@@ -38,3 +38,9 @@ test('a color or a typeface that is none is refused', () => {
   for (const look of [{ accent: 'red' }, { panel: '#fff; } body { display: none' }, { ink: null }, { typeface: 'Comic Sans' }, { typeface: 'constructor' }]) assert.throws(() => basics(all, look), /cannot take this/);
   assert.deepEqual(basics(['basics/nothing']), []);
 });
+
+test('no picture is no logo, and SPX says that with the word none', () => {
+  const { js } = basics(['basics/title']).at(0);
+  const pictureAddress = new Function(`${js.slice(js.indexOf('function pictureAddress'), js.indexOf('// Write one field value'))}return pictureAddress;`)();
+  for (const [value, address] of [['none', ''], ['', ''], [undefined, ''], ['./images/logo.png', './images/logo.png'], ['/templates/show/title/images/none.png', '/templates/show/title/images/none.png']]) assert.equal(pictureAddress(value), address);
+});

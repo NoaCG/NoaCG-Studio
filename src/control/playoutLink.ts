@@ -37,6 +37,7 @@ import type { OgrafAction } from './ografVerbs';
 import { OGRAF_NO_PLACE, wholeOgrafSlot } from './ografCues';
 import { ografAddress, ografAddresses } from './ografSetup';
 import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } from '../model/ografItem';
+import { sentNow, type Sent } from './answerOrder';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
@@ -483,6 +484,10 @@ export interface PlayoutResult {
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
+  /** A named CasparCG Out was not sent: something else plays on the slot now. */
+  replaced?: true;
+  /** When a CasparCG or OBS action left this page, for the order of late answers (./answerOrder.ts). */
+  sent?: Sent;
   /** What an OGraf server's answer says besides (`actOgraf`). */
   ograf?: OgrafAnswer;
 }
@@ -807,7 +812,8 @@ function permissionSentence(permission: 'denied' | 'prompt'): string {
     : 'Your browser is asking whether this site may reach your local network - that is NoaCG Bridge. Answer the prompt at the top of the window, then try again.';
 }
 
-type PlayoutReply = { result: PlayoutResult; body?: BridgeReply };
+/** `refused`: the Bridge's own code for a request it did not send on. */
+type PlayoutReply = { result: PlayoutResult; body?: BridgeReply; refused?: string };
 
 /** A Bridge reply, whichever hop it names, as one sentence with a state. */
 function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}:${settings.amcpPort}`): PlayoutReply {
@@ -847,10 +853,11 @@ function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}
   if (!error) return { result: { state: 'bridge', detail: `NoaCG Bridge answered ${http} with no reason.` } };
   if (error.setup) return { result: { state: 'server', detail: error.detail }, body };
   if (error.code === 'no-media-scanner') return { result: { state: 'scanner', detail: error.detail, raw: error.raw }, body };
+  if (error.code === 'replaced') return { result: { state: 'server', detail: error.detail, replaced: true } };
   if (error.hop === 'agent') {
     // A refusal by the Bridge itself of something this page composed is a defect on this side,
     // and the sentence says whose it is rather than blaming the server.
-    return { result: { state: 'bridge', detail: `NoaCG Bridge refused the request: ${error.detail}` } };
+    return { result: { state: 'bridge', detail: `NoaCG Bridge refused the request: ${error.detail}` }, refused: error.code };
   }
   // The target hop: two very different failures wear one state here, and the operator's next
   // move differs. A status line (`raw`) means the server answered and refused (wrong layer,
@@ -866,11 +873,11 @@ type VerifyBeforeAct = () => boolean | Promise<boolean>;
 /** One request through the Bridge with every hop told apart. A deferred action can
  *  return null if it is superseded before the first mutating request. */
 function through(settings: PlayoutSettings, path: PlayoutRoute, extra: RequestFields, hop?: 'act' | 'list', verify?: undefined, atOnce?: boolean): Promise<PlayoutReply>;
-function through(settings: PlayoutSettings, path: '/act', extra: () => RequestFields | null, hop?: 'act', verify?: VerifyBeforeAct): Promise<PlayoutReply | null>;
+function through(settings: PlayoutSettings, path: '/act', extra: (features: readonly BridgeFeature[]) => RequestFields | null, hop?: 'act', verify?: VerifyBeforeAct): Promise<PlayoutReply | null>;
 async function through(
   settings: PlayoutSettings,
   path: PlayoutRoute,
-  extra: RequestFields | (() => RequestFields | null),
+  extra: RequestFields | ((features: readonly BridgeFeature[]) => RequestFields | null),
   hop: 'act' | 'list' = 'act',
   verify?: VerifyBeforeAct,
   atOnce = false,
@@ -888,7 +895,7 @@ async function through(
 async function throughBridge(
   settings: PlayoutSettings,
   path: PlayoutRoute,
-  extra: RequestFields | (() => RequestFields | null),
+  extra: RequestFields | ((features: readonly BridgeFeature[]) => RequestFields | null),
   hop: 'act' | 'list',
   verify?: VerifyBeforeAct,
   atOnce = false,
@@ -906,7 +913,7 @@ async function throughBridge(
     const allowed = verify();
     if (!(typeof allowed === 'boolean' ? allowed : await allowed)) return null;
   }
-  const fields = typeof extra === 'function' ? extra() : extra;
+  const fields = typeof extra === 'function' ? extra(features) : extra;
   if (fields === null) return null;
   if (unreachable) return { result: unreachable };
   const call = await callBridge(
@@ -1305,14 +1312,39 @@ export function act(settings: PlayoutSettings, action: PlayoutAction, canSend: (
 export async function act(settings: PlayoutSettings, action: PlayoutAction, canSend?: () => boolean, verify?: VerifyBeforeAct): Promise<PlayoutResult | null> {
   // This road names the CasparCG server as its target: a graphic on an OGraf server never takes it.
   if (action.slot.adapter === 'ograf') return { state: 'config', detail: 'This cue plays on an OGraf server.' };
-  if (!canSend) return (await through(settings, '/act', { action })).result;
-  return (await through(settings, '/act', () => canSend() ? { action } : null, 'act', verify))?.result ?? null;
+  let named = false;
+  let left: Sent | undefined;
+  const send = (nameless: boolean) => through(settings, '/act', (features) => {
+    if (canSend && !canSend()) return null;
+    const sent = nameless || !features.includes('out-guard') ? unnamedOut(action) : action;
+    named = sent.verb === 'out' && !!(sent.expectedInstance ?? sent.expectedCue);
+    left = sentNow(casparAt(settings));
+    return { action: sent };
+  }, 'act', verify);
+  let reply = await send(false);
+  // An older Bridge, started since this page asked what the Bridge there can do, refuses the names.
+  if (named && action.slot.adapter === 'casparcg' && reply?.refused === 'usage') {
+    currentBridges.delete(settings.agentUrl);
+    reply = await send(true);
+  }
+  return reply ? { ...reply.result, ...(left ? { sent: left } : {}) } : null;
+}
+
+/** One CasparCG server behind one Bridge: the Bridge counts its generations for each apart. */
+const casparAt = (settings: PlayoutSettings) => JSON.stringify([settings.agentUrl, targetOf(settings)]);
+
+/** A CasparCG Out without the names of the playback it means, as a Bridge without `out-guard` takes it. */
+function unnamedOut(action: PlayoutAction): PlayoutAction {
+  if (action.verb !== 'out' || action.slot.adapter !== 'casparcg') return action;
+  const { expectedInstance: _instance, expectedCue: _cue, ...plain } = action;
+  return plain;
 }
 
 /** The same, on its way before this returns, also to a Bridge not heard yet: All out's cut of a Take
  *  still out must reach the slot's queue ahead of whatever is taken there next (issue #4694). */
 export async function actAtOnce(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult> {
-  return (await through(settings, '/act', { action }, 'act', undefined, true)).result;
+  const sent = sentNow(casparAt(settings));
+  return { ...(await through(settings, '/act', { action }, 'act', undefined, true)).result, sent };
 }
 
 /** How long the page waits for `/osc`. The Bridge itself sends within 500 ms or refuses unsent;
@@ -2367,15 +2399,16 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
   if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
   if (!canSend()) return null;
   const answered = noteSendStarted();
+  const sent = sentNow(JSON.stringify([settings.agentUrl, obsTarget]));
   try {
     const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
     // No answer may mean it is still working on it, unless the Bridge no longer answers at all:
     // then it is said as not reached, as a CasparCG action is (`throughBridge`).
     if (!('http' in call)) {
       const { unreachable } = await probeHealth(settings.agentUrl);
-      if (unreachable) return unreachable;
+      if (unreachable) return { ...unreachable, sent };
     }
-    return readObsReply(settings, call, '/act').result;
+    return { ...readObsReply(settings, call, '/act').result, sent };
   } finally {
     answered();
   }

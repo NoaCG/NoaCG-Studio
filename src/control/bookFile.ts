@@ -1,8 +1,8 @@
-// A WORKBOOK OF SEVERAL TABS AS AN .xlsx FILE, for the show's cues in a spreadsheet (./cueBook.ts,
-// docs/work-specs/type-on-graphic/spec.md, "Cues in a spreadsheet"). One sheet alone is ./xlsxFile.ts;
-// the reading half is `parseWorkbook` in ./fileSource.ts.
+// A WORKBOOK OF SEVERAL TABS AS AN .xlsx FILE, for the show's cues in a spreadsheet (./cueBook.ts) and the
+// live file (./liveBook.ts), both in docs/work-specs/type-on-graphic/spec.md. One sheet alone is
+// ./xlsxFile.ts; the reading half is `parseWorkbook` in ./fileSource.ts.
 //
-// Every cell is formatted as Text, number fields too, and nothing here is a formula.
+// Every cell to type in is formatted as Text, number fields too. Only a `grid` holds formulas.
 
 import { columnName, HEAD, NS, TYPE, xml } from './xlsxFile';
 
@@ -23,27 +23,80 @@ export type BookSheet =
   /** Text down one column, the first line as its title. */
   | { kind: 'text'; name: string; lines: readonly string[] }
   /** What only NoaCG reads. */
-  | { kind: 'hidden'; name: string; rows: readonly (readonly string[])[] };
+  | { kind: 'hidden'; name: string; rows: readonly (readonly string[])[] }
+  /** Cells laid out one by one, all of them locked but the ones to type in (`type`). */
+  | {
+      kind: 'form';
+      name: string;
+      hidden?: boolean;
+      /** Each column's width; 0 hides it. */
+      widths: readonly number[];
+      cells: readonly (readonly (GridCell | undefined)[])[];
+      /** Cells ("B4") that take only what a range of cells ("Choices!$A$1:$A$3") holds. */
+      menus?: readonly { cell: string; from: string }[];
+    };
+
+/** A cell with its text, or a formula and the text (or number) it comes to, which a program that only reads saved
+ *  values finds. */
+export interface GridCell {
+  text: string | number;
+  look: keyof typeof GRID;
+  formula?: string;
+}
 
 /** The styles below, by their place in `cellXfs`. */
 const STYLE = { text: 1, wrap: 2, head: 3, number: 4, off: 5, title: 6, line: 7 };
-const STYLES =
+/** The styles of a grid. Each says itself whether it is locked, as its Normal style is not. */
+const GRID = { type: 8, name: 9, head: 10, title: 11, end: 12, worked: 13, wrong: 14, none: 15, words: 16 };
+const gridStyle = (format: number, font: number, fill: number, border: number, alignment = '', locked = 1) =>
+  `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyProtection="1"><alignment vertical="top"${alignment}/><protection locked="${locked}"/></xf>`;
+/** A cell that is cut in Excel takes the Normal style. In a file with grids that is one to type in: Text, not locked. */
+const NORMAL = '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>';
+const NORMAL_TYPED = '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" applyNumberFormat="1" applyProtection="1"><protection locked="0"/></xf>';
+const styles = (normal: string) =>
   `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main">` +
-  '<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF9AA0A6"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font></fonts>' +
+  '<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF9AA0A6"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font></fonts>' +
   '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EEE8"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F2F4"/><bgColor indexed="64"/></patternFill></fill></fills>' +
-  '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFDADCE0"/></bottom><diagonal/></border></borders>' +
-  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  `<cellXfs count="8">${[
-    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+  '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFDADCE0"/></bottom><diagonal/></border><border><left style="thin"><color rgb="FF9AA0A6"/></left><right style="thin"><color rgb="FF9AA0A6"/></right><top style="thin"><color rgb="FF9AA0A6"/></top><bottom style="thin"><color rgb="FF9AA0A6"/></bottom><diagonal/></border></borders>' +
+  `<cellStyleXfs count="1">${normal}</cellStyleXfs>` +
+  `<cellXfs count="17">${[
+    normal.replace('borderId="0"', 'borderId="0" xfId="0"'),
     '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>',
     '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
-    '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>',
+    '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
     // "Fill" cuts the number at the column's edge instead of letting it run into the next one.
     '<xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="fill" vertical="top"/></xf>',
     '<xf numFmtId="49" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>',
     '<xf numFmtId="49" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>',
     '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
+    gridStyle(49, 0, 0, 2, ' wrapText="1"', 0),
+    gridStyle(49, 0, 0, 0),
+    gridStyle(49, 1, 2, 1),
+    gridStyle(49, 3, 0, 0),
+    gridStyle(49, 2, 3, 0),
+    gridStyle(0, 0, 0, 0),
+    gridStyle(0, 4, 0, 0),
+    gridStyle(0, 0, 3, 0),
+    gridStyle(49, 0, 0, 0, ' wrapText="1"'),
   ].join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+
+/** The lines a heading takes in its column, whose bold letters are wider and which has an arrow at its end. */
+function headingLines({ heading, width }: BookColumn): number {
+  const room = Math.max(1, Math.floor((width - 3) / 1.1));
+  let lines = 0;
+  let left = 0;
+  for (const { length } of heading.split(' ')) {
+    if (length < left) {
+      left -= length + 1;
+      continue;
+    }
+    // A word on a line of its own, or on several.
+    const own = Math.max(1, Math.ceil(length / room));
+    lines += own;
+    left = own * room - length;
+  }
+  return lines;
+}
 
 /** Text inside an XML attribute. */
 const attr = (text: string) => xml(text).replace(/"/g, '&quot;').replace(/\n/g, '_x000a_');
@@ -67,7 +120,7 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
     uses += 1;
     return `<c r="${name}" s="${style}" t="s"><v>${shared.get(text)}</v></c>`;
   };
-  const line = (row: number, cells: string) => `<row r="${row + 1}">${cells}</row>`;
+  const line = (row: number, cells: string, high = 1) => `<row r="${row + 1}"${high > 1 ? ` ht="${15 * high}" customHeight="1"` : ''}>${cells}</row>`;
   const col = (at: number, width: number, style: number) => `<col min="${at + 1}" max="${at + 1}" width="${width}" style="${style}" customWidth="1"/>`;
   const overrides: string[] = [];
   let tables = 0;
@@ -84,6 +137,27 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
       const { rows } = sheet;
       const widths = Array.from({ length: Math.max(1, ...rows.map((r) => r.length)) }, (_, at) => Math.min(60, Math.max(12, ...rows.map((r) => (r[at] ?? '').length + 2))));
       zip.file(`xl/worksheets/${part}`, `${open}<cols>${widths.map((width, at) => col(at, width, STYLE.text)).join('')}</cols><sheetData>${rows.map((cells, r) => line(r, cells.map((c, at) => cell(r, at, c, r === 0 ? STYLE.head : STYLE.text)).join(''))).join('')}</sheetData></worksheet>`);
+      return;
+    }
+    if (sheet.kind === 'form') {
+      const { widths, cells, menus = [] } = sheet;
+      const width = Math.max(widths.length, ...cells.map((r) => r.length));
+      const inCell = (r: number, at: number, c: GridCell) => {
+        if (c.formula === undefined) return cell(r, at, String(c.text), GRID[c.look]);
+        const text = typeof c.text === 'string';
+        return `<c r="${columnName(at)}${r + 1}" s="${GRID[c.look]}"${text ? ' t="str"' : ''}><f>${xml(c.formula)}</f><v>${xml(String(c.text))}</v></c>`;
+      };
+      const wide = widths.map((w, at) => `<col min="${at + 1}" max="${at + 1}" ${w === 0 ? 'width="9" hidden="1"' : `width="${w}"`} style="${GRID.worked}" customWidth="1"/>`);
+      zip.file(
+        `xl/worksheets/${part}`,
+        `${open}<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews>` +
+          `<cols>${wide.join('')}<col min="${width + 1}" max="16384" width="9" style="${GRID.worked}"/></cols>` +
+          `<sheetData>${cells.map((row, r) => line(r, row.map((c, at) => (c ? inCell(r, at, c) : '')).join(''))).join('')}</sheetData>` +
+          // 0 is allowed: sorting, and wider or higher cells.
+          '<sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0" sort="0"/>' +
+          (menus.length ? `<dataValidations count="${menus.length}">${menus.map((m) => `<dataValidation type="list" allowBlank="1" showErrorMessage="1" error="Choose one from the list." sqref="${m.cell}"><formula1>${xml(m.from)}</formula1></dataValidation>`).join('')}</dataValidations>` : '') +
+          `<ignoredErrors><ignoredError sqref="A1:${columnName(width - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors></worksheet>`,
+      );
       return;
     }
     if (sheet.kind === 'hidden') {
@@ -105,7 +179,7 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
       `xl/worksheets/${part}`,
       `${open}<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>` +
         `<cols>${columns.map((c, at) => col(at, c.width, styleOf(at))).join('')}</cols>` +
-        `<sheetData>${line(0, columns.map((c, at) => cell(0, at, c.heading, STYLE.head)).join(''))}${rows.map((cells, r) => line(r + 1, cells.map((c, at) => cell(r + 1, at, c, sheet.off.has(`${r}:${at}`) ? STYLE.off : styleOf(at))).join(''))).join('')}</sheetData>` +
+        `<sheetData>${line(0, columns.map((c, at) => cell(0, at, c.heading, STYLE.head)).join(''), Math.max(...columns.map(headingLines)))}${rows.map((cells, r) => line(r + 1, cells.map((c, at) => cell(r + 1, at, c, sheet.off.has(`${r}:${at}`) ? STYLE.off : styleOf(at))).join(''))).join('')}</sheetData>` +
         (menus.length ? `<dataValidations count="${menus.length}">${menus.join('')}</dataValidations>` : '') +
         `<ignoredErrors><ignoredError sqref="A1:${columnName(columns.length - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors>` +
         '<tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>',
@@ -119,7 +193,8 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
   });
 
   zip.file('xl/sharedStrings.xml', `${HEAD}<sst xmlns="${NS}/spreadsheetml/2006/main" count="${uses}" uniqueCount="${shared.size}">${[...shared.keys()].map((text) => `<si><t xml:space="preserve">${xml(text)}</t></si>`).join('')}</sst>`);
-  zip.file('xl/styles.xml', STYLES);
+  const forms = sheets.some((s) => s.kind === 'form');
+  zip.file('xl/styles.xml', styles(forms ? NORMAL_TYPED : NORMAL));
   zip.file(
     '[Content_Types].xml',
     `${HEAD}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${TYPE}.sheet.main+xml"/>${overrides.join('')}<Override PartName="/xl/styles.xml" ContentType="${TYPE}.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${TYPE}.sharedStrings+xml"/></Types>`,
@@ -129,7 +204,7 @@ export async function bookFile(sheets: readonly BookSheet[]): Promise<Uint8Array
   const first = Math.max(0, sheets.findIndex((s) => s.kind === 'table'));
   zip.file(
     'xl/workbook.xml',
-    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${first}"/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${attr(s.name)}" sheetId="${i + 1}"${s.kind === 'hidden' ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><bookViews><workbookView activeTab="${first}"/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${attr(s.name)}" sheetId="${i + 1}"${s.kind === 'hidden' || (s.kind === 'form' && s.hidden) ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets>${forms ? '<calcPr calcId="0" fullCalcOnLoad="1"/>' : ''}</workbook>`,
   );
   zip.file(
     'xl/_rels/workbook.xml.rels',

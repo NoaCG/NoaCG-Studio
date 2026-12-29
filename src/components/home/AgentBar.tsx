@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { saveAs } from 'file-saver';
 import { AgentPassUnavailable, agentPassDoor, type AgentRecordPass } from '../../backend/agentPass';
+import { checkCloudSoon } from '../../backend/syncController';
 import { agentState, runAgentPress, type AgentPage } from '../../control/agentOperate';
 import { createAgentSession, practicePageId, type AgentSession, type AgentView } from '../../control/agentSession';
 import { pageId, tabPageId } from '../../control/panelRelay';
@@ -61,6 +62,9 @@ export function useAgentPass({ production, air, enabled, looks }: { production: 
   const looking = useRef(looks);
   looking.current = looks;
   const working = view.at === 'on' && view.here;
+  // The agent has often just saved the graphics it asks to play, and this window may not have had focus since.
+  const asked = view.at === 'asked';
+  useEffect(() => { if (asked) checkCloudSoon(); }, [asked]);
 
   useEffect(() => {
     if (!enabled) return;

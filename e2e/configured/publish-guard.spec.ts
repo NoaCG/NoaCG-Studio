@@ -457,6 +457,7 @@ test('a production whose publishing page was closed before its save opens as pub
   answer();
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   await expect(second.locator('.pd-cue.up-here, .pd-cue.on-air')).toHaveCount(0);
+  await expect(second.getByTestId('production-note'), 'and it says that it never went on air').toContainText('only on this page');
   const adopted = await second.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     const { recordChangedSincePublish } = await __noacgImport('/src/model/publishedRecord.ts');
@@ -473,6 +474,52 @@ test('a production whose publishing page was closed before its save opens as pub
   expect(await (await asked).text()).not.toContain(live.hostedSlug);
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
   await expect(second.getByTestId('production-publish')).toBeVisible();
+  await second.close();
+});
+
+// The other half: the publishing page is still there and its save is only slow. The device that wrote the
+// addresses first is then merged with that save: no "(conflicted copy)", and what was typed since stays.
+test('a publication noted elsewhere before the publishing page saves it costs that page no edit', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+  await libraryGraphic(page, STRAP);
+  const name = `Slow save ${Date.now()}`;
+  const showId = await productionWith(page, name, STRAP);
+  const mine = (on: Page) =>
+    on.evaluate(async (n) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return loadShows().filter((s) => s.name.startsWith(n)).map((s) => `${s.name}${JSON.stringify(s.cues).includes('typed after Publish') ? ' + typed' : ''}`);
+    }, name);
+  // The production itself is in the account: only what the publish leaves in it is late.
+  await expect
+    .poll(() => page.evaluate(async (id) => (await (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!.from('documents').select('id').eq('id', id)).data?.length, showId), { timeout: 30_000 })
+    .toBe(1);
+  let noted = () => {};
+  const other = new Promise<void>((resolve) => { noted = resolve; });
+  let written = false;
+  await page.route(/\/rest\/v1\/control_shows/, async (route) => {
+    if (route.request().method() === 'POST') written = true;
+    await route.continue();
+  });
+  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, async (route) => {
+    if (written && route.request().method() !== 'GET') await other;
+    await route.continue();
+  });
+  await publishProduction(page);
+  await typeCue(page, showId, 'typed after Publish');
+  const second = await openSecondProductionPage(page, showId);
+  // Only the second device's note can be in the account now.
+  await expect
+    .poll(() => second.evaluate(async (id) => (await (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!.from('documents').select('slug:body->>hostedSlug').eq('id', id).single()).data?.slug, showId), { timeout: 30_000 })
+    .toBeTruthy();
+  expect(await mine(second)).toEqual([name]);
+  noted();
+  await expect.poll(async () => { await second.evaluate(async () => { await (await __noacgImport('/src/backend/syncController.ts')).syncNow(); }); return mine(second); }, { timeout: 40_000 }).toEqual([`${name} + typed`]);
+  expect(await mine(page), 'one production, with the edit').toEqual([`${name} + typed`]);
+  await unpublishForCleanup(second);
   await second.close();
 });
 

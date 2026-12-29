@@ -7,8 +7,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
+import { hashOf } from '../src/elsewhere.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { Stage } from '../src/stage.mjs';
+import { readPackage } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { readZip } from '../src/zip.mjs';
 
@@ -393,4 +395,28 @@ test('a graphic that is NoaCG’s stays so when a page comes in after it, and a 
   assert.equal(validated.includes('copy') || validated.includes('harbour-bug'), false);
   await bench.send('Hello', [], false, { on: 'harbour-bug' });
   assert.match(heard().join('\n'), /"harbour-bug" \(HTML\)[^]*calls the functions update, play, next and stop/);
+});
+
+test('NoaCG’s own OGraf export opens as NoaCG’s, unless its script was changed by hand, and one beside a stranger’s is named', async (t) => {
+  assert.equal(hashOf('noacg'), 'e72e3af340750', 'as Studio writes it');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-own-ograf-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const script = 'export default class extends HTMLElement {\n}';
+  const own = (component) => ({
+    'strap/strap.ograf.json': JSON.stringify({ id: 'noacg-strap', name: 'Strap', main: 'graphic.mjs', v_noacg: { format: 'noacg-graphic', version: 1, componentHash: hashOf(script) } }),
+    'strap/strap.html': '<meta name="noacg-project-format"><title>Strap</title>', 'strap/css/template.css': '', 'strap/js/template.js': '', 'strap/graphic.mjs': component,
+  });
+  const opened = async (files) => {
+    const pack = new JSZip();
+    for (const [name, data] of Object.entries(files)) pack.file(name, data);
+    const file = path.join(folder, 'pack.zip');
+    fs.writeFileSync(file, await pack.generateAsync({ type: 'nodebuffer' }));
+    const { graphics, elsewhere, note } = await readPackage(file);
+    return { ours: graphics.map(({ name }) => name), others: elsewhere?.templates.map(({ at }) => at) ?? [], note };
+  };
+  assert.deepEqual(await opened(own(script)), { ours: ['pack'], others: [], note: undefined });
+  assert.deepEqual((await opened(own(script.replaceAll('\n', '\r\n')))).ours, ['pack'], 'as Git can leave it on Windows');
+  assert.deepEqual(await opened(own(`${script} // mine`)), { ours: [], others: ['strap.ograf.json'], note: undefined });
+  const tide = { 'tide/tide.ograf.json': JSON.stringify({ id: 'tide', name: 'Tide', main: 'main.mjs' }), 'tide/main.mjs': script };
+  assert.deepEqual(await opened({ ...own(script), ...tide }), { ours: [], others: ['tide/tide.ograf.json'], note: 'Made with NoaCG, so open it in a ZIP of its own: strap.' });
 });

@@ -1,5 +1,8 @@
-// covers: src/components/home/MakeSheet.tsx, src/control/{makeSheet,kitSheets,fileHandles}.ts
+// covers: src/components/home/MakeSheet.tsx, src/control/{makeSheet,kitSheets,liveBook,bookFile,fileHandles}.ts
+// covers: src/templates/**
 import { expect, test, type Page } from '@playwright/test';
+import { parseXlsx } from '../src/control/fileSource';
+import { typeAndSave } from '../scripts/lib/sheetProgram.mjs';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { openWorkspace } from './_workspace';
@@ -226,4 +229,157 @@ test('nothing is connected, and no old file lost, when anything is not right', a
   await expect(note).toContainText('Game.xlsx now fills 12 graphics.');
   expect((await connected(data, show)).graphics).toBe(12);
   expect((await connected(data, other)).graphics).toBe(6);
+});
+
+/** A production of our own graphics: a guest strap with two cues, and three with one. */
+async function ownShow(page: Page) {
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const show = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const made = m.createShowNamedChecked('Evening').show!;
+    for (const name of ['Guest', 'Host', 'Topic', 'Late']) m.addGraphicToShow(made.id, { ...variantsFor('lower-third')[0].create({}), name });
+    const now = m.loadShows().find((s) => s.id === made.id)!;
+    const field = (title: string) => now.graphics[0].template.fields.find((f) => f.title === title)!.field;
+    for (const g of now.graphics) {
+      const cue = now.cues!.find((c) => c.sourceId === g.id)!;
+      m.updateShowCue(made.id, cue.id, { label: g.name, values: { [field('Name')]: `${g.name} one`, [field('Title')]: 'First' } });
+      if (g.name === 'Guest') m.addShowCue(made.id, g.id, { label: 'Second guest', values: { [field('Name')]: 'Ben', [field('Title')]: 'Baker' } });
+    }
+    return made.id;
+  });
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${show}`);
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
+  return show;
+}
+/** Type in a file of the browser's private folder, as in Excel. */
+async function typeInFile(page: Page, name: string, typed: Record<string, string>) {
+  const bytes = await page.evaluate(async (name) => [...new Uint8Array(await (await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile()).arrayBuffer())], name);
+  const saved = [...await typeAndSave(new Uint8Array(bytes), typed)];
+  await page.evaluate(async ({ name, saved }) => {
+    const to = await (await (await navigator.storage.getDirectory()).getFileHandle(name)).createWritable();
+    await to.write(new Uint8Array(saved));
+    await to.close();
+  }, { name, saved });
+}
+
+test('any other production gets a file made from its graphics, with a tick for each, and what is typed goes on air', async ({ page }) => {
+  const show = await ownShow(page);
+  await page.getByTestId('select-cue').filter({ hasText: 'Host' }).click();
+  await page.getByTestId('verb-take').click();
+  const data = await openWorkspace(page, 'data');
+  const [save, note, plan] = ['save', 'note', 'plan'].map((part) => data.getByTestId(`make-sheet-${part}`));
+  const tick = (name: string) => plan.getByRole('checkbox', { name, exact: true });
+  await saveWindow(data);
+  await data.getByTestId('make-sheet-open').click();
+  await expect(plan.getByRole('checkbox')).toHaveCount(3);
+  await expect(plan).toContainText('They go on showing what they show now.');
+  await expect(plan).toContainText('Guest (its cues have words of their own)');
+  await expect(plan).toContainText('use Cues in a spreadsheet');
+  await expect(plan).toContainText('On air now: Host. Take it out first.');
+  await expect(save).toBeDisabled();
+  await data.screenshot({ path: test.info().outputPath('card.png') });
+  await page.getByTestId('verb-out').click();
+  await expect(save).toBeEnabled();
+
+  // What is not ticked stays out, and without any tick there is nothing to save.
+  for (const name of ['Late', 'Host', 'Topic']) await tick(name).uncheck();
+  await expect(save).toBeDisabled();
+  for (const name of ['Host', 'Topic']) await tick(name).check();
+  await expect(save).toBeEnabled();
+
+  // A word changed in the cue before the save is in the file.
+  await page.getByTestId('select-cue').filter({ hasText: 'Topic' }).click();
+  await page.getByTestId('cue-editor').getByLabel('Title').fill('Elections');
+  await settleDurableWrites(page);
+  await expect.poll(() => data.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return JSON.stringify(loadShows().find((s) => s.id === id)!.cues);
+  }, show)).toContain('Elections');
+  await expect(save).toHaveText('Save the file…');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(note).toContainText('Evening live.xlsx now fills 2 graphics.');
+  expect(await connected(data, show)).toEqual({ graphics: 2, fields: 4, sources: 1 });
+  await expect(data.getByTestId('data-source-state')).toHaveText('✓ Works');
+
+  await page.getByTestId('select-cue').filter({ hasText: 'Host' }).click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Host"]');
+  await expect(air.getByText('Host one', { exact: true })).toBeVisible();
+  await typeInFile(data, 'Evening live.xlsx', { 'Host!B4': 'Harriet Vane' });
+  await expect(air.getByText('Harriet Vane', { exact: true })).toBeVisible({ timeout: 20_000 });
+
+  // The file with the show's cues saved over it (#4829): one line says so, and what is on air stays.
+  await data.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { bookView, makeBook } = await __noacgImport('/src/control/cueBook.ts');
+    const { bookFile } = await __noacgImport('/src/control/bookFile.ts');
+    const bytes = await bookFile(makeBook(bookView(loadShows().find((s) => s.id === id)!, true), () => crypto.randomUUID()).sheets);
+    const to = await (await (await navigator.storage.getDirectory()).getFileHandle('Evening live.xlsx')).createWritable();
+    await to.write(bytes as BufferSource);
+    await to.close();
+  }, show);
+  await expect(data.getByTestId('data-source-problem')).toHaveText(['This is the file with the show’s cues, not the live file. Save the live file here again. The graphics keep their values.'], { timeout: 20_000 });
+  await expect(air.getByText('Harriet Vane', { exact: true })).toBeVisible();
+  const preview = page.frameLocator('iframe[title="Cue preview"]');
+  await page.getByTestId('select-cue').filter({ hasText: 'Topic' }).click();
+  await expect(preview.getByText('Elections', { exact: true })).toBeVisible();
+});
+
+test('a cue that gets words of its own while the save window is open: saved, not connected', async ({ page }) => {
+  const show = await ownShow(page);
+  const data = await openWorkspace(page, 'data');
+  await data.getByTestId('make-sheet-open').click();
+  await data.evaluate(async (id) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    (window as unknown as Record<string, unknown>).showSaveFilePicker = async () => {
+      const s = shows.loadShows().find((o) => o.id === id)!;
+      const topic = s.graphics.find((g) => g.name === 'Topic')!;
+      shows.addShowCue(id, topic.id, { label: 'Another', values: { [topic.template.fields[0].field]: 'Other' } });
+      return (await navigator.storage.getDirectory()).getFileHandle('Evening live.xlsx', { create: true });
+    };
+  }, show);
+  await data.getByTestId('make-sheet-save').click();
+  await expect(data.getByTestId('make-sheet-note')).toContainText('Evening live.xlsx is saved but not connected');
+  await expect(data.getByTestId('make-sheet-plan')).toContainText('Topic (its cues have words of their own)');
+  expect(await connected(data, show)).toEqual(NOTHING);
+  await expect(data.getByTestId('make-sheet-picks').getByRole('checkbox', { name: 'Host' })).toBeDisabled();
+  await data.getByTestId('make-sheet-save').click();
+  await expect(data.getByTestId('make-sheet-note')).toContainText('now fills 2 graphics.');
+});
+
+test('every template of the catalogue, twice in a production, goes on showing what it shows', async ({ page }) => {
+  test.slow();
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const found = await page.evaluate(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { liveBook, liveView, planLive } = await __noacgImport('/src/control/liveBook.ts');
+    const variants = Object.values(CATALOG).flat();
+    const wrong: string[] = [];
+    const left = new Set<string>();
+    const files: { bytes: number[]; rows: string[][] }[] = [];
+    for (let from = 0; from < variants.length; from += 20) {
+      const graphics = variants.slice(from, from + 20).flatMap((v) => ['one', 'two'].map((n) => ({ id: `${v.id} ${n}`, name: `${v.id} ${n}`, type: v.type, template: v.create({}), savedAt: '' })));
+      const show = { id: 's', name: 'All', version: 2, createdAt: '', updatedAt: '', graphics, cues: graphics.map((g) => ({ id: `c-${g.id}`, sourceId: g.id, label: g.name, values: {} })) } as never;
+      const view = liveView(show);
+      const book = await liveBook(view, 'All', () => true);
+      const plan = planLive(view, book.read, 's1', book);
+      wrong.push(...plan.changes.map((c) => `${c.graphic} ${c.fieldId}`));
+      for (const l of plan.left) left.add(`${l.graphic.slice(0, -4)}: ${l.why}`);
+      files.push({ bytes: [...book.bytes], rows: book.read.rows });
+    }
+    return { wrong, left: [...left], files, all: variants.length };
+  });
+  expect(found.wrong).toEqual([]);
+  // The formulas come to what NoaCG wrote in their place.
+  for (const { bytes, rows } of found.files) {
+    const read = await parseXlsx(await typeAndSave(new Uint8Array(bytes)), 'NoaCG');
+    expect(read.ok && read.rows).toEqual(rows);
+  }
+  // Only what has nothing to type, or is filled in another way, stays out.
+  expect(found.left.filter((l) => !/: (nothing in it can be typed in a file|a quiz board|a Join card, which NoaCG fills)$/.test(l))).toEqual([]);
 });

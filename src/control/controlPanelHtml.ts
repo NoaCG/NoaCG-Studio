@@ -34,6 +34,7 @@ import {
   OVERFLOW_NOTE_MANY,
   OVERFLOW_NOTE_ONE,
   type ArrangedControl,
+  type ArrangedControls,
   type ArrangeRead,
   type ControlButton,
 } from './controlModel';
@@ -42,6 +43,7 @@ import { pickOptions, type PickGroup } from './liveControls';
 import { clockSpecFromHtml, countdownTargetField, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
 import { clockSettingFields } from './airState';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { NUMBER_COMMA_PAGE_JS } from './numberComma';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { machineToFollow, type FollowedMachine } from './machineFollow';
 import { machineForPage, RELAY_FOLLOW_PAGE_JS } from './relayFollow';
@@ -153,16 +155,21 @@ export interface PanelTemplate {
   assets: { path: string; data?: unknown }[];
 }
 
-/** `arrangeControls`, carrying only what a dependency-free page needs: which event to fire and
- *  the word to print. The declarations stay in `events`, so nothing is duplicated twice over. */
-function emitArrangement(
-  events: ControlButton[],
-  arrange: Record<string, ArrangeRead> | undefined,
-  pick?: (button: ControlButton) => PickGroup | null,
-): EmittedArrangement {
+/** A graphic's ⚡ controls as its production arranges them. `picks`: with the one-press pick groups, which
+ *  the production controller draws. */
+export function arrangementOf(template: PanelTemplate, arrange: Record<string, ArrangeRead> | undefined, picks?: boolean): ArrangedControls {
+  const events = eventButtons(template.js);
+  if (!picks) return arrangeControls(events, arrange);
+  const descriptors = fieldDescriptors(template.fields);
+  const path = continueEvents(template.js);
+  return arrangeControls(events, arrange, (button) => pickOptions(button, descriptors, path, events));
+}
+
+/** That, carrying only what a dependency-free page needs: which event to fire and the word to print. The
+ *  declarations stay in `events`, so nothing is duplicated twice over. */
+function emitArrangement(arranged: ArrangedControls): EmittedArrangement {
   const flat = (controls: ArrangedControl[]): EmittedAction[] =>
     controls.map((c) => (c.options ? { event: c.button.event, label: c.label, options: c.options } : { event: c.button.event, label: c.label }));
-  const arranged = arrangeControls(events, arrange, pick);
   return {
     pinned: flat(arranged.pinned),
     sections: arranged.sections.map(([section, controls]) => [section, flat(controls)]),
@@ -206,13 +213,6 @@ export function emitGraphic(
   },
 ): EmittedGraphic {
   const events = eventButtons(template.js);
-  const pick = opts?.pick
-    ? (() => {
-        const descriptors = fieldDescriptors(template.fields);
-        const path = continueEvents(template.js);
-        return (button: ControlButton) => pickOptions(button, descriptors, path, events);
-      })()
-    : undefined;
   const images = template.assets
     .filter((a) => isImageAsset(a.path))
     .map((a) => {
@@ -241,7 +241,7 @@ export function emitGraphic(
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
-    arranged: emitArrangement(events, opts?.arrange, pick),
+    arranged: emitArrangement(arrangementOf(template, opts?.arrange, opts?.pick)),
     // The state NAMES, baked in: this page ships without React and cannot call
     // `formatMachineState`, but it must not print raw ids either — a student operating an
     // exported package has never seen "sealed". Resolved here, at generation time.
@@ -491,6 +491,7 @@ ${RELAY_FOLLOW_PAGE_JS}
 var refusals = relayFollowers(GRAPHICS);
 relayReady.push(refusals.start);
 ${ADJUSTED_VALUE_PAGE_JS}
+${NUMBER_COMMA_PAGE_JS}
 ${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 function el(tag, attrs, kids) {

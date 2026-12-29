@@ -1626,6 +1626,69 @@ test('One by one steps: each SPACE on its header takes the next cue and the grap
   await expect(page.getByTestId('preview-what')).toHaveText('Strap A · next in Straps');
 });
 
+test("One by one: SPACE right after the operator's own move or Undo takes the next cue as it is now (#4876)", async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap A' }, { name: 'Strap B' }, { name: 'Strap C' }],
+    folders: [{ labels: ['Strap A', 'Strap B', 'Strap C'], name: 'Straps' }],
+  });
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Bumper' });
+  });
+  await holdFolder(page, 'Straps');
+  const take = page.getByTestId('verb-take');
+  /** SPACE as soon as the button names `next`, faster than any hand. */
+  const spaceOnceNext = (next: string) => page.evaluate((next) => new Promise<void>((done) => {
+    const button = document.querySelector('[data-testid="verb-take"]')!;
+    const look = () => {
+      if (!button.getAttribute('title')?.startsWith(next)) return;
+      watch.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+      done();
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(button, { attributes: true });
+  }), next);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap A').getByTestId('cue-up-here')).toBeVisible();
+  await expect(take).toHaveAttribute('title', /^Take Strap B/);
+  await page.waitForTimeout(1200); // its own Take no longer explains a change
+
+  let pressed = spaceOnceNext('Take Strap C');
+  await drag(page, cue(page, 'Strap C'), cue(page, 'Strap B'), 'top');
+  await pressed;
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toBeVisible();
+  await expect(take).toHaveAttribute('title', /^Take Strap B/);
+  await page.waitForTimeout(1200);
+
+  // An Undo waits for the folder to be off air: C is moved first, and the Undo makes A first again.
+  await page.keyboard.press('0');
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(take).toHaveAttribute('title', /^Take Strap A/);
+  await drag(page, cue(page, 'Strap C'), cue(page, 'Strap A'), 'top');
+  await expect(take).toHaveAttribute('title', /^Take Strap C/);
+  await page.waitForTimeout(1200);
+  pressed = spaceOnceNext('Take Strap A');
+  await page.keyboard.press('ControlOrMeta+z');
+  await pressed;
+  await expect(cue(page, 'Strap A').getByTestId('cue-up-here')).toBeVisible();
+
+  // Something added to the held folder is the operator's own edit too.
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap C').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'Strap B').getByTestId('cue-up-here')).toBeVisible();
+  await page.waitForTimeout(1200);
+  pressed = spaceOnceNext('Take Bumper');
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Bumper' });
+  await page.getByTestId('add-graphic').click();
+  await pressed;
+  await expect(cue(page, 'Bumper').getByTestId('cue-up-here')).toBeVisible();
+});
+
 test('One by one never stops a clip: a step past it leaves it playing, a cue taken by hand moves the step, and 0 stops the folder', async ({ page }) => {
   await seedSettings(page);
   const fake = await fakeBridge(page);
@@ -1985,6 +2048,34 @@ test('All together: one Take starts every cue in it, a refused one is NOT TAKEN 
   await expect(cue(page, 'OPENER')).not.toContainText('ON AIR');
   await expect(cue(page, 'STING')).not.toContainText('ON AIR');
   expect(fake.actions.slice(2).map((a) => `${a.verb} ${a.slot.channel}-${a.slot.layer}`)).toEqual(['out 2-10', 'out 2-5']);
+
+  // The opener's Take gets no answer in time, so it has no mark. Out still reaches it, on its slot (#4919).
+  fake.refuse = (a) => (a.verb === 'take' && a.slot.layer === 10 ? 'No answer from CasparCG in time.' : null);
+  fake.unanswered = true;
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'STING')).toContainText('ON AIR');
+  await expect(cue(page, 'OPENER')).not.toContainText('ON AIR');
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('production-note')).toHaveText('✓ Out: Folder 1');
+  expect(fake.actions.slice(6).map((a) => `${a.verb} ${a.slot.channel}-${a.slot.layer}`)).toEqual(['out 2-5', 'out 2-10']);
+  fake.unanswered = false;
+  // After a Bridge restart no clip has a mark. Out takes the graphic off, stops no clip it cannot name, and says so.
+  fake.refuse = () => null;
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect(cue(page, 'OPENER')).toContainText('ON AIR');
+  await expect(cue(page, 'STING')).toContainText('ON AIR');
+  fake.restart();
+  await expect(cue(page, 'OPENER')).not.toContainText('ON AIR', { timeout: 10_000 });
+  await expect(cue(page, 'STING')).not.toContainText('ON AIR');
+  const before = fake.actions.length;
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('production-note')).toContainText('OPENER is still on 2-10, and this page cannot tell who put it there.');
+  await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toHaveCount(0);
+  expect(fake.actions.length).toBe(before);
+  await page.getByTestId('verb-out-all').click();
+  await expect.poll(() => fake.actions.slice(before).filter((a) => a.verb === 'out').length).toBe(2);
 
   // The server refuses the sting: the rest goes up, and the sting says why on its own row.
   fake.refuse = (a) => (a.verb === 'take' && a.slot.layer === 5 ? 'File not found' : null);
@@ -3891,10 +3982,9 @@ test('a pinned All together folder airs and clears with one press each while a c
   const chip = (name: string) => strip.getByTestId('pin-chip').filter({ hasText: name });
   // Nothing pinned takes no room (D4).
   await expect(strip).toHaveCount(0);
-  // A lower third has no live controls, so its menu offers no "Pin live controls" (AC-1).
+  // One word pins a cue, whether or not its graphic has live controls (#4685).
   await cue(page, 'Weather').getByTestId('cue-menu').click();
-  await expect(page.getByRole('menuitem', { name: 'Pin cue' })).toBeVisible();
-  await expect(page.getByTestId('cue-pin-live')).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Pin', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
   for (const name of ['Results', 'Steps']) {
@@ -3902,6 +3992,7 @@ test('a pinned All together folder airs and clears with one press each while a c
     await page.getByRole('menuitem', { name: 'Pin folder' }).click();
   }
   await expect(chip('Results')).toHaveAttribute('data-kind', 'folder');
+  await expect(folder(page, 'Results').getByRole('img', { name: 'Pinned' })).toBeVisible();
   await expect(chip('Results').getByTestId('pin-play')).toBeVisible();
   await expect(chip('Results').getByTestId('pin-out')).toBeDisabled();
   // One by one takes nothing by itself, so its chip is Out only.

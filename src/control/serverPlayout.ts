@@ -15,6 +15,7 @@
 import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult } from './playoutLink';
 import type { OgrafLive } from './ografCues';
+import type { Sent } from './answerOrder';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
 import { RESEND_WINDOW_MS } from './failedSends.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
@@ -690,6 +691,8 @@ export interface MemberTake {
   /** Sent, and only its output can say whether it is on air: an imported OGraf package, whose
    *  Graphic answers on the output alone (control/ografOutcome.ts). */
   unconfirmed?: true;
+  /** A later press took its place, so there is nothing to say of it (#4878). */
+  replaced?: true;
   /** Sent and not confirmed, so it may still happen: an OSC message whose send may have left this
    *  computer (its On Out is owed all the same), or a server Take not answered in time. */
   uncertain?: true;
@@ -876,6 +879,10 @@ export interface AcceptedVerb {
   /** The Bridge session that counted `generation`. */
   session?: string;
   instance?: string;
+  /** When it left this page (./answerOrder.ts). */
+  sent?: Sent;
+  /** The page already had a newer answer for the slot, so this one moved nothing. */
+  late?: true;
 }
 
 /** What one verb came to: whether it reached the server, the note line's sentence, and every
@@ -893,6 +900,9 @@ export interface ServerVerbOutcome {
   /** Not sent, because this page no longer holds the playback it was pressed on. It says nothing of
    *  what is on air: an answer that was lost ends the hold too. */
   unheld?: true;
+  /** The clip the page meant on CasparCG is no longer there, so its mark goes, and whatever this Out
+   *  makes way for goes on. */
+  gone?: true;
 }
 
 /**
@@ -925,6 +935,7 @@ export async function runServerVerb({
   sequence,
   loop,
   cut,
+  whatever,
 }: {
   verb: ServerVerb;
   cue: ShowCue;
@@ -941,9 +952,17 @@ export async function runServerVerb({
   loop?: boolean;
   /** Out as a cut whatever the cue's fade out says: All out, the panic control. */
   cut?: boolean;
+  /** All out: whatever is on the slot goes, whoever took it. */
+  whatever?: boolean;
 }): Promise<ServerVerbOutcome> {
   const slot = verb !== 'take' && live ? live.slot : slotNow;
   const accepted: AcceptedVerb[] = [];
+  /** The playback an Out on CasparCG means, so that it never stops one another person took there since. */
+  const named = (out: PlayoutAction): PlayoutAction =>
+    out.verb === 'out' && out.slot.adapter === 'casparcg' && !whatever
+      ? { ...out, ...(live?.instance ? { expectedInstance: live.instance } : {}), expectedCue: live?.cueId ?? cue.id }
+      : out;
+  let gone = false;
   const took = (v: ServerVerb, at: Slot, r: PlayoutResult) =>
     accepted.push({
       verb: v,
@@ -951,13 +970,15 @@ export async function runServerVerb({
       ...(r.generation !== undefined ? { generation: r.generation } : {}),
       ...(r.session ? { session: r.session } : {}),
       ...(r.instance ? { instance: r.instance } : {}),
+      ...(r.sent ? { sent: r.sent } : {}),
     });
   // A RE-TAKE after the cue was moved to another channel or layer: its first copy is still up
   // where it went, and nothing else knows it is there. Take that one off first, so the move is a
   // move and not a second copy stranded on the old slot.
   if (verb === 'take' && live && slotAddress(live.slot) !== slotAddress(slot)) {
-    const off = await act(serverAction('out', item, live.slot, {}));
-    if (off.state !== 'ok') {
+    const off = await act(named(serverAction('out', item, live.slot, {})));
+    gone = !!off.replaced;
+    if (off.state !== 'ok' && !gone) {
       return {
         ok: false,
         note: notConfirmed(label, off, `${item.name} ${off.uncertain ? 'may still be' : 'is still'} on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot)}`),
@@ -966,13 +987,14 @@ export async function runServerVerb({
     }
     // Accepted: nothing of this item is up anywhere now, whatever the take below comes to - a row
     // still saying ON AIR after a refused take would be the one thing on the page that is not true.
-    took('out', live.slot, off);
+    if (!gone) took('out', live.slot, off);
   }
   const action =
     verb === 'take' && sequence && sequence.length > 1
       ? sequenceAction(sequence, slot, loop)
-      : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
+      : named(serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue));
   const result = await act(action);
+  if (result.replaced) return { ok: false, note: `${label} was not sent. ${result.detail}`, accepted, unheld: true, gone: true };
   // A Take OBS may have done is held as up, so Out and All out still reach its source until a
   // reading says OBS does not show it (./obsTally.ts).
   if (result.state !== 'ok' && result.uncertain && verb === 'take' && slot.adapter === 'obs') took(verb, slot, result);
@@ -983,12 +1005,13 @@ export async function runServerVerb({
       ok: false,
       note: notConfirmed(label, result, playoutTrouble(result, slot, opened)),
       accepted,
+      ...(gone ? { gone } : {}),
       ...(result.uncertain && (slot.adapter === 'casparcg' || slot.adapter === 'obs') ? { uncertain: true as const, sentTo: slot } : {}),
     };
   }
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the
   // one untrue thing a tick would otherwise hide.
-  if (result.warning) return { ok: true, note: `${namedOnce(label, item.name)} is on ${slotAddress(slot)}, but ${result.warning}`, accepted };
-  return { ok: true, note: `✓ ${namedOnce(label, item.name)} on ${slotAddress(slot)}`, accepted };
+  if (result.warning) return { ok: true, note: `${namedOnce(label, item.name)} is on ${slotAddress(slot)}, but ${result.warning}`, accepted, ...(gone ? { gone } : {}) };
+  return { ok: true, note: `✓ ${namedOnce(label, item.name)} on ${slotAddress(slot)}`, accepted, ...(gone ? { gone } : {}) };
 }

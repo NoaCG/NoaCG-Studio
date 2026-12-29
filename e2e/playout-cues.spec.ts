@@ -47,6 +47,7 @@ import { settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
 import { parkFocusOffControls } from './_keys';
 import { fakeBridge as slotBridge, fakeVmix } from './_fakeBridge';
+import { takeSettled } from './_takeSettled';
 
 // Cues over the PLAYOUT SERVER'S OWN LIBRARY (docs/BRIDGE.md §5): a template or a clip that
 // already lives on the CasparCG box, listed through NoaCG Bridge, added to the rundown beside
@@ -1411,6 +1412,7 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
     }
     await route.fallback();
   });
+  await takeSettled(page); // hidden in OBS, it turned the button
   await page.getByTestId('verb-take').click();
   await taken.promise;
   await page.getByTestId('verb-out-all').click();
@@ -1422,6 +1424,28 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   expect(obs.actions).toHaveLength(8);
   // Nothing of it went to CasparCG.
   expect(bridge.actions).toEqual([]);
+  // Deleted while its scene is not on program, no viewer loses anything, so nothing is asked, unless its
+  // Out does not go through: with its row gone, nothing would say it is there (#4924).
+  await takeSettled(page);
+  await page.getByTestId('verb-take').click();
+  await expect(cue).toContainText('ON AIR');
+  obs.offProgram = true;
+  await expect(cue.getByTestId('cue-off-program')).toBeVisible();
+  await page.route(BRIDGE + '/act', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: 'OBS refused the command.' } }, headers: { 'access-control-allow-origin': '*' } })
+    : route.fallback()), { times: 1 });
+  const remove = async () => {
+    await cue.getByTestId('cue-menu').click();
+    await page.getByTestId('delete-cue').click();
+  };
+  await remove();
+  await expect(page.getByTestId('removal-ask')).toContainText('Out did not go through.');
+  await expect(cue).toHaveCount(1);
+  await page.getByTestId('removal-no').click();
+  await remove();
+  await expect(cue).toHaveCount(0);
+  await expect(page.getByTestId('removal-ask')).toHaveCount(0);
+  expect(obs.actions.at(-1)).toMatchObject({ verb: 'out', slot });
 });
 
 test('a template NoaCG exported brings its own fields, matched by the export slug', async ({ page }) => {
@@ -1853,6 +1877,7 @@ for (const size of [{ width: 1600, height: 900 }, { width: 1100, height: 800 }])
     await page.mouse.move(0, 0);
 
     await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('1');
+    await takeSettled(page); // the refused Re-take turned the button
     await page.getByTestId('verb-take').click();
     await expect(note).toHaveText('✓ Take: HOUSE_STRAP/HOUSE_STRAP on 1-21');
     expect(await where(), 'the error replaced moves nothing').toEqual(rest);

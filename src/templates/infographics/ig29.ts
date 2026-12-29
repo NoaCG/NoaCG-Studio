@@ -99,8 +99,9 @@ export const ig29: TemplateVariant = defineInfographicVariant(
   font-size: calc(20px * var(--scale) * var(--type-scale));  /* level with the heading */
   font-weight: 500;                /* medium — quieter than the heading beside it */
   color: var(--text-dim);          /* dimmed — never full accent twice in one header */
-  white-space: nowrap;             /* "Division One" stays on one line */
-  text-wrap: nowrap;               /* the longhand that beats the assembler's \`balance\` */
+  max-width: 60%;                  /* past this it wraps, so the heading keeps a column */
+  white-space: normal;             /* "Division One" still stays on one line */
+  text-align: right;               /* wrapped rows keep to the panel's right edge */
 }
 
 /* The rule — the family's one divider. */

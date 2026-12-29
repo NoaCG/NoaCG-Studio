@@ -12,7 +12,7 @@ export interface ParsedDefinition {
   fields: SpxField[];
 }
 
-const DEFINITION_SCRIPT_ID = 'spx-template-definition';
+export const DEFINITION_SCRIPT_ID = 'spx-template-definition';
 
 /**
  * A file field's `extension` that lets a photo be a JPG (#3200). SPX lists a file when its own
@@ -115,6 +115,8 @@ function fromDefinitionObject(def: Record<string, unknown>): ParsedDefinition {
     if (f.extension !== undefined) field.extension = String(f.extension);
     if (f.fcall !== undefined) field.fcall = String(f.fcall);
     if (f.descr !== undefined) field.descr = String(f.descr);
+    // An SPX package writes a number as a text field with this mark (export/spxFiles.ts).
+    if (f.numeric === true && field.ftype === 'textfield') field.ftype = 'number';
     return field;
   });
 
@@ -184,6 +186,7 @@ export function serializeDefinition(settings: SpxSettings, fields: SpxField[]): 
       if (f.extension !== undefined) entry.extension = f.extension;
       if (f.fcall !== undefined) entry.fcall = f.fcall;
       if (f.descr !== undefined) entry.descr = f.descr;
+      if (f.numeric) entry.numeric = true;
       return entry;
     }),
   };

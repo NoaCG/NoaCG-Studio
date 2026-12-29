@@ -7,20 +7,28 @@
 // `assemble` script that writes the graphics' folders from shared parts first.
 //
 // With no argument it builds every pack the repo ships:
+//   packs/newsroom               -> the newsroom set that NoaCG Creator offers;
 //   packs/fight-night            -> public/packs/fight-night.noacgpack.json, the fixture
 //                                   e2e/production-pack.spec.ts imports (listed nowhere in the
 //                                   studio);
 //   packs/election-rehearsal     -> public/packs/election-rehearsal.noacgpack.json and its
 //                                   instructions and starter files in public/packs/election-rehearsal/
 //                                   (docs/work-specs/playout-election-package/spec.md, E7.2a);
+//   packs/evening-talk           -> the talk show set that NoaCG Creator offers;
 //   packs/duel-cup, packs/toon-cup -> the two cup sets the wizard's kit step offers, and the sheet
 //                                   that fills both in public/packs/duel-cup/;
+//   packs/election-night         -> the election set that NoaCG Creator offers, and its sheet in
+//                                   public/packs/election-night/;
 //   packs/squad-cup              -> the kit step's Counter-Strike set, and its sheet in
 //                                   public/packs/squad-cup/;
 //   packs/home-ice               -> the kit step's ice hockey set, and its sheet in
 //                                   public/packs/home-ice/;
+//   packs/full-court             -> the basketball set that NoaCG Creator offers, and its sheet in
+//                                   public/packs/full-court/;
 //   packs/home-ground            -> the kit step's soccer set, and its sheet in
 //                                   public/packs/home-ground/;
+//   packs/boundary               -> the cricket set that NoaCG Creator offers, and its sheet in
+//                                   public/packs/boundary/;
 //   packs/community/<slug>       -> public/packs/community/<slug>.noacgpack.json plus its
 //                                   preview image, and public/packs/community/index.json - the
 //                                   seeded Community packs shelf the template wizard lists
@@ -255,11 +263,16 @@ if (process.argv[2]) {
   buildOne(process.argv[2], join(repo, 'public', 'packs'));
 } else {
   buildOne(join(repo, 'packs', 'fight-night'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'newsroom'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'election-rehearsal'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'duel-cup'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'evening-talk'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'toon-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'squad-cup'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'election-night'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ice'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'boundary'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ground'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'full-court'), join(repo, 'public', 'packs'));
   buildCommunityShelf();
 }

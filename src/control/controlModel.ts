@@ -22,6 +22,7 @@ import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/produ
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
 import { adjustedValue } from './adjustedValue.ts';
+import { endsCard } from './takeTurned.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
 /** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
@@ -743,6 +744,16 @@ export function advanceTarget(
 }
 
 /**
+ * Whether this press ends the graphic as it stands: the operator event it fires, or null for » Next,
+ * takes the main group from the reported state to its exit or back to off (`selfClearing`). False
+ * until the graphic has reported.
+ */
+export function pressEnds(js: string, state: { groups?: Record<string, string> } | null | undefined, event: string | null): boolean {
+  const main = machineOf(js)?.groups[0];
+  return !!main && endsCard(main, state?.groups?.[main.id], event);
+}
+
+/**
  * The words » Next wears for its target: the control's word when the arrow is one, as the ⚡
  * button wears it (the answer board's `judge` reads "Reveal correct", or the production's rename
  * of it - pass the ARRANGED controls), else the state's own name. A plain `next` arrow is no
@@ -835,9 +846,11 @@ export type ControlMessage =
   // applies `appearance` as it is.
   // `follow` (#3085, migration 0139): beside `typed`, the mark that hands the graphic's follow to the
   // server (control/typedFollow.ts). Renderers never read it.
+  // `run` (#4861): the cue a Take is of, for a clock that starts over with each (`data-new-run`,
+  // ./matchClockWire.ts `runOf`). A receiver that does not know it reads a resend, as before.
   // `vote` (#3467): a running vote's counts following on their own (control/resultFollow.ts), not a
   // press (./voteMark.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; vote?: VoteMark }
+  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }

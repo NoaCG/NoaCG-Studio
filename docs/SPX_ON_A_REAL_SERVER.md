@@ -609,3 +609,54 @@ and playing again. Update on an OGraf item still does nothing, which is SPX's.
 **Not tried here:** the dual NoaCG package's layer (#1048), SPX 1.2.1 (it has no OGraf), and SPX's
 Excel reading: the copy ran with the npm registry's `xlsx` 0.18.5 in place of the one SPX downloads
 from the library's own site.
+
+## 15. Emptied fields, on SPX 1.4.1 shown in OBS (2026-12-28)
+
+SPX leaves an empty value out of what it sends for a rundown item (`if (item.value)` in
+`/gc/playout`), so a field the operator emptied kept the graphic's example text on air
+([#4935](https://github.com/NoaCG/NoaCG-Studio/issues/4935)). The packages now read a missing text,
+number, file or empty-choice field in an item's data as empty; the item's `epochID` tells such data
+from a partial update (`src/export/spxText.ts`). A colour, a checkbox and a fixed choice, which SPX
+cannot empty, keep their default, and an imported template keeps SPX's behaviour. Played with
+Election Night and Boundary, and by `scripts/ograf-spx-walk.mjs` for the OGraf package. The string
+SPX sends a CasparCG server was sent to CasparCG 2.5.1 by hand, without SPX in between, and both
+graphics aired without the example text.
+
+- The way around it in a package exported earlier: type one space in a text field. SPX sends and
+  keeps it. SPX's number box, which those packages used, takes no space.
+- An OGraf number whose default is 0 still airs 0 when emptied. SPX reads the default as
+  `prop.default || ''`, so an untouched 0 is left out just the same.
+- An item made before the graphic got a field shows that field empty until it is added again.
+- An SPX item set to `dataformat: "xml"` is not covered.
+
+## 16. A comma in a number, on SPX 1.4.1 (2026-12-29)
+
+SPX draws a number field as the browser's own number box, which drops a mark its language does not
+use ([#4945](https://github.com/NoaCG/NoaCG-Studio/issues/4945)). Typed on SPX's rundown page in
+Chromium and saved: `52,3` became 523 with English menus and 52.3 with Finnish ones, `1,234` became
+1234 and 1.234, `12,5 %` became 125 and 12.5.
+
+SPX now gets a number field as a text field (`spxField` in `src/export/spxFiles.ts`), and the script
+in the package reads the figure at play (`src/export/spxText.ts`). Played from Election Night and
+Full Court in SPX's own renderer, the same in both languages:
+
+| Typed in SPX | On air |
+|---|---|
+| `52,3` | 52.3 |
+| `12,5 %` | 12.5 |
+| `1 234,5` | 1234.5 |
+| `-3,5` | -3.5 |
+| `1,234` | 1,234 |
+| `DNF` | DNF |
+| nothing | nothing |
+
+- `1,234` can mean two figures, so it airs as typed. A graphic that calculates takes it for 1234,
+  except a countdown's minutes and a clock's hours from UTC, which take it for 1.
+- An example or a cue's saved value with a comma airs as it stands until somebody types.
+- SPX's text box has no up and down arrows and takes letters.
+- A rundown made from an earlier package keeps its number boxes. Take both folders of a new export.
+- The package with both formats and the OGraf export keep a number box on their HTML page, which is
+  the source NoaCG and agents edit. In SPX, add the OGraf graphic or take the SPX export.
+- A CasparCG single file whose page has a definition of its own keeps its number box too.
+- Data without SPX's `epochID` on a page that SPX has not played an item on, such as SPX's API or a
+  CasparCG client, is left as sent.

@@ -1,0 +1,7 @@
+.headline { position: absolute; left: 0; bottom: 240px; margin-bottom: calc(186px * var(--scale) - 186px); opacity: 0; }
+.headline-box { width: -moz-fit-content; width: fit-content; max-width: 1160px; }
+.headline .desk-bar { min-height: S(16); padding: S(9) S(56) S(9) 96px; }
+.headline .desk-bar.is-bare { padding-top: 0; padding-bottom: 0; }
+.headline .desk-label { max-width: 1008px; }
+.headline .desk-sheet { padding: S(18) S(56) S(26) 96px; }
+.headline-text { max-width: 1008px; font-size: Z(66); font-weight: 700; line-height: 1.12; letter-spacing: -0.015em; }

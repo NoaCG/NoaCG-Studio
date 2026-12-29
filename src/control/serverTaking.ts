@@ -26,6 +26,9 @@ export interface ServerTaking {
   part: StorePart<ReadonlySet<string>>;
   /** Whether this cue's Take is out now. */
   has: (cueId: string) => boolean;
+  /** Whether it still waits for its answer: `has` without the draw gap after it. For a reader of the
+   *  live state itself, which holds the answer by then (a delete, ./removalAir.ts). */
+  waits: (cueId: string) => boolean;
   /** Mark the cue from now until `take` settles and the page has drawn it. */
   mark: (cueId: string, take: Promise<unknown>) => void;
   /** All out was pressed: a Take of the cue pressed now is a new one (issue #4694). */
@@ -35,7 +38,7 @@ export interface ServerTaking {
 export function serverTaking(after: (ms: number, fn: () => void) => () => void = workerTimeout): ServerTaking {
   const part = storePart<ReadonlySet<string>>(new Set());
   /** Which mark each cue holds now: a later press of the same cue replaces it, and only the newest lets go. */
-  const marks = new Map<string, object>();
+  const marks = new Map<string, { settled: boolean }>();
   const set = (cueId: string, on: boolean) => {
     const next = new Set(part.get());
     if (on) next.add(cueId);
@@ -45,11 +48,12 @@ export function serverTaking(after: (ms: number, fn: () => void) => () => void =
   return {
     part,
     has: (cueId) => part.get().has(cueId),
+    waits: (cueId) => marks.get(cueId)?.settled === false,
     release: (cueId) => {
       if (marks.delete(cueId)) set(cueId, false);
     },
     mark: (cueId, take) => {
-      const mark = {};
+      const mark = { settled: false };
       marks.set(cueId, mark);
       set(cueId, true);
       const release = () => {
@@ -60,6 +64,7 @@ export function serverTaking(after: (ms: number, fn: () => void) => () => void =
       const bound = after(SERVER_TAKE_GUARD_MAX_MS, release);
       const settled = () => {
         bound();
+        mark.settled = true;
         after(PRESS_DRAW_MS, release);
       };
       take.then(settled, settled);

@@ -90,6 +90,7 @@ ${categories}
 
 /* The award chip — filled with the one accent colour, fused to the slab's left edge. */
 .corner-bug-accent {
+  flex: none;                      /* the word keeps its measure; the category beside it wraps instead */
   display: flex;                   /* centre the award word inside the chip */
   align-items: center;             /* vertically… */
   justify-content: center;         /* …and horizontally */

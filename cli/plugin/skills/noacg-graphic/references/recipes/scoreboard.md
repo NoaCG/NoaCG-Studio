@@ -39,7 +39,7 @@ wants shown, `noacg types scorebug` has one. Add what is below on top of its mac
   Give it `"min": { "f1": 0 }` beside its `adjust`, so a press at 0 leaves 0. Leave `min` out
   where a score can go below 0 (golf, quiz penalties), and paint what is stored: a painted 0
   would hide a stored -1, and the next goal would only bring the score back to 0.
-- **Next period**: adds 1 to the period. In a set sport, "Set to A" and "Set to B" add the set won.
+- **Next period**: adds 1 to the period. In a set sport, `"Set {f0|Home}"` per side adds the set won.
 - **Final**: shows FINAL, keeps the score. **Reopen** goes back to live.
 - Scoring and taking back can be pressed in every state while on air, Final included, from a
   one-state group (§5e): `noacg validate` presses at most 24 arrows, one per state and event.

@@ -34,6 +34,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
+import { takeSettled } from '../_takeSettled';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -177,6 +178,7 @@ test('a Take that commits after its page gave up takes the "on this monitor only
   const pageChip = page.getByTestId('live-cue-chip');
   await expect(pageChip).toContainText('nothing on air');
   const commitLateHere = await holdThenDrop(page);
+  await takeSettled(page); // the other page's Out turned this button
   await page.getByTestId('verb-take').click();
   // Stop sending (R6): the Take ends as the old give-up did, owed, with its plain notice.
   await page.getByTestId('stop-sending').click({ timeout: 15_000 });

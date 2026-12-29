@@ -63,12 +63,14 @@ on:
       - 'src/control/externalSource.ts'
       - 'src/control/fieldTable.ts'
       - 'src/control/fileSource.ts'
+      - 'src/control/numberText.ts'
       - 'src/control/quizSheet.ts'
       - 'src/control/serverState.ts'
       - 'src/control/sheetCues.ts'
       - 'src/control/sheetSource.ts'
       - 'src/control/sheetTable.ts'
       - 'src/control/sourceMapping.ts'
+      - 'src/control/takeTurned.ts'
       - 'src/control/xlsxFile.ts'
       - 'src/entitlements/contract.ts'
       - 'src/entitlements/permissions.ts'
@@ -122,14 +124,24 @@ jobs:
       # A push that brings only main's changes to these files tests nothing: they were tested when they landed.
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           fetch-depth: 0
           filter: blob:none
           sparse-checkout: scripts
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
           filter: blob:none
@@ -179,10 +191,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -260,10 +278,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -324,12 +348,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           sparse-checkout: scripts
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           sparse-checkout: scripts
       - env:

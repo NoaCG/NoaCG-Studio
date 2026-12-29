@@ -35,6 +35,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/explain.mjs` | A permission question in plain words |
 | `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
 | `src/style.mjs` | The look and motion that a person chooses beside the message |
+| `src/house.mjs` | The house rules of a project: what counts for everything in it, whoever the agent is |
 | `src/versions.mjs` | Several versions of one design: how an agent makes them, and which graphics belong together |
 | `src/form.mjs` | An agent's own question to the person, and the answer in its form |
 | `src/trouble.mjs` | What went wrong with an agent, in plain words |
@@ -85,6 +86,11 @@ too. Where a table came from is only in Creator's own notes: a project folder na
 A refresh changes the fields whose cells changed. A row is found by a column that tells the rows apart.
 When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
 changed by hand stays.
+
+What counts for the whole project, such as "team names always in capitals", stands in `material/rules.md`,
+one rule on each line. An agent writes it there when the person clearly means it to last, and the person changes
+it under Style. The rules go to the agent with every message. Rules that came with a folder from elsewhere count
+only after the person agrees to them.
 
 Transcribe writes what is said into the message, and sends nothing. On Windows and Linux Creator does it
 itself, after a download of about 480 MB that the person asks for (`src/speech.json`). The other way is

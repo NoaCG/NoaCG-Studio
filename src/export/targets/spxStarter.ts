@@ -26,9 +26,10 @@ import type { ControlEntry } from '../../model/library';
 import type { AppliedAppearance } from '../../control/cueAdjust';
 import { bakeAppearance } from '../../control/appearanceRuntime';
 import { HIDDEN_PAGE_ID, HIDDEN_PAGE_JS } from '../../control/hiddenPage';
-import { replaceDefinitionInHtml } from '../../model/spxDefinition';
-import type { SpxTemplate, TemplateType } from '../../model/types';
+import { DEFINITION_SCRIPT_ID, replaceDefinitionInHtml } from '../../model/spxDefinition';
+import type { SpxField, SpxTemplate, TemplateType } from '../../model/types';
 import { expandInset } from '../../assets/cssCompat';
+import { spxField, spxFileField } from '../spxFiles';
 import { spxTextScript } from '../spxText';
 import { casparDataScript } from '../casparData';
 import { dataFileScripts } from '../dataFile';
@@ -172,6 +173,15 @@ function cssForSubfolder(css: string): string {
   return css.replace(/url\(\s*(['"]?)(?:\.\/)?(images|fonts|lottie|assets)\//g, 'url($1../$2/');
 }
 
+/** The page with its file list and number fields as `asField` writes them (spxFiles.ts). SPX reads this
+ *  definition when somebody adds the graphic to a project by hand. A page without NoaCG's own
+ *  definition block keeps the one its author wrote; an SPX package always has the block by now
+ *  (`withPlayoutLayer`). */
+export function definitionForSpx({ html, settings, fields }: SpxTemplate, asField: (f: SpxField) => SpxField): string {
+  if (!html.includes(DEFINITION_SCRIPT_ID) || !fields.some((f) => f.ftype === 'filelist' || f.ftype === 'number')) return html;
+  return replaceDefinitionInHtml(html, settings, fields.map(asField));
+}
+
 /** Write one SPX-format template into the given zip folder (reused by the show export).
  *  `entries` are the graphic's saved control-panel data rows, resolved out of the library by
  *  the caller — baked into the bundled operator page as a switcher (docs/SAVED_CONTENT_MODEL.md
@@ -183,11 +193,14 @@ export async function buildStarterInto(
   opts?: {
     entries?: ControlEntry[];
     fileName?: string;
-    /** An SPX package: the operator page is SPX_PANEL_FILE. The dual graphic package keeps
-     *  `controlpanel.html`, the name its CLI and skill document. */
+    /** An SPX package: the operator page is SPX_PANEL_FILE, and its number fields are text fields.
+     *  The dual graphic package keeps `controlpanel.html`, the name its CLI and skill document, and
+     *  its number fields: its page is the source an agent edits. */
     forSpx?: boolean;
     /** The production's place and size for this graphic, baked (control/appearanceRuntime.ts `bakeAppearance`). */
     appearance?: AppliedAppearance;
+    /** The values the production's cues hold for this graphic, which air as they stand (spxText.ts). */
+    values?: Record<string, string>[];
   },
 ): Promise<void> {
   template = { ...template, js: preparePlacedTextOutput(prepareOutRuntime(template.js)), css: upgradeFontCss(template.css) };
@@ -197,7 +210,7 @@ export async function buildStarterInto(
   // CasparCG's own engine, which on 2.3.x has no flex gap, and the template's code stays as the
   // person wrote it - one script line more, pointing at the file addSharedAssets writes.
   let html = injectControlReceiver(
-    injectProjectFormatMeta(ensureFlexGapShimRef(ensureExternalRefs(wholePage(template.html, template.name))), template),
+    injectProjectFormatMeta(ensureFlexGapShimRef(ensureExternalRefs(wholePage(definitionForSpx(template, (f) => (opts?.forSpx ? spxField(f) : spxFileField(f))), template.name))), template),
     template,
   );
   // Every package of this layout plays in SPX, the dual one included (issue #900): a stepped
@@ -211,7 +224,7 @@ export async function buildStarterInto(
   // A CasparCG server loads this same file, and its client may send XML (#4305). Under the text
   // script, which hands anything but JSON on untouched.
   html = appendToBody(html, casparDataScript(template));
-  html = appendToBody(html, spxTextScript(template));
+  html = appendToBody(html, spxTextScript(template, opts?.values));
   for (const { id, js } of bakeAppearance(opts?.appearance)) html = appendToBody(html, `<script id="${id}">\n${js}\n</script>`);
   root.file(fileName, html);
   // SPX plays it on CasparCG, which on 2.3 is Chromium 71: no `inset` (assets/cssCompat.ts).

@@ -107,7 +107,6 @@ ${maskLines([
   display: flex;  /* so the words centre against the name, while the HAIRLINE stretches */
   flex-direction: column;  /* the role over the show */
   justify-content: center;  /* the pair sits on the name's centre line */
-  min-width: 0;  /* the column may shrink rather than push the strap off frame */
   max-width: calc(320px * var(--scale));  /* a long role wraps inside its own column */
   padding-left: calc(30px * var(--scale));  /* air between the divider and the words */
   border-left: 1px solid color-mix(in srgb, var(--text-color) 22%, transparent);  /* the one hairline */
@@ -139,7 +138,14 @@ ${maskLines([
   display: none;  /* an empty field takes no space at all */
 }
 
-${keepWordsWholeCss('lower-third', 'lower-third-quiet-name')}`,
+${keepWordsWholeCss('lower-third', 'lower-third-quiet-name')}
+
+/* The role and the show beside it keep their longest word whole too, held by the column's max-width. */
+.lower-third-mask > .lower-third-role,
+.lower-third-mask > .lower-third-show {
+  overflow-wrap: break-word;       /* the longest word is the column's minimum */
+  max-width: 100%;                 /* never wider than its mask */
+}`,
     // No .lower-third-accent element: this design's accent dose is the role's colour, and an
     // accent BAR would undo the point of a strap whose only drawn mark is one hairline.
     hasAccent: false,
