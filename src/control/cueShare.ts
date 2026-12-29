@@ -289,9 +289,10 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
         dropTry();
         pull();
       }
+      const waitingFor = owed;
       return new Promise<boolean>((resolve) => {
         const timer = io.setTimeout(() => {
-          if (owed) owed.waited = true;
+          if (waitingFor) waitingFor.waited = true;
           resolve(false);
         }, PRESS_WAIT_MS);
         void pulling!.then(() => {

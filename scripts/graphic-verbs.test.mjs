@@ -4997,7 +4997,10 @@ test('a key another production page saved is what Reveal sends: the press waits 
   const pulled = held();
   const share = createCueShare('dashboard', {
     stage: () => null,
-    pull: () => pulled.promise.then(() => { r.draft.q1 = { correctAnswer: 'C' }; }),
+    pull: () => pulled.promise.then(() => { r.draft.q1 = { correctAnswer: 'C' }; return 'read'; }),
+    readSince: () => false,
+    mayLookAgain: () => false,
+    unsaid: () => {},
     rendered: () => Promise.resolve(),
     hash: () => (r.draft.q1 ? 'with-C' : 'with-B'),
     setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -5064,7 +5067,7 @@ test('a press whose wait for another page\'s save gave up goes with what the pag
   const going = r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue }), { event: 'judge', payload: ['correctAnswer'] });
   await settle();
   assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'B' } });
-  assert.deepEqual(r.notes, ['Score: a change saved on another page is still loading, so this press used the values on this page.']);
+  assert.deepEqual(r.notes, ['Score: a change saved on another page has not arrived here, so this press used the values on this page.']);
   r.sends[0].answer.resolve({ ...noneLeft });
   await going;
 });
@@ -5481,7 +5484,7 @@ test('an Update waits for a save another page announced, and goes without it, sa
   const going = gone.update();
   await settle();
   assert.deepEqual(figuresSent(gone), [{ f0: 'Older', f1: 'Host' }]);
-  assert.deepEqual(gone.notes, ['Strap: a change saved on another page is still loading, so this press used the values on this page.']);
+  assert.deepEqual(gone.notes, ['Strap: a change saved on another page has not arrived here, so this press used the values on this page.']);
   gone.sends[0].answer.resolve({ ...noneLeft });
   await going;
 });
@@ -6096,7 +6099,7 @@ test('a press given its own ear says its sentence there, and never on the note l
   const said = [];
   void r.verbs.under(new AbortController().signal, () => r.verbs.bump(view, 'f0', 1), '', (note) => said.push(note));
   await settle();
-  assert.match(said[0], /still loading/);
+  assert.match(said[0], /has not arrived here/);
   assert.deepEqual(r.notes, []);
 });
 
