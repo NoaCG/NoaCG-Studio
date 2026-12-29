@@ -27,7 +27,9 @@ function countPasses(context: BrowserContext): { perPage: Map<Page, number>; tot
   context.on('request', (req) => {
     if (req.method() !== 'GET') return;
     const url = decodeURIComponent(req.url());
-    if (!url.includes('/rest/v1/documents') || !url.includes('select=id,deleted') || !url.includes(`kind=eq.${LIST_KIND}`)) return;
+    if (!url.includes('/rest/v1/documents')) return;
+    // One kind's listing, or with saves in parts the one listing of every kind.
+    if (!url.includes('select=id,kind,deleted') && !(url.includes('select=id,deleted') && url.includes(`kind=eq.${LIST_KIND}`))) return;
     const page = req.frame().page();
     perPage.set(page, (perPage.get(page) ?? 0) + 1);
     lastAt = Date.now();

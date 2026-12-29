@@ -35,9 +35,10 @@ const EMAIL = 'e2e-library-arrival@noacg.local';
 const PASSWORD = 'noacg-e2e-arrival-pw';
 const PHONE = { width: 390, height: 844 };
 
-/** The pass's listing of the cloud: summaries only (backend/supabaseProvider.ts `list`). */
+/** The pass's listing of the cloud: summaries only (backend/supabaseProvider.ts `list`), per kind or,
+ *  with saves in parts, of every kind at once. */
 function isCloudListing(url: URL): boolean {
-  return url.pathname.endsWith('/rest/v1/documents') && (url.searchParams.get('select') ?? '').startsWith('id,deleted');
+  return url.pathname.endsWith('/rest/v1/documents') && /^id,(kind,)?deleted/.test(url.searchParams.get('select') ?? '');
 }
 
 /** The pass's batch fetch of whole records (`getMany`), the long part of a first pass. */

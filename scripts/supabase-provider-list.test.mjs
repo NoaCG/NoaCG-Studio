@@ -81,7 +81,7 @@ function partsProvider(answer) {
   };
   const toStoredRecord = (kind, id, body) => ({ kind, id, updatedAt: body.updatedAt, deleted: Boolean(body.deleted), body });
   const stubs = {
-    './supabase': { getSupabase: async () => client },
+    './supabase': { getSupabase: async () => client, isNotAnswered: (error) => /did not answer/.test(error.message) },
     './storage': { isSingleton: () => false, markPutDenied: () => {}, toStoredRecord },
     './assets': { StoredKeys: Set },
     '../model/id': {},
@@ -126,6 +126,16 @@ test('with parts on, a failed listing falls back to the per-kind listing and the
   fail = false;
   await p.list('graphic');
   assert.equal(asked[asked.length - 1], null, 'a full listing after the failure');
+});
+
+test('with parts on, a listing nobody answered fails the pass at once, not after a second wait per kind', async () => {
+  let silent = true;
+  const { p, asked } = partsProvider(() => (silent ? { data: null, error: { message: 'AbortError: The cloud did not answer.' } } : { data: [], error: null }));
+  const pass = await Promise.allSettled([p.list('graphic'), p.list('show')]);
+  assert.deepEqual(pass.map((one) => one.reason?.message), Array(2).fill('Cloud list failed: AbortError: The cloud did not answer.'));
+  assert.deepEqual(asked, [null], 'one request, and no listing per kind');
+  silent = false;
+  assert.equal((await p.list('graphic')).length, 0, 'the next pass asks again');
 });
 
 /** The provider with parts on over a table of rows that another page changes between passes. Each

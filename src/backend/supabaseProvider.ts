@@ -145,6 +145,8 @@ export class SupabaseProvider implements StorageProvider {
       if (held && from) query = query.gte('updated_at', from);
       if (after !== null) query = query.gt('id', after);
       const { data, error } = await query.order('id').limit(LISTING_PAGE);
+      // Nobody answered: a listing per kind would wait out the same limit again before the page says so.
+      if (error && isNotAnswered(new Error(error.message))) throw new Error(`Cloud list failed: ${error.message}`);
       if (error) return null;
       const page = (data ?? []) as unknown as Row[];
       read.push(...page);
