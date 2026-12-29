@@ -17,6 +17,8 @@ export interface Mixer {
   shared?: number;
   /** It takes the sound as a file of its own (`file`), or not with the stinger at all (`none`). */
   sound?: 'file' | 'none';
+  /** A stinger of ours was played in the program itself. */
+  tried?: true;
   /** Why it plays no stinger, and what to do there. */
   refuse?: string;
   /** What the person does in the mixer. */
@@ -60,10 +62,11 @@ const atem = (name: string, most: Record<number, number>, shared?: number): Mixe
 const none = (name: string, refuse: string): Mixer => ({ name, format: 'tga', refuse });
 
 export const MIXERS: Record<string, Mixer> = {
-  obs: { name: 'OBS', format: 'mov', setup: ({ cut, rate }) => `OBS, running at ${rate.name} frames a second: Scene Transitions, +, Stinger. Pick the file, Transition Point Type "Time", Transition Point ${frameMs(rate, cut + OBS_LATE_FRAMES)} ms. It is a little after the cut because OBS shows the movie that much late.` },
+  obs: { name: 'OBS', format: 'mov', tried: true, setup: ({ cut, rate }) => `OBS, running at ${rate.name} frames a second: Scene Transitions, +, Stinger. Pick the file, Transition Point Type "Time", Transition Point ${frameMs(rate, cut + OBS_LATE_FRAMES)} ms. It is a little after the cut because OBS shows the movie that much late.` },
   casparcg: {
     name: 'CasparCG',
     format: 'mov',
+    tried: true,
     // A plain PLAY counts to the cut before the file is open, so CasparCG 2.5.1 cuts some frames early.
     setup: casparcg,
   },

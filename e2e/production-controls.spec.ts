@@ -1751,6 +1751,7 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(card).toHaveClass(/on-air/);
   await playFor(ctl, 3_000);
   await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
+  await playFor(ctl, 1_000); // past the hold of a press just after a card went off by itself (#4915)
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 2);
   await expect(card).toHaveClass(/on-air/);
@@ -1763,6 +1764,7 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(card).toHaveClass(/on-air/);
   await playFor(ctl, 9_000);
   await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
+  await playFor(ctl, 1_000);
   await card.click();
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 3);

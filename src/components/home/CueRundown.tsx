@@ -67,6 +67,7 @@ import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
 import { SlotRemaining } from './ClipClock';
+import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
@@ -196,6 +197,7 @@ export default function CueRundown({
   offOutputs,
   offlineItems,
   started,
+  takenAt,
   casparOn,
   vmixOn,
   vmixMediaReady,
@@ -297,6 +299,8 @@ export default function CueRundown({
   /** The production is started, so a graphic's Take reaches air. Not started, a graphic that is up
    *  plays on this page only and its row says UP, never ON AIR (the program monitor's rule). */
   started: boolean;
+  /** When each graphic on air was taken, by the server's clock, where that is known. */
+  takenAt: ReadonlyMap<string, number>;
   /** The production's CasparCG switch (playout-workflow-simplification AC-4): on, the graphics'
    *  badge names the slot they ride on and the CasparCG add items show; off, a native cue reads
    *  "CasparCG off" and cannot be taken. */
@@ -1530,6 +1534,7 @@ export default function CueRundown({
                   NEXT
                 </span>
               ) : null}
+              {cueAirs && !playoutItem && takenAt.has(cueGraphic ?? '') && <OnAirFor since={takenAt.get(cueGraphic ?? '')!} />}
               {timed && (
                 <span className="pd-cue-len" data-testid="cue-length">
                   {/* While the clip is up, the time it has LEFT, counting between readings. */}

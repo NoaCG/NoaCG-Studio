@@ -1,4 +1,4 @@
-// guards: src/control/sessionWire.ts, src/control/airState.ts, src/control/playoutSession.ts, src/control/seqFollow.ts, src/control/prepareLive.ts
+// guards: src/control/sessionWire.ts, src/control/airState.ts, src/control/playoutSession.ts, src/control/airSince.ts, src/control/seqFollow.ts, src/control/prepareLive.ts
 //
 // A PUBLISHED PRODUCTION'S WIRE, driven with a scripted backend (production-page refactor spec §3,
 // AC-4, AC-6): resolve, seed, follow and stop, in order; a resolve that fails and is asked again; a
@@ -1624,4 +1624,68 @@ test('a graphic that took itself off: its report on the followed log clears the 
   onRow(report('off', 53));
   assert.deepEqual(session.air.get().liveCue, {});
   stop();
+});
+
+test('since when a graphic is on air: the history, one read for an older one, the follow, and nothing after a republish (#4925)', async () => {
+  const stamp = (at) => new Date(1_800_000_000_000 + at * 1000).toISOString();
+  const cue = (id, graphic, name, extra = {}) => ({ id, graphic, msg: { t: 'cue', cue: name, ...extra }, created_at: stamp(id) });
+  const run = async (resolved) => {
+    const wire = scriptedWire();
+    const reads = [];
+    wire.io.newestMarkerRow = (showId, graphic) => {
+      wire.calls.push(`marker ${showId} ${graphic}`);
+      const d = deferred();
+      reads.push(d);
+      return d.promise;
+    };
+    wire.heard = [];
+    wire.io.serverClock = { heard: (at) => wire.heard.push((at - 1_800_000_000_000) / 1000) };
+    const session = createPlayoutSession('prod-1');
+    const { stop } = start(wire, fakePage(), session);
+    await flush();
+    wire.resolves[0].resolve({ ok: true, value: { ...RESOLVED, liveCue: { lt: 'c1', bug: 'b1', old: 'o1' }, ...resolved } });
+    await flush();
+    wire.replays[0].resolve([]);
+    await flush();
+    // The hold came after the Take, and the server may answer in either order.
+    wire.tails.at(-1).resolve([cue(930, 'lt', 'c1', { arm: { op: 'hold' } }), cue(900, 'lt', 'c1'), cue(910, 'lt', null), cue(920, 'lt', 'c1')]);
+    await flush();
+    const since = () => Object.fromEntries(Object.entries(session.air.get().since ?? {}).map(([graphic, s]) => [graphic, s && [s.cue, (s.at - 1_800_000_000_000) / 1000]]));
+    return { wire, reads, since, stop, session };
+  };
+  const { wire, reads, since, stop } = await run({ seq: { epoch: 'e1', from: 50 } });
+  assert.deepEqual(since(), { lt: ['c1', 920] });
+  assert.deepEqual(wire.calls.filter((c) => c.startsWith('marker')), ['marker prod-1 bug'], 'one read for each it did not find, one after the other');
+  const { onRow, onReplay, onEpochReset } = wire.follows[0].opts;
+  // The server's clock is told by a row heard live alone.
+  onReplay(true);
+  onRow({ ...cue(1000, 'lt', 'c1', { arm: { op: 'hold' } }), seq: 50 });
+  onReplay(false);
+  assert.deepEqual(wire.heard, []);
+  onRow({ ...cue(1001, 'bug', null), seq: 51 });
+  reads[0].resolve(cue(100, 'bug', 'b1'));
+  await flush();
+  assert.deepEqual(since(), { lt: ['c1', 920], bug: [null, 1001] }, 'a read answered after a newer Out changes nothing');
+  assert.deepEqual(wire.calls.filter((c) => c.startsWith('marker')), ['marker prod-1 bug', 'marker prod-1 old']);
+  onRow({ ...cue(1002, 'lt', 'c1'), seq: 52 });
+  assert.deepEqual(since().lt, ['c1', 1002]);
+  onEpochReset();
+  assert.deepEqual(since(), {});
+  reads[1].resolve(cue(50, 'old', 'o1'));
+  await flush();
+  assert.deepEqual(since(), {}, 'nor one asked of the log that is gone');
+  onRow({ ...cue(1003, 'lt', 'c1'), seq: 1 });
+  assert.deepEqual(since(), { lt: ['c1', 1003] });
+  assert.deepEqual(wire.heard, [1001, 1002, 1003]);
+  stop();
+  assert.deepEqual(since(), {});
+  // A read that fails says nothing, and a server that does not number its log is not asked.
+  const failed = await run({ seq: { epoch: 'e1', from: 50 } });
+  failed.reads[0].resolve(null);
+  await flush();
+  assert.deepEqual(failed.since(), { lt: ['c1', 920] });
+  failed.stop();
+  const plain = await run({});
+  assert.deepEqual([plain.since(), plain.reads.length], [{}, 0]);
+  plain.stop();
 });

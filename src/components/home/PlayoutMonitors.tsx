@@ -13,6 +13,7 @@ import { overlapNames } from '../../control/previewScene';
 import type { PreviewStyle } from './measureCue';
 import { geometryOf, NO_GEOMETRY, type createMeasurer, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import ProgramStage, { type ProgramStageHandle } from './ProgramStage';
+import { TimeOfDay } from './AirClock';
 import { isOgrafItem, ografGraphicName } from '../../model/ografItem';
 import { lengthText } from './clipLength';
 import { useServerThumbnail } from './serverThumbnail';
@@ -554,7 +555,7 @@ export default function PlayoutMonitors({
   const serverUp = [...serverNames('On the server', false), ...serverNames(said('May be on air'), true)].join('. ') || undefined;
   const serverBadge = serverLayers.length > 0 && (
     <span
-      className={`pd-layer-badge pd-server-badge${serverLayers.some((l) => l.where) ? ' pd-server-badge--named' : ''}`}
+      className="pd-layer-badge pd-server-badge"
       title={staleWords(false, serverLost)?.badge ?? 'Playing on the playout server through NoaCG Bridge.'}
       data-testid="playout-on-air"
       data-stale={serverLost ? true : undefined}
@@ -746,6 +747,7 @@ export default function PlayoutMonitors({
                 graphics - never its moving video. */}
             {serverBadge}
             {programChip}
+            <TimeOfDay />
           </h2>
           <div className="pd-screen">
             {/* A lost connection leaves no apparently fresh picture: the last one is dimmed and says so. */}

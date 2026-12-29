@@ -88,6 +88,9 @@ export function useRundownHistory(
   carried?: (cueId: string, from: CueFields, to: CueFields, oneText: boolean) => boolean,
   /** A press of this page wrote values into its cue: the typing there takes them too (#4592). */
   pressedInto?: (press: CuePress, from: CueRecord, to: CueRecord) => void,
+  /** An Undo or Redo is about to store this rundown, or did not (null). The store can announce it, and
+   *  the page draw it, before the answer is back. */
+  restoring?: (to: RundownSlice | null) => void,
 ) {
   const identity = JSON.stringify([show?.id, show?.teamId, libraryInUse()]);
   const owner = useRef(identity); owner.current = identity;
@@ -104,7 +107,7 @@ export function useRundownHistory(
   const queue = useRef({ identity, count: 0, tail: Promise.resolve() as Promise<unknown> });
   if (queue.current.identity !== identity) queue.current = { identity, count: 0, tail: Promise.resolve() };
   const refusals = useRef(0);
-  const callbacks = useRef({ update, note, safety, cancelDraft, rebased, edited, carried, pressedInto }); callbacks.current = { update, note, safety, cancelDraft, rebased, edited, carried, pressedInto };
+  const callbacks = useRef({ update, note, safety, cancelDraft, rebased, edited, carried, pressedInto, restoring }); callbacks.current = { update, note, safety, cancelDraft, rebased, edited, carried, pressedInto, restoring };
   const shown = useRef(show); shown.current = show;
   const [, redraw] = useState(0);
   const changed = () => redraw(n => n + 1);
@@ -580,6 +583,7 @@ export function useRundownHistory(
       discardDraft();
       const scope = owner.current, generation = epoch.current.value;
       const valid = () => scope === owner.current && generation === epoch.current.value && canAuthorAccount() && !callbacks.current.safety(expected, replacement);
+      callbacks.current.restoring?.(replacement);
       const since = presses.length, asked = [expected, replacement] as const;
       let result = current.teamId
         ? await restoreTeamRundown(current.id, ...asked, valid, () => presses.slice(since))
@@ -590,10 +594,11 @@ export function useRundownHistory(
         seen = presses.length;
         result = await restorePersonalRundown(current.id, expected, replacement, valid);
       }
-      if (scope !== owner.current || generation !== epoch.current.value) return false;
+      if (scope !== owner.current || generation !== epoch.current.value) { callbacks.current.restoring?.(null); return false; }
       callbacks.current.update(loadShows());
       const accepted = fresh();
       if (result.status !== 'saved') {
+        callbacks.current.restoring?.(null);
         if (!accepted || !sameRundown(rundownView(accepted), expected) || result.error === RUNDOWN_CHANGED) invalidate();
         else callbacks.current.note(!current.teamId && presses.length > since ? `${nameOf(direction)} was not saved. Press it again.` : result.error);
         return false;

@@ -30,7 +30,7 @@ import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalo
 // ograf.html is the public OGRAF page (what it is, and free starters) at "/ograf" (docs/OGRAF.md), and
 // bridge.html is the headless BRIDGE at "/bridge" the `noacg` CLI / MCP server drives
 // (noindex, docs/AGENT_CLI.md), and tools.html is the public TOOLS page at "/tools"
-// (static, indexed): NoaCG Bridge, the Companion module and the NoaCG CLI, the tools you install, casparcg.html ("/casparcg") is the public CasparCG page,
+// (static, indexed): NoaCG Bridge, the Companion module and the NoaCG CLI, the tools you install, casparcg.html ("/casparcg") is the public CasparCG page, sofie.html ("/sofie") the Sofie guide,
 // obs-scoreboard.html ("/obs-scoreboard") is the Club Scorebug guide, compare.html ("/compare") and compare/<product>.html are the comparison pages,
 // and svg-templates.html ("/svg-templates") is the
 // Template Library: every SVG template by package (scripts/svg-files.mjs). whats-new.html
@@ -376,6 +376,7 @@ export default defineConfig(({ command, mode }) => {
           tools: 'tools.html',
           agents: 'agents.html',
           casparcg: 'casparcg.html',
+          sofie: 'sofie.html',
           obsScoreboard: 'obs-scoreboard.html',
           compare: 'compare.html',
           compareSpx: 'compare/spx-graphics.html',
