@@ -8,6 +8,9 @@ import { parseAnimData } from '../blocks/animData';
  *  what the speed knob has to change, and a hold that scaled with it would cancel that out. */
 export const DEMO_HOLD_MS = 900;
 const DEMO_GAP_MS = 350;
+/** The longest a still preview plays before it goes still whatever is still moving: a bound for a
+ *  motion that never reaches an end, long enough for a credit roll to pass. */
+export const STILL_PLAY_BOUND_MS = 60_000;
 
 /** When the lifecycle demo should stop and replay, from the template's own animation data.
  *  Falls back to the fixed pair this used to hard-code for a template whose region does not

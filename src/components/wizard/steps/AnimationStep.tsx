@@ -34,6 +34,8 @@ interface Props {
   onDraft: (patch: DraftPatch) => void;
   /** Replays the animation in the live preview (for re-clicking the active preset). */
   onReplay: () => void;
+  /** The preview carries the stretch step's sample line, so a motion shown over it does too. */
+  stretchDemo: boolean;
 }
 
 // MEASURED, 2026-08-26 (GOALS goal 6 - the owner: "the speed does not change, at least in the
@@ -76,7 +78,7 @@ const SLIDE_DIRS: { id: AnimPresetId; arrow: string; hint: string }[] = [
 const endTrial = () => useWizardTrial.setState({ trial: null });
 
 /** Step 5 — motion: direction, preset, speed, easing, and multi-step mode. */
-export default function AnimationStep({ variant, template, draft, onDraft, onReplay }: Props) {
+export default function AnimationStep({ variant, template, draft, onDraft, onReplay, stretchDemo }: Props) {
   // The "Simple motion" fold, when the design leads with its own cards: open from the start if
   // the graphic already holds a universal motion, so re-entering the step shows the live pick
   // rather than hiding it behind a closed summary.
@@ -222,7 +224,7 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
   // preview does not demo (credits, a clock) shows its entrance alone, as the preview does.
   const showTrial = (patch: DraftPatch | null) => {
     if (!template) return;
-    const shown = patch ? buildDraftTemplate(variant, mergeDraft(draft, patch)) : template;
+    const shown = patch ? buildDraftTemplate(variant, mergeDraft(draft, patch), { stretchDemo }) : template;
     useWizardTrial.setState({ trial: { of: template, template: shown, phase: phaseApply ? direction : 'in' } });
   };
   const trialMotion = (id: MotionPresetId, phases: MotionPhaseName[]) => showTrial(motionPatch(id, phases));

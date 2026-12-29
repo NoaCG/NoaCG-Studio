@@ -675,6 +675,30 @@ test('wizard: pointing at a design\'s own card or a simple motion plays it, and 
   expect(await stage.getAttribute('data-doc-shown')).toBe(shown);
 });
 
+test('wizard: a click that shifts the cards shows no motion the mouse never went to', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app#/new');
+  await page.locator('[data-entry="template"]').click();
+  await chooseType(page, 'Lower thirds');
+  await pickDesign(page, 'House Strap');
+  for (let i = 0; i < 3; i++) await page.locator('.wz-modal').getByRole('button', { name: 'Next' }).click();
+  await page.getByTestId('wz-anim-universal').locator('summary').click();
+  // A split pair adds a line above the cards; choosing one motion for both takes it away again.
+  await page.locator('.wz-modal').getByRole('button', { name: 'In only' }).click();
+  await page.getByTestId('motion-fade').click();
+  await page.locator('.wz-modal').getByRole('button', { name: 'In and out' }).click();
+  const arrow = page.getByTestId('motion-slide-left');
+  await arrow.scrollIntoViewIfNeeded();
+  const before = (await arrow.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height - 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(arrow).toHaveClass(/active/);
+  expect((await arrow.boundingBox())!.y, 'the cards must have moved for this to prove anything').toBeLessThan(before.y - 10);
+  await page.waitForTimeout(900); // proving an absence: well past the rest a trial waits for
+  await expect(page.getByTestId('motion-trial')).toHaveCount(0);
+});
+
 test('reduced motion: nothing plays because it was pointed at or focused', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openControlPage(page, 'lower-third', 'Still strap');

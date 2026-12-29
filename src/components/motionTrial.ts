@@ -36,6 +36,17 @@ const HOLD_MS = 350;
 const matches = (query: string) => typeof window !== 'undefined' && window.matchMedia(query).matches;
 const reducedMotion = () => matches('(prefers-reduced-motion: reduce)');
 
+/**
+ * Where the last click landed. A choice can shift the cards, and the browser then says a mouse that
+ * never moved has entered another one: that is nobody pointing at anything. Until the mouse has
+ * really left this spot, no card counts as pointed at.
+ */
+let clickedAt: { x: number; y: number } | null = null;
+const stillAtClick = (ev: PointerEvent) => {
+  if (clickedAt && Math.hypot(ev.clientX - clickedAt.x, ev.clientY - clickedAt.y) > 2) clickedAt = null;
+  return clickedAt !== null;
+};
+
 /** How this reader gets a trial, for the one line that says so. */
 export function useTrialWay(): 'point' | 'hold' | 'click' {
   const [way] = useState<'point' | 'hold' | 'click'>(() =>
@@ -52,6 +63,9 @@ export function useTrialCards(end: () => void) {
   /** A finger is down on a card, and whether it has been there long enough to be a hold. */
   const touch = useRef<'down' | 'held' | null>(null);
 
+  /** The card the mouse is on, so moving about inside it starts nothing again. */
+  const over = useRef<EventTarget | null>(null);
+
   const cards = useMemo(() => {
     const stop = () => {
       if (timer.current !== null) clearTimeout(timer.current);
@@ -65,11 +79,18 @@ export function useTrialCards(end: () => void) {
         start();
       }, ms);
     };
+    const point = (ev: PointerEvent, start: () => void) => {
+      if (ev.pointerType === 'touch' || reducedMotion() || over.current === ev.currentTarget || stillAtClick(ev)) return;
+      over.current = ev.currentTarget;
+      startAfter(REST_MS, start);
+    };
     const card = (start: () => void) => ({
-      onPointerEnter: (ev: PointerEvent) => {
-        if (ev.pointerType !== 'touch' && !reducedMotion()) startAfter(REST_MS, start);
+      onPointerEnter: (ev: PointerEvent) => point(ev, start),
+      onPointerMove: (ev: PointerEvent) => point(ev, start),
+      onPointerLeave: () => {
+        over.current = null;
+        stop();
       },
-      onPointerLeave: stop,
       onFocus: (ev: FocusEvent<HTMLElement>) => {
         // Only focus the reader can see: a click focuses its button too, and has chosen already.
         if (ev.currentTarget.matches(':focus-visible') && !reducedMotion()) startAfter(REST_MS, start);
@@ -98,6 +119,11 @@ export function useTrialCards(end: () => void) {
       },
       onClickCapture: (ev: MouseEvent) => {
         // The end of a hold is not a choice. A key press (detail 0) always is one.
+        if (ev.detail !== 0) {
+          clickedAt = { x: ev.clientX, y: ev.clientY };
+          // Chosen: this card starts again only once the mouse has left it and come back.
+          over.current = ev.currentTarget;
+        }
         const wasHeld = touch.current === 'held' && ev.detail !== 0;
         touch.current = null;
         stop();

@@ -11,7 +11,7 @@ import {
 } from '../../preview/canvasControlProtocol';
 import type { SpxTemplate } from '../../model/types';
 import { hasMeasuredMotion, parseAnimData } from '../../blocks/animData';
-import { DEMO_HOLD_MS, demoCycle } from '../motionDemo';
+import { DEMO_HOLD_MS, demoCycle, STILL_PLAY_BOUND_MS } from '../motionDemo';
 import { useWizardTrial } from '../motionTrial';
 import MotionTrialFrame from '../MotionTrialFrame';
 
@@ -106,10 +106,6 @@ export interface PreviewGrowCap {
    *  is where every other word this canvas shows is written. */
   note: string;
 }
-
-/** The longest a still preview's Replay runs before it goes still whatever is still moving: a
- *  bound for a motion that never reaches an end, long enough for a credit roll to pass. */
-const STILL_PLAY_BOUND_MS = 60_000;
 
 interface Props {
   template: SpxTemplate;
@@ -1030,7 +1026,7 @@ export default function WizardPreview({
           style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
         />
         {trial?.of === template && (
-          <MotionTrialFrame trial={trial} data={JSON.stringify(pushValues(template))} transform={frameTransform} />
+          <MotionTrialFrame trial={trial} data={JSON.stringify(pushValues(template))} transform={frameTransform} still={still} />
         )}
         {/* The highlight rides a layer wearing the FRAME's own transform, so a rect in canvas
             px lands where the reader sees that layer at any zoom. The border and the breathing

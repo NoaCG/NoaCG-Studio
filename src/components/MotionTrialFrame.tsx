@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { composeDocument } from '../preview/composeDocument';
 import { postPreviewCmd, PREVIEW_BOX_TYPE, type PreviewCmd } from '../preview/previewProtocol';
-import { DEMO_HOLD_MS, demoCycle } from './motionDemo';
+import { DEMO_HOLD_MS, demoCycle, STILL_PLAY_BOUND_MS } from './motionDemo';
 import type { MotionTrial } from './motionTrial';
 
 /**
@@ -10,12 +10,15 @@ import type { MotionTrial } from './motionTrial';
  * there again when this goes away. Covers it only from its own first frame, so the stage never
  * goes blank while the document loads.
  */
-export default function MotionTrialFrame({ trial, data, transform }: {
+export default function MotionTrialFrame({ trial, data, transform, still = false }: {
   trial: MotionTrial;
   /** The values the preview shows, as the JSON a play takes. */
   data: string;
   /** The host's own frame transform, so the trial lies exactly over its graphic. */
   transform: string;
+  /** The host's preview is a still one (WizardPreview's `still`, #3159): stop this document's clock
+   *  too, as soon as the motion is over. */
+  still?: boolean;
 }) {
   const { template, phase } = trial;
   const doc = useMemo(() => composeDocument(template, { liveControl: true }), [template]);
@@ -41,10 +44,13 @@ export default function MotionTrialFrame({ trial, data, transform }: {
     const { stopAt, replayAt } = demoCycle(template.js);
     // The exit alone starts from the graphic on air; everything else starts with its entrance.
     const outAt = phase === 'out' ? DEMO_HOLD_MS : stopAt;
+    if (phase === 'in') {
+      post({ cmd: 'play', data, ...(still ? { still: { after: stopAt - DEMO_HOLD_MS, within: STILL_PLAY_BOUND_MS } } : {}) });
+      return;
+    }
     post({ cmd: phase === 'out' ? 'settle' : 'play', data });
-    if (phase === 'in') return;
     later(outAt, { cmd: 'stop' });
-    later(outAt + (replayAt - stopAt), { cmd: 'settle', data });
+    later(outAt + (replayAt - stopAt), { cmd: 'settle', data, ...(still ? { still: true as const } : {}) });
   };
 
   return (

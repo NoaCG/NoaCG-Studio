@@ -1,5 +1,6 @@
 // covers: src/components/wizard/**, !src/components/wizard/import/**
 // covers: src/preview/composeDocument.ts, src/preview/previewProtocol.ts
+// covers: src/components/{motionDemo.ts,motionTrial.ts,MotionTrialFrame.tsx}
 //
 // THE WIZARD ON A PHONE (#3159). iPhone Safari reloaded the page on the Fields step until it gave
 // up ("A problem repeatedly occurred"). Fields is the first step that mounts the live preview, and
@@ -105,6 +106,19 @@ test('the Fields step on a phone shows one still preview, and Replay is what mov
   await expect(page).toHaveURL(/#\/new\/step\/animation$/);
   await expect.poll(() => framesOver(previewFrames(page)[0], 300), { timeout: 10_000 }).toBeGreaterThan(0);
   await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
+
+  // A motion held to watch it is a second document for as long as the finger is down, so it goes
+  // still when its motion is over like the first, and leaves with the finger.
+  const card = page.locator('.wz-anim').first();
+  await card.scrollIntoViewIfNeeded();
+  const box = (await card.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 40, y: box.y + 20 }] });
+  await expect(page.getByTestId('motion-trial')).toHaveAttribute('data-shown', 'true');
+  expect(previewFrames(page)).toHaveLength(2);
+  await expect.poll(() => framesOver(previewFrames(page)[1], 1000), { timeout: 15_000 }).toBe(0);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => previewFrames(page).length).toBe(1);
 });
 
 // A credit roll measures its travel from the list, so it runs longer than the authored duration
