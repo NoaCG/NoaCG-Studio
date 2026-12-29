@@ -46,7 +46,7 @@ const both = (action) => ['Strap', 'Clock'].map((name) => ({ name, poolName: nam
 const NEW = { ok: true, plan: { production: { isNew: true, name: 'News' }, graphics: both('add'), cues: [{ graphic: 'Strap', label: 'Anna' }, { graphic: 'Clock', label: 'Clock' }] } };
 const THERE = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('update') } };
 const SAVED = { ok: true, production: { name: 'News', url: 'https://studio/x' } };
-const FIELDS = { ok: true, production: { graphics: [{ name: 'Strap', fields: [{ id: 'f0', title: 'Name' }] }, { name: 'Clock', fields: [{ id: 'f0', title: 'Time' }] }] } };
+const FIELDS = { ok: true, production: { graphics: [{ name: 'Strap', fields: [{ id: 'f0', title: 'f0' }] }, { name: 'Clock', fields: [{ id: 'f0', title: 'f0' }] }] } };
 
 test('the plan of a new production carries the arrangement, and the project itself stays out of it', async () => {
   await writeRundown(project, RUN);
@@ -155,6 +155,50 @@ test('an update names the fields that go, before and after', async () => {
   const { ok, notes } = await one.add(plan.id);
   assert.deepEqual([ok, notes], [true, ['Strap no longer has Job title.', '1 cue of the rundown left out.']]);
   assert.equal(asked.at(-1).args.at(-1), '--update');
+});
+
+test('a field that means something else now is named, where cues in Studio keep their values', async () => {
+  const wrote = (...fields) => put('strap/index.html', `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields })};</script>`);
+  const field = (id, title, ftype = 'textfield', more = {}) => ({ field: id, ftype, title, ...more });
+  const there = (fields, cue = { values: { f0: '1', f1: '2', f2: '3', f3: '4', f4: '5' } }, more = {}) => ({ ok: true, production: { graphics: [{ name: 'Strap', fields: fields.map(([id, title, type = 'textfield']) => ({ id, title, type })), ...more }, FIELDS.production.graphics[1]], rundown: cue ? [{ graphic: 'Strap', label: 'Cue', ...cue }] : [] } });
+  const told = async (studioHas, plan = THERE, ...rest) => { answers = [plan, studioHas, ...rest]; const { id, meant, lost } = await studio().plan({ ...what(), repeat: 'update' }); assert.ok(id, 'it never stops the update'); return [meant?.map(({ text }) => text) ?? [], lost]; };
+  const END = 'Cues in Studio keep the values they have. Check them before they go on air.';
+  const TEAMS = [['f0', 'Home'], ['f1', 'Away']];
+
+  wrote(field('f0', 'Away'), field('f1', 'Home'));
+  assert.deepEqual(await told(there(TEAMS)), [[`In “Strap”, “Home” is now “Away” and “Away” is now “Home”. ${END}`], []], 'they changed places');
+  wrote(field('f0', ' home '), field('f1', 'AWAY', 'textarea'));
+  assert.deepEqual(await told(there(TEAMS)), [[], []], 'the same words, and two kinds of text');
+  wrote(field('f0', 'Home', 'number'), field('f1', 'Guests', 'textfield', { numeric: true }));
+  assert.deepEqual((await told(there(TEAMS)))[0], [`In “Strap”, “Home” is now a number instead of a text and “Away” is now “Guests”, a number instead of a text. ${END}`]);
+  wrote(field('f0', ''), field('f1', 'Away', 'dropdown'));
+  assert.deepEqual((await told(there([['f0', 'Home'], ['f1', '']])))[0], [`In “Strap”, “f1” is now a list instead of a text. ${END}`], 'no title says nothing');
+  wrote(field('f0', 'Home', 'button'), field('f1', 'Away', 'hidden'));
+  assert.deepEqual(await told(there(TEAMS)), [[], [{ graphic: 'Strap', fields: ['Home', 'Away'] }]], 'no value can come through these');
+  wrote(...['A', 'B', 'C', 'D', 'E'].map((title, i) => field(`f${i}`, title)));
+  assert.match((await told(there([1, 2, 3, 4, 5].map((n, i) => [`f${i}`, `T${n}`]))))[0][0], /“T3” is now “C”, and 2 more fields changed\. Cues/);
+
+  // Only where something holds a value for it.
+  wrote(field('f0', 'Guest'), field('f1', 'Away'));
+  for (const [cue, more, says] of [
+    [null, {}, false], [{ values: { f1: 'x' } }, {}, false], [{ values: { f0: '' } }, {}, true], [{ longValues: ['f0'] }, {}, true], [{ files: ['f0'] }, {}, true],
+    [{ typedData: true }, {}, true], [{ followsData: true }, {}, true], [null, { fromData: ['f0'] }, true], [{ graphic: 'Clock', values: { f0: '1' } }, {}, false],
+  ]) assert.equal((await told(there(TEAMS, cue, more)))[0].length, says ? 1 : 0, JSON.stringify([cue, more]));
+  const blind = there(TEAMS);
+  delete blind.production.rundown;
+  assert.equal((await told(blind))[0].length, 1, 'what cannot be known is said');
+  const shared = structuredClone(THERE);
+  shared.plan.graphics[0].alsoIn = ['Morning'];
+  assert.deepEqual((await told(there(TEAMS, null), shared, { ok: true, productions: [{ name: 'Morning', published: false }] }))[0], ['In “Strap”, “Home” is now “Guest”. Cues in Studio keep the values they have, also in “Morning”. Check them before they go on air.']);
+
+  // It is said once more when it is there, also after half an update, and a Studio that changed since is looked at again.
+  const line = `In “Strap”, “Home” is now “Guest”. ${END}`;
+  const has = there(TEAMS);
+  const press = async (last, second = has) => { answers = [THERE, has, THERE, second, last]; const one = studio((asking) => { const next = answers.shift(); return typeof next === 'function' ? next(asking) : next; }); return one.add((await one.plan({ ...what(), repeat: 'update' })).id); };
+  const updated = (one) => [{ id: 'g1', input: one.folders[0], name: 'Strap', dropped: [], alsoIn: [] }];
+  assert.deepEqual((await press((one) => ({ ...SAVED, updated: updated(one) }))).notes, [line]);
+  assert.deepEqual((await press((one) => ({ ok: false, reason: 'x', error: 'no', updated: updated(one) }))).notes, [line]);
+  assert.equal((await press(SAVED, there([['f0', 'Host'], ['f1', 'Away']]))).changed, true);
 });
 
 test('an update that stops half way tells what is done and what is left', async () => {
@@ -287,9 +331,22 @@ test('the arrangement: none, a plain list, and a broken file', async () => {
 });
 
 test('whether someone is signed in', async () => {
-  answers = [{ ok: true, loggedIn: true, url: 'https://studio', account: { email: 'a@b.c' } }, { ok: false, loggedIn: false, url: 'https://studio' }];
-  assert.deepEqual(await studio().account(), { signedIn: true });
+  answers = [{ ok: true, loggedIn: true, url: 'https://studio', account: { id: 'u1', email: 'a@b.c' }, key: { prefix: 'noacg_ak_x' } }, { ok: false, loggedIn: false, url: 'https://studio' }, { ok: true, loggedIn: true, account: null }];
+  const { mark, ...told } = await studio().account();
+  assert.deepEqual(told, { signedIn: true, address: 'a@b.c' });
+  assert.match(mark, /^[0-9a-f]{24}$/);
   assert.deepEqual(await studio().account(), { signedIn: false });
+  assert.deepEqual(await studio().account(), { signedIn: true, address: null, mark: null }, 'an account without an address, or a Studio that does not say');
+});
+
+test('a sign-out says whether Studio ended it too', async () => {
+  for (const [answer, says] of [
+    [{ ok: true, revoked: true, forgotten: true, source: 'file' }, { ok: true, confirmed: true }],
+    [{ ok: true, revoked: false, forgotten: true, source: 'file' }, { ok: true, confirmed: false }],
+    [{ ok: true, revoked: false, forgotten: false }, { ok: true, confirmed: true }],
+    [{ ok: false, error: 'EACCES' }, { ok: false, confirmed: false }],
+  ]) { answers = [answer]; assert.deepEqual(await studio().signOut(), says); }
+  assert.deepEqual(asked.at(-1).args, ['logout']);
 });
 
 test('without the internet it says so, signed in or not', async () => {
@@ -520,8 +577,8 @@ test('an update whose answer is lost is looked at again from its copy, and never
   const some = await half.one.settle(kept);
   assert.deepEqual([some.none, some.about.graphics.clock.title, some.about.sent.titles, half.saves()], [true, 'Clock', ['Clock'], []]);
   fs.cpSync(path.join(root, 'second'), path.join(root, 'scratch'), { recursive: true });
-  const all = await later({ save: () => actions('keep', 'keep') }).one.settle(kept);
-  assert.deepEqual([all.ok, all.none], [true, undefined]);
+  const all = await later({ save: () => actions('keep', 'keep') }).one.settle({ ...kept, meant: [{ graphic: 'Strap', text: 'It means more now.' }, { graphic: 'Else', text: 'Not this.' }] });
+  assert.deepEqual([all.ok, all.none, all.notes], [true, undefined, ['It means more now.']]);
 });
 
 test('only a copy of Creator\'s own is ever removed', async () => {

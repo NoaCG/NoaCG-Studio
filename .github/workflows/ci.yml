@@ -1554,6 +1554,7 @@ jobs:
       # The shard itself is configured-suite.yml's too. The outcome is read from the merged report in
       # `configured-verdict`.
       - uses: ./.github/actions/configured-shard
+        id: shard
         with:
           shard-specs: ${{ needs.plan.outputs.configuredShardSpecs }}
           shard-index: ${{ matrix.shardIndex }}
@@ -1564,6 +1565,13 @@ jobs:
       - name: Take the local stack down and prove it gone
         if: always()
         run: '[ ! -f scripts/configured-stack.mjs ] || node scripts/configured-stack.mjs down'
+      # LAST, after the report is sent. This job used to end green with a failed test in it, so
+      # "Re-run failed jobs" repeated only the verdict, on the old report, and stayed red (#4979).
+      - name: Fail when a test failed or needed a second try
+        if: ${{ steps.shard.outputs.exit != '0' }}
+        run: |
+          echo "::error title=Configured E2E::A test in this shard failed or passed only on its second try. The verdict job names it."
+          exit 1
 
   # The selected configured VERDICT: every shard's report merged and judged against the manifest,
   # exactly (scripts/configured-verdict.mjs `--manifest`): the selected specs, every test a
@@ -1642,7 +1650,7 @@ jobs:
           SHARDS: ${{ needs.configured.result }}
         run: |
           if [ "$SHARDS" != "success" ]; then
-            echo "::error title=A shard did not finish::The selected configured shards ended '${SHARDS}', so the merged report is missing their tests."
+            echo "::error title=A shard is red::The selected configured shards ended '${SHARDS}'. A test in one failed or needed a second try, or a shard did not finish and its tests are missing here."
           fi
           exit 1
 

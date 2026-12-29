@@ -20,6 +20,8 @@ export interface TakesOut {
   subscribe: (listener: () => void) => () => void;
   /** The one of this cue, where its graphic may have several. */
   of: (cueId: string) => TakeOut | undefined;
+  /** The cue of this graphic's newest Take with no answer, unless a later one landed. */
+  newest: (graphic: string) => string | undefined;
   /** Follow one Take until its answer; with none, for as long as its command may still be heard. */
   follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
   /** What is on air as the page has it: a Take never answered is over once its cue is up. */
@@ -32,7 +34,7 @@ export interface TakesOut {
 
 export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (timer: unknown) => void }): TakesOut {
   const part = storePart<ReadonlyMap<string, TakeOut>>(new Map());
-  let takes: { graphic: string; cueId: string; state: TakeOut; timer?: unknown }[] = [];
+  let takes: { graphic: string; cueId: string; state: TakeOut; timer?: unknown; passed?: true }[] = [];
   const say = () => {
     const now = new Map<string, TakeOut>();
     // One still being sent says more than an older one that was not answered.
@@ -49,12 +51,14 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
     get: part.get,
     subscribe: part.subscribe,
     of: (cueId) => takes.filter((t) => t.cueId === cueId).pop()?.state,
+    newest: (graphic) => takes.filter((t) => t.graphic === graphic && !t.passed).pop()?.cueId,
     follow(graphic, cueId, sent) {
       const take: (typeof takes)[number] = { graphic, cueId, state: 'sending' };
       takes.push(take);
       say();
       const done = () => over((t) => t === take);
       void sent.then((answer) => {
+        if (answer?.ok) for (const t of takes.slice(0, takes.lastIndexOf(take))) if (t.graphic === graphic) t.passed = true;
         if (answer?.ok || !answer?.uncertain || !takes.includes(take)) return done();
         take.state = 'unanswered';
         take.timer = io.setTimeout(done, UNCONFIRMED_MS);

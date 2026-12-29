@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ALONE, CONFIGURED_SHARDS, configuredMinutes, configuredSpecFiles, planConfigured } from './configured-shards.mjs';
+import { ALONE, CONFIGURED_SHARDS, configuredMinutes, configuredSpecFiles, newestAttempts, planConfigured } from './configured-shards.mjs';
 
 const done = (m) => ({ status: 'expected', expectedStatus: 'passed', results: [{ duration: m * 60_000 }] });
 const failed = (m) => ({ status: 'unexpected', expectedStatus: 'passed', results: [{ duration: m * 60_000 }] });
@@ -62,4 +62,10 @@ test('the test that runs alone gets the last bin, and the runner that takes it t
   assert.deepEqual(plan(Object.keys(files)).shardSpecs, [[ALONE.file], ['b.spec.ts'], ['c.spec.ts'], ['a.spec.ts'], [ALONE.file]]);
   // One stack per runner already runs every test alone, so nothing is set apart.
   assert.equal(plan([ALONE.file, 'a.spec.ts']).shardSpecs.length, 2);
+});
+
+test('after a re-run the verdict reads each shard\'s newest report, whatever order the download names them in', () => {
+  assert.deepEqual(newestAttempts(['configured-selected-blob-1-3', 'configured-selected-blob-1-1', 'configured-selected-blob-2-1']), ['configured-selected-blob-1-3', 'configured-selected-blob-2-1']);
+  assert.deepEqual(newestAttempts(['configured-blob-1-9', 'configured-blob-1-10', 'configured-blob-10-1']), ['configured-blob-1-10', 'configured-blob-10-1']);
+  assert.deepEqual(newestAttempts([]), []);
 });

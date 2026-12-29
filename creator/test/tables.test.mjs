@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setValues, valuesOf } from '../src/handedit.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isTable, isUnknown, placeOf, readLinks, readTable, readTables, replacedValues, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueRows, valuesFrom } from '../src/tables.mjs';
+import { changedValues, fill, followedRow, fromCsv, graphicAbout, isTable, isUnknown, placeOf, readLinks, readTable, readTables, replacedValues, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueRows, valuesFrom } from '../src/tables.mjs';
 import { workbook } from './workbook.mjs';
 
 const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
@@ -90,7 +90,7 @@ test('columns go to the fields with their titles, a row at a time', () => {
   const { rows } = fill(PLAYERS, STRAP);
   assert.equal(rows.length, 3);
   assert.deepEqual(rows[1].values, { f0: 'Lee Taylor', f1: 'Forward' });
-  assert.deepEqual(rows[1].mark, { column: 'Nr', value: '9' });
+  assert.deepEqual(rows[1].mark, { column: 'Nr', value: '9', who: { column: 'Name', value: 'Lee Taylor' } });
   const other = fill([['Nr', 'Player', 'Role'], ...PLAYERS.slice(1)], STRAP, { columns: { f0: 'player' } });
   assert.equal(other.rows[0].values.f0, 'Aino Mäki');
   assert.throws(() => fill(PLAYERS, STRAP, { columns: { f0: 'Player' } }), /no column "Player"/);
@@ -127,6 +127,67 @@ test('the row is found again when the table was sorted anew, and not guessed whe
   for (const f1 of ['Home |', 'Home | -', 'HOME | ']) assert.deepEqual(changedValues(score(''), score('4'), STRAP, list, { f1 }), { values: { f1: 'Home | 4' }, kept: [] });
   assert.throws(() => changedValues(PLAYERS, [PLAYERS[0], PLAYERS[1]], STRAP, link, held), /"9" is not one row/);
   assert.throws(() => changedValues(PLAYERS, [...PLAYERS, ['9', 'Another', 'Coach']], STRAP, link, held), /"9" is not one row/);
+});
+
+test('a graphic stays with the person when the ranks change', () => {
+  const ranks = (head, ...rows) => [[head, 'Name', 'Role'], ...rows];
+  const before = (head) => ranks(head, ['1', 'Ana', '10'], ['2', 'Ben', '8'], ['3', 'Kim', '5']);
+  const next = (head) => ranks(head, ['1', 'Ben', '14'], ['2', 'Ana', '12'], ['3', 'Kim', '9']);
+  const go = (link, one, two) => { const said = followedRow(one, two, STRAP, link); return { ...said, values: valuesFrom(two, STRAP, { row: said.row }) }; };
+  const chosen = (rows, at) => ({ row: fill(rows, STRAP).rows[at].mark });
+  // A rank is no name. A number is kept too, and is the new one after that.
+  assert.deepEqual(chosen(before('Rank'), 0).row, { column: 'Name', value: 'Ana' });
+  for (const head of ['Rank', '#', 'Nr']) assert.deepEqual(go(chosen(before(head), 0), before(head), next(head)).values, { f0: 'Ana', f1: '12' });
+  assert.deepEqual(followedRow(before('#'), next('#'), STRAP, chosen(before('#'), 0)), { row: { column: '#', value: '2', who: { column: 'Name', value: 'Ana' } } });
+  // The table is newer than the connection: nothing in it is taken for hers.
+  assert.throws(() => valuesFrom(next('#'), STRAP, chosen(before('#'), 0)), /"Ana" is not one row/);
+  // Corrected beside its number, and followed. Gone, and somebody that was there before has the number.
+  const jersey = ranks('Nr', ['7', 'Ana', 'Host'], ['9', 'Ben', 'Guest'], ['4', 'Kim', 'Guest']);
+  assert.deepEqual(followedRow(jersey, ranks('Nr', ['9', 'Ben', 'Guest'], ['7', 'Anna', 'Host']), STRAP, chosen(jersey, 0)), { row: { column: 'Nr', value: '7', who: { column: 'Name', value: 'Anna' } }, was: 'Ana', now: 'Anna', there: false });
+  assert.throws(() => followedRow(before('#'), ranks('#', ['1', 'Ben', '14'], ['2', 'Kim', '9']), STRAP, chosen(before('#'), 0)), /"Ana" is not one row/);
+  assert.throws(() => go(chosen(before('Rank'), 0), before('Rank'), ranks('Rank', ['1', 'Ben', '14'])), /"Ana" is not one row/);
+  // Gone for a while, and then somebody else has the number.
+  const gap = ranks('#', ['1', 'Ben', '14'], ['2', 'Kim', '9']);
+  assert.throws(() => followedRow(gap, gap, STRAP, chosen(before('#'), 0)), /"Ana" is not one row/);
+  // Two of one name elsewhere change nothing for her. Two of her own name: a jersey tells them apart, a rank does not.
+  const kims = (head, ...at) => ranks(head, [at[0], 'Ana', '10'], [at[1], 'Kim', '8'], [at[2], 'Kim', '5']);
+  assert.deepEqual(go(chosen(kims('#', '1', '2', '3'), 0), kims('#', '1', '2', '3'), ranks('#', ['1', 'Kim', '9'], ['2', 'Ana', '8'], ['3', 'Kim', '5'])).values, { f0: 'Ana', f1: '8' });
+  assert.deepEqual(chosen(kims('#', '1', '2', '3'), 1).row, { cells: ['2', 'Kim', '8'] });
+  assert.deepEqual(chosen(kims('#', '7', '9', '4'), 1).row, { column: '#', value: '9' });
+  const one = chosen(before('#'), 2);
+  assert.throws(() => followedRow(before('#'), kims('#', '1', '2', '3'), STRAP, one), /"Kim" is not one row/);
+  assert.equal(go(chosen(jersey, 2), jersey, kims('Nr', '7', '9', '4')).values.f1, '5');
+});
+
+test('a rank that an agent wrote down holds, and tells who has it now', () => {
+  const before = [['Rank', 'Name', 'Role'], ['1', 'Ana', '10'], ['2', 'Ben', '8']];
+  const after = [before[0], ['1', 'Ben', '14'], ['2', 'Ana', '12']];
+  const link = { row: { column: 'Rank', value: '1' } };
+  assert.deepEqual(followedRow(before, after, STRAP, link), { ...link, was: 'Ana', now: 'Ben', there: true });
+  assert.deepEqual(followedRow(before, [before[0], ['1', 'Ana', '99']], STRAP, link), link);
+});
+
+test('the name counts, and not the country or whatever else is read first', () => {
+  const rows = [['Rank', 'Role', 'Name'], ['1', 'Finland', 'Ana'], ['2', 'Sweden', 'Ben']];
+  const about = { ...STRAP, fields: [STRAP.fields[1], STRAP.fields[0]] };
+  assert.deepEqual(fill(rows, about).rows[0].mark, { column: 'Name', value: 'Ana' });
+  // With no such heading it is what the person reads when choosing.
+  assert.deepEqual(fill([['Time', 'Programme'], ['19:00', 'News'], ['20:00', 'Sport']], STRAP, { columns: { f0: 'Programme' } }).rows[1].mark, { column: 'Programme', value: 'Sport' });
+  // A heading that stands there twice names no column.
+  assert.equal(fill([['Nr', 'Name', 'Team', 'Team'], ['1', 'Ana', 'A', 'B'], ['2', 'Ben', 'B', 'A']], STRAP).rows[0].mark.who.column, 'Name');
+});
+
+test('an error in the row or among the names is noticed where the person stands now', async () => {
+  const { row } = fill([['#', 'Name', 'Role'], ['1', 'Ana', '10'], ['2', 'Ben', '8']], STRAP).rows.map(({ mark }) => ({ row: mark }))[0];
+  const broken = (rows, ...cells) => ({ broken: { rows, cells: cells.map(([at, col]) => ({ row: at, col, at: '' })) } });
+  assert.equal(await isUnknown(broken([['#', 'Name', 'Role'], ['1', 'Ben', '14'], ['2', 'Ana', '']], [2, 2]), STRAP, { row }), true);
+  assert.equal(await isUnknown(broken([['#', 'Name', 'Role'], ['1', 'Ben', ''], ['2', 'Ana', '12']], [1, 2]), STRAP, { row }), false);
+  assert.equal(await isUnknown(broken([['#', 'Name', 'Role'], ['1', 'Ben', '14'], ['2', '', '12']], [2, 1]), STRAP, { row }), true);
+  // Her name was corrected in the same reading that has an error beside it.
+  const shirts = [['#', 'Name', 'Role'], ['7', 'Ana', '10'], ['9', 'Ben', '8']];
+  const [{ mark }] = fill(shirts, STRAP).rows;
+  assert.equal(await isUnknown(broken([shirts[0], ['7', 'Anna', ''], shirts[2]], [1, 2]), STRAP, { row: mark }, shirts), true);
+  assert.equal(await isUnknown(broken([shirts[0], ['7', 'Anna', '11'], ['9', 'Ben', '']], [2, 2]), STRAP, { row: mark }, shirts), false);
 });
 
 test('rows that no column tells apart are known by all their cells', () => {

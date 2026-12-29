@@ -50,6 +50,7 @@ function model() {
   it.answer = async ([command, ...args], { onLine } = {}) => {
     it.asked.push([command, ...args]);
     if (command === 'whoami') return it.account ? { ok: true, loggedIn: true, url: 'https://studio', key: { prefix: signIn() }, account: { id: it.account } } : { ok: false, loggedIn: false };
+    if (command === 'logout') { const was = it.account; it.account = null; return { ok: true, revoked: it.may, forgotten: true, source: was ? 'file' : undefined }; }
     if (command === 'productions' && !args.length) return it.may ? { ok: true, productions: it.mine().toReversed().slice(0, it.most).map(({ id, name, team, published }) => ({ id, name, updatedAt: '2026-12-27T10:00:00Z', published: Boolean(published), onAir: ['Secret'], ...(team && { team }) })), ...(it.mine().length > it.most && { more: it.mine().length - it.most }) } : { ok: false, error: 'This key may not read your productions. Run `noacg login` again and allow reading your productions.' };
     if (command === 'productions') return { ok: true, production: { graphics: it.mine().find(({ id }) => id === args[0]).graphics.map(({ name }) => ({ name, fields: [{ id: 'f0', title: 'Name' }] })) } };
     if (command === 'status') { const known = it.operations.get(args[0]); return known?.key === signIn() ? { ok: true, receipt: receipt(known) } : { ok: false, reason: 'not-found' }; }
@@ -101,7 +102,7 @@ function creator(studio, more = {}) {
   const folder = path.join(root, `project-${count += 1}`);
   const scratch = path.join(root, `scratch-${count}`);
   const graphics = [{ name: 'strap', title: 'Strap', width: 1920, height: 1080 }, { name: 'clock', title: 'Clock', width: 1920, height: 1080 }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }];
-  const state = { cannot: [], checks: {} };
+  const state = { cannot: [], checks: {}, entries: [], steps: [], agents: [] };
   const bench = {
     project: { id: `p${count}`, name: 'Evening', folder, ...more }, graphics,
     graphic: (name) => ({ folder: path.join(folder, name) }), view: async () => state, marks: async () => ({}), keepChecks: async () => {},
@@ -183,6 +184,86 @@ test('an old project knows only the name of its rundown', async () => {
   // The list on the screen is older than that.
   news.name = 'Renamed';
   assert.equal((await one.plan(old, { repeat: 'add' })).plan.production.id, news.id);
+});
+
+test('the account is named, and what went to another one is not offered', async () => {
+  const studio = model();
+  const one = creator(studio);
+  assert.equal((await one.add(NEW('News'))).ok, true);
+  const mine = await one.actions.account();
+  assert.deepEqual(mine, { signedIn: true, address: null, waits: null }, 'and not the mark');
+  assert.equal(one.actions.wentlast(false).last.name, 'News');
+  const { account } = studio;
+  assert.deepEqual(await one.actions.signoutstudio(), { ok: true, confirmed: true });
+  assert.deepEqual(await one.actions.account(), { signedIn: false });
+  studio.account = 'somebody else';
+  await one.actions.account();
+  assert.equal(one.actions.wentlast(false).last, null);
+  studio.account = account;
+  await one.actions.account();
+  assert.equal(one.actions.wentlast(false).last.name, 'News');
+  // What an older Creator kept does not say whose it was.
+  delete one.bench.project.added.account;
+  studio.account = 'somebody else';
+  await one.actions.account();
+  assert.equal(one.actions.wentlast(false).last.name, 'News');
+});
+
+test('while an adding has no answer, in any project, the account stays', async () => {
+  const studio = model();
+  const one = creator(studio);
+  studio.lose = 'after';
+  assert.ok((await one.add(NEW('News'))).unconfirmed);
+  const other = { id: 'other', name: 'Later', folder: one.folder };
+  const { project } = one.bench;
+  Object.assign(one.bench, { project: other, projects: { list: async () => [other, project] } });
+  assert.equal((await one.actions.account()).waits, 'Evening');
+  await assert.rejects(one.actions.signoutstudio(), /has not confirmed an adding from “Evening” yet/);
+  await assert.rejects(one.actions.signinstudio(true), /“Evening”/);
+  assert.ok(studio.account);
+  assert.equal(studio.asked.some(([command]) => ['login', 'logout'].includes(command)), false);
+  // The same person can always sign in again, and once it is known both are there.
+  await one.actions.signinstudio();
+  one.bench.project = project;
+  assert.equal((await one.actions.settle()).ok, true);
+  assert.equal((await one.actions.account()).waits, null);
+  assert.equal((await one.actions.signoutstudio()).ok, true);
+});
+
+test('an adding gives up a sign-in that still waits in the browser', async () => {
+  const studio = model();
+  const one = creator(studio);
+  const { answer } = studio;
+  let gaveUp = false;
+  studio.answer = (args, options) => (args[0] !== 'login' ? answer(args, options) : new Promise((resolve) => { const end = () => { gaveUp = true; resolve({ ok: false }); }; if (options.signal.aborted) end(); else options.signal.addEventListener('abort', end); }));
+  one.restart();
+  const signing = one.actions.signinstudio(true);
+  assert.equal((await one.add(NEW('News'))).ok, true);
+  assert.deepEqual([gaveUp, await signing], [true, { signedIn: false }]);
+  assert.equal(studio.library.length, 2);
+  // Pressed twice, the first one is given up.
+  gaveUp = false;
+  const [again, last] = [one.actions.signinstudio(true), one.actions.signinstudio(true)];
+  assert.deepEqual([await again, gaveUp], [{ signedIn: false }, true]);
+  await one.add(NEW('Late'));
+  await last;
+  // Signed out, and the page in the browser signs nobody in any more.
+  gaveUp = false;
+  const open = one.actions.signinstudio(true);
+  await one.actions.signoutstudio();
+  assert.deepEqual([await open, gaveUp], [{ signedIn: false }, true]);
+});
+
+test('an adding of another account says so, and the person can still look', async () => {
+  const studio = model();
+  const one = creator(studio);
+  studio.lose = 'after';
+  await one.add(NEW('News'));
+  studio.account = 'somebody else';
+  const { unconfirmed } = await one.actions.settle();
+  assert.equal(unconfirmed.asks, true);
+  assert.match(unconfirmed.error, /sent with another account/);
+  assert.equal((await one.actions.looked(true)).ok, true);
 });
 
 test('the list of rundowns says nothing of the project, and nothing of what is on air', async () => {

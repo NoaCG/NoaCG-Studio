@@ -172,3 +172,78 @@ test('ladder: three typed lines air as three, a break-free value paints the same
   assert.ok(got.most.height <= got.most.ceiling + 0.5, `inside the room's height (${got.most.height} of ${got.most.ceiling})`);
   assert.ok(got.most.over.includes('f1'), 'reported too long, as anything past 55% is');
 });
+
+// A Photoshop file says which of its lines begin at a typed Return (assets/psd/toSvg.ts).
+test('drawn breaks: a list whose file states them keeps them, at a leading tighter than its size', async () => {
+  const own = await browser.newPage({ viewport: { width: 1100, height: 500 } });
+  const names = ['Anna Koskinen', 'Johan Berg', 'Leena Aalto', 'Maya Lindholm'];
+  const lines = names.map((name, i) => `<tspan x="85" y="${150 + i * 26}" data-noacg-line="${i ? 'break' : ''}">${name}</tspan>`).join('');
+  await own.setContent(PAGE.replace(/<text .*<\/text>/s, `<text x="85" y="150" font-size="34" id="f1">${lines}</text>`));
+  await own.addScriptTag({ content: FIT });
+  const got = await own.evaluate(() => {
+    const el = document.getElementById('f1');
+    const painted = () => [...el.querySelectorAll('tspan')].map((t) => t.textContent);
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    const first = painted();
+    const steps = [...el.querySelectorAll('tspan')].slice(1).map((t) => parseFloat(t.getAttribute('dy')));
+    const value = window.svgFitValue(el);
+    el.textContent = 'One\nTwo';
+    window.refitSvgText();
+    const typed = painted();
+    el.textContent = value;
+    window.refitSvgText();
+    return { first, steps, value, typed, again: painted() };
+  });
+  await own.close();
+  assert.deepEqual(got.first, names);
+  assert.deepEqual(got.steps, [26, 26, 26]);
+  assert.equal(got.value, names.join('\n'));
+  assert.deepEqual(got.typed, ['One', 'Two']);
+  assert.deepEqual(got.again, names);
+});
+
+test('drawn breaks: a list with a wider gap ends where it was drawn to end', async () => {
+  const own = await browser.newPage({ viewport: { width: 1100, height: 500 } });
+  const lines = [150, 230, 270, 310].map((y, i) => `<tspan x="85" y="${y}" data-noacg-line="${i ? 'break' : ''}">Name ${i}</tspan>`).join('');
+  await own.setContent(PAGE.replace(/<text .*<\/text>/s, `<text x="85" y="150" font-size="34" id="f1">${lines}</text>`));
+  await own.addScriptTag({ content: FIT });
+  const steps = await own.evaluate(() => {
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    return [...document.querySelectorAll('#f1 tspan')].slice(1).map((t) => parseFloat(t.getAttribute('dy')));
+  });
+  await own.close();
+  assert.ok(Math.abs(steps.reduce((a, b) => a + b, 0) - 160) < 1, String(steps));
+});
+
+/** A kept block on a plate, and where it stands with each value: [top of its first line's em, size]. */
+async function keptOn(ys, said, values) {
+  const own = await browser.newPage({ viewport: { width: 1100, height: 500 } });
+  const lines = ys.map((y, i) => `<tspan x="85" y="${y}" data-noacg-line="${i ? 'break' : ''}">Name ${i}</tspan>`).join('');
+  await own.setContent(PAGE.replace(/<text .*<\/text>/s, `<rect x="60" y="50" width="900" height="400" fill="#333"/><text x="85" y="${ys[0]}" font-size="30" id="f1">${lines}</text>`));
+  await own.addScriptTag({ content: `var NOACG_LAYOUT = { version: 1, rules: [], lines: [{ el: 'f1', ${said} nudge: 'file' }] };\n${FIT}` });
+  const got = await own.evaluate((vals) => {
+    const el = document.getElementById('f1');
+    const first = () => el.getStartPositionOfChar(0).y;
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    return [[first(), parseFloat(getComputedStyle(el).fontSize)], ...vals.map((v) => {
+      el.textContent = v;
+      window.refitSvgText();
+      return [first(), parseFloat(getComputedStyle(el).fontSize)];
+    })].map(([y, size]) => [Math.round(y), size]);
+  }, values);
+  await own.close();
+  return got;
+}
+
+test('a kept title of two lines low in its plate stands as drawn, and rises only by a line it gains', async () => {
+  assert.deepEqual(await keptOn([360, 400], '', ['A\nB\nC']), [[360, 30], [320, 30]]);
+});
+
+test('a kept list in the middle or low in its plate keeps its first line and has room for more names', async () => {
+  const names = (n) => Array.from({ length: n }, (_, i) => `Name ${i}`).join('\n');
+  assert.deepEqual(await keptOn([200, 240, 280, 320], "h: 'start', v: 'top',", [names(2), names(6)]), [[200, 30], [200, 30], [200, 30]]);
+  assert.deepEqual(await keptOn([240, 280, 320, 360], "h: 'start', v: 'top',", [names(5)]), [[240, 30], [240, 30]]);
+});

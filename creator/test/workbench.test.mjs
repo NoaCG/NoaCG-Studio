@@ -6,8 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cutShort, lastOn } from '../app/ui/ends.mjs';
 import { AgentSession, modelsIn, firstModel } from '../src/session.mjs';
+import { Stage } from '../src/stage.mjs';
 import { foundIn, Workbench } from '../src/workbench.mjs';
+import { until as waitUntil } from './until.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
 const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
@@ -64,12 +67,11 @@ async function open(options) {
   return id;
 }
 const read = (...name) => fs.readFileSync(path.join(project, ...name), 'utf8');
-async function until(what) {
-  for (let left = 200; !await what(); left -= 1) {
-    assert.ok(left, 'it did not happen');
-    await wait(20);
-  }
-}
+/** How far each Creator got is told with a wait that ends without what it waited for. */
+const until = (what) => waitUntil(what, () => Promise.all([...new Set([bench, ...others])].map(async (one) => {
+  const { state, waiting, notice, entries } = await one.view();
+  return { state, waiting, notice, last: entries?.slice(-3) };
+})));
 /** Says yes to whatever is asked until the message is through. */
 async function answerAll(sent) {
   let through = false;
@@ -328,7 +330,7 @@ test('undo does not take back what another program did without saying so', async
 test('nothing is edited or undone while the agent works or asks', async () => {
   await open();
   const sent = bench.send(`Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`);
-  for (let left = 200; !(await bench.view()).waiting.length; left -= 1) { assert.ok(left); await wait(20); }
+  await until(async () => (await bench.view()).waiting.length);
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
   await bench.undo();
   const { notice, undo, state, waiting } = await bench.view();
@@ -478,7 +480,8 @@ test('a message written while the agent works goes out afterwards, unless it is 
   await bench.send('Four');
   await third;
   const said = (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
-  assert.deepEqual(said, ['Explain in about', 'Three', 'Two', 'Four']);
+  assert.deepEqual(said, ['Explain in about', 'Three', 'Four'], 'and neither is a later message that went well');
+  assert.deepEqual((await bench.view()).later.map(({ text, held }) => [text, held]), [['Two', true]]);
 });
 
 test('two messages sent one after the other stay in their order, however long the first takes to get ready', async () => {
@@ -491,18 +494,67 @@ test('two messages sent one after the other stay in their order, however long th
   assert.deepEqual((await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['First', 'Second']);
 });
 
-test('a message written after a stop goes out by itself, before what waited', async () => {
+test('a message written after a stop goes out by itself, and what waited goes only when the person sends it', async () => {
   await open();
   const first = bench.send('Explain in about');
   await until(async () => (await bench.view()).state === 'working');
-  await bench.send('Before');
+  for (const text of ['Before', 'And', 'Last']) await bench.send(text);
+  assert.deepEqual((await bench.view()).later.map(({ held }) => held), [false, false, false]);
   const stopped = bench.stop();
   await bench.send('Instead');
   await stopped;
   await first;
-  const { entries, later } = await bench.view();
-  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['Explain in about', 'Instead', 'Before']);
-  assert.deepEqual(later, []);
+  const said = async () => (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  assert.deepEqual(await said(), ['Explain in about', 'Instead']);
+  const { later, runs } = await bench.view();
+  assert.deepEqual([later.map(({ text, held }) => [text, held]), runs[0].later], [[['Before', true], ['And', true], ['Last', true]], 0]);
+  // One that is sent while the agent works goes when its turn comes. The others stay.
+  const again = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.sendWaiting(later[1].id);
+  assert.deepEqual((await bench.view()).later.map(({ held }) => held), [true, false, true]);
+  const stops = bench.stop();
+  assert.deepEqual((await bench.view()).later.map(({ held }) => held), [true, true, true], 'a second stop holds it again');
+  await Promise.all([stops, again]);
+  await bench.sendWaiting(later[1].id);
+  assert.deepEqual([(await said()).at(-1), (await bench.view()).later.map(({ text }) => text)], ['And', ['Before', 'Last']]);
+});
+
+test('what waits stays after a fault and after a new start, and a stop does not wait for the disk', async () => {
+  const id = await open();
+  const said = async () => (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  const waits = async () => (await bench.view()).later.map(({ text, held }) => [text, held]);
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('Red');
+  const back = fullDisk();
+  try { await bench.stop(); } finally { back(); }
+  await first;
+  assert.deepEqual(await waits(), [['Red', true]]);
+  await bench.end();
+  bench = make();
+  let session;
+  const { connect } = bench;
+  bench.connect = async (request) => { session = await connect(request); return session; };
+  await bench.findAgents();
+  await bench.open(id);
+  await bench.send('Hello');
+  assert.deepEqual([await said(), await waits()], [['Explain in about', 'Hello'], [['Red', true]]]);
+  // The program of the agent ends in the middle.
+  const lost = bench.send('Explain in about 1500 words');
+  await until(async () => (await bench.view()).entries.at(-1).type === 'agent');
+  await bench.send('Green');
+  await session.kill();
+  await lost;
+  await bench.send('Hello');
+  assert.deepEqual([await said(), await waits()], [['Explain in about', 'Hello', 'Explain in about 1500 words', 'Hello'], [['Red', true], ['Green', true]]]);
+  // A project that nobody looks at goes on with its own.
+  const works = bench.send('Hello');
+  await bench.send('Blue');
+  await bench.close();
+  await works;
+  await bench.open(id);
+  assert.deepEqual([(await said()).slice(-2), (await waits()).length], [['Hello', 'Blue'], 2]);
 });
 
 test('a message is not lost when Creator is closed just then, and a waiting one is sent by hand', async () => {
@@ -690,6 +742,102 @@ test('what is written and not sent is there after the next start', async () => {
   assert.equal((await bench.view()).draft, '');
 });
 
+test('what was typed below a picture is kept with its project, also right before it is closed and on a full disk', async () => {
+  const id = await open();
+  const { opened } = bench.typedIn('strap');
+  const said = (value) => ({ f0: { value, was: 'Anna' } });
+  bench.keepTyped(id, 'strap', said('B'));
+  bench.keepTyped(id, 'strap', said('Bo'));
+  bench.keepTyped(id, 'clock', { f0: { value: '', was: '10:00' } });
+  await bench.close();
+  // The last words come when it was left already.
+  bench.keepTyped(id, 'strap', said('Bob'));
+  await bench.open(id);
+  assert.deepEqual(bench.typedIn('strap').fields, said('Bob'));
+  assert.deepEqual(bench.typedIn('clock').fields, { f0: { value: '', was: '10:00' } });
+  assert.notEqual(bench.typedIn('strap').opened, opened);
+  // The disk is full, and has room again when Creator is closed.
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  projects.update = async () => { throw new Error('ENOSPC'); };
+  bench.keepTyped(id, 'strap', said('Carl'));
+  await until(async () => (await bench.view()).notice?.includes('could not be saved'));
+  projects.update = update;
+  bench.keepTyped(id, 'clock', {});
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.deepEqual([bench.typedIn('strap').fields, bench.typedIn('clock').fields], [said('Carl'), {}]);
+  // Closed and opened again while nothing can be written: they are said to wait, and are still there.
+  const third = bench.projects;
+  const write = third.update.bind(third);
+  third.update = async (of, change) => { if (change.typed) throw new Error('EBUSY'); return write(of, change); };
+  bench.keepTyped(id, 'strap', said('Dan'));
+  await bench.close();
+  assert.match((await bench.view()).notice, /What you typed below the picture could not be saved/);
+  await bench.open(id);
+  assert.match((await bench.view()).notice, /What you typed below the picture could not be saved/);
+  assert.deepEqual(bench.typedIn('strap').fields, said('Dan'));
+  third.update = write;
+  bench.keepTyped(id, 'clock', { f0: { value: '9:00', was: '10:00' } });
+  await bench.end();
+  // A record that no panel could read counts for nothing.
+  const { typed } = await third.update(id, {});
+  await third.update(id, { typed: { ...typed, bug: { f0: null, f1: { value: 'x' } }, other: 'no' } });
+  bench = make();
+  await bench.open(id);
+  assert.deepEqual(['strap', 'clock', 'bug', 'other'].map((name) => bench.typedIn(name).fields), [said('Dan'), { f0: { value: '9:00', was: '10:00' } }, {}, {}]);
+});
+
+test('words whose write failed late never come over the newer ones', async () => {
+  const id = await open();
+  const said = (value) => ({ f0: { value, was: 'Anna' } });
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  let refuse;
+  projects.update = (of, change) => {
+    if (!change.typed || refuse) return update(of, change);
+    return new Promise((resolve, reject) => { refuse = () => reject(new Error('EBUSY')); });
+  };
+  bench.keepTyped(id, 'strap', said('Old'));
+  await until(() => refuse);
+  bench.keepTyped(id, 'strap', said('New'));
+  // The time in which the newer words would go to the disk as well.
+  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  refuse();
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.deepEqual(bench.typedIn('strap').fields, said('New'));
+});
+
+test('the words typed below versions go with the one that is chosen, and come back with its undo', async () => {
+  const id = await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
+  for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  const said = (value) => ({ f0: { value, was: 'Anna' } });
+  const all = () => ['strap', 'strap-version-2', 'strap-version-3'].map((name) => bench.typedIn(name).fields.f0?.value);
+  // What a panel remembers belongs to its address. Another one starts with the words that are kept here.
+  const addresses = new Set();
+  const anew = () => { const { origin } = bench.graphics.find(({ name }) => name === 'strap'); assert.ok(!addresses.has(origin), 'the panel remembers other words'); addresses.add(origin); };
+  anew();
+  bench.keepTyped(id, 'strap', said('one'));
+  bench.keepTyped(id, 'strap-version-2', said('two'));
+  bench.keepTyped(id, 'strap-version-3', said('three'));
+  await bench.keepVersion('strap-version-2');
+  anew();
+  assert.deepEqual(all(), ['two', undefined, undefined]);
+  await bench.undo();
+  anew();
+  assert.deepEqual(all(), ['one', 'two', 'three']);
+  await bench.redo();
+  anew();
+  assert.deepEqual(all(), ['two', undefined, undefined]);
+  await bench.undo();
+  await bench.keepVersion('strap');
+  assert.deepEqual(all(), ['one', undefined, undefined]);
+});
+
 test('a graphic is renamed, colored and removed by hand, and undo brings all of it back', async () => {
   await open();
   const page = PAGE.replace('<head>', '<head><title>Strap</title>').replace('{"DataFields"', '{"description":"Strap","DataFields"');
@@ -775,6 +923,66 @@ test('a version that takes the place of the original takes its cues along', asyn
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), was);
 });
 
+test('a stop holds what was sent right before it, and one of long ago holds nothing', async () => {
+  const id = await open();
+  const said = async () => (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  const waits = async () => (await bench.view()).later.map(({ text, held }) => [text, held]);
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  // Still on its way, as with a large picture beside it.
+  const { take } = bench.own;
+  let read;
+  bench.own.take = async (...of) => { await new Promise((resolve) => { read = resolve; }); return take.apply(bench.own, of); };
+  const second = bench.send('Second');
+  await until(() => read);
+  await bench.stop();
+  bench.own.take = take;
+  read();
+  await Promise.all([first, second]);
+  assert.deepEqual([await said(), await waits()], [['Explain in about'], [['Second', true]]]);
+  // The models of an agent are asked for: that is no answer, and what is written meanwhile goes.
+  await bench.close();
+  await bench.open(id);
+  const third = bench.send('Third');
+  await bench.send('Fourth');
+  await third;
+  assert.deepEqual([(await said()).slice(1), await waits()], [['Third', 'Fourth'], [['Second', true]]]);
+});
+
+test('a graphic that was left on a full disk counts as unfinished until a message changes it', async () => {
+  const entries = [{ type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap'], kept: 'a' }, { type: 'done', agent: 'codex', end: 'stopped' }, { type: 'trouble' }];
+  const why = (name) => { const last = lastOn({ entries, steps: ['a', 'b'] }, name); return last && cutShort(last, 'Codex'); };
+  assert.equal(why('strap'), 'It was stopped');
+  entries.push({ type: 'done', agent: 'codex', end: 'end_turn', changed: [] });
+  assert.equal(why('strap'), 'It was stopped');
+  entries.push({ type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap'], kept: 'b' });
+  assert.deepEqual([why('strap'), why('clock')], [null, 'It was stopped']);
+});
+
+test('how the work on a version ended goes with it when it is chosen, and back with its undo', async () => {
+  const id = await open();
+  for (const n of [1, 2]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  await answerAll(bench.send('Write strap-version-1/index.html: <b>one</b>'));
+  await answerAll(bench.send('Write strap-version-2/index.html: <b>two</b>'));
+  const ends = async (...names) => { const view = await bench.view(); return names.map((name) => { const last = lastOn(view, name); return last && cutShort(last, 'Codex'); }); };
+  const stopped = (await bench.view()).entries.findLast(({ type }) => type === 'done');
+  stopped.end = 'stopped';
+  assert.deepEqual(await ends('strap', 'strap-version-1', 'strap-version-2'), [null, null, 'It was stopped']);
+  await bench.keepVersion('strap-version-2');
+  assert.deepEqual(await ends('strap'), ['It was stopped']);
+  await bench.undo();
+  assert.deepEqual(await ends('strap', 'strap-version-1', 'strap-version-2'), [null, null, 'It was stopped']);
+  await bench.redo();
+  // It is kept with the conversation.
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual(await ends('strap'), ['It was stopped']);
+  await answerAll(bench.send('Write strap/index.html: <b>whole</b>'));
+  assert.deepEqual(await ends('strap'), [null]);
+  await bench.undo();
+  assert.deepEqual(await ends('strap'), ['It was stopped'], 'the message that finished it was taken back');
+});
+
 test('one of three versions is kept under the name they share, as one step of undo', async () => {
   await open();
   await answerAll(bench.send('A clock', [], true));
@@ -851,7 +1059,7 @@ test('the agent hears of an empty canvas, and which graphic is on the picture, a
   const count = (words) => heard().split(words).length - 1;
   const first = bench.send('Think longer', [], false, { on: 'strap' });
   await until(async () => (await bench.view()).state === 'working');
-  await bench.send('The results', [], false, { fresh: true });
+  await bench.send('The results', [], false, { fresh: true, on: 'strap' });
   await bench.send('Hello', [], false, { on: 'gone' });
   assert.deepEqual((await bench.view()).later.map(({ fresh }) => fresh), [true, undefined]);
   await answerAll(first);
@@ -861,6 +1069,8 @@ test('the agent hears of an empty canvas, and which graphic is on the picture, a
   assert.equal(count('opened an empty canvas'), 1);
   const { entries, graphics } = await bench.view();
   assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ fresh }) => fresh), [undefined, true, undefined]);
+  // "Try again" means the same graphic.
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ on }) => on), ['strap', 'strap', 'gone']);
   assert.deepEqual(graphics.map(({ name }) => name), ['reporter', 'results', 'strap']);
   // Parts that somebody points at say it better.
   await answerAll(bench.send('Hello', [{ graphic: 'strap', selector: '#f0', text: 'Maya' }], false, { on: 'strap' }));

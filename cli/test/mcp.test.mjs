@@ -169,6 +169,7 @@ const TERMINAL_ONLY = {
   // whether or not it touches a font, and adding a font is a once-per-brand step the skill runs in a
   // terminal. A server started with --root offers it (mcp-root.test.mjs): its agent may have none.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
+  psd: 'converts somebody\'s file once, before scaffold --svg, which a server without --root does not offer either (mcp-root.test.mjs)',
   productions: 'reads the logged-in account for an agent with a terminal, as profile does; the schema is at its ceiling',
   sheet: 'writes a spreadsheet for a person to fill in, once per graphic; the schema is at its ceiling',
   operate: 'needs a person at the open production page to allow it, and remembers what was read between presses; the schema is at its ceiling',
