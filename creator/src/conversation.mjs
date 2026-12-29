@@ -463,6 +463,13 @@ export class Conversation {
     if (step && were.length) this.#byHand = Object.fromEntries([...Object.entries(this.#byHand), [step.at, were]].slice(-this.history.keep));
     return this.#keepWithout(names);
   }
+  /** One of several versions took the name of the graphic. How the work on it ended goes with it. */
+  async chose(from, to, step) {
+    const done = this.entries.findLast(({ type }) => type === 'done');
+    if (!done || !step || from === to) return;
+    this.#tell(done, { chose: [...done.chose ?? [], { at: step.at, from, to }] });
+    await this.#save().catch(() => { /* the next save takes it along */ });
+  }
   /** A step was taken back or brought back, and with it the templates that it made into graphics. */
   async moved(step, way) {
     const finished = this.#byHand[step.at] ?? this.entries.findLast(({ kept }) => kept === step.at)?.finished ?? [];

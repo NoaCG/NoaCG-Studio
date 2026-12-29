@@ -20,9 +20,10 @@ export function studioAnswers(root) {
     scratch: path.join(root, 'data', 'studio'),
     reach: async () => true,
     answer: async ([command, ...args], { onLine } = {}) => {
-      if (command === 'whoami') return { ok: true, loggedIn: signedIn, ...(signedIn && { url: 'https://noacg.studio', account: { id: 'a1' }, key: { prefix: 'k' } }) };
+      if (command === 'whoami') return { ok: true, loggedIn: signedIn, ...(signedIn && { url: 'https://noacg.studio', account: { id: 'a1', email: 'anna@example.org' }, key: { prefix: 'k' } }) };
       if (command === 'login') { onLine('https://noacg.studio/app?agent=1'); signedIn = true; return { ok: true }; }
-      if (command === 'productions') return args.length ? { ok: true, production: { graphics: [{ name: 'lower-third', fields: [{ id: 'f0', title: 'Name' }, { id: 'f9', title: 'Company' }] }] } } : { ok: true, productions: Object.values(is).map(({ id, name, published = false }) => ({ id, name, published, updatedAt: '2026-12-27T10:00:00Z', ...(name === 'Morning show' && { team: 'Sports' }) })) };
+      if (command === 'logout') { const was = signedIn; signedIn = false; return { ok: true, revoked: false, forgotten: was, ...(was && { source: 'file' }) }; }
+      if (command === 'productions') return args.length ? { ok: true, production: { graphics: [{ name: 'lower-third', fields: [{ id: 'f0', title: 'Guest', type: 'textfield' }, { id: 'f9', title: 'Company' }] }], rundown: [{ graphic: 'lower-third', values: { f0: 'Maya' } }] } } : { ok: true, productions: Object.values(is).map(({ id, name, published = false }) => ({ id, name, published, updatedAt: '2026-12-27T10:00:00Z', ...(name === 'Morning show' && { team: 'Sports' }) })) };
       const at = args.indexOf('--production');
       if (at < 0) {
         const folders = args.filter((one) => path.isAbsolute(one));

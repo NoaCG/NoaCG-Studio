@@ -11,7 +11,7 @@ const isNamed = (one, { name, upright }) => !one.id && one.upright === upright &
 /** The rundown where the graphics of one shape went last, or null. */
 export const lastOf = (project, upright) => {
   const { production, page, added } = (upright ? project?.upright : project) ?? {};
-  return production ? { id: added?.id ?? null, name: production, page, upright: Boolean(upright), at: added?.at, graphics: added?.graphics ?? {} } : null;
+  return production ? { id: added?.id ?? null, name: production, page, upright: Boolean(upright), at: added?.at, graphics: added?.graphics ?? {}, ...(added?.account && { account: added.account }) } : null;
 };
 
 /** Every rundown that got something from this project, the last one of each shape first. An older Creator kept
@@ -28,19 +28,27 @@ export function rundownsOf(project) {
   ];
 }
 
+/** The same for one account: what is known to belong to another one is not offered. */
+export const lastFor = (project, upright, account) => {
+  const last = lastOf(project, upright);
+  return last?.account && account && last.account !== account ? null : last;
+};
+
 /** What to keep when graphics went to a rundown. The last one of its shape is this one then.
+ *  @param {string | null} [account] whose it is, as a mark; null when Studio did not say
  *  @param {{ id?: string, name: string, url?: string }} went @param {Record<string, object>} graphics by their folders */
-export function wentTo(project, upright, went, graphics, at) {
+export function wentTo(project, upright, went, graphics, at, account = null) {
   const all = rundownsOf(project);
   const was = went.id && all.find(({ id }) => id === went.id);
   // Without an id nothing of the one before may stay beside the new name.
-  const added = went.id ? { id: went.id, at, graphics: { ...(was && was.graphics), ...graphics } } : null;
+  const whose = account ?? (was && was.account);
+  const added = went.id ? { id: went.id, at, graphics: { ...(was && was.graphics), ...graphics }, ...(whose && { account: whose }) } : null;
   const to = { production: went.name, page: went.url, added };
   return {
     ...(upright ? { upright: to } : to),
     // Without an id a rundown stays known by its name, until one of that name has its id.
     named: all.filter((one) => !one.id && !isNamed(one, { name: went.name, upright })).map(({ name, page, upright: tall }) => ({ name, page, upright: tall })),
-    rundowns: { ...Object.fromEntries(all.filter(({ id }) => id).map(({ id, ...one }) => [id, one])), ...(added && { [went.id]: { name: went.name, page: went.url, upright, at, graphics: added.graphics } }) },
+    rundowns: { ...Object.fromEntries(all.filter(({ id }) => id).map(({ id, ...one }) => [id, one])), ...(added && { [went.id]: { name: went.name, page: went.url, upright, at, graphics: added.graphics, ...(whose && { account: whose }) } }) },
   };
 }
 

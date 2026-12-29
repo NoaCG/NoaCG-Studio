@@ -11,15 +11,16 @@ import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor,
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
-import { inLibrary, inLibraryNow, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
+import { cutShort, lastOn } from './ui/ends.mjs';
+import { inLibrary, inLibraryNow, lastFor, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
 
 const HOME = 'https://noacg.studio/app';
 
 /** Upright graphics have a production of their own: one production has one picture, and that would become
  *  a square as large as both. So a project remembers up to two. */
 const isUpright = ({ width, height }) => height > width;
-const pageOf = (project, upright) => { const { page } = lastOf(project, upright) ?? {}; return /^https?:\/\//.test(page) ? page : null; };
-const inStudio = (project, upright) => (pageOf(project, upright) ? { production: seen(lastOf(project, upright).name) } : null);
+const pageOf = (project, upright, whose) => { const { page } = lastFor(project, upright, whose) ?? {}; return /^https?:\/\//.test(page) ? page : null; };
+const inStudio = (project, upright, whose) => (pageOf(project, upright, whose) ? { production: seen(lastOf(project, upright).name) } : null);
 const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `“${seen(name)}”`));
 /** Every text in it, so that each character of it can be seen. */
 const readable = (value) => (typeof value === 'string' ? seen(value) : Array.isArray(value) ? value.map(readable) : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, readable(one)])) : value);
@@ -68,6 +69,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   /** What is being added now, by the project. One project adds one thing at a time. */
   const adding = new Map();
   let page = null;
+  /** The account that Studio named last, as a mark. While none is known nothing is held back for it. */
+  let whose = null;
   /** The stinger that is being drawn: { graphic, frames, stop }. */
   let drawing = null;
   /** The sounds for the stingers, by the graphic's folder: { file, own }. `own`: it lies with the graphic, and the
@@ -109,6 +112,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ...own.filter(({ name, title }) => checks[name] === 'fault' && !missed.includes(title.trim())).map(({ name, title }) => ({ name, title, why: 'fault' })),
     ];
   };
+  /** The ones whose agent did not come to its end. They can go all the same: the person reads it first. */
+  const unfinished = (going, state) => going.flatMap(({ name, title }) => {
+    const last = lastOn(state, name);
+    const why = last && cutShort(last, state.agents.find(({ id }) => id === last.agent)?.name ?? 'The agent');
+    return why ? [{ title: seen(title), why }] : [];
+  });
   /** What the person reads about them, and the messages that ask for them. */
   const aboutHeld = (held, file, going, all) => {
     const [missed, broken, faulty] = ['missing', 'broken', 'fault'].map((which) => held.filter(({ why }) => why === which).map(({ title }) => title));
@@ -132,7 +141,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const all = project?.[REMEMBERED.sent];
     await bench.rememberFor(id, {
       // Studio's own names for what is there now, to find it again later. Only the person's own graphics change no rundown.
-      ...(went && (ok || done || about) && wentTo(project, upright, went, about?.graphics, at)),
+      ...(went && (ok || done || about) && wentTo(project, upright, went, about?.graphics, at, about?.account)),
       // What is in a rundown is among the person's graphics too.
       ...(about?.account !== undefined && (reason !== 'deleted' || about.library) && inLibraryNow(project, about.account, about.graphics, at, about.updates)),
       ...(about?.equipment && went?.id && { [REMEMBERED.equipment]: { id: went.id, name: went.name } }),
@@ -159,7 +168,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     // Closed and opened again in the meantime, it is another object.
     const project = bench.project?.id === id ? bench.project : was;
     if (result.unconfirmed && !result.done) return { ok: false, ...open(last ?? {}, { error: result.error }) };
-    if (result.asks) return { ok: false, ...open(last, { asks: true }) };
+    if (result.asks) return { ok: false, ...open(last, { asks: true, ...(result.error && { error: result.error }) }) };
     if (result.unconfirmed) return result;
     await landed(id, project, upright, result, last);
     const { about: _, refused, changed, ...told } = result;
@@ -242,7 +251,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ...(file && { equipment: { upright, hasWide, taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true }, sent: project[REMEMBERED.sent] ?? {} }),
       ...(asked.repeat === 'update' || asked.repeat === 'add' ? { repeat: asked.repeat } : {}),
     };
-    return { project, upright, file, marks, held, going, what, target };
+    return { project, upright, file, marks, held, going, short: unfinished(going, state), what, target };
   };
   /** Those that the person wants there without the ones that are held back, or what to read before that. */
   const goingOf = (asked, held, file, all) => {
@@ -257,25 +266,25 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const [state, marks] = await Promise.all([bench.view(), bench.marks()]);
     const held = heldBack(null, undefined, { ...state, show: null });
     const { going, titles, stop } = goingOf(asked, held, null, []);
-    return { stop, marks, held, going, what: { project: project.folder, library: true, graphics: going.map(({ name }) => name), titles } };
+    return { stop, marks, held, going, short: unfinished(going, state), what: { project: project.folder, library: true, graphics: going.map(({ name }) => name), titles } };
   };
   const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
   /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue,
    *  what was typed below the pictures and the files of the graphics. So a press on it is a press on these and on no later ones. */
-  const keyOf = async (project, { graphics, production }, held, show, typed) => createHash('sha256')
-    .update(JSON.stringify([production, held, show, typed, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
+  const keyOf = async (project, { graphics, production }, { held, short }, show, typed) => createHash('sha256')
+    .update(JSON.stringify([production, held, short, show, typed, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
 
   /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
   const before = async (asked) => {
     const mine = turn += 1;
-    const { stop, project, file, held, going, what, library } = await prepare(asked);
+    const { stop, project, file, held, going, short, what, library } = await prepare(asked);
     if (library) return planLibrary(asked, mine, project, library);
     if (stop) return stop;
     const show = beforehand(file, what);
-    const key = await keyOf(project, what, held, show, await typedOf(project, going));
+    const key = await keyOf(project, what, { held, short }, show, await typedOf(project, going));
     // Only its rows can be moved by this one: there is no plan yet that could be added.
     if (mine === turn) planned = { id: project.id, file, show };
-    return { show: readable(show), key, ...without(held) };
+    return { show: readable(show), key, ...(short.length && { short }), ...without(held) };
   };
 
   /** What stood below a picture when its panel was last on the screen, by the address of its preview. That one is new
@@ -315,7 +324,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   /** What would go to the person's own graphics. Studio is asked only whose they are: the summary is made here, from the
    *  copy that would go. What went before stays out of it, until the person wants it again.
    *  @param {{ repeat?: 'add' }} asked */
-  const planLibrary = async (asked, mine, project, { stop, marks, held, going, what }) => {
+  const planLibrary = async (asked, mine, project, { stop, marks, held, going, short, what }) => {
     if (stop) return stop;
     const told = await studio.plan(what);
     if (!told.library) return told;
@@ -324,7 +333,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const some = graphics.filter(({ state }) => again || state !== 'there').map(({ name }) => name);
     if (mine === turn) planned = { id: project.id, project, upright: false, marks, file: null, cues: [], more: { graphics: some, again: again && graphics.some(({ state }) => state === 'there') } };
     const typed = Object.keys(await typedOf(project, going.filter(({ name }) => some.includes(name))));
-    return { ...told, id: some.length ? told.id : null, library: graphics.map(({ name, title, state, at, before: was }) => ({ name, title: seen(title), state, ...(at && { at }), ...(was && { before: seen(was) }), goes: some.includes(name) })), typed, ...without(held) };
+    return { ...told, id: some.length ? told.id : null, library: graphics.map(({ name, title, state, at, before: was }) => ({ name, title: seen(title), state, ...(at && { at }), ...(was && { before: seen(was) }), goes: some.includes(name) })), typed, ...(short.length && { short }), ...without(held) };
   };
 
   /** What stands between the person's choice and what Studio would do with it, or null. */
@@ -355,7 +364,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
 
   const plan = async (asked, second = false) => {
     const mine = turn += 1;
-    const { stop, project, upright, file, marks, held, going, what, target, library } = await prepare(asked);
+    const { stop, project, upright, file, marks, held, going, short, what, target, library } = await prepare(asked);
     if (library) return planLibrary(asked, mine, project, library);
     if (stop) return stop;
     const typed = await typedOf(project, going);
@@ -375,14 +384,14 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     // Whether the answer is about a new production, and just the one that the person read about before the press. The
     // copy was made after the press, so the files are looked at again. `add` compares them with the copy.
     const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
-    const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, held, says, typed) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
+    const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, { held, short }, says, typed) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const had = told.plan?.production.id && rundownsOf(project).find(({ id }) => id === told.plan.production.id);
     const renamed = had ? renamedSince(had.graphics, going) : [];
     const known = file ? project[REMEMBERED.still] ?? [] : [];
     const now = known.length ? Object.fromEntries(await Promise.all(going.map(async ({ name, title }) => [title, await bench.valuesOf(name).catch(() => null)]))) : {};
     const still = stillOld(file, known, now).map(({ label, text }) => ({ label: seen(label), text: seen(text) }));
     return {
-      ...told, ...(told.plan && { plan: readable(told.plan), lost: readable(told.lost) }), typed: stay, ...(follow.length && { follow }), ...(says && { asSeen }),
+      ...told, ...(told.plan && { plan: readable(told.plan), lost: readable(told.lost), ...(told.meant && { meant: readable(told.meant) }) }), typed: stay, ...(short.length && { short }), ...(follow.length && { follow }), ...(says && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
       ...without(held),
       ...(renamed.length && { renamed }),
@@ -398,13 +407,40 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
     return path.basename(file);
   };
+  /** Where an adding goes on or waits for its answer, or null. It can be found again only with the sign-in that sent it. */
+  const waitsIn = async () => {
+    // One that the person took off the list, or whose folder is gone, would keep the account for good. When it comes back
+    // and another account is signed in, that is said, and the person can still look.
+    const all = (await bench.projects.list()).filter(({ missing: gone }) => !gone);
+    const one = all.find(({ id }) => adding.has(id)) ?? all.find(pendingOf);
+    return one ? seen(one.name) : null;
+  };
+  const mayChange = async () => {
+    const waits = await waitsIn();
+    if (waits !== null) throw new Error(`Studio has not confirmed an adding from “${waits}” yet. Open that project and press “Add to Studio” first.`);
+  };
+  /** The sign-in that waits in the browser. An adding gives it up, since it would take the account away in the middle, and so does a sign-out. */
+  let login = null;
+  const giveUp = async () => {
+    login?.stop.abort();
+    await login?.done.catch(() => {});
+  };
+  /** Nothing that was looked at with one account goes on with another. */
+  const another = (mark) => { if (mark !== whose) { whose = mark; onChange(); } };
+
   return {
     /** Before the window closes. */
     end: () => drawing?.stop.abort(),
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, spx, drawing: drawing && { graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
+    also: () => ({ studio: able, spx, drawing: drawing && { graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
     actions: {
-      account: () => studio.account(),
+      /** Who is signed in. The address goes to the list below “Add to Studio” and nowhere else. `waits`: the project whose
+       *  adding has no answer yet, so the account stays until it has one. */
+      account: async () => {
+        const { mark = null, ...told } = await studio.account();
+        another(mark);
+        return { ...told, ...(told.signedIn && { waits: await waitsIn() }) };
+      },
       /** What stands below the picture of a graphic now, told by its panel: see `nowShown` for `told`.
        *  @param {string} origin the address of the panel. One of a project that was closed since is not known any more */
       values: (origin, told) => {
@@ -416,13 +452,33 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const gone = bench.project?.id === id && !bench.graphics.some((graphic) => graphic.name === name);
         if (id && !gone && told?.byHand) bench.keepTyped(id, name, Object.fromEntries(Object.entries(told.byHand).map(([field, { value, was }]) => [field, { value: typeof value === 'string' ? unstarted(value) : value, was }])));
       },
-      signinstudio: () => { offered.clear(); return studio.signIn((address) => { page = address; }).finally(() => { page = null; }); },
+      /** @param {boolean} [change] to another account. The one of now stays until the new one is there */
+      signinstudio: async (change) => {
+        login?.stop.abort();
+        const mine = { stop: new AbortController() };
+        login = mine;
+        const work = async () => {
+          if (change === true) await mayChange();
+          offered.clear();
+          return studio.signIn((address) => { page = address; }, mine.stop.signal);
+        };
+        mine.done = work().finally(() => { if (login === mine) { page = null; login = null; } });
+        return mine.done;
+      },
+      /** Takes back Creator's own sign-in. */
+      signoutstudio: async () => {
+        await mayChange();
+        await giveUp();
+        const told = await studio.signOut();
+        if (told.ok) { offered.clear(); planned = null; another(null); }
+        return told;
+      },
       /** The page of the sign-in once more, for a browser that did not open or was closed. */
       signinpage: () => (page ? openPage(page) : undefined),
       /** Where the graphics of this shape went last, and an adding whose answer is not known. From this computer alone. */
       wentlast: (upright) => {
         const now = () => {
-          const last = lastOf(bench.project, upright === true);
+          const last = lastFor(bench.project, upright === true, whose);
           const sending = pendingOf(bench.project);
           return { last: last && { id: last.id, name: last.name, seen: seen(last.name) }, ...(sending && open(sending)) };
         };
@@ -465,6 +521,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       addtostudio: async (which) => {
         const { id, project, upright, marks, more, going = [], typed = {} } = planned ?? {};
         if (!project || id !== bench.project?.id) throw new Error('Look at what will be added first.');
+        await giveUp();
         // It takes a while, and another project can be open by the end.
         return once(id, String(which), async () => {
           // What goes along is what was typed when the person looked.
@@ -492,7 +549,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       lookinstudio: () => openPage(pendingOf(bench.project)?.url ?? HOME),
       /** The rundown where the graphics of this shape went last, with the panel open that has “Publish”, the link for OBS
        *  and its steps (src/app/router.ts). */
-      openstudio: (upright) => { const at = pageOf(bench.project, upright === true); return at ? openPage(at.replace(/#\/production\/[^/?#]+$/, '$&/obs')) : undefined; },
+      openstudio: (upright) => { const at = pageOf(bench.project, upright === true, whose); return at ? openPage(at.replace(/#\/production\/[^/?#]+$/, '$&/obs')) : undefined; },
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
