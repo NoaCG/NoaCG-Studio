@@ -2796,6 +2796,10 @@ export function ledgerDrift(remote, localVersions) {
 /** Whether every finding on a file is a removal the guard could read. */
 export const onlyRemoves = (m) => m.findings.every((f) => f.verdict === 'dangerous' && f.reasons.every((r) => r.id === 'drop' || r.id === 'revoke'));
 
+/** A cleanup that only removes is held until its proof and a person's `--allow`; the push goes past
+ *  it. Every other blocked file refuses the whole push. */
+export const heldForProof = (m) => isCleanup(m) && onlyRemoves(m);
+
 /** Decide the whole push without changing anything - so a caller, and the test, can read the plan. */
 export async function plan({ ref, token, allow = new Set(), live = new Set() }) {
   const remote = (await query(ref, token, 'select version, name from supabase_migrations.schema_migrations'))
@@ -2829,7 +2833,7 @@ export async function plan({ ref, token, allow = new Set(), live = new Set() }) 
   for (const m of migrations) m.needsAllow = m.blocked && !allow.has(m.version);
   // A cleanup waits days for its proof, so the removals a person accepts with `--allow` hold that
   // file (liveHold) instead of refusing every other one meanwhile. Any other finding is refused now.
-  const blocked = migrations.filter((m) => m.needsAllow && (!isCleanup(m) || live.has(m.version) || !onlyRemoves(m)));
+  const blocked = migrations.filter((m) => m.needsAllow && (live.has(m.version) || !heldForProof(m)));
   return {
     status: blocked.length ? 'refused' : 'ready',
     migrations,
