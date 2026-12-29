@@ -455,6 +455,8 @@ Check: `scripts/playout-status.test.mjs`; `e2e/live-dock-layout.spec.ts` at ever
   Outs and All out never are.
 - Known limit: a dock opened before the show is published on another device learns it with the record, about
   15 seconds later.
+- Known limit: a sign-in that takes over 6 seconds reads as signed out until it is done, and a dock that is
+  signed out opens as before.
 
 Check: `scripts/live-dock.test.mjs`; `scripts/graphic-verbs.test.mjs`; `e2e/live-dock-layout.spec.ts`;
 `e2e/configured/dock-cards.spec.ts` (answer held, answer refused); `e2e/configured/publish-guard.spec.ts`.
