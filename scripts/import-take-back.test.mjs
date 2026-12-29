@@ -75,13 +75,39 @@ test('a refusal while the pack fills the production takes both back', async () =
   assert.deepEqual([showsIn(), graphicsIn()], [[], []]);
 });
 
-test('storage that refuses the removal too: the message says what is left, and nothing points at a graphic that is gone', async () => {
-  refuses = (k, v) => k === SHOWS && (v.includes('"Two"') || v.includes('"deleted":true'));
-  await assert.rejects(save(SET, 'Set', NEW), /storage is full.* The unfinished production “Evening” is still on Home\.$/);
-  assert.deepEqual(showsIn(), [['Evening', ['One']]]);
-  assert.deepEqual(graphicsIn(), ['One']);
+test('a set is two writes however many graphics it has, and nobody is shown a production half made', async () => {
+  const mine = shows.createShowNamed('Mine');
+  const writes = [], seen = [];
+  refuses = (k) => { writes.push(k); return false; };
+  const look = () => seen.push(showsIn().map(([name, pool]) => `${name} ${pool.length}`));
+  globalThis.window = new EventTarget();
+  window.addEventListener('spx-data-changed', look);
+  let inside;
+  try {
+    const show = await save(SET, 'Set', NEW, undefined, { finish: (id) => {
+      shows.setShowLoudnessTarget(id, -20);
+      // Two edits that go onto the stored list again as they land, as a pack's data connections do.
+      shows.setFieldBindings(id, [{ graphic: 'One', fieldId: 'f0', path: 'home.name' }]);
+      shows.setFieldBindings(id, [{ graphic: 'Two', fieldId: 'f0', path: 'away.name' }]);
+      inside = showsIn();
+    } });
+    assert.deepEqual(shows.loadShows().find((s) => s.id === show.id), JSON.parse(JSON.stringify(show)));
+    assert.equal(show.loudnessTarget, -20);
+    assert.deepEqual(Object.keys(show.bindings), ['One', 'Two']);
+  } finally { delete globalThis.window; }
+  assert.deepEqual(writes, [GRAPHICS, SHOWS]);
+  assert.deepEqual(seen, [['Mine 0'], ['Mine 0', 'Evening 3']]);
+  assert.deepEqual(inside, [['Evening', ['One', 'Two', 'Three']]], 'the build sees its own production only');
+  assert.ok(shows.loadShows().some((s) => s.id === mine.id));
+});
 
-  stored.clear();
+test('two graphics of one name in a set, and one the library has, each get a name of their own', async () => {
+  library.createGraphic(template('One'), { name: 'One' });
+  await save([template('One'), template('Two'), template('One')], 'Set', NEW);
+  assert.deepEqual(graphicsIn(), ['One', 'One 2', 'One 3', 'Two']);
+});
+
+test('storage that refuses the removal too: the message says what is left', async () => {
   refuses = (k, v) => (k === SHOWS && v.includes('Evening')) || (k === GRAPHICS && v.includes('"deleted":true'));
   await assert.rejects(save(SET, 'Set', NEW), /New graphics still in the library: 3\.$/);
   assert.deepEqual(showsIn(), []);
@@ -110,26 +136,30 @@ test('a graphic that was in the library before is never removed', async () => {
   assert.deepEqual(library.loadGraphics(), before);
 });
 
-test('a production or a graphic somebody changed meanwhile stays', async () => {
-  // The refusal is known at once here, so the edit is made right behind it.
-  const failing = (edit) => save(SET, 'Set', NEW, undefined, { finish: (id) => {
-    queueMicrotask(() => { tick(); edit(id); });
-    throw new Error('Refused.');
-  } });
-  await assert.rejects(failing((id) => shows.setShowLoudnessTarget(id, -20)), /^Error: Refused\. The unfinished production “Evening” is still on Home\.$/);
-  assert.deepEqual([showsIn(), graphicsIn()], [[['Evening', ['One', 'Two', 'Three']]], ['One', 'Three', 'Two']]);
+test('a production deleted while the set goes into it is said, and its graphics are taken back', async () => {
+  const mine = shows.createShowNamed('Mine');
+  const going = save(SET, 'Set', { kind: 'existing', id: mine.id }, undefined, { finish: (id) => shows.deleteShow(id) });
+  await assert.rejects(going, { message: 'That show no longer exists.' });
+  assert.deepEqual([showsIn(), graphicsIn()], [[], []]);
+});
 
-  stored.clear();
-  await assert.rejects(failing(() => library.updateGraphic(library.loadGraphics().find((g) => g.name === 'Two').id, { folder: 'Mine' })), /New graphics still in the library: 1\.$/);
+// The graphics are stored when `save` first waits, so what is done right after the call is somebody's
+// own work on them before the production is refused.
+const failing = () => save(SET, 'Set', NEW, undefined, { finish: () => { throw new Error('Refused.'); } });
+
+test('a graphic somebody changed meanwhile stays', async () => {
+  const going = failing();
+  tick();
+  library.updateGraphic(library.loadGraphics().find((g) => g.name === 'Two').id, { folder: 'Mine' });
+  await assert.rejects(going, /New graphics still in the library: 1\.$/);
   assert.deepEqual([showsIn(), graphicsIn()], [[], ['Two']]);
 });
 
 test('a graphic that another production uses by now stays', async () => {
   const mine = shows.createShowNamed('Mine');
-  await assert.rejects(save(SET, 'Set', NEW, undefined, { finish: () => {
-    const two = library.loadGraphics().find((g) => g.name === 'Two');
-    shows.addGraphicToShow(mine.id, two.template, { graphicId: two.id });
-    throw new Error('Refused.');
-  } }), { message: 'Refused.' });
+  const going = failing();
+  const two = library.loadGraphics().find((g) => g.name === 'Two');
+  shows.addGraphicToShow(mine.id, two.template, { graphicId: two.id });
+  await assert.rejects(going, { message: 'Refused.' });
   assert.deepEqual([showsIn(), graphicsIn()], [[['Mine', ['Two']]], ['Two']]);
 });
