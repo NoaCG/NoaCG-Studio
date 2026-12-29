@@ -1938,7 +1938,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     record ? serverFilesKey(record.id, null, record.cues ?? [], record.playoutItems ?? [], true, 0) : null;
   const playoutRelevance = relevantPlayout({ configured: playoutConfigured(relevanceSettings), casparOn });
   /** Prepare for Live's own publish, set once `publishNow` exists below. */
-  const preparePublishRef = useRef<() => Promise<HeldVersion | null>>(async () => null);
+  const preparePublishRef = useRef<ReturnType<typeof publishActions>['publishNow']>(async () => null);
   const prepareFlow = usePrepareForLive({
     showId: show?.id ?? null,
     presence: livePresence,

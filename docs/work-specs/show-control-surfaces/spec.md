@@ -352,4 +352,6 @@ dashboard stays on paper.
   chips use the studio's names (`pin-strip`, `pin-chip`, `pin-play`, `pin-out`, `data-live`) and
   the left-out line is `pin-left-out`. A chip's Play is the controller's Take to program of that
   cue with the values it holds there (the controller has no separate saved copy: its live presses
-  live in the same values), and Out is greyed while the cue is not up.
+  live in the same values), and Out is greyed while the cue is not up. Since #4685 a pinned cue
+  whose Play stands on its graphic's live card has no chip, and a chip says its state in words
+  (`pin-state`).
