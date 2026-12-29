@@ -93,6 +93,17 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await page.getByTestId('sample-no').click();
   await expect(ask(page)).toHaveCount(0);
 
+  // A held Enter on the button asks once and never answers.
+  await page.getByTestId('verb-take').focus();
+  await page.keyboard.down('Enter');
+  await expect(ask(page)).toBeVisible();
+  await read(page);
+  for (let n = 0; n < 3; n++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(ask(page)).toBeVisible();
+  expect(await airLog(page, slug)).toBe('');
+  await page.getByTestId('sample-no').click();
+
   // The button's double click asks once, and the next SPACE is the yes. One right after it takes nothing off.
   await page.getByTestId('verb-take').dblclick();
   await expect(ask(page)).toBeVisible();
@@ -112,7 +123,15 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await expect(rows(page).first()).toContainText('ON AIR');
   await expect(ask(page)).toHaveCount(0);
 
-  // F3: the yes takes the cue it asked about, wherever the selection is. F10: Out goes at once meanwhile.
+  // F3: the yes takes the cue it asked about, wherever the selection is. F10: an Out goes at once meanwhile,
+  // and one of its own graphic ends it.
+  await select(page, 1);
+  await page.keyboard.press('Space');
+  await expect(ask(page)).toBeVisible();
+  await select(page, 0);
+  await page.keyboard.press('0');
+  await expect(rows(page).first()).not.toContainText('ON AIR');
+  await expect(ask(page)).toHaveCount(0);
   await select(page, 1);
   await page.keyboard.press('Space');
   await expect(ask(page)).toBeVisible();
@@ -157,6 +176,29 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await expect(page.getByTestId('production-note')).toContainText('had just gone on air');
   await expect(rows(page).nth(2)).toContainText('ON AIR');
   await other.close();
+
+  // F14: a question before a delete stands. The Take's question takes its place, and nothing is deleted.
+  await page.waitForTimeout(800);
+  await select(page, 2);
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('removal-ask')).toBeVisible();
+  await select(page, 3);
+  await page.keyboard.press('Space');
+  await expect(ask(page)).toBeVisible();
+  await expect(page.getByTestId('removal-ask')).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(4);
+
+  // F13: the press that only goes to PREVIEW asks nothing.
+  await page.evaluate(async () => (await __noacgImport('/src/model/prefs.ts')).savePrefs({ spaceMode: 'preview-then-take' }));
+  await page.reload();
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 60_000 });
+  await select(page, 3);
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
+  await page.waitForTimeout(500);
+  await expect(ask(page)).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(ask(page)).toBeVisible();
 });
 
 test('the dock, Operate and the phone page ask in the place of their note', async ({ page }) => {
@@ -234,6 +276,19 @@ test('a folder asks once for all it takes, One by one at the step; a panel is no
   await expect(other.getByTestId('live-cue-chip')).not.toContainText('nothing on air');
   await expect(ask(page)).toHaveCount(0);
   await other.close();
+  // The next cue leaves the folder while its question stands: the yes takes nothing, and nothing off.
+  await page.waitForTimeout(800);
+  await holdFolder();
+  await page.keyboard.press('Space');
+  await expect(ask(page)).toBeVisible();
+  const before = await airLog(page, slug);
+  await page.evaluate(async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.takeCuesOutOfFolders(id, [m.loadShows().find((s) => s.id === id)!.cues![1].id]);
+  }, id);
+  await page.getByTestId('sample-yes').click();
+  await expect(page.getByTestId('production-note')).toContainText('has changed since the question');
+  expect(await airLog(page, slug)).toBe(before);
   await page.getByTestId('verb-out-all').click();
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
 

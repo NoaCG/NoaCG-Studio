@@ -59,6 +59,15 @@ export const SAMPLE_ANSWER_MS = 700;
 export const sameTake = (a: SampleTarget, b: SampleTarget) =>
   a.id === b.id && a.cueIds.length === b.cueIds.length && a.cueIds.every((id, i) => id === b.cueIds[i]);
 
+/** The names of a question that still stand: what a Take would air of them now, nobody having said yes. */
+export const sampleStands = (ask: SampleAsk, now: SampleAsk['named']): SampleAsk['named'] =>
+  ask.named.filter((a) => now.some((n) => n.cueId === a.cueId && plain(n.name) === plain(a.name)));
+
+/** Whether an Out ends the question: of its cue, its folder, or the graphic of a cue it named.
+ *  `graphicOf` answers null for a cue that is gone. */
+export const outEndsAsk = (ask: SampleAsk, of: { cueId?: string | null; folderId?: string | null; graphic?: string | null }, graphicOf: (cueId: string) => string | null): boolean =>
+  (!!of.folderId && ask.id === of.folderId) || ask.named.some((n) => n.cueId === of.cueId || (!!of.graphic && graphicOf(n.cueId) === of.graphic));
+
 const answerKey = (cueId: string, name: string) => JSON.stringify([cueId, plain(name)]);
 
 /** What the page remembers of its answers, and the question that stands. */

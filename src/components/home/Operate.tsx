@@ -79,7 +79,8 @@ export default function Operate({ name, published, connection, monitors, text, s
         {!published && <span className="operate-state" data-testid="operate-unpublished">Not published</span>}
         {connection && <span className="operate-state status-bad" data-testid="operate-connection">{connection}</span>}
         {/* The page's own words, in a place that never changes size: no control moves for them. */}
-        {question || <span className={`operate-note ${note?.startsWith('✓') ? 'status-ok' : 'status-bad'}`} role="status" title={note ?? undefined} data-testid="production-note">{note}</span>}
+        {question}
+        {(!question || (note && !note.startsWith('✓'))) && <span className={`operate-note ${note?.startsWith('✓') ? 'status-ok' : 'status-bad'}`} role="status" title={note ?? undefined} data-testid="production-note">{note}</span>}
         {stillSending && (
           <button type="button" onClick={onStopSending} data-testid="stop-sending">Stop sending</button>
         )}

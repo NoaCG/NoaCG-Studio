@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { createSampleAsks, sampleNameOf } = await import('../src/control/sampleName.ts');
+const { createSampleAsks, outEndsAsk, sampleNameOf, sampleStands } = await import('../src/control/sampleName.ts');
 const strap = [{ key: 'f0', sample: 'Alexandra Riva' }, { key: 'f1', sample: 'Chief Correspondent' }];
 const none = () => false;
 const of = (values, follows = none, fields = strap) => sampleNameOf(fields, (key) => values[key], follows);
@@ -62,4 +62,20 @@ test('a yes is remembered for that cue and that name', () => {
   assert.equal(asks.unanswered('a', 'Marcus Chen'), true);
   assert.equal(asks.unanswered('b', 'Alexandra Riva'), true);
   assert.equal(asks.unanswered('a', null), false);
+});
+
+test('an Out of what it asks about ends the question, and a cue that is gone never stops an Out', () => {
+  const folder = { kind: 'folder', id: 'f', cueIds: ['a', 'b'], show: 's', named: [named[0], { cueId: 'b', name: 'Marcus Chen' }] };
+  const graphicOf = (id) => (id === 'b' ? 'Strap' : null);
+  assert.equal(outEndsAsk(folder, { graphic: 'Bug' }, graphicOf), false);
+  assert.equal(outEndsAsk(folder, { graphic: 'Strap' }, graphicOf), true);
+  assert.equal(outEndsAsk(folder, { cueId: 'a' }, graphicOf), true);
+  assert.equal(outEndsAsk(folder, { folderId: 'f' }, graphicOf), true);
+  assert.equal(outEndsAsk(ask, { cueId: 'z', graphic: null, folderId: null }, graphicOf), false);
+});
+
+test('a question stands for the names that would still air, the first of them first', () => {
+  const two = { ...ask, named: [named[0], { cueId: 'b', name: 'Marcus Chen' }] };
+  assert.deepEqual(sampleStands(two, [{ cueId: 'b', name: 'marcus chen' }]), [two.named[1]]);
+  assert.deepEqual(sampleStands(two, [{ cueId: 'a', name: 'Maija Virta' }]), []);
 });

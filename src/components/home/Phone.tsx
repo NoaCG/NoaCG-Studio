@@ -89,7 +89,8 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
       </main>
       {!instead && (
         <footer className="phone-foot" ref={pageFoot}>
-          {question || <p className={`status-${line?.tone ?? 'ok'}`} role="status" data-testid="phone-line">{line?.text}</p>}
+          {question}
+          {(!question || (line && line.tone !== 'ok')) && <p className={`status-${line?.tone ?? 'ok'}`} role="status" data-testid="phone-line">{line?.text}</p>}
           {locked && <HoldButton className="primary phone-unlock" prefix="Hold to " label="unlock" disabled={unlockOff} onHold={onUnlock} testId="phone-unlock" />}
         </footer>
       )}

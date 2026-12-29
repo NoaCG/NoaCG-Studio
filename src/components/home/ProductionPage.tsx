@@ -411,7 +411,7 @@ import { publishActions, publishFacts, publishedFacts, useProductionPublish } fr
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
 import SampleNameQuestion from './SampleNameQuestion';
-import { createSampleAsks, pressMade, sampleAired, sampleMark, sampleNameOf, sameTake, type SampleAsk, type SampleTarget } from '../../control/sampleName';
+import { createSampleAsks, pressMade, sampleAired, outEndsAsk, sampleMark, sampleNameOf, sampleStands, sameTake, type SampleAsk, type SampleTarget } from '../../control/sampleName';
 import { removalCues } from '../../control/removalAir';
 import { partOut } from '../../control/removalRun';
 import { useFolderCollapse } from './useFolderCollapse';
@@ -5931,17 +5931,21 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // its cues: another page may have removed them, and an Undo that brings them back is not asked.
   const removal = authoring.removalAsk?.showId === show.id && removalCues(authoring.removalAsk, cues).length > 0 ? authoring.removalAsk : null;
   if (authoring.removalAsk && !removal) authoring.setRemovalAsk(null);
-  /** The cues of these that viewers would see with our sample name, and nobody said yes to yet. */
-  const sampleNamed = (cueIds: readonly string[]): SampleAsk['named'] =>
+  /** The cues of these that viewers would see with our sample name. */
+  const samplesIn = (cueIds: readonly string[]): SampleAsk['named'] =>
     !hostedSlug || practised !== null ? [] : cueIds.flatMap((cueId) => {
       const cue = cues.find((c) => c.id === cueId);
       const name = cue && isGraphicCue(cue) && !cueOnAirNow(cue) ? sampleOf(cue, cueDraft.view(cue).values) : null;
-      return name && sampleAsks.unanswered(cueId, name) ? [{ cueId, name }] : [];
+      return name ? [{ cueId, name }] : [];
     });
+  /** Those that nobody said yes to yet. */
+  const sampleNamed = (cueIds: readonly string[]) => samplesIn(cueIds).filter((n) => sampleAsks.unanswered(n.cueId, n.name));
   // It goes by itself once it asks about nothing: the name was typed, the cue is up or gone, or a question
   // before a delete is the newer one.
-  const asksSample = sampleAsk && sampleAsk.show === show.id && !removal && !(phone && phoneState.locked)
-    && sampleNamed(sampleAsk.named.map((n) => n.cueId)).some((n) => sampleAsk.named.some((a) => a.cueId === n.cueId && a.name === n.name)) ? sampleAsk : null;
+  const askStands = sampleAsk && sampleAsk.show === show.id && !removal && !(phone && phoneState.locked)
+    && (sampleAsk.kind === 'take' || sampleAsk.kind === 'play' || folders.some((f) => f.id === sampleAsk.id))
+    ? sampleStands(sampleAsk, sampleNamed(sampleAsk.named.map((n) => n.cueId))) : [];
+  const asksSample = askStands.length > 0 ? sampleAsk : null;
   if (sampleAsk && !asksSample) setSampleAsk(null);
   /** Before a Take of this page's own operator leaves, and before anything marks it: `held` while it asks,
    *  `yes` when it is the second press, which answers. */
@@ -5956,17 +5960,24 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       setSampleAsk({ ...target, show: show.id, named });
       return 'held';
     }
-    if (does === 'yes') sampleAsks.said(asksSample!);
-    setSampleAsk(null);
+    if (does === 'yes') {
+      sampleAsks.said(asksSample!);
+      setSampleAsk(null);
+    }
     return does;
   };
   const cueTarget = (cue: ShowCue, kind: 'take' | 'play'): SampleTarget | null => (isGraphicCue(cue) ? { kind, id: cue.id, cueIds: [cue.id] } : null);
-  /** What a folder's Take would take, or its next step; null for one that is refused, which says why itself. */
-  const folderTarget = (folder: ShowFolder, kind: 'folder' | 'step'): SampleTarget | null => {
-    if (kind === 'folder') return takeBlockerFor(folder) ? null : { kind, id: folder.id, cueIds: (rundown.members.get(folder.id) ?? []).map((c) => c.id) };
+  /** The cues a folder's Take would take, or the one of its next step. */
+  const folderTakes = (folder: ShowFolder, kind: 'folder' | 'step'): string[] => {
+    if (kind === 'folder') return (rundown.members.get(folder.id) ?? []).map((c) => c.id);
     const next = stepOf(folder.id);
-    const cue = next.kind === 'take' ? cues.find((c) => c.id === next.cueId) : undefined;
-    return cue && !stepBlocker(cue) ? { kind, id: folder.id, cueIds: [cue.id] } : null;
+    return next.kind === 'take' ? [next.cueId] : [];
+  };
+  /** The same as a press asks about it; null for one that is refused, which says why itself. */
+  const folderTarget = (folder: ShowFolder, kind: 'folder' | 'step'): SampleTarget | null => {
+    const cueIds = folderTakes(folder, kind);
+    const cue = kind === 'step' ? cues.find((c) => c.id === cueIds[0]) : undefined;
+    return (kind === 'folder' ? takeBlockerFor(folder) : !cue || stepBlocker(cue)) ? null : { kind, id: folder.id, cueIds };
   };
   /** A device cue's edit: its Send test waits for it, and is not sent when it was not saved. */
   const writeDeviceCue: typeof writeRundown = (...edit) => {
@@ -6198,7 +6209,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   /** An Out of what the question is about ends it. */
   const outEndsSample = (of: TakeParty) => {
-    if (asksSample && (asksSample.id === of.folderId || asksSample.named.some((n) => n.cueId === of.cueId || (!!of.graphic && cueGraphicName(cues.find((c) => c.id === n.cueId)!) === of.graphic)))) setSampleAsk(null);
+    const graphicOf = (cueId: string) => { const cue = cues.find((c) => c.id === cueId); return cue && isGraphicCue(cue) ? cueGraphicName(cue) : null; };
+    if (asksSample && outEndsAsk(asksSample, of, graphicOf)) setSampleAsk(null);
   };
   const partyOf = (cue: ShowCue): TakeParty => ({ cueId: cue.id, graphic: isGraphicCue(cue) ? cueGraphicName(cue) : null, folderId: cue.folderId });
   /** A graphic, as the cue it has on air. */
@@ -6266,13 +6278,15 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const asked = askSample(target, press?.at);
       if (asked === 'held') return;
       if (asked === 'yes') answered = true;
-      if (decision.do === 'out' || decision.do === 'out-and-stage') outEndsSample({ graphic: selectedGraphic });
-      if (decision.do === 'folder-out' || decision.do === 'folder-out-and-stage') outEndsSample({ folderId: decision.folderId });
     }
+    if (decision.do === 'out' || decision.do === 'out-and-stage') outEndsSample({ graphic: selectedGraphic });
+    if (decision.do === 'folder-out' || decision.do === 'folder-out-and-stage') outEndsSample({ folderId: decision.folderId });
     /** A panel has no page to ask on: its Take goes, and the page says what aired. */
-    const byPanel = press?.panel && target ? sampleNamed(target.cueIds) : [];
+    const byPanel = press?.panel && target ? samplesIn(target.cueIds) : [];
     const sayAired = () => {
-      const up = byPanel.find((n) => cueOnAirNow(cues.find((c) => c.id === n.cueId)!));
+      // As heard by now: the page may not have been drawn since.
+      const heard = Object.values(session.air.get().liveCue);
+      const up = byPanel.find((n) => heard.includes(n.cueId));
       if (up) setNote((now) => (!now || now.startsWith('✓') ? sampleAired(up.name) : now));
     };
     // What this page's operator asked for does not surprise them when it is drawn; a panel's key does. Nor
@@ -6526,7 +6540,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const draft = session.draft.get();
       return draft?.cueId === cueId && Object.keys(draft.values).length > 0;
     },
-    sampleOf: (cue) => sampleNamed([cue.id])[0]?.name ?? null,
+    sampleOf: (cue) => samplesIn([cue.id])[0]?.name ?? null,
     offer: panelOffer(),
     allOutKeeps: sceneGraphicNames(show),
     movedBy: verbs.movedBy,
@@ -6629,13 +6643,18 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return own ? show.graphics.filter((g) => graphicLayer(g) === graphicLayer(own)).map((g) => g.name) : [graphic];
   };
   phonePage.current = { away: !!phoneAway, airKnown: airKnown.current, cues, graphicOf: cueGraphicName, sameLayer, judge: judgePlay, takes: takesNow, allOut: async () => { await outAll(); } };
-  /** What this phone's presses hold back or have out (control/phoneVerbs.ts). */
   /** A Play on the phone page, which asks first where it would go. */
   const phonePlay = (cueId: string) => {
     const cue = cues.find((c) => c.id === cueId);
     if (cue && !compactCard.startOff && !cuePlayRefusal(cue) && !phoneHeldFor(cueGraphicName(cue) ?? '') && askSample(cueTarget(cue, 'play')) === 'held') return;
     phoneVerbs.play(cueId);
   };
+  /** An Out on it. */
+  const phoneOut = (graphic: string) => {
+    outEndsSample({ graphic });
+    phoneVerbs.out(graphic);
+  };
+  /** What this phone's presses hold back or have out (control/phoneVerbs.ts). */
   const phoneHeldFor = (graphic: string) => phoneHeld(phoneState.marks, takesNow, graphic, sameLayer(graphic));
   /** The compact card's facts (home/LiveCard.tsx). Off air its names and figures are what a
    *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
@@ -6700,7 +6719,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ? undefined
       : phone
         // From the moment Play is pressed: an Out then replaces it.
-        ? { live: !!cueId || !!taking || phoneOuting(phoneState.marks, b.graphic) === 'unanswered', press: () => phoneVerbs.out(b.graphic) }
+        ? { live: !!cueId || !!taking || phoneOuting(phoneState.marks, b.graphic) === 'unanswered', press: () => phoneOut(b.graphic) }
         : { live: !!cueId || taking === 'unanswered', press: () => { askedPress('out', partyOnAir(b.graphic)); void (unanswered() ? verbs.outGraphic(b.graphic) : verbs.takeOff(b.graphic)); } };
     // A pinned card's own Play, the pinned cue's own way. What it is refused for is read again at the press.
     const plays = b.pinned && !dock && poolMachines.has(b.graphic)
@@ -6985,8 +7004,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       scene,
       key,
     );
-    // Its confirm named our sample names, so that press was the yes to them. Kept once it was sent: the key
-    // it is judged on holds them.
+    // Its confirm named our sample names, so that press was the yes to them. Kept after the send, because
+    // the key it is judged on holds them.
     if (confirmed?.key === key && confirmed.samples) sampleAsks.said({ named: confirmed.samples });
     if (note) setNote(note);
   };
@@ -6999,22 +7018,21 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const cue = cues.find((c) => c.id === ask.id);
     const said = () => sampleAsks.said(ask);
     if (ask.kind === 'folder' || ask.kind === 'step') {
-      if (!folder) return;
-      const now = folderTarget(folder, ask.kind);
-      if (now && !sameTake(ask, now)) return setNote(`Take was not sent: ${folderName(folder)} has changed since the question. Press again to take it.`);
-      if (now) said();
+      // Another list or another next cue: a yes never takes what it was not asked about, nor anything off.
+      if (!folder || !sameTake(ask, { ...ask, cueIds: folderTakes(folder, ask.kind) })) return setNote(`Take was not sent: ${folder ? folderName(folder) : 'the folder'} has changed since the question. Press again to take it.`);
+      if (folderTarget(folder, ask.kind)) said();
       void (ask.kind === 'step' ? stepFolder(folder) : takeFolder(folder));
       return;
     }
     if (!cue) return;
-    const refused = phone || ask.kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue);
+    const refused = (phone || ask.kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue)) || (phone && phoneHeldFor(cueGraphicName(cue) ?? '') ? 'its graphic still waits for the last press.' : null);
     if (refused) return setNote(`Take was not sent: ${refused}`);
     said();
     if (phone) phoneVerbs.play(cue.id);
     else if (dock || operate) pressBoundCue(cue.id, 'take');
     else onVerb(ask.kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id }, true);
   };
-  const sampleQuestion = asksSample && <SampleNameQuestion name={asksSample.named[0].name} onDrawn={sampleAsks.drew} onYes={answerSample} onNo={() => setSampleAsk(null)} />;
+  const sampleQuestion = asksSample && <SampleNameQuestion name={askStands[0].name} onDrawn={sampleAsks.drew} onYes={answerSample} onNo={() => setSampleAsk(null)} />;
   /** The multiview's cards (obs-scene-operations AC-5): each scene as published, and Program. */
   const cards = gridShown
     ? multiviewCards({
@@ -7246,7 +7264,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           // A row is a cue's, or the graphic's itself under "Also on air".
           const cue = cues.find((c) => c.id === rowId);
           const graphic = cue ? cueGraphicName(cue) : rowId;
-          if (graphic) phoneVerbs.out(graphic);
+          if (graphic) phoneOut(graphic);
         }}
         onAllOut={phoneVerbs.allOut}
         allOutOff={compactCard.outOff || !view.allOutEnabled}
