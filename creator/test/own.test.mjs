@@ -197,7 +197,7 @@ test('a refresh and a newer file stay with the player when the ranks change', as
   file('ranks.csv', ranks('1,Kim,20', '2,Ben,15', '3,Ana,13'));
   await bench.own.refresh('ranks.csv');
   assert.deepEqual([await values(one), await values(two)], [{ f0: 'Ana', f1: '13' }, { f0: 'BEN', f1: '14' }]);
-  assert.match((await bench.view()).notice, /stays as it was\. It follows Rank 1, which is Kim now and was Ben\./);
+  assert.match((await bench.view()).notice, /stays as it was\. Its row shows Kim now and not Ben, and the name on it was typed by hand\./);
   await bench.own.add([file('ranks-2.csv', ranks('1,Ana,30', '2,Kim,21', '3,Ben,16'))]);
   const { newer } = await bench.view();
   await bench.own.takeNewer(newer.id, newer.instead[0].id);
@@ -207,6 +207,56 @@ test('a refresh and a newer file stay with the player when the ranks change', as
   await bench.own.refresh('ranks-2.csv');
   assert.deepEqual(await values(one), { f0: 'Ana', f1: '30' });
   assert.match((await bench.view()).notice, /"Ana" is not one row/);
+});
+
+test('no edit of a table puts the numbers of one person beside the name of another', async () => {
+  const [one] = await graphics();
+  const data = path.join(project, 'material', 'data.json');
+  let n = 0;
+  /** @returns what the graphic says after each reading, and the last notice */
+  const play = async (tables, { row, typed = {}, pick, gone, more } = {}) => {
+    const name = `t${n += 1}.csv`;
+    const text = (table) => `${table.split('/').join('\n')}\n`;
+    await bench.own.add([file(name, text(tables[0]))]);
+    await bench.own.follow(one, null);
+    await bench.own.follow(one, name);
+    if (pick) await bench.own.row(one, pick);
+    if (row) fs.writeFileSync(data, JSON.stringify({ [one]: { table: name, row, ...more } }));
+    for (const [selector, words] of Object.entries(typed)) for (const word of [words].flat()) await bench.setText({ graphic: one, selector, text: word });
+    if (gone) fs.rmSync(path.join(project, 'material', name));
+    for (const table of tables.slice(1)) { file(name, text(table)); await bench.own.refresh(name); }
+    const { f0, f1 } = await values(one);
+    return [f0, f1, (await bench.view()).notice ?? ''];
+  };
+  const says = async (args, f0, f1, notice) => { const got = await play(...args); assert.deepEqual(got.slice(0, 2), [f0, f1], args[0].at(-1)); assert.match(got[2], notice, args[0].at(-1)); };
+  const leader = { row: { column: 'Rank', value: '1' } };
+  // The team stands before the player, and a team has several.
+  await says([['Rank,Team,Name,Role/1,HJK,Ana,10/2,Ilves,Ben,8/3,Ilves,Kim,5', 'Rank,Team,Name,Role/1,Ilves,Ben,12/2,HJK,Zoe,11/3,Ilves,Kim,5']], 'Ana', '10', /"Ana" is not one row/);
+  await says([['Rank,Team,Name,Role/1,HJK,Ana,10/2,HJK,Ben,8', 'Rank,Team,Name,Role/1,HJK,Ana,11/2,HJK,Ben,8']], 'Ana', '11', /^$/);
+  await says([['#,Team,Name,Role/1,HJK,Ana,10/2,Ilves,Ben,8/3,KuPS,Kim,2', '#,Team,Name,Role/1,KuPS,Ana,11/2,Ilves,Ben,8/3,HJK,Kim,2'], { row: { column: 'Name', value: 'Ana' }, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '11', /^$/);
+  // Her name was typed by hand, and somebody else has her place.
+  await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Kim,9'], { ...leader, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /shows Ben now and not Ana, and the name on it was typed by hand/);
+  await says([['#,Name,Role/1,Ana,10/2,Ben,8', '#,Name,Role/1,Zoe,14/2,Ben,9'], { typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /"Ana" is not one row/);
+  // Other words that were typed do not hold the leader back.
+  await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f1': ['x', '10'] } }], 'Ben', '14', /shows Ben now\. It was Ana/);
+  await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f1': 'Leader tonight' } }], 'Ben', 'Leader tonight', /keeps what was changed by hand: Role/);
+  // Two of one name: the one that is left is the other one, also a reading later.
+  await says([['#,Name,Role/7,Kim,10/9,Lee,8', '#,Name,Role/7,Kim,11/9,Lee,8/12,Kim,3', '#,Name,Role/9,Lee,8/12,Kim,4', '#,Name,Role/9,Lee,9/12,Kim,5']], 'Kim', '11', /"Kim" is not one row/);
+  await says([['Rank,Name,Role/1,Kim,10/2,Lee,8', 'Rank,Name,Role/1,Lee,11/2,Kim,10/3,Kim,3', 'Rank,Name,Role/1,Lee,11/2,Kim,4', 'Rank,Name,Role/1,Lee,11/2,Kim,5']], 'Kim', '10', /"Kim" is not one row/);
+  await says([['#,Name,Role/1,Ana,10/2,Kim,8/3,Lee,6', '#,Name,Role/1,Ana,20/2,Kim,17/3,Lee,9/3,Bo,9/5,Kim,8'], { pick: 2 }], 'Kim', '8', /"Kim" is not one row/);
+  await says([['Name,Role,Country/Kim,8,Finland/Kim,5,Korea', 'Name,Role,Country/Kim,12,Finland/Kim,8,Korea']], 'Kim', '8', /"The chosen row" is not one row/);
+  // Nobody can tell whether a name was corrected without the table before, or when all of the row is another one.
+  await says([['#,Name,Role/1,Ana,10/2,Ben,8', '#,Name,Role/1,Ben,14/2,Kim,9'], { gone: true }], 'Ana', '10', /"Ana" is not one row/);
+  await says([['#,Name,Role/1,Ana,10/2,Ben,8', '#,Name,Role/1,Zoe,14']], 'Ana', '10', /"Ana" is not one row/);
+  await says([['#,Name,Role/1,Ana,10/2,Ben,8', '#,Name,Role/1,Anna,10/2,Ben,9']], 'Anna', '10', /shows Anna now\. It was Ana/);
+  await says([['#,Name,Role/7,Ana,10/9,Ben,8', '#,Name,Role/9,Ben,8', '#,Name,Role/7,Zoe,3/9,Ben,8']], 'Ana', '10', /"Ana" is not one row/);
+  // The match of today is the only row there is.
+  await says([['Match,Home,Name,Role/1,HJK,Ana,10', 'Match,Home,Name,Role/1,Ilves,Zoe,14']], 'Zoe', '14', /^$/);
+  // A second table gives it the values of the earlier one, in whatever letters.
+  await bench.own.add([file('goals.csv', 'Ana,GoalsA\nBen,GoalsB\n')]);
+  for (const name of ['Ana', 'ana']) await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Kim,11'], { ...leader, more: { columns: { f0: 'Name' }, beside: { table: 'goals.csv', cells: { f1: name } } } }], 'Ana', '10', /another table gives it the values of Ana/);
+  await bench.own.row(one, 2);
+  assert.match((await bench.view()).notice, /^Its values from goals\.csv are still those of ana\. Ask the agent/);
 });
 
 test('what was changed by hand stays when a row was gone for a while', async () => {

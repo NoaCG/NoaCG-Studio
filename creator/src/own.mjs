@@ -47,6 +47,7 @@ function byHandStill(hand, now, cells) {
   return { kept, named: kept.filter(([field]) => cells[field] !== undefined) };
 }
 /** What a table gave a graphic, or gave it last when its row is gone. */
+const same = (one, two) => String(one ?? '').trim().toLowerCase() === String(two ?? '').trim().toLowerCase();
 function gave(rows, about, link) { try { return valuesFrom(rows, about, link); } catch { return link.last; } }
 /** Names the fields that keep a value from the table before, because the new one has nothing for them: they would
  *  be old beside new ones. When nobody knows what that table gave, it names every field that is left. */
@@ -383,6 +384,8 @@ export class Own {
       const one = fill(rows, about, links[graphic]).rows.find((row) => row.place === place);
       if (!one) throw new Error('This row is not there any more.');
       const had = gave(rows, about, links[graphic]);
+      const from = Object.values(links[graphic].beside?.cells ?? {}).filter((name) => Object.values(had ?? {}).some((value) => same(value, name)));
+      if (from.length && one.place !== placeOf(rows, links[graphic].row)) said.push(`Its values from ${this.bench.project.sources?.[links[graphic].beside.table]?.label ?? links[graphic].beside.table} are still those of ${list(from)}. Ask the agent to change that.`);
       links[graphic].row = one.mark;
       delete links[graphic].last;
       delete links[graphic].hand;
@@ -935,13 +938,13 @@ export class Own {
         said.push(`${read.problem}${followers.length ? ` What it had stays in ${titles()}.` : ''}`);
         continue;
       }
+      const before = await this.#rows(project, name).catch(() => [[]]);
       // All or nothing: with a part of the table, new and old numbers would be on air beside each other.
-      if ((await Promise.all(followers.map(([graphic, part, link]) => this.#unknown(graphic, part, link, read)))).some(Boolean)) {
+      if ((await Promise.all(followers.map(([graphic, part, link]) => this.#unknown(graphic, part, link, read, before)))).some(Boolean)) {
         said.push(`${read.name}: ${errorIn(read)}, so nothing was taken from it. What it had stays in ${titles()}.`);
         continue;
       }
       await this.#from(name, source, project.sources[name].label);
-      const before = await this.#rows(project, name).catch(() => [[]]);
       const text = toCsv(read.rows);
       if (text === toCsv(before)) continue;
       fresh = true;
@@ -952,10 +955,10 @@ export class Own {
     return { changed, fresh };
   }
 
-  async #unknown(graphic, part, link, read) {
+  async #unknown(graphic, part, link, read, before) {
     if (!read.broken) return false;
     const { folder, entry } = this.bench.graphic(graphic);
-    return isUnknown(read, aboutPart(await graphicAbout(folder, entry), link, part), part);
+    return isUnknown(read, aboutPart(await graphicAbout(folder, entry), link, part), part, before);
   }
 
   /** The texts of all graphics now, without numbers and colors. Of a menu all that it offers: a team can be a choice there. */
@@ -1028,9 +1031,10 @@ export class Own {
       const had = gave(before, about, part);
       if (had) part.last = had;
       const held = await valuesOf(folder, entry);
-      const { row, was, now: is, there } = followedRow(before, after, about, part);
+      const { row, was, now: is, there } = followedRow(before, after, about, part, other);
       // Another one's numbers beside a name that was typed here would be on air as one.
-      if (there && (part.hand || Object.values(link.beside?.cells ?? {}).includes(was))) throw new Error(`It follows ${part.row.column} ${part.row.value}, which is ${is} now and was ${was}. Choose a row again.`);
+      const typed = was && Object.entries(had ?? {}).some(([field, value]) => same(value, was) && part.hand?.[field] === String(held[field] ?? '') && held[field] && held[field] !== value && !same(held[field], is));
+      if (typed || (was && Object.values(link.beside?.cells ?? {}).some((name) => same(name, was)))) throw new Error(`Its row shows ${is} now and not ${was}, and ${typed ? 'the name on it was typed by hand' : `another table gives it the values of ${was}`}. Choose a row again.`);
       const next = row ? { ...part, row } : part;
       const now = valuesFrom(after, about, next);
       const { values, kept } = changedValues(before, after, about, part, held, next);
@@ -1040,11 +1044,12 @@ export class Own {
       // Beside the values of another table, what was typed is named also when both tables say the same.
       if (other) for (const { field, title } of about.fields) if (part.hand?.[field] === String(held[field] ?? '') && now[field] !== undefined && now[field] !== part.hand[field] && !kept.includes(title ?? field)) kept.push(title ?? field);
       // A table of one row, such as the match of today, has nobody else in it.
-      if (was && after.length > 2) said.push(`${title} shows ${is} now. It was ${was}.${there ? ` Choose the row of ${was} to follow it.` : ''}`);
+      if (was && Math.max(before.length, after.length) > 2) said.push(`${title} shows ${is} now. It was ${was}.${there ? ` Choose the row of ${was} to follow it.` : ''}`);
       if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
       if (had || other) said.push(...stays(about, had, now, held).map((one) => `${title}: ${one}`));
       return wrote;
     } catch (error) {
+      if (error.twice) part.row = { ...part.row, twice: true };
       const { label = part.table } = this.bench.project.sources?.[part.table] ?? {};
       said.push(`${link.beside ? `${title}: what comes from ${label}` : title} stays as it was. ${inWords(error)}`);
       return false;

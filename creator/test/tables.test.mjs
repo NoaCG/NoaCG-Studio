@@ -183,6 +183,11 @@ test('an error in the row or among the names is noticed where the person stands 
   assert.equal(await isUnknown(broken([['#', 'Name', 'Role'], ['1', 'Ben', '14'], ['2', 'Ana', '']], [2, 2]), STRAP, { row }), true);
   assert.equal(await isUnknown(broken([['#', 'Name', 'Role'], ['1', 'Ben', ''], ['2', 'Ana', '12']], [1, 2]), STRAP, { row }), false);
   assert.equal(await isUnknown(broken([['#', 'Name', 'Role'], ['1', 'Ben', '14'], ['2', '', '12']], [2, 1]), STRAP, { row }), true);
+  // Her name was corrected in the same reading that has an error beside it.
+  const shirts = [['#', 'Name', 'Role'], ['7', 'Ana', '10'], ['9', 'Ben', '8']];
+  const [{ mark }] = fill(shirts, STRAP).rows;
+  assert.equal(await isUnknown(broken([shirts[0], ['7', 'Anna', ''], shirts[2]], [1, 2]), STRAP, { row: mark }, shirts), true);
+  assert.equal(await isUnknown(broken([shirts[0], ['7', 'Anna', '11'], ['9', 'Ben', '']], [2, 2]), STRAP, { row: mark }, shirts), false);
 });
 
 test('rows that no column tells apart are known by all their cells', () => {

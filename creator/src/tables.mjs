@@ -36,14 +36,19 @@ async function unknownIn(broken, read) {
   return [...names].filter((name) => others.some((values) => JSON.stringify(values[name]) !== JSON.stringify(one[name])));
 }
 
-/** Whether what a graphic takes from a table depends on a cell with an error in it. */
-export async function isUnknown({ broken }, about, link) {
+/** Whether what a graphic takes from a table depends on a cell with an error in it.
+ *  @param {string[][]} [before] the earlier reading, which tells where its row went */
+export async function isUnknown({ broken }, about, link, before = broken?.rows) {
   if (!broken) return false;
-  // The person it shows can stand in another row by now. Under an error the name is not to be found.
-  const { who } = link.row ?? {};
-  if (who) {
-    const at = columnOf(broken.rows, who.column);
-    if (placesOf(broken.rows, at, who.value).length === 1 || broken.cells.some(({ col }) => col === at)) return isUnknown({ broken }, about, { ...link, row: { column: who.column, value: cellOf(broken.rows[placesOf(broken.rows, at, who.value)[0]] ?? [], at) || who.value } });
+  if (link.row && !link.row.cells) {
+    const { column, who } = link.row;
+    const under = () => broken.cells.some(({ row, col }) => row === 0 || [column, who?.column].some((name) => name && columnOf(broken.rows, name) === col));
+    try {
+      const { row, was } = followedRow(before, broken.rows, about, link);
+      // The name can stand under the error, so it is not known whether it was corrected.
+      if (who && was && under()) return true;
+      link = { ...link, row };
+    } catch { if (who) return under(); }
   }
   const place = placeOf(broken.rows, link.row);
   const own = ({ row }) => place < 0 || row === 0 || row === place;
@@ -259,10 +264,15 @@ const columnOf = (rows, name) => rows[0].findIndex((one) => norm(one) === norm(n
 const placesOf = (rows, at, word) => rows.flatMap((row, i) => (i > 0 && at >= 0 && norm(row[at]) === norm(word) ? [i] : []));
 
 const NUMBERED = /^(id|key|code|nro|no\.?|nr\.?|#)$/i;
-const NAMED = /^((full |player'?s? )?name|player|team|candidate|speaker|guest|artist|(koko )?nimi|pelaaja|joukkue|ehdokas|puhuja|vieras|artisti)$/i;
+/** Headings of a person's name, and of what several rows can share. */
+const PERSON = /^((full |player'?s? |driver'?s? )?name|player|athlete|driver|rider|competitor|contestant|participant|candidate|speaker|artist|(koko )?nimi|pelaaja|urheilija|kuljettaja|kilpailija|ehdokas|puhuja|artisti|namn|spelare|idrottare|förare|kandidat|talare)$/i;
+const GROUP = /^(team|club|country|nation|nationality|city|joukkue|seura|maa|kaupunki|lag|klubb|förening|land|stad)$/i;
 
-/** Whether a column says only in which place a row stands: 1, 2, 3. */
-const counts = (rows, at) => at >= 0 && rows.slice(1).map((row) => Number(cellOf(row, at) || NaN)).sort((a, b) => a - b).every((value, i) => value === i + 1);
+/** Whether the numbers of a column can be places in an order: none is larger than there are rows. "T3" is a shared third place. */
+function isPlace(rows, at) {
+  const cells = at < 0 ? [] : rows.slice(1).map((row) => cellOf(row, at)).filter(Boolean);
+  return cells.length > 0 && cells.every((cell) => { const [, n] = /^[T=]?(\d+)[.)=]?$/i.exec(cell) ?? []; return n && Number(n) <= rows.length - 1; });
+}
 
 /** The columns that can tell the rows apart.
  *  @param {string[]} labels what the person reads for each row when choosing one
@@ -275,8 +285,11 @@ function columnsOf([header, ...rows], labels = []) {
   const all = once.filter(apart);
   const key = all.find((at) => NUMBERED.test(header[at].trim())) ?? all[0] ?? -1;
   const words = once.filter((at) => { const full = cells(at).filter(Boolean); return full.filter((cell) => /^\p{L}/u.test(cell)).length > full.length / 2; });
-  const first = [words.find((at) => NAMED.test(header[at].trim())), words.find((at) => labels.length === rows.length && cells(at).every((cell, i) => cell && cell === labels[i]))];
-  return { key, names: [...new Set([...first, ...words.filter(apart)])].filter((at) => at !== undefined) };
+  const is = (kind) => (at) => kind.test(header[at].trim());
+  const alone = words.filter(apart);
+  const read = alone.filter((at) => labels.length === rows.length && cells(at).every((cell, i) => cell === labels[i]));
+  // A person's name can be there twice. Of any other column the cells have to differ, or it does not tell who it is.
+  return { key, names: [...new Set([...words.filter(is(PERSON)), ...read.filter((at) => !is(GROUP)(at)), ...alone.filter(is(GROUP)), ...alone])] };
 }
 
 /** Which row a graphic shows, so that it is found again when rows moved. A number can be a rank, which another one
@@ -287,8 +300,8 @@ function markOf(rows, at, columns) {
   const who = best !== undefined && cellOf(rows[at], best) && placesOf(rows, best, cellOf(rows[at], best)).length === 1 ? value(best) : null;
   const numbered = key >= 0 && NUMBERED.test(rows[0][key].trim());
   if (who) return numbered && key !== best ? { ...value(key), who } : who;
-  // Two of one name: a mere place in the order does not tell which of them is meant.
-  return key < 0 || (best !== undefined && counts(rows, key)) ? { cells: rows[at] } : value(key);
+  // Two of one name: neither a place in the order nor their points tell which of them is meant.
+  return numbered && !isPlace(rows, key) ? value(key) : key < 0 || best !== undefined ? { cells: rows[at] } : value(key);
 }
 
 /** @returns {number} the place of the marked row, or -1 when no row or more than one fits */
@@ -302,34 +315,51 @@ export function placeOf(rows, mark) {
 
 /**
  * The row that a graphic shows in a newer reading of its table: the same person, also when another one has the number now.
+ * @param {boolean} [other] whether the person gave the graphic another table
  * @returns {{ row?: object, was?: string, now?: string, there?: boolean }} `row` is the mark in the newer table. When another name
  *   stands in it, `was` and `now` say so, and `there` whether the earlier one is still in the table
  */
-export function followedRow(before, after, about, link) {
+export function followedRow(before, after, about, link, other = false) {
   const { row } = link;
   if (!row || row.cells) return { row };
-  if (!row.who) {
+  // A graphic that only lists the table, or names its cells, has no row of its own.
+  try { if (!Object.keys(fill(after, about, link).rows[0]?.values ?? {}).length) return { row }; } catch { return { row }; /* what is wrong is said when it is filled */ }
+  const stood = placeOf(before, row);
+  const who = row.who ?? (/\p{L}/u.test(row.value) ? row : null);
+  if (!who) {
     // An agent wrote it, or an earlier Creator. It can mean whoever is first, so it holds.
     let one;
-    try { one = fill(before, about, link).rows.find(({ place }) => place === placeOf(before, row)); } catch { /* no rows to compare */ }
+    try { one = fill(before, about, link).rows.find(({ place }) => place === stood); } catch { /* no rows to compare */ }
     const [is, at] = [placeOf(after, row), one?.name ? columnOf(after, one.name.column) : -1];
     if (is < 0 || at < 0 || norm(after[is][at]) === norm(one.name.value)) return { row };
     return { row, was: one.name.value, now: cellOf(after[is], at) || 'nobody', there: placesOf(after, at, one.name.value).length > 0 };
   }
-  const { column, who } = row;
-  const [key, name] = [columnOf(after, column), columnOf(after, who.column)];
+  const name = columnOf(after, who.column);
   const own = placesOf(after, name, who.value);
-  // Two of one name now: the number tells them apart, unless it is only their place in the order.
-  const place = own.length === 1 ? own[0] : counts(after, key) ? undefined : own.find((at) => cellOf(after[at], key) === row.value);
-  if (place !== undefined) {
-    const value = key < 0 ? '' : cellOf(after[place], key);
-    return { row: value && placesOf(after, key, value).length === 1 ? { column, value, who } : who };
-  }
+  const key = row.who ? columnOf(after, row.column) : -1;
+  const was = row.who ? columnOf(before, row.column) : -1;
+  const place = isPlace(after, key) || isPlace(before, was);
+  // A number that is no place in the order, such as the one on a shirt, belongs to one person.
+  const numbered = key >= 0 && !place ? own.filter((at) => cellOf(after[at], key) === row.value) : [];
+  const found = (at) => {
+    const mark = { column: who.column, value: cellOf(after[at], name) };
+    const value = key < 0 ? '' : cellOf(after[at], key);
+    return { row: value && placesOf(after, key, value).length === 1 ? { column: row.column, value, who: mark } : mark };
+  };
+  if (numbered.length === 1) return found(numbered[0]);
+  // Two of one name, now or before: the one that is left can be the other one.
+  if (own.length > 1 || (own.length && (row.twice || placesOf(before, columnOf(before, who.column), who.value).length > 1))) throw Object.assign(gone(row), { twice: true });
+  // With another number than before it is the same person only if both stood together until now.
+  if (own.length) { if (key < 0 || place || stood > 0) return found(own[0]); throw gone(row); }
   const [at] = placesOf(after, key, row.value);
-  const now = at === undefined || name < 0 ? '' : cellOf(after[at], name);
+  // One row, such as the match of today, is that row also the next day. In another table it is, when it has the number.
+  if (after.length === 2 && ((other && at === 1) || (stood > 0 && before.length === 2)) && name >= 0) return { row: fill(after, about, link).rows[0]?.mark ?? row, was: who.value, now: cellOf(after[1], name) || 'nobody', there: false };
   // A name that is new in the table, beside the number of the earlier one, was corrected. Any other belongs to somebody else.
-  const had = placesOf(before, columnOf(before, column), row.value).length > 0;
-  if (!own.length && now && (!had || placeOf(before, row) > 0) && !placesOf(before, columnOf(before, who.column), now).length) return { row: { column, value: row.value, who: { column: who.column, value: now } }, was: who.value, now, there: false };
+  // A place in the order goes to the next one, so there the rest of the row has to be the same too. "Lee" is surely "Lee Taylor".
+  const now = at === undefined || name < 0 ? '' : cellOf(after[at], name);
+  const rest = (rows, one) => JSON.stringify(rows[one].filter((_, col) => col !== columnOf(rows, who.column)));
+  const longer = [norm(now), norm(who.value)].some((one, i, both) => both[1 - i].startsWith(`${one} `));
+  if (now && !placesOf(before, columnOf(before, who.column), now).length && (longer || (stood > 0 && (!place || rest(after, at) === rest(before, stood))))) return { ...found(at), was: who.value, now, there: false };
   throw gone(row);
 }
 
