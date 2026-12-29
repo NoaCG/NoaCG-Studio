@@ -37,7 +37,7 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
-import { findHeld, heldReader, readHeld, readRecords, replaceHeld, sameStored, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
+import { findHeld, heldReader, readHeld, readRecords, replaceHeld, sameStored, storedAsRead, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
@@ -823,7 +823,10 @@ function notifyDataChanged(teamOnly = false): void {
 function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText }): string | null {
   if (!canAuthorAccount()) return 'Account editing is paused. Sign in again; pending work is preserved.';
   const personal: Show[] = [];
+  const stored = storedAsRead(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]', readShow);
   for (const show of list) {
+    const untouched = show.teamId ? undefined : stored(show);
+    if (untouched) { personal.push(untouched); continue; }
     // W11 (interaction phase 6): no write leaves a hidden word on a cue carrying its question's
     // words, whichever writer put it there (a press, a paste of an earlier copy, a duplicate, an
     // edit). A no-op for a production with no hidden words.
@@ -835,7 +838,7 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
   if (shadowed.size > 0) {
     const present = new Set(personal.map((s) => s.id));
     for (const hidden of loadAllShows()) {
-      if (shadowed.has(hidden.id) && !present.has(hidden.id)) personal.push(hidden);
+      if (shadowed.has(hidden.id) && !present.has(hidden.id)) personal.push(stored(hidden) ?? hidden);
     }
   }
   return storePersonal(() => writeHeld(SHOWS_KEY, personal));
@@ -884,7 +887,15 @@ function storePersonal(write: () => DurableValue): string | null {
 
 /** The read shape every stored list takes: the format stamp, and a stable sync timestamp. */
 export function readShape(list: Show[]): Show[] {
-  return list.map((s) => ({ ...s, version: 2 as const, updatedAt: s.updatedAt || BACKFILL_TS }));
+  return list.map(readShow);
+}
+const readShow = (s: Show): Show => ({ ...s, version: 2 as const, updatedAt: s.updatedAt || BACKFILL_TS });
+
+/** The first production of a stored `list` that `wanted` accepts, put into the read shape in its place, to
+ *  be edited there. The others stay as they are stored: this save does not change them. */
+function shapeOne(list: Show[], wanted: (show: Show) => boolean): Show | undefined {
+  const at = list.findIndex((show) => !!show && wanted(show));
+  return at < 0 ? undefined : (list[at] = readShow(list[at]));
 }
 
 /** All PERSONAL shows INCLUDING tombstones — for the sync engine, which must never see a team
@@ -1672,8 +1683,7 @@ function patchShowChecked(
   rebasedDurableSet(SHOWS_KEY, withPersonal(show), (current, previousCommit) => {
     const raw = stored<Show[]>(current ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
-    const list = readShape(raw);
-    const fresh = list.find((s) => s.id === showId && !s.deleted);
+    const fresh = shapeOne(raw, (s) => s.id === showId && !s.deleted);
     if (!fresh) return { refused: 'This production was removed in another tab.' };
     // Another tab stored this very edit from this page's closing note (./closingSaves.ts), and the page
     // went on after all: made again, a cue it adds would be there twice (#5032).
@@ -1688,7 +1698,7 @@ function patchShowChecked(
       : mutateOptimistic;
     const refusal = storedPatch(mutate, write, typedWrite, controlWrite)(fresh, at, from);
     if (refusal) return { refused: refusal };
-    return { value: writeHeld(SHOWS_KEY, list) };
+    return { value: writeHeld(SHOWS_KEY, raw) };
   }, {
     validateStored: !!draftOptions?.committedPredecessor,
     cueCommit: draft && draftOptions?.commit && draftText ? {
@@ -2471,8 +2481,7 @@ export async function recoverPersonalCueDraft(
     if (prior && prior.revision >= edit.commit.revision) return { unchanged: true };
     const raw = stored<Show[]>(bytes ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
-    const list = readShape(raw);
-    const current = list.find(show => show.id === showId && !show.deleted && !show.teamId);
+    const current = shapeOne(raw, show => show.id === showId && !show.deleted && !show.teamId);
     const cue = current?.cues?.find(candidate => candidate.id === edit.cueId);
     if (!current || !cue) return { unchanged: true };
     const fields = recoveredCueFields(edit, prior, cueFieldsKey(cue), cueFieldsKey);
@@ -2488,7 +2497,7 @@ export async function recoverPersonalCueDraft(
     if (!saved) return { refused: 'This cue was removed.' };
     change = { before, after: rundownSlice(current) };
     const text: CueFields = { label: saved.label, note: saved.note ?? null, values: saved.values };
-    const value = writeHeld(SHOWS_KEY, list);
+    const value = writeHeld(SHOWS_KEY, raw);
     writing?.(from, text);
     return { value, receipt: { cueId: saved.id, revision: edit.commit.revision, submitted: fields, text } };
   }, stillOwed, { showId, stream: edit.commit.stream });

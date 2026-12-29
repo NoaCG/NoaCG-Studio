@@ -7,7 +7,7 @@
 import type { VideoProject } from './videoTypes';
 import { durable } from './durableStore';
 import { keptWrite } from './keptWrite';
-import { readHeld, writeHeld } from './heldRecords.ts';
+import { readHeld, storedAsRead, writeHeld } from './heldRecords.ts';
 
 /** The current working video project - autosaved so a reload restores it. One slot. */
 const CURRENT_KEY = 'spx-gfx-video-project';
@@ -119,6 +119,9 @@ export function clearCurrentVideoProject(): void {
 
 // ── Saved list ("My videos") ─────────────────────────────────────────────────
 
+/** The read shape of a stored record. One whose project does not read is no counterpart of any. */
+const readRecord = (r: SavedVideoRecord): SavedVideoRecord => (isVideoProject(r.project) ? { ...r, project: normalizeVideoProject(r.project) } : r);
+
 function readSaved(): SavedVideoRecord[] {
   try {
     const raw = durable.getItem(SAVED_KEY);
@@ -127,7 +130,7 @@ function readSaved(): SavedVideoRecord[] {
     if (!Array.isArray(list)) return [];
     return list
       .filter((r): r is SavedVideoRecord => !!r && isVideoProject((r as SavedVideoRecord).project))
-      .map((r) => ({ ...r, project: normalizeVideoProject(r.project) }));
+      .map(readRecord);
   } catch {
     return [];
   }
@@ -135,7 +138,8 @@ function readSaved(): SavedVideoRecord[] {
 
 function writeSaved(list: SavedVideoRecord[]): boolean {
   try {
-    durable.setItem(SAVED_KEY, writeHeld(SAVED_KEY, list));
+    const stored = storedAsRead(SAVED_KEY, durable.getItem(SAVED_KEY) ?? '[]', readRecord);
+    durable.setItem(SAVED_KEY, writeHeld(SAVED_KEY, list.map((record) => stored(record) ?? record)));
     notifyDataChanged();
     return true;
   } catch {
