@@ -3002,11 +3002,13 @@ for (const surface of ['controller.html', 'controlpanel.html'] as const) {
     await expect.poll(events).toEqual(['secondHalf, refused']);
     await press('Start clock');
     await expect.poll(clock).toBe('running');
-    await press('Second half');
-    await expect.poll(events).toEqual(['secondHalf, refused', 'clockStart', 'secondHalf, refused']);
-    // The page says that nothing changed, and which press comes first (#5023).
+    // The page says which press comes first, and that this one changed nothing (#5023).
     if (surface === 'controller.html') {
       await expect(ctl.getByRole('button', { name: /^(⚡ )?Second half$/ })).toHaveAttribute('title', 'Press Stop clock first. Second half waits for it.');
+    }
+    await press('Second half');
+    await expect.poll(events).toEqual(['secondHalf, refused', 'clockStart', 'secondHalf, refused']);
+    if (surface === 'controller.html') {
       const activity = () => ctl.locator('#feed').evaluate((el) => Array.from(el.children).map((row) => (row.lastChild?.textContent ?? '')).filter((text) => text.includes('Second half')));
       expect(await activity()).toEqual(['Second half changed nothing on Score and clock. Press Stop clock first.', 'Second half changed nothing on Score and clock.']);
     }
