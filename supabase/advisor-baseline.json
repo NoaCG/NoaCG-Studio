@@ -288,6 +288,16 @@
       "level": "WARN",
       "detail": "Function `public.control_source_lease(p_slug text, p_source text, p_owner text, p_claim text, p_ttl_ms integer)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_source_lease`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "anon_security_definer_function_executable_public_control_source_let_go_p_slug text, p_source text, p_graphics jsonb": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_source_let_go(p_slug text, p_source text, p_graphics jsonb)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_source_let_go`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "anon_security_definer_function_executable_public_control_source_waiting_p_slug text": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_source_waiting(p_slug text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_source_waiting`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "anon_security_definer_function_executable_public_control_stage_p_slug text, p_graphic text, p_data jsonb": {
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
@@ -812,6 +822,16 @@
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.control_source_lease(p_slug text, p_source text, p_owner text, p_claim text, p_ttl_ms integer)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_source_lease`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_control_source_let_go_p_slug text, p_source text, p_graphics jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_source_let_go(p_slug text, p_source text, p_graphics jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_source_let_go`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_control_source_waiting_p_slug text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_source_waiting(p_slug text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_source_waiting`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_control_stage_p_slug text, p_graphic text, p_data jsonb": {
       "name": "authenticated_security_definer_function_executable",
