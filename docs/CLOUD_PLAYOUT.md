@@ -744,9 +744,13 @@ connection returns, and the status does not say "not confirmed" for it.
 
 - Several presses of one graphic are kept in order. A dropped one is left out, and the picture is
   rebuilt from what stood before it with what landed or was heard from other screens since. When a later
-  Take or Out of this page is still there, nothing is drawn again.
+  Take or Out of this page is still there, nothing is drawn again. When an earlier Take landed while the
+  dropped one was still out, its entrance runs once more on this monitor.
 - A press whose outcome is unknown takes nothing back: the picture and "not confirmed" stay. That
-  includes a computer with Wi-Fi up and no internet behind it, where a copy may have left.
+  includes a computer with Wi-Fi up and no internet behind it, where a copy may have left. When the row of
+  such a press is heard, it has landed, and a later dropped press is taken back as usual.
+- Known limit: a Take whose place on screen is still being measured when another Take of the graphic is
+  pressed and dropped goes back to its place before the measurement, on this monitor only.
 - A graphic held for typed data this build cannot read is left as it is.
 
 ## 4b. The action log

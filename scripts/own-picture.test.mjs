@@ -201,6 +201,50 @@ test('a press whose outcome is not known ends taking back until none is out', ()
   assert.equal(p.stage.Strap.data.f0, 'A2');
 });
 
+test('a press in doubt whose own row is heard has landed: the dropped one after it gives it back', () => {
+  const p = page();
+  const first = take('Strap', 'a', { f0: 'A' });
+  p.command(first, '1:0');
+  p.command(take('Strap', 'b', { f0: 'B' }), '2:0');
+  p.own.ended('1:0', () => 'unknown');
+  p.own.heard(first);
+  p.command(first);
+  assert.equal(p.drop('2:0', { Strap: 'a' }), true);
+  assert.equal(p.stage.Strap.data.f0, 'A');
+  assert.deepEqual(p.air.aired.Strap, { f0: 'A' });
+});
+
+test('a press sent in parts, the first landed and the rest dropped: only the rest leaves', () => {
+  const p = page();
+  p.command(take('One', 'a', { f0: '1' }), '1:0');
+  p.command(take('Two', 'b', { f0: '2' }), '1:1');
+  p.command(take('Three', 'c', { f0: '3' }), '1:2');
+  p.own.ended('1:0', () => 'landed');
+  for (const rest of ['1:1', '1:2']) assert.equal(p.drop(rest, { One: 'a' }), true);
+  assert.deepEqual(['One', 'Two', 'Three'].map((g) => p.stage[g].shown), [true, false, false]);
+  assert.deepEqual(p.air.aired, { One: { f0: '1' } });
+});
+
+test('typed data and a held list are back as they were, on the step they stood on', () => {
+  const typed = (a) => ({ v: 1, kind: 'values', standard: 'c821671195a077be13bbb96989d4220eea157b99', schema: 's', values: { a } });
+  const p = page();
+  p.command([{ graphic: 'Typed', msg: msg('update', { data: {}, typed: typed('A') }) }, verb('Typed', 'cue', { cue: 'a' }), verb('Typed', 'play')]);
+  p.command([verb('Typed', 'next')]);
+  const before = p.air;
+  p.command([{ graphic: 'Typed', msg: msg('update', { data: {}, typed: typed('B') }) }, verb('Typed', 'cue', { cue: 'b' }), verb('Typed', 'play')], '1:0');
+  assert.notDeepEqual(p.air.typedAired, before.typedAired);
+  assert.equal(p.drop('1:0', { Typed: 'a' }), true);
+  for (const kept of ['typedAired', 'typedSteps', 'steps']) assert.deepEqual(p.air[kept], before[kept], kept);
+  assert.deepEqual(p.sent.filter(({ msg: m }) => m.typed).map(({ msg: m }) => m.typed.values.a).at(-1), 'A', 'and the stage is given it');
+
+  const list = page();
+  list.command(take('Credits', 'a', { f0: 'A' }));
+  list.poses.Credits = { groups: { main: 'on' }, held: { f0: 'one, two' } };
+  list.command(take('Credits', 'b', { f0: 'B' }), '1:0');
+  list.drop('1:0', { Credits: 'a' });
+  assert.match(JSON.stringify(list.sent), /one, two/, 'the list as it was held, not as the cue has it now');
+});
+
 test('a wire that answered anew meanwhile, or a graphic held for data this build cannot read: nothing is taken back', () => {
   const anew = page();
   anew.command(take('Strap', 'a', { f0: 'A' }), '1:0');

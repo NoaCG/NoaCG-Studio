@@ -15,7 +15,8 @@
 //    it. A Take or an Out still in the list after the press already is the picture, so nothing is run
 //    again then.
 // 4. A press whose outcome is not known may be on air, and a wire that answered anew made the base
-//    old: nothing is taken back on that graphic until no press of it is out.
+//    old: nothing is taken back on that graphic until no press of it is out, or the row of the press
+//    in doubt is heard.
 //
 // A fold over the session's `air` part, run in Node by scripts/own-picture.test.mjs. Nothing is sent,
 // and the ON AIR marker is the sender's to give back (./markerSender.ts), before this is asked.
@@ -82,6 +83,8 @@ function withKept(air: AirPart, graphic: string, kept: Kept): AirPart {
 interface Move {
   /** The press of this page it came with, until that press is known to have landed. */
   press: string | null;
+  /** That press ended with an outcome this page does not know (rule 4), until its own row says it landed. */
+  doubt: boolean;
   oids: readonly string[];
   replaces: boolean;
   plays: boolean;
@@ -93,8 +96,8 @@ interface List {
   /** The wire's answer the base belongs to (rule 4). */
   wire: AirPart['bootLive'];
   moves: Move[];
-  /** Something here may be on air unknown to this page (rule 4). */
-  unknown: boolean;
+  /** The graphic was held for typed data this build cannot read when the list began. */
+  unread: boolean;
 }
 
 /** A graphic held for typed data this build cannot read: PROGRAM does not draw what the record says. */
@@ -113,8 +116,7 @@ export function createOwnPicture(): OwnPicture {
       if (!list.moves.some((move) => move.press === press)) continue;
       const how = came(graphic);
       if (how === 'nothing') list.moves = list.moves.filter((move) => move.press !== press);
-      else for (const move of list.moves) if (move.press === press) move.press = null;
-      if (how === 'unknown') list.unknown = true;
+      else for (const move of list.moves) if (move.press === press) Object.assign(move, { press: null, doubt: how === 'unknown' });
       prune(graphic);
     }
   };
@@ -125,12 +127,13 @@ export function createOwnPicture(): OwnPicture {
         let list = lists.get(graphic);
         if (!list) {
           if (press === undefined) continue;
-          list = { base: keptOf(air, graphic), stood: stood(graphic), wire: air.bootLive, moves: [], unknown: heldUnread(air, graphic) };
+          list = { base: keptOf(air, graphic), stood: stood(graphic), wire: air.bootLive, moves: [], unread: heldUnread(air, graphic) };
           lists.set(graphic, list);
         }
         const mine = program.filter((item) => item.graphic === graphic);
         list.moves.push({
           press: press ?? null,
+          doubt: false,
           oids: mine.map((item) => oidOf(item.msg)).filter((oid): oid is string => oid !== null),
           replaces: mine.some(({ msg }) => msg.t === 'play' || msg.t === 'stop'),
           plays: mine.some(({ msg }) => msg.t === 'play'),
@@ -139,12 +142,12 @@ export function createOwnPicture(): OwnPicture {
       }
     },
     corrected(graphic, fold) {
-      lists.get(graphic)?.moves.push({ press: null, oids: [], replaces: false, plays: false, fold: (air) => ({ air: fold(air), out: [] }) });
+      lists.get(graphic)?.moves.push({ press: null, doubt: false, oids: [], replaces: false, plays: false, fold: (air) => ({ air: fold(air), out: [] }) });
     },
     heard(items) {
       const oids = new Set(items.map((item) => oidOf(item.msg)).filter((oid) => oid !== null));
       for (const [graphic, list] of [...lists]) {
-        for (const move of list.moves) if (move.press !== null && move.oids.some((oid) => oids.has(oid))) move.press = null;
+        for (const move of list.moves) if (move.oids.some((oid) => oids.has(oid))) Object.assign(move, { press: null, doubt: false });
         prune(graphic);
       }
     },
@@ -159,7 +162,7 @@ export function createOwnPicture(): OwnPicture {
         const last = list.moves.map((move) => move.press === press).lastIndexOf(true);
         const stands = list.moves.slice(last + 1).some((move) => move.replaces);
         const rest = list.moves.filter((move) => move.press !== press);
-        if (list.unknown || list.wire !== air.bootLive) {
+        if (list.unread || list.moves.some((move) => move.doubt) || list.wire !== air.bootLive) {
           clear = false;
           continue;
         }

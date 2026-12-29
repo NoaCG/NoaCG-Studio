@@ -302,6 +302,9 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
     const { cueId } = S.addShowCue(id, first.sourceId, { label: 'Second name' });
     S.updateShowCue(id, first.id, { values: { ...first.values, f0: 'First Guest' } });
     S.updateShowCue(id, cueId!, { values: { ...first.values, f0: 'Second Guest' } });
+    // Marked as an OBS scene, with OBS scenes off: switched on, the multiview takes PROGRAM's place.
+    S.setFolderObsScene(id, S.addFolderFromSelection(id, [first.id], 'Desk').folderId!, true);
+    S.setShowObsScenes(id, false);
     await commitDurableWrites();
   }, showId);
   await publishProduction(page);
@@ -327,7 +330,7 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   const picture = () => program.locator('body').evaluate((body) => {
     const main = (window as unknown as { noacgMachineState?: () => { groups: Record<string, string> } }).noacgMachineState?.().groups.main;
     return main === 'off' ? 'off' : `${main}: ${body.querySelector('#f0')?.textContent}`;
-  }).catch(() => 'none');
+  }, undefined, { timeout: 2_000 }).catch(() => 'none');
   const note = op.getByTestId('production-note');
   const select = (n: number) => op.getByTestId('cue-list').locator('.pd-cue').nth(n).getByTestId('select-cue').click();
   const dropped = async () => {
@@ -367,6 +370,26 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it', a
   await expect.poll(picture).toBe('enter: First Guest');
   await expect(chip).toContainText('on air:');
   expect(await op.getByTestId('program-stage').getAttribute('data-plays')).toBe(played);
+
+  // The same while the multiview is in PROGRAM's place, so no PROGRAM hears of it: the next one is right.
+  await connected(true);
+  await op.waitForTimeout(6000); // reads its log again, and is level
+  await followerLevel();
+  expect(await airPlays()).toBe(1);
+  await connected(false);
+  await op.getByTestId('verb-take').click();
+  await expect.poll(picture).toBe('enter: Second Guest');
+  const multiview = async (on: boolean) => {
+    await op.getByTestId('production-status').click();
+    await op.getByTestId('obs-scenes-switch').click();
+    await expect(op.getByTestId('program-stage')).toHaveCount(on ? 0 : 1);
+    await op.keyboard.press('Escape');
+  };
+  await multiview(true);
+  await dropped();
+  await multiview(false);
+  await expect.poll(picture, { timeout: 30_000 }).toBe('enter: First Guest');
+  await expect(chip).toContainText('on air:');
 
   // Meanwhile another screen takes the graphic off: read on return, onto the right picture.
   await page.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('select-cue').click();
