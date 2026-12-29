@@ -525,3 +525,32 @@ test('#4878: a later batch of an earlier press does not end a Take pressed since
   assert.equal(take.state, 'landed');
   assert.deepEqual([net.air.A, net.air.B], [true, false]);
 });
+
+test('a press that ended with no copy ever at the server says so, however it ended (#5062)', async () => {
+  const p = await page();
+  offline();
+  const replaced = p.pinned('A');
+  await pass(1000);
+  const waiting = p.pinned('A');
+  await pass(1000);
+  assert.equal(replaced.state, 'failed', 'a later Take replaced it');
+  assert.equal(replaced.error.neverSent, true);
+  p.m.stopSending();
+  await pass(200);
+  assert.equal(waiting.state, 'failed');
+  assert.equal(waiting.error.neverSent, true);
+  const late = p.pinned('A');
+  await pass(4500);
+  dropped(late, true);
+  assert.equal(late.error.neverSent, true);
+  online();
+  // A copy that left and got no answer may be there.
+  net.wire = false;
+  net.answer = 'hang';
+  const out = p.pinned('B');
+  await pass(1000);
+  p.m.stopSending();
+  await pass(200);
+  assert.equal(out.state, 'failed');
+  assert.equal(out.error.neverSent, undefined);
+});

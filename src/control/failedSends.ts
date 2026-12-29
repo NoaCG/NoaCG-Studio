@@ -124,6 +124,12 @@ export function isDropped(e: unknown): boolean {
   return (e as { dropped?: unknown } | null)?.dropped === true;
 }
 
+/** Whether every copy of a failed press is known never to have reached the server, however the press
+ *  ended (hostedControl.ts `sendSeqVerb`). A dropped one that is `sure` is the same fact. */
+export function isNeverSent(e: unknown): boolean {
+  return (e as { neverSent?: unknown } | null)?.neverSent === true;
+}
+
 /** An Error for a held press whose outcome is unknown (R6a): a copy may have landed or may still
  *  land, so it is owed like an unanswered send, but it is not sent again. */
 export function maybeLandedError(message: string): Error {
@@ -372,8 +378,9 @@ function attemptWithin(
  */
 interface SendDebts {
   /** A send carrying these items failed. Each item's `msg.oid`, when it has one, is how its row
-   *  is recognised if it commits after all. */
-  failed(items: readonly { graphic: string; msg?: unknown }[], notice: string, order?: number): void;
+   *  is recognised if it commits after all. `nothingHere`: it is certain that nothing of it is on
+   *  air, and PROGRAM shows nothing of it: its notice stays up as any other, and nothing is owed (#5062). */
+  failed(items: readonly { graphic: string; msg?: unknown }[], notice: string, order?: number, nothingHere?: boolean): void;
   /** A send carrying these items landed. Returns the notice line's next state: cleared if it
    *  still shows a failure this settled (on its own, or inside a folder's summary of its cues),
    *  and untouched while anything is still owed or once the line has moved on.
@@ -416,7 +423,7 @@ export function createSendDebts(): SendDebts {
    * lands while the Take before it is still ending; an older press fails after a newer one), so
    * nothing here depends on which call came first.
    */
-  type Debt = { order: number; replaced: boolean; oids: Set<string>; paid: boolean };
+  type Debt = { order: number; replaced: boolean; oids: Set<string>; paid: boolean; nothingHere: boolean };
   const debts = new Map<string, Debt[]>();
   /** Per graphic, the latest order of a landing that replaced it, and of any landing of it. */
   const replacedAt = new Map<string, number>();
@@ -430,11 +437,11 @@ export function createSendDebts(): SendDebts {
     calls += 1;
     return order ?? calls;
   };
-  const owedOn = (graphic: string): boolean =>
+  const owedOn = (graphic: string, counts: (d: Debt) => boolean = () => true): boolean =>
     (debts.get(graphic) ?? []).some(
-      (d) => !d.paid && !((replacedAt.get(graphic) ?? -Infinity) > d.order) && !(!d.replaced && (touchedAt.get(graphic) ?? -Infinity) > d.order),
+      (d) => counts(d) && !d.paid && !((replacedAt.get(graphic) ?? -Infinity) > d.order) && !(!d.replaced && (touchedAt.get(graphic) ?? -Infinity) > d.order),
     );
-  const owedGraphics = () => [...debts.keys()].filter(owedOn);
+  const owedGraphics = () => [...debts.keys()].filter((graphic) => owedOn(graphic));
   /** A graphic owed nothing now can only be owed again by a new failure: landings and rows only pay. */
   const prune = () => {
     for (const graphic of [...debts.keys()]) if (!owedOn(graphic)) debts.delete(graphic);
@@ -452,11 +459,11 @@ export function createSendDebts(): SendDebts {
     return (shown: string | null) => (shown !== null && settled.some((s) => shown.includes(s)) ? null : shown);
   };
   return {
-    failed(items, notice, order) {
+    failed(items, notice, order, nothingHere = false) {
       const at = orderOf(order);
       const newest = new Map<string, Debt>();
       for (const item of items) {
-        const debt = newest.get(item.graphic) ?? { order: at, replaced: false, oids: new Set<string>(), paid: false };
+        const debt = newest.get(item.graphic) ?? { order: at, replaced: false, oids: new Set<string>(), paid: false, nothingHere };
         const oid = oidIn(item.msg);
         if (oid) debt.oids.add(oid);
         if (replacing(item.msg)) debt.replaced = true;
@@ -494,7 +501,7 @@ export function createSendDebts(): SendDebts {
       }
       return owedGraphics().length < before ? settle() : null;
     },
-    owed: () => owedGraphics().length,
+    owed: () => [...debts.keys()].filter((graphic) => owedOn(graphic, (d) => !d.nothingHere)).length,
     replacedSince(items, order) {
       return items.length > 0 && [...new Set(items.map((item) => item.graphic))].every((graphic) => {
         const mine = items.filter((item) => item.graphic === graphic);
