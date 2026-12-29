@@ -74,6 +74,7 @@
     "control_send_seq",
     "control_show_by_slug",
     "control_show_resolve",
+    "control_show_stop",
     "control_source_claim_by_key",
     "control_source_commit",
     "control_source_context_by_key",
