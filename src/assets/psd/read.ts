@@ -3,8 +3,9 @@
 // layer is opened at a time, made into a WebP no larger than the artboard, and let go.
 
 import { getCompositeImageData, getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData, initializeCanvas, readPsd, type Color, type Layer, type LayerMaskData, type ParagraphStyle, type PixelData, type Psd, type TextStyle } from 'ag-psd';
+import { dress, fades, gradientOf, lookOf, reachOf, type Allowed } from './effects';
 import { judgeBitmap, judgeHeader, judgeSide, judgeTotal, openedBytes, plainName, PSD_LIMITS, PsdRefusal } from './limits';
-import type { Box, PsdLayerReport, PsdMask, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdStructure, PsdText } from './types';
+import type { Box, PsdGradient, PsdLayerReport, PsdLook, PsdMask, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdStructure, PsdText } from './types';
 
 initializeCanvas(
   () => { throw new Error('no canvas is needed'); },
@@ -22,19 +23,6 @@ const sizeOf = (x: { left?: number; top?: number; right?: number; bottom?: numbe
   width: Math.max(0, (x.right ?? 0) - (x.left ?? 0)),
   height: Math.max(0, (x.bottom ?? 0) - (x.top ?? 0)),
 });
-
-const openEffects = (layer: Layer): string[] => {
-  const effects = layer.effects;
-  if (!effects || effects.disabled) return [];
-  return Object.entries(effects).flatMap(([kind, value]) => {
-    const list = (Array.isArray(value) ? value : [value]) as unknown[];
-    return list.some((e) => typeof e === 'object' && e !== null && (e as { enabled?: boolean }).enabled !== false && kind !== 'scale') ? [EFFECTS[kind] ?? kind] : [];
-  });
-};
-const EFFECTS: Record<string, string> = {
-  dropShadow: 'drop shadow', innerShadow: 'inner shadow', outerGlow: 'outer glow', innerGlow: 'inner glow', bevel: 'bevel', solidFill: 'colour overlay',
-  satin: 'satin', stroke: 'stroke', gradientOverlay: 'gradient overlay', patternOverlay: 'pattern overlay',
-};
 
 /** Light as it is measured to light as a screen is told it. */
 const toScreen = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
@@ -61,6 +49,8 @@ function css(color: Color | undefined): string {
 }
 /** A shape says how much ink a grey has, a text how light it is. */
 const shapeCss = (color: Color | undefined) => css(color && 'k' in color && !('c' in color) ? { k: 255 - color.k } : color);
+/** A colour of a 32-bit file, where it is measured light too. */
+const litUp = (color: string) => color.replace(/\d+/g, (v) => String(Math.round(255 * toScreen(Number(v) / 255))));
 /** A colour this file can say as it is; the others are said to be close. */
 const exact = (color: Color | undefined) => !!color && ('r' in color || 'fr' in color || 'h' in color);
 
@@ -83,7 +73,7 @@ function paintedMask(layer: Layer): { mask: LayerMaskData; density: number; soft
   return mask && !mask.disabled && !mask.fromVectorData ? { mask, ...how, open: () => getLayerMaskImageData(layer) } : null;
 }
 
-const readOptions = { useRawData: true, skipThumbnail: true, skipLinkedFilesData: true, totalMemoryLimit: 256 * 1024 * 1024, imageResourcesWhitelist: ['versionInfo', 'iccUntaggedProfile', 'iccProfile'] as never };
+const readOptions = { useRawData: true, skipThumbnail: true, skipLinkedFilesData: true, totalMemoryLimit: 256 * 1024 * 1024, imageResourcesWhitelist: ['versionInfo', 'iccUntaggedProfile', 'iccProfile', 'globalAngle'] as never };
 
 interface Opened { psd: Psd; structure: PsdStructure; boards: Layer[] }
 
@@ -252,7 +242,8 @@ function pour(pen: OffscreenCanvasRenderingContext2D, parts: OutlinePart[], ever
  *  Where neither does, they are cut out in turn; null when that cannot be said either. */
 function outlineOf(parts: OutlinePart[], box: Box, lined: boolean): PsdOutline | null {
   const all = parts.flatMap((p) => p.outlines);
-  if (parts.length === 1 && parts[0].operation === 'combine') return { d: pathData(all), rule: parts[0].rule };
+  const simple = parts.length === 1 && parts[0].operation === 'combine' ? { d: pathData(all), rule: parts[0].rule } : null;
+  if (simple && (!lined || all.length === 1)) return simple;
   const scale = Math.min(1, 1024 / Math.max(box.right - box.left, box.bottom - box.top));
   const width = Math.ceil((box.right - box.left) * scale) + 2, height = Math.ceil((box.bottom - box.top) * scale) + 2;
   const alpha = (draw: (pen: OffscreenCanvasRenderingContext2D) => void) => {
@@ -262,6 +253,15 @@ function outlineOf(parts: OutlinePart[], box: Box, lined: boolean): PsdOutline |
     return pen.getImageData(0, 0, width, height).data;
   };
   const right = alpha((pen) => pour(pen, parts, () => pen.fillRect(box.left - 2 / scale, box.top - 2 / scale, width / scale + 4 / scale, height / scale + 4 / scale)));
+  // Photoshop draws a line round all of it together, not through it where two of its outlines meet.
+  if (lined) {
+    const line = alpha((pen) => { pen.lineWidth = 1.5 / scale; pen.stroke(new Path2D(pathData(all))); });
+    const near = [-3, 0, 3].flatMap((y) => [-3, 0, 3].map((x) => 4 * (y * width + x)));
+    let through = 0;
+    for (let i = 3; i < line.length; i += 4) if (line[i] > 127 && near.every((by) => right[i + by] > 127)) through += 1;
+    if (through > 8) return null;
+  }
+  if (simple) return simple;
   // Every outline that adds runs one way round, every one that cuts the other way.
   const inside = (a: Outline, b: Outline) => a !== b && ['min', 'max'].every((side) => [2, 3].every((i) => {
     const edge = (o: Outline) => Math[side as 'min' | 'max'](...o.at.map((p) => p[i]));
@@ -352,25 +352,36 @@ async function maskAsPicture({ mask, density, open }: NonNullable<ReturnType<typ
   return { grey: await encodePicture({ ...cut.pixels, data }), box: cut.box, outside };
 }
 
+/** Whether a line along these outlines would run through what they fill, or not all the way round it. */
+const linesRun = (parts: OutlinePart[], box: Box): Allowed['lines'] =>
+  (parts.some((p) => p.outlines.some((o) => o.open)) ? false : parts.length + parts[0].outlines.length > 2 && !outlineOf(parts, box, true) ? 'outside' : true);
+
 /** A drawn shape in one colour as a path, or why it is not one. */
-function shapeOf(layer: Layer, area: Area): { outline: PsdOutline; fill: string; stroke?: PsdStroke; box: Box; notes: string[] } | string {
-  const color = layer.vectorFill?.type === 'color' ? layer.vectorFill.color : undefined;
+function shapeOf(layer: Layer, area: Area, measured: boolean): { outline: PsdOutline; fill: string | PsdGradient; stroke?: PsdStroke; box: Box; /** The lines round it that can be drawn. */ lines: Allowed['lines']; notes: string[] } | string {
+  const { vectorFill } = layer;
+  const color = vectorFill?.type === 'color' ? vectorFill.color : undefined;
+  const paint = measured ? (c: Color | undefined) => litUp(shapeCss(c)) : shapeCss;
+  // Colours that are only close would run apart from each other.
+  const gradient = (box: Box) => (vectorFill?.type === 'solid' && vectorFill.colorStops.every((s) => exact(s.color)) ? gradientOf({ angle: 0, ...vectorFill, gradient: vectorFill, ...(measured ? { interpolationMethod: 'linear' } : {}) }, box, paint) : null);
   const near = 'its colour is close, not exact';
   // A colour that fills the whole picture has no outline.
-  if (color && (!layer.vectorMask || layer.vectorMask.disable)) {
+  if (!layer.vectorMask || layer.vectorMask.disable || (!layer.vectorMask.paths.length && layer.vectorMask.fillStartsWithAllPixels && !layer.vectorMask.invert)) {
     const { width, height } = area;
-    return { outline: { d: `M0 0L${width} 0L${width} ${height}L0 ${height}Z`, rule: 'nonzero' }, fill: shapeCss(color), box: { left: 0, top: 0, right: width, bottom: height }, notes: exact(color) ? [] : [near] };
+    const box = { left: 0, top: 0, right: width, bottom: height };
+    const fill = color ? paint(color) : gradient(box);
+    if (fill) return { outline: { d: `M0 0L${width} 0L${width} ${height}L0 ${height}Z`, rule: 'nonzero' }, fill, box, lines: true, notes: !color || exact(color) ? [] : [near] };
   }
   const paths = layer.vectorMask?.paths;
   if (!paths?.length || layer.vectorMask!.invert) return 'its outline is not a plain one';
   const line = layer.vectorStroke;
   const filled = line?.fillEnabled !== false;
   const lined = line?.strokeEnabled === true;
-  if (filled && layer.vectorFill?.type !== 'color') return `it is filled with a ${layer.vectorFill?.type === 'pattern' ? 'pattern' : 'gradient'}`;
   if (lined && line?.content?.type !== 'color') return 'its line is not in one colour';
   const found = partsOf(paths, area);
   if (typeof found === 'string') return found;
   const { parts, box } = found;
+  const fill = !filled ? 'none' : color ? paint(color) : gradient(box);
+  if (!fill) return `it is filled with a ${vectorFill?.type === 'pattern' ? 'pattern' : 'gradient'}`;
   const drawn = outlineOf(parts, box, lined);
   if (!drawn) return 'its outlines cut each other';
   // A line can be measured in points, which the file says the size of; its dashes in widths of the line.
@@ -384,12 +395,11 @@ function shapeOf(layer: Layer, area: Area): { outline: PsdOutline; fill: string;
   const notes = [
     ...(feather > 0 ? ['its edge is not softened'] : []),
     ...(density < 1 ? ['its colour does not show faintly round its outline'] : []),
-    ...(lined && line?.lineAlignment !== 'center' ? ['its line is drawn on the edge, not beside it'] : []),
-    ...((filled && !exact(color)) || (lined && !exact(lineColor)) ? [near] : []),
+    ...((filled && color && !exact(color)) || (lined && !exact(lineColor)) ? [near] : []),
     ...(lined && line?.blendMode && line.blendMode !== 'normal' ? [`its line is blended as "normal", not "${line.blendMode}"`] : []),
   ];
-  const stroke = { color: shapeCss(lineColor), width, ...((line?.opacity ?? 1) < 1 ? { opacity: line!.opacity } : {}), ...(dash.some(Boolean) ? { dash, offset } : {}), cap: line?.lineCapType ?? 'butt', join: line?.lineJoinType ?? 'miter' };
-  return { outline: drawn, fill: filled ? shapeCss(color) : 'none', ...(lined ? { stroke } : {}), box, notes };
+  const stroke = { color: paint(lineColor), width, ...(line?.lineAlignment && line.lineAlignment !== 'center' ? { side: line.lineAlignment } : {}), ...((line?.opacity ?? 1) < 1 ? { opacity: line!.opacity } : {}), ...(dash.some(Boolean) ? { dash, offset } : {}), cap: line?.lineCapType ?? 'butt', join: line?.lineJoinType ?? 'miter' };
+  return { outline: drawn, fill, ...(lined ? { stroke } : {}), box, lines: !lined && !drawn.cuts && layer.effects?.stroke?.length ? linesRun(parts, box) : false, notes };
 }
 
 /** A text in one style, or why it is not one. */
@@ -509,6 +519,17 @@ const both = (a: Box, b: Box): Box | null => {
 /** Drawn past both ends of the other, or right up to them. */
 const across = (a: Box, b: Box) => a.left <= b.left + 1 && a.right >= b.right - 1;
 
+/** The part of a layer that can be seen or cast into the picture, with `by` round it. */
+const roomOf = (box: Box, area: Area, by: number): Box | null => {
+  const part = both(box, { left: -by, top: -by, right: area.width + by, bottom: area.height + by });
+  return part && { left: part.left - by, top: part.top - by, right: part.right + by, bottom: part.bottom + by };
+};
+
+/** Drawn while the graphic is on air: more of them would slow it down. */
+const LIVE_SHADOWS = 24;
+/** Pixels that the effects of one layer may be painted on, all sheets together. */
+const DRESSED = 48_000_000;
+const NONE: Allowed = { shadows: 0, paints: false, lines: false }, ALL: Allowed = { shadows: 100, paints: true, lines: true };
 const EMPTY = 'it is empty', OUTSIDE = 'nothing of it is inside the picture';
 /** The layer that others are cut to, and whether a text stands on it, so that it grows. */
 interface Base { node: Exclude<PsdNode, { kind: 'group' }>; plate: boolean }
@@ -550,12 +571,27 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
   };
   findTexts(list);
 
-  let groupMasks = 0;
-  const one = async (layer: Layer, path: string[], hiddenAbove: boolean, base?: Base | null): Promise<PsdNode[]> => {
+  const light = (psd.imageResources as { globalAngle?: number } | undefined)?.globalAngle;
+  let live = 0, groupMasks = 0, painting = 0;
+  const measured = psd.bitsPerChannel === 32;
+  const one = async (layer: Layer, path: string[], hiddenAbove: boolean, base?: Base | null, cuts = false): Promise<PsdNode[]> => {
     const name = layer.name?.trim() || 'Layer';
     const hidden = !!layer.hidden;
     const opacity = (layer.opacity ?? 1) * (layer.fillOpacity ?? 1);
-    const effects = openEffects(layer);
+    /** Its effects that can be drawn; the others are named. */
+    const lookAs = (allowed: Allowed, box: Box, notes: string[], kept = false): PsdLook | undefined => {
+      const { look, lost } = lookOf(layer, { ...allowed, shadows: kept ? allowed.shadows : Math.min(allowed.shadows, LIVE_SHADOWS - live) }, box, light, measured ? (c) => litUp(css(c)) : css, measured);
+      if (look && !kept && !hidden && !hiddenAbove) live += look.shadows.length;
+      if (lost.length) notes.unshift(`without its ${lost.join(', ')}`);
+      const said = look ? [layer.effects!.dropShadow, layer.effects!.solidFill, layer.effects!.stroke, layer.effects!.gradientOverlay].flat().filter((e) => e && e.enabled !== false) : [];
+      if (said.some((e) => [('color' in e! && e.color) || [], ('gradient' in e! && e.gradient && 'colorStops' in e.gradient && e.gradient.colorStops.map((s) => s.color)) || []].flat().some((c) => !exact(c)))) notes.push('the colours of its effects are close, not exact');
+      return look ?? undefined;
+    };
+    /** Where a layer and its effects are, inside the picture. */
+    const within = (box: Box, look: PsdLook | undefined): Box => {
+      const by = look ? reachOf(look) : 0;
+      return look ? { left: Math.max(0, box.left - by), top: Math.max(0, box.top - by), right: Math.min(area.width, box.right + by), bottom: Math.min(area.height, box.bottom + by) } : box;
+    };
     const { ranges = [], compositeGrayBlendSource, compositeGraphBlendDestinationRange } = layer.blendingRanges ?? {};
     const blendIf = [compositeGrayBlendSource, compositeGraphBlendDestinationRange, ...ranges.flatMap((r) => [r.sourceRange, r.destRange])].some((r) => r && r.join() !== '0,0,255,255') ? ['without the "Blend If"'] : [];
     const blended = layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'pass through' && `blended as "normal", not "${layer.blendMode}"`;
@@ -566,25 +602,28 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
       if (outline) groupMasks += 1;
       const masks = [...(outline ? [outline] : []), ...(painted ? [await maskAsPicture(painted, area)] : [])];
       const children = await each(layer.children, [...path, name], hiddenAbove || hidden);
+      const unlike: string[] = [];
+      const look = lookAs(masks.length || blended || (layer.fillOpacity ?? 1) < 1 ? NONE : { ...NONE, shadows: 100 }, { left: 0, top: 0, right: area.width, bottom: area.height }, unlike);
       // A group has no line of its own, so what it loses is said of each layer in it.
       const lost = [
         ...(drawn && !outline ? ['without the drawn mask of its group'] : []),
         ...(painted?.soft || (outline && (drawn as DrawnMask).soft) ? ['the edge of the mask of its group is not softened'] : []),
-        ...(effects.length ? [`without the ${effects.join(', ')} of its group`] : []),
+        ...unlike.map((what) => `${what.replace('its', 'the')} of its group`),
         ...(blended ? [`its group is ${blended}`] : []),
         ...blendIf.map((what) => `${what} of its group`),
         ...(layer.clipping && base === undefined ? ['its group is not cut to the layer under it'] : []),
       ].map((what) => `${what} ("${plainName(name)}")`);
       for (const line of report.slice(first)) line.notes.push(...lost);
       if (masks.length) for (const at of textsIn(children)) report[at].notes.push(`a longer text is cut at the mask of its group ("${plainName(name)}")`);
-      return children.length ? [{ kind: 'group', name, hidden, opacity, children, ...(masks.length ? { masks } : {}) }] : [];
+      return children.length ? [{ kind: 'group', name, hidden, opacity, children, ...(masks.length ? { masks } : {}), ...(look ? { look } : {}) }] : [];
     }
     const notes: string[] = [];
     const line: PsdLayerReport = { name, path, state: 'not kept', notes, ...(hidden || hiddenAbove ? { hidden: true } : {}) };
     const index = report.push(line) - 1;
     const common = { name, hidden, opacity, report: index };
+    /** With effects, which its fill opacity does not touch. */
+    const dressed = (look: PsdLook | undefined) => (look ? { look, opacity: layer.opacity ?? 1 } : {});
     if (layer.adjustment) { notes.push('an adjustment layer: it changes the layers under it'); return []; }
-    if (effects.length) notes.push(`without its ${effects.join(', ')}`);
     if (blended) notes.push(blended);
     if (blendIf.length) notes.push('without its "Blend If", which hides parts of it by how light they are');
     if (layer.clipping && base === undefined) notes.push('not cut to the layer under it');
@@ -606,8 +645,10 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
         notes.push(...said, ...(drawn && !outline ? ['without its drawn mask'] : []));
         if (outline && typeof drawn === 'object') notes.push('a longer text is cut at its drawn mask', ...(drawn!.soft ? ['the edge of its drawn mask is not softened'] : []));
         if (base) notes.push('a longer text is cut at the layer it is cut to');
-        Object.assign(line, { state: 'editable', box });
-        return [{ ...common, kind: 'text', text: rest, box, ...(outline ? { masks: [outline] } : {}) }];
+        // The letters of a typeface are drawn over each other, and a line inside them would show where.
+        const look = lookAs(outline ? NONE : { ...ALL, lines: 'outside' }, box, notes);
+        Object.assign(line, { state: 'editable', box: within(box, look) });
+        return [{ ...common, kind: 'text', text: rest, box, ...(outline ? { masks: [outline] } : {}), ...dressed(look) }];
       }
       notes.push(`a picture, because ${text}`);
     } else if (layer.text) notes.push('a picture, because the text has a mask');
@@ -621,33 +662,66 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
       return [];
     }
     if (layer.vectorFill && !layer.text) {
-      const shape = painted ? 'it has a painted mask' : shapeOf(layer, area);
-      if (typeof shape !== 'string') {
+      const shape = painted ? 'it has a painted mask' : shapeOf(layer, area, measured);
+      // What is cut to a shape, and its shadow take its outline and not how it fades.
+      const faded = typeof shape !== 'string' && fades(shape.fill) && (cuts || (!layer.effects?.disabled && layer.effects?.dropShadow?.some((e) => e.enabled !== false)));
+      if (typeof shape !== 'string' && !faded) {
         notes.push(...shape.notes);
-        const { fill, stroke } = shape;
-        let { outline, box } = shape;
+        const { fill } = shape;
+        let { outline, box, stroke } = shape;
+        // Wider than the plate it is cut to and with its own outline, it would be taken for the plate.
+        const own = base?.node.kind === 'shape' && base.plate ? rectangleOf(outline) : null, on = base?.node.box;
+        const wider = !!own && !!on && across(own, on) && (own.left < on.left - 1 || own.right > on.right + 1 || own.top < on.top - 1 || own.bottom > on.bottom + 1);
+        if (wider && stroke && fill !== 'none') { stroke = undefined; notes.push('without its line'); }
+        const alone = layer.vectorMaskAsGlobalMask || wider;
+        const look = lookAs({ shadows: alone ? 0 : 100, paints: !stroke, lines: !alone && shape.lines }, box, notes);
         if (base?.node.kind === 'shape') {
           // A plate grows by its outline, and what is as wide as it would be taken for the plate.
           const whole = base.node.box;
-          const plain = stroke ? null : rectangleOf(outline);
+          const plain = stroke || look?.lines.length || look?.shadows.length ? null : rectangleOf(outline);
           const inside = both(box, whole);
           if (!inside) { line.notes = ['nothing of it is inside the layer it is cut to']; return []; }
           if (plain) box = across(box, whole) && box.top <= whole.top + 1 && box.bottom >= whole.bottom - 1 ? { left: 0, top: 0, right: area.width, bottom: area.height } : inside;
           else if (base.plate && across(box, whole)) notes.push('it does not get wider with the layer it is cut to');
           if (plain) outline = { d: rectangle(box), rule: 'nonzero' };
         }
-        Object.assign(line, { state: 'editable', box });
-        return [{ ...common, kind: 'shape', ...outline, fill, ...(stroke ? { stroke } : {}), box }];
+        Object.assign(line, { state: 'editable', box: within(box, look) });
+        return [{ ...common, kind: 'shape', ...outline, fill, ...(stroke ? { stroke } : {}), box, ...dressed(look) }];
       }
-      notes.push(`a picture, because ${shape}`);
+      notes.push(`a picture, because ${typeof shape === 'string' ? shape : 'its colours fade out'}`);
     } else if (typeof drawn === 'string') notes.push('without its drawn mask');
 
-    const whole = layerPixels(layer, area);
-    const got = whole && drawn && typeof drawn !== 'string' ? cutOut(whole, drawn) : whole;
+    const { width, height } = sizeOf(layer);
+    const place = { left: (layer.left ?? 0) - area.left, top: (layer.top ?? 0) - area.top, right: (layer.right ?? 0) - area.left, bottom: (layer.bottom ?? 0) - area.top };
+    const allowed = cuts || !width || !height || (painted && layer.layerMaskAsGlobalMask) || ((drawn || layer.vectorFill) && layer.vectorMaskAsGlobalMask) ? NONE : { ...ALL, lines: !layer.vectorFill || !!layer.text };
+    // The room they are painted in is judged first.
+    const most = lookAs(allowed, place, [], true);
+    const need = most ? ((r) => r ? (r.right - r.left) * (r.bottom - r.top) * (2 + most.shadows.length + most.paints.length + most.lines.length) : 0)(roomOf(place, area, reachOf(most))) : 0;
+    const fits = need <= DRESSED && painting + need * 4 <= PSD_LIMITS.totalBytes;
+    if (fits) painting += need * 4;
+    const look = lookAs(fits ? allowed : NONE, place, notes, true);
+    const by = look ? reachOf(look) : 0;
+    // What stands outside the picture has its effects inside it.
+    const wide = { left: area.left - by, top: area.top - by, width: area.width + 2 * by, height: area.height + 2 * by };
+    const whole = layerPixels(layer, wide);
+    if (whole && by) whole.box = { left: whole.box.left - by, top: whole.box.top - by, right: whole.box.right - by, bottom: whole.box.bottom - by };
+    let got = whole && drawn && typeof drawn !== 'string' ? cutOut(whole, drawn) : whole;
     let ink = got && inkOf(got, 1);
+    const own = ink && both(ink, { left: 0, top: 0, right: area.width, bottom: area.height });
+    let apart: ReturnType<typeof dress>['apart'] = [];
+    if (look && got && ink) {
+      const room = { left: ink.left - by, top: ink.top - by, width: ink.right - ink.left + 2 * by, height: ink.bottom - ink.top + 2 * by };
+      const pen = new OffscreenCanvas(room.width, room.height).getContext('2d', { willReadFrequently: true })!;
+      pen.putImageData(new ImageData(got.pixels.data as Uint8ClampedArray<ArrayBuffer>, got.pixels.width, got.pixels.height), got.box.left - room.left, got.box.top - room.top);
+      const made = dress(pen.getImageData(0, 0, room.width, room.height), room, look);
+      const cut = crop(made.pixels, room, { left: 0, top: 0, width: area.width, height: area.height });
+      apart = made.apart.flatMap(({ what, cover }) => { const c = crop(cover, room, { left: 0, top: 0, width: area.width, height: area.height }); return c ? [{ what, cover: c.pixels }] : []; });
+      got = cut;
+      ink = cut && inkOf(cut, 1);
+    }
     if (!got || !ink) {
-      line.notes = [layer.vectorFill && !sizeOf(layer).width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? EMPTY : sizeOf(layer).width ? OUTSIDE : EMPTY];
-      if (layer.vectorFill && !sizeOf(layer).width) missed();
+      line.notes = [layer.vectorFill && !width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? EMPTY : width ? OUTSIDE : EMPTY];
+      if (layer.vectorFill && !width) missed();
       return [];
     }
     if (painted?.soft) notes.push('the edge of its mask is not softened');
@@ -660,21 +734,23 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
       if (!ink) { line.notes = ['nothing of it is inside the layer it is cut to']; return []; }
     }
     // Only the part that is drawn travels on.
-    const cut = crop(got.pixels, { left: got.box.left, top: got.box.top }, { left: ink.left, top: ink.top, width: ink.right - ink.left, height: ink.bottom - ink.top })!;
+    const part = { left: ink.left, top: ink.top, width: ink.right - ink.left, height: ink.bottom - ink.top };
+    const cut = crop(got.pixels, { left: got.box.left, top: got.box.top }, part)!;
     Object.assign(line, { state: 'picture', box: ink });
-    const { data } = cut.pixels;
+    const box = ink;
     let soft = false;
-    for (let i = 3; i < data.length && !soft; i += 4) soft = data[i] > 2 && data[i] < 253;
-    return [{ ...common, kind: 'picture', blob: await encodePicture(cut.pixels), box: ink, ...(soft ? { soft } : {}) }];
+    for (let i = 3; i < cut.pixels.data.length && !soft; i += 4) soft = cut.pixels.data[i] > 2 && cut.pixels.data[i] < 253;
+    const covers = await Promise.all(apart.map(async ({ what, cover }) => ({ what, report: index, box, cover: await encode(crop(cover, { left: got.box.left, top: got.box.top }, part)!.pixels, 'image/png') })));
+    return [{ ...common, ...(look ? { opacity: layer.opacity ?? 1, own: own ? both(own, box) ?? undefined : undefined, apart: covers } : {}), kind: 'picture', blob: await encodePicture(cut.pixels), box, ...(soft ? { soft } : {}) }];
   };
   const each = async (layers: Layer[], path: string[], hidden: boolean): Promise<PsdNode[]> => {
     const nodes: PsdNode[] = [];
     for (let at = 0; at < layers.length; at++) {
       const layer = layers[at];
       const line = report.length;
-      const own = await one(layer, path, hidden);
       let next = at + 1;
       while (!layer.clipping && layers[next]?.clipping) next += 1;
+      const own = await one(layer, path, hidden, undefined, next > at + 1);
       const cut = layers.slice(at + 1, next);
       if (!cut.length) { nodes.push(...own); continue; }
       at = next - 1;
@@ -693,7 +769,8 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
         if (!inner.length) { nodes.push(node); continue; }
         // Its fill opacity is of the whole unless the file keeps the layers apart.
         const apart = layer.blendClippendElements === false;
-        nodes.push({ kind: 'group', cut: true, name: '', hidden: node.hidden, opacity: apart ? layer.opacity ?? 1 : node.opacity, ...(node.masks ? { masks: node.masks } : {}), children: [{ ...node, masks: undefined, hidden: false, opacity: apart ? layer.fillOpacity ?? 1 : 1 }, ...inner] });
+        const { look } = node;
+        nodes.push({ kind: 'group', cut: true, name: '', hidden: node.hidden, opacity: apart || look ? layer.opacity ?? 1 : node.opacity, ...(node.masks ? { masks: node.masks } : {}), children: [{ ...node, masks: undefined, hidden: false, opacity: apart && !look ? layer.fillOpacity ?? 1 : 1, ...(look ? { look: { ...look, together: !apart } } : {}) }, ...inner] });
       }
     }
     return nodes;
@@ -837,7 +914,7 @@ async function fitPictures(nodes: PsdNode[], report: PsdLayerReport[]): Promise<
       throw new PsdRefusal(`This Photoshop file needs ${pictures().length + covers} pictures; one graphic takes ${PSD_LIMITS.pictures}. Merge the ones that belong together in Photoshop.`);
     }
     const [a, b] = best.list.slice(best.at, best.at + 2) as PictureNode[];
-    const whole = { ...a, box: best.box };
+    const whole = { ...a, box: best.box, own: undefined, apart: [...a.apart ?? [], ...b.apart ?? []] };
     joined.set(whole, [a, b].flatMap((n) => joined.get(n) ?? [n]));
     best.list.splice(best.at, 2, whole);
   }
