@@ -34,6 +34,7 @@ async function load(input, name) {
 
 const { buildOgrafManifest, validateOgrafManifest } = await load('src/export/targets/ograf.ts', 'ograf');
 const { emitAnimRegion } = await load('src/templates/shared/animRuntime.ts', 'animRuntime');
+const { parseAnimData } = await load('src/blocks/animData.ts', 'animData');
 const { deriveMachine } = await load('src/blocks/animMachine.ts', 'animMachine');
 
 /** A one-box graphic: a 1 s entrance, then a 0.5 s exit, at `speed` 2, so 500 ms and 250 ms. */
@@ -100,6 +101,24 @@ test('a post-production export says how long a clip DaVinci Resolve should start
   assert.equal(clip({ out: '1500' }), 3, 'one that leaves by itself: 0.5 s in, 1.5 s, 0.25 s out');
   assert.equal(clip({ out: '20000' }), 21);
   assert.equal(clip({}, ANIM, 'live'), undefined, 'the live manifest is as it was');
+
+  // Its own timer takes it off: 0.5 s in, 14 s at speed 2, 0.25 s out. One that leads elsewhere does not.
+  const timed = (to) => {
+    const data = structuredClone(parseAnimData(ANIM));
+    data.machine = structuredClone(deriveMachine(data));
+    const main = data.machine.groups[0];
+    main.transitions.push({ from: main.defaultPath[0], to: to ?? main.defaultPath[1], trigger: 'timer', after: 14 });
+    return emitAnimRegion(data);
+  };
+  assert.equal(clip({}, timed()), 8);
+  assert.equal(clip({}, timed(parseAnimData(timed()).machine.groups[0].defaultPath[0])), 6, 'a card that replays waits for Stop');
+
+  // A roll takes as long as its text, which no manifest can know.
+  const roll = structuredClone(parseAnimData(ANIM));
+  roll.steps[0].dynamics = [{ target: '#box', build: 'buildRoll', time: 0 }];
+  const credits = (type) => buildOgrafManifest({ ...template({}), type, js: emitAnimRegion(roll) }, 'post-production').v_bmd.duration;
+  assert.equal(credits('end-credits'), 60);
+  assert.equal(credits('poll'), 6, 'measured motion elsewhere is short');
 });
 
 test('an out SPX does not know is sent as manual, never as written', () => {

@@ -195,7 +195,7 @@ package does not contain, fails the export rather than shipping.
 | `actionDurations` | play/stop/update durations in ms, read off the graphic's own timeline |
 | `renderRequirements` | the authored resolution and frame rate, as `ideal` constraints |
 | `v_spx` | SPX's vendor hints: the layer and the graphic's own out mode (`manual`, `none` or the hold in ms) at the root, each property's SPX field type |
-| `v_bmd` | post-production only: `duration`, the clip length in seconds DaVinci Resolve starts with. 6, or longer when the entrance, 3 s to read and the exit need it; a graphic that leaves by itself gets the time that takes. Without it Resolve makes the clip about as long as the entrance and exit alone. Trimming the clip still moves the exit |
+| `v_bmd` | post-production only: `duration`, the clip length in seconds DaVinci Resolve starts with. 6, or longer when the entrance, 3 s to read and the exit need it; 60 for credits that roll or crawl, whose real time depends on the text; a graphic that leaves by itself gets the time that takes. Without it Resolve makes the clip about as long as the entrance and exit alone. Trimming the clip still moves the exit |
 
 **`schema`** is the public state model. Each property carries `type` (`string`, `number` or
 `boolean`, from the field type), `title` (the operator-facing label), a `default` typed to match,
