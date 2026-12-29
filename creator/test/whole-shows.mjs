@@ -25,7 +25,9 @@ import { studioDoors } from './studio-doors.mjs';
 
 const pictures = process.argv[2];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-whole-')));
-const { commit } = await getPage({ fetch, to: path.join(root, 'page') });
+/** One of its hundred files that does not come says nothing about a show. */
+const page = (tries = 3) => getPage({ fetch, to: path.join(root, 'page') }).catch((error) => { if (tries > 1) return page(tries - 1); throw error; });
+const { commit } = await page();
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const site = await studioDoors(root, (pathname) => {
   const name = decodeURIComponent(pathname);
@@ -43,7 +45,7 @@ const EVERY = {
   rundown: {
     cues: [
       ...hockey.cues.filter(({ graphic }) => [soon, score, goal].some(({ name }) => name === graphic)),
-      { label: 'Dimmer', osc: { device: 'Later', address: '/dim', out: { address: '/dim/off' } } },
+      { label: 'Dimmer', osc: { device: 'Later', address: '/dim', args: [1], out: { address: '/dim/off' } } },
       { label: 'Marker', http: { url: 'http://10.0.0.6/mark', body: 'a\nb' } },
       { label: 'Note on', midi: { type: 'note-on', channel: 2, data1: 60 } },
       { label: 'Camera', companion: { page: 1, row: 0, column: 2, name: 'Wide', pageName: 'Cameras' } },
@@ -55,7 +57,7 @@ const EVERY = {
     bindings: { 'Score and clock': { f0: 'match.home', f2: 'sheet.Guests.values.name' } },
     sheets: [{ name: 'Guests', link: 'https://docs.google.com/spreadsheets/d/1aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcd/edit#gid=0', shape: 'values' }],
     devices: [{ name: 'Later' }],
-    stays: { 'Score and clock': true, 'Back soon': false },
+    stays: { 'Score and clock': true, 'Back soon': 'behind', Goal: false },
   },
 };
 assert.deepEqual(Object.keys(EVERY.rundown).toSorted(), KEYS.toSorted(), 'a new key of the running order needs its place in this show and in `held`');
@@ -67,9 +69,20 @@ const ranks = (layers) => { const all = [...new Set(Object.values(layers))].sort
 
 /** Studio gives a table an id, and what follows it names that. */
 const shared = ({ data, bindings }, sources = []) => ({
-  data, sheets: sources.map(({ label }) => label),
+  data, sheets: sources.map(({ label, config }) => ({ label, ...config })),
   bindings: JSON.parse(sources.reduce((text, { id, label }) => text.replaceAll(`sheet.${id}.`, `sheet.${label}.`), JSON.stringify(bindings ?? {}))),
 });
+const sourceOf = ({ name, link, shape }) => ({ id: name, label: name, config: { sheetId: /\/d\/([^/]+)/.exec(link)[1], gid: /gid=(\d+)/.exec(link)?.[1] ?? '0', shape } });
+
+/** What Studio fills in where the running order says nothing. */
+const FILLED = { osc: { args: [] }, http: { method: 'POST' }, midi: { port: '', data2: 127 }, companion: { address: '127.0.0.1:8000' } };
+const DEVICE = { host: '', port: 8000 };
+/** A message with its numbers as text and the name of its device, the way Studio and the file both have it. */
+const message = (kind, { device, args, out, ...rest }) => ({
+  kind, ...(device && { device }), ...(args && { args: args.map((one) => String(one?.value ?? one)) }), ...(out && { out: message(kind, { args: [], ...out }) }),
+  ...Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, String(value)])),
+});
+const deviceIn = ({ name, host, port }) => ({ name, host, port });
 
 let bridge;
 /** A graphic as NoaCG reads it from its folder. */
@@ -82,23 +95,25 @@ async function held(folder, graphics) {
   const templates = {};
   for (const one of graphics) templates[one.name] = await read(path.join(folder, one.folder));
   const cues = rundown.cues.filter(({ graphic }) => graphic);
-  const stays = Object.fromEntries(graphics.map(({ name }) => [name, rundown.stays[name] === true]));
-  const over = (title) => Number(graphics.find((one) => one.name === title).type === 'transition');
-  let next = 1;
+  const equipment = rundown.cues.filter(({ graphic }) => !graphic);
+  const over = (title) => graphics.find((one) => one.name === title).type === 'transition';
   return {
     templates,
     cues: cues.map(({ graphic, label, values }) => ({ graphic, label, values: { ...defaults(templates[graphic]), ...values } })),
     notes: cues.map(({ note }) => note),
     'how long cues stay': cues.map(({ duration }) => duration),
-    'device cues': rundown.cues.filter(({ graphic, clip }) => !graphic && !clip).map(({ label }) => label),
-    clips: rundown.cues.filter(({ clip }) => clip).map(({ label }) => label),
+    'device cues': [
+      ...equipment.filter(({ clip }) => !clip).map(({ label, note, ...row }) => { const [kind] = Object.keys(row); return { label, note, ...message(kind, { ...FILLED[kind], ...row[kind] }) }; }),
+      ...(rundown.devices ?? []).map((one) => deviceIn({ ...DEVICE, ...one })),
+    ],
+    clips: equipment.filter(({ clip }) => clip).map(({ label, note, clip }) => ({ label, note, name: clip.name, kind: clip.kind ?? 'clip' })),
     // The rows of a folder stand together.
     order: rowsInStudio(rundown, graphics.map(({ name }) => name)).map(({ label }) => label),
     folders: (rundown.folders ?? []).map(({ name, mode, cues: labels }) => ({ name, together: mode === 'together', cues: labels })),
-    pins: (rundown.pins ?? []).length,
-    'shared values': shared(rundown, (rundown.sheets ?? []).map(({ name }) => ({ id: name, label: name }))),
-    // In the order of their first cue: what gives way shares the lowest, each one that stays has its own, and a transition is over all.
-    layers: Object.fromEntries([...new Set(cues.map(({ graphic }) => graphic))].sort((a, b) => over(a) - over(b)).map((title) => [title, stays[title] || over(title) ? next++ : 0])),
+    pins: (rundown.pins ?? []).map((pin) => Object.entries(pin)[0].join(' ')).toSorted(),
+    'shared values': shared(rundown, (rundown.sheets ?? []).map(sourceOf)),
+    // What stays behind, what gives way, what stays and a transition, and in each of these the order of the first cues.
+    layers: ranks(Object.fromEntries([...new Set(cues.map(({ graphic }) => graphic))].map((title, i) => [title, over(title) ? 200 + i : { true: 100 + i, behind: i - 100 }[rundown.stays[title]] ?? 0]))),
   };
 }
 
@@ -106,18 +121,20 @@ async function held(folder, graphics) {
 function inStudio(show) {
   const titleOf = (id) => show.graphics.find((one) => one.id === id)?.name;
   const cues = show.cues.filter(({ sourceId }) => sourceId);
-  const kind = (cue) => (cue.control?.file ? 'clip' : 'device');
   const others = show.cues.filter(({ sourceId }) => !sourceId);
   return {
     templates: Object.fromEntries(show.graphics.map(({ name, template }) => [name, template])),
     cues: cues.map(({ sourceId, label, values }) => ({ graphic: titleOf(sourceId), label, values })),
     notes: cues.map(({ note }) => note),
     'how long cues stay': cues.map(({ auto }) => auto?.after),
-    'device cues': others.filter((one) => kind(one) === 'device').map(({ label }) => label),
-    clips: others.filter((one) => kind(one) === 'clip').map(({ label }) => label),
+    'device cues': [
+      ...others.filter(({ control }) => !control.file).map(({ label, note, control: { message: { v, kind, destinationId, ...rest } } }) => ({ label, note, ...message(kind, { ...rest, device: show.oscDestinations?.find(({ id }) => id === destinationId)?.name }) })),
+      ...(show.oscDestinations ?? []).map(deviceIn),
+    ],
+    clips: others.filter(({ control }) => control.file).map(({ label, note, control }) => ({ label, note, name: control.name, kind: control.file })),
     order: show.cues.map(({ label }) => label),
     folders: (show.folders ?? []).map(({ id, name, mode }) => ({ name, together: mode === 'together', cues: show.cues.filter(({ folderId }) => folderId === id).map(({ label }) => label) })),
-    pins: [...show.profile?.pinnedItems ?? [], ...show.profile?.pinnedGraphics ?? []].length,
+    pins: [...(show.profile?.pinnedItems ?? []).map(({ kind, id }) => `${kind} ${kind === 'cue' ? show.cues.find((one) => one.id === id)?.label : show.folders.find((one) => one.id === id)?.name}`), ...(show.profile?.pinnedGraphics ?? []).map((name) => `graphic ${name}`)].toSorted(),
     'shared values': shared(show, show.sources),
     layers: ranks(Object.fromEntries(show.graphics.map(({ name, layer }) => [name, layer]))),
   };
@@ -154,8 +171,8 @@ function inSpx(folder) {
 }
 
 /** For comparing. The size's own name and the layer that a file writes into a page are no part of the graphic. */
-const plain = (value) => JSON.parse(JSON.stringify(value ?? null, (key, one) => (key === 'resolution' ? { ...one, label: undefined } : key === 'html' ? one?.replace(/"(playlayer|webplayout)": "\d+"/g, '') : one)));
-const LOOK = ['html', 'css', 'js', 'fields', 'resolution', 'fps', 'assets'];
+const plain = (value) => JSON.parse(JSON.stringify(value ?? null, (key, one) => (key === 'resolution' ? { ...one, label: undefined } : key === 'html' ? one?.replace(/"(playlayer|webplayout)": "\d+"/g, '') : ['playlayer', 'webplayout'].includes(key) ? undefined : one)));
+const LOOK = ['html', 'css', 'js', 'fields', 'resolution', 'fps', 'assets', 'settings'];
 const nothing = (part) => (Array.isArray(part) ? part.map(() => undefined) : undefined);
 const alike = (a, b) => isDeepStrictEqual(plain(a), plain(b));
 /** The parts of a show that are not the same after it as before. A row that is gone is said once, by its kind. */
@@ -198,7 +215,7 @@ async function played(cues, called) {
         if (textContent.trim() && !['SCRIPT', 'STYLE'].includes(parentElement.tagName) && parentElement.checkVisibility({ opacityProperty: true, visibilityProperty: true })) shown.push(textContent.trim());
       }
       // A clock runs on between two of these.
-      return shown.join(' ').replace(/\d+/g, '0');
+      return shown.join(' ').replace(/\d+:\d\d/g, '0:00');
     }, cue);
     const shot = async (which) => {
       await page.evaluate((only) => { const all = [...document.querySelectorAll('iframe')]; for (const one of all) one.style.visibility = only === 'all' || (one === all.at(-1)) === (only === 'it') ? '' : 'hidden'; }, which);
@@ -339,7 +356,7 @@ try {
     assert.deepEqual(lost({ templates: now.templates }, there), [], `${name}: the graphics after the second adding`);
     const rows = (show) => Object.fromEntries([
       ...show.cues.map((cue, i) => [cue.label, plain({ ...cue, note: show.notes[i], stays: show['how long cues stay'][i] })]),
-      ...show['device cues'].map((label) => [label, 'device']), ...show.clips.map((label) => [label, 'clip']),
+      ...[...show['device cues'], ...show.clips].map((row) => [row.label ?? `device ${row.name}`, plain(row)]),
     ]);
     const [wanted, has] = [rows(now), rows(there)];
     const others = [...new Set([...Object.keys(wanted), ...Object.keys(has)])].filter((label) => !isDeepStrictEqual(wanted[label], has[label]));

@@ -383,8 +383,8 @@ export function partFor(rundown, { titles, all, equipment = false, existing = fa
 }
 
 /** What a package of these graphics leaves behind of the running order, in the person's words: it takes only their cues.
- *  @param {{ titles: string[], all: string[], spx?: boolean }} which as for `partFor`. An SPX rundown has no place for a
- *    note, and a cue stays there until it is taken out */
+ *  @param {{ titles: string[], all: string[], spx?: boolean }} which as for `partFor`. The file for SPX is written
+ *    without the notes, and every cue in it stays until it is taken out */
 export function behind(rundown, { spx, ...which }) {
   const { cues, folders, pins, bindings, data } = partFor(rundown, { ...which, equipment: true }).rundown;
   const [clips, devices] = [cues.some((one) => kindOf(one) === 'clip'), cues.some((one) => kindOf(one) && kindOf(one) !== 'clip')];

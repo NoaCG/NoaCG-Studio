@@ -43,7 +43,7 @@ export async function studioDoors(root, page) {
     export { AGENT_KEY_PREFIX as prefix } from './src/entitlements/permissions';
   `, path.join(root, 'api.mjs'), { format: 'esm', platform: 'node' })));
 
-  Object.assign(process.env, { AGENT_SAVE_RATE_MAX: '1000', AGENT_SAVE_USER_RATE_MAX: '1000', AGENT_DELIVERIES_RATE_MAX: '1000' });
+  Object.assign(process.env, { AGENT_SAVE_RATE_MAX: '1000', AGENT_SAVE_USER_RATE_MAX: '1000', AGENT_DELIVERIES_RATE_MAX: '1000', AGENT_KEYS_RATE_MAX: '1000' });
   const USER = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
   const KEY = `${api.prefix}${'ab'.repeat(32)}`;
   const store = api.memory();
