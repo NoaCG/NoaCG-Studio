@@ -128,3 +128,28 @@ test('a question that comes after a wait never replaces another delete\'s', asyn
   assert.equal(s.standing(), other);
   assert.ok(s.state.cues.some((c) => c.id === 'clip-1'));
 });
+
+test('a cue added to a graphic while its delete waits is not taken with it unasked', async () => {
+  const added = cue('strap-2', 'strap', 'Ben');
+  const whole = { cueIds: [], sourceId: 'strap' };
+  const add = (state) => { if (!state.cues.includes(added)) state.cues = [...state.cues, added]; };
+  // During the Out the question was answered for, and while the write waits with nothing on air at all.
+  for (const [during, before] of [[{ Strap: add }, ['ask Anna', 'out Strap']], [{ write: add }, []]]) {
+    const s = show({ during });
+    if (before.length) s.state.liveCue = { Strap: 'strap-1' };
+    await s.run.remove(whole);
+    if (before.length) await s.yes();
+    assert.deepEqual(s.log, [...before, 'held', 'ask ']);
+    assert.deepEqual(s.standing().cueIds, ['strap-1', 'strap-2']);
+    await s.yes();
+    assert.equal(s.log.at(-1), 'write strap-1,strap-2');
+  }
+  // While the question stands, with the graphic gone off by itself.
+  const s = show();
+  s.state.liveCue = { Strap: 'strap-1' };
+  await s.run.remove(whole);
+  add(s.state);
+  s.state.liveCue = {};
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Anna', 'ask ']);
+});
