@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { takeBar } from '../save/StorageAlertNotice';
 import { clearedStore } from '../../control/fieldTable';
 import { endPractice, routeHash, startPractice, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
@@ -1673,8 +1674,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const verbs = () => verbsNow.current!;
     return createTakesOut({
       ...DOCK_PRESS_IO,
-      heardUp: (graphic) => verbs().heardUp(graphic),
-      others: (graphic) => verbs().othersHeard(graphic),
+      mayBeUp: (graphic, cueId) => verbs().mayBeUp(graphic, cueId),
       next: (graphic) => verbs().onLayer(graphic),
       ended: (cueId) => boardHandle.current?.over(cueId),
     });
@@ -6685,7 +6685,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // The rundown stays where the operator left it, as with a cue shortcut.
     window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
     askedPress(action, partyOf(cue));
-    return action === 'out' ? verbs.press(cue, 'out', 'button') : ((await playGraphic(cue, `Play now ${cue.label}`, 'press the button again')) ?? gone);
+    return action === 'out' ? verbs.press(cue, 'out', takesOut.of(cue.id) === 'unanswered' ? 'lost' : 'button') : ((await playGraphic(cue, `Play now ${cue.label}`, 'press the button again')) ?? gone);
   };
   const editDashboard = (change: PagesEdit) => {
     const { kept, shows: next, step, error } = keptWrite(() => editDashboardPages(show.id, change));
@@ -7454,7 +7454,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         <div className="pd-verbcol">
         {/* The verbs, with the keys that fire them. All out lives in the header — it is the
             panic control and must not sit beside the ones used every minute. */}
-        <div className="pd-verbs" data-testid="production-verbs">
+        <div className="pd-verbs-room" />
+        <div className="pd-verbs" ref={takeBar} data-testid="production-verbs">
           {/* There is no → Preview button (2026-08-22). PREVIEW here is a local stage that
               already follows the selection, so the verb re-selected the cue that was on it and
               nothing else — while sitting second-loudest on a bar where every other control

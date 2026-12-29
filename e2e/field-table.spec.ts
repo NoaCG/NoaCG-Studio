@@ -998,6 +998,15 @@ test('the exported panel: a length emptied letter by letter leaves nothing half 
   await expect(box).toHaveValue('2');
   expect(await keptTyped(panel)).toEqual([null]);
   expect(await left()).toBeGreaterThan(780);
+
+  // A length that can be read two ways is refused (#4944): the one before it stands, and leaving keeps it.
+  await box.press('ControlOrMeta+a');
+  await box.pressSequentially('1,234');
+  await expect(panel.locator('[data-number-note]')).toBeVisible();
+  await expect(box).toHaveValue('2');
+  await box.press('Tab');
+  await expect(box).toHaveValue('2');
+  expect(await left()).toBeGreaterThan(780);
 });
 
 test('the exported panel: a match clock half typed is not kept once its Reset is pressed', async ({ page, context }) => {
@@ -1196,6 +1205,19 @@ test('the cue editor: a match clock emptied keeps its time, and a length deleted
   await minutes.press('Backspace');
   await minutes.press('Tab');
   await expect(minutes).toHaveValue('10');
+
+  // Emptied, then set elsewhere: an unclear figure goes back to the new length (#4944).
+  await minutes.press('ControlOrMeta+a');
+  await minutes.press('Delete');
+  await expect(minutes).toHaveAttribute('data-value', '10');
+  await page.evaluate(async (id) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const cue = shows.loadShows().find((s) => s.id === id)!.cues![1];
+    shows.updateShowCue(id, cue.id, { values: { ...cue.values, f1: '20' } });
+  }, show);
+  await expect(minutes).toHaveAttribute('data-value', '20');
+  await minutes.pressSequentially('1,234');
+  await expect(minutes).toHaveValue('20');
 });
 
 test('the exported controller: an emptied clock box sends what the cue held, and follows a clock moved meanwhile', async ({ page, context }) => {
@@ -1251,6 +1273,20 @@ test('the exported controller: an emptied clock box sends what the cue held, and
   await minutes.fill('');
   await minutes.press('Tab');
   await expect(minutes).toHaveValue('30');
+  // Emptied, then set in another window: an unclear figure goes back to the new length (#4944).
+  await update('f1');
+  await minutes.press('ControlOrMeta+a');
+  await minutes.press('Delete');
+  const desk = await open();
+  await pick(desk, 0);
+  await field(desk, 'Timer (minutes)').fill('25');
+  await desk.locator('#v-update').click();
+  await expect(minutes).toHaveAttribute('data-value', '25');
+  await minutes.pressSequentially('1,234');
+  await expect(minutes).toHaveValue('25');
+  await minutes.press('Tab');
+  await expect(minutes).toHaveValue('25');
+  await desk.close();
 
   // A clock, moved by another window while the box stands empty.
   await pick(ctl, 1);

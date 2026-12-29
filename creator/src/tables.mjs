@@ -441,7 +441,7 @@ export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
   const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).length && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
-  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand }]) => [graphic, {
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, cells, row, last, hand, beside }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
     ...(words(lists) && { lists }),
@@ -449,5 +449,28 @@ export function readLinks(text) {
     ...(words(last) && { last }),
     ...(words(hand) && { hand }),
     ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),
+    // A second table gives only the values that are named.
+    ...(typeof beside?.table === 'string' && words(beside.cells) && { beside: { table: beside.table, cells: beside.cells, ...(words(beside.last) && { last: beside.last }), ...(words(beside.hand) && { hand: beside.hand }) } }),
   }]));
+}
+/** Whether a text shows this value: alone, or also among other words when it is a time or a number with decimals. */
+export const showsValue = (all, value) => {
+  const text = String(all ?? '').trim();
+  return text === value || (/\d[.,:]\d/.test(value) ? holds(text, value) : text.startsWith(value) && /^\s*[%€$£°]$/.test(text.slice(value.length)));
+};
+/** The connections of one graphic: that to its table, and that to a second one with values by name. */
+export const partsOf = (link) => [link, ...(link?.beside ? [link.beside] : [])].filter(Boolean);
+/** The fields of a graphic that one of its connections may fill. */
+export function aboutPart(about, link, part = link) {
+  if (!link?.beside) return about;
+  return { ...about, fields: about.fields.filter(({ field }) => Object.hasOwn(link.beside.cells, field) === (part === link.beside)) };
+}
+
+/** The values that stand beside another one for the same name in a newer copy of a sheet: { name, old }. Short ones
+ *  are in a graphic by chance. */
+export function replacedValues(before, after) {
+  const read = (rows) => new Map(rows.filter((row) => nameAt(row) >= 0).map((row) => [norm(row[nameAt(row)]), (row[nameAt(row) + 1] ?? '').trim()]).filter(([, value]) => value));
+  const now = read(after);
+  const values = new Set(now.values());
+  return [...read(before)].filter(([name, value]) => value.length > 2 && now.has(name) && !values.has(value)).map(([name, value]) => ({ name, old: value }));
 }

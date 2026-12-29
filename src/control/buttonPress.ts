@@ -151,7 +151,7 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
   const tooSoon = (k: Kept, cueId: string, name: string, at: number): boolean => {
     if (k.quiet && at < k.quiet.until) {
       // A run of clicks never ends in a Take; a needed Out is never put off by pressing for it.
-      if (k.quiet.out && k.offer === 'take') k.quiet.until = Math.max(k.quiet.until, at + TAKE_BOUNCE_MS);
+      if (k.quiet.out && k.offer === 'take') k.holdUntil = Math.max(k.holdUntil, at + TURN_HOLD_MS);
       return true;
     }
     if (at >= k.holdUntil || !k.offer) return false;
@@ -228,8 +228,11 @@ export function createButtonPresses(io: ButtonPressIo): ButtonPresses {
         const { asked } = k;
         const mine = !!asked && (asked.action === 'take') === (offer === 'out');
         if (mine) k.asked = null;
-        if (mine && asked.presses === 1 && at - asked.at < OWN_TURN_MS) k.quiet = { until: at + TAKE_BOUNCE_MS, out: offer === 'take' };
-        else k.holdUntil = at + TURN_HOLD_MS;
+        if (mine && asked.presses === 1 && at - asked.at < OWN_TURN_MS) {
+          k.quiet = { until: at + TAKE_BOUNCE_MS, out: offer === 'take' };
+          // After the double click's wait a Take is held as after any other turn, and says so.
+          if (offer === 'take') k.holdUntil = at + TURN_HOLD_MS;
+        } else k.holdUntil = at + TURN_HOLD_MS;
       }
       kept = now;
     },

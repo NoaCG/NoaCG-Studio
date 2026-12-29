@@ -29,7 +29,8 @@
   padding: 12px 16px;
 }
 .operate-body > .pd-monitors { display: contents; }
-.operate-body .pd-pgm { grid-column: 1; grid-row: 1 / 4; min-height: 0; overflow: hidden auto; }
+/* No bar of its own: one that came with the room of a notice would narrow the scenes and move their Outs. */
+.operate-body .pd-pgm { grid-column: 1; grid-row: 1 / 4; min-height: 0; overflow: hidden auto; padding-bottom: var(--alert-room, 0px); scrollbar-width: none; }
 .operate-body .pd-pvw { grid-column: 2; grid-row: 1; }
 .operate-body .pd-monitor h2 { height: 18px; }
 .operate-body .pd-no-scene { display: none; }
@@ -70,9 +71,10 @@
 .operate .live-dock-cue--selected { box-shadow: inset 0 0 0 1px var(--amber); }
 /* A narrow window: one column, the scenes first. */
 @media (max-width: 900px) {
-  .operate { height: auto; min-height: 100dvh; box-sizing: border-box; }
+  .operate { height: auto; min-height: calc(100dvh + var(--alert-room, 0px)); box-sizing: border-box; padding-bottom: calc(var(--notice-height) + var(--alert-room, 0px)); }
   .operate-head { position: static; }
   .operate-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .operate-body .pd-pgm, .operate-body .pd-pvw, .operate-text, .operate-cues { grid-column: 1; grid-row: auto; }
+  .operate-body .pd-pgm { padding-bottom: 0; }
   .operate-body .pd-mv-grid { --mv-min: 150px; }
 }
