@@ -30,7 +30,8 @@ reset is two operations (snap every group to its initial; reset data).
 - **A match clock**: an element with class `<prefix>-clock` carrying `data-count="up"|"down"`
   and `data-start="MM:SS"`, driven by a clock field - the control layer offers clock recovery and
   re-seeds from the field. Only if your graphic has a running clock. One that counts up and stops by
-  itself also carries `data-stop-at="MM:SS"` (`references/contract.md` §5e).
+  itself also carries `data-stop-at="MM:SS"`, and one used for one competitor after another, a cue
+  each, `data-new-run`, or the next one airs with the last one's time (`references/contract.md` §5e).
 - **Two-sided boards**: field TITLES carrying an A/B side token ("Team A", "Score B") let the
   production page group the cue editor by side.
 

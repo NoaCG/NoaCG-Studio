@@ -44,11 +44,13 @@ export function closingLists(name: string): string[] {
 }
 
 /** Note how `now` differs from `bases`, the states of the list the database may still hold, the
- *  oldest first. Records that are new or gone are not noted. Never throws. */
-export function keepClosing(name: string, key: string, bases: readonly (readonly unknown[])[], now: readonly unknown[]): void {
+ *  oldest first. Records that are new or gone are not noted. Never throws. Answers what it noted, by
+ *  record id, for `withdrawClosing`. */
+export function keepClosing(name: string, key: string, bases: readonly (readonly unknown[])[], now: readonly unknown[]): Record<string, string> {
+  const noted: Record<string, string> = {};
   try {
     const lists = parse(localStorage.getItem(name));
-    if (!lists) return;
+    if (!lists) return noted;
     const byId = bases.map((base) => new Map((base as Rec[]).map((record) => [record.id, record])));
     const changes: Record<string, Change> = { ...lists[key] };
     for (const record of now as Rec[]) {
@@ -57,13 +59,33 @@ export function keepClosing(name: string, key: string, bases: readonly (readonly
       // Compared with every state it may be put on: a member changed and changed back differs from one of them.
       const set = Object.fromEntries(Object.entries(record).filter(([member, value]) => from.some((before) => !sameStored(value, before[member]))));
       changes[record.id] = { was: [...new Set(from.map(digestOf))], set, order: Object.keys(record) };
+      noted[record.id] = JSON.stringify(changes[record.id]);
     }
-    if (!Object.keys(changes).length) return;
     const note = JSON.stringify({ v: VERSION, lists: { ...lists, [key]: changes } });
-    if (note.length <= MOST_CHARACTERS) localStorage.setItem(name, note);
+    if (!Object.keys(changes).length || note.length > MOST_CHARACTERS) return {};
+    localStorage.setItem(name, note);
+    return noted;
   } catch {
     // No storage, or full: the database's own write is all there is, as before.
+    return {};
   }
+}
+
+/** Take back what a page noted, where the note still says it: the page is shown again after all, so its
+ *  saves land or are refused on screen, and a refused one must not come back at the next start. */
+export function withdrawClosing(name: string, key: string, noted: Readonly<Record<string, string>>): void {
+  try {
+    const lists = parse(localStorage.getItem(name));
+    if (!lists?.[key]) return;
+    for (const [id, change] of Object.entries(noted)) if (JSON.stringify(lists[key][id]) === change) delete lists[key][id];
+    if (!Object.keys(lists[key]).length) delete lists[key];
+    store(name, lists);
+  } catch { /* It stays, and changes nothing that has moved on. */ }
+}
+
+function store(name: string, lists: Lists): void {
+  if (Object.keys(lists).length) localStorage.setItem(name, JSON.stringify({ v: VERSION, lists }));
+  else localStorage.removeItem(name);
 }
 
 /** `records` with the note taken in, or null when it changes none of them. */
@@ -95,7 +117,6 @@ export function forgetClosing(name: string, key: string, note: string | null): v
     const lists = parse(localStorage.getItem(name));
     if (!lists || !note || JSON.stringify(lists[key]) !== note) return;
     delete lists[key];
-    if (Object.keys(lists).length) localStorage.setItem(name, JSON.stringify({ v: VERSION, lists }));
-    else localStorage.removeItem(name);
+    store(name, lists);
   } catch { /* It stays, and changes nothing that has moved on. */ }
 }

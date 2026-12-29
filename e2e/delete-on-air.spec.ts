@@ -1,4 +1,4 @@
-// covers: src/control/removalAir.ts, src/components/home/{RemovalQuestion,CueRundown,ProductionPage}.tsx
+// covers: src/control/removalAir.ts, src/control/removalRun.ts, src/components/home/{RemovalQuestion,CueRundown,ProductionPage}.tsx
 // covers: src/components/home/useRundownAuthoring.ts, src/styles/playout-dashboard.css
 //
 // A DELETE THAT TAKES SOMETHING OFF AIR ASKS FIRST (issue #4924), over a faked NoaCG Bridge: a server clip
@@ -201,8 +201,23 @@ test('"Remove anyway" sends a vMix clip its Out once more while its cue is still
   await page.getByTestId('production-status').click();
   await page.getByTestId('production-status-panel').getByTestId('vmix-switch').setChecked(true);
   await page.keyboard.press('Escape');
-  await take(page, 'Clip');
   const sent = () => vmix.media!.actions.map((a) => a.action.verb);
+  // A Take whose answer was lost, and no reading since: the clip may be playing.
+  const lost = { hop: 'target', code: 'uncertain', detail: 'vMix did not answer.' } as const;
+  vmix.state.refuseAction = lost;
+  vmix.state.stateReply = { ok: false, v: 2, error: lost };
+  await select(page, 'Clip');
+  await page.keyboard.press('Space');
+  await expect.poll(sent).toEqual(['take']);
+  await expect(page.getByText('vMix did not answer.').first()).toBeVisible();
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toContainText('“Clip.mp4” may be on air. Take it off air and remove it?');
+  await page.getByTestId('removal-no').click();
+  vmix.state.refuseAction = undefined;
+  vmix.state.stateReply = undefined;
+  vmix.media!.actions.length = 0;
+
+  await take(page, 'Clip');
   vmix.state.refuseAction = { hop: 'target', code: 'refused', detail: 'vMix refused the function.' };
   await page.keyboard.press('Delete');
   await page.getByTestId('removal-yes').click();
@@ -245,10 +260,13 @@ test('a clip taken again while its Out is on the way is asked about again', asyn
   await page.keyboard.press('Delete');
   await page.getByTestId('removal-yes').click();
   await expect.poll(() => verbs(fake)).toEqual(['take', 'out']);
-  // Re-take: the page still draws the clip on air.
+  // Re-take: the page still draws the clip on air. A press just after the first Take's answer is held
+  // (control/serverTaking.ts), and a machine presses that fast.
   await parkFocusOffControls(page);
-  await page.keyboard.press('r');
-  await expect.poll(() => verbs(fake)).toEqual(['take', 'out', 'take']);
+  await expect(async () => {
+    if (verbs(fake).length < 3) await page.keyboard.press('r');
+    await expect.poll(() => verbs(fake), { timeout: 500 }).toEqual(['take', 'out', 'take']);
+  }).toPass();
   answer.resolve();
   await expect(ask(page)).toContainText('“ALPHA” is on air. Take it off air and remove it?');
   await expect(row(page, 'ALPHA')).toContainText('ON AIR');

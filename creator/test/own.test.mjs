@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
-import { fault } from '../src/show.mjs';
+import { fault, readRundown, stillOld } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { workbook } from './workbook.mjs';
@@ -564,6 +564,119 @@ test('a value beside its name follows a refresh and a newer file, also when the 
   assert.match((await bench.view()).notice, /other names: Status\./);
 });
 
+/** Results with the time of the count beside them, in two sheets of one file. */
+const counted = (time, share, points) => workbook({ Results: [['Name', 'Role'], ['Foxes', points]], Status: [[`Situation ${time}`], ['Counted %', share], ['Updated', time]] });
+/** @param {object} [beside] how the agent connected the second sheet, or nothing when it only typed its values */
+async function count(beside) {
+  page('results', [['f0', 'textfield', 'Name', 'Foxes'], ['f1', 'textfield', 'Role', '28'], ['f2', 'textfield', 'Share', '38.4 %'], ['f3', 'textfield', 'Time', '20:15']]);
+  await bench.settled();
+  const at = file('at 20.xlsx', await counted('20:15', '38.4', '28'));
+  await bench.own.add([at]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ results: { table: 'at 20 Results.csv', row: { column: 'Name', value: 'Foxes' }, ...(beside && { beside }) } }));
+  return at;
+}
+const instead = async () => { const { newer } = await bench.view(); await bench.own.takeNewer(newer.id, newer.instead[0].id); await bench.settled(); };
+
+test('a graphic takes a few values from a second sheet beside its table, and all of it follows a newer file', async () => {
+  const at = await count({ table: 'at 20 Status.csv', cells: { f2: 'Counted %', f3: 'Updated' } });
+  fs.writeFileSync(at, await counted('20:20', '41.0', '30'));
+  await bench.own.refresh('at 20 Results.csv');
+  await bench.own.refresh('at 20 Status.csv');
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '30', f2: '41.0', f3: '20:20' });
+  await bench.own.add([file('at 22.xlsx', await counted('22:40', '97.9', '33'))]);
+  assert.equal((await bench.view()).newer.instead[0].graphics, 1);
+  await instead();
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '33', f2: '97.9', f3: '22:40' });
+  assert.equal((await bench.view()).notice, '1 graphic is connected to at 22.xlsx now.');
+  await bench.undo();
+  assert.deepEqual([await values('results'), linked().results.beside.table], [{ f0: 'Foxes', f1: '30', f2: '41.0', f3: '20:20' }, 'at 20 Status.csv']);
+  // What a person wrote belongs to the sheet that gives it, and stays.
+  await bench.own.byHand(bench.project, 'results', () => bench.setText({ graphic: 'results', selector: '#f3', text: 'soon' }));
+  assert.deepEqual([linked().results.hand, linked().results.beside.hand], [undefined, { f3: 'soon' }]);
+  await instead();
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '33', f2: '97.9', f3: 'soon' });
+  assert.match((await bench.view()).notice, /keeps what was changed by hand: Time\./);
+});
+
+test('without its second sheet a graphic keeps its table, and the other way round', async () => {
+  await count({ table: 'at 20 Status.csv', cells: { f2: 'Counted %' } });
+  bench.own.drop('at 20 Status.csv');
+  await bench.own.erase('at 20 Status.csv');
+  assert.deepEqual([linked().results.table, linked().results.beside], ['at 20 Results.csv', undefined]);
+  await bench.undo();
+  bench.own.drop('at 20 Results.csv');
+  await bench.own.erase('at 20 Results.csv');
+  assert.deepEqual(linked().results, { table: 'at 20 Status.csv', cells: { f2: 'Counted %' } });
+});
+
+test('another table chosen in the menu takes the second sheet of its file along, or says what is still the old one', async () => {
+  await count({ table: 'at 20 Status.csv', cells: { f2: 'Counted %', f3: 'Updated' } });
+  await bench.own.add([file('at 22.xlsx', await counted('22:40', '97.9', '33'))]);
+  await bench.own.follow('results', 'at 22 Results.csv');
+  assert.deepEqual([await values('results'), linked().results.beside.table], [{ f0: 'Foxes', f1: '33', f2: '97.9', f3: '22:40' }, 'at 22 Status.csv']);
+  await bench.own.add([file('alone.csv', 'Name,Role\nFoxes,40\n')]);
+  await bench.own.follow('results', 'alone.csv');
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '40', f2: '97.9', f3: '22:40' });
+  assert.match((await bench.view()).notice, /Still from at 22\.xlsx, Status: Share and Time\./);
+  // Back to a file that has both, by way of one that had not.
+  await bench.own.follow('results', 'at 20 Results.csv');
+  assert.deepEqual([await values('results'), linked().results.beside.table], [{ f0: 'Foxes', f1: '28', f2: '38.4', f3: '20:15' }, 'at 20 Status.csv']);
+});
+
+test('a newer file for the first table alone says that the second is still the old one', async () => {
+  page('results', [['f0', 'textfield', 'Name', 'Foxes'], ['f1', 'textfield', 'Role', '28'], ['f2', 'textfield', 'Share', '38.4']]);
+  await bench.settled();
+  await bench.own.add([file('results 20.csv', 'Name,Role\nFoxes,28\n'), file('status 20.csv', 'Counted %,38.4\nUpdated,20:15\n')]);
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ results: { table: 'results 20.csv', row: { column: 'Name', value: 'Foxes' }, beside: { table: 'status 20.csv', cells: { f2: 'Counted %' } } } }));
+  await bench.own.add([file('results 22.csv', 'Name,Role\nFoxes,33\n')]);
+  const { newer } = await bench.view();
+  await bench.own.takeNewer(newer.id, newer.instead.find(({ name }) => name === 'results 20.csv').id);
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '33', f2: '38.4' });
+  assert.match((await bench.view()).notice, /Still from status 20\.csv: Share\./);
+});
+
+test('Refresh reads the second table of a graphic too, also when it is another file', async () => {
+  const at = await count();
+  const more = file('time.xlsx', await workbook({ Status: [['Counted %', '38.4'], ['Updated', '20:15']] }));
+  await bench.own.add([more]);
+  const second = (await bench.view()).tables.map(({ name }) => name).find((name) => name.startsWith('time'));
+  const links = linked();
+  links.results.beside = { table: second, cells: { f2: 'Counted %', f3: 'Updated' } };
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify(links));
+  fs.writeFileSync(at, await counted('20:20', '41.0', '30'));
+  fs.writeFileSync(more, await workbook({ Status: [['Counted %', '41.0'], ['Updated', '20:20']] }));
+  await bench.own.refresh('at 20 Results.csv');
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '30', f2: '41.0', f3: '20:20' });
+  await bench.undo();
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '28', f2: '38.4 %', f3: '20:15' });
+  // Without that file the rest is still read, and the person hears it.
+  fs.rmSync(more);
+  await bench.own.refresh('at 20 Results.csv');
+  assert.equal((await values('results')).f1, '30');
+  assert.match((await bench.view()).notice, /its values? stay|stays? as it was|What it had stays/);
+});
+
+test('a replaced text that a cue still says is remembered for a text typed on the picture, and through another name', async () => {
+  const one = 'topic';
+  page(one, [['f0', 'textfield', 'Topic', 'Maya']]);
+  await bench.create('Other');
+  await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: one, values: { f0: 'Maya' } }, { graphic: one, label: 'Two' }] }));
+  await bench.setText({ graphic: one, selector: '#f0', text: 'Aino' });
+  await bench.renameGraphic(one, 'Board');
+  await bench.settled();
+  const now = { Board: await values(one) };
+  assert.deepEqual(stillOld(await readRundown(project), bench.project.still, now), [{ title: 'Board', label: 'Board', text: 'Maya' }]);
+});
+
+test('values of the older file that an agent only typed are named after a newer one', async () => {
+  await count();
+  await bench.own.add([file('at 22.xlsx', await counted('22:40', '97.9', '33'))]);
+  await instead();
+  assert.deepEqual(await values('results'), { f0: 'Foxes', f1: '33', f2: '38.4 %', f3: '20:15' });
+  assert.match((await bench.view()).notice, /Still from the older file in results: Share \(38\.4 %\) and Time \(20:15\)\. Type the new values, or ask the agent to connect them\.$/);
+});
+
 test('after a refresh the graphics that still show the old name are named', async () => {
   const [one, two] = await graphics();
   await bench.own.add([file('teams.csv', 'Nr,Name,Role\n1,Icebreakers,Visitors\n')]);
@@ -663,6 +776,7 @@ test('one spreadsheet holds the words of all graphics, and a refresh fills them 
   const after = [{ f0: 'Lynx', f1: 'Bears', f2: 'right' }, { f0: 'Bears', f1: 'One & two' }, 'Lynx', 'Aino', '77'];
   assert.deepEqual(await all(), after);
   assert.equal(await notice(), 'Changed break, bug, and lines. The cue “First” still says “Icebreakers”. “Icebreakers” is still in goal.');
+  assert.deepEqual(bench.project.still, [{ title: 'break', label: 'First', text: 'Icebreakers' }]);
   assert.equal(JSON.parse(fs.readFileSync(path.join(project, 'rundown.json'), 'utf8')).cues[0].values.f1, 'Bears');
   await bench.undo();
   assert.deepEqual((await all()).slice(0, 2), [{ f0: 'Lynx', f1: 'Icebreakers', f2: 'left' }, { f0: 'Icebreakers', f1: 'Back soon\nThank you' }]);
@@ -1775,11 +1889,15 @@ test('the very first start opens a finished show in its order, and only that one
 
 const SETS = KITS.filter((kit) => kit.set);
 for (const kit of SETS) {
-  test(`${kit.name} opens whole, and one Excel file fills it`, async () => {
+  test(`${kit.name} opens whole, ${kit.sheet ? 'and one Excel file fills it' : 'without an Excel file'}`, async () => {
     await bench.own.start(kit.id, kit.graphics.map((one) => one.design));
     await bench.settled();
     const names = bench.graphics.map((one) => one.name);
     assert.equal(names.length, kit.graphics.length);
+    if (!kit.sheet) {
+      for (const name of names) assert.equal((await bench.own.rows(name))?.sheet, undefined, `${name} is linked to no file`);
+      return;
+    }
     const files = await Promise.all(names.map((name) => bench.own.sheetFor(name)));
     const at = files[0].file;
     assert.equal(path.basename(at), `News ${kit.name}.xlsx`);

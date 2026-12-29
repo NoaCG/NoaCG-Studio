@@ -10,8 +10,20 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.25.0 - 2026-12-28
 
+This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons
+that fail in a live match, puts your own values into a practice, and ends commands that hung. Update, and nothing else
+changes by itself. The two notes about clocks say what a graphic you already have needs.
+
+- **Your agent can give a value in a practice.** An agent that rehearsed a show could press the buttons but not type a
+  result, so it added buttons to your graphics or saved a second show. Ask it to rehearse, press Setup, Practice on the
+  production page, and it now uses `noacg operate update "<cue>" --set f3=38.42` (also with take and retake). The practice
+  forgets the value when it ends. Outside a practice, and on air, it is refused.
+- **The next competitor no longer starts with the last one's time.** On a run clock with a cue for each competitor, taking
+  the next cue showed the time the last run stopped at. The guide now tells agents to write `data-new-run` on such a
+  clock: another cue then starts at its own time, and the same cue keeps its result until another is taken. A match
+  clock is as before. A graphic you already have needs it added, and its production published again.
 - **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
   block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in
   `--json`, and in the MCP server's answer). It is a hint for the agent that makes the graphic: no error, no warning,

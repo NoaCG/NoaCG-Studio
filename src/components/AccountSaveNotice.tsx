@@ -1,14 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isSigningOut } from '../backend/auth';
 import { isBackendConfigured } from '../backend/config';
 import { onSyncState, syncNow, type SyncPhase } from '../backend/syncController';
 import { getTeamState, subscribeTeamState, refreshTeams } from '../backend/teamProductions';
 import { canAuthorAccount, libraryInUse } from '../model/durableStore';
 import { exportPendingTeamWork } from '../model/teamOutbox';
+import { useAuthState } from './auth/useAuthState';
 import { useAuthUi } from './auth/authUi';
+import { useNoticeHeight } from './useNoticeHeight';
 
-/** Cloud saving is separate from the readiness of a running output. */
-export default function AccountSaveNotice() {
+/** Cloud saving is separate from the readiness of a running output. `signInOnly`: say it only once the
+ *  account is signed out. A session that ran out offline may still renew itself, and a failed save goes
+ *  with the next sync; Home says both. */
+export default function AccountSaveNotice({ signInOnly = false }: { signInOnly?: boolean }) {
   const [account, setAccount] = useState(() => ({ owner: libraryInUse(), paused: !canAuthorAccount(), failed: false }));
   const [teams, setTeams] = useState(getTeamState);
   const notice = useRef<HTMLElement>(null);
@@ -34,25 +38,15 @@ export default function AccountSaveNotice() {
   }, []);
   useEffect(() => subscribeTeamState(() => setTeams(getTeamState())), []);
   const { owner, paused } = account;
+  const signedOut = useAuthState().status === 'signed-out';
   const pending = Object.keys(teams.saving).length > 0;
   // Ordinary saving belongs in the header. Keep recovery visible only when action is needed.
   const failed = account.failed || Object.values(teams.saving).includes('failed') || !!teams.loadError;
   // A Sign out the user pressed pauses the account until the page reloads; that is no recovery.
-  const visible = isBackendConfigured() && !!owner && !isSigningOut() && (paused || failed);
+  const visible = isBackendConfigured() && !!owner && !isSigningOut() && (signInOnly ? paused && signedOut : paused || failed);
   // Reserve the actual wrapped height, including the bottom margins. The notice stays outside
   // the authoring gate, so recovery remains reachable, without covering a wizard or consent key.
-  useLayoutEffect(() => {
-    const element = notice.current;
-    if (!visible || !element) return;
-    const reserve = () => document.documentElement.style.setProperty('--account-notice-height', `${Math.ceil(element.getBoundingClientRect().height) + 16}px`);
-    reserve();
-    const observer = new ResizeObserver(reserve);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      document.documentElement.style.removeProperty('--account-notice-height');
-    };
-  }, [visible]);
+  useNoticeHeight(notice, '--account-notice-height', 16, visible);
   if (!visible) return null;
   const label = paused ? 'Account editing paused. Sign in again. Pending work is preserved on this device.'
     : 'Not saved to cloud. Pending work stays on this device.';

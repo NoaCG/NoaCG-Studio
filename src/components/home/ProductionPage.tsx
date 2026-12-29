@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { takeBar } from '../save/StorageAlertNotice';
 import { clearedStore } from '../../control/fieldTable';
 import { endPractice, routeHash, startPractice, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
@@ -119,7 +120,7 @@ import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type C
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, startsOver, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { takenAt } from '../../control/airSince';
 import { newestMarkerRow } from '../../control/asRunRead';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
@@ -135,7 +136,7 @@ import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
-import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
+import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
@@ -150,7 +151,7 @@ import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
 import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp, ografSure } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
-import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, READ_LATELY_MS, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
@@ -2077,6 +2078,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   const clockSpecsRef = useRef(clockSpecs);
   clockSpecsRef.current = clockSpecs;
+  const newRunOn = (graphic: string) => startsOver(clockSpecs, graphic);
   /**
    * The graphics whose machine EVENTS may ride the fast road like a Take: every one that runs no
    * clock, so needs no server instant (matchClockWire `eventsNeedServerTime`, and
@@ -5002,7 +5004,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (taking) outTakes.end(taking, null);
       throw failure;
     }
-    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot);
+    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot, done.verb === 'out' && item.kind === 'template' ? cue.id : undefined);
     if (taking) outTakes.end(taking, outcome);
     const stopped = taking && stoppedOutcome(taking, outcome, label, passed);
     if (stopped) return stopped;
@@ -5146,6 +5148,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     lookStands: verbs.lookStands,
     graphicOf: cueGraphicName,
     layerPeers: (graphic) => layerPeersOf(graphic),
+    newRun: newRunOn,
     isUp: verbs.isUp,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
@@ -5324,6 +5327,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     graphics: show.graphics,
     liveCue,
     layerPeers: layerPeersOf,
+    newRun: newRunOn,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
     sceneOf: (graphic) => scenesOfGraphic.get(graphic) ?? null,
@@ -5662,10 +5666,22 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
     serverVerb,
-    takeGraphic: verbs.pressGraphic,
+    openTakes: outTakes.open,
+    unmarked: () => unmarkedFiles(serverPlayout.ownership.get(), (slot) => {
+      const read = slot.adapter === 'casparcg' ? serverPlayout.readAt(slot.channel) : undefined;
+      return read !== undefined && performance.now() - read <= READ_LATELY_MS;
+    }),
+    airsAt: (cue) => {
+      const item = playoutItemFor(cue);
+      const through = places.get(cue.id)?.folder;
+      return through ? folderSlotOf(through) : item && addressOfItem(item);
+    },
+    takeGraphic: (cue, label, press) => verbs.pressGraphic(cue, label, false, press),
     stepOuts: verbs.stepOuts,
     isUp: verbs.isUp,
     judgeOut: verbs.judgeOut,
+    pressed: verbs.pressed,
+    outOf: verbs.outOf,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
     asSent: cueToSend,
@@ -5699,7 +5715,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       liveCue: session.air.get().liveCue,
       onAir: serverPlayout.ownership.get().onAir,
       takingGraphic: (graphic) => takesOut.get().get(graphic),
-      takingCue: (cueId) => serverTakes.has(cueId) || outTakes.mayBeOn(cueId),
+      takingCue: (cueId) => serverTakes.waits(cueId) || outTakes.mayBeOn(cueId) || vmixCueUnsure(serverPlayout.ownership.get(), cueId),
       known: airKnown.current,
       published: !!hostedSlug,
       practice: practised !== null,
@@ -6214,6 +6230,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     takeFolder, stepFolder, outFolder,
     stepAt: (folder) => session.folders.get().folderSteps[folder.id],
     missed: (cue) => session.folders.get().takeMisses[cue.id],
+    fixed: (cue) => [...Object.keys(boundFields(cueGraphicName(cue) ?? '')), ...candidateFields(cue), ...Object.keys(followPart.get()[cue.id] ?? {})],
+    give: (cueId, values) => verbPage.current?.writeLive(cueId, values),
     said: () => noteNow.current ?? '',
     allOut: async () => { await outAll(); },
     keeps: (cue) => isGraphicCue(cue) && sceneGraphicNames(show).has(cueGraphicName(cue) ?? ''),
@@ -6557,13 +6575,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
   /** A dock press of a cue (AC-2): judged against the air the page holds now, then the verb itself.
    *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
-  const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false) => {
+  const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false, made?: number) => {
     let outcome: DockOutcome | null = null;
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
     const judged = await dockPresses.press(cue.id, action, view, async () => {
       askedPress(action, partyOf(cue));
-      return (outcome = await verbs.press(cue, action, by));
+      return (outcome = await verbs.press(cue, action, by, made));
     });
     return { judged, outcome: outcome as DockOutcome | null };
   };
@@ -6672,13 +6690,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sendSceneReadyNow = async (sceneId: string, key: string) => {
     const scene = obsSceneList.find((sc) => sc.id === sceneId);
     if (!scene) return;
+    // One press, whenever its commands leave: a Take or an Out pressed meanwhile is the later one (#4878).
+    const made = verbs.pressed();
     const note = await sendSceneReady(
       {
         view: () => readyOf(session.air.get(), session.held.get()).get(sceneId),
         record: () => loadShows().find((x) => x.id === show.id),
         cueOnAir: (graphic) => cues.find((c) => c.id === session.air.get().liveCue[graphic]) ?? null,
         press: async (cue, action, retake) => {
-          const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake);
+          const { judged, outcome } = await pressDockCue(cue, action, 'ready', retake, made);
           if ('refused' in judged) return { ok: false, note: judged.refused };
           if ('ignored' in judged) return { ok: false, note: 'an earlier press of it has no answer yet' };
           return outcome ?? { ok: false, uncertain: true, note: 'the page could not tell what became of it' };
@@ -6862,7 +6882,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const stopping: Record<string, string> = Object.assign({}, ...phoneState.marks.map((m) => m.up));
     const shown = new Set([...blockViews.map((b) => b.graphic), ...own.filter((r) => r.row.live || stopping[r.graphic] === r.row.id).map((r) => r.graphic)]);
     const others = [...new Set([...liveLayers.map((l) => l.graphic), ...Object.keys(stopping)])].filter((g) => !shown.has(g));
-    const unsure = phonePressLine(phoneState.marks);
+    const unsure = phonePressLine(phoneState.marks, (g) => takesNow.has(g));
     // What went wrong last comes before an older press that was not confirmed: each press clears the note.
     const wrong = note && !note.startsWith('✓') ? note : null;
     const text = phoneAway ?? (airing ? (wrong ?? unsure ?? note) : 'Checking what is on air.');
@@ -7349,7 +7369,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         <div className="pd-verbcol">
         {/* The verbs, with the keys that fire them. All out lives in the header — it is the
             panic control and must not sit beside the ones used every minute. */}
-        <div className="pd-verbs" data-testid="production-verbs">
+        <div className="pd-verbs-room" />
+        <div className="pd-verbs" ref={takeBar} data-testid="production-verbs">
           {/* There is no → Preview button (2026-08-22). PREVIEW here is a local stage that
               already follows the selection, so the verb re-selected the cue that was on it and
               nothing else — while sitting second-loudest on a bar where every other control

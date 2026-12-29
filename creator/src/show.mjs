@@ -29,6 +29,8 @@ export const REMEMBERED = {
   sent: 'sent',
   /** The operations of the command whose end is known, for as long as it knows them itself. */
   ended: 'ended',
+  /** Texts that were replaced in a graphic while one of its several cues kept them: see `stillOld`. */
+  still: 'still',
 };
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -44,6 +46,9 @@ const filled = (object) => Object.fromEntries(Object.entries(object).filter(([, 
 
 // ── The file ───────────────────────────────────────────────────────────────────────────────────
 
+/** A cue that only shows a graphic has the graphic's name when nobody gave it another. */
+const named = (row) => (isRecord(row) && titleOf(row) && !kindOf(row) && (row.label === undefined || row.label === '') ? { ...row, label: titleOf(row) } : row);
+
 /** @returns {Promise<object | null>} what the person or the agent arranged; null when nobody has */
 export async function readRundown(project) {
   const text = await fs.readFile(path.join(project, RUNDOWN), 'utf8').catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
@@ -51,7 +56,7 @@ export async function readRundown(project) {
   try {
     const read = JSON.parse(text);
     const rundown = Array.isArray(read) ? { cues: read } : read;
-    if (Array.isArray(rundown?.cues)) return rundown;
+    if (Array.isArray(rundown?.cues)) return { ...rundown, cues: rundown.cues.map(named) };
   } catch { /* said below */ }
   throw new Error(`${RUNDOWN} in the project's folder cannot be read. Ask the agent to repair it, or delete it to start from the graphics.`);
 }
@@ -111,6 +116,13 @@ export function rewritten(rundown, title, was, is) {
 export const stillSaying = (rundown, title, was, is) => cuesFor(rundown, title).flatMap((row) => Object.entries(isRecord(row.values) ? row.values : {})
   .filter(([field, value]) => field in is && String(was[field] ?? '').trim() && value === String(was[field]) && value !== String(is[field] ?? ''))
   .map(([, value]) => ({ label: text(row.label), text: value })));
+
+/** Of the texts that were replaced earlier, those that a cue still says and its graphic does not.
+ *  @param {{ title: string, label: string, text: string }[]} known
+ *  @param {Record<string, Record<string, string>>} now the values of the graphics, by title */
+export const stillOld = (rundown, known, now) => known.filter(({ title, label, text: old }, at) => now[title] && !Object.values(now[title]).some((value) => String(value) === old)
+  && cuesFor(rundown, title).some((row) => text(row.label) === label && Object.values(isRecord(row.values) ? row.values : {}).includes(old))
+  && known.findIndex((one) => one.title === title && one.label === label && one.text === old) === at);
 
 /** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
  *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */

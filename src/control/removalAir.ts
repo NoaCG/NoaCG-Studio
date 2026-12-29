@@ -1,5 +1,5 @@
 // WHAT A DELETE ON THE PRODUCTION PAGE TAKES OFF AIR, and what it asks first (#4924). A removed graphic
-// or server cue goes off air before its row does (home/useRundownAuthoring.ts), and one press of Delete
+// or server cue goes off air before its row does (./removalRun.ts), and one press of Delete
 // was enough for that. So a delete that takes something out of the picture asks first and names it,
 // while one that takes nothing off air asks nothing.
 //
@@ -29,7 +29,8 @@ export interface RemovalAir {
   onAir: ServerOnAir;
   /** A Take of this graphic that is still being sent, or was not answered (./takesOut.ts). */
   takingGraphic: (graphic: string) => TakeOut | undefined;
-  /** The same for a server cue, which may air before anything marks it (./serverTakesOut.ts). */
+  /** The same for a server cue, which may air before anything marks it (./serverTakesOut.ts), a vMix Take
+   *  that was not confirmed included (./serverState.ts). */
   takingCue: (cueId: string) => boolean;
   /** The page has read what is on air and hears every change. */
   known: boolean;
@@ -116,6 +117,10 @@ export function answerStands(ask: RemovalAsk, leaves: readonly Leaves[], cues: r
 /** What is up, or may be, once every Out went through: a Take pressed meanwhile, or one still on its way
  *  to the server. */
 export const stillUp = (removal: Removal, air: RemovalAir): Leaves[] => askedOf(removalLeaves(removal, air)).filter((l) => l.how !== 'unseen');
+
+/** Whether `l`, which goes without a question, is seen by viewers by now, or may be: then it is asked about. */
+export const nowSeen = (l: Leaves, removal: Removal, air: RemovalAir): boolean =>
+  !askedOf([l]).length && stillUp(removal, air).some((n) => whichOf(n) === whichOf(l));
 
 /** Whether the delete may be written as things stand: what it takes off now was answered for, or its Out
  *  was sent. A delete can wait for the save before it, and more can go off by then than when it was

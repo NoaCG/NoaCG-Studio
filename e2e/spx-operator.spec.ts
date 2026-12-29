@@ -304,6 +304,13 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
   // Text stays text: the typed <b> is a character, not an element.
   expect(await air.locator('#f1 b').count()).toBe(0);
+  // SPX leaves an emptied field out of a rundown item's data (issue #4935). Without the item's id
+  // the data is a partial update, and the field keeps what it shows.
+  await spxUpdate({ f0: 'Ben' });
+  expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
+  await spxUpdate({ f0: 'Ben', epochID: '1798492449644' });
+  expect(await air.locator('#f1').textContent()).toBe('');
+  await spxUpdate({ f1: 'Line one&lt;br&gt;Line two &lt;b&gt;' });
   // A CasparCG server loads this same file, and its client may send XML (#4305).
   await update(air, '<templateData><componentData id="f0"><data id="text" value="Anna &amp; Ben"/></componentData></templateData>');
   expect(await air.locator('#f0').textContent()).toBe('Anna & Ben');
@@ -569,4 +576,74 @@ test('an imported clock and imported cards made by the import road run on SPX\'s
   expect(await rows(), 'the last card holds').toEqual(['Sound', 'Ari Moss']);
   expect(errors).toEqual([]);
   await air.close();
+});
+
+test('a chosen logo is written the way SPX lists it, and comes back as the picture it was', async ({ page }) => {
+  // Issue #4907: SPX lists `./images/mark.svg` and found no `images/mark.svg`, so the first Save in
+  // its rundown took the logo away.
+  const result = await page.evaluate(async () => {
+    const { createPictureTemplate } = await __noacgImport('/src/templates/picture.ts');
+    const { spxTarget } = await __noacgImport('/src/export/targets/spxStarter.ts');
+    const { importZipTemplate } = await __noacgImport('/src/model/importTemplate.ts');
+    const { parseDefinition, replaceDefinitionInHtml } = await __noacgImport('/src/model/spxDefinition.ts');
+    const empty = createPictureTemplate();
+    const fields = empty.fields.map((f) => ({ ...f, value: 'images/mark.svg', extension: 'png' }));
+    const chosen = {
+      ...empty,
+      fields,
+      html: replaceDefinitionInHtml(empty.html, empty.settings, fields),
+      assets: [{ path: 'images/mark.svg', data: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' }],
+    };
+    const zip = await spxTarget.build(chosen);
+    const name = Object.keys(zip.files).find((n) => n.endsWith('.html'))!;
+    const { template } = await importZipTemplate('a.zip', await zip.generateAsync({ type: 'arraybuffer' }));
+    return {
+      inSpx: parseDefinition(await zip.file(name)!.async('string'))!.fields[0],
+      back: template.fields[0].value,
+      backInHtml: parseDefinition(template.html)!.fields[0].value,
+      asset: template.assets.some((a) => a.path === 'images/mark.svg'),
+    };
+  });
+  expect(result.inSpx).toMatchObject({ value: './images/mark.svg', assetfolder: './images/', extension: '' });
+  expect(result).toMatchObject({ back: 'images/mark.svg', backInHtml: 'images/mark.svg', asset: true });
+});
+
+test('SPX gets a folder with every picture field, on an imported page and in a CasparCG file too', async ({ page }) => {
+  // Issue #4906: SPX answered its whole rundown page with an error when a field named no folder.
+  const result = await page.evaluate(async () => {
+    const { createPictureTemplate } = await __noacgImport('/src/templates/picture.ts');
+    const { spxTarget } = await __noacgImport('/src/export/targets/spxStarter.ts');
+    const { casparTarget } = await __noacgImport('/src/export/targets/casparcg.ts');
+    const { importHtmlTemplate } = await __noacgImport('/src/model/importTemplate.ts');
+    const own = `<script>window.SPXGCTemplateDefinition = { description: 'Mine', DataFields: [{ field: 'f0', ftype: 'filelist', title: 'Logo', value: './images/a.png' }] };</script>`;
+    const imported = importHtmlTemplate('mine.html', `<!DOCTYPE html><html><head><title>Mine</title>${own}</head><body><img id="f0"></body></html>`, {
+      assets: [{ path: 'images/a.png', data: 'data:image/png;base64,iVBORw0KGgo=' }],
+    }).template;
+    // The definition SPX reads when the graphic is added by hand: it runs the page's scripts in order.
+    const inSpx = (html: string) => {
+      const run: { SPXGCTemplateDefinition?: { DataFields: Record<string, string>[] } } = {};
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      for (const script of doc.querySelectorAll('script:not([src])')) {
+        if (/SPXGCTemplateDefinition\s*=/.test(script.textContent!)) new Function('window', script.textContent!)(run);
+      }
+      const { value, assetfolder, extension } = run.SPXGCTemplateDefinition!.DataFields[0];
+      return { value, assetfolder, extension };
+    };
+    const page = async (target: typeof spxTarget, template: typeof imported) => {
+      const zip = await target.build(template);
+      const names = Object.keys(zip.files).filter((n) => n.endsWith('.html') && !/control/.test(n));
+      return inSpx(await zip.file(names[0])!.async('string'));
+    };
+    const bare = createPictureTemplate();
+    bare.fields = bare.fields.map(({ field, ftype, title }) => ({ field, ftype, title, value: '' }));
+    return {
+      importedValue: imported.fields[0].value,
+      imported: await page(spxTarget, imported),
+      single: await page(casparTarget, bare),
+    };
+  });
+  // An author's own definition is left as it is on import; the package's is the one SPX uses.
+  expect(result.importedValue).toBe('./images/a.png');
+  expect(result.imported).toEqual({ value: './images/a.png', assetfolder: './images/', extension: '' });
+  expect(result.single).toEqual({ value: '', assetfolder: './images/', extension: '' });
 });

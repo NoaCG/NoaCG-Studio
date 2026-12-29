@@ -1,0 +1,15 @@
+.break, .break-box { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.break { opacity: 0; }
+.break-box { background: var(--panel-bg); color: var(--text-color); }
+.break-side { position: absolute; z-index: 1; left: 0; top: 0; width: 210px; height: 1110px; }
+.break-side2 { left: auto; right: 0; }
+.break-cover { left: 0; top: 0; width: 50.05%; height: 1110px; }
+.break-cover2 { left: auto; right: 0; transform-origin: 100% 50%; }
+.break-valance { position: absolute; left: 0; right: 0; top: 0; height: 138px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.42)); }
+.break-valance i { border-radius: 0 0 50% 50% / 0 0 62px 62px; }
+.break-words { position: absolute; left: 270px; right: 270px; top: 160px; bottom: 90px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.break-line { width: 100%; }
+.break-name { font-size: Z(190); font-weight: 900; line-height: 1.02; letter-spacing: -0.022em; padding-bottom: 0.08em; }
+.break-small { color: var(--text-dim); font-size: Z(60); font-weight: 700; line-height: 1.22; margin-top: S(20); }
+.break-logo { margin-bottom: S(28); }
+.break-logo img { max-width: 520px; max-height: S(150); }

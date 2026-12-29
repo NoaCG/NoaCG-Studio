@@ -1,0 +1,23 @@
+/* ── One candidate ── */
+.@-box { position: absolute; left: 96px; bottom: 190px; display: flex; align-items: flex-end; }
+/* The circle on the ballot: the candidate's number is written in it, or a photo fills it. */
+.@-circle { position: relative; z-index: 1; flex: none; box-sizing: border-box; width: S(220); height: S(220); margin-right: S(-34); border: S(20) solid var(--party); border-radius: 50%; background: var(--panel-bg); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.@-photo { display: none; width: 100%; height: 100%; }
+.@-photo.has-image { display: block; }
+.@-photo img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+.@-number { width: S(150); text-align: center; white-space: normal; overflow-wrap: anywhere; line-height: 1; }
+.@-plates { max-width: 860px; }
+.@-elected { display: flex; align-items: center; padding: S(12) S(34) S(13) S(58); border-radius: 0 S(40) 0 0; font-size: Z(34); font-weight: 800; }
+.@-elected.is-empty { display: none; }
+.@-elected .@-mask { max-width: 640px; margin-left: S(14); }
+.@-elected-words { line-height: 1.2; }
+.@-top { padding: S(15) S(54) S(18) S(58); border-radius: 0 S(44) S(44) 0; }
+.@-top .@-mask { max-width: 740px; }
+.@-name { font-size: Z(62); font-weight: 800; line-height: 1.12; letter-spacing: -0.03em; }
+.@-low { width: -moz-fit-content; width: fit-content; padding: S(14) S(44) S(17) S(58); border-radius: 0 0 S(40) 0; }
+.@-low .@-mask { max-width: 740px; }
+.@-about { font-size: Z(30); font-weight: 600; line-height: 1.24; }
+.@-tally { display: flex; align-items: baseline; padding-top: S(4); }
+.@-votes { font-size: Z(44); line-height: 1.15; }
+.@-votes-words { font-size: Z(30); font-weight: 600; line-height: 1.24; padding-left: 0.35em; }
+.@-tally .@-mask { max-width: 520px; }

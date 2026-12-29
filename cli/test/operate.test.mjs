@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 
-import { askingAgent, pickControl, pickCue, standingText } from '../dist/commands/operate.js';
+import { askingAgent, pickControl, pickCue, readSets, standingText } from '../dist/commands/operate.js';
 
 const exec = promisify(execFile);
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
@@ -278,4 +278,40 @@ test('on air it says when the page has lost its link, when nothing shows it, and
   assert.match(on({ known: true, output: false }), /No output answers/);
   assert.match(on({ known: true, output: true }), /after the show/);
   assert.match(standingText('News', { status: 'ended', reason: 'unpublished', air: true }), /no longer published/);
+});
+
+test('--set is read whole or refused', () => {
+  assert.deepEqual(readSets(['f3=38.42', 'f0=a=b', 'f1=']), { f3: '38.42', f0: 'a=b', f1: '' });
+  for (const sets of [['f3'], ['=x'], ['f3=1', 'f3=2'], [`f3=${'x'.repeat(12_000)}`]]) assert.throws(() => readSets(sets), sets[0].slice(0, 9));
+});
+
+test('values go out only to a practice page that says it takes them', async () => {
+  const practice = { folders: [{ id: 'f1', label: 'Opening', mode: 'manual', rev: 'r9', cues: ['c1'] }], rows: [], open: [], untried: [] };
+  let state = STATE;
+  let air = false;
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS, status: 'allowed' }];
+    if (body) return [200, { n: 1 }];
+    return [200, query.has('press') ? { status: 'allowed', page: true, press: { n: 1, outcome: 'ran', note: '', label: 'Anna' } } : allowed({ state, air })];
+  });
+  try {
+    await w.run('ask', NEWS.id);
+    assert.match((await w.run('update', 'Anna', '--set', 'f0=Nalle')).stdout, /only in a practice/);
+    state = { ...STATE, practice };
+    await w.run();
+    assert.match((await w.run('update', 'Anna', '--set', 'f0=Nalle')).stdout, /older than this command/);
+    state = { ...STATE, practice: { ...practice, values: true } };
+    assert.match((await w.run()).stdout, /--set f3=38\.42/);
+    for (const [verb, target] of [['take', 'Intro'], ['take', 'Opening']]) assert.match((await w.run(verb, target, '--set', 'f0=Nalle')).stdout, /Only a cue of a graphic/);
+    for (const args of [['next', 'Anna'], ['out', 'Anna'], ['action', 'Score', 'Goal'], ['all-out'], ['stop'], ['ask', 'x']]) assert.equal((await w.run(...args, '--set', 'f0=Nalle')).code, 2, args[0]);
+    assert.equal((await w.run('update', 'Anna', '--set')).code, 2);
+    assert.deepEqual(w.seen.filter((s) => s.do === 'press' || s.do === 'stop'), [], 'nothing was sent so far');
+    assert.equal((await w.run('update', 'Anna', '--set', 'f0=Nalle', '--set', 'f3=38.42')).stdout, 'update Anna: done.');
+    assert.deepEqual(w.seen.filter((s) => s.do === 'press').map((s) => s.press), [{ rev: 'r1', values: { f0: 'Nalle', f3: '38.42' }, practice: true }]);
+    air = true;
+    await w.run();
+    assert.match((await w.run('update', 'Anna', '--set', 'f0=Nalle')).stdout, /only in a practice/);
+  } finally {
+    await w.close();
+  }
 });

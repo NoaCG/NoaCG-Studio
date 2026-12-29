@@ -1,0 +1,12 @@
+.opening, .opening-box { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.opening { opacity: 0; }
+.opening-half { position: absolute; left: 0; top: 0; width: 50.05%; height: 1110px; transform-origin: 0 50%; }
+.opening-half2 { left: auto; right: 0; transform-origin: 100% 50%; }
+.opening-valance { position: absolute; left: 0; right: 0; top: 0; height: 138px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.42)); }
+.opening-valance i { border-radius: 0 0 50% 50% / 0 0 62px 62px; }
+.opening-words { position: absolute; z-index: 4; left: 140px; right: 140px; top: 150px; bottom: 90px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--on-accent, var(--panel-bg)); }
+.opening-line { width: 100%; text-shadow: 0 0 S(36) var(--accent), 0 0 S(12) var(--accent); }  /* calms the folds behind the letters */
+.opening-name { font-size: Z(270); font-weight: 900; line-height: 1; letter-spacing: -0.025em; padding-bottom: 0.08em; }
+.opening-small { font-size: Z(66); font-weight: 700; line-height: 1.22; margin-top: S(16); }
+.opening-logo { background: var(--panel-bg); padding: S(20) S(32); margin-bottom: S(24); }
+.opening-logo img { max-width: 520px; max-height: S(130); }

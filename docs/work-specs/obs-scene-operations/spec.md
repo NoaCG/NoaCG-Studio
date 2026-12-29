@@ -523,7 +523,15 @@ Where each part lives:
   `title` attribute stays for ordinary browsers. Checked in `e2e/live-dock-layout.spec.ts`.
 - **No deadline line without a countdown.** The dock said "Break deadline: no countdown start time
   is bound to data." in a production with no countdown, two lines of a 300 px dock. It now shows
-  only when a graphic has a countdown start time (`hasCountdownStart` in `src/control/liveDock.ts`).
+  only when a graphic has a countdown start time (`hasCountdownStart` in `src/control/liveDock.ts`),
+  and since 28 December 2026 it says where to bind the time instead.
+- **A refused switch whose reason is over (AC-9).** "Cannot switch now" stayed until Cancel, also when
+  a switch was allowed again. The refusal is now read at every draw: once it is over the line says "You
+  can switch now." and the button opens the list. The line never closes by itself or changes height,
+  because the cue rows are under it (K5).
+- **A very narrow dock (AC-4).** OBS 32.2.2 first docks a new browser dock at about 80 px, where every
+  cue name had no width. Under 240 px the name has its own row, and the state and the Ready line have a
+  fixed height, so no press moves a row; under 150 px Take stands over Out.
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link
