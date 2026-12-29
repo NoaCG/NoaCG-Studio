@@ -317,6 +317,13 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await expect(press('desk')).toHaveText('Ready: Take 1');
   await agrees('0 of 3 ready · Desk: Not ready');
 
+  // Not known yet whether the show is published: Ready takes no press (#4989).
+  const know = (checking: string | null) => page.evaluate((c) => (window as unknown as { __dock: { publication: (n: unknown) => void } }).__dock.publication({ published: true, checking: c }), checking);
+  await know('Checking show');
+  await expect(press('desk')).toBeDisabled();
+  await know(null);
+  await expect(press('desk')).toBeEnabled();
+
   // Two instances of the shared link report, with their history: said, and labelled as history.
   await dockCall(page, (d) => d.report({ sh: { loaded: 2, seen: ['Desk', 'Gameplay'] } }));
   await expect(block('sh').getByTestId('dock-shared')).toContainText('Shared collection · 2 instances reporting');
@@ -646,7 +653,6 @@ test('while it is not known whether the show is published, the dock says so in t
       await expect(line.getByTestId('dock-checking')).toHaveText(words);
       await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0);
       await expect(dock.getByTestId('dock-take').first()).toBeDisabled();
-      for (const id of ['dock-deadline-5', 'dock-ready-press']) await expect(dock.getByTestId(id).first()).toBeDisabled();
       await expect(dock.getByTestId('dock-switch-open')).toBeEnabled();
       expect(await tops(), `${words} at ${width} px`).toEqual(at);
       const cutOff = await line.getByTestId('dock-checking').evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.parentElement!.clientHeight);

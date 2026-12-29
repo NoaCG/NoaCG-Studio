@@ -7,7 +7,7 @@
 
 import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { installDoor } from '../_door';
-import { E2E_EMAIL, E2E_PASSWORD, haveCreds, signInAs, unpublishForCleanup } from './_helpers';
+import { E2E_EMAIL, E2E_PASSWORD, haveCreds, signInAs } from './_helpers';
 import { dataRead, hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
@@ -327,8 +327,14 @@ test('a dock whose copy is from before the publish takes nothing until it knows,
   await expect(cut.getByTestId('live-card-state').first()).toHaveText('Off air', { timeout: 30_000 });
   expect(await plays(air), 'nothing of it aired').toBe('1');
 
-  // Unpublished elsewhere afterwards: it asks once more and works as a show that is not published.
-  await unpublishForCleanup(page);
+  // Unpublished afterwards: it asks once more and works as a show that is not published.
+  await cut.evaluate(async (show) => {
+    await (await __noacgImport('/src/control/hostedControl.ts')).unpublishControlShow(show);
+    const S = await __noacgImport('/src/model/shows.ts');
+    S.setShowHostedSlug(show, undefined);
+    S.setShowOutputSlug(show, undefined);
+    window.dispatchEvent(new Event('spx-data-changed'));
+  }, id);
   await expect(cut.getByTestId('dock-unpublished')).toBeVisible({ timeout: 60_000 });
   await expect(cut.getByTestId('dock-checking')).toHaveCount(0);
   await scoreRow(cut).getByTestId('dock-take').click();
