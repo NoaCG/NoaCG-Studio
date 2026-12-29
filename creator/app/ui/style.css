@@ -146,6 +146,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #write { container-type: inline-size; }
 @container (max-width: 300px) {
   #write > .row { gap: 4px; }
+  /* A short name such as “Opus 5.5” is whole. */
+  #write .chip { padding: 4px 6px; }
   #style span { display: none; }
   /* Stop takes its place while the agent works, when it cannot be changed anyway. */
   #write #agent:disabled { display: none; }
@@ -243,7 +245,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #glass { position: absolute; inset: 0; z-index: 1000; }
 #picture iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: none; color-scheme: light; }
 #fields { flex: none; display: flex; flex-direction: column; gap: 6px; }
-#fields > .row { flex: none; }
+#fields > .row { flex: none; flex-wrap: wrap; }
+#data { flex-wrap: wrap; min-width: 0; }
 #data select { padding: 4px 8px; font-size: 13px; max-width: 260px; }
 #data button { padding: 4px 9px; }
 #data span { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--mid); }

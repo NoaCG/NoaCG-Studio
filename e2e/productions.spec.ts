@@ -283,6 +283,7 @@ test('a cue deleted while it is up goes off air before its row goes (#1630)', as
   try {
     await parkFocusOffControls(page);
     await page.keyboard.press('Delete');
+    await page.getByTestId('removal-yes').click(); // viewers see it, so the delete asks (#4924)
     await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take', 'out']);
     expect(bridge.actions[1]).toMatchObject({ verb: 'out', slot: { channel: 2, layer: 10 }, item: { kind: 'media', name: 'GAMMA' } });
     await page.waitForTimeout(300);
@@ -319,8 +320,7 @@ test('a cue deleted while it is up goes off air before its row goes (#1630)', as
   try {
     await row('DELTA TWO').getByTestId('cue-menu').click();
     await page.getByTestId('delete-graphic').click();
-    await expect(page.getByTestId('delete-graphic')).toContainText('Confirm?');
-    await page.getByTestId('delete-graphic').click();
+    await page.getByTestId('removal-yes').click();
     await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take', 'out', 'take', 'out']);
     expect(bridge.actions[3]).toMatchObject({ verb: 'out', slot: { channel: 2, layer: 20 }, item: { kind: 'media', name: 'DELTA' } });
   } finally {

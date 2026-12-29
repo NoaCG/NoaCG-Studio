@@ -283,6 +283,57 @@ test('a first Play that brought nothing on is pressed again when the graphic loa
   assert.equal(store['creator-press'], undefined);
 });
 
+test('a graphic without states comes on at once, stays on when it loads again, and dims its buttons after Stop', () => {
+  const store = {};
+  const storage = { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = value; }, removeItem: (key) => { delete store[key]; } };
+  const pressed = [];
+  let [line, tick, off] = [null, null, null];
+  const sent = [];
+  const button = (textContent, t) => ({ textContent, click: () => { pressed.push(textContent); sent.push({ msg: { t } }); store['noacg-log-table'] = JSON.stringify({ sent }); } });
+  const buttons = [button('Play', 'play'), button('Stop', 'stop'), button('Update', 'update')];
+  const loaded = () => ({ document: { readyState: 'complete' } });
+  const window = { addEventListener: () => {} };
+  const parent = { postMessage: () => {}, length: 3, 0: window, get 1() { throw new Error('of another graphic'); }, 2: { document: { readyState: 'loading' } } };
+  const page = {
+    document: { head: { append: () => {} }, body: { classList: { toggle: (_name, on) => { off = on; } } }, querySelector: () => null, querySelectorAll: () => buttons, addEventListener: () => {}, createElement: () => ({}) },
+    window, addEventListener: () => {}, location: { reload: () => {} }, localStorage: storage, sessionStorage: storage, parent,
+    GRAPHICS: [{ channel: 'table', controls: [], stateNames: {} }],
+    BroadcastChannel: class { constructor() { line = this; } postMessage() {} }, setInterval: (work) => { tick = work; },
+  };
+  const time = (ticks) => { for (let left = ticks; left; left -= 1) tick(); };
+  new Function(...Object.keys(page), panelLook({}))(...Object.values(page));
+  time(3);
+  assert.deepEqual(pressed, [], 'not before its page is there');
+  parent[2] = loaded();
+  time(4);
+  assert.deepEqual([pressed.splice(0), off], [['Play'], false]);
+  // Its files changed: the page is a new one, and empty.
+  const again = (word) => { parent[2] = loaded(); if (word) store['creator-press'] = word; line.onmessage({ data: { t: 'graphic-online' } }); time(20); return pressed.splice(0); };
+  assert.deepEqual([again('Update'), again()], [['Update', 'Play'], ['Play']]);
+  buttons[1].click();
+  time(1);
+  assert.deepEqual([pressed.splice(0), off, again('Update'), off], [['Stop'], true, ['Update'], true]);
+  // Its page loads in the moment after Stop.
+  buttons[0].click();
+  time(1);
+  buttons[1].click();
+  pressed.length = 0;
+  assert.deepEqual(again('Update'), ['Update']);
+  // The panel forgets old presses, and a slow page is waited for.
+  buttons[0].click();
+  time(1);
+  store['noacg-log-table'] = JSON.stringify({ sent: [{ msg: { t: 'update' } }] });
+  parent[2] = { document: { readyState: 'loading' } };
+  store['creator-press'] = 'Update';
+  pressed.length = 0;
+  line.onmessage({ data: { t: 'graphic-online' } });
+  time(30);
+  assert.deepEqual(pressed, []);
+  parent[2] = loaded();
+  time(2);
+  assert.deepEqual([pressed, off], [['Update', 'Play'], false]);
+});
+
 test('a panel that is still loading says nothing, and makes no fault in its page', () => {
   assert.equal(new Function('localStorage', 'window', `return ${nowShown()}`)({ getItem: () => null }, {}), null);
 });
@@ -500,6 +551,11 @@ test('what a production got adds up, and the equipment stays with the one that t
   await writeRundown(one.folder, { cues: [row('Name strap')] });
   const renamed = set(null, { graphics: one.own.graphics, more: one.own.project, studio: { plan: async () => ({ id: 'a1', plan: { production: { id: 'p1' }, graphics: [], cues: [] } }) } });
   assert.deepEqual((await renamed.plan({ where: { kind: 'there', id: 'p1' } })).renamed, [{ name: 'strap', title: 'Name strap', before: 'Strap' }]);
+  // A text that was replaced, and that one of several cues still says, is named before it goes.
+  const old = set({ cues: [{ ...row('Clock', 'One'), values: { f0: 'Sleep' } }, row('Clock', 'Two')] }, { graphics: one.own.graphics, more: { ...one.own.project, folder: undefined, still: [{ title: 'Clock', label: 'One', text: 'Sleep' }] }, studio: { plan: async () => ({ id: 'a1', plan: { production: { id: 'p1' }, graphics: [], cues: [] } }) } });
+  old.own.project.folder = old.folder;
+  old.own.valuesOf = async () => ({ f0: 'Buses' });
+  assert.deepEqual((await old.plan({ where: { kind: 'there', id: 'p1' } })).still, [{ label: 'One', text: 'Sleep' }]);
 });
 
 test('while an answer is missing the project adds nothing else, until it is found or a person has looked', async () => {

@@ -12,6 +12,16 @@ internal names.
 
 ## Unreleased
 
+- **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
+  html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
+  write over it, and says how to go back to working on the html, css and js files.
+
+## 0.25.0 - 2026-12-28
+
+This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons
+that fail in a live match, puts your own values into a practice, and ends commands that hung. Update, and nothing else
+changes by itself. The two notes about clocks say what a graphic you already have needs.
+
 - **Your agent can give a value in a practice.** An agent that rehearsed a show could press the buttons but not type a
   result, so it added buttons to your graphics or saved a second show. Ask it to rehearse, press Setup, Practice on the
   production page, and it now uses `noacg operate update "<cue>" --set f3=38.42` (also with take and retake). The practice

@@ -1,8 +1,9 @@
 // AUTHORING THE RUNDOWN of the playout dashboard (home/ProductionPage.tsx): its edits, the
 // selection's range, the clipboard, the pictures upload and the cloud refresh (parent spec
 // docs/work-specs/production-page-refactor/spec.md, phase 8). Nothing here airs: a removal takes
-// what it removes off air first through the page's `offAir(graphic)` and `serverOut(cue)`, and
-// every write waits for the cue being typed through `flush`.
+// what it removes off air first through the page's `offAir(graphic)` and `serverOut(cue)`, asking when
+// viewers would see it go (control/removalRun.ts), and every write waits for the cue being typed
+// through `flush`.
 //
 // Two parts, as home/useProductionPublish.ts has, because the page returns early while its
 // production is missing and a hook cannot be called after that return. `useRundownAuthoring`
@@ -25,7 +26,6 @@ import {
   removeShowGraphicChecked,
   takeCuesOutOfFolders,
   updateShowCueChecked,
-  type PlayoutItem,
   type Show,
   type ShowCue,
   type ShowFolder,
@@ -40,7 +40,9 @@ import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
-import { serverCueLive, type ServerOnAir } from '../../control/serverPlayout';
+import { askedOf, removalLeaves, type Removal, type RemovalAir, type RemovalAsk } from '../../control/removalAir';
+import { removalRun } from '../../control/removalRun';
+import { workerTimeout } from '../../control/workerTicker';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { importImageFile } from '../../assets/imageImport';
 import {
@@ -77,11 +79,14 @@ export function useRundownAuthoring(owner: { id: string; userId: string | undefi
   const rundownFeedback = useRef<HTMLDivElement>(null);
   const [refreshingRundown, setRefreshingRundown] = useState(false);
   const refreshingId = useRef<string | null>(null);
+  /** The delete that would take something off air, until it is answered (control/removalAir.ts). */
+  const [removalAsk, setRemovalAsk] = useState<RemovalAsk | null>(null);
   const pageOwner = useRef(owner);
   pageOwner.current = owner;
   return {
     rangeIds, setRangeIds, rangeEnd, setRangeEnd, clip, setClip, pendingClip,
     rundownNote, setRundownNote, rundownFeedback, refreshingRundown, setRefreshingRundown, refreshingId, pageOwner,
+    removalAsk, setRemovalAsk,
   };
 }
 
@@ -98,11 +103,9 @@ export interface RundownActionsIo {
   /** The cue editor's draft: a removal drops it. */
   setDraft: (draft: null) => void;
   library: ReturnType<typeof loadGraphics>;
-  cues: readonly ShowCue[];
   graphicByPoolId: ReadonlyMap<string, Show['graphics'][number]>;
-  playoutItems: readonly PlayoutItem[];
-  serverOnAir: ServerOnAir;
-  playoutItemFor: (cue: ShowCue) => PlayoutItem | null;
+  /** What is on air as the page's live state has it now, not as this render drew it. */
+  removalAir: () => RemovalAir;
   rundown: RundownView;
   range: ReadonlySet<string>;
   cursorRow: string | null;
@@ -119,10 +122,10 @@ export interface RundownActionsIo {
   backendConfigured: boolean;
   user: AuthUiState['user'];
   openSignIn: ReturnType<typeof useAuthUi.getState>['openSignIn'];
-  /** Take a graphic off air, if it is up (the page's `takeOffAir`). */
-  offAir: (graphic: string) => Promise<void>;
-  /** A server cue's own Out (the page's `playoutVerb(cue, 'out', 'Out')`). */
-  serverOut: (cue: ShowCue) => Promise<unknown>;
+  /** Take a graphic off air. True when the Out went through. */
+  offAir: (graphic: string) => Promise<boolean>;
+  /** A server cue's own Out (the page's `playoutVerb(cue, 'out', 'Out')`), the same. */
+  serverOut: (cue: ShowCue) => Promise<boolean>;
   /** Told the ids of the cues a Duplicate or a paste of copies just made (issue #3421). */
   onCopies: (ids: readonly string[]) => void;
   /** Open or close a folder in this browser only (home/useFolderCollapse.ts). */
@@ -131,9 +134,9 @@ export interface RundownActionsIo {
 
 /** The rundown's authoring handlers, over one render of the page. */
 export function rundownActions(state: RundownAuthoringState, io: RundownActionsIo) {
-  const { clip, setClip, pendingClip, rangeEnd, setRangeIds, setRangeEnd, setRundownNote, setRefreshingRundown, refreshingId, pageOwner } = state;
+  const { clip, setClip, pendingClip, rangeEnd, setRangeIds, setRangeEnd, setRundownNote, setRefreshingRundown, refreshingId, pageOwner, removalAsk, setRemovalAsk } = state;
   const {
-    id, show, setShows, setOwnShows, setNote, setDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range, cursorRow,
+    id, show, setShows, setOwnShows, setNote, setDraft, library, graphicByPoolId, removalAir, rundown, range, cursorRow,
     selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir, serverOut, toggleCollapse,
   } = io;
@@ -278,37 +281,46 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     );
   };
 
-  /** Remove one cue. When it is its graphic's LAST cue the graphic goes with it (shows.ts
-   *  removeShowCue): the rundown is the only list of what a production holds, so nothing may
+  /** The write a removal ends in. A graphic whose LAST cue goes leaves with it (shows.ts
+   *  removeShowCuesChecked): the rundown is the only list of what a production holds, so nothing may
    *  survive out of sight of it. */
-  const removeCue = async (cue: ShowCue) => {
-    const entry = graphicByPoolId.get(cue.sourceId);
-    const isLast = cues.filter((c) => c.sourceId === cue.sourceId).length === 1;
-    if (isLast && entry) await takeOffAir(entry.name);
-    // A server cue that is up goes off with its row, the same courtesy a graphic gets.
-    if (serverCueLive(serverOnAir, playoutItemFor(cue), cue)) await serverOut(cue);
+  const writeRemoval = async ({ cueIds, sourceId }: Removal, may: () => boolean): Promise<void> => {
+    const write = (go: () => { shows: Show[]; error: string | null }) => () => (may() ? go() : { shows: loadShows(), error: null });
     setDraft(null);
-    await writeRundown(() => removeShowCuesChecked(show.id, [cue.id]), 'Delete cue');
+    if (sourceId === undefined) {
+      if (cueIds.length > 1) setRangeIds([]);
+      await writeRundown(write(() => removeShowCuesChecked(show.id, cueIds)), cueIds.length > 1 ? 'Delete cues' : 'Delete cue');
+    } else if (graphicByPoolId.has(sourceId)) await writeRundown(write(() => removeShowGraphicChecked(show.id, sourceId)), 'Delete source');
+    else await writeRundown(write(() => removePlayoutItemChecked(show.id, sourceId)), 'Delete source');
   };
-
-  /** Remove a graphic and every cue prepared against it — the one gesture for getting a graphic
-   *  out of the production without deleting its rows one by one. */
-  const removeGraphic = async (poolId: string) => {
-    const entry = graphicByPoolId.get(poolId);
-    if (!entry) {
-      // The same gesture over a playout item: its cues go, and whatever is up goes off first.
-      const live = cues.find((c) => c.id === serverOnAir[poolId]?.cueId);
-      if (live) await serverOut(live);
-      if (playoutItems.some((i) => i.id === poolId)) {
-        setDraft(null);
-        await writeRundown(() => removePlayoutItemChecked(show.id, poolId), 'Delete source');
-      }
-      return;
-    }
-    await takeOffAir(entry.name);
-    setDraft(null);
-    await writeRundown(() => removeShowGraphicChecked(show.id, poolId), 'Delete source');
+  /** The page's live state over the rundown as saved, which a write before this one may have moved. */
+  const airNow = (): RemovalAir => {
+    const air = removalAir();
+    return { ...air, cues: loadShows().find((s) => s.id === show.id)?.cues ?? air.cues };
   };
+  /** Every delete of the rundown, and what it asks first (control/removalRun.ts). */
+  const { remove, confirm } = removalRun({
+    showId: show.id,
+    air: airNow,
+    out: (l) => (l.graphic !== undefined ? takeOffAir(l.graphic) : l.cue ? serverOut(l.cue) : Promise.resolve(true)),
+    wait: (ms) => new Promise((resolve) => { workerTimeout(ms, resolve); }),
+    ask: setRemovalAsk,
+    askLater: (next) => setRemovalAsk((now) => now ?? next),
+    write: writeRemoval,
+  });
+  /** The question's yes. */
+  const confirmRemoval = async () => {
+    if (!removalAsk) return;
+    if (!canAuthorAccount()) { setNote('Account editing is paused. Sign in again; playout remains available.'); return; }
+    await confirm(removalAsk);
+  };
+  const removeCue = (cue: ShowCue) => remove({ cueIds: [cue.id] });
+  const removeCues = (ids: readonly string[]) => remove({ cueIds: ids });
+  /** Remove a graphic and every cue prepared against it: the one gesture for getting a graphic out of
+   *  the production without deleting its rows one by one. */
+  const removeGraphic = (poolId: string) => remove({ cueIds: [], sourceId: poolId });
+  /** Whether a delete would ask, so the row's menu does not ask the same first. */
+  const removalAsks = (what: Removal) => askedOf(removalLeaves(what, airNow())).length > 0;
 
   // ── THE RUNDOWN'S FOLDERS, as authored (plan §7). Making, moving and removing one tells the operator
   // only once the durable write has landed (components/surface-reports-save-only-once-storage). ──
@@ -408,21 +420,6 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   const takeOutOfFolders = async (ids: readonly string[]) => {
     await writeRundown(() => takeCuesOutOfFolders(show.id, ids), 'Move cues', 'The move was not saved');
   };
-  /** Remove several cues: each goes off air first as one removal would - a graphic whose last cue is
-   *  among them, and any server cue that is up - then one write. */
-  const removeCues = async (ids: readonly string[]) => {
-    const gone = new Set(ids);
-    const leaving = cues.filter((c) => gone.has(c.id));
-    const staying = new Set(cues.filter((c) => !gone.has(c.id)).map((c) => c.sourceId));
-    for (const sourceId of new Set(leaving.map((c) => c.sourceId))) {
-      const entry = graphicByPoolId.get(sourceId);
-      if (entry && !staying.has(sourceId)) await takeOffAir(entry.name);
-    }
-    for (const c of leaving) if (serverCueLive(serverOnAir, playoutItemFor(c), c)) await serverOut(c);
-    setDraft(null);
-    setRangeIds([]);
-    await writeRundown(() => removeShowCuesChecked(show.id, ids), 'Delete cues');
-  };
   /** The cues Ctrl+X marked, still in the rundown. */
   const cutIds = new Set(clip?.kind === 'cut' ? clip.ids : []);
   const newFolder = async (cueIds: readonly string[]) => {
@@ -470,6 +467,10 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       return true;
     }
     if (key === 'select-clear') {
+      if (removalAsk) {
+        setRemovalAsk(null);
+        return true;
+      }
       if (clip?.kind === 'cut') {
         setClip(null);
         setNote('✓ Move cancelled. The cues stayed in place.');
@@ -502,7 +503,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   };
 
   return {
-    refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, savedShow, editIds,
+    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, savedShow, editIds,
     duplicateCues, importSheet, takeOutOfFolders, removeCues, cutIds, newFolder, newEmptyFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
   };
 }

@@ -1424,6 +1424,28 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   expect(obs.actions).toHaveLength(8);
   // Nothing of it went to CasparCG.
   expect(bridge.actions).toEqual([]);
+  // Deleted while its scene is not on program, no viewer loses anything, so nothing is asked, unless its
+  // Out does not go through: with its row gone, nothing would say it is there (#4924).
+  await takeSettled(page);
+  await page.getByTestId('verb-take').click();
+  await expect(cue).toContainText('ON AIR');
+  obs.offProgram = true;
+  await expect(cue.getByTestId('cue-off-program')).toBeVisible();
+  await page.route(BRIDGE + '/act', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: 'OBS refused the command.' } }, headers: { 'access-control-allow-origin': '*' } })
+    : route.fallback()), { times: 1 });
+  const remove = async () => {
+    await cue.getByTestId('cue-menu').click();
+    await page.getByTestId('delete-cue').click();
+  };
+  await remove();
+  await expect(page.getByTestId('removal-ask')).toContainText('Out did not go through.');
+  await expect(cue).toHaveCount(1);
+  await page.getByTestId('removal-no').click();
+  await remove();
+  await expect(cue).toHaveCount(0);
+  await expect(page.getByTestId('removal-ask')).toHaveCount(0);
+  expect(obs.actions.at(-1)).toMatchObject({ verb: 'out', slot });
 });
 
 test('a template NoaCG exported brings its own fields, matched by the export slug', async ({ page }) => {

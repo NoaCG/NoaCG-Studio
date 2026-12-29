@@ -578,7 +578,7 @@ finger. A click or SPACE made before that, or within 0.7 s after the page drew i
 note says why. What the operator's own press asked for never holds the next one, also a Clear or Next
 that ends a card, or an edit or Undo that moves a One by one folder's step. A panel's key is never held,
 and Out and All out always go. The exported controller carries the same rule and the same double click
-rule as source (#4915), and a key held down there is one press, as here.
+rule as source (#4915), and SPACE held down there is one press, as here.
 
 ### 2g. The clip clock and the server's word (built 2026-09-28)
 
@@ -814,6 +814,17 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
     entry deleted from under it would keep rendering with nothing left able to stop it.
   A removal that destroys typed content asks twice — the pictures graphic carries the uploads
   themselves, so its wording names the count ("Also deletes 3 pictures. Confirm?").
+- **A delete that takes something off air asks first** (#4924, `control/removalAir.ts`,
+  `control/removalRun.ts`), in the status
+  slot, naming what goes: a published graphic that loses its last cue while it is up, and a CasparCG,
+  OBS, vMix or OGraf server cue that is up. So does a Take not answered yet ("may be on air"). The question
+  takes no focus, so SPACE stays Take. The Out goes before the row does, and one that does not go
+  through keeps the cue. A page that cannot read what is on air says so and sends no Out.
+- **A graphic on air says for how long** (#4925, `control/airSince.ts`), on its row where a clip shows its
+  remaining time: since its last Take, by the server's clock and the Take's own row in the log, so every
+  page says the same after a reload too. What the page cannot know it leaves out: a graphic up on this
+  page only, one that took itself off and came back, and anything a server plays. PROGRAM's heading ends
+  with this computer's time of day, where there is room.
 - The rail's foot is how graphics GET IN: the library picker, `＋ New graphic for this
   production…`, `＋ Add pictures…`. Nothing else belongs there.
 - **An empty rundown's line sits where the first row would** (2026-09-28): "No cues yet" is in

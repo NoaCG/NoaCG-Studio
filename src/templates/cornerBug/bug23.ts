@@ -85,7 +85,7 @@ ${slots.map((s) => bugSlotHtml(s, 'slab', '        ')).join('\n')}
   letter-spacing: var(--label-tracking);  /* sport opens its labels up */
   text-transform: uppercase;       /* sport shouts in caps */
   color: var(--accent-ink);        /* dark-on-accent, the family's chip ink */
-  max-width: calc(120px * var(--scale));  /* a long kicker wraps rather than stretching the chip */
+  max-width: calc(128px * var(--scale));  /* a long kicker wraps rather than stretching the chip; INVESTIGATION still fits a row */
 }
 
 ${bugSlotCss({ width: 124, height: 46, mark: 'slab', radius: '0' })}

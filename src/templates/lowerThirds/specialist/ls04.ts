@@ -13,6 +13,8 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
+import { keepWordsWholeCss } from '../../shared/standard';
+import { keepWordsFitJs } from '../../shared/keepWords';
 import { duoSplitLed, personColumn } from './shared';
 
 export const ls04: TemplateVariant = defineVariant(
@@ -79,7 +81,6 @@ ${personColumn(o, right, { column: 'lower-third-person lower-third-support', nam
   display: flex;                    /* chip under name */
   flex-direction: column;           /* top to bottom */
   align-items: flex-start;          /* chips hug the left edge of their own column */
-  min-width: 0;                     /* allow shrinking — long names wrap instead of overflowing */
 }
 .lower-third-lead {
   max-width: calc(588px * var(--scale));  /* the guest gets the room */
@@ -119,7 +120,7 @@ ${personColumn(o, right, { column: 'lower-third-person lower-third-support', nam
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;        /* GUEST / HOST, whatever the operator types */
   padding: calc(6px * var(--scale)) calc(14px * var(--scale));
-  border-radius: calc(999px * var(--scale));  /* fully rounded — a pill, not a box */
+  border-radius: calc((10px * var(--type-scale) + 6px) * var(--scale));  /* half of one row: a pill, and a long role on several rows still clears the corners */
   margin-top: calc(13px * var(--scale));  /* clear of the name above it */
 }
 .lower-third-title {
@@ -129,10 +130,14 @@ ${personColumn(o, right, { column: 'lower-third-person lower-third-support', nam
 .lower-third-support-role {
   color: var(--text-dim);           /* the quiet twin: no fill… */
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);  /* …just an outline */
-}`,
+}
+
+/* A long name comes down in size before a word of it breaks; the columns keep their measure. */
+${keepWordsWholeCss('lower-third', ['lower-third-name', 'lower-third-extra'], 'fit')}`,
       // The accent lives in the guest's chip, not in a bar: this design's accent moment is a
       // filled surface behind text, which is not a node a timeline could usefully move.
       hasAccent: false,
+      runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name, .lower-third-mask > .lower-third-extra'),
     };
   },
 );

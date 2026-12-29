@@ -401,6 +401,13 @@ Still to come: the other two agents, dictation on a real Windows and macOS, and 
 - The list of projects has a page about privacy: what leaves the computer and what stays on it.
 - A graphic follows one table through `material/data.json`, which an agent can write too. The table fills
   the values that the graphic starts with. It is no live connection: that stays Studio's work.
+- Values that stand beside their names in a second table can be connected too, one by one (`beside`), such as the
+  time of an update under the results. When a newer file takes the place of an older one, Creator names every value
+  in the graphics that follow it which is still the older file's.
+- A graphic that has no states cannot say whether it is on air. For it the last Play or Stop counts: it comes on
+  again when its files change, and Stop, Update and Next are dimmed after Stop.
+- A cue that only shows a graphic goes by the graphic's name when `rundown.json` gives it no `label`. Every other
+  kind of cue needs one. "Add to Studio" names the cues that still say a text which was replaced in their graphic.
 - Rows are matched by a column that tells them apart. A row that is gone or doubled changes nothing, and
   a text that a person changed by hand stays through a refresh.
 - Templates, packs and earlier projects become graphics through the same bridge as `noacg scaffold`, so

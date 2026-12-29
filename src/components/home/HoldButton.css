@@ -1,0 +1,4 @@
+/* A hold: the finger may not scroll, and the button fills while it lasts. */
+.phone-hold { position: relative; overflow: hidden; touch-action: none; isolation: isolate; }
+.phone-hold::before { content: ''; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: 0.25; transform: scaleX(0); transform-origin: left; }
+.phone-hold.holding::before { transform: scaleX(1); transition: transform var(--hold-ms) linear; }

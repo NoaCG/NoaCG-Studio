@@ -57,7 +57,7 @@ export function applyStep(template: SpxTemplate, operation: StepOperation): SpxT
     data = moved;
   } else throw new Error('Unknown step operation.');
   const js = writeOutData(template.js, data);
-  if (js === null) throw new Error('This interpreter has custom source. Steps cannot upgrade it safely; its source is preserved.');
+  if (js === null) throw new Error('This graphic’s player code was changed by hand, so steps cannot be edited here. The graphic stays as it is.');
   const steps = String(spxSteps(data));
   if (template.settings.steps === steps) return { ...template, js };
   const settings = { ...template.settings, steps };

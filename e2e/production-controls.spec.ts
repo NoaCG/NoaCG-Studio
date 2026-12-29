@@ -647,18 +647,20 @@ test('a data feed that never writes or goes quiet warns in the header, an operat
   const clock = () => page.evaluate(() => Date.now());
   let serverNow = 0;
   let reads = 0;
-  let clockReads = 0;
   await signedIn(page);
   const { numbered } = await publishedPage(page, (rpc) => {
-    if (rpc === 'control_cue_arms_for') {
-      clockReads += 1;
-      return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
-    }
+    if (rpc === 'control_cue_arms_for') return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
     if (rpc === 'user') return { status: 200, body: OWNER };
     if (rpc !== 'control_shows') return null;
     reads += 1;
     return down ? { status: 503, body: { message: 'down' } } : { status: 200, body: [{ data_paused: false, data_received_at: receivedAt }] };
   });
+  /** The page's next answer to this request. While a read is out the page skips a turn, and the clock below
+   *  moves one turn at a time: so it moves only once the page has its answer. */
+  const answer = async (part: string) => {
+    const response = await page.waitForResponse((r) => r.request().method() !== 'OPTIONS' && r.url().includes(part));
+    await response.finished();
+  };
   const indicator = page.getByTestId('data-indicator');
   await expect(indicator, 'a production no feed writes to says nothing').toHaveCount(0);
 
@@ -684,7 +686,7 @@ test('a data feed that never writes or goes quiet warns in the header, an operat
 
   // The first field connected starts the wait again, on the server's clock.
   serverNow = (await clock()) + HOUR;
-  const asked = clockReads;
+  let clockAnswer = answer('/rpc/control_cue_arms_for');
   await page.evaluate(async () => {
     const { loadShows, connectApiFields } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows()[0];
@@ -694,16 +696,19 @@ test('a data feed that never writes or goes quiet warns in the header, an operat
   });
   await expect(indicator).toHaveAttribute('data-tone', 'ok');
   // The page asks the server's clock again before its time moves on.
-  await expect.poll(() => clockReads).toBeGreaterThan(asked);
+  await clockAnswer;
   await expect(line).toHaveText('Another system · Nothing received yet');
   await page.clock.fastForward(75_000);
   await expect(indicator).toHaveAttribute('data-tone', 'warn');
-  // A field waiting for its first value holds the Take below.
+  // A field waiting for its first value holds the Take below. The page asks both again after it.
+  serverNow = (await clock()) + HOUR;
+  clockAnswer = answer('/rpc/control_cue_arms_for');
   await page.evaluate(async () => {
     const { loadShows, connectApiFields } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows()[0];
     connectApiFields(show.id, [{ graphic: show.graphics[0].name, fieldId: show.graphics[0].template.fields[0].field, path: null }]);
   });
+  await clockAnswer;
 
   await write();
   await page.clock.fastForward(11_000);
@@ -719,9 +724,9 @@ test('a data feed that never writes or goes quiet warns in the header, an operat
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
   await expect.poll(() => numbered.length).toBeGreaterThan(0);
-  const before = reads;
+  const rowAnswer = answer('data_received_at');
   await page.clock.fastForward(11_000);
-  await expect.poll(() => reads).toBeGreaterThan(before);
+  await rowAnswer;
   await expect(indicator).toHaveAttribute('data-tone', 'warn');
 
   // The feed writes again.
@@ -1717,8 +1722,9 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(air.locator('#f3')).toHaveText('0');
   await ctl.locator('#v-update').click();
   await expect(air.locator('#f1')).toHaveText('2', { timeout: 10_000 });
-  // A half point is kept (#4151).
-  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').fill('2.5');
+  // A half point is kept (#4151), typed with a comma too (#4944).
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').press('ControlOrMeta+a');
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').pressSequentially('2,5');
   await ctl.locator('#v-update').click();
   await expect(air.locator('#f1')).toHaveText('2.5', { timeout: 10_000 });
   await goalA.click();
