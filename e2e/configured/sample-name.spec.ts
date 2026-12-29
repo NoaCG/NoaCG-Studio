@@ -178,7 +178,9 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await other.close();
 
   // F14: a question before a delete stands. The Take's question takes its place, and nothing is deleted.
-  await page.waitForTimeout(800);
+  await rows(page).nth(2).getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(rows(page)).toHaveCount(5);
   await select(page, 2);
   await page.keyboard.press('Delete');
   await expect(page.getByTestId('removal-ask')).toBeVisible();
@@ -186,7 +188,7 @@ test('a Take of our sample name asks, one more press or the button answers, and 
   await page.keyboard.press('Space');
   await expect(ask(page)).toBeVisible();
   await expect(page.getByTestId('removal-ask')).toHaveCount(0);
-  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page)).toHaveCount(5);
 
   // F13: the press that only goes to PREVIEW asks nothing.
   await page.evaluate(async () => (await __noacgImport('/src/model/prefs.ts')).savePrefs({ spaceMode: 'preview-then-take' }));
@@ -311,7 +313,8 @@ test('a scene joins with nothing asked, and its Ready names our sample in the co
   const dock = await openProductionTab(page, id, { started: false });
   await dock.setViewportSize({ width: 300, height: 800 });
   await dock.goto(`/app#/dock/${encodeURIComponent(id)}`);
-  await dock.getByTestId('dock-scene-head').click({ timeout: 60_000 });
+  await expect(dock.getByTestId('dock-scene-head')).toContainText('1 on', { timeout: 60_000 });
+  await dock.getByTestId('dock-scene-head').click();
   // The publish put it on air, as today.
   const cue = dock.getByTestId('dock-cue');
   await expect(cue).toHaveAttribute('data-on', 'true', { timeout: 60_000 });
