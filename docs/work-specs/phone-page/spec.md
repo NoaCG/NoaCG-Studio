@@ -36,7 +36,7 @@ notifications, an app, opening without an account. "Fix a name, then Play" is th
 Derived choices, all reversible.
 
 - D1. One more drawing of the production page, as `#/dock/<id>` and `#/operate/<id>` are: route
-  `#/phone/<id>`, props only, the page's own verbs. No second control system, no database change.
+  `#/phone/<id>`, props only, the page's own verbs. No second control system, no database change (two functions came with #5086, D11c).
 - D2. The page never publishes and never takes the hardware panel, as Operate. Unlike Operate it also
   starts no source readers and never sends a timed cue's end, vote figures or live-candidate updates; each
   needs a new exclusion in ProductionPage.tsx (3001-3126, 3315, 3978-4015, 4085-4094). So with only the
@@ -89,7 +89,7 @@ Derived choices, all reversible.
 
 The production page (also on a phone), Operate, the Live dock, the presenter page, output pages, what a
 Take, Out, Update and score press does, sending rules for all other pages, pins and their order,
-exports, saved productions, the database. A show already on air is not touched by the deploy.
+exports, saved productions, the database (but see D11c). A show already on air is not touched by the deploy.
 
 ## Risks
 

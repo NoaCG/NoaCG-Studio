@@ -9,7 +9,7 @@ import { preparedCue } from '../model/productionData.ts';
 import type { ShowCue } from '../model/shows.ts';
 import { REPLACED_NOTE, type GraphicVerbs } from './graphicVerbs.ts';
 import type { PressDone } from './panelActions.ts';
-import { phoneStopOf, type PhonePress, type PhonePresses, type PhoneState } from './phonePresses.ts';
+import { phoneStopOf, valuesOf, type PhonePress, type PhonePresses, type PhoneState } from './phonePresses.ts';
 import type { TakeOut } from './takesOut.ts';
 import type { judgeTrigger } from './verbDispatch.ts';
 
@@ -43,6 +43,8 @@ export interface PhoneVerbs {
   play: (cueId: string) => void;
   /** A card's button, + or -: `press` is the page's own verb for it. */
   bump: (graphic: string, press: () => Promise<PressDone>, label: string, button: string) => void;
+  /** "Show the new values" of a source: `press` sends it once, and stops when `limit` does. */
+  values: (sourceId: string, press: (limit: AbortSignal) => Promise<{ sure: boolean; note?: string }>) => void;
   out: (graphic: string) => void;
   allOut: () => void;
 }
@@ -107,11 +109,11 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
   const canSend = () => !io.page().away && io.online();
 
   /** What starts something runs under its limit, and only while the page hears air. */
-  const start = (press: PhonePress, button: string, run: () => Promise<{ sure: boolean; note?: string } | null>) => {
+  const start = (press: PhonePress, button: string, run: (limit: AbortSignal) => Promise<{ sure: boolean; note?: string } | null>) => {
     if (!canSend() || !io.page().airKnown) return;
     const line = owner();
     if (presses.start(press, button, async (limit) => {
-      const came = await io.verbs().under(limit, run, '', line.hear);
+      const came = await io.verbs().under(limit, () => run(limit), '', line.hear);
       const unknown = came?.sure === false || (limit.aborted && (!came || !!came.note));
       if (unknown) line.unsure();
       else line.settled(came?.note);
@@ -144,6 +146,9 @@ export function createPhoneVerbs(presses: PhonePresses, io: PhoneVerbIo): PhoneV
         const done = await press();
         return { sure: done.outcome !== 'unknown', ...(done.outcome === 'accepted' ? {} : { note: done.note }) };
       });
+    },
+    values(sourceId, press) {
+      start({ kind: 'values', graphic: valuesOf(sourceId), label: 'Show the new values' }, '', press);
     },
     out(graphic) {
       if (!canSend()) return;

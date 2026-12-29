@@ -755,3 +755,19 @@ test('the names of the kits’ own graphics', () => {
 });
 
 test('a cell is named as the spreadsheet names it', () => assert.equal(cellName({ row: 3, col: 1 }), 'B4'));
+
+test('after a hold on the phone the server alone goes on writing one by one (migration 0208 notes it as here)', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  const lost = Object.entries(MILL).filter(([k]) => k !== 'District');
+  await w.read({ District: NA, Counted: '82.5', Candidates: 'Ola Berg, 990' }, { blind: true });
+  const { waiting, ...status } = w.state.status;
+  assert.deepEqual(Object.keys(waiting.writes).length, lost.length);
+  // control_source_let_go: the values on screen, noted as written with the lost names, and the wait gone.
+  w.press();
+  const notes = Object.fromEntries(waiting.graphics.filter((g) => g.lost).map((g) => [shownKey(g.graphic), g.lost.names.join('\n')]));
+  w.state = { ...w.state, snapshot: { ...w.state.snapshot, ...waiting.writes, ...notes }, status: { ...status, problems: status.problems.slice(waiting.graphics.length) } };
+  assert.deepEqual(await w.read({ District: NA, Counted: '90', Candidates: 'Ola Berg, 990' }, { blind: true }), { Counted: '90' });
+  assert.deepEqual(w.says(), []);
+  assert.match(readFileSync(new URL('../supabase/migrations/0208_source_waiting.sql', import.meta.url), 'utf8'), /snapshot = v_read\.snapshot \|\| \(v_waiting->'writes'\) \|\| v_notes/);
+});

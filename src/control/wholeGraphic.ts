@@ -211,7 +211,7 @@ const listed = (words: readonly string[]): string => {
 };
 
 /** What waits, a sentence for each graphic without its full stop: those on air first, and said so. */
-export function waitingWords(waiting: Waiting | undefined, onAir: (graphic: string) => boolean = () => false): string[] {
+export function waitingWords(waiting: Pick<Waiting, 'graphics'> | undefined, onAir: (graphic: string) => boolean = () => false): string[] {
   const say = (w: WaitingGraphic): string => {
     const keeps = `${w.graphic} keeps its old ${w.only ? listed(w.only) : 'values'}`;
     return `${onAir(w.graphic) ? 'On air: ' : ''}${keeps}${w.with ? `, waiting with ${w.with} for ${listed(w.cells)}` : ` until ${listed(w.cells)} ${w.cells.length > 1 ? 'are' : 'is'} fixed`}`;

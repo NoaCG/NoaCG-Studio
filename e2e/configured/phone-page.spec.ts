@@ -5,6 +5,7 @@
 // phone and what the output shows.
 // covers: src/components/home/Phone.tsx, src/components/home/HoldButton.tsx, src/components/home/LiveCard.tsx
 // covers: src/components/home/ProductionPage.tsx, src/control/phonePresses.ts, src/control/beforeAttempt.ts
+// covers: src/components/home/PhoneWaiting.tsx, src/control/waitingLook.ts, supabase/migrations/0208_source_waiting.sql
 
 import { createClient } from '@supabase/supabase-js';
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
@@ -17,8 +18,8 @@ test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 
 const PHONE = devices['iPhone 13'];
 /** Whatever can change air or the show: a press, a figure, a publish, a save, the panel, a source.
- *  Also the end of a timed cue. The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
-const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source|control_panel|control_cue_arm\b|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
+ *  Also the end of a timed cue. Asking what waits for a cell reads only. The library's sweep of what was deleted long ago is any signed-in page's, and is none of these. */
+const WRITES = /\/rpc\/(control_send|control_data|control_stage|control_source(?!_waiting)|control_panel|control_cue_arm\b|documents_|team_production)|\/v1\/(control_shows|documents(?!\?deleted=))/;
 
 /** A phone that opened the link, still signed out. `sent` is what it has written so far. */
 async function openLink(browser: Browser, id: string) {
@@ -216,6 +217,72 @@ test('a phone runs what was pinned: locked until held, one press one effect, and
   await locked(phone);
   await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 30_000 });
   expect(commands()).toBe(before);
+  await phone.context().close();
+  await air.context().close();
+});
+
+test('the phone says that a graphic waits for a broken cell, and a hold shows the new values (#5086)', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const sheet = { csv: 'Name,Value\nName,Ann Lee\nLine,Goalkeeper\n' };
+  const { id, output } = await publishHomeIce(page, false, sheet);
+  const air = await openOutput(browser, output);
+  /** The player's words as the output shows them. */
+  const shown = async () => {
+    for (const f of air.frames()) if (await f.getByText('Ann Lee').or(f.getByText('Bo Chen')).count().catch(() => 0)) return f.evaluate(() => document.body.textContent ?? '');
+    return '';
+  };
+  const { phone, sent } = await openLink(browser, id);
+  await signInThere(phone);
+  await unlock(phone);
+  await page.getByTestId('select-cue').filter({ has: page.getByText('Player', { exact: true }) }).click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(shown).toContain('Goalkeeper');
+  const waits = phone.getByTestId('old-values-note');
+  await expect(waits).toHaveCount(0);
+
+  // The computer reads a new name with a broken cell; the phone reads no sheet and says so all the same.
+  await phone.setViewportSize({ width: 360, height: 664 });
+  await phone.locator('.phone-body').evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  const places = () => phone.locator('.phone button:not([data-testid=show-new-values])').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
+  const before = await places();
+  sheet.csv = 'Name,Value\nName,Bo Chen\nLine,#N/A\n';
+  await expect(waits).toContainText('On air: Player keeps its old values until B3 (#N/A) is fixed.', { timeout: 40_000 });
+  expect(await places(), 'its coming moves no button').toEqual(before);
+  expect(await misplaced(phone)).toEqual([]);
+  expect(await shown()).toContain('Ann Lee');
+
+  // Locked it still says so, and its button is off. A tap is no answer, and other presses work beside it.
+  await phone.getByTestId('phone-lock').click();
+  await expect(waits.getByTestId('show-new-values')).toBeDisabled();
+  await unlock(phone);
+  expect(sent).toEqual([]);
+  await waits.getByTestId('show-new-values').click();
+  await row(phone, 'Penalty').getByTestId('phone-play').click();
+  await expect(row(phone, 'Penalty').getByTestId('phone-row-state')).toHaveText('On air');
+  await expect(waits).toContainText('Player keeps its old values');
+
+  // The hold: the new name is on the output, the broken cell keeps its text, and the line goes on both screens.
+  await expect(row(phone, 'Player')).toBeVisible();
+  await hold(phone, 'show-new-values');
+  await expect(waits).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(shown).toContain('Bo Chen');
+  expect(await shown()).toContain('Goalkeeper');
+  await expect(page.getByTestId('old-values-note')).toHaveCount(0, { timeout: 20_000 });
+  expect(sent.filter((url) => !url.startsWith('rpc/control_send'))).toEqual(['rpc/control_source_let_go']);
+  // The computer's reads go on from there: nothing waits again, and the repair arrives.
+  sheet.csv = 'Name,Value\nName,Bo Chen\nLine,Forward\n';
+  await expect.poll(shown, { timeout: 40_000 }).toContain('Forward');
+  await expect(waits).toHaveCount(0);
+
+  // A press that is not answered in ten seconds is over, and says that nobody knows.
+  sheet.csv = 'Name,Value\nName,Ann Lee\nLine,#REF!\n';
+  await expect(waits).toContainText('until B3 (#REF!) is fixed.', { timeout: 40_000 });
+  await phone.route('**/rpc/control_source_*', () => {});
+  await hold(phone, 'show-new-values');
+  await expect(phone.getByTestId('phone-line')).toHaveText('Not confirmed: Show the new values. Look at the output.', { timeout: 15_000 });
+  await expect(waits).toContainText('Last heard: ', { timeout: 15_000 });
+  await phone.unrouteAll({ behavior: 'ignoreErrors' });
+  expect(await shown()).toContain('Bo Chen');
   await phone.context().close();
   await air.context().close();
 });

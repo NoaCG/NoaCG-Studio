@@ -28,6 +28,7 @@ import { showFetch } from '../backend/practiceGuard';
 import { getSupabase, hasSession, NO_SESSION, sessionState } from '../backend/supabase';
 import { boundPressFailure, rpcFailure, type BoundPressFailure } from './failedSends';
 import type { PathWrite } from '../model/productionData';
+import type { WaitingGraphic } from './wholeGraphic';
 
 export type { BoundPressFailure };
 
@@ -162,6 +163,29 @@ export async function patchProductionDataBySlug(
   const { data, error, status } = await sb.rpc('control_data_patch_by_slug', { p_slug: slug, p_patch: patch });
   if (error) throw rpcFailure('control_data_patch_by_slug', error, status);
   return ((data as { data?: Record<string, unknown> } | null)?.data ?? {});
+}
+
+// ── What waits for a broken cell (#5086, migration 0208) ─────────────────────
+//
+// For a page that reads no source: what the last reader said, and the operator's "Show the new values" as
+// one step under the source's lock, so a repair of the cell cannot come between the look and the write.
+
+/** By source, the graphics that keep their old values. Reads only. */
+export async function fetchWaiting(slug: string, signal: AbortSignal): Promise<Record<string, WaitingGraphic[]>> {
+  const sb = await getSupabase();
+  if (!sb) throw new Error('This production is not connected to a backend.');
+  const { data, error } = await sb.rpc('control_source_waiting', { p_slug: slug }).abortSignal(signal);
+  if (error) throw new Error(error.message);
+  return (data ?? {}) as Record<string, WaitingGraphic[]>;
+}
+
+/** Write what waits, when it is what `graphics` told the operator. `data`: the tree it left. */
+export async function letWaitingGo(slug: string, sourceId: string, graphics: WaitingGraphic[], signal: AbortSignal): Promise<{ data?: Record<string, unknown>; changed?: boolean }> {
+  const sb = await getSupabase();
+  if (!sb) throw Object.assign(new Error('This production is not connected to a backend.'), { press: 'refused' as const });
+  const { data, error, status } = await sb.rpc('control_source_let_go', { p_slug: slug, p_source: sourceId, p_graphics: graphics }).abortSignal(signal);
+  if (error) throw boundPressFailure(error, status);
+  return (data ?? {}) as { data?: Record<string, unknown>; changed?: boolean };
 }
 
 // ── A bound press as a relative operation (#2617, migration 0125) ────────────

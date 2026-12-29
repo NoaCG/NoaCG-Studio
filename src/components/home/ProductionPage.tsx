@@ -369,6 +369,8 @@ import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
 import Phone, { type PhoneRow } from './Phone';
+import PhoneWaiting from './PhoneWaiting';
+import { fillsByName } from './FillMore';
 import type { CompactCard } from './LiveCard';
 import OperateText from './OperateText';
 import { rundownRuns, sceneBeside } from '../../control/operate';
@@ -397,7 +399,7 @@ import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
 import { createDockUpdates, noOfferWords, type WaitingCue } from '../../control/dockUpdate';
-import { createPhonePresses, DOCK_CARDS, ON_PHONE, phonePressLine, phoneStopOf } from '../../control/phonePresses';
+import { createPhonePresses, DOCK_CARDS, ON_PHONE, phonePressLine, phoneStopOf, valuesOf } from '../../control/phonePresses';
 import { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
 import { createTakesOut } from '../../control/takesOut';
@@ -7309,6 +7311,17 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         allOutOff={compactCard.outOff || !view.allOutEnabled}
         clearing={clearing}
         question={sampleQuestion}
+        waiting={hostedSlug && (show.sources ?? []).some((s) => (s.kind === 'sheet' || s.kind === 'file') && fillsByName(s) && sourcePaths(show.bindings, s.id).length > 0) && (
+          <PhoneWaiting
+            slug={hostedSlug}
+            live={airing ? liveCue : {}}
+            off={compactCard.startOff}
+            sending={(sourceId) => phoneState.marks.some((m) => m.graphic === valuesOf(sourceId) && m.state === 'sending')}
+            verbs={phoneVerbs}
+            onTree={dataSession.holdServerTree}
+            onHeard={phonePresses.valuesHeard}
+          />
+        )}
         line={text ? { text, tone: late ? 'warn' : text.startsWith('✓') ? 'ok' : 'bad' } : null}
       />
     );

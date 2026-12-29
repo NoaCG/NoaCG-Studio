@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createPhonePresses } = await import('../src/control/phonePresses.ts');
+const { createPhonePresses, phonePressLine } = await import('../src/control/phonePresses.ts');
 const { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking } = await import('../src/control/phoneVerbs.ts');
 const { REPLACED_NOTE } = await import('../src/control/graphicVerbs.ts');
 
@@ -37,8 +37,9 @@ function rig(over = {}) {
     under: async (limit, press, who, say) => {
       assert.equal(who, '');
       saying = say;
+      const before = calls.length;
       const made = press();
-      calls.at(-1).limit = limit;
+      if (calls.length > before) calls.at(-1).limit = limit;
       return made;
     },
     takeGraphic: (c, label, direct) => {
@@ -266,4 +267,65 @@ test('what a Play waits for, and what the card says of it', () => {
   assert.equal(phoneOuting(outing, 'Bug'), 'sending');
   assert.equal(phoneOuting([{ ...outing[0], state: 'unconfirmed' }], 'Bug'), 'unanswered');
   assert.equal(phoneOuting(taking, 'Bug'), undefined);
+});
+
+// ── "Show the new values" (docs/work-specs/type-on-graphic/spec.md Part 6, rule 15) ──
+
+/** A hold on the button; its request waits for the test. */
+function letGo(r, source = 's1') {
+  const call = {};
+  let gone = false;
+  r.phone.values(source, (limit) => { gone = true; call.limit = limit; return new Promise((resolve) => { call.done = async (came) => { resolve(came); await settle(); }; }); });
+  return gone ? call : null;
+}
+
+test('a press for the new values goes once, unlocked and with air heard, and leaves other presses alone', async () => {
+  const r = rig();
+  const goal = r.bump('Bug');
+  const first = letGo(r);
+  assert.ok(first);
+  assert.equal(letGo(r), null, 'the first has no answer yet');
+  assert.ok(letGo(r, 's2'), 'another sheet has its own');
+  r.phone.out('Bug');
+  assert.equal(goal.limit.aborted, true);
+  assert.equal(first.limit.aborted, false, 'an Out of the graphic is no answer to it');
+  await first.done({ sure: true });
+  assert.ok(!r.marks().includes('source s1 sending'));
+  assert.equal(r.line.shown, null);
+
+  r.presses.lock();
+  assert.equal(letGo(r), null);
+  const deaf = rig({ airKnown: false });
+  assert.equal(letGo(deaf), null);
+  const off = rig();
+  off.offline();
+  assert.equal(letGo(off), null);
+});
+
+test('over its ten seconds, or locked, the press is ended and not confirmed until what waits is heard anew', async () => {
+  const r = rig();
+  const slow = letGo(r);
+  r.pass(10_000);
+  assert.equal(slow.limit.aborted, true);
+  await slow.done({ sure: false });
+  assert.equal(phonePressLine(r.presses.get().marks), 'Not confirmed: Show the new values. Look at the output.');
+  r.presses.reconcile({});
+  assert.deepEqual(r.marks(), ['source s1 unconfirmed'], 'air says nothing about it');
+  r.presses.valuesHeard();
+  assert.deepEqual(r.marks(), []);
+
+  const cut = letGo(r);
+  r.presses.lock();
+  assert.equal(cut.limit.aborted, true);
+  assert.deepEqual(r.marks(), ['source s1 unconfirmed']);
+});
+
+test('a refusal of the new values is said each time', async () => {
+  const r = rig();
+  for (let i = 0; i < 2; i += 1) {
+    const press = letGo(r);
+    assert.equal(r.line.shown, null);
+    await press.done({ sure: true, note: 'The new values were not shown: no' });
+    assert.equal(r.line.shown, 'The new values were not shown: no');
+  }
 });
