@@ -152,7 +152,9 @@ async function published(page: Page, showId: string, graphic: string): Promise<P
     async ([id, name]) => {
       const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
       const sb = await getSupabase();
-      const { data } = await sb!.from('control_shows').select('output').eq('id', id).maybeSingle();
+      // As an output reads it: a publish in parts leaves the `output` column as it was.
+      const { data: row } = await sb!.from('control_shows').select('output_slug').eq('id', id).maybeSingle();
+      const { data } = await sb!.rpc('control_output_by_slug', { p_output_slug: (row as { output_slug?: string } | null)?.output_slug ?? '' }).maybeSingle();
       type Out = { ver?: { n: number; g: Record<string, string>; t?: Record<string, string> }; graphics: { key: string; css: string; layer?: number }[]; cues: { graphic: string; values: Record<string, string> }[] };
       const output = (data as { output?: Out } | null)?.output;
       if (!output?.ver) return null;
@@ -343,7 +345,10 @@ test('a newer design on air stops the publish, and a publish landing in between 
       async ([id, name, later, bump, strip]) => {
         const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
         const sb = (await getSupabase())!;
-        const { data } = await sb.from('control_shows').select('output').eq('id', id).single();
+        // From the publication as it is served, written whole: after a publish in parts, `output` still
+        // holds the payload before it.
+        const { data: row } = await sb.from('control_shows').select('output_slug').eq('id', id).single();
+        const { data } = await sb.rpc('control_output_by_slug', { p_output_slug: (row as { output_slug: string }).output_slug }).single();
         const output = (data as { output: { ver?: { n: number; g: Record<string, string>; t: Record<string, string> } } }).output;
         const ver = output.ver!;
         if (later) {
@@ -393,6 +398,12 @@ test('a newer design on air stops the publish, and a publish landing in between 
   await page.route('**/rest/v1/control_shows?**', async (route) => {
     const request = route.request();
     if (request.method() !== 'PATCH' || !(request.postData() ?? '').includes('"panel"')) return route.continue();
+    writes += 1;
+    if (writes === 1) landed = await forge({ bump: 5 });
+    return route.continue();
+  });
+  // With partial_writes on, the same write goes in parts.
+  await page.route('**/rest/v1/rpc/control_publish_parts', async (route) => {
     writes += 1;
     if (writes === 1) landed = await forge({ bump: 5 });
     return route.continue();
@@ -564,10 +575,12 @@ test.describe('production copies (live-publishing W2)', () => {
     });
   }
 
-  /** The stored production body and the published row's strap css, read as the server holds them. */
+  /** The stored production body and the published strap css, read as an output reads it: a publish in
+   *  parts leaves the `output` column as it was. */
   async function stored(showId: string): Promise<{ body: { graphics: { name: string; savedAt: string; designAt?: string; template: { css: string }; layer?: number }[]; cues: { label: string; values: Record<string, string> }[] } | null; css: string | null; n: number | null }> {
     const docs = await (await service(`documents?id=eq.${showId}&select=body`)).json();
-    const rows = await (await service(`control_shows?id=eq.${showId}&select=output`)).json();
+    const [row] = await (await service(`control_shows?id=eq.${showId}&select=output_slug`)).json();
+    const rows = row ? await (await service('rpc/control_output_by_slug', { method: 'POST', body: { p_output_slug: row.output_slug } })).json() : [];
     const output = rows[0]?.output as { ver?: { n: number }; graphics?: { key: string; css: string }[] } | undefined;
     return { body: docs[0]?.body ?? null, css: output?.graphics?.find((g) => g.key === STRAP)?.css ?? null, n: output?.ver?.n ?? null };
   }
