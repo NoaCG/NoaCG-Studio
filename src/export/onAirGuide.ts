@@ -178,7 +178,8 @@ at \`http://localhost:<port>/\`, opens the operator page, and relays every comma
 ordered log, so that page reaches a graphic loaded by OBS or vMix, which run their own browser
 engine.
 
-1. Start the launcher and keep its window open.
+1. Start the launcher and keep its window open. **On a Mac, do this once before the show day:** see
+   "The first start on a Mac" below.
 2. ${sources.length > 0
     ? `Load each graphic in OBS or vMix as listed below.`
     : `Point the OBS/vMix browser source at the graphic ON THAT ADDRESS
@@ -186,6 +187,19 @@ engine.
    you press Play on the panel, add \`?stream=program\` to the address.`}
 3. Operate from the page the launcher opened. Fully offline; no accounts, no internet.
 ${sources.length > 0 ? `\n${sourceListMd(sources)}\n` : ''}
+
+**The first start on a Mac.** macOS answers the first double-click with "${launchers.command}"
+Not Opened, because the file was downloaded and Apple has not checked it. The file is not damaged.
+
+1. Press **Done**. Do not press **Move to Trash**: that throws the launcher away.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**. Press **Open
+   Anyway** beside "${launchers.command}", and confirm. The button is there for about an hour after
+   a double-click; if it is gone, double-click the launcher again.
+3. If macOS then asks to install the command line developer tools, press **Install**, wait until it
+   is ready and double-click the launcher again. They bring python3, which the launcher runs on, and
+   need the internet this one time.
+
+From then on a double-click starts it. A package you download later is asked about again.
 
 **Starting it again.** If the launcher stops during a show, start it again: what was on air comes
 back. After two hours or more without the launcher running, it starts a new show with nothing on
@@ -211,10 +225,7 @@ goes on program, and resets when the source leaves, so the next cut to it plays 
 again. Anywhere else it plays when the page loads. Once you play or stop it from the panel, you
 are in charge: cuts no longer move it.
 
-`}macOS note: the .command file may need one-time permission (System Settings → Privacy &
-Security), and python3 comes with the OS developer tools.
-
-${OBS_EVENT_SECTION}
+`}${OBS_EVENT_SECTION}
 
 ${panel ? `## The bundled control panel without the launcher
 
