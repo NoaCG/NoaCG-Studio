@@ -8,6 +8,7 @@ npm ci --omit=optional   # without the copies of the agents that the adapters br
 npm run window           # opens it
 npm test                 # against a stand-in agent, no account and no browser
 npm run test:window      # the whole window with a stand-in agent
+npm run test:whole       # whole shows into NoaCG Studio, the package and SPX, compared and played cue by cue
 npm run test:stranger    # what a folder from somebody else may start, with the real programs
 npm run test:programs    # the real Claude Code and Codex programs with a pretend model, no account
 ```

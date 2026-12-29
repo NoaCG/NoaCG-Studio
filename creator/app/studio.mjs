@@ -661,12 +661,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       stopstinger: () => drawing?.stop.abort(),
       copy: (text) => copy(String(text)),
       /** What a file for SPX or for NoaCG Studio leaves behind.
-       *  @param {boolean | null} upright the shape that goes, or null for both */
+       *  @param {boolean | null} upright the shape that goes to SPX, or null for NoaCG Studio, which takes both */
       behind: async (upright) => {
         const file = await readRundown(bench.project.folder);
         const titles = ours(bench.graphics).filter((one) => upright === null || isUpright(one) === upright).map(({ title }) => title);
         // In one with a fault it can be unknown what belongs to what. "Add to Studio" says the fault.
-        try { return file ? behind(file, { titles, all: bench.graphics.map(({ title }) => title) }) : []; } catch { return []; }
+        try { return file ? behind(file, { titles, all: bench.graphics.map(({ title }) => title), spx: upright !== null }) : []; } catch { return []; }
       },
       /** All the graphics in one file for NoaCG Studio, with the cues in their order. */
       pack: async () => {
