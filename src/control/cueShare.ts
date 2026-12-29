@@ -23,7 +23,7 @@
  * A READ OR AN ANNOUNCEMENT THAT FAILS IS TRIED AGAIN (#5059, whose rules these are): one failed
  * request otherwise left this page on the old text with nothing said. Three tries each, `TRY_MS`
  * apart, and only where nothing else tries: a read the cloud did not answer is sync's own to repeat,
- * and a team read is its poll's (`PullOutcome` 'away'), so no server in trouble is asked twice.
+ * and a team read is its poll's (`PullOutcome` 'away').
  *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
@@ -84,8 +84,8 @@ export interface CueShare {
   heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
   /** True when no announced save is missing here. A press while a read is out, or while a failed
    *  one waits for its next try (which then starts now), waits for it, at most `PRESS_WAIT_MS`.
-   *  False when the press goes without the save: the page says so, and never holds the show. One
-   *  press that waited in full is enough for one announcement: the next ones go at once. */
+   *  False when the press goes without the save: the page says so, and never holds the show. Once a
+   *  read has failed, one press that waited in full is enough: the next ones go at once. */
   settled: () => Promise<boolean>;
   /** Drop every announcement and read still waiting for its time (the page is going). */
   dispose: () => void;
@@ -123,6 +123,8 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     at: number;
     /** The last read of it failed. */
     failed: boolean;
+    /** A read brought this production in after it: a press waits for it no more, and says nothing. */
+    read: boolean;
     tries: number;
     lookedAgain: boolean;
     /** A press has waited in full for it. */
@@ -134,9 +136,10 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     if (tryTimer !== null) io.clearTimeout(tryTimer);
     tryTimer = null;
   };
-  /** Nothing is missing: these are the announced cues, or a read made after a failed one has them. */
+  /** Nothing is missing: these are the announced cues, or a read made after a failed one has them
+   *  (while one is out it answers itself, once the page has rendered what it brought). */
   const holds = (): boolean => {
-    if (owed && ((owed.hash !== null && owed.hash === look()) || (owed.failed && io.readSince(owed.at)))) {
+    if (owed && ((owed.hash !== null && owed.hash === look()) || (owed.failed && !pulling && io.readSince(owed.at)))) {
       owed = null;
       dropTry();
     }
@@ -148,21 +151,22 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   let pullAgain = false;
   let reads = 0;
 
-  const tryLater = (ms: number) => {
+  const tryLater = (ms: number, may = () => true) => {
     dropTry();
     tryTimer = io.setTimeout(() => {
       tryTimer = null;
-      if (!holds()) pull();
+      if (!holds() && may()) pull();
     }, spread(ms));
   };
   /** What the last read came to, for the save still owed. */
   const conclude = (outcome: PullOutcome) => {
     if (holds() || !owed) return;
     owed.failed = outcome !== 'read';
+    owed.read ||= outcome === 'read';
     if (outcome === 'refused' && owed.tries < TRY_MS.length) tryLater(TRY_MS[owed.tries++]);
     else if (outcome === 'read' && !owed.lookedAgain && owed.hash !== null && io.mayLookAgain()) {
       owed.lookedAgain = true;
-      tryLater(LOOK_AGAIN_MS);
+      tryLater(LOOK_AGAIN_MS, io.mayLookAgain);
     } else if (outcome === 'read') owed = null;
   };
 
@@ -216,6 +220,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     sayTimer = null;
   };
   const say = (mine: Said) => {
+    lastAnnounced = now();
     lastLog = mine.hash;
     ownAnnounced = mine.hash;
     const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
@@ -240,7 +245,6 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     announceTimer = null;
     const hash = look();
     if (hash === lastLog || hash === ownAnnounced) return;
-    lastAnnounced = now();
     rev += 1;
     dropSay();
     said = { rev, hash, tries: 0, arrived: false };
@@ -276,14 +280,13 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
       dropTry();
-      owed = { hash, at: now(), failed: false, tries: 0, lookedAgain: false, waited: false };
+      owed = { hash, at: now(), failed: false, read: false, tries: 0, lookedAgain: false, waited: false };
       // Already what this page holds: nothing to pull.
       if (!holds()) pull();
     },
     settled: () => {
-      if (!pulling && !owed?.failed) return Promise.resolve(true);
-      if (owed && holds()) return Promise.resolve(true);
-      if (owed?.waited) return Promise.resolve(false);
+      if (holds() || !owed || owed.read) return Promise.resolve(true);
+      if (owed.failed && owed.waited) return Promise.resolve(false);
       if (!pulling) {
         if (tryTimer === null) return Promise.resolve(false);
         dropTry();
@@ -292,7 +295,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       const waitingFor = owed;
       return new Promise<boolean>((resolve) => {
         const timer = io.setTimeout(() => {
-          if (waitingFor) waitingFor.waited = true;
+          waitingFor.waited = true;
           resolve(false);
         }, PRESS_WAIT_MS);
         void pulling!.then(() => {

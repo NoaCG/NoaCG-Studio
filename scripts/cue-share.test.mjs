@@ -368,19 +368,81 @@ test('a press while a try waits starts it, presses share it, and it says what ca
   assert.equal(third.now, true);
 });
 
-test('one press waits in full for one announcement; the next ones go at once, until a newer one', async () => {
+test('once a read has failed, one press waits in full for its announcement and the next ones go at once, until a newer one', async () => {
   const r = rig();
   r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  await answer(r, 0, 'refused');
   const first = await press(r);
+  assert.deepEqual([first.now, r.pulls.length], ['waits', 2], 'its try starts now');
   r.advance(PRESS_WAIT_MS);
   await settle();
   assert.equal(first.now, false);
-  assert.equal((await press(r)).now, false);
-  await answer(r, 0, 'refused');
-  assert.equal((await press(r)).now, false, 'nor for a try');
-  assert.equal(r.pulls.length, 1, 'which keeps its time');
+  assert.equal((await press(r)).now, false, 'while the try is out');
+  await answer(r, 1, 'refused');
+  assert.equal((await press(r)).now, false, 'nor for the next try');
+  assert.equal(r.pulls.length, 2, 'which keeps its time');
   r.share.heard(SHARE_GRAPHIC, from('phone', 2, 'h2'));
   assert.equal((await press(r)).now, 'waits');
+});
+
+test('while a slow first read has not failed, every press has its own wait and gets what it brings', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  const update = await press(r);
+  r.advance(PRESS_WAIT_MS);
+  await settle();
+  assert.equal(update.now, false);
+  const reveal = await press(r);
+  assert.equal(reveal.now, 'waits');
+  r.cues.hash = 'h1';
+  await answer(r, 0);
+  assert.equal(reveal.now, true);
+});
+
+test('the second look holds no press and says nothing untrue: a read has brought the production in', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  await press(r);
+  r.advance(PRESS_WAIT_MS);
+  await answer(r, 0);
+  r.advance(LOOK_AGAIN_MS);
+  assert.equal(r.pulls.length, 2, 'the second look is out');
+  assert.equal((await press(r)).now, true);
+  await answer(r, 1, 'refused');
+  assert.equal((await press(r)).now, true, 'nor when it fails');
+});
+
+test('a press while the read is out waits for nothing once the page holds the announced cues', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  r.cues.hash = 'h1';
+  assert.equal((await press(r)).now, true);
+  assert.equal((await press(r)).now, true, 'the second one too');
+  // The same after an announcement of what this page already holds.
+  const back = rig();
+  back.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  back.share.heard(SHARE_GRAPHIC, from('phone', 2, 'h0'));
+  assert.equal((await press(back)).now, true);
+});
+
+test('another read that finishes while a try is out does not let a press go before the page shows it', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  await answer(r, 0, 'refused');
+  const first = await press(r);
+  r.world.readAt = Infinity;
+  assert.equal((await press(r)).now, 'waits');
+  await answer(r, 1);
+  assert.equal(first.now, true);
+});
+
+test('an edit begun before the second look is due keeps it from reading', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  await answer(r, 0);
+  r.world.unsaved = true;
+  r.advance(LOOK_AGAIN_MS);
+  assert.equal(r.pulls.length, 1);
 });
 
 test('a read given up counts for what it comes to in the end, unless a newer one is out', async () => {
@@ -400,9 +462,11 @@ test('a read given up counts for what it comes to in the end, unless a newer one
   late.advance(PULL_GIVE_UP_MS);
   await settle();
   late.share.heard(SHARE_GRAPHIC, from('phone', 2, 'h2'));
-  await answer(late, 0, 'refused');
+  await answer(late, 0);
+  assert.equal((await press(late)).now, 'waits', 'an older read brought nothing newer');
+  await answer(late, 1, 'refused');
   late.advance(TRY_MS[0]);
-  assert.equal(late.pulls.length, 2, 'the newer read decides');
+  assert.equal(late.pulls.length, 3, 'the newer read decides');
 });
 
 test('a refused announcement goes again with its number, and after the last try the page says so once', async () => {

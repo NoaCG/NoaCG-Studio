@@ -635,6 +635,7 @@ function refreshHarness(env = {}) {
 test('an edit made while teammates\' documents are read keeps its text and base, and is read again later (#2565)', async () => {
   const h = refreshHarness();
   const row = h.teammateSaved('t2', 'Theirs');
+  const began = Date.now();
   const pass = h.controller.refreshForTest();
   while (h.docs.length === 0) await h.settle();
   assert.deepEqual(h.fetched[0], ['show']);
@@ -643,6 +644,7 @@ test('an edit made while teammates\' documents are read keeps its text and base,
   h.docs[0].resolve({ data: [row], error: null });
   await pass;
   assert.equal(h.name('show'), 'Mine', 'the typed text stays on the page');
+  assert.equal(h.controller.teamReadSince('show', began), false, "so this read did not bring the teammate's save in (#5059)");
   assert.equal(h.name('other'), 'Mine too', 'an edit to a production not being read stays too');
   assert.equal(h.controller.knownForTest('other').token, 'base');
   assert.equal(h.controller.knownForTest('show').token, 'base', 'the save still carries the token its edit started from');
@@ -656,8 +658,12 @@ test('an edit made while teammates\' documents are read keeps its text and base,
   const next = h.controller.refreshForTest();
   while (h.docs.length === 1) await h.settle();
   assert.deepEqual(h.fetched[1], ['show']);
+  // A read counts from its start: it may lack what was saved after it.
+  await new Promise((r) => setTimeout(r, 5));
+  const after = Date.now();
   h.docs[1].resolve({ data: [later], error: null });
   await next;
+  assert.deepEqual([began, after].map((at) => h.controller.teamReadSince('show', at)), [true, false]);
   assert.equal(h.name('show'), 'Theirs again');
   assert.equal(h.controller.knownForTest('show').token, 't4');
 });
