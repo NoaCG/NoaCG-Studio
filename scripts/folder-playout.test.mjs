@@ -2267,8 +2267,9 @@ test('#5078: a graphic whose Out was refused is not sent a second one when its n
   await quiet();
   r.live({ Bug: 'bug' });
   r.answer('out vt');
-  await done;
+  await quiet();
   assert.deepEqual(sends(r), ['send Out Bug']);
+  await done;
   assert.deepEqual(r.liveCue(), { Bug: 'bug' });
 });
 
