@@ -21,15 +21,15 @@ export const graphics = [
     fields: [['Event', 'textfield', 'Winter Open'], ['Message', 'textfield', 'Starting soon'], ['Round', 'textfield', 'Semi-final'], ['Player 1', 'textfield', 'Orrin'], ['Race 1', 'race', 'Zerg'], ['Player 2', 'textfield', 'Novik'], ['Race 2', 'race', 'Protoss']],
   },
   {
-    slug: 'match', name: 'Match', layer: 6, steps: 2, description: 'The two players; Next shows the maps',
+    slug: 'match', name: 'Match', layer: 5, steps: 2, description: 'The two players; Next shows the maps',
     fields: [['Event', 'textfield', 'Winter Open'], ['Round', 'textfield', 'Semi-final'], ['Player 1', 'textfield', 'Kessa'], ['Race 1', 'race', 'Terran'], ['Team 1', 'textfield', ''], ['Player 2', 'textfield', 'Drayk'], ['Race 2', 'race', 'Zerg'], ['Team 2', 'textfield', ''], ['Maps: map | winner 1/2', 'textarea', maps]],
   },
   {
-    slug: 'bracket', name: 'Bracket', layer: 7, description: 'Knockout bracket for 8, 4 or 2 players',
+    slug: 'bracket', name: 'Bracket', layer: 5, description: 'Knockout bracket for 8, 4 or 2 players',
     fields: [['Bracket title', 'textfield', 'Playoffs'], ['Bracket: match | round | player 1 | race 1 | score 1 | player 2 | race 2 | score 2 | winner 1/2 | on now', 'textarea', bracket]],
   },
   {
-    slug: 'groups', name: 'Groups', layer: 8, description: 'Group tables, one to four groups',
+    slug: 'groups', name: 'Groups', layer: 5, description: 'Group tables, one to four groups',
     fields: [['Groups title', 'textfield', 'Group stage'], ['Groups: group | place | player | race | matches won | matches lost | maps won | maps lost | through', 'textarea', groups]],
   },
   {
@@ -37,7 +37,7 @@ export const graphics = [
     fields: [['Caster 1', 'textfield', 'Maria Lind'], ['Under caster 1', 'textfield', '@marialind'], ['Caster 2', 'textfield', 'Tom Okafor'], ['Under caster 2', 'textfield', '@okafor_casts']],
   },
   {
-    slug: 'champion', name: 'Champion', layer: 9, description: 'The winner of the event',
+    slug: 'champion', name: 'Champion', layer: 5, description: 'The winner of the event',
     fields: [['Event', 'textfield', 'Winter Open'], ['Champion heading', 'textfield', 'Champion'], ['Champion', 'textfield', 'Kessa'], ['Champion race', 'race', 'Terran'], ['Champion team', 'textfield', ''], ['Champion result', 'textfield', '4\u20132 against Orrin']],
   },
 ];
