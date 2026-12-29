@@ -126,7 +126,14 @@ async function apartOf(like: CanvasRenderingContext2D, look: PsdLook, layers: Le
     pen.drawImage(from.canvas, x, y);
     pen.restore();
   };
-  for (const node of layers) { await lay(own, node, true); if (node.kind === 'shape' && node.stroke && node.stroke.side !== 'inside') trace(own, node, node.stroke.width * (node.stroke.side ? 2 : 1)); }
+  for (const node of layers) {
+    const { side, width = 0 } = (node.kind === 'shape' && node.stroke) || {};
+    const line = sheet(), hollow = node.kind === 'shape' && node.fill === 'none';
+    if (!hollow) await lay(own, node, true);
+    if (width && (hollow || side !== 'inside')) trace(line, node, width * (side ? 2 : 1));
+    if (hollow && side) { line.globalCompositeOperation = side === 'inside' ? 'destination-in' : 'destination-out'; await lay(line, node, true); }
+    put(own, line, 'source-over');
+  }
   const scale = like.getTransform().a;
   const out = look.lines.map((l) => {
     const cover = sheet();

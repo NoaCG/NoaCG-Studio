@@ -189,15 +189,16 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
       }
       return `${solid ? 'clip-path' : 'mask'}="url(#${way})"`;
     };
-    const holes = new Map<number, string>();
-    /** What is let through where it is not, nor `beside` it. */
-    const cutOut = (beside = 0) => {
-      if (!holes.has(beside)) {
+    const holes = new Map<string, string>();
+    /** What is let through where it is not, nor `beside` it; or where `what` is not. */
+    const cutOut = (beside = 0, what = '') => {
+      const key = `${beside}${what}`;
+      if (!holes.has(key)) {
         const hole = `${cutName}${++cut}`;
-        holes.set(beside, hole);
-        out.push(`<mask id="${hole}" maskUnits="userSpaceOnUse" ${everywhere}><rect fill="#fff" ${everywhere}/><g fill="#000"${beside ? lineOf({ color: '#000', width: beside * 2, join: 'round' }) : ''}>${again()}</g></mask>`);
+        holes.set(key, hole);
+        out.push(`<mask id="${hole}" maskUnits="userSpaceOnUse" ${everywhere}><rect fill="#fff" ${everywhere}/><g fill="#000"${beside ? lineOf({ color: '#000', width: beside * 2, join: 'round' }) : ''}>${what || again()}</g></mask>`);
       }
-      return ` mask="url(#${holes.get(beside)})"`;
+      return ` mask="url(#${holes.get(key)})"`;
     };
     /** The layer drawn once more with its own line, in the paint of the group round it. */
     const around = (l: PsdStroke, paint = '') => {
@@ -228,7 +229,8 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
         const shadows = look.shadows.filter((s) => s.under === under);
         if (!shadows.length) continue;
         const { made, attr } = shaded(shadows, false);
-        const hole = under && (!closed || beside) ? cutOut(beside) : '';
+        // With a line of its own the layer is that line too, and without a fill the line alone.
+        const hole = !under ? '' : line ? (look.fill < 1 ? cutOut(0, casts) : '') : !closed || beside ? cutOut(beside) : '';
         out.push(made.trimEnd(), `${hole ? `<g${hole}>` : ''}<g${attr}>${casts}</g>${hole ? '</g>' : ''}`);
       }
       const drawn = (l: PsdLook['lines'][number], width: number) => ` fill="none"${lineOf({ color: l.color, width, ...(l.opacity < 1 ? { opacity: l.opacity } : {}), join: 'round' })}`;
