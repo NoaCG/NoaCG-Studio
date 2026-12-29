@@ -38,7 +38,7 @@ import {
 import { DEFAULT_GRAPHICS_FORMAT, resolutionForSelection } from '../../model/projectFormat';
 import { ASSET_MIME, importedResolution, toDataUrl } from '../../model/importTemplate';
 import { DEFAULT_SETTINGS, type AssetFile, type SpxTemplate } from '../../model/types';
-import { componentEdited, findManifestPath, readNoacgVendorBlock } from './ografImport';
+import { componentEdited, componentPath, findManifestPath, readNoacgVendorBlock } from './ografImport';
 import { slug } from '../../model/slug';
 import { validateOgrafManifest, validateOgrafPackage } from './ografSchema';
 
@@ -238,13 +238,13 @@ const isRecordValue = (v: unknown): v is Record<string, unknown> => typeof v ===
  *  component somebody changed by hand counts as a stranger's, so that it plays as they left it. */
 export function isForeignOgraf(files: ReadonlyMap<string, Uint8Array>): boolean {
   const manifestPath = findManifestPath(files.keys());
-  const main = manifestPath && files.get(`${manifestPath.slice(0, manifestPath.lastIndexOf('/') + 1)}graphic.mjs`);
-  return !!manifestPath && foreignShape([...files.keys()], manifestPath, decoder.decode(files.get(manifestPath)), main ? decoder.decode(main) : null);
+  const read = (path: string) => (files.has(path) ? decoder.decode(files.get(path)) : null);
+  return !!manifestPath && foreignShape([...files.keys()], manifestPath, read(manifestPath), read);
 }
 
 /** The same judgement over entry names and the manifest's text alone, so an archive refused for a
  *  bound is still judged as the package it would have been. */
-function foreignShape(names: readonly string[], manifestPath: string, manifestText: string | null, component: string | null = null): boolean {
+function foreignShape(names: readonly string[], manifestPath: string, manifestText: string | null, read: (path: string) => string | null = () => null): boolean {
   // With no page to fall back on, a broken stranger's package is still one: refused here with its
   // reason, not as "no .html file".
   const noPage = manifestBesideNoPage(names);
@@ -255,9 +255,9 @@ function foreignShape(names: readonly string[], manifestPath: string, manifestTe
     return noPage;
   }
   if (!isRecordValue(manifest)) return false;
-  if (readNoacgVendorBlock(manifest)?.source && !componentEdited(manifest, component)) return false;
-  const dir = manifestPath.slice(0, manifestPath.lastIndexOf('/') + 1);
-  return (typeof manifest.main === 'string' && names.includes(dir + manifest.main.replace(/^\.\//, ''))) || noPage;
+  const main = componentPath(manifestPath, manifest);
+  if (readNoacgVendorBlock(manifest)?.source && !componentEdited(manifest, main && read(main))) return false;
+  return (main !== null && names.includes(main)) || noPage;
 }
 
 /** A manifest named among the entries and no html page beside it: a stranger's Graphic, whatever

@@ -79,6 +79,12 @@ export function readNoacgVendorBlock(manifest: Record<string, unknown>): NoacgVe
 /** `v_noacg.componentHash` of a component. Line endings do not count: Git can change them on Windows. */
 export const componentHashOf = (component: string): string => contentHash(component.replace(/\r\n/g, '\n'));
 
+/** Where the manifest's `main` lies among the package's files, or null when it names none. */
+export function componentPath(manifestPath: string, manifest: Record<string, unknown>): string | null {
+  if (typeof manifest.main !== 'string') return null;
+  return manifestPath.slice(0, manifestPath.lastIndexOf('/') + 1) + manifest.main.replace(/^\.\//, '');
+}
+
 /** Whether somebody changed our `graphic.mjs` by hand after the export (`v_noacg.componentHash`).
  *  Such a package is a finished graphic: made again from its sources it would lose that change.
  *  @param component the text of the manifest's `main`, null when it could not be read */

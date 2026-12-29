@@ -150,13 +150,21 @@ test('a renamed copy keeps its name, and a hand edit or a production\'s place ke
     const fromWindows = await open(zip);
     zip.file(at, written.replace('font-weight: 400', 'font-weight: 900'));
     const byHand = await open(zip);
+    // The same change in a component that was given another name.
+    const [manifestAt] = Object.keys(zip.files).filter((n) => n.endsWith('.ograf.json'));
+    zip.file(at.replace('graphic.mjs', 'mine.mjs'), await zip.file(at)!.async('string')).remove(at);
+    zip.file(manifestAt, (await zip.file(manifestAt)!.async('string')).replace('"graphic.mjs"', '"mine.mjs"'));
+    const renamed = await open(zip);
+    const { readPackage } = await __noacgImport('/src/bridge/bridgeApi.ts');
+    const overBridge = await readPackage(await zip.generateAsync({ type: 'uint8array' }));
     const placed = await ografTarget.build(made, { appearance: { frame: { x: 40, y: 0, scale: 1.2, ox: 0, oy: 0 } } } as never);
     return {
       name: copy.name,
-      foreign: [copy, fromWindows, byHand, await open(placed)].map(isForeignGraphic),
+      foreign: [copy, fromWindows, byHand, renamed, await open(placed)].map(isForeignGraphic),
+      overBridge: [overBridge.kind, overBridge.componentEdited],
     };
   });
-  expect(read).toEqual({ name: 'House & <Ident> 2', foreign: [false, false, true, true] });
+  expect(read).toEqual({ name: 'House & <Ident> 2', foreign: [false, false, true, true, true], overBridge: ['ograf', true] });
 });
 
 test('the page and its downloads need no third-party host', async ({ page }) => {
