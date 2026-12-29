@@ -7,6 +7,7 @@ import path from 'node:path';
 import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession, modelsIn, firstModel } from '../src/session.mjs';
+import { Stage } from '../src/stage.mjs';
 import { foundIn, Workbench } from '../src/workbench.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
@@ -688,6 +689,80 @@ test('what is written and not sent is there after the next start', async () => {
   bench = make();
   await bench.open(id);
   assert.equal((await bench.view()).draft, '');
+});
+
+test('what was typed below a picture is kept with its project, also right before it is closed and on a full disk', async () => {
+  const id = await open();
+  const { opened } = bench.typedIn('strap');
+  const said = (value) => ({ f0: { value, was: 'Anna' } });
+  bench.keepTyped(id, 'strap', said('B'));
+  bench.keepTyped(id, 'strap', said('Bo'));
+  bench.keepTyped(id, 'clock', { f0: { value: '', was: '10:00' } });
+  await bench.close();
+  // The last words come when it was left already.
+  bench.keepTyped(id, 'strap', said('Bob'));
+  await bench.open(id);
+  assert.deepEqual(bench.typedIn('strap').fields, said('Bob'));
+  assert.deepEqual(bench.typedIn('clock').fields, { f0: { value: '', was: '10:00' } });
+  assert.notEqual(bench.typedIn('strap').opened, opened);
+  // The disk is full, and has room again when Creator is closed.
+  const { projects } = bench;
+  const update = projects.update.bind(projects);
+  projects.update = async () => { throw new Error('ENOSPC'); };
+  bench.keepTyped(id, 'strap', said('Carl'));
+  await until(async () => (await bench.view()).notice?.includes('could not be saved'));
+  projects.update = update;
+  bench.keepTyped(id, 'clock', {});
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.deepEqual([bench.typedIn('strap').fields, bench.typedIn('clock').fields], [said('Carl'), {}]);
+  // Closed and opened again while nothing can be written: they are said to wait, and are still there.
+  const third = bench.projects;
+  const write = third.update.bind(third);
+  third.update = async (of, change) => { if (change.typed) throw new Error('EBUSY'); return write(of, change); };
+  bench.keepTyped(id, 'strap', said('Dan'));
+  await bench.close();
+  assert.match((await bench.view()).notice, /What you typed below the picture could not be saved/);
+  await bench.open(id);
+  assert.match((await bench.view()).notice, /What you typed below the picture could not be saved/);
+  assert.deepEqual(bench.typedIn('strap').fields, said('Dan'));
+  third.update = write;
+  bench.keepTyped(id, 'clock', { f0: { value: '9:00', was: '10:00' } });
+  await bench.end();
+  // A record that no panel could read counts for nothing.
+  const { typed } = await third.update(id, {});
+  await third.update(id, { typed: { ...typed, bug: { f0: null, f1: { value: 'x' } }, other: 'no' } });
+  bench = make();
+  await bench.open(id);
+  assert.deepEqual(['strap', 'clock', 'bug', 'other'].map((name) => bench.typedIn(name).fields), [said('Dan'), { f0: { value: '9:00', was: '10:00' } }, {}, {}]);
+});
+
+test('the words typed below versions go with the one that is chosen, and come back with its undo', async () => {
+  const id = await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
+  for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  const said = (value) => ({ f0: { value, was: 'Anna' } });
+  const all = () => ['strap', 'strap-version-2', 'strap-version-3'].map((name) => bench.typedIn(name).fields.f0?.value);
+  // What a panel remembers belongs to its address. Another one starts with the words that are kept here.
+  const addresses = new Set();
+  const anew = () => { const { origin } = bench.graphics.find(({ name }) => name === 'strap'); assert.ok(!addresses.has(origin), 'the panel remembers other words'); addresses.add(origin); };
+  anew();
+  bench.keepTyped(id, 'strap', said('one'));
+  bench.keepTyped(id, 'strap-version-2', said('two'));
+  bench.keepTyped(id, 'strap-version-3', said('three'));
+  await bench.keepVersion('strap-version-2');
+  anew();
+  assert.deepEqual(all(), ['two', undefined, undefined]);
+  await bench.undo();
+  anew();
+  assert.deepEqual(all(), ['one', 'two', 'three']);
+  await bench.redo();
+  anew();
+  assert.deepEqual(all(), ['two', undefined, undefined]);
+  await bench.undo();
+  await bench.keepVersion('strap');
+  assert.deepEqual(all(), ['one', undefined, undefined]);
 });
 
 test('a graphic is renamed, colored and removed by hand, and undo brings all of it back', async () => {

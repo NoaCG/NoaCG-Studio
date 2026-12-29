@@ -10,7 +10,7 @@ import { AgentSession } from './session.mjs';
 /** What a person reads before they get it: where it comes from and whose terms it has. */
 const PART = "Creator talks to Claude Code through a small part by Anthropic. It comes from npm once, about 1 MB, under Anthropic's terms";
 
-/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, part: boolean }>} `note` is no reason not to use it */
+/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, get: string, part: boolean }>} `get` is the line that installs it in a terminal. `note` is no reason not to use it */
 export async function look(agent) {
   // scripts/package-window.mjs can leave out the part that an agent is connected through.
   if (agent.adapter && !packageVersion(agent.adapter)) return { id: agent.id, name: agent.name, version: null, file: null, problem: 'Not in this version of Creator yet', missing: true, note: null, hasKey: false, help: '' };
@@ -28,6 +28,7 @@ export async function look(agent) {
     note: found?.fit === 'newer' ? `Version ${found.version} is newer than Creator was tried with. If something does not work, look for a new Creator.` : null,
     hasKey: hasKey(agent),
     help: found ? '' : agent.install,
+    get: found ? '' : agent.get?.[process.platform === 'win32' ? 'win32' : 'other'] ?? '',
   };
 }
 

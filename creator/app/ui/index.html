@@ -24,6 +24,7 @@
 <main id="needed" hidden>
   <h2>Sign in to begin</h2>
   <p>Creator makes graphics with an AI agent of your own. One of these is enough.</p>
+  <div id="browser" hidden><p>Creator checks each graphic in Google Chrome or Microsoft Edge. Neither was found on this computer.</p><button type="button" id="getbrowser">Get Chrome</button></div>
   <p id="tip" role="status" hidden></p>
   <button id="without" class="quiet"></button>
 </main>
@@ -37,6 +38,7 @@
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">
     <div id="talk"></div>
+    <div id="noagent" hidden><p>With an agent, you say here what to make or change.</p><button type="button" id="nobody" class="first">Set up an agent</button></div>
     <div id="now" role="status" hidden></div>
     <form id="write">
       <div id="given" hidden></div>
@@ -46,7 +48,6 @@
       <div class="row">
         <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
         <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
-        <button type="button" id="nobody" class="chip">Set up an agent</button>
         <button type="button" id="style" class="chip" popovertarget="styles" title="Look, motion and house rules"></button>
         <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
         <span class="space"></span>

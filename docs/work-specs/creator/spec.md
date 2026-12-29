@@ -656,6 +656,30 @@ Three versions and upright video worked. The repairs after it:
 - **Add to Studio** names the graphics whose picture shows words that were only typed below it, because the files go
   along and those words do not. Creator has a sign-in to NoaCG Studio of its own. It keeps what Studio calls each graphic,
   to find it again later.
+- **Words typed below a picture stay with the project (29 December).** They were gone when the project was opened again,
+  without a word. Now they come back in the same boxes and on the picture. They are kept beside the project, not in its
+  files, so nothing is checked, undone or loaded again because of them, and the files stay what the agent made. The rules:
+  - What counts is a value that a person typed or chose in a box, and the rows of a list. A score that a button made, a
+    running clock and a loaded entry do not count. Of a field that was typed in, whatever was sent later counts too: 5
+    typed and 2 pressed is 7. A clock comes back with the time that it was set to. "Clear all" of a table counts once it
+    is sent.
+  - Each letter is kept at once, so also the words of a box that was not left when the project or Creator closes.
+  - A field whose value in the files changed meanwhile, by an agent, an undo or a spreadsheet, shows what the files say.
+  - "Add to Studio" takes them along as before, also when their picture was not on the screen since the project was opened,
+    and still names the graphics where they do not go along.
+  - The words of versions go with the version that is chosen, and come back with the undo of that choice, as long as the
+    project stays open.
+  - A full disk is said, and the words are written with the next ones, or when the project or Creator closes.
+  - Known limits: Undo does not take back what was typed, an agent does not see it, and words typed for a graphic that was
+    made elsewhere stay only until Creator closes. Where an agent renames the folder of a graphic or a field, the words of
+    it are gone. A graphic that was removed and made again under the same name gets its words back.
+- **Getting an agent (29 December).** "Install" opens the steps for this computer: where to paste, the line that the
+  makers publish for their own program, with "Copy", and what comes after it. Creator runs nothing itself. It also looks in
+  the folders where those installers put their programs, because a program that is open already does not hear of a new
+  PATH. Without Google Chrome and Microsoft Edge the first screen says that one of them is needed. In a project without
+  an agent the chat has one sentence and one button.
+- **The way to OBS (29 December).** "Open in Studio" opens the rundown with the playout panel and its OBS steps open, where
+  "Publish" and the link are (`#/production/<id>/obs`). It publishes nothing. A reload shows the page as ever.
 - **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
   only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
   first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole
