@@ -161,7 +161,7 @@ export class Own {
 
   use(name, use) {
     const one = this.#given.find((given) => given.name === name);
-    if (one && usesOf(name).includes(use)) one.use = use;
+    if (one && usesOf(name).includes(use)) Object.assign(one, { use, guessed: false });
     this.bench.onChange();
   }
 
@@ -702,7 +702,7 @@ export class Own {
         if (cues.length > 3) said.push(`${cues.length - 3} more cues still say old texts.`);
         said.push(...await this.#still(was, [...plan.held.values()].map((held) => Object.values(held).map(String)), Object.keys(plan.sheets)));
         const sent = new Set(Object.values(project[REMEMBERED.sent] ?? {}).flatMap(({ cues = [] }) => cues.map(({ graphic }) => graphic)));
-        if (changed.some((name) => sent.has(this.#titleOf(name)))) said.push('Studio still has the old words. Add the show again to bring them there.');
+        if (changed.some((name) => sent.has(this.#titleOf(name)))) said.push('Studio still has the old words, and an update leaves its cues as they are. Change them there, or use “Add again” in “Add to Studio”.');
         this.bench.say(said.length ? said.join(' ') : `Nothing new in ${label}.`);
         return changed;
       }, { even: Boolean(copy) });

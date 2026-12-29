@@ -389,6 +389,17 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
     return path.basename(file);
   };
+  /** The running order of these graphics for a package, with what was `typed` before the place was asked. A package takes only graphics:
+   *  a clip or a device has no place in its rundown, and one that is not made yet neither. */
+  const cuesOf = async (own, typed, beside) => {
+    const arranged = await readRundown(bench.project.folder);
+    const made = own.map(({ title }) => title.trim());
+    const rundown = withTyped(arranged && { cues: arranged.cues.filter(({ graphic }) => made.includes(String(graphic ?? '').trim())) }, made, typed);
+    if (!rundown?.cues.length) return [];
+    const cues = path.join(beside, RUNDOWN);
+    await fs.writeFile(cues, JSON.stringify(rundown.cues));
+    return ['--rundown', cues];
+  };
   return {
     /** Before the window closes. */
     end: () => drawing?.stop.abort(),
@@ -484,16 +495,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const own = ours(bench.graphics).filter((one) => isUpright(one) === (upright === true));
         const { name } = bench.project;
         const typed = await typedOf(bench.project, own);
-        return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => {
-          const arranged = await readRundown(bench.project.folder);
-          const cues = path.join(beside, RUNDOWN);
-          const made = own.map(({ title }) => title.trim());
-          // SPX plays only graphics: a clip or a device has no place in its rundown, and one that is not made yet neither.
-          const plays = arranged && { cues: arranged.cues.filter(({ graphic }) => made.includes(String(graphic ?? '').trim())) };
-          const rundown = withTyped(plays, made, typed);
-          if (rundown) await fs.writeFile(cues, JSON.stringify(rundown.cues));
-          return ['pack', ...folders, '--name', name, ...(rundown ? ['--rundown', cues] : []), '--for', 'spx', '--out', file];
-        });
+        return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await cuesOf(own, typed, beside), '--for', 'spx', '--out', file]);
       },
       /** One graphic as it stands on the picture, in its full size and with nothing around it. */
       still: async (graphic) => {
@@ -564,8 +566,13 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       },
       stopstinger: () => drawing?.stop.abort(),
       copy: (text) => copy(String(text)),
-      /** All the graphics in one file for NoaCG Studio. */
-      pack: () => write(`${bench.project.name}.json`, ours(bench.graphics).map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
+      /** All the graphics in one file for NoaCG Studio, with the cues in their order. */
+      pack: async () => {
+        const own = ours(bench.graphics);
+        const { name } = bench.project;
+        const typed = await typedOf(bench.project, own);
+        return write(`${name}.json`, own.map((one) => one.name), async (file, folders, beside) => ['pack', ...folders, '--name', name, ...await cuesOf(own, typed, beside), '--out', file]);
+      },
       /** How one that was made elsewhere differs from the way it came. */
       changes: async (graphic) => { const { same, changed, added, removed } = await bench.goesOut(String(graphic), false); return { same, changed, added, removed }; },
       /** Such a one as a file of the kind it came as. */

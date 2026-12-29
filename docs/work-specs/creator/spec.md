@@ -408,7 +408,8 @@ Still to come: the other two agents, dictation on a real Windows and macOS, and 
   again when its files change, and Stop, Update and Next are dimmed after Stop.
 - A cue that only shows a graphic goes by the graphic's name when `rundown.json` gives it no `label`. Every other
   kind of cue needs one. "Add to Studio" names the cues that still say a text which was replaced in their graphic.
-- Rows are matched by a column that tells them apart. A row that is gone or doubled changes nothing, and
+- A row that a person chose is matched by the name in it, and by its number only when two have that name or the
+  name was corrected. A row that is gone or doubled changes nothing, and
   a text that a person changed by hand stays through a refresh.
 - Templates, packs and earlier projects become graphics through the same bridge as `noacg scaffold`, so
   they need the internet. An earlier project stays where it is, and Creator makes a new one from it.

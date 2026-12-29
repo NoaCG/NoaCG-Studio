@@ -208,6 +208,8 @@ function drawSeveral({ name, rundowns }) {
 const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [], follow = [], renamed = [], still = [] }) => Boolean(asSeen && id && plan.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
   && ![leftOut, lost, typed, follow, renamed, still].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
 
+const counted = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
 /** What Studio says to it, before anything there changes. */
 function drawPlan(told, changed = told.changed) {
   const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [], still = [] } = told;
@@ -239,6 +241,7 @@ function drawPlan(told, changed = told.changed) {
     renamed.map(({ title, before }) => line(`“${title}” was added before as “${before}”. It would come as a new one`)),
     drawShow(show ?? { rows: plan.cues }, moves, look, (name) => `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
     there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
+    told.again && graphics.length > 0 && line(`This adds ${counted(graphics.length, 'graphic')}${plan.cues?.length ? ` and ${counted(plan.cues.length, 'cue')}` : ''} as new. What is in the rundown already stays there as it is`),
     place && line(`${place} in the rundown`, { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
     lost.map((one) => line(`“${one.graphic}” loses ${list(one.fields)}, and what the cues say in ${one.fields.length > 1 ? 'them' : 'it'} no longer shows`, { class: 'bad' })),
@@ -283,7 +286,7 @@ async function look(repeat, changed, seen, only) {
   if (mine !== asked) return;
   if (!plan) return drawBefore();
   if (isPlain(plan)) return add(plan.id, true);
-  drawPlan(plan, changed ?? (plan.asSeen === false ? 'Something changed since you looked. Look again:' : undefined));
+  drawPlan({ ...plan, again: repeat === 'add' }, changed ?? (plan.asSeen === false ? 'Something changed since you looked. Look again:' : undefined));
 }
 
 /** @param {string} id of the plan that is shown */
