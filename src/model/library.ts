@@ -19,7 +19,7 @@ import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
 import { canAuthorAccount, durable } from './durableStore';
-import { findHeld, heldRecordsOf, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
+import { findHeld, heldRecordsOf, readHeld, readRecords, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
 import { designLocked, newGraphicDoc, type GraphicDocBase, type GraphicOrigin, type PackStamp, type PreviousVersion } from './graphicDoc';
@@ -418,18 +418,14 @@ export function graphicFolders(): string[] {
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). */
 export function purgeOldGraphicTombstones(beforeIso: string): void {
   const all = rawGraphics();
-  const kept = all.filter((g) => !g.deleted || g.updatedAt >= beforeIso);
+  const kept = all.filter((g) => !g.deleted || (g.updatedAt ?? '') >= beforeIso);
   if (kept.length !== all.length) saveAll(kept);
 }
 
-/** The raw stored list without triggering the migration (internal, and for the migration itself). */
+/** The stored list to edit and store again, without the migration and as it is stored: a save counts a
+ *  record that differs as edited, and would put this tab's copy of it over another tab's edit (#5012). */
 function rawGraphics(): GraphicDoc[] {
-  try {
-    const list = readHeld<GraphicDoc[]>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
-    return list.map(normalize);
-  } catch {
-    return [];
-  }
+  return readRecords<GraphicDoc>(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]');
 }
 
 // ── The packet migration (v1 embedded graphics → library records) ────────────────────────────
@@ -460,7 +456,7 @@ export function migrateEmbeddedGraphics(): void {
       const existing = all.find((doc) => doc.id === g.id);
       if (existing) {
         // Already migrated on another device — keep whichever copy is newer (LWW).
-        if (!existing.deleted && g.savedAt > existing.updatedAt) {
+        if (!existing.deleted && g.savedAt > (existing.updatedAt ?? '')) {
           existing.template = g.template;
           existing.name = g.name;
           existing.type = g.type;

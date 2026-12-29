@@ -437,7 +437,7 @@ import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessVie
 import { useClientReport } from './useClientReport';
 import { useCopyAdoption } from './useCopyAdoption';
 import { useHeldPublication } from './useHeldPublication';
-import { FOUND_SINCE, publicationWords, WAS_ONLY_HERE } from '../../control/publicationAsk';
+import { FOUND_SINCE, NOT_PUBLISHED, publicationWords, WAS_ONLY_HERE } from '../../control/publicationAsk';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
 import { clockWords, sceneScopeBehind, stampWithScenes, unwatchedOutputs, type HeldVersion, type PublishedScenes, type ReadyStamp } from '../../control/readiness';
@@ -2250,10 +2250,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       // and no timed cue may fire. What plays on a playout server keeps its marks and its Out.
       writeArms(session, {});
       if (rehearsed.length) endRehearsal(rehearsed);
-      setNote(stopSaid.current ?? 'Not published any more. Publish again to use the same links.');
+      setNote(stopSaid.current ?? NOT_PUBLISHED);
       stopSaid.current = null;
       return;
     }
+    setNote((note) => (note === NOT_PUBLISHED ? null : note));
     if (!rehearsed.length) return;
     endRehearsal(rehearsed);
     setNote(WAS_ONLY_HERE);
@@ -2883,6 +2884,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       cueShare.dispose();
     };
   }, [cueShare]);
+  useEffect(() => {
+    // A record that is away for a moment says nothing about publishing.
+    if (!missing && !hostedSlug) cueShare.logEnded();
+  }, [cueShare, missing, hostedSlug]);
   /** A press on the phone page wrote its figure into the cue. */
   const phoneWrote = useRef(false);
   // What counts as this page's own save landing is control/cueShare.ts `createSaveWatch`.
@@ -3624,6 +3629,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       });
     },
     epochReset: () => {
+      cueShare.logReplaced();
       folderPlayout.endWaiting('this page read the show again');
       if (runEpochRef.current !== null) retiredEpochsRef.current.add(runEpochRef.current);
       runEpochRef.current = null;

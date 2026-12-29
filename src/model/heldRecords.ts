@@ -197,6 +197,15 @@ export function readHeld<T>(key: string, text: DurableValue): T {
   return heldCopy(current(key, text)) as T;
 }
 
+/** The records of the list `key` holds now, to edit and store again. A member that is no record is left
+ *  out, and a value that is no list, or does not read, has none. */
+export function readRecords<T extends object>(key: string, text: DurableValue): T[] {
+  try {
+    const list = readHeld<unknown>(key, text);
+    return Array.isArray(list) ? list.filter((record): record is T => typeof record === 'object' && record !== null) : [];
+  } catch { return []; }
+}
+
 /** A copy of the first record `match` accepts in the list `key` holds now, without copying the
  *  others. `match` only looks: it is handed the held record. */
 export function findHeld<T>(key: string, text: DurableValue, match: (record: T) => boolean): T | undefined {
