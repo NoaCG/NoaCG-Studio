@@ -15,7 +15,7 @@ internal names.
 - **The next competitor also starts at their own time when the last clock ran out by itself.** On a clock with
   `data-new-run`, the next cue showed the last one's 0:00 until Reset was pressed. NoaCG now starts it over, as it did
   for a clock somebody stopped. The guide no longer asks for Reset there. A graphic you already have needs no change;
-  reload its open outputs.
+  reload its open outputs. A downloaded control page does the same once you download it again.
 
 ## 0.27.0 - 2026-12-29
 
