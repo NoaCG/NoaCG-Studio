@@ -315,6 +315,13 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   await update(air, '<templateData><componentData id="f0"><data id="text" value="Anna &amp; Ben"/></componentData></templateData>');
   expect(await air.locator('#f0').textContent()).toBe('Anna & Ben');
   expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
+  // A \\n typed in the client arrives as a real line break, in either form, and stays one (#4936).
+  await update(air, '<templateData>\n<componentData id="f1"><data\n id="text" value="It\'s one\ntwo &quot;three&quot;"/></componentData>\r\n</templateData>\n');
+  expect(await air.locator('#f1').textContent()).toBe('It\'s one\ntwo "three"');
+  await update(air, '{"f1":"three\nfour"}');
+  expect(await air.locator('#f1').textContent()).toBe('three\nfour');
+  await update(air, '{\n  "f1": "five \\"5\\"\nsix"\n}\n');
+  expect(await air.locator('#f1').textContent()).toBe('five "5"\nsix');
 
   // A field that follows a CSV file beside the graphic takes its rows as they are written, and SPX's
   // values are still decoded around it (#4324).
