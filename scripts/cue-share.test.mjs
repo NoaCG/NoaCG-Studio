@@ -694,14 +694,13 @@ test('stopped while an announcement waits for its second or for a try: it goes a
   assert.deepEqual(hashes(tried), ['h1', 'h1']);
 });
 
-test('a page whose log was replaced reads once, a press waits for that, and a failed read is tried again', async () => {
+test('a page whose log was replaced waits for the announcement, then reads once by itself, and tries again when that fails', async () => {
   const r = rig();
   r.share.logReplaced();
-  assert.equal(r.pulls.length, 1);
-  const first = await press(r);
-  assert.equal(first.now, 'waits');
+  r.advance(LOOK_AGAIN_MS - 1);
+  assert.equal(r.pulls.length, 0);
+  r.advance(1);
   await answer(r, 0, 'refused');
-  assert.equal(first.now, false);
   r.advance(TRY_MS[0]);
   assert.equal(r.pulls.length, 2);
   await answer(r, 1);
@@ -710,16 +709,36 @@ test('a page whose log was replaced reads once, a press waits for that, and a fa
   assert.equal(r.pulls.length, 2, 'no second look: what was saved meanwhile is not known');
 });
 
-test('a replaced log and the announcement on it cost one read more at most, and none for cues this page holds', async () => {
-  for (const [hash, reads] of [['h0', 1], ['h1', 2]]) {
+test('a press on a replaced log starts the read and waits for it', async () => {
+  const r = rig();
+  r.share.logReplaced();
+  const first = await press(r);
+  assert.deepEqual([first.now, r.pulls.length], ['waits', 1]);
+  await answer(r, 0);
+  assert.equal(first.now, true);
+  r.advance(60_000);
+  assert.equal(r.pulls.length, 1);
+});
+
+test('the announcement on a replaced log decides: a read at once, or none for cues this page holds; a read made by anybody else does too', async () => {
+  for (const [hash, reads] of [['h0', 0], ['h1', 1]]) {
     const r = rig();
     r.share.logReplaced();
     r.share.heard(SHARE_GRAPHIC, from('phone', 1, hash));
-    r.share.heard(SHARE_GRAPHIC, from('phone', 1, hash));
-    r.pulls[0]();
+    assert.equal(r.pulls.length, reads, hash);
+    r.pulls[0]?.();
+    r.cues.hash = hash;
     await settle();
+    r.advance(60_000);
     assert.equal(r.pulls.length, reads, hash);
   }
+  const focus = rig();
+  focus.share.logReplaced();
+  focus.advance(1);
+  focus.world.readAt = 1;
+  assert.equal((await press(focus)).now, true);
+  focus.advance(60_000);
+  assert.equal(focus.pulls.length, 0);
   // Replaced while a read is out: that one may have read too early.
   const out = rig();
   out.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
@@ -736,7 +755,6 @@ test('a save that a page tried to announce between two logs reaches the new one'
   await settle();
   r.world.stage = () => Promise.resolve();
   r.share.logReplaced();
-  await answer(r, 0);
   r.advance(TRY_MS[0]);
   assert.deepEqual(hashes(r), ['h1', 'h1']);
 });

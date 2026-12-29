@@ -27,9 +27,11 @@
  *
  * A LOG ENDS WITH ITS PUBLICATION (#5070, whose rules these are). Stop publishing deletes it, and the
  * next Publish starts an empty one at the same address. So a page forgets what an ended log held, and
- * cues count as announced only once they were sent. A page that followed all along, having never
- * noticed the stop, reads once when it learns that its log is a new one: a correction made in
- * between was announced nowhere, and the page that made it may be closed.
+ * cues count as announced only once they were sent: the page that publishes announces what it holds
+ * when the save of the publication confirms. A page that followed all along, having never noticed the
+ * stop, may miss a save made in between. When it learns that its log is a new one it waits for that
+ * announcement, and reads by itself if none comes (the publisher may be closed) or a press needs it.
+ * Not at once: the record names no address until that save, and would read as not published.
  *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
@@ -53,7 +55,8 @@ export const PULL_GIVE_UP_MS = 15_000;
  *  failure before it and spread by a quarter either way. */
 export const TRY_MS = [1000, 4000, 15_000] as const;
 
-/** The wait before the one more read after an answered read that did not bring the announced cues. */
+/** The wait before the one more read after an answered read that did not bring the announced cues,
+ *  and before the read for a new log on which nothing was announced. */
 export const LOOK_AGAIN_MS = 4000;
 
 /** What a read came to: it brought this production in; it failed, and nothing else brings the save;
@@ -95,7 +98,7 @@ export interface CueShare {
   settled: () => Promise<boolean>;
   /** This production is not published any more: what its log held is gone with it. */
   logEnded: () => void;
-  /** The log this page follows was replaced by a new one: read what was saved meanwhile. */
+  /** The log this page follows was replaced by a new one: what was saved meanwhile may be missing. */
   logReplaced: () => void;
   /** Drop every announcement and read still waiting for its time (the page is going). */
   dispose: () => void;
@@ -215,13 +218,6 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     });
   };
 
-  /** A save was announced: wait for no try of an older one, and read unless this page holds it. */
-  const owe = (hash: string | null) => {
-    dropTry();
-    owed = { hash, at: now(), failed: false, read: false, tries: 0, lookedAgain: false, waited: false };
-    if (!holds()) pull();
-  };
-
   /** This page's newest announcement. Only its failure and its echo count. */
   interface Said {
     rev: number;
@@ -279,7 +275,11 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     logEnded: forget,
     logReplaced: () => {
       forget();
-      owe(null);
+      // `failed`: no read has brought it, so one that anybody makes from now on settles it.
+      owed = { hash: null, at: now(), failed: true, read: false, tries: 0, lookedAgain: false, waited: false };
+      // One that is out may have started too early.
+      if (pulling) pull();
+      else tryLater(LOOK_AGAIN_MS);
     },
     saved: () => {
       if (announceTimer !== null) return;
@@ -308,7 +308,10 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       heardRevs.set(by, n);
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
-      owe(hash);
+      dropTry();
+      owed = { hash, at: now(), failed: false, read: false, tries: 0, lookedAgain: false, waited: false };
+      // Already what this page holds: nothing to pull.
+      if (!holds()) pull();
     },
     settled: () => {
       if (holds() || !owed || owed.read) return Promise.resolve(true);
