@@ -121,6 +121,7 @@ import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
 import { claimAndApply, clockSettingFields, clockSpecsFrom, heldClockData, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, startsOver, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { AIR_READ_MS, airUnread } from '../../control/airReading';
 import { takenAt } from '../../control/airSince';
 import { newestMarkerRow } from '../../control/asRunRead';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
@@ -139,6 +140,7 @@ import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type Take
 import { answeredSince, applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
+import { folderLineOver, type FolderLine } from '../../control/folderLine';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
 import { webLockLead } from '../../control/webLockLead';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
@@ -1539,6 +1541,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** The production's live state is recovered from the wire (its resolve and the rows after it):
    *  until then an empty on-air map is not evidence that a graphic is off air. */
   const [liveRecovered, setLiveRecovered] = useState(false);
+  /** The server knows no production at this page's address. */
+  const [airMissing, setAirMissing] = useState(false);
+  /** The first reading took too long to still call it checking (control/airReading.ts). */
+  const [airLate, setAirLate] = useState(false);
+  const asksAir = !!hostedSlug && backendConfigured && practised === null;
+  useEffect(() => {
+    if (!asksAir || liveRecovered) return;
+    const timer = window.setTimeout(() => setAirLate(true), AIR_READ_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setAirLate(false);
+    };
+  }, [asksAir, liveRecovered, hostedSlug]);
   /** False once this page has gone (it is keyed by production): a Take it still owes is dropped. */
   const pageLiveRef = useRef(true);
   useEffect(() => {
@@ -1549,6 +1564,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, []);
   useEffect(() => {
     setLiveRecovered(false);
+    setAirMissing(false);
     setPublishedReaders(new Set());
     setFormerReadersState(show ? storedFormerReaders(show.id) : new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per production, not per record write
@@ -3439,6 +3455,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // Read anew, the revisions are known without the rows: an Out of another page could be among them.
       folderPlayout.endWaiting('this page read the show again');
       poses.asked();
+      setAirMissing(false);
       fastEventGraphicsRef.current = new Set();
       publishedSchemas.reset();
     },
@@ -3462,6 +3479,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
     },
     level: () => setPhoneBehind(false),
+    unresolved: () => setAirMissing(true),
     recovered: (resolved) => {
       // What air holds is now known here: the wire's own answer and the rows after it.
       setLiveRecovered(true);
@@ -4334,6 +4352,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   });
   /** This page has read what is on air and hears every change; true while unpublished. */
   const airKnown = useRef(true);
+  /** The last folder's Take where every cue went, until none of them is on air (control/folderLine.ts). */
+  const folderLine = useRef<FolderLine | null>(null);
+  useEffect(() => {
+    const line = folderLine.current;
+    if (!line) return;
+    const known = airKnown.current && (!line.cues.some(isServerCue) || (bridgeOk && !serverOwnership.unidentified.length));
+    const up = (cue: ShowCue) =>
+      cueOnAir(cue, { items: playoutItems, ownership: serverOwnership, liveCue, graphicName: cueGraphicName })
+      || Object.values(serverOwnership.vmixUnsure ?? {}).some((unsure) => cue.id in unsure.cues);
+    if (!folderLineOver(line, up, known)) return;
+    folderLine.current = null;
+    setNote((shown) => (shown === line.text ? null : shown));
+    // `airKnown` is read as this render set it: the four after `note` are what moves it.
+  }, [note, liveRecovered, offline, resolveWaiting, follow, bridgeOk, serverOwnership, playoutItems, liveCue, cueGraphicName]);
   /** A press of this page, or a folder's, is still on its way. */
   const peopleSending = useRef(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
@@ -5790,6 +5822,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     note: noteTake,
     noteOver: (shown, text) => setNote((now) => (now === shown ? text : now)),
+    noteUp: (text, up) => {
+      folderLine.current = { text, cues: up, seen: false };
+      noteTake(text);
+    },
   };
   const { take: takeFolder, out: outFolder, step: stepFolder, off: stepOff } = folderPlayout;
   /** Whether a cue is on air now, from the store as it stands and liveCue as last set. */
@@ -6567,6 +6603,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  output, while a server cue airs through NoaCG Bridge either way (studio-day-playout D16). */
   const airingLayers = started ? [...liveLayers, ...sureServerLayers] : sureServerLayers;
   const upHereLayers = started ? [] : liveLayers;
+  const airWords = airUnread({ asks: asksAir, read: liveRecovered, offline, waiting: resolveWaiting, missing: airMissing, late: airLate });
   const readySummary = readiness.summary.show ? readiness.summary : null;
   const unsupportedCue = bridgeOk ? cues.filter(c => isServerCue(c) && !cueServerOff(c)).map(c => ({ cue: c, reason: takeBlocker(c, cues, playoutItems, addressOfItem, playbackAbility, cueFolders, graphicOfCue) })).find(c => c.reason) : null;
   const bridgeFact: StatusFacts['bridge'] = playoutRelevance.bridge
@@ -7139,6 +7176,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       onReady={programReady}
       onOverflow={notePreviewOverflow}
       air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
+      unread={airWords}
       onStopSending={stopEverySend}
       serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
       multiview={multiview}
@@ -7632,7 +7670,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 monitor's grey while a server cue beside it still airs (studio-day-playout D16). */}
             <span className="pd-onair-line" data-testid="live-cue-chip">
               {airingLayers.length === 0 && upHereLayers.length === 0 && unsureLayers.length === 0 ? (
-                <span className="muted">○ {said('nothing on air')}</span>
+                <span className="muted">○ {airWords ?? said('nothing on air')}</span>
               ) : (
                 <>
                   {airingLayers.length > 0 && (

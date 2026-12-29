@@ -2881,6 +2881,25 @@ test('Out while an All-together Take is still sending stops the rest: what lands
   await expect(cue(page, 'BED')).not.toContainText('ON AIR');
 });
 
+test('the line of a folder\'s Take goes once All out took it all off, and stays while part of it is up (#5010)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 5 }, { name: 'Bug', layer: 6 }],
+    folders: [{ labels: ['Strap', 'Bug'], name: 'Opening', mode: 'together' }],
+  });
+  const note = page.getByTestId('production-note');
+  await holdFolder(page, 'Opening');
+  await page.keyboard.press(' ');
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(2);
+  await cue(page, 'Bug').getByTestId('select-cue').click();
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(1);
+  await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  await page.getByTestId('verb-out-all').click();
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(page.getByText('2 of 2 on air')).toHaveCount(0);
+});
+
 test('All out while an All-together Take is still sending cuts what lands after it', async ({ page }) => {
   await seedSettings(page);
   const fake = await fakeBridge(page);

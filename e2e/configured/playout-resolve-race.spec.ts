@@ -107,7 +107,10 @@ test('a Take whose wait for the first resolve runs out is never sent, and nothin
   // and the marker its fast road moved here goes back (#1696).
   await page.waitForTimeout(6_000);
   expect(fulfilled(), 'the resolve is still out when the Take gives up').toBe(0);
-  await expect(chip).toContainText('nothing on air');
+  // Nothing was read yet, so nothing is claimed; and it does not say "checking" for good (#5010).
+  await expect(chip).toContainText('checking what is on air');
+  await expect(page.getByTestId('production-page').locator('.pd-pgm .pd-what')).toHaveText('checking what is on air');
+  await expect(chip).toContainText('cannot see what is on air', { timeout: 10_000 });
   // Nor does this page's own monitor play what was never sent (#1719): it agrees with the marker.
   await expect(stage).toHaveAttribute('data-plays', '0');
   // The answer, when it comes, agrees: nothing went.

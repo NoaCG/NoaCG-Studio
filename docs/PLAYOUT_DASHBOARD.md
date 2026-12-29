@@ -827,6 +827,10 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
   held row or folder was removed elsewhere, or a removed row came back. A SPACE or TAKE within 0.7 s says so and
   does nothing; Out is never held. With the removed row's graphic still up, the cursor goes to another cue of
   that graphic, so Out acts on what is on air. Else it goes to the first cue.
+- **The page claims nothing about air before it has read it** (#5010, `control/airReading.ts`): opened on a
+  published production it says "checking what is on air", and "cannot see what is on air" while offline, while
+  the server does not answer, or after 10 s. Words only. A folder's line "Take: Opening, 3 of 3 on air" goes once
+  none of that Take's cues is on air (`control/folderLine.ts`); one that names a failure stays.
 - **A graphic on air says for how long** (#4925, `control/airSince.ts`), on its row where a clip shows its
   remaining time: since its last Take, by the server's clock and the Take's own row in the log, so every
   page says the same after a reload too. What the page cannot know it leaves out: a graphic up on this
