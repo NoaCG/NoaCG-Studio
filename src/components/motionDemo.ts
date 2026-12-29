@@ -7,7 +7,7 @@ import { parseAnimData } from '../blocks/animData';
  *  before coming back. Viewing rhythm rather than motion, so these stay fixed: the MOTION is
  *  what the speed knob has to change, and a hold that scaled with it would cancel that out. */
 export const DEMO_HOLD_MS = 900;
-export const DEMO_GAP_MS = 350;
+const DEMO_GAP_MS = 350;
 
 /** When the lifecycle demo should stop and replay, from the template's own animation data.
  *  Falls back to the fixed pair this used to hard-code for a template whose region does not

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { composeDocument } from '../preview/composeDocument';
 import { postPreviewCmd, PREVIEW_BOX_TYPE, type PreviewCmd } from '../preview/previewProtocol';
-import { DEMO_GAP_MS, DEMO_HOLD_MS, demoCycle } from './motionDemo';
+import { DEMO_HOLD_MS, demoCycle } from './motionDemo';
 import type { MotionTrial } from './motionTrial';
 
 /**
@@ -44,7 +44,7 @@ export default function MotionTrialFrame({ trial, data, transform }: {
     post({ cmd: phase === 'out' ? 'settle' : 'play', data });
     if (phase === 'in') return;
     later(outAt, { cmd: 'stop' });
-    later(outAt + (replayAt - stopAt) + DEMO_GAP_MS, { cmd: 'settle', data });
+    later(outAt + (replayAt - stopAt), { cmd: 'settle', data });
   };
 
   return (
