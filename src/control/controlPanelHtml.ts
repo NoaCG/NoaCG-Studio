@@ -42,6 +42,7 @@ import { pickOptions, type PickGroup } from './liveControls';
 import { clockSpecFromHtml, countdownTargetField, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
 import { clockSettingFields } from './airState';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { NUMBER_COMMA_PAGE_JS } from './numberComma';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { machineToFollow, type FollowedMachine } from './machineFollow';
 import { machineForPage, RELAY_FOLLOW_PAGE_JS } from './relayFollow';
@@ -491,6 +492,7 @@ ${RELAY_FOLLOW_PAGE_JS}
 var refusals = relayFollowers(GRAPHICS);
 relayReady.push(refusals.start);
 ${ADJUSTED_VALUE_PAGE_JS}
+${NUMBER_COMMA_PAGE_JS}
 ${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 function el(tag, attrs, kids) {

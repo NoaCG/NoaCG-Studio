@@ -35,6 +35,7 @@ import {
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { NUMBER_COMMA_PAGE_JS } from './numberComma';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 import { NAME_BOX_PAGE_CSS, NAME_BOX_PAGE_JS } from './litNamesPageJs';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
@@ -659,6 +660,7 @@ ${RELAY_FOLLOW_PAGE_JS}
 // 45:00 goes on air with the next Stop. Judged from the log, never from the PROGRAM monitor, which lags.
 var refusals = relayFollowers(PAYLOAD.graphics);
 ${ADJUSTED_VALUE_PAGE_JS}
+${NUMBER_COMMA_PAGE_JS}
 ${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 // A graphic's clock on this field, the native one or a declared one (#769), whose box shows the plain
@@ -2253,6 +2255,7 @@ function clockBox(cue, g, key, input, stage) {
   var before = null;
   var marked = function () { return !!(typedHere[cue.id] || {})[key]; };
   input.oninput = function () {
+    input.removeAttribute('data-value');
     var draft = drafts[cue.id] || (drafts[cue.id] = {});
     if (before && before.staged && !marked()) before = null;
     if (!before) before = { drafted: has(draft, key), value: draft[key], typed: marked(), entry: (byHand[cue.id] || {})[key], staged: false };
@@ -2269,6 +2272,7 @@ function clockBox(cue, g, key, input, stage) {
   };
   input.onchange = input.onblur = function () {
     if (onlyWindowLeft(input)) return;
+    input.removeAttribute('data-value');
     before = null;
     var held = cueValues(cue)[key];
     if (noClockValue(input.value)) input.value = clockOn(g, key) ? clockPlain(held) : held;
@@ -2489,7 +2493,8 @@ function paintEditor() {
       input.type = 'number';
       input.value = values[c.key] !== undefined ? values[c.key] : '';
       if (!clockBox(cue, g, c.key, input, stage)) input.oninput = function () { stage(input.value); };
-      repaint[c.key] = function (value) { if (!setsClock(g, c.key) || !emptiedByHand(input)) input.value = value; };
+      // A figure that arrives while the box stands empty is what a refused one goes back to (control/numberComma.ts).
+      repaint[c.key] = function (value) { if (!setsClock(g, c.key) || !emptiedByHand(input)) input.value = value; else input.setAttribute('data-value', value); };
       var numRow = document.createElement('div');
       numRow.className = 'numrow';
       var makeStep = function (dir, label) {

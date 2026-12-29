@@ -16,20 +16,23 @@ export interface StorageAlert {
   error: string;
   /** What actually happened to the work, so the user knows where it is. */
   outcome?: string;
+  /** The save failed on its own, not as the answer to a press that can say it itself. */
+  background?: boolean;
   /** The graphic failed its checks and nothing was written, so storage is not what to look at. */
   refused?: boolean;
 }
 
 interface StorageAlertState {
-  alert: StorageAlert | null;
+  /** The ones nobody has closed, oldest first: a second failure never replaces an unseen one. */
+  alerts: StorageAlert[];
   raise: (alert: StorageAlert) => void;
   dismiss: () => void;
 }
 
 export const useStorageAlert = create<StorageAlertState>((set) => ({
-  alert: null,
-  raise: (alert) => set({ alert }),
-  dismiss: () => set({ alert: null }),
+  alerts: [],
+  raise: (alert) => set(({ alerts }) => alerts.some((a) => a.action === alert.action && a.error === alert.error) ? {} : { alerts: [...alerts, alert] }),
+  dismiss: () => set(({ alerts }) => ({ alerts: alerts.slice(1) })),
 }));
 
 /** Raise from a non-React caller (the wizard's create handlers run outside render). */

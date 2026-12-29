@@ -618,6 +618,33 @@ function stageDesignSize(el) {
   el.style.overflowWrap = '';
 }
 
+// A NAME IN A LIST GIVES UP ONLY WHAT IT MUST. A name a little too long wraps, reads as twice too
+// tall and drops to 71% at once, where 95% would have kept it on its row: "Nico Hulkenberg" stood
+// smaller than "Max Verstappen" on tt01. So the size is looked for once more, between the one that
+// fits and the last that did not. Only for the rows a list builds (a field's own line has an id):
+// they stand under each other, where the difference shows.
+function stageGrowBack(el, tooBig, over, limitW, turn) {
+  // Scaled to nothing it has no rows to count, so it keeps the size it has.
+  if (turn && Math.abs(turn[0] * turn[3] - turn[1] * turn[2]) < 0.01) return;
+  var fits = parseFloat(window.getComputedStyle(el).fontSize);
+  if (!stageFitsAt(el, fits, over, limitW, turn)) return;
+  for (var step = 0; step < 5 && tooBig - fits > 0.5; step++) {
+    var size = (tooBig + fits) / 2;
+    if (stageFitsAt(el, size, over, limitW, turn)) fits = size;
+    else tooBig = size;
+  }
+  el.style.fontSize = fits + 'px';
+}
+
+// Whether the line fits its room at this size, by the measures fitOneStagedLine shrinks by.
+function stageFitsAt(el, size, over, limitW, turn) {
+  el.style.fontSize = size + 'px';
+  // One row, smaller than drawn, is never taller than the design's own row.
+  if (over > 0 && stageRowCount(el) > 1 && el.scrollHeight / over > 1.005) return false;
+  var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el), turn);
+  return !(limit > 0) || Math.max(stageTextWidth(el, turn) / limit, stageBrokenWord(el, limit, turn)) <= 1.005;
+}
+
 function fitOneStagedLine(el) {
   // Not a \`noacg\` name: control/machineFollow.ts reads those as the runtime's own words.
   el.stageFitted = true;                   // a one-letter text is fitted from here on too
@@ -785,6 +812,7 @@ function fitOneStagedLine(el) {
   // grown the panel, so only its width is judged - a held chip still shrinks a number it cannot
   // hold (owner, 2026-11-12: numbers keep their drawn size when the digit count changes).
   var oneRowFigure = stageIsFigure(el.textContent) && stageRowCount(el) <= 1;
+  var tooBig = 0;                             // the smallest size that still did not fit
   for (var pass = 0; pass < 4; pass++) {
     var tallBy = oneRowFigure ? 1 : over > 0 ? (el.scrollHeight / over) : 1;
     // Sideways too: a line inside a fixed row or a HELD chip cannot reflow, so it runs out of the
@@ -804,9 +832,12 @@ function fitOneStagedLine(el) {
     var byWidth = wideBy > 1 ? (1 / wideBy) : 1;
     var next = Math.max(floor, current * Math.min(byHeight, byWidth));
     if (next >= current) break;                 // no progress left to make
+    tooBig = current;
     el.style.fontSize = next + 'px';
     if (next === floor) break;                  // at the floor: as small as it may go
   }
+  if (tooBig && !el.id && !multicol) stageGrowBack(el, tooBig, oneRowFigure ? 0 : over, limitW, turn);
+
   // PAST THE FLOOR THE LINE TAKES THE ROWS IT NEEDS. The reserve only holds the panel while the
   // words can still be shrunk into it; a value still too tall at the type floor kept its one-row
   // pin, and the rows it needed spilled out of that box, where the reveal mask or the panel's edge
