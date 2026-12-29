@@ -12,6 +12,7 @@ import { HIDEABLE } from './_hidden';
 import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { installDoor } from './_door';
+import { holdKeyRepeats } from './_keys';
 import { takeSettled } from './_takeSettled';
 import { SHOT_FIELD, boardWithShotClock } from './_shotClock';
 
@@ -316,6 +317,7 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Penalty');
   // Two Takes before the relay has shown the first back: the later one stands alone. The layer starts
   // empty, because the button takes a cue that is still marked on air off instead.
+  await ctl.waitForTimeout(500); // sooner it would be the second click of a double click
   await ctl.locator('#v-take').click();
   await expect(row('Penalty')).not.toHaveClass(/on-air/);
   await row('Goal').click();
@@ -456,11 +458,17 @@ test('the exported controller: a press just after something else turned TAKE doe
   await take.click();
   await expect(take).toContainText('TAKE OFF');
 
-  // A key held down is one press.
+  // SPACE held down on the focused button is one press: one Take off, and no Take after it.
+  await expect(take).toBeFocused();
+  await ctl.waitForTimeout(500);
   const took = program();
-  await ctl.evaluate(() => { for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, repeat: true })); });
+  await ctl.keyboard.down(' ');
+  await holdKeyRepeats(ctl, 8);
+  await ctl.keyboard.up(' ');
   await ctl.waitForTimeout(300);
-  expect(program()).toBe(took);
+  expect(rows.filter((r) => r.stream === 'program').slice(took).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
 
   // A graphic that clears itself on PROGRAM turns the button too. This page's own Next that ends it does
   // not hold the next Take, though it goes off long after the press.
@@ -1804,6 +1812,7 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
 
   // The per-graphic panel's Stop carries no cue row: a page opened after it does not say on air.
   await cueRow(second, 'Ben').click();
+  await takeSettled(second);
   await second.locator('#v-take').click();
   await expect(cueRow(second, 'Ben')).toHaveClass(/on-air/);
   await second.evaluate(async () => { await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic: 'Strap', stream: 'program', msg: { t: 'stop' } }) }); });

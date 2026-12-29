@@ -142,6 +142,7 @@ export default function HomePage({ route }: { route: Route }) {
   const arriving = libraryEmpty && sync.firstPass === true && !cloudEmpty;
 
   const [query, setQuery] = useState('');
+  const [newProduction, setNewProduction] = useState('');
   const [productionFilter, setProductionFilter] = useState<string | null>(null);
   /** One reverse index answers both filtering and every row's readout. Initialising every
    *  library id is what keeps "Not in a production" an honest, reachable set. */
@@ -324,6 +325,8 @@ export default function HomePage({ route }: { route: Route }) {
               {/* The dashboard: productions lead — the unit that airs is one click from open. */}
               <ProductionsSection
                 productions={productions}
+                newName={newProduction}
+                onNewName={setNewProduction}
                 onOpen={(p) => navigate({ view: 'production', id: p.id })}
                 onBrowseGraphics={(showId) => {
                   setProductionFilter(showId);
@@ -392,6 +395,8 @@ export default function HomePage({ route }: { route: Route }) {
             <ProductionsSection
               focusPackage={route.view === 'home' ? route.item?.toLowerCase() : undefined}
               productions={productions}
+              newName={newProduction}
+              onNewName={setNewProduction}
               onOpen={(p) => navigate({ view: 'production', id: p.id })}
               onBrowseGraphics={(showId) => {
                 setProductionFilter(showId);
