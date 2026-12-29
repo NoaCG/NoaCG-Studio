@@ -143,6 +143,56 @@ export interface ScaffoldResult {
   mapping?: SvgMapping;
 }
 
+/** A Photoshop file opened in the page (src/assets/psd/index.ts). */
+export interface PsdStructure {
+  width: number;
+  height: number;
+  mode: string;
+  bits: number;
+  artboards: string[];
+  layers: number;
+}
+export interface PsdLayer {
+  name: string;
+  path: string[];
+  state: 'editable' | 'picture' | 'not kept';
+  notes: string[];
+  hidden?: true;
+  box?: { left: number; top: number; right: number; bottom: number };
+  joined?: string[];
+}
+export interface PsdConverted extends Omit<PsdStructure, 'layers'> {
+  artboard?: string;
+  svg: string;
+  layers: PsdLayer[];
+  typefaces: Array<{ name: string; family: string; weight: number; carried: boolean; layers: string[] }>;
+  pictureBytes: number;
+  /** The finished picture is see-through nowhere: over video it stands in a box. */
+  pictureOpaque?: boolean;
+}
+export interface PsdComparison {
+  result: 'agrees' | 'differs' | 'not compared';
+  share?: number;
+  layers: Array<{ name: string; share: number }>;
+  unchecked: string[];
+  standIn: string[];
+  notes: string[];
+  /** Layers that stand as drawn at first and elsewhere once the graphic has settled. */
+  moves?: string[];
+  /** How much of the picture differs then. */
+  settledShare?: number;
+}
+export interface PsdShot {
+  png: string;
+  box: { x: number; y: number; width: number; height: number };
+}
+export interface PsdPage {
+  structure(timeoutMs: number): Promise<PsdStructure>;
+  convert(artboard: string | undefined, timeoutMs: number): Promise<PsdConverted>;
+  picturePart(from: number, to: number): Promise<string>;
+  compare(shots: { black: PsdShot; white: PsdShot }): Promise<PsdComparison>;
+}
+
 export interface OgrafPackageRead {
   manifestPath: string;
   manifest: Record<string, unknown>;
@@ -416,6 +466,26 @@ export class BridgeClient {
       }
       throw e;
     }
+  }
+
+  /** The structure of a Photoshop file, or the file as a layered SVG (src/assets/psd). The page takes the
+   *  file by its path: one of 200 MB does not fit through a call. */
+  async psd(file: string): Promise<PsdPage> {
+    try {
+      await this.call('psdInput');
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('has no function "psdInput"')) {
+        throw new Error(`The NoaCG at ${this.origin} cannot read Photoshop files yet - point NOACG_URL at a newer deployment.`);
+      }
+      throw e;
+    }
+    await this.page.setInputFiles('#noacg-psd', file);
+    return {
+      structure: (timeoutMs) => this.call('psdStructure', timeoutMs),
+      convert: (artboard, timeoutMs) => this.call('psdConvert', artboard ?? null, timeoutMs),
+      picturePart: (from, to) => this.call('psdPicturePart', from, to),
+      compare: (shots) => this.call('psdCompare', shots),
+    };
   }
 
   inspect(input: { template?: SpxTemplate; manifest?: unknown }): Promise<BridgeInspection> {

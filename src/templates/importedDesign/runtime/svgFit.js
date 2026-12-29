@@ -273,6 +273,8 @@ function svgSqueeze(el, budget) {
     for (var k = 0; k < el.children.length; k++) {
       var kid = el.children[k];
       lines.push(kid.textContent);
+      // A break the file states (assets/svgImport.ts) belongs to the drawn value, as a typed one does.
+      if (svgLineBreaks(kid)) { if (!lines.breaks) lines.breaks = {}; lines.breaks[k] = true; }
       // THE LEADING IS THE DESIGNER'S, and it is written two ways: a baked-in y per line
       // (Illustrator, Inkscape) or a dy step off the one before it. Both are read, because a
       // block repainted at some constant instead is a design nobody drew - a 30px standfirst
@@ -285,21 +287,25 @@ function svgSqueeze(el, budget) {
     }
     svgFitLines[el.id] = lines;
     // The FIRST step, not an average: a designer who set one leading set it for every line, and
-    // a block whose steps differ is doing something this rule has no reading of.
-    if (steps.length) svgFitStep[el.id] = steps[0];
+    // a block whose steps differ is doing something this rule has no reading of. Lines that stay
+    // lines share the height they were drawn in, so an uneven list ends where it was drawn to.
+    var sum = 0;
+    for (var s = 0; s < steps.length; s++) sum += steps[s];
+    if (steps.length) svgFitStep[el.id] = lines.breaks ? sum / steps.length : steps[0];
   }
 })();
 
 /** THE STEP BETWEEN TWO LINES OF THIS BLOCK, in ems - the leading the designer drew where they
  *  drew one, and the house 1.2 where nothing says. Out-of-range values are not leadings: a
  *  block whose lines overlap, or sit a paragraph apart, is not a wrapping block's step and the
- *  constant is the safer answer. */
+ *  constant is the safer answer. Capitals of a condensed face are set tighter than their size
+ *  (a real title at 0.79), so the floor is where their capitals would touch. */
 function svgLineHeight(el) {
   var step = svgFitStep[el.id];
   var drawn = svgFitSizes[el.id];
   if (!(step > 0) || !(drawn > 0)) return SVG_LINE_HEIGHT;
   var ems = step / drawn;
-  return ems >= 0.8 && ems <= 3 ? ems : SVG_LINE_HEIGHT;
+  return ems >= 0.6 && ems <= 3 ? ems : SVG_LINE_HEIGHT;
 }
 
 /** PUT THE DRAWN VALUE BACK ON A NODE, to measure the design rather than the operator's copy.
@@ -1038,6 +1044,10 @@ function svgAlignOf(el, panelEl) {
     // author declared - which is what tells a measurement apart from a statement when somebody
     // is reading the sweep's table (scripts/svg-import-sweep.mjs).
     align.derived = !stated && !saidH;
+    // Kept where it was drawn on both axes, and set from the top though it was not drawn there:
+    // what is above it is no margin.
+    align.kept = keepNudge;
+    align.hung = keepNudge && align.v === 'top' && placedV !== 'top';
     // Set from the left but standing near the middle: the gap on its left is where the column
     // starts, not a margin, so a longer value fills the box to half its type (measureSvgRoom).
     align.open = shared && !stated && align.h === 'start';
@@ -1782,6 +1792,14 @@ function svgRoomHeight(p, spans, nodes, pending) {
     // could not see, so a design the mirror already served keeps exactly what it had.
     if (symmetric > room.height && !room.held) room.height = symmetric;
   }
+  // A LIST KEPT WHERE IT WAS DRAWN, below the top of its box, has the box down to half a line from
+  // its edge, or from what is drawn in its way: mirroring the space above it left no room for one
+  // name more.
+  if (band && align.hung && !band.textBelow && !svgFitPlaced(el)) {
+    var step = (svgFitStep[el.id] || (svgFitSizes[el.id] || 0) * SVG_LINE_HEIGHT) / 2;
+    var stop = svgRunBand(el, panelEl, band, p.run).bottom;
+    room.height = Math.max(room.height, (stop != null ? Math.min(stop, band.bottom) : band.bottom) - step - room.top);
+  }
 }
 
 /** THE RUN EACH LINE'S BLOCK MAY FILL, on the screen: from the anchor it grows from, its whole
@@ -2289,12 +2307,13 @@ function measureSvgRoom() {
  *  those lines exactly as before. A value with no break answers [value], untouched, so it takes
  *  the very same path it always did. So does the DRAWN value: a hand-written file may carry a
  *  newline inside its own text that SVG shows as a space, and the artwork at rest stays the
- *  artwork. Blank lines fold into the break around them, since an empty tspan carries no glyph
+ *  artwork - unless the file states its breaks, line by line, as a Photoshop file's do. Blank lines fold into the break around them, since an empty tspan carries no glyph
  *  for its dy to move and would be lost anyway. */
 function svgHardLines(el, value) {
   var text = String(value);
   // A PLACED line is one HTML line with a width alone, and never wraps (§6b).
-  if (!/[\r\n]/.test(text) || value === svgFitDrawn[el.id] || svgFitPlaced(el)) return [value];
+  if (!/[\r\n]/.test(text) || svgFitPlaced(el)) return [value];
+  if (value === svgFitDrawn[el.id] && !(svgFitLines[el.id] && svgFitLines[el.id].breaks)) return [value];
   var parts = text.split(/\r\n?|\n/);
   var out = [];
   for (var i = 0; i < parts.length; i++) {
@@ -2504,7 +2523,7 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
     // AND THE FIRST LINE ALSO CARRIES THE SNAP - how far the whole block drops to sit on its
     // box's middle (svgSnapY). The rise keeps a growing block where it was composed; the snap
     // says where "composed" is, and the two are one number by the time they reach the dy.
-    var rise = i === 0 ? svgSnapY(room) - svgRise(room, lines.length) * size * lh : size * lh;
+    var rise = i === 0 ? svgSnapY(room) - svgRise(room, lines.length, svgFitLines[el.id]) * size * lh : size * lh;
     t.setAttribute('dy', (rise + (i === 0 ? svgOwnDy(el) : 0)).toFixed(2));
     // MARKED AS OURS, so svgFitValue can read the value back with its spaces intact - and with
     // an operator's breaks, on the lines that start at one.
@@ -2535,12 +2554,14 @@ function svgOwnDy(el) {
 /** HOW FAR A BLOCK OF n LINES HAS TO RISE to stay where it was composed. A block grows downward
  *  from its first baseline, so text drawn in the middle of its box slides down half a step per
  *  gained line and text sitting on the bottom slides a whole step. Top-aligned text was already
- *  composed downward and never moves. */
-function svgRise(room, lines) {
+ *  composed downward and never moves. A block whose drawn place is kept rises by what it gained over
+ *  the lines it was DRAWN on (`drawn`), so a title on two lines at the bottom stands as drawn. */
+function svgRise(room, lines, drawn) {
   var v = room && room.align ? room.align.v : 'top';
   // A block held under another line of its stack grows downward, as a top line does (#3641).
   if (lines < 2 || v === 'top' || (room && room.held)) return 0;
-  return v === 'middle' ? (lines - 1) / 2 : lines - 1;
+  if (v === 'middle') return (lines - 1) / 2;
+  return drawn && room.align.kept ? Math.max(0, lines - drawn.length) : lines - 1;
 }
 
 /** PUT A CENTRED BLOCK BACK ON ITS BOX'S MIDDLE, once, after the ladder has settled.
