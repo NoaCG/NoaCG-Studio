@@ -770,7 +770,8 @@ name and tooltip say the kind and the graphic in words, "Lower third · Hairline
 `⌀` clears, nothing for Hold; `✎` a cue with an operator note, the note in its tooltip and
 accessible name; an amber `⚠` when a data source its graphic follows has a problem, the source
 named in its tooltip, by the rule the header's Data chip uses), and a dim summary (a graphic's first words, "Alexandra Riva"; a server
-item's own name). Then, in the same place on every row so they read down the list: the ON AIR /
+item's own name). Cues of one graphic whose first words are the same show the values in which they differ instead, a
+choice by its label ("Final, lower player"), and the graphic's name when nothing differs (`src/control/cueWords.ts`). Then, in the same place on every row so they read down the list: the ON AIR /
 UP / PVW tag, the clip's length (a column only when the rundown has a server clip), the **slot**
 (`L20`, or `2-10` for a server cue) and the `⋯`. What the old second line carried is moved, never
 dropped - the kind and the graphic's name are the icon's, the note is the ✎'s, the layer is the
