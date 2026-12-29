@@ -61,167 +61,268 @@ export function stageExtraJs(
 }
 
 /**
- * A GRAPHIC CAN BE LOADED BEFORE IT IS ON THE PAGE: a production's Preview loads its frame before
- * the frame has a size, and Program loads one while its monitor is not shown. Nothing has a height
- * then, so the calibration that runs once the fonts are in measured nothing, ended all the same, and
- * the next update held every line to one row: a countdown drawn in the middle of a 400px ring kept
- * 105.6px of it and its digits sat 147px too high.
+ * THE ROOM IS THE DESIGN'S OWN, WHENEVER THE TEXT ARRIVES. The calibration runs once the fonts are
+ * in, and it used to measure whatever was on the page by then. A value sent with the page (OGraf's
+ * load(), a web page file's own values, an output opened again) counted as the design: a long text
+ * kept its full size and took more rows, a short one made the panel smaller, and no later update
+ * put it right (#5140). A graphic loaded while it is not shown had nothing to measure at all, and in
+ * a package whose scripts are files of their own the fonts are "ready" before there is a body, so
+ * every line was held to one row, the example text included (#5142).
  *
- * So the calibration waits for the page, and then measures what it would have measured on time: what
- * the graphic held when its fonts were ready, not what was sent after. A graphic that is on the page when its
- * fonts are in takes the same path as before.
+ * So each panel is copied when the document is ready, after the design's own code has built its
+ * rows and before any value. When the panel says something else by the time it can be measured, the
+ * copy stands in its place for that one measurement, and its reserves go to the same lines of the
+ * real panel. This decides only WHAT is measured: how a line wraps and shrinks is unchanged.
  *
- * The three texts below are also what a graphic saved before this is upgraded with
+ * The two texts below are also what a graphic saved before this is upgraded with
  * (blocks/stageFitUpgrade.ts), so they lean only on what every stored version of the runtime has.
  */
-export const STAGE_HOLD_JS = `// THE CALIBRATION WAITS FOR THE PAGE. A graphic can be loaded while it is not shown, and then no
-// line has a height to measure. What the design held when its fonts were ready is kept (words,
-// rows, and the classes its own code sets from them), and the first pass on the page puts it back
-// for the length of one measurement, so a value sent after that never decides the room.
-var stageHeld = null;            // the calibration still owed, and the content to measure it with
+export const STAGE_DRAWN_JS = `// THE ROOM IS MEASURED FROM THE DESIGN'S OWN WORDS, whenever the operator's arrive. Each panel is
+// copied once the document is ready, before any value is sent. A panel that says something else by
+// the time its fonts are in, or that was not shown until later, is measured by that copy.
+var stageDrawn = [];             // every panel as the design drew it
+var stageHeld = null;            // the calibration still owed, while the graphic is not shown
+var stageMeasuring = false;      // a calibration is running
+var STAGE_KEPT = ['room', 'fill', 'selfh', 'selffill'];
+var STAGE_PINS = ['fontSize', 'maxWidth', 'height', 'minHeight', 'paddingBottom', 'whiteSpace', 'overflowWrap', 'textAlign', 'display', 'webkitBoxOrient', 'webkitLineClamp'];
 
 function stageOnPage() {
   return document.documentElement.getClientRects().length > 0;
 }
 
-// What an element holds: its children (a text set on it is a new text node, a rebuilt row a new
-// element), the attributes a design's stylesheet reads, and for a picture which one it is and
-// whether its slot is open. Not the rest of its style, which the animation owns.
-function stageContentOf(el) {
+function stageWithin(box) {
+  return [box].concat([].slice.call(box.querySelectorAll('*')));
+}
+
+// What the fit has remembered and set on an element.
+function stagePinsOf(el) {
+  var is = { kept: {}, set: {}, rows: el.noacgStageRows || null, any: false };
+  STAGE_KEPT.forEach(function (name) {
+    is.kept[name] = el.getAttribute('data-stage-' + name);
+    if (is.kept[name] !== null) is.any = true;
+  });
+  STAGE_PINS.forEach(function (name) { is.set[name] = el.style[name]; });
+  return is;
+}
+
+function stagePin(el, is) {
+  STAGE_KEPT.forEach(function (name) {
+    if (is && is.kept[name] !== null) el.setAttribute('data-stage-' + name, is.kept[name]);
+    else el.removeAttribute('data-stage-' + name);
+  });
+  var hidden = el.style.display === 'none';
+  STAGE_PINS.forEach(function (name) { el.style[name] = is ? is.set[name] : ''; });
+  if (hidden) el.style.display = 'none';     // a line the operator's values closed stays closed
+  el.noacgStageRows = is ? is.rows : null;
+  el.noacgStageLate = false;
+}
+
+// The attributes a stylesheet reads, for what stands above a panel.
+function stageAttrsOf(el) {
   var attrs = {};
   for (var i = 0; i < el.attributes.length; i++) {
     var name = el.attributes[i].name;
     if (name === 'class' || name === 'hidden' || /^data-(?!stage-)/.test(name)) attrs[name] = el.attributes[i].value;
   }
-  var is = { el: el, nodes: [].slice.call(el.childNodes), attrs: attrs };
-  if (el.tagName === 'IMG') {
-    is.src = el.getAttribute('src');
-    is.display = el.style.display;
-  }
-  return is;
+  return attrs;
 }
 
-// Puts every element from \`from\` to \`to\`, two lists of the same elements, and says if any differed.
-function stageSwapContent(from, to) {
-  var changed = false;
-  for (var i = 0; i < to.length; i++) {
-    var el = to[i].el, name;
-    for (name in from[i].attrs) if (!(name in to[i].attrs)) { el.removeAttribute(name); changed = true; }
-    for (name in to[i].attrs) if (from[i].attrs[name] !== to[i].attrs[name]) { el.setAttribute(name, to[i].attrs[name]); changed = true; }
-    if (from[i].display !== to[i].display) { el.style.display = to[i].display; changed = true; }
-    if (to[i].src !== undefined && el.getAttribute('src') !== to[i].src) {
-      if (to[i].src === null) el.removeAttribute('src');
-      else el.setAttribute('src', to[i].src);
-      changed = true;
-    }
-    if (!to[i].nodes) continue;
-    var same = from[i].nodes.length === to[i].nodes.length;
-    for (var n = 0; same && n < to[i].nodes.length; n++) same = from[i].nodes[n] === to[i].nodes[n];
-    if (same) continue;
-    changed = true;
-    while (el.firstChild) el.removeChild(el.firstChild);
-    for (var k = 0; k < to[i].nodes.length; k++) el.appendChild(to[i].nodes[k]);
-  }
+// Puts them on and says whether any differed.
+function stageSetAttrs(el, attrs) {
+  var now = stageAttrsOf(el), changed = false, name;
+  for (name in now) if (!(name in attrs)) { el.removeAttribute(name); changed = true; }
+  for (name in attrs) if (now[name] !== attrs[name]) { el.setAttribute(name, attrs[name]); changed = true; }
   return changed;
 }
 
-// Called by the calibration itself: true when it has to wait.
-function stageHoldForPage(calibrate) {
-  if (stageOnPage()) return false;
-  var drawn = [];
-  var boxes = stageFitBoxes();
-  for (var b = 0; b < boxes.length; b++) {
-    var els = [boxes[b]].concat([].slice.call(boxes[b].querySelectorAll('*')));
-    for (var k = 0; k < els.length; k++) {
-      var is = stageContentOf(els[k]);
-      if (is.display === 'none') is.src = undefined;   // a closed slot takes no room, whatever is in it
-      drawn.push(is);
-    }
-    // A class above the panel can change its layout too; what else is up there is not the panel's.
-    for (var up = boxes[b].parentElement; up; up = up.parentElement) {
-      var above = stageContentOf(up);
-      above.nodes = null;
-      drawn.push(above);
-    }
-    // A design lets the panel's reserve go when a value changes what the board is (a quiz with
-    // fewer answers). There is none yet, so this stands in for it: gone later means let go.
-    boxes[b].setAttribute('data-stage-room', 'held');
-  }
-  stageHeld = { calibrate: calibrate, drawn: drawn, letGo: [] };
-  // Without this a graphic shown again with no update would stay unmeasured until the next one. It
-  // watches until nothing is owed: a graphic can be hidden again before its fonts are in.
-  if (typeof ResizeObserver === 'function') {
-    var watch = new ResizeObserver(function () {
-      if (stageHeld && stageOnPage()) fitStagedText();
-      if (!stageHeld) watch.disconnect();
+function stageKeepDrawn() {
+  stageDrawn = stageFitBoxes().map(function (box) {
+    var drawn = { box: box, copy: box.cloneNode(true), els: stageWithin(box), above: [], letGo: false };
+    drawn.twins = stageWithin(drawn.copy);
+    drawn.pins = drawn.els.map(stagePinsOf);
+    drawn.twins.forEach(function (twin, i) {
+      twin.stageFitted = drawn.els[i].stageFitted;
+      twin.noacgStageRows = drawn.els[i].noacgStageRows;
+      if (/^(VIDEO|AUDIO)$/.test(twin.tagName)) twin.removeAttribute('autoplay');
+      if (twin.tagName === 'IFRAME') twin.removeAttribute('src');
     });
-    watch.observe(document.documentElement);
-  }
-  return true;
+    // A class above the panel can change its layout too.
+    for (var up = box.parentElement; up; up = up.parentElement) drawn.above.push({ el: up, attrs: stageAttrsOf(up) });
+    // A design lets the panel's reserve go when a value changes what the board is (a quiz with fewer
+    // answers). Not shown it has none yet, so this stands in for it: gone later means let go.
+    if (!box.hasAttribute('data-stage-room')) box.setAttribute('data-stage-room', 'held');
+    return drawn;
+  });
 }
 
-// Called first by every fit: runs the calibration that is owed. True when the fit has nothing left
-// to do: the page is still not there, or the design's own content is all there is.
+// Whether a panel holds anything but what the design drew: other words, another picture, or its
+// rows built again.
+function stageChanged(drawn) {
+  var now = stageWithin(drawn.box);
+  if (drawn.letGo || now.length !== drawn.els.length || drawn.box.textContent !== drawn.copy.textContent) return true;
+  return now.some(function (el, i) {
+    return el !== drawn.els[i] || (el.tagName === 'IMG' && (el.getAttribute('src') !== drawn.twins[i].getAttribute('src')
+      || (el.style.display === 'none') !== (drawn.twins[i].style.display === 'none')));
+  });
+}
+
+function stageRunCalibration(calibrate) {
+  stageMeasuring = true;
+  try { calibrate(); } finally { stageMeasuring = false; stageCalibrated = true; }
+}
+
+// The passes a design lays its own rows out with, which the fit then measures.
+function stageLayRowsOut() {
+  if (typeof fitKeptWords === 'function') fitKeptWords();
+  if (typeof pollLayout === 'function') pollLayout();
+  if (typeof fitBoardRows === 'function') fitBoardRows();
+}
+
+// Measures the copies in the panels' place and hands their reserves over. The operator's panel is
+// back before this returns, whatever happens, and stays rendered meanwhile, so nothing on it
+// starts again. The fit of the operator's own words is the caller's.
+function stageMeasureDrawn(calibrate) {
+  var boxesOf = stageFitBoxes, live = boxesOf(), moving = [], measured = false;
+  stageDrawn = stageDrawn.filter(function (drawn) { return live.indexOf(drawn.box) >= 0; });
+  if (!stageDrawn.length) return stageRunCalibration(calibrate);
+  stageCalibrated = false;                   // the second time round it was already declared over
+  stageMeasuring = true;
+  try {
+    stageDrawn.forEach(function (drawn) {
+      var style = drawn.box.style;
+      drawn.was = { position: style.position, visibility: style.visibility, transition: style.transition };
+      style.transition = 'none';
+      style.position = 'absolute';
+      style.visibility = 'hidden';
+      drawn.box.parentNode.insertBefore(drawn.copy, drawn.box);
+      drawn.above.forEach(function (up) {
+        up.now = stageAttrsOf(up.el);
+        // A class can carry a CSS animation, and putting it back would start that from the top.
+        var running = up.el.getAnimations ? up.el.getAnimations({ subtree: true }) : [];
+        if (stageSetAttrs(up.el, up.attrs)) moving = moving.concat(running.map(function (one) { return { was: one, at: one.currentTime }; }));
+      });
+      // sb22 pairs its columns for long names; it is measured on one row of them.
+      drawn.twins.forEach(function (twin) { if (twin.classList) twin.classList.remove('scoreboard-podiums-paired'); });
+    });
+    stageFitBoxes = function () { return stageDrawn.map(function (drawn) { return drawn.copy; }); };
+    stageLayRowsOut();
+    stageRunCalibration(calibrate);
+    measured = true;
+  } catch (e) {
+    if (window.console) console.error(e);
+  } finally {
+    stageFitBoxes = boxesOf;
+    stageMeasuring = false;
+    stageCalibrated = true;
+    stageDrawn.forEach(function (drawn) {
+      if (drawn.copy.parentNode) drawn.copy.parentNode.removeChild(drawn.copy);
+      drawn.above.forEach(function (up) { if (up.now) stageSetAttrs(up.el, up.now); });
+      drawn.box.style.position = drawn.was.position;
+      drawn.box.style.visibility = drawn.was.visibility;
+    });
+    stageGoOn(moving);
+    stageDrawn.forEach(function (drawn) { drawn.box.style.transition = drawn.was.transition; });
+  }
+  var lines = stagedLines();
+  stageDrawn.forEach(function (drawn) {
+    // A measurement that failed leaves what was measured when the document was ready.
+    var pins = measured ? drawn.twins.map(stagePinsOf) : drawn.pins;
+    stageWithin(drawn.box).forEach(function (el, i) {
+      if (!i) return;
+      var is = pins[drawn.els.indexOf(el)] || null;
+      // A row built since has no reserve, as one built after the calibration has none.
+      if ((is && is.any) || stagePinsOf(el).any || lines.indexOf(el) >= 0) stagePin(el, is);
+    });
+    var room = drawn.letGo ? null : pins[0].kept.room;
+    if (room === null) drawn.box.removeAttribute('data-stage-room');
+    else drawn.box.setAttribute('data-stage-room', room);
+    drawn.box.style.minHeight = room === null ? '' : pins[0].set.minHeight;
+  });
+  stageLayRowsOut();
+  if (typeof repairPodiumRows === 'function') setTimeout(repairPodiumRows, 0);
+}
+
+// CSS animations that a class put back has started again go on from where they were.
+function stageGoOn(moving) {
+  moving.forEach(function (one) {
+    var target = one.was.effect && one.was.effect.target;
+    if (!target || !one.was.animationName) return;
+    target.getAnimations({ subtree: true }).forEach(function (now) {
+      if (now !== one.was && now.animationName === one.was.animationName && now.effect.target === target
+        && now.effect.pseudoElement === one.was.effect.pseudoElement) now.currentTime = one.at;
+    });
+  });
+}
+
+// Runs the calibration once the document is ready and the fonts its text asked for are in.
+function stageWhenReady(calibrate) {
+  var parsed = document.readyState !== 'loading', early = false;
+  function measure() {
+    if (!parsed) { early = true; return; }   // no body yet: there is nothing to measure
+    if (!stageOnPage()) return stageOwe(calibrate);
+    if (!early && !stageDrawn.some(stageChanged)) return stageRunCalibration(calibrate);
+    stageMeasureDrawn(calibrate);
+    fitStagedText();
+  }
+  if (parsed) stageKeepDrawn();
+  else {
+    document.addEventListener('DOMContentLoaded', function () {
+      parsed = true;
+      stageKeepDrawn();
+      if (early) document.fonts.ready.then(measure);
+    });
+  }
+  document.fonts.ready.then(measure);
+}
+
+function stageOwe(calibrate) {
+  stageHeld = calibrate;
+  // Without this a graphic shown again with no update would stay unmeasured until the next one. It
+  // watches until nothing is owed: a graphic can be hidden again before its fonts are in.
+  if (typeof ResizeObserver !== 'function') return;
+  var watch = new ResizeObserver(function () {
+    if (stageHeld && stageOnPage()) fitStagedText();
+    if (!stageHeld) watch.disconnect();
+  });
+  watch.observe(document.documentElement);
+}
+
+// Called first by every fit: runs the calibration that is owed. True while the page is not there.
 function stageStillHeld() {
-  var held = stageHeld;
-  if (!held) return false;
+  if (stageMeasuring) return false;
+  // Seen before this fit reserves again, so a quiz that went from four answers to two and back counts.
+  stageDrawn.forEach(function (drawn) { if (!drawn.box.hasAttribute('data-stage-room')) drawn.letGo = true; });
+  var owed = stageHeld;
+  if (!owed) return false;
   if (!stageOnPage()) return true;
   stageHeld = null;
-  // What a pass in the substitute face left on the lines goes first, on the typed rows too.
-  var lines = stagedLines();
-  var hidden = lines.filter(function (line) { return line.style.display === 'none'; });
-  for (var l = 0; l < lines.length; l++) {
-    ['room', 'fill', 'selfh', 'selffill'].forEach(function (kept) { lines[l].removeAttribute('data-stage-' + kept); });
-    ['fontSize', 'maxWidth', 'height', 'whiteSpace', 'overflowWrap', 'textAlign', 'display'].forEach(function (set) { lines[l].style[set] = ''; });
-  }
-  stageFitBoxes().forEach(function (box) {
-    if (!box.hasAttribute('data-stage-room')) held.letGo.push(box);
-  });
-  // Everything is read before anything moves, so an element that changed parents finds its way back.
-  var typed = held.drawn.map(function (was) {
-    var now = stageContentOf(was.el);
-    if (!was.nodes) now.nodes = null;
-    return now;
-  });
-  var changed = stageSwapContent(typed, held.drawn);
-  stageCalibrated = false;       // the second time round it was already declared over
-  try {
-    held.calibrate();
-  } finally {
-    stageSwapContent(held.drawn, typed);     // whatever happens, the operator's content is what shows
-    hidden.forEach(function (line) { line.style.display = 'none'; });
-  }
-  // The operator's board is not the one just measured, so its own height is reserved next.
-  held.letGo.forEach(function (box) { box.removeAttribute('data-stage-room'); box.style.minHeight = ''; });
-  // A long board's rows were never fitted either (competition/results), and that goes before the text.
-  if (typeof fitBoardRows === 'function') fitBoardRows();
+  stageMeasureDrawn(owed);
   // A hidden page fetches no fonts, so they may start only now. This measurement is then the
   // substitute's, and the calibration is owed once more when they are in. The timeout lets the
   // late-face refit below run first: it clears reserves, and the calibration must come after.
   if (document.fonts && document.fonts.status === 'loading') {
-    stageHeld = held;
+    stageHeld = owed;
     document.fonts.ready.then(function () { setTimeout(function () { if (stageHeld) fitStagedText(); }, 0); });
   }
-  return !changed && !held.letGo.length;
+  return false;
 }
 
 `;
 
-/** The fit's opening, before the wait and with it. */
+/** The fit's opening, as it was first and as it is. */
 export const STAGE_FIT_HEAD_V1 = `function fitStagedText() {
   var lines = stagedLines();
 `;
-export const STAGE_FIT_HEAD_V2 = `${STAGE_HOLD_JS}function fitStagedText() {
+export const STAGE_FIT_HEAD = `${STAGE_DRAWN_JS}function fitStagedText() {
   if (stageStillHeld()) return;
   var lines = stagedLines();
 `;
 
-/** The calibration's opening, before the wait and with it. */
+/** The calibration's opening, as it was first and as it is. */
 export const STAGE_READY_V1 = `  document.fonts.ready.then(function () {
     // Re-measure from scratch: the reserve taken against the fallback face is not this design's.
 `;
-export const STAGE_READY_V2 = `  document.fonts.ready.then(function stageCalibrate() {
-    if (stageHoldForPage(stageCalibrate)) return;
+export const STAGE_READY = `  stageWhenReady(function stageCalibrate() {
     // Re-measure from scratch: the reserve taken against the fallback face is not this design's.
 `;
 
@@ -359,7 +460,7 @@ function stagedLines() {
   return out;
 }
 
-${STAGE_FIT_HEAD_V2}  // Every line back to its design size first: a line fitted beside a neighbour that still had its last
+${STAGE_FIT_HEAD}  // Every line back to its design size first: a line fitted beside a neighbour that still had its last
   // size found another width than it would find next time, and the same names took one row on one
   // update and two on the next.
   for (var k = 0; k < lines.length; k++) stageDesignSize(lines[k]);
@@ -897,7 +998,7 @@ if (document.readyState === 'loading') {
   fitStagedText();
 }
 if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
-${STAGE_READY_V2}    // EVERY remembered number goes, not just the reserve - a sample-fill or a drawn-box height
+${STAGE_READY}    // EVERY remembered number goes, not just the reserve - a sample-fill or a drawn-box height
     // measured against the fallback is the fallback's, by exactly the same argument.
     var lines = stagedLines();
     for (var i = 0; i < lines.length; i++) {
