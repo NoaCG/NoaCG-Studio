@@ -12,7 +12,7 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls05: TemplateVariant = defineVariant(
@@ -156,6 +156,11 @@ ${slot(o, 1, 'lower-third-title')}${subBar}
 .lower-third-subbar > .lower-third-mask {
   display: flex;                    /* keeps each credit's mask hugging its own text */
   min-width: 0;                     /* …and lets it shrink rather than push the rail wide */
+}
+
+${emptiedLinesCss(['.lower-third-subbar'])}
+.lower-third-mask:has(> .lower-third-extra:empty) + .lower-third-mask > .lower-third-hostrole::before {
+  display: none;                    /* no host name, nothing to separate */
 }`,
       hasAccent: true,
     };

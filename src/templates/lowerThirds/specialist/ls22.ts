@@ -13,7 +13,7 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls22: TemplateVariant = defineVariant(
@@ -136,7 +136,9 @@ ${partyChip}      </div>
   background: var(--accent);        /* the party colour, filled */
   color: var(--accent-ink);         /* the family's ink for text ON accent */
   white-space: nowrap;              /* a party name chip never breaks mid-word */
-}`,
+}
+
+${emptiedLinesCss(['.lower-third-footrow'])}`,
       hasAccent: true,
     };
   },

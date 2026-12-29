@@ -193,13 +193,15 @@ Not Opened, because the file was downloaded and Apple has not checked it. The fi
 
 1. Press **Done**. Do not press **Move to Trash**: that throws the launcher away.
 2. Open **System Settings → Privacy & Security** and scroll down to **Security**. Press **Open
-   Anyway** beside "${launchers.command}" (if the button there says **Open**, press that first), and
-   confirm with the password you log in to the Mac with. The button is there for about an hour after
-   a double-click; if it is gone, double-click the launcher again.
-3. If macOS then asks to install the command line developer tools, press **Install**, wait until it
+   Anyway** beside "${launchers.command}". The button is there for about an hour after a
+   double-click; if it is gone, double-click the launcher again.
+3. A second window asks once more. Press **Open Anyway** there too (**Open** on an older macOS), and
+   confirm with the password you log in to the Mac with. Terminal opens, and then the page you
+   operate from.
+4. If macOS then asks to install the command line developer tools, press **Install**, wait until it
    is ready and double-click the launcher again. They bring python3, which the launcher runs on, and
    need the internet this one time.
-4. If macOS asks whether Terminal may read the folder the package is in, press **Allow**.
+5. If macOS asks whether Terminal may read the folder the package is in, press **Allow**.
 
 From then on a double-click starts it. A package you download later is asked about again.
 

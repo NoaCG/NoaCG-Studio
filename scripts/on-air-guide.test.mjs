@@ -80,7 +80,7 @@ test('the guide says how to start the launcher on a Mac before anything needs it
     assert.ok(section.includes(`"${name}"`), name);
     assert.match(section, /Press \*\*Done\*\*\. Do not press \*\*Move to Trash\*\*/);
     assert.match(section, /System Settings → Privacy & Security[\s\S]*\*\*Open\s+Anyway\*\*/);
-    assert.match(section, /password you log in[\s\S]*about an hour after\s+a double-click/);
+    assert.match(section, /about an hour after a\s+double-click[\s\S]*A second window asks once more[\s\S]*password you log in/);
     assert.ok(!guide.includes('macOS note'));
     assert.ok(!/—/.test(section), 'no em dashes in the section');
   }

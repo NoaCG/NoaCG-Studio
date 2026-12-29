@@ -9,6 +9,7 @@
 // the save rather than guessing (G5 section 3).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as readLog from '../src/backend/readLog.ts';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -78,6 +79,7 @@ function harness({ state, inParts = false }) {
     './supabase': { hasSession: async () => true, getSupabase: async () => ({ rpc, from, storage }) },
     './teams': {},
     './assets': assets,
+    './readLog': readLog,
     './pacing': pacing,
     './partialWrites': { partialWritesOn: async () => inParts, unitPace: async () => {}, noteWritten: () => {} },
     './unitPatch': unitPatch,

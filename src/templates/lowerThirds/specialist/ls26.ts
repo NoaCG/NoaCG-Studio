@@ -11,7 +11,7 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls26: TemplateVariant = defineVariant(
@@ -127,7 +127,9 @@ ${slot(o, 2, 'lower-third-extra')}
   font-family: var(--font-numeric);  /* a face whose digits are all one width */
   color: var(--label-color);        /* the family's label color */
   margin-top: calc(18px * var(--scale));  /* the stage line is its own beat */
-}`,
+}
+
+${emptiedLinesCss(['.lower-third-trackrow'])}`,
     hasAccent: true,
   }),
 );

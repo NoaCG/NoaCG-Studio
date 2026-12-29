@@ -207,14 +207,17 @@ test('Update in the dock sends the text saved on the production page to the cue 
     for (const f of air.frames()) if (await f.locator('#much1').count().catch(() => 0)) return f.locator('body').innerText();
     return '';
   };
+  /** With what the dock says of its last press, so a failure tells a refusal from a lost one. */
+  const onAir = async () => `${await names()}\nThe dock's line: ${await line(dock).textContent()}`;
   const before = await save({ f0: 'TAPPARA' });
   expect(before.f0).not.toBe('TAPPARA');
+  await expect(says).toHaveText('A changed text waits', { timeout: 60_000 });
   await expect(says).toContainText('TAPPARA', { timeout: 60_000 });
   expect(await names(), 'nothing goes by itself').not.toContain('TAPPARA');
   const y = await takeTop(dock);
   await expect(press).toBeEnabled();
   await press.click();
-  await expect.poll(names).toContain('TAPPARA');
+  await expect.poll(onAir).toContain('TAPPARA');
   await expect(says).toHaveText('No changed text to send', { timeout: 15_000 });
   expect(await takeTop(dock)).toBe(y);
 
@@ -227,15 +230,31 @@ test('Update in the dock sends the text saved on the production page to the cue 
   await expect(says).toContainText('KALPA', { timeout: 60_000 });
   await expect(press).toBeEnabled();
   await goalOf(dock).click();
-  await press.click();
-  await expect.poll(names).toContain('KALPA');
+  await expect(dock.locator('.pd-card-value').first()).toHaveText('1');
+  // The goal's own save makes the figures agree. The text still waits, its button did not go grey (#5053), and
+  // the press goes at once: a click that waits for the button would hide one that did.
+  await expect.poll(() => dock.evaluate(async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)?.cues?.find((c) => c.values.f0 === 'KALPA')?.values.f1, id), { intervals: [50] }).toBe('1');
+  expect(await dock.evaluate(() => [document.querySelector('[data-testid="dock-update-says"]')!.textContent, document.querySelector<HTMLButtonElement>('[data-testid="dock-update-press"]')!.disabled])).toEqual([expect.stringContaining('KALPA'), false]);
+  await press.click({ timeout: 2_000 });
+  await expect.poll(onAir).toContain('KALPA');
   await expect.poll(() => scoreOn(air)).toBe('1');
   await save({ f1: '1', f0: 'ILVES' });
   await expect(says).toContainText('ILVES', { timeout: 60_000 });
 
+  // Nothing is known of air while the way is closed, and the name never reads as gone.
+  await expect(press).toBeEnabled();
   await dock.context().setOffline(true);
   await expect(press).toBeDisabled();
+  await expect(says).toHaveText('Cannot see what is on air');
+  await dock.evaluate(() => {
+    const said: string[] = ((window as unknown as { __said: string[] }).__said = []);
+    new MutationObserver(() => said.push(document.querySelector('[data-testid="dock-update-says"]')!.textContent!)).observe(document.querySelector('[data-testid="dock-update"]')!, { subtree: true, childList: true, characterData: true });
+  });
   await dock.context().setOffline(false);
+  await expect(press).toBeEnabled({ timeout: 60_000 });
+  const said = await dock.evaluate(() => (window as unknown as { __said: string[] }).__said);
+  expect(said).toContain('A changed text waits');
+  expect(said).not.toContain('No changed text to send');
 
   // Cut off, an Update ends unconfirmed, never comes late, and stands in no Out's way.
   await dock.route('**/rest/v1/rpc/**', (route) => route.abort());
