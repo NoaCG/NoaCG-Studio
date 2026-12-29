@@ -62,6 +62,8 @@ test('the cues of a graphic for the screen, and what each puts on the picture', 
   assert.deepEqual(valuesOfCue(rundown, 'Name', 0, own), { f0: 'Anna\nVirtanen', f1: 'Kettula', f4: '7', f6: 'a', f7: 'b' });
   assert.deepEqual(valuesOfCue(rundown, 'Name', 2, own), { ...own, f1: 'Kettula' });
   assert.deepEqual(valuesOfCue({ cues: rundown.cues }, 'Name', 1, own), { ...own, f0: 'Lina\u202E' });
+  // A list of plain values has a line for each, as in Studio.
+  assert.equal(valuesOfCue({ ...rundown, data: { news: ['First', 2] }, bindings: { Name: { f0: ' news ' } } }, 'Name', 0, own).f0, 'First\n2');
   assert.deepEqual([valuesOfCue(rundown, 'Name', 3, own), valuesOfCue(null, 'Name', 0, own)], [null, null]);
 });
 

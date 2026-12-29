@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { writeWhole } from './history.mjs';
-import { deliveredDuration, deliveredProduction, DURATION_RULE, handoverRows, midiDataNames, readDeliveredData, readDeliveredSheets, readDevices, readHandover, readShowRow, resolveHandover, SHOW_ROW_KINDS, STUDIO_KEYS } from './shared/studio.mjs';
+import { deliveredDuration, deliveredProduction, DURATION_RULE, handoverRows, midiDataNames, readDeliveredData, readDeliveredSheets, readDevices, readHandover, readShowRow, resolveBindings, resolveHandover, SHOW_ROW_KINDS, STUDIO_KEYS } from './shared/studio.mjs';
 
 /** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
  *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
@@ -112,8 +112,8 @@ export function valuesOfCue(rundown, title, at, own) {
   const row = cuesFor(rundown, title)[at];
   if (!row) return null;
   const paths = Object.entries(isRecord(rundown.bindings) ? rundown.bindings : {}).find(([one]) => one.trim() === text(title))?.[1];
-  const shared = Object.entries(isRecord(paths) ? paths : {}).map(([field, one]) => [field, String(one).trim().split('.').reduce((in_, key) => (Object.hasOwn(Object(in_), key) ? in_[key] : undefined), rundown.data)]);
-  const said = [...Object.entries(isRecord(row.values) ? row.values : {}), ...shared].filter(([field, value]) => Object.hasOwn(own, field) && ['string', 'number', 'boolean'].includes(typeof value));
+  const { shared = {} } = resolveBindings(rundown.data, { shared: isRecord(paths) ? paths : {} });
+  const said = [...Object.entries(isRecord(row.values) ? row.values : {}), ...Object.entries(shared)].filter(([field, value]) => Object.hasOwn(own, field) && ['string', 'number', 'boolean'].includes(typeof value));
   return { ...own, ...Object.fromEntries(said.map(([field, value]) => [field, String(value)])) };
 }
 
