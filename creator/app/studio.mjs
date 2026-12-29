@@ -428,7 +428,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
   const mayChange = async () => {
     const waits = await waitsIn();
-    if (waits !== null) throw new Error(`Studio has not confirmed an adding from “${waits}” yet. Open that project and press “Add to Studio” first.`);
+    if (waits !== null) throw new Error(`Studio has not confirmed an adding from “${waits}” yet. Open that project and press “Export” first.`);
   };
   /** The sign-in that waits in the browser. An adding gives it up, since it would take the account away in the middle, and so does a sign-out. */
   let login = null;
@@ -443,9 +443,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     /** Before the window closes. */
     end: () => drawing?.stop.abort(),
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, spx, drawing: drawing && { graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
+    also: () => ({ studio: able, unsettled: Boolean(bench.project && pendingOf(bench.project)), spx, drawing: drawing && { graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
     actions: {
-      /** Who is signed in. The address goes to the list below “Add to Studio” and nowhere else. `waits`: the project whose
+      /** Who is signed in. The address goes to the panel of “Export” and nowhere else. `waits`: the project whose
        *  adding has no answer yet, so the account stays until it has one. */
       account: async () => {
         const { mark = null, ...told } = await studio.account();

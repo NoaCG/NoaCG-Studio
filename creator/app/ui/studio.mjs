@@ -1,7 +1,8 @@
-// "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
-// NoaCG Studio hears of the graphics only after the press.
+// "Export": a panel below its button, with a place for everything that a graphic or the show can go to. For NoaCG Studio
+// it says what will be added and where, and then does it. Studio hears of the graphics only after the press.
 import { by, draft, make } from './dom.mjs';
-import { drawWayOut } from './elsewhere.mjs';
+import { drawWayOut, kindOf } from './elsewhere.mjs';
+import { drawPlaces, isOpen, openPlace, startPlaces } from './places.mjs';
 
 const UP = 'Move up';
 const DOWN = 'Move down';
@@ -18,6 +19,8 @@ let upright = false; // the shape of the graphic on the picture: each shape has 
 let where = null;
 let last = null; // where the graphics of this shape went last
 let listing = 0; // only the last list of rundowns is shown
+let asking = false; // whether Studio was asked since the panel opened
+let rolled = 0; // how far the list of cues was moved. It is drawn again after each press in it
 
 const shaped = (one) => one.height > one.width;
 /** Those that Studio can take. One that was made elsewhere stays here. */
@@ -27,7 +30,10 @@ const say = (...lines) => {
   const place = by('studioplan');
   // What stands below it does not jump away under the mouse while the answer is on its way.
   place.style.minHeight = lines[0]?.className === 'now' ? `${place.offsetHeight}px` : '';
+  rolled = place.querySelector('ol')?.scrollTop ?? rolled;
   place.replaceChildren(...lines.flat().filter(Boolean));
+  const cues = place.querySelector('ol');
+  if (cues) cues.scrollTop = rolled;
 };
 const line = (text, props = {}) => make('p', props, text);
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -310,6 +316,7 @@ async function add(id, isNew) {
 }
 
 function drawResult(result, isNew) {
+  if (result?.ok) used('studio');
   if (typeof result?.unconfirmed === 'object') return drawUnconfirmed(result.unconfirmed);
   if (result?.done) return say(line(`Updated: ${list(result.done)}`), (result.notes ?? []).map((note) => line(note)), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => (where ? look() : opened()), false));
@@ -409,6 +416,7 @@ function choose(kind, one, draws = true) {
   by('rundowns').hidden = true;
   asked += 1;
   say();
+  rolled = 0;
   if (kind === 'new' && by('studiowhere').contains(document.activeElement)) by('production').select();
   if (draws) void drawBefore();
 }
@@ -432,13 +440,18 @@ function drawRundowns({ rundowns, more, problem }) {
   );
 }
 
+/** The next time the panel opens where something went last. */
+const used = (place) => { if (view.place !== place) void act('place', place); };
+
 /** A file is written where the person says. */
-const exported = async (button, ...what) => {
-  button.disabled = true;
+const exported = async (place, ...what) => {
+  by(place).disabled = true;
   by('saved').textContent = '';
   const file = await act(...what);
-  button.disabled = false;
-  if (file) by('saved').textContent = `Saved as ${file}`;
+  by(place).disabled = false;
+  if (!file) return;
+  if (isOpen(place)) by('saved').textContent = `Saved as ${file}`;
+  if (place !== 'asitcame') used(place);
 };
 
 // ── A stinger ──
@@ -460,12 +473,8 @@ function redraw(place, children) {
 const button = (id, ...rest) => Object.assign(action(...rest), { id });
 
 function drawSting() {
-  const form = by('sting');
-  const mine = sting?.of === which();
-  by('stinger').hidden = !mine;
-  if (!mine) form.hidden = true;
-  by('stinger').ariaExpanded = String(!form.hidden);
-  if (form.hidden) return;
+  drawPlaces(can, graphic?.elsewhere && kindOf(graphic));
+  if (!can('stinger')) return;
   const pick = (id, label, options, value, onchange) => make('label', {}, label, make('select', { id, ariaLabel: label, disabled: Boolean(view.drawing), onchange: ({ target }) => { onchange(target.value); told = null; drawSting(); } }, options.map(([one, name]) => make('option', { value: one, selected: one === value }, name))));
   const { rates } = sting.programs.find(({ id }) => id === sting.program);
   redraw(by('stingset'), [
@@ -492,6 +501,25 @@ function drawSting() {
 }
 
 const drawingNow = () => `Drawing${isDrawn() ? '' : ` “${view.drawing.title}”`}…${view.drawing.frames ? ` ${view.drawing.frames} frames` : ''}`;
+
+/** What there is to export now, by the name of its place. */
+const can = (place) => {
+  const own = ours().length > 0;
+  if (place === 'studio') return own || view.graphics.length > 0;
+  if (place === 'asitcame') return Boolean(graphic?.elsewhere);
+  if (place === 'spx') return own && view.spx;
+  if (place === 'pack') return own;
+  if (place === 'stinger') return sting?.of === which();
+  return own && !graphic?.elsewhere;
+};
+
+/** Where the panel opens: at what waits for the person, else where something went last, else at Studio. */
+function first() {
+  if (view.unsettled) return 'studio';
+  if (can('stinger') && (isDrawn() || (told?.of === which() && told.short))) return 'stinger';
+  if (can(view.place) && (view.place !== 'studio' || ours().length)) return view.place;
+  return graphic?.elsewhere ? 'asitcame' : 'studio';
+}
 
 /** Beside the button of the list, so that it can be seen and stopped wherever the person is. */
 function drawProgress() {
@@ -549,14 +577,22 @@ async function stings() {
 export function startStudio(ask) {
   act = ask;
   const list = by('studio');
+  startPlaces((place) => {
+    by('saved').textContent = '';
+    // Nobody who only wants a file is told to sign in, and Studio is not asked for them either.
+    if (place !== 'studio' || asking) return;
+    asking = true;
+    void opened();
+  });
   // The choice is not there from the first moment, only once it is known who is signed in.
   list.addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') forget(); });
   list.addEventListener('toggle', ({ newState }) => {
-    by('saved').textContent = by('signed').textContent = '';
+    by('signed').textContent = '';
+    asking = false;
     if (newState !== 'open') { asked += 1; return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
-    void opened();
+    openPlace(first());
     void drawWayOut(graphic);
     void stings();
   });
@@ -570,13 +606,12 @@ export function startStudio(ask) {
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
-  for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? ours()[0]).name));
-  by('asitcame').addEventListener('click', () => exported(by('asitcame'), 'asitcame', graphic.name));
-  by('spx').addEventListener('click', () => exported(by('spx'), 'spx', upright));
-  by('stinger').addEventListener('click', () => { by('sting').hidden = !by('sting').hidden; drawSting(); });
+  for (const [place, what] of [['still', 'still'], ['ograf', 'ograf'], ['casparcg', 'ograf']]) by(place).addEventListener('click', () => exported(place, what, chosen().name));
+  by('asitcame').addEventListener('click', () => exported('asitcame', 'asitcame', graphic.name));
+  by('spx').addEventListener('click', () => exported('spx', 'spx', upright));
   by('sting').addEventListener('submit', (event) => { event.preventDefault(); void saveSting(); });
   by('drawing').querySelector('button').addEventListener('click', () => act('stopstinger'));
-  by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
+  by('pack').addEventListener('click', () => exported('pack', 'pack'));
 }
 
 /** @param {object} next what the program shows
@@ -588,12 +623,11 @@ export function drawStudio(next, current) {
   const has = (tall) => ours().some((one) => shaped(one) === tall);
   const shape = graphic && !graphic.elsewhere ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false);
   if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; forget(); }
-  for (const what of ['still', 'ograf']) by(what).hidden = Boolean(graphic?.elsewhere) || !ours().length;
-  by('pack').hidden = !ours().length;
+  for (const which of by('place').querySelectorAll('.which')) which.textContent = chosen() ? `“${chosen().title}”` : '';
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;
   by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
-  by('spx').hidden = !view.spx || !ours().length;
+  drawPlaces(can, graphic?.elsewhere && kindOf(graphic));
   const draws = JSON.stringify([view.drawing, which()]);
   if (draws !== drew) { drawSting(); drawProgress(); }
   drew = draws;

@@ -84,8 +84,8 @@ export class Workbench {
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
    *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
-   *  that turned out to have no auto mode on this computer. */
-  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, look: null, noAuto: {} };
+   *  that turned out to have no auto mode on this computer. `place`: where something went last from "Export". */
+  #choices = { auto: true, pays: {}, messages: true, sounds: true, building: true, look: null, place: null, noAuto: {} };
   #keeping = Promise.resolve();
 
   /**
@@ -142,6 +142,7 @@ export class Workbench {
       sounds: this.#choices.sounds,
       // Which drawing stands on the canvas while an agent works, or none.
       building: this.#choices.building && (open?.look ?? this.#choices.look ?? LOOKS[0]),
+      place: this.#choices.place,
       agents: this.#agents.map((one) => {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
@@ -358,6 +359,8 @@ export class Workbench {
 
   /** Whether small messages come, or sounds, when an agent is done or waits, and whether the canvas moves while it works. */
   async setNews(what, on) { if (['messages', 'sounds', 'building'].includes(what)) await this.#choose({ [what]: on }); }
+
+  async setPlace(place) { await this.#choose({ place }); }
 
   /** A new graphic gets another drawing than the one before it, in whatever project that was. */
   #nextLook(open) {
