@@ -433,6 +433,32 @@ test('R7: a lost Take stays owed when an Update of its graphic lands; an Out of 
   assert.equal(debts.landed([{ graphic: 'bug', msg: { t: 'play' } }])(shown), null);
 });
 
+test('a press that left nothing on air and nothing here is not owed; its notice stays until its graphic is taken again (#5062)', () => {
+  const debts = createSendDebts();
+  const shown = 'Take was not sent.';
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'a' } }], shown, 1, true);
+  assert.equal(debts.owed(), 0);
+  assert.equal(debts.landed([{ graphic: 'other', msg: { t: 'play' } }], 2)(shown), shown, 'another graphic says nothing of it');
+  assert.equal(debts.landed([{ graphic: 'g', msg: { t: 'play' } }], 3)(shown), null);
+  // One that is owed beside it stays owed.
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'b' } }], 'may have reached air', 4);
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'c' } }], shown, 5, true);
+  assert.equal(debts.owed(), 1);
+  // Its Take may be up: named until its row is heard or an Out landed. A dropped one, an Update and an Out are not.
+  assert.deepEqual(debts.owedTakes(), ['g']);
+  debts.failed([{ graphic: 'h', msg: { t: 'play', oid: 'd' } }], 'dropped', 6, true);
+  debts.failed([{ graphic: 'i', msg: { t: 'update', oid: 'e' } }], 'failed', 7);
+  debts.failed([{ graphic: 'j', msg: { t: 'stop', oid: 'f' } }], 'failed', 8);
+  assert.deepEqual(debts.owedTakes(), ['g']);
+  debts.landed([{ graphic: 'g', msg: { t: 'stop' } }], 9);
+  assert.deepEqual(debts.owedTakes(), []);
+  // Refused by the server: this monitor still shows it, so its Out stays offered until one lands or its row comes.
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'k' } }], 'refused', 10);
+  assert.deepEqual(debts.owedTakes(), ['g']);
+  debts.heard([{ graphic: 'g', msg: { t: 'play', oid: 'k' } }]);
+  assert.deepEqual(debts.owedTakes(), []);
+});
+
 test('R7: a failed Update is paid by a later landed Update of its graphic, as today', () => {
   const debts = createSendDebts();
   debts.failed([{ graphic: 'score', msg: { t: 'update', data: {} } }], 'Update failed.');
