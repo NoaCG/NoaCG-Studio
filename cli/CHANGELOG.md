@@ -10,7 +10,7 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.26.0 - 2026-12-29
 
 - **Your Photoshop file becomes a graphic with its layers.** `noacg psd design.psd --out design` writes an SVG with the
   same layers, names and groups, ready for `noacg scaffold --svg`. Texts in one style stay text, so they become fields;
