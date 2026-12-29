@@ -207,6 +207,8 @@ test('Update in the dock sends the text saved on the production page to the cue 
     for (const f of air.frames()) if (await f.locator('#much1').count().catch(() => 0)) return f.locator('body').innerText();
     return '';
   };
+  /** With what the dock says of its last press, so a failure tells a refusal from a lost one. */
+  const onAir = async () => `${await names()}\nThe dock's line: ${await line(dock).textContent()}`;
   const before = await save({ f0: 'TAPPARA' });
   expect(before.f0).not.toBe('TAPPARA');
   await expect(says).toContainText('TAPPARA', { timeout: 60_000 });
@@ -214,7 +216,7 @@ test('Update in the dock sends the text saved on the production page to the cue 
   const y = await takeTop(dock);
   await expect(press).toBeEnabled();
   await press.click();
-  await expect.poll(names).toContain('TAPPARA');
+  await expect.poll(onAir).toContain('TAPPARA');
   await expect(says).toHaveText('No changed text to send', { timeout: 15_000 });
   expect(await takeTop(dock)).toBe(y);
 
@@ -227,8 +229,12 @@ test('Update in the dock sends the text saved on the production page to the cue 
   await expect(says).toContainText('KALPA', { timeout: 60_000 });
   await expect(press).toBeEnabled();
   await goalOf(dock).click();
-  await press.click();
-  await expect.poll(names).toContain('KALPA');
+  // The goal is answered and the figures agree. The text still waits, its button never went grey (#5053), and
+  // the press goes at once: a click that waits for the button would hide one that did.
+  await expect(dock.locator('.pd-card-value').first()).toHaveText('1');
+  expect(await dock.evaluate(() => [document.querySelector('[data-testid="dock-update-says"]')!.textContent, document.querySelector<HTMLButtonElement>('[data-testid="dock-update-press"]')!.disabled])).toEqual([expect.stringContaining('KALPA'), false]);
+  await press.click({ timeout: 1_000 });
+  await expect.poll(onAir).toContain('KALPA');
   await expect.poll(() => scoreOn(air)).toBe('1');
   await save({ f1: '1', f0: 'ILVES' });
   await expect(says).toContainText('ILVES', { timeout: 60_000 });
