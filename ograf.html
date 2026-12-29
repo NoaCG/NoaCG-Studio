@@ -98,7 +98,7 @@
       }
       button.act:disabled { opacity: .4; cursor: default; }
       .example .note { margin: 0; }
-      .example .note:empty { display: none; }
+      .example .note:empty { min-height: 0; margin-top: -12px; }
       .example ol {
         margin: 18px 0 0; padding: 0; list-style: none; counter-reset: step;
         display: grid; gap: 14px 26px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
@@ -154,7 +154,7 @@
           <li><strong>Download it.</strong> The name and title above become its starting values.</li>
           <li><strong>Upload the zip</strong> to an OGraf server, such as SuperFly.tv's free
             <a href="https://github.com/SuperFlyTV/ograf-server" rel="noreferrer">OGraf server</a>,
-            and open the server's output page in OBS, vMix or CasparCG.</li>
+            and open the server's output page in the program that puts graphics on air.</li>
           <li><strong>Play, update and clear it</strong> from the server's control page or your own
             controller. For the next guest, send a new name. You don't download it again.</li>
         </ol>

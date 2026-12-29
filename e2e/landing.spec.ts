@@ -1,4 +1,4 @@
-// covers: src/landing/**, index.html, obs-scoreboard.html, src/site-chrome.css, scripts/site-nav.mjs
+// covers: src/landing/**, index.html, obs-scoreboard.html, casparcg.html, sofie.html, src/site-chrome.css, scripts/site-nav.mjs
 // focus
 //
 // The public docs home (docs.html + src/docs/, docs/AGENT_CLI.md's landing half).

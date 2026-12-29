@@ -141,16 +141,11 @@
         </p>
         <p>
           A caption that came on with its part: with the demo blueprints as they are, the new name
-          does not reach the screen. It did after we added this to the show style in
-          <code>packages/blueprints/src/base/showstyle/manifest.ts</code>:
+          does not reach the screen. The show style's blueprints decide this, in a function named
+          <code>syncIngestUpdateToPartInstance</code>. Whoever maintains them can add it. The same
+          function must then also remove a next part that was deleted from the rundown, or Sofie
+          keeps it as Next.
         </p>
-        <pre><code>syncIngestUpdateToPartInstance: (context, existing, newData) =&gt; {
-  for (const piece of newData.pieceInstances) {
-    if (!piece.piece.sourceLayerId.startsWith('ograf_')) continue
-    if (!existing.pieceInstances.some((p) =&gt; p._id === piece._id)) continue
-    context.syncPieceInstance(piece._id)
-  }
-},</code></pre>
       </section>
 
       <section id="limits">

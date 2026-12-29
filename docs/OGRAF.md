@@ -104,7 +104,12 @@ server at commit 7a5bc88. A caption was taken, updated and cleared from a Sofie 
 were Sofie's side, not the package's: with the demo blueprints unchanged, a new name for a planned
 caption already on air does not reach the graphic (a caption started by hand and played again does
 get it), and a server output page that reloads comes back empty until the caption is cleared and
-played again. Not checked: a station's own blueprints, a video mixer, graphics with several steps.
+played again. Setup needed three things by hand: the server address with `/api/ograf/v1`, a
+restart of the playout gateway after changing it, and the `renderTarget` layer mapping. A blueprint
+with `syncIngestUpdateToPartInstance` can pass a planned caption's new name on (tried with eight added
+lines), but Sofie then keeps a deleted next part as Next unless that function removes it (read in
+sofie-core 26.9.3, `job-worker/src/ingest/updateNext.ts`), so the guide prints no code. Not checked: a
+station's own blueprints, a video mixer, graphics with several steps.
 The public guide is `sofie.html` (`/sofie`); change a fact there and here together.
 
 ### 3. Drive it

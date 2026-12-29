@@ -22,7 +22,7 @@ possible much later implementation behind the renderer boundary.
 flowchart LR
     E[NoaCG Editor and CLI] -->|validated immutable package| L[Graphic library]
     L --> C[NoaCG Controller]
-    C -->|OGraf Server API, planned| S[Server facade]
+    C -->|OGraf Server API, not planned| S[Server facade]
     S --> D[NoaCG ordered command and recovery service]
     D --> R[Browser renderer and isolated graphic hosts]
     R --> B[Browser output]
@@ -378,7 +378,7 @@ manifest parsing and isolated output-stage rendering.
 F additionally requires ordinary rundown use, isolated hosting and actual output/recovery
 evidence. Broad foreign-template support cannot be declared before both. A failed schema shape
 may define an explicitly bounded supported subset, never a claim of generic completeness.
-The full Server API and native SDI/NDI output remain G/J with their existing separate gates.
+The full Server API (G) is not planned; native SDI/NDI output remains J with its existing separate gate.
 
 ## 9. Decision gates and validation receipts
 
