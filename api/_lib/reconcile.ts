@@ -1,7 +1,8 @@
 // The status reconciler — the ONE place executor progress becomes job state. Used by the
 // status endpoint on every poll; the worker's own report (renderRoutes/complete.ts) and the
-// cleanup cron end a job through endJob below, so a job reaches an honest terminal state no matter which path looks at it first. All finalizing
-// updates are guarded (no-op once terminal) — duplicate polls and late callbacks are safe.
+// cleanup cron end a job nobody polls, so a job reaches an honest terminal state no matter
+// which path looks at it first. All finalizing updates are guarded (no-op once terminal) —
+// duplicate polls and late reports are safe.
 
 import { RENDER_CONFIG } from '../../src/render/limits.js';
 import type { RenderManifest } from '../../src/render/manifest.js';

@@ -10,7 +10,6 @@ import type { JobError } from '../../../src/render/types.js';
 import { getExecutor } from '../executor.js';
 import { apiError, json, methodGuard, readJson, secretMatches } from '../http.js';
 import { getJobStore, type JobRecord } from '../jobStore.js';
-import { endJob } from '../reconcile.js';
 
 interface CompleteBody {
   jobId?: string;
@@ -59,7 +58,10 @@ export default {
     } else {
       patch = { state: 'failed', error: body.error ?? { code: 'render_failed', message: 'render failed' } };
     }
-    await endJob(job, patch, store, await getExecutor());
+    // Not endJob, which stops the executor even when the write fails: here the worker is alive to
+    // send the report again, and its progress file is the only other record of the result.
+    const ended = await store.update(job.id, patch, { guardNonTerminal: true });
+    await (await getExecutor()).stop(ended ?? job);
     return json({ ok: true });
   },
 };

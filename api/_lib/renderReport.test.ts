@@ -29,9 +29,11 @@ const BLOB_URL = 'https://blob.example/renders/x.mp4';
 
 let server: Server;
 let completeUrl: string;
-/** Answers to give before the real route is reached, one per report. */
-let refusals: number[] = [];
 let reports = 0;
+/** Makes the job store fail its next write, as when the database does not answer for a moment. */
+let storeFails = false;
+/** Runs when a report arrives after the first. */
+let onRetry = () => {};
 
 before(async () => {
   // start() uploads the worker from beside the compiled tests; give it the real one.
@@ -44,18 +46,20 @@ before(async () => {
   server = createServer((req, res) => {
     void (async () => {
       reports += 1;
-      const refusal = refusals.shift();
+      if (reports > 1) onRetry();
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
-      const answer = refusal
-        ? new Response('refused', { status: refusal })
-        : await renderRoutes.fetch(
-            new Request(completeUrl, {
-              method: req.method,
-              headers: req.headers as Record<string, string>,
-              body: Buffer.concat(chunks).toString('utf8'),
-            }),
-          );
+      if (storeFails) {
+        storeFails = false;
+        failNextWrite();
+      }
+      const answer = await renderRoutes.fetch(
+        new Request(completeUrl, {
+          method: req.method,
+          headers: req.headers as Record<string, string>,
+          body: Buffer.concat(chunks).toString('utf8'),
+        }),
+      ).catch(() => new Response('failed', { status: 500 }));
       res.statusCode = answer.status;
       res.end(await answer.text());
     })();
@@ -65,6 +69,14 @@ before(async () => {
 });
 
 after(() => server.close());
+
+function failNextWrite() {
+  const jobs = (globalThis as { __noacgRenderJobs?: Map<string, JobRecord> }).__noacgRenderJobs!;
+  jobs.set = () => {
+    delete (jobs as Partial<typeof jobs>).set; // the Map's own method again
+    throw new Error('render jobs update failed');
+  };
+}
 
 function exited(child: ChildProcess): Promise<number | null> {
   return child.exitCode !== null || child.signalCode !== null
@@ -180,17 +192,23 @@ test('a failed render nobody polls is recorded with its cause and stops its mach
   await exited(machine);
 });
 
-test('a report the service refuses is sent again, and the render itself stays complete', async (t) => {
-  const { job, store } = await newJob(t);
+test('a report the job store cannot record leaves the machine up to send it again', async (t) => {
+  const { job, machine, store } = await newJob(t);
+  let machineAtRetry: unknown = 'no retry';
   reports = 0;
-  refusals = [503];
+  storeFails = true;
+  onRetry = () => {
+    machineAtRetry = machine.exitCode ?? machine.signalCode;
+  };
 
   const { code, progress } = await render(t, job);
 
   assert.equal(code, 0);
   assert.equal(progress.state, 'complete', 'a poll could still have finished the job');
   assert.equal(reports, 2);
+  assert.equal(machineAtRetry, null, 'the machine was still running when the report came again');
   assert.equal((await store.get(job.id))?.state, 'complete');
+  await exited(machine);
 });
 
 /** Send one report by hand, as a late or foreign worker would. */
