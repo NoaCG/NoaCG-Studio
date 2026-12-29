@@ -245,6 +245,9 @@ const ACCEPTED_CLASSES = {
     'auth.uid() or is_moderator() inside. ' +
     'The panel_* RPCs (0073, 0081, 0128) are the anon slug and panel-key doors reached by a signed-in caller. ' +
     'control_log_read (0136) is the anon slug read of the same name, reached by a signed-in caller. ' +
+    'control_show_stop (0207) removes a publication for whom the policies of control_shows let delete it: ' +
+    'it checks auth.uid() against the owner, and in a team against the team\'s owner, and only a definer ' +
+    'function can lock the head beside the show, so that no Take gets in between. ' +
     'host_view_by_slug (0150) is the anon presenter-slug read of the same name, reached by a signed-in caller. ' +
     'host_set (0150) is the anon control-slug write of the same name, reached by a signed-in operator. ' +
     'control_output_checkin (0140) is the anon output-slug heartbeat of the same name, reached by a signed-in caller. ' +
