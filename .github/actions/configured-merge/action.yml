@@ -21,7 +21,16 @@ outputs:
 runs:
   using: composite
   steps:
+    # The action gives up on a report whose download stands still, with every test done (run
+    # 52560377153). So a second try; only its failure ends the job.
     - uses: actions/download-artifact@v4
+      id: reports
+      continue-on-error: true
+      with:
+        path: all-attempts
+        pattern: ${{ inputs.artifact }}-blob-*
+    - uses: actions/download-artifact@v4
+      if: ${{ steps.reports.outcome != 'success' }}
       with:
         path: all-attempts
         pattern: ${{ inputs.artifact }}-blob-*

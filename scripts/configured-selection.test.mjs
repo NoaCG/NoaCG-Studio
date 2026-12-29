@@ -424,7 +424,15 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(suite, /steps\.merge\.outputs\.missing != ''/);
   // The attempt is in the name, and only the newest one of each shard is judged.
   assert.match(shardAction, /name: \$\{\{ inputs\.artifact \}\}-blob-\$\{\{ inputs\.shard-index \}\}-\$\{\{ github\.run_attempt \}\}/);
-  assert.match(action('configured-merge'), /path: all-attempts\n {8}pattern: \$\{\{ inputs\.artifact \}\}-blob-\*\n\n/);
+  // A download that gave up gets one more try with the same settings, and the second may fail the job.
+  const downloads = action('configured-merge').split(/\n(?= {4}- )/).filter((step) => step.startsWith('    - uses: actions/download-artifact@')).map((step) => step.trimEnd().split('\n'));
+  const settings = ['      with:', '        path: all-attempts', '        pattern: ${{ inputs.artifact }}-blob-*'];
+  assert.equal(downloads.length, 2);
+  assert.deepEqual(downloads[0].slice(1), ['      id: reports', '      continue-on-error: true', ...settings]);
+  assert.deepEqual(downloads[1], [downloads[0][0], "      if: ${{ steps.reports.outcome != 'success' }}", ...settings]);
+  // The alarm says so when it was the reports that did not come, not the stack.
+  assert.match(suite, /MERGE: \$\{\{ steps\.merge\.outcome \}\}/);
+  assert.match(suite, /if \[ -z "\$SUMMARY" \] && \[ "\$MERGE" = "failure" \]; then/);
   assert.match(action('configured-merge'), /newestAttempts\(existsSync\("all-attempts"\)/);
   // The shared stack still asserts migrations, grants and the realtime publication, and the accounts sign in.
   const stack = readFileSync(new URL('../.github/actions/configured-stack/action.yml', import.meta.url), 'utf8');

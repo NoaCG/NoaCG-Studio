@@ -429,12 +429,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           SHARDS: ${{ needs.shard.result }}
           MISSING: ${{ steps.merge.outputs.missing }}
+          MERGE: ${{ steps.merge.outcome }}
         run: |
           TITLE="Configured (authenticated) E2E suite is red"
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           MARKER="configured-failure-set: ${FAILHASH:-unknown}"
           if [ "$SHARDS" != "success" ] || [ -n "$MISSING" ]; then
             SUMMARY="$(printf 'Not every shard is in this verdict (shard jobs: %s%s). %s' "$SHARDS" "${MISSING:+; no report from shard ${MISSING}}" "${SUMMARY:-}")"
+          fi
+          if [ -z "$SUMMARY" ] && [ "$MERGE" = "failure" ]; then
+            SUMMARY="The shard jobs ended ${SHARDS}, but their reports could not be downloaded or merged, so there is no verdict. \"Re-run failed jobs\" repeats only that part."
           fi
           BODY="$(printf 'The configured suite failed at %s.\n\n%s\n\nThis tier brings up a LOCAL Supabase stack on the runner, so it no longer depends on any hosted project or credential. What it can still go red for without a code fault: a Docker image pull, `supabase start` health checks, or a Supabase CLI change. The container logs are in the run; check those before bisecting.\n\nRun: %s\n\n<!-- %s -->' \
             "${{ github.sha }}" "${SUMMARY:-the stack or the account never came up - see the run log}" "$RUN_URL" "$MARKER")"
