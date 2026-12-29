@@ -288,7 +288,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   const isLeft = ({ sheet }: Note) => !show.sources?.some((s) => s.kind === 'sheet' && s.config.sheetId === sheet?.id);
   const said = (
     <>
-      {note && (note.ok || isLeft(note)) && <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">{words(note)}</p>}
+      {note && (note.ok || book || isLeft(note)) && <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">{words(note)}</p>}
       {leftOf(show.id).filter(isLeft).filter(({ sheet }) => sheet!.id !== note?.sheet?.id && sheet!.id !== book?.sheet?.id).map((left) => (
         <p key={left.sheet!.id} className="status-warn" data-testid="make-sheet-left">{words(left)}</p>
       ))}

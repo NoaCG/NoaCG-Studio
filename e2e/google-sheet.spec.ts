@@ -1,3 +1,4 @@
+// runs on: dev server - serves the module that holds the client id and our address with this page's own; the build has it in a bundle
 // covers: src/components/home/MakeSheet.tsx, src/control/{googleSheet,googleBook,liveBook}.ts
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { parseWorkbook, parseXlsx } from '../src/control/fileSource';
@@ -158,8 +159,7 @@ test('one press makes the Sheet, and what is typed in it goes on air', async ({ 
   await expect(air.getByText('Harriet Vane', { exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
-test('nothing is connected, and no second Sheet made, when anything is not right', async ({ page }) => {
-  test.slow();
+test('nothing is connected, and no second Sheet made, when Google refuses', async ({ page }) => {
   const { google, show, data, save, note, plan, cancel, open } = await evening(page);
 
   // Google's script does not load; then it does.
@@ -212,11 +212,20 @@ test('nothing is connected, and no second Sheet made, when anything is not right
   await expect(note).toContainText('It is not shared.');
   expect(google.times('/test-permission')).toBe(permissions + 1);
   expect(await sources(data, show)).toEqual(NOTHING);
+  expect(google.times('/upload/')).toBe(made);
+});
+
+test('a Sheet that is made and not connected is named until it is connected', async ({ page }) => {
+  // The page waits up to 30 seconds for Google to work the Sheet out.
+  test.setTimeout(120_000);
+  const { google, show, data, save, note, plan, cancel, open } = await evening(page);
 
   // Google comes to another value than the list has: a new list, and a press of its own.
+  await open.click();
   google.shows = { 'Host: Name': 'Someone else' };
   await save.click();
   await expect(note).toContainText('The Sheet shows other values.', { timeout: 45_000 });
+  const made = google.times('/upload/');
   await expect(note).toContainText('Anyone who has its link can read it.');
   await expect(plan).toContainText('1 value would change to the Sheet’s, in Host.');
   expect(await sources(data, show)).toEqual(NOTHING);
