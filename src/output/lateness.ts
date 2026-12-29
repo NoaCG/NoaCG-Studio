@@ -5,8 +5,8 @@
  * shown again; the stage then runs it at the time it was sent (stage.ts `lateRows`).
  *
  * Late until ONE read that began after the return has reached the log's end: the first read often
- * fails, and the retry, the rejoin or the poll brings the rows. A row from the live channel is never
- * late, and a page that was never hidden has no late rows. While the page is still hidden every row
+ * fails, and the retry, the rejoin or the poll brings the rows. By this rule a row from the live channel is
+ * never late, and a page that was never hidden has no late rows. While the page is still hidden every row
  * read from the log runs at the time it was sent.
  *
  * WHEN A ROW WAS SENT, on this computer's clock: the server's time of it, corrected by the smallest
@@ -129,13 +129,14 @@ const COMMANDS = new Set(['update', 'play', 'stop', 'next', 'step', 'event', 'sn
  * ENTRANCE_MS ago), all its rows go together, so nothing between them is drawn: up to its last such
  * event, with the values that directly follow it (a goal's score), at the time they were sent; what
  * comes after, now, with its animation. A graphic that was off air and is off air again at the end
- * is not drawn at all, so its last Out keeps its time too.
+ * is not drawn at all, so its last Out keeps its time too. `asBefore`: a package, whose clock cannot
+ * be moved, and a graphic this output has not read yet, which may be one.
  */
 export function catchUpTimes(
   rows: readonly (SeqRowLike & { created_at?: string })[],
   live: boolean,
   lateness: Pick<Lateness, 'sentAt' | 'sent'>,
-  graphics: { onAir: (graphic: string) => boolean; isPackage: (graphic: string) => boolean },
+  graphics: { onAir: (graphic: string) => boolean; asBefore: (graphic: string) => boolean },
   now: () => number = Date.now,
 ): (number | null)[] {
   const times = rows.map((row) => (live ? null : lateness.sentAt(row.created_at)));
@@ -146,7 +147,7 @@ export function catchUpTimes(
   };
   const byGraphic = new Map<string, number[]>();
   rows.forEach((row, i) => {
-    if (!COMMANDS.has(row.msg.t) || graphics.isPackage(row.graphic)) return;
+    if (!COMMANDS.has(row.msg.t) || graphics.asBefore(row.graphic)) return;
     const own = byGraphic.get(row.graphic);
     if (own) own.push(i);
     else byGraphic.set(row.graphic, [i]);

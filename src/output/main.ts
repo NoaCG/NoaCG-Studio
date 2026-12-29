@@ -2357,12 +2357,9 @@ async function boot(): Promise<void> {
         };
         if (replayed) for (const row of rows) lateness.read(row.created_at);
         const run = rows.filter((row) => !readPast.has(row));
-        const times = catchUpTimes(run, !replayed, lateness, { onAir: (graphic) => liveGraphics.has(graphic), isPackage: (graphic) => packages.has(graphic) });
+        const times = catchUpTimes(run, !replayed, lateness, { onAir: (graphic) => liveGraphics.has(graphic), asBefore: (graphic) => packages.has(graphic) || !hosts(graphic) });
         const runsAt = new Map(run.map((row, i) => [row, times[i]]));
         if (!replayed) for (const row of rows) lateness.live(row.created_at);
-        // Old rows a stalled connection let go: their sounds are over too.
-        const old = !replayed && times.some((at) => at !== null);
-        if (old) stage.setSoundQuiet(true);
         stage.lateRows((sentAt) => {
           for (const row of rows) {
             sentAt((lateFrom = runsAt.get(row) ?? null));
@@ -2370,7 +2367,6 @@ async function boot(): Promise<void> {
           }
         });
         lateFrom = null;
-        if (old) stage.setSoundQuiet(false);
         for (const row of rows) if (!readPast.has(row)) heard(row.msg.t);
         markHeld(mark);
         if (replayed && rows.length) stage.setSoundQuiet(false);

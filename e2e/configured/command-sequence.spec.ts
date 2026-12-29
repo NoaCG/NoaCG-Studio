@@ -22,7 +22,7 @@
 import { publishProduction } from '../_publish';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { clearPublishedShows, haveCreds, signIn, watchLogReads, wipeMyGraphics, openSecondProductionPage } from './_helpers';
+import { clearPublishedShows, haveCreds, signIn, watchLogReads, wipeMyGraphics, openSecondProductionPage, type ReadyWindow } from './_helpers';
 import { installDoor } from '../_door';
 import { openOutput, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
@@ -1330,8 +1330,11 @@ test('a goal pressed while the output had no connection shows its score there wi
   await expect.poll(() => scoreOn(air), { timeout: 45_000 }).toBe('3');
   expect(await moved(), 'an old goal that was read').toBeLessThan(5);
 
+  // A lost frame can have been the socket's heartbeat: the output may join again first.
+  await expect.poll(() => air.evaluate(() => (window as ReadyWindow).__noacgLive?.entry().log ?? null), { timeout: 60_000 }).toBe(true);
+  await air.waitForTimeout(2_000);
   await goal.click();
-  await expect.poll(() => scoreOn(air), { timeout: 45_000 }).toBe('4');
+  await expect.poll(() => scoreOn(air)).toBe('4');
   expect(await moved(), 'the next goal plays').toBeGreaterThan(20);
   await air.context().close();
   await clearPublishedShows(page);
