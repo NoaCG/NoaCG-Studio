@@ -78,3 +78,5 @@
   .operate-body .pd-pgm { padding-bottom: 0; }
   .operate-body .pd-mv-grid { --mv-min: 150px; }
 }
+/* The question before our sample name airs, in the note's place (SampleNameQuestion.tsx). */
+.operate-head .pd-sample-ask { position: static; flex: 1; min-width: 0; height: 36px; }

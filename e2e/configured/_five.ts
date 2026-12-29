@@ -120,7 +120,7 @@ async function build(owner: Page, editors: number): Promise<Omit<Scene, 'people'
         const pick = all.find((v) => v.name === variantName)!;
         const draft = mergeDraft(initialDraft(), {
           variantId: pick.id,
-          lines: pick.suggestedLines.map((l) => ({ ...l })),
+          lines: pick.suggestedLines.map((l, i) => (i ? { ...l } : { ...l, sample: 'Maija Virta' })), // a typed name: our own asks first (#5073)
           zone: null,
           logoEnabled: null,
           animation: { presetId: null, outPresetId: null },

@@ -34,6 +34,7 @@ import { contentHash } from '../model/contentHash.ts';
 import { changedNote, liveSelection } from './liveControls.ts';
 import { folderRevision, practiceRevision, practiceState, practiseAllOut, practiseCue, practiseFolder, type PracticeDoor } from './agentPractice.ts';
 import { practiceWords } from './practiceWords.ts';
+import { sampleAired } from './sampleName.ts';
 import { ACTIONS_PROTOCOL, ACTION_VERB, judgeAction, readActionPress } from './panelActions.ts';
 
 /** What a press may touch, read from the page as it is when the press runs. */
@@ -52,6 +53,8 @@ export interface AgentPage {
   unread: (cue: ShowCue, graphic: string) => readonly string[];
   /** A graphic's fields, for their titles and what each can hold. */
   fieldsOf: (graphic: string) => readonly FieldDescriptor[] | null;
+  /** Our own sample name that a Take of the cue would put in front of viewers (./sampleName.ts), or null. */
+  sampleOf?: (cue: ShowCue) => string | null;
   /** Somebody has typed something in this cue that is not saved yet. */
   typing: (cueId: string) => boolean;
   /** The page's own graphic controls, as a hardware panel is offered them. */
@@ -383,9 +386,10 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       case 'take':
       case 'retake': {
         // Direct: a cue set to go off by itself still does, and never starts the cue after it (R14).
+        const sample = page.sampleOf?.(cue) ?? null;
         const taken = await send(() => page.verbs.takeGraphic(cue, press.verb === 'take' ? 'Take' : 'Re-take', true));
         if (!taken) return said('refused', 'Its graphic is no longer in the production.');
-        return taken.ok ? said('ran', taken.unconfirmed ? taken.note : '') : said(taken.uncertain ? 'unknown' : taken.replaced ? 'refused' : 'failed', taken.note);
+        return taken.ok ? said('ran', taken.unconfirmed ? taken.note : sample ? sampleAired(sample) : '') : said(taken.uncertain ? 'unknown' : taken.replaced ? 'refused' : 'failed', taken.note);
       }
       case 'out': {
         const out = await send(() => page.verbs.outGraphic(graphic));

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { overlayCues, sceneCueMap } from '../../model/obsScenes';
@@ -16,6 +16,7 @@ import { liveArm, readyPress, type ReadyArm, type ReadyView } from '../../contro
 import { instanceWords, seenWords } from '../../control/multiview';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
+import { SAMPLE_ANSWER_MS, sampleMark } from '../../control/sampleName';
 import { clockText } from '../../control/serverState';
 import { NO_LINKS, type DockChoice } from '../../control/dockPick';
 import { OwnReaderLine, SourceLine, type CurrentMatchControl, type OwnSheetReader } from './SourcesLine';
@@ -41,6 +42,7 @@ export default function LiveDock({
   owner,
   selected,
   note,
+  question,
   stillSending = false,
   onStopSending,
   now,
@@ -79,6 +81,8 @@ export default function LiveDock({
   /** What the page's own selection holds, which Companion's selection keys act on (K2). */
   selected: string | null;
   note: string | null;
+  /** The question before a Take airs our sample name, beside the note (SampleNameQuestion.tsx). */
+  question?: ReactNode;
   /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
   stillSending?: boolean;
   /** Ends every press this page is still sending (hostedControl.ts `stopSending`). */
@@ -347,6 +351,7 @@ export default function LiveDock({
           </button>
         </p>
       )}
+      {question}
       {note && (
         <p className={`live-dock-note ${note.startsWith('✓') ? 'status-ok' : 'status-bad'}`} data-testid="production-note">
           {note}
@@ -440,6 +445,7 @@ function UpdatePlace({ offer, none, onUpdate, line }: { offer: DockUpdateOffer |
 export function useReadyPresses(ready: ReadonlyMap<string, ReadyView> | undefined, onReady: ((sceneId: string, key: string) => Promise<void>) | undefined) {
   /** A Ready waiting for its confirm (AC-8, D3): void as soon as its key is not the scene's. */
   const [arm, setArm] = useState<ReadyArm | null>(null);
+  const armedAt = useRef(0);
   // A void confirm stays void (D3): dropped as soon as its scene's key moves, so a scene that comes
   // back to the same list, position and air (cut away and back) asks again rather than sending.
   useEffect(() => {
@@ -450,7 +456,10 @@ export function useReadyPresses(ready: ReadonlyMap<string, ReadyView> | undefine
   const pressReady = (sceneId: string, view: ReadyView) => {
     const step = readyPress(arm, sceneId, view.key, view.steps, view.confirm);
     if (step === 'none' || !onReady) return;
+    // A double click is no answer to a confirm that names our sample name.
+    if (step === 'send' && view.samples && performance.now() - armedAt.current < SAMPLE_ANSWER_MS) return;
     if (step === 'arm') {
+      armedAt.current = performance.now();
       setArm({ scene: sceneId, key: view.key });
       return;
     }
@@ -593,6 +602,9 @@ export function ReadyLine({ view, armed, sending, off = false, onPress }: { view
       <button type="button" className={armed ? 'live-dock-ready-confirm' : undefined} onClick={onPress} disabled={sending || off} data-testid="dock-ready-press">
         {sending ? 'Sending' : armed ? `Confirm ${view.words}` : `Ready: ${view.words}`}
       </button>
+      {armed && view.samples && (
+        <span className="status-warn" data-testid="dock-ready-sample">{sampleMark(view.samples[0].name)}</span>
+      )}
       {view.others && (
         <span className="live-dock-dim" data-testid="dock-ready-others">
           also {view.others.join(', ')}

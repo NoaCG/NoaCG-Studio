@@ -26,7 +26,7 @@ const noPin = { pinned: true, disabled: true, toggle: () => {} };
  * hands it what it shows and its own verbs. Nothing moves with the air: a row keeps its place, and Play
  * and Out are two buttons that stay where they are.
  */
-export default function Phone({ name, instead, locked, onUnlock, onLock, unlockOff, cards, rows, more, also, airWords, onPlay, onOut, onAllOut, allOutOff, clearing, line }: {
+export default function Phone({ name, instead, locked, onUnlock, onLock, unlockOff, cards, rows, more, also, airWords, onPlay, onOut, onAllOut, allOutOff, clearing, line, question }: {
   name: string;
   /** Said in place of everything, while the page can run nothing. */
   instead: string | null;
@@ -45,6 +45,8 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
   onAllOut: () => void;
   allOutOff: boolean;
   clearing: boolean;
+  /** The question before a Take airs our sample name, in the place of the note (SampleNameQuestion.tsx). */
+  question?: ReactNode;
   line: { text: string; tone: 'ok' | 'warn' | 'bad' } | null;
 }) {
   const row = (r: PhoneRow, press: (id: string) => void): ReactNode => (
@@ -87,7 +89,7 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
       </main>
       {!instead && (
         <footer className="phone-foot" ref={pageFoot}>
-          <p className={`status-${line?.tone ?? 'ok'}`} role="status" data-testid="phone-line">{line?.text}</p>
+          {question || <p className={`status-${line?.tone ?? 'ok'}`} role="status" data-testid="phone-line">{line?.text}</p>}
           {locked && <HoldButton className="primary phone-unlock" prefix="Hold to " label="unlock" disabled={unlockOff} onHold={onUnlock} testId="phone-unlock" />}
         </footer>
       )}
