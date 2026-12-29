@@ -52,6 +52,7 @@ const sources = [
   'api/_lib/me/connectorSend.test.ts',
   'api/_lib/harness/client.test.ts',
   'api/_lib/executorSandbox.test.ts',
+  'api/_lib/renderReport.test.ts',
 ];
 
 // The suite this runner is. `node --test` with an empty file list runs nothing and exits 0, so a

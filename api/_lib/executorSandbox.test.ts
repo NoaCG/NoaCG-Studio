@@ -117,6 +117,7 @@ function job(over: Partial<JobRecord> = {}): JobRecord {
 }
 
 const manifest = { projectName: 'Lower third' } as unknown as RenderManifest;
+const callback = { workerSecret: 'worker-secret', completeUrl: 'https://studio.example/api/render/complete' };
 
 async function withBlobToken<T>(fn: () => Promise<T>): Promise<T> {
   const before = process.env.BLOB_READ_WRITE_TOKEN;
@@ -149,7 +150,7 @@ before(() => {
 test('start switches persistence off before any other call and returns a name ref', async () => {
   const sandbox = new FakeSandbox('sbx-test', new FakeSession('running'));
   const { deps, calls } = fakeDeps(sandbox);
-  const { executorRef } = await withBlobToken(() => new SandboxExecutor(deps).start(job(), manifest));
+  const { executorRef } = await withBlobToken(() => new SandboxExecutor(deps).start(job(), manifest, callback));
   assert.deepEqual(sandbox.updates, [{ persistent: false }]);
   assert.equal(sandbox.persistent, false);
   assert.equal(calls.addBundle, 1);
@@ -163,7 +164,7 @@ test('start stops the sandbox and fails when persistence could not be switched o
   const sandbox = new FakeSandbox('sbx-test', new FakeSession('running'), false);
   const { deps, calls } = fakeDeps(sandbox);
   await assert.rejects(
-    withBlobToken(() => new SandboxExecutor(deps).start(job(), manifest)),
+    withBlobToken(() => new SandboxExecutor(deps).start(job(), manifest, callback)),
     /still persistent/,
   );
   assert.equal(sandbox.sandboxStops, 1);
@@ -282,7 +283,7 @@ test('start refuses a sandbox that is not on the Amazon Linux node24 runtime', a
     const sandbox = new FakeSandbox('sbx-test', new FakeSession('running'));
     sandbox.runtime = runtime;
     const { deps, calls } = fakeDeps(sandbox);
-    await assert.rejects(withBlobToken(() => new SandboxExecutor(deps).start(job(), manifest)), /expected node24/);
+    await assert.rejects(withBlobToken(() => new SandboxExecutor(deps).start(job(), manifest, callback)), /expected node24/);
     assert.equal(sandbox.sandboxStops, 1);
     assert.equal(calls.addBundle, 0);
   }
@@ -329,8 +330,6 @@ test('sandboxNameOf accepts only this executor\'s refs', () => {
 
 // ── Issue #2026: a job ends while start() runs ──────────────────────────────
 
-const secrets = { workerSecret: 'worker-secret' };
-
 /** The store with every write failing, as when the ledger is unreachable. */
 function failingWrites(store: JobStore): JobStore {
   const failing = Object.create(store) as JobStore;
@@ -366,7 +365,7 @@ for (const ending of endingsDuringStart) {
       launching(sandbox, () => store.update(record.id, ending.patch, { guardNonTerminal: true })),
     );
 
-    await withBlobToken(() => launchJob(record, manifest, secrets, store, executor));
+    await withBlobToken(() => launchJob(record, manifest, callback, store, executor));
 
     assert.equal(session.stops, 1);
     const stored = await store.get(record.id);
@@ -382,7 +381,7 @@ test('a launch nothing interrupted records its ref and stops nothing', async () 
   await store.create(record);
   const executor = new SandboxExecutor(fakeDeps(new FakeSandbox('sbx-test', session)).deps);
 
-  await withBlobToken(() => launchJob(record, manifest, secrets, store, executor));
+  await withBlobToken(() => launchJob(record, manifest, callback, store, executor));
 
   assert.equal(session.stops, 0);
   const stored = await store.get(record.id);
@@ -397,7 +396,7 @@ test('a ledger write that throws after start still stops the sandbox', async () 
   await store.create(record);
   const executor = new SandboxExecutor(fakeDeps(new FakeSandbox('sbx-test', session)).deps);
 
-  await assert.rejects(withBlobToken(() => launchJob(record, manifest, secrets, failingWrites(store), executor)), /update failed/);
+  await assert.rejects(withBlobToken(() => launchJob(record, manifest, callback, failingWrites(store), executor)), /update failed/);
 
   assert.equal(session.stops, 1);
 });
@@ -423,7 +422,7 @@ test('a cancel that read the job before the launch wrote its ref still stops the
   const executor = new SandboxExecutor(fakeDeps(new FakeSandbox('sbx-test', session)).deps);
 
   const readByCancel = await store.get(record.id);
-  await withBlobToken(() => launchJob(record, manifest, secrets, store, executor));
+  await withBlobToken(() => launchJob(record, manifest, callback, store, executor));
   const after = await endJob(readByCancel!, { state: 'cancelled' }, store, executor);
 
   assert.equal(after.state, 'cancelled');
@@ -533,7 +532,7 @@ test('a hung stop after a failed launch cannot hold up the failure', { timeout: 
   };
 
   await assert.rejects(
-    withBlobToken(() => new SandboxExecutor(fakeDeps(sandbox).deps).start(job(), manifest)),
+    withBlobToken(() => new SandboxExecutor(fakeDeps(sandbox).deps).start(job(), manifest, callback)),
     /still persistent/,
   );
 
@@ -606,7 +605,7 @@ test('a stop that fails after a failed launch is logged, and the launch error st
   };
 
   await assert.rejects(
-    withBlobToken(() => new SandboxExecutor(fakeDeps(sandbox).deps).start(job(), manifest)),
+    withBlobToken(() => new SandboxExecutor(fakeDeps(sandbox).deps).start(job(), manifest, callback)),
     /still persistent/,
   );
 

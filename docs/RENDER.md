@@ -109,8 +109,10 @@ Sandbox launches run under `waitUntil` AFTER the 202 — no request waits on VM
 provisioning. `status` reconciles executor progress into the job, finalizes completion,
 and fails lost jobs past their deadline. `cancel` marks the job ended, then stops the
 executor; a job that ends while the executor is still starting has its sandbox stopped by
-the launch itself. `complete` is the worker-secret callback. `cleanup` (cron, CRON_SECRET)
-sweeps expired outputs and stale jobs.
+the launch itself. `complete` is the worker's own report (worker secret), sent by the sandbox
+worker when it finishes or fails: it records the job and stops the sandbox with no page open
+to poll. A poll and a report may race; the first ends the job and the other changes nothing.
+`cleanup` (cron, CRON_SECRET) sweeps expired outputs, and jobs that ended with neither.
 
 Job ledger: `render_jobs` in Supabase (migration 0007) when a Supabase secret key is set —
 `SUPABASE_SECRET_KEY` (the new `sb_secret_…` key, preferred) or the legacy service_role JWT
@@ -325,7 +327,7 @@ deployed functions run as ESM (`type: module`), where Node requires them.
 - [ ] cancel mid-render stops the sandbox (Vercel dashboard shows it gone)
 - [ ] third anonymous render within an hour answers 429
 - [ ] the cleanup cron log shows expired outputs deleted after TTL
-- [ ] sandbox count returns to zero after each job
+- [ ] sandbox count returns to zero after each job, also with the page closed mid-render
 
 ## Testing
 

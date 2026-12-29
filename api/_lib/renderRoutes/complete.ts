@@ -1,14 +1,16 @@
-// POST /api/render/complete — the WORKER's terminal callback, authorized by the per-job
+// POST /api/render/complete — the WORKER's terminal report, authorized by the per-job
 // worker secret (distinct from the browser's job token: the browser can never forge
-// completion, the worker can never cancel or probe). Makes completion durable even when
-// no browser is polling — the sandbox path POSTs here after uploading to Blob.
-// The local executor doesn't need it (the status reconciler reads its files directly),
-// but the route works identically for both.
+// completion, the worker can never cancel or probe). Records the job and stops its executor
+// when no browser is polling: sandbox-job.mjs POSTs here after its upload, or its failure.
+// Whichever of this and a status poll comes first ends the job; the other changes nothing.
+// The local executor's worker does not report: the status reconciler reads its files.
 
 import { RENDER_CONFIG } from '../../../src/render/limits.js';
 import type { JobError } from '../../../src/render/types.js';
+import { getExecutor } from '../executor.js';
 import { apiError, json, methodGuard, readJson, secretMatches } from '../http.js';
-import { getJobStore } from '../jobStore.js';
+import { getJobStore, type JobRecord } from '../jobStore.js';
+import { endJob } from '../reconcile.js';
 
 interface CompleteBody {
   jobId?: string;
@@ -40,30 +42,24 @@ export default {
       return apiError('not_found', 'unknown job', 404);
     }
 
+    let patch: Partial<JobRecord>;
     if (body.ok && body.blobUrl) {
       const expiresAt = Date.now() + RENDER_CONFIG.outputTtlMs[job.tier];
-      await store.update(
-        job.id,
-        {
-          state: 'complete',
-          expiresAt,
-          output: {
-            url: body.blobUrl,
-            downloadUrl: body.blobDownloadUrl ?? body.blobUrl,
-            bytes: body.bytes ?? 0,
-            contentType: body.contentType ?? 'application/octet-stream',
-            expiresAt: new Date(expiresAt).toISOString(),
-          },
+      patch = {
+        state: 'complete',
+        expiresAt,
+        output: {
+          url: body.blobUrl,
+          downloadUrl: body.blobDownloadUrl ?? body.blobUrl,
+          bytes: body.bytes ?? 0,
+          contentType: body.contentType ?? 'application/octet-stream',
+          expiresAt: new Date(expiresAt).toISOString(),
         },
-        { guardNonTerminal: true },
-      );
+      };
     } else {
-      await store.update(
-        job.id,
-        { state: 'failed', error: body.error ?? { code: 'render_failed', message: 'render failed' } },
-        { guardNonTerminal: true },
-      );
+      patch = { state: 'failed', error: body.error ?? { code: 'render_failed', message: 'render failed' } };
     }
+    await endJob(job, patch, store, await getExecutor());
     return json({ ok: true });
   },
 };

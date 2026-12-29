@@ -1,12 +1,12 @@
 // The status reconciler — the ONE place executor progress becomes job state. Used by the
-// status endpoint on every poll and by the cleanup cron for unpolled jobs, so a job
-// reaches an honest terminal state no matter which path looks at it first. All finalizing
+// status endpoint on every poll; the worker's own report (renderRoutes/complete.ts) and the
+// cleanup cron end a job through endJob below, so a job reaches an honest terminal state no matter which path looks at it first. All finalizing
 // updates are guarded (no-op once terminal) — duplicate polls and late callbacks are safe.
 
 import { RENDER_CONFIG } from '../../src/render/limits.js';
 import type { RenderManifest } from '../../src/render/manifest.js';
 import type { JobFrames, RenderJobStatus } from '../../src/render/types.js';
-import type { RenderExecutor } from './executor.js';
+import type { RenderExecutor, WorkerCallback } from './executor.js';
 import { isTerminal, type JobRecord, type JobStore } from './jobStore.js';
 
 /** Overall percent for the UI: honest bands per stage. */
@@ -49,11 +49,11 @@ export function toStatus(job: JobRecord): RenderJobStatus {
 export async function launchJob(
   job: JobRecord,
   manifest: RenderManifest,
-  secrets: { workerSecret: string },
+  callback: WorkerCallback,
   store: JobStore,
   executor: RenderExecutor,
 ): Promise<void> {
-  const { executorRef, immediateOutput } = await executor.start(job, manifest, secrets);
+  const { executorRef, immediateOutput } = await executor.start(job, manifest, callback);
   const expiresAt = Date.now() + RENDER_CONFIG.outputTtlMs[job.tier];
   let stored: JobRecord | null = null;
   try {

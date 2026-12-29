@@ -174,7 +174,8 @@ export default {
     }
 
     const executor = await getExecutor();
-    const launch = () => launchJob(job, manifest, { workerSecret }, store, executor);
+    const completeUrl = new URL('/api/render/complete', req.url).href;
+    const launch = () => launchJob(job, manifest, { workerSecret, completeUrl }, store, executor);
     const markLaunchFailed = async (err: unknown) => {
       console.error('render start failed:', err);
       await store.update(
