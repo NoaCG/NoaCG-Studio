@@ -472,7 +472,7 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   assert.deepEqual([await actions.behind(false), await actions.behind(true), await actions.behind(null)], [['pins', 'device cues'], ['device cues'], ['pins', 'device cues']]);
   // The layers of a template set go into both files.
   const { marked } = await import('../src/layers.mjs');
-  for (const name of ['strap', 'clock']) { fs.mkdirSync(path.join(root, 'copies', name), { recursive: true }); fs.writeFileSync(path.join(root, 'copies', name, 'index.html'), marked('<head></head>', { set: 'basics', layer: 20 }, name)); }
+  for (const name of ['strap', 'clock']) { fs.mkdirSync(path.join(root, 'copies', name), { recursive: true }); fs.writeFileSync(path.join(root, 'copies', name, 'index.html'), marked('<head></head>', { set: 'basics', layer: 20, shared: true }, name)); }
   copies = path.join(root, 'copies');
   await actions.spx(false);
   assert.deepEqual(run.at(-1).slice(3, 7), ['--name', 'Evening', '--layer', '20,20']);

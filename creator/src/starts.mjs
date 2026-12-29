@@ -83,11 +83,16 @@ function templateOf(one) {
   };
 }
 
-/** One of a set, with the layer that the set gives it. */
-const ofSet = (set, { name, template }) => ({ name, template, place: { set, layer: Number(template.settings.playlayer) } });
+const layerIn = ({ template }) => Number(template.settings.playlayer);
+/** One of a set, with the layer that the set gives it, and whether others of the whole set share that one. */
+const ofSet = (set, all, one) => ({ name: one.name, template: one.template, place: { set, layer: layerIn(one), ...(all.filter((other) => layerIn(other) === layerIn(one)).length > 1 && { shared: true }) } });
 
 /** The chosen graphics of Basics, in the person's colors. They need no download. */
-export const readBasics = (designs, look) => basics(designs, look).map((one) => ofSet(BASICS.id, { name: one.name, template: templateOf(one) }));
+export function readBasics(designs, look) {
+  const read = (which) => basics(which, look).map((one) => ({ name: one.name, template: templateOf(one) }));
+  const all = read(BASICS.graphics.map(({ design }) => design));
+  return read(designs).map((one) => ofSet(BASICS.id, all, one));
+}
 
 /** An old project, by the form of its saved file. */
 const isOld = (raw) => Boolean(raw && Array.isArray(raw.graphics) && typeof raw.title === 'string' && Number.isInteger(raw.rev) && raw.graphics.every((one) => one?.template));
@@ -215,7 +220,7 @@ export async function readSet(kit, names, request = fetch) {
   const graphics = names.map((name) => all.find((one) => one.name === name));
   // The set on the site can be newer than this Creator.
   if (graphics.includes(undefined)) throw new Error(`${kit.name} has changed since this Creator was made. Get the newest Creator.`);
-  return { graphics: graphics.map((one) => ofSet(kit.id, one)), workbook };
+  return { graphics: graphics.map((one) => ofSet(kit.id, all, one)), workbook };
 }
 
 /** Opens NoaCG's own maker once for several graphics. */
@@ -235,7 +240,7 @@ export async function maker() {
 
 /**
  * Writes graphics as folders of a project. All of them, or none.
- * @param {{ name: string, files?: Map<string, Buffer>, template?: object, type?: string, place?: { set: string, layer: number } }[]} graphics `place`: for one of a set
+ * @param {{ name: string, files?: Map<string, Buffer>, template?: object, type?: string, place?: { set: string, layer: number, shared?: boolean } }[]} graphics `place`: for one of a set
  * @param {{ make: typeof maker, progress?: (done: number, all: number) => void, used?: string[] }} options `used` as for `freeName`
  * @returns {Promise<string[]>} the folders
  */

@@ -157,7 +157,7 @@ function drawShow({ rows, torn = [], idle = [], waits = [], equipment: gear }, m
 
 /** Which graphics stay on air when the next one is taken. Pressed ones do. */
 const drawStays = (stays, again) => (stays.length > 0 ? [
-  make('div', { class: 'stays', role: 'group', ariaLabel: STAYS_UP }, line(STAYS_UP), stays.map(({ title, says, on }) => make('button', { type: 'button', ariaPressed: String(on), onclick: async () => { await act('stays', title, !on); await again(); } }, says))),
+  make('div', { class: 'stays', role: 'group', ariaLabel: STAYS_UP }, line(STAYS_UP), stays.map(({ title, says, on, behind }) => make('button', { type: 'button', ariaPressed: String(on), ...(behind && { disabled: true, title: 'It stays behind the others. To change that, ask in the chat' }), onclick: async () => { await act('stays', title, !on); await again(); } }, says))),
   stays.filter((one) => one.with).map((one) => line(`“${one.says}” stays up until you take it off, because it goes up together with ${named(one.with)}`, { class: 'dim' })),
 ] : []);
 const STAYS_UP = 'Stays up until you take it off';

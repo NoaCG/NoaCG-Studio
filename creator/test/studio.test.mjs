@@ -62,7 +62,7 @@ test('the plan of a new production carries the arrangement, and the project itse
 });
 
 /** Both graphics as those of a set, on one layer. */
-const ofOneSet = () => { for (const name of ['strap', 'clock']) put(`${name}/index.html`, marked(page('f0'), { set: 'basics', layer: 20 }, name)); };
+const ofOneSet = () => { for (const name of ['strap', 'clock']) put(`${name}/index.html`, marked(page('f0'), { set: 'basics', layer: 20, shared: true }, name)); };
 
 test('a new production gets the layers of a template set, in the plan and in what is sent', async () => {
   ofOneSet();

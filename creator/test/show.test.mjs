@@ -410,6 +410,9 @@ test('which graphics stay up goes with their names, and never to the command', (
   assert.deepEqual(besides(rundown, ['Title']).stays, { Goal: true });
   assert.deepEqual(replaced({ cues: [row('Goal'), row('Goal 2')], stays: { Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
   assert.deepEqual(replaced({ cues: [], stays: { Goal: true, 'Goal 2': false } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  // Whichever of the two keeps its cues.
+  assert.deepEqual(replaced({ cues: [row('Goal'), row('Goal 2', 'Now', { duration: 5 })], stays: { Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  assert.deepEqual(replaced({ cues: [row('Goal', 'One'), row('Goal 2', 'Two')], stays: { 'Goal 2': false, Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
   assert.equal('stays' in partFor(rundown, { titles, all: titles }).rundown, false);
   assert.deepEqual(changeWords(changes(rundown, { ...rundown, stays: { Goal: true } })), ['Changed in the running order: which graphics stay up.']);
 });

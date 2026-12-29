@@ -85,10 +85,17 @@ export function renamed(rundown, from, to) {
 /** The rundown after a version of a graphic took the place of the original, and with it the original's cues.
  *  Cues that say nothing but the name are there for each version, and one of them is enough. */
 export function replaced(rundown, original, kept) {
+  if (original === kept) return rundown;
+  const next = cuesReplaced(rundown, original, kept);
+  if (!isRecord(rundown.stays)) return next;
+  // Whether it stays up belongs to the place, so what is said of the original counts.
+  const said = [original, kept].find((title) => Object.hasOwn(rundown.stays, title));
+  return { ...next, stays: { ...without(rundown.stays, [original, kept]), ...(said !== undefined && { [kept]: rundown.stays[said] }) } };
+}
+function cuesReplaced(rundown, original, kept) {
   const of = (title) => rundown.cues.filter((cue) => cue.graphic === title);
   const plain = (title) => of(title).every((cue) => cue.label === title && Object.keys(cue).length === 2);
-  if (original === kept) return rundown;
-  if (!of(original).length) return isRecord(rundown.stays) && Object.hasOwn(rundown.stays, original) ? { ...rundown, stays: renamed({ cues: [], stays: without(rundown.stays, [kept]) }, original, kept).stays } : rundown;
+  if (!of(original).length) return rundown;
   if (plain(kept)) return renamed(besides(rundown, [kept]), original, kept);
   return plain(original) ? besides(rundown, [original]) : renamed(rundown, original, kept);
 }
