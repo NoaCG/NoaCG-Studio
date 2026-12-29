@@ -711,6 +711,7 @@ GRAPHICS.forEach(function (g) {
     });
   }
   function onChange(field, value, waits) {
+    if (ranOut(field, Date.now()) !== null) typedAfterEnd[field] = lastSent[field];
     setText(field, value);
     if (turns.length > 0 && !inTurn) typedAt[field] = ++typing;
     if (!lists[field]) delete cleared[field];
@@ -946,6 +947,7 @@ GRAPHICS.forEach(function (g) {
   // pulled the clock backwards on every score bump).
   // An Update's typed time is judged against the value last sent, which still says when it ran.
   function sendRow(msg, at, failed) {
+    msg = clocksTypedAfterEnd(FIELD_CLOCKS, msg, function (field) { return lastSent[field]; }, at, function (field) { return typedAfterEnd[field] === lastSent[field]; });
     var stands = msg.t === 'update' ? lastSent : state;
     var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at, function (field) { return lastSent[field]; });
     step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
@@ -964,6 +966,25 @@ GRAPHICS.forEach(function (g) {
     }
     keepWaiting();
   }
+
+  // By field, the value last sent that a time was typed over once its clock had ended (#4952). A saved
+  // entry's time, or one typed before the end, is not in here: equal to the time last sent it is a resend.
+  var typedAfterEnd = {};
+  // When the clock in this field ended by itself, or null (clockRanOut, the shared block above).
+  function ranOut(field, at) {
+    var clock = FIELD_CLOCKS.filter(function (c) { return c.field === field; })[0];
+    return clock ? clockRanOut(clock, FIELD_CLOCKS, function (f) { return lastSent[f]; }, at) : null;
+  }
+  // A CLOCK THAT ENDED BY ITSELF SHOWS WHERE IT STANDS (#4952), 0:00 or its stop time: no press says so.
+  // Only the box is written. What the next press or Update sends stays the value on the wire.
+  if (FIELD_CLOCKS.some(clockEndsItself)) setInterval(function () {
+    var now = Date.now();
+    FIELD_CLOCKS.forEach(function (clock) {
+      var box = clockBoxes[clock.field];
+      if (!box || box === document.activeElement || state[clock.field] !== lastSent[clock.field] || ranOut(clock.field, now) === null) return;
+      box.value = clockValueAt(lastSent[clock.field], clock.countsDown, now, clock.stopsAt);
+    });
+  }, 500);
 
   // The lists whose columns another field names, by that field (headedBox).
   var followers = {};
@@ -1370,7 +1391,7 @@ GRAPHICS.forEach(function (g) {
       if (en || play) press(function () { if (en) applyEntry(en, play); if (play) sendClocked({ t: 'play' }); });
     }
     function applyEntry(en, send) {
-      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete beforeEdit[ek]; } }
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete typedAfterEnd[ek]; delete beforeEdit[ek]; } }
       keepWaiting();
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();

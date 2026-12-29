@@ -3180,6 +3180,7 @@ test.describe('an exported overlay, hidden and shown again', () => {
     "function play() { window.calls.push('play'); window.takenAt = Date.now(); gsap.killTweensOf('#card'); gsap.timeline().to('#card', { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); }); }",
     "function stop() { window.calls.push('stop'); gsap.killTweensOf('#card'); gsap.to('#card', { opacity: 0, duration: 1, ease: 'none' }); }",
     "function next() { window.calls.push('next'); }",
+    "function noacgDispatch(name) { window.calls.push(name); gsap.timeline().to('#card', { opacity: 0.5, duration: 1 }).to('#card', { opacity: 1, duration: 1 }); return true; }",
   ].join('\n');
 
   /** What the frames ended on, or all of them if one was part way. */
@@ -3216,6 +3217,17 @@ test.describe('an exported overlay, hidden and shown again', () => {
       view,
       send,
       answer: () => { answers = true; },
+      /** The relay is out of reach, and the page stays shown; from now on what each frame draws is kept. */
+      cut: () => {
+        answers = false;
+        return view.evaluate(() => {
+          const w = window as unknown as { seen: number[]; looking?: true };
+          w.seen = [];
+          if (w.looking) return;
+          w.looking = true;
+          (function look() { w.seen.push(Math.round(Number(getComputedStyle(document.getElementById('card')!).opacity) * 100) / 100); requestAnimationFrame(() => setTimeout(look, 0)); })();
+        });
+      },
       calls: () => view.evaluate(() => (window as unknown as W).calls.filter((c) => c !== 'update').join(' ')),
       card: () => view.evaluate(() => Number(getComputedStyle(document.getElementById('card')!).opacity)),
       hide: async (relay = true) => { answers = relay; await view.evaluate(() => (window as unknown as W).__hide(true)); },
@@ -3237,6 +3249,40 @@ test.describe('an exported overlay, hidden and shown again', () => {
       seen: () => view.evaluate(() => (window as unknown as { seen: number[] }).seen),
     };
   }
+
+  test('shown all along, a page that could not reach the relay plays no old goal; what came after it, and a fresh goal, animate (#5017)', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const out = await open(page, context);
+    out.send('play');
+    await expect.poll(out.card).toBe(1);
+    const goal = { event: 'goal', payload: {} };
+    /** Away for 7 s, with these sent meanwhile: what the frames drew once the page is level again. */
+    const away = async (sent: [t: string, ago: number, msg?: object][]) => {
+      await out.cut();
+      await out.view.waitForTimeout(7_000);
+      for (const [t, ago, msg] of sent) out.send(t, ago, msg);
+      const had = (await out.calls()).split(' ').length;
+      out.answer();
+      await expect.poll(async () => (await out.calls()).split(' ').length).toBe(had + sent.filter(([t]) => t !== 'update').length);
+      await out.view.waitForTimeout(2_300);
+      return out.seen();
+    };
+    const part = (seen: number[]) => seen.filter((v) => v > 0 && v < 1).length;
+    expect(part(await away([['event', 6_000, goal], ['update', 5_900, { data: { a: '1' } }]])), 'an old goal').toBe(0);
+    expect(part(await away([['event', 1_000, goal]])), 'a goal from just now').toBeGreaterThan(10);
+    const left = await away([['event', 6_000, goal], ['stop', 5_500]]);
+    expect(left[left.length - 1]).toBe(0);
+    expect(part(left), 'a missed Stop behind it leaves').toBeGreaterThan(10);
+    expect([...new Set(await away([['play', 6_500], ['event', 6_000, goal], ['stop', 5_500]]))], 'taken, scored and out again').toEqual([0]);
+    // Put up by something else than the relay (NoaCG Bridge, a panel, a playout server, autoplay): it
+    // leaves with its exit too.
+    await out.view.evaluate(() => (window as unknown as W).play());
+    await expect.poll(out.card).toBe(1);
+    expect(part(await away([['event', 6_000, goal], ['stop', 5_500]])), 'put up by something else').toBeGreaterThan(10);
+    const back = await away([['play', 6_000]]);
+    expect(back[back.length - 1]).toBe(1);
+    expect(part(back), 'a missed Play enters').toBeGreaterThan(10);
+  });
 
   test('over the relay: what went off is gone, what was taken is up, and a live press keeps its motion', async ({ page, context }) => {
     const out = await open(page, context);

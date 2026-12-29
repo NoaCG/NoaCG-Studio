@@ -301,6 +301,37 @@ test("an operator's own press is noted only where the Take button answers to it 
   assert.equal(leadsButton({ folderId: 'F', cueId: 'c1' }, 'take', { cueId: 'c1', folderId: null }), null);
 });
 
+test('a press meant for a row that was just removed does not take the one held after it (#5014)', async () => {
+  const { takeTurned, TURN_HOLD_MS } = await import('../src/control/takeTurned.ts');
+  // Told before the button is drawn for the new row, and after.
+  for (const first of [true, false]) {
+    let now = 10_000;
+    const t = takeTurned(() => now);
+    t.drew('c1', 'on');
+    if (first) t.moved('c2');
+    t.drew('c2', 'off');
+    if (!first) t.moved('c2');
+    now += 60;
+    assert.equal(t.held('c2', now), 'moved');
+    t.drew('c2', 'off');
+    assert.equal(t.held('c2', now), 'moved', 'drawn again the same');
+    t.picked();
+    assert.equal(t.held('c2', now), null, 'a click on the row it went to: the press after it is meant for it');
+    t.moved('c2');
+    assert.equal(t.held('c2', now), 'moved');
+    now += TURN_HOLD_MS;
+    assert.equal(t.held('c2', now), null);
+    // The operator's own choice of a row is no surprise.
+    t.drew('c1', 'off');
+    assert.equal(t.held('c1', now), null);
+    t.drew('c2', 'off');
+    assert.equal(t.held('c2', now), null);    // A pick ends that hold alone: a button another computer just turned still holds the press.
+    t.drew('c2', 'on');
+    t.picked();
+    assert.equal(t.held('c2', now), 'on');
+  }
+});
+
 test('a press on a Take button that something else turned does nothing and says why (#4835)', async () => {
   const { takeTurned, takeMeaning, folderListOf, TURN_HOLD_MS, OWN_TURN_MS, OWN_END_MS } = await import('../src/control/takeTurned.ts');
   const setup = (first = 'off', target = 'c1') => {

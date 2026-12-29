@@ -226,16 +226,30 @@ export function pickCue(cues: OperateCue[], wanted: string): OperateCue | string
   return named.length ? `Several cues are named "${wanted}". Name one by id: ${named.map((c) => c.id).join(', ')}.` : `No cue "${wanted}" in what you last read. \`noacg operate\` lists them.`;
 }
 
+/** The database's words for a press no page fetched in time (0182 `agent_presses_settle`): it never left. */
+const NOT_FETCHED = 'the page did not take it in time';
+const NOTHING_RAN = 'Nothing ran. Look with `noacg operate`, then press again if it is still wanted.';
+
+/** Where a value for a plain control comes from, and in a practice how to give it. The page does not say
+ *  whether the control sends a field at all, so neither does this. Pure. */
+export function controlValues(state: OperateState | undefined, control: OperateControl): string {
+  const cue = state?.practice?.values ? state.cues.find((c) => c.id === control.cue) : undefined;
+  if (!cue) return 'If it sends a field of its cue, that is the value it takes.';
+  const name = cue.label && !cue.label.includes('"') && typeof pickCue(state!.cues, cue.label) !== 'string' ? cue.label : cue.id;
+  return `If it sends a field of its cue, change that first: \`noacg operate update "${name}" --set <field>=<text>\`. Then press it.`;
+}
+
 /** The control a graphic and a word name, with the arguments a value stands for. Pure. */
-export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined): { control: OperateControl; args: Record<string, unknown> } | string {
+export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined, state?: OperateState): { control: OperateControl; args: Record<string, unknown> } | string {
   const of = controls.filter((c) => same(c.graphic, graphic));
   if (!of.length) return `"${graphic}" was not on, or has no controls, in what you last read. \`noacg operate\` lists them.`;
   const named = of.filter((c) => c.id === wanted);
   const found = named.length ? named : of.filter((c) => same(c.label, wanted));
   if (found.length !== 1) return found.length ? `Several controls of "${graphic}" are named "${wanted}". Name one by id: ${found.map((c) => c.id).join(', ')}.` : `No control "${wanted}" on "${graphic}". \`noacg operate\` lists them.`;
   const control = found[0];
+  const plain = !control.options && !control.args;
   if (json !== undefined) {
-    if (control.args !== 'json') return `"${control.label}" takes no --args.`;
+    if (control.args !== 'json') return `"${control.label}" takes no --args. ${plain ? controlValues(state, control) : `Give it ${control.options ? `one of: ${control.options.join(', ')}` : '1 or -1'}, without --args.`}`;
     try {
       const args: unknown = JSON.parse(json);
       if (args && typeof args === 'object' && !Array.isArray(args)) return { control, args: args as Record<string, unknown> };
@@ -246,7 +260,7 @@ export function pickControl(controls: OperateControl[], graphic: string, wanted:
   }
   if (control.options) return value !== undefined && control.options.includes(value) ? { control, args: { option: value } } : `"${control.label}" needs one of: ${control.options.join(', ')}.`;
   if (control.args === 'step') return value === '1' || value === '+1' || value === '-1' ? { control, args: { delta: Number(value) } } : `"${control.label}" needs 1 or -1.`;
-  return value === undefined ? { control, args: {} } : `"${control.label}" takes no value.`;
+  return value === undefined ? { control, args: {} } : `"${control.label}" takes no value${plain ? `. ${controlValues(state, control)}` : ', only --args <json>.'}`;
 }
 
 /** The texts of `--set <field>=<text>`, by field id. Pure. */
@@ -349,7 +363,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       const step = verb === 'next' ? held.state?.onAir.find((on) => on.cue === cue.id)?.step : undefined;
       [target, press] = [cue.id, { rev: cue.rev, ...(step ? { step } : {}), ...(values ? { values } : {}) }];
     } else if (verb === 'action') {
-      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'));
+      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'), held.state);
       if (typeof picked === 'string') return say(false, picked);
       const { control } = picked;
       [target, press] = [control.graphic, { control: control.id, cue: control.cue, rev: control.rev, args: picked.args }];
@@ -398,7 +412,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       if (!p?.outcome) continue;
       await remember(origin, { ...held, pressedAt: Date.now() });
       const what = p.label ? `${sent} ${p.label}` : sent;
-      const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}`;
+      const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}${p.outcome === 'refused' && p.note === NOT_FETCHED ? `. ${NOTHING_RAN}` : ''}`;
       return say(p.outcome === 'ran', s.status === 'ended' ? `${words} ${standingText(held.name, s)}` : words, { outcome: p.outcome, note: p.note, status: s.status });
     }
     return say(false, unknown, { outcome: 'unknown' });

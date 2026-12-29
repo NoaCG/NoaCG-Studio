@@ -164,6 +164,8 @@ export interface FolderPage {
   note: (text: string, of?: string) => void;
   /** Say `text` only where `shown` still stands: a later press's own note is never covered. */
   noteOver: (shown: string, text: string) => void;
+  /** An All-together Take where every cue went: its line, and the cues it says are on air (./folderLine.ts). */
+  noteUp?: (text: string, cues: readonly ShowCue[]) => void;
 }
 
 /** How a One-by-one step sends its Outs, and the cue they make way for. */
@@ -587,7 +589,12 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       // A member that a later press took the place of has nothing to say.
       const told = results.filter((r) => !r.replaced);
       misses((m) => ({ ...m, ...Object.fromEntries(told.filter((r) => !r.ok).map((r) => [r.cueId, r.note])) }));
-      if (told.length) p.note(togetherNote(p.folderName(folder), told));
+      if (!told.length) return;
+      const line = togetherNote(p.folderName(folder), told);
+      const up = new Set(told.filter((r) => !r.control).map((r) => r.cueId));
+      // A line that says what went wrong stays until the next one.
+      if (up.size && p.noteUp && told.every((r) => r.ok && (r.unconfirmed || r.note.startsWith('✓')))) p.noteUp(line, members.filter((c) => up.has(c.id)));
+      else p.note(line);
     }, folderMode(folder) === 'together'));
   };
 

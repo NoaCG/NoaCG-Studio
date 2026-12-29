@@ -85,6 +85,15 @@ options keep the download small enough for that; added without them, the marketp
 repository, the update can time out, and the old plugin stays. To repair that, run
 `codex plugin marketplace remove noacg-studio` once, then the two commands above.
 
+Codex runs commands in a sandbox that blocks Chrome and the network, so it has to ask you before it
+runs `noacg` outside it. If it says that Chrome could not start and never asks, put this at the
+top of `~/.codex/config.toml`, above its first `[...]` line, and start a new session. The sandbox stays on, and you answer each question:
+
+```toml
+approval_policy = "on-request"
+approvals_reviewer = "user"
+```
+
 On a Codex without `codex plugin`, do it the long way instead: copy `skill/noacg-graphic/` from
 this package to `~/.codex/skills/noacg-graphic/`,
 then `codex mcp add noacg -- npx -y @noacg/cli mcp`.

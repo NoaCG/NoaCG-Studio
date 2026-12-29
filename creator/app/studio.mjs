@@ -572,10 +572,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       },
       /** One graphic as it stands on the picture, in its full size and with nothing around it. */
       still: async (graphic) => {
-        const { data = {}, presses = [] } = await shown(String(graphic)) ?? {};
+        const { data = {}, cue, presses = [] } = await shown(String(graphic)) ?? {};
         const { title } = bench.graphics.find(({ name }) => name === String(graphic)) ?? {};
         return write(`${folderName(title ?? path.basename(folderOf(graphic)))}.png`, [String(graphic)], (file, [folder]) => ['screenshot', folder, '--state', 'onair', '--background', 'transparent',
-          ...Object.entries(data).flatMap(([field, value]) => ['--data', `${field}=${value}`]), ...presses.flatMap((press) => ['--event', press]), '--out', file]);
+          ...Object.entries({ ...data, ...cue }).flatMap(([field, value]) => ['--data', `${field}=${value}`]), ...presses.flatMap((press) => ['--event', press]), '--out', file]);
       },
       /** What a stinger of this graphic can be made for, or null: not every graphic hides a cut. */
       stings: async (graphic) => {
@@ -625,7 +625,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         try {
           // Also when nothing comes of it: the list asks for these when it opens again.
           await bench.rememberFor(id, { stinger: { program, rate } });
-          const now = (await shown(mine.graphic))?.data ?? {};
+          const { data: boxes, cue } = await shown(mine.graphic) ?? {};
+          const now = { ...boxes, ...cue };
           // The panel also remembers fields that the graphic has no more.
           const data = own && Object.fromEntries(Object.entries(now).filter(([field]) => field in own));
           const made = await studio.onCopy(folder, [mine.graphic], ([copied], beside) => draw(

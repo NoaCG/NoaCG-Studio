@@ -17,7 +17,7 @@ import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip } from './show.mjs';
+import { besides, count as made, cuesOf, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { nameOf, sharing, tune, tuned } from './tune.mjs';
@@ -31,6 +31,7 @@ const AGAIN_AFTER = 60_000;
 const AWAY = {
   studio: 'noacg.studio cannot be reached, so this graphic is not checked yet. Creator tries again every minute.',
   browser: 'The check needs Google Chrome or Microsoft Edge, and neither was found, so this graphic is not checked yet. Install one of them, and Creator checks it then.',
+  blocked: 'Google Chrome or Microsoft Edge could not start, so this graphic is not checked yet. Restart the computer, and Creator checks it then.',
   old: 'noacg.studio needs a newer version of Creator, so this graphic is not checked yet. Get that one, and Creator checks it then.',
   slow: 'The check took too long and was stopped, so this graphic is not checked yet. It runs again after the next change.',
 };
@@ -192,10 +193,12 @@ export class Workbench {
     const graphics = this.#withVersions(stage.graphics).filter(({ name }) => !hidden.includes(name));
     const tiles = strip(rundown, graphics, talk.bare);
     const left = missing(tiles);
+    const cues = graphics.filter(({ elsewhere }) => !elsewhere).map(({ name, title }) => [name, cuesOf(rundown, title)]).filter(([, all]) => all.length);
     return {
       graphics: tiles.filter(({ name }) => name).map(({ name }) => graphics.find((one) => one.name === name)),
       about: {
         tiles,
+        ...(cues.length && { cues: Object.fromEntries(cues) }),
         // While the project is being opened nobody knows yet what is missing.
         ...(rundown && begun && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
         ...(idle && begun && left.length && { rest: makeTheRest(left) }),
@@ -1224,6 +1227,16 @@ export class Workbench {
 
   /** The values that the fields of a graphic start with in its files. */
   valuesOf(graphic) { return valuesOf(this.#ownFolder(graphic), this.#entry(graphic)); }
+
+  /** What a cue of a graphic puts on its picture, or null when the person saw another one there.
+   *  @param {number} at its place among the cues of the graphic @param {{ label: string, says: string }} saw */
+  async valuesOfCue(graphic, at, saw) {
+    const { project } = this.#need();
+    const title = this.graphics.find((one) => one.name === graphic && !one.elsewhere)?.title;
+    const rundown = title && await readRundown(project.folder).catch(() => null);
+    if (!rundown || !isDeepStrictEqual(cuesOf(rundown, title)[at], saw)) return null;
+    return valuesOfCue(rundown, title, at, await this.valuesOf(graphic));
+  }
 
   #shape(graphic) { const { width, height } = this.graphics.find((one) => one.name === graphic); return { width, height }; }
 

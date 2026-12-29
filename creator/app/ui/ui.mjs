@@ -2,6 +2,7 @@
 // window: which graphic is on the picture and which part of it is selected.
 import { creator } from './bridge.mjs';
 import { drawBuilding, leave as leaveBuilding, startBuilding } from './building.mjs';
+import { boxesAgain, drawCues } from './cues.mjs';
 import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { cutShort, lastOn, wasUndone } from './ends.mjs';
@@ -161,6 +162,7 @@ const ENDS = {
 const NOT_RUN = {
   studio: 'noacg.studio could not be reached',
   browser: 'Google Chrome or Microsoft Edge was not found. Install one of them',
+  blocked: 'Google Chrome or Microsoft Edge could not start. Restart the computer',
   old: 'noacg.studio needs a newer version of Creator',
   slow: 'the check took too long',
 };
@@ -619,6 +621,7 @@ function drawPicture() {
   keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.address}?v=${one.stamp}` })));
   keep(by('panels'), panels, drawn.filter((one) => one.panel).map((one) => ({ ...one, src: `${one.origin}/controlpanel.html?v=${one.panelStamp}` })));
   for (const [name, { element }] of panels) element.classList.toggle('behind', name !== shown);
+  drawCues(act, graphic?.panel ? show?.cues : {}, shown, (name) => panels.has(name));
   roomForPanel();
   by('whose').hidden = !together;
   by('whose').textContent = graphic?.title ?? '';
@@ -676,8 +679,9 @@ function tell(name, message) {
 
 // The graphic's side of this is in the preview (cli/src/preview/frame.ts).
 window.addEventListener('message', ({ source, origin, data }) => {
-  const panel = [...panels.values()].find((one) => one.element.contentWindow === source);
+  const [under, panel] = [...panels].find(([, one]) => one.element.contentWindow === source) ?? [];
   if (panel) {
+    if (origin === panel.origin && data?.creatorBoxes) boxesAgain(under);
     if (origin === panel.origin && data?.creatorValues) void act('values', origin, data.creatorValues);
     if (origin === panel.origin && Number.isFinite(data?.creatorPanel)) { panel.height = data.creatorPanel; roomForPanel(); }
     return;
