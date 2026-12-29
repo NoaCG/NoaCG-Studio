@@ -614,3 +614,129 @@ test('unpublished or closed during a wait, nothing more goes out', async () => {
   r.advance(TRY_MS[0]);
   assert.equal(r.staged.length, 2);
 });
+
+// A log ends with its publication, and publishing again starts an empty one (#5070).
+const stop = (r) => { r.world.published = false; r.share.logEnded(); };
+const hashes = (r) => r.staged.map((d) => d['@hash']);
+
+test('saves made while the production is not published are announced once, after Publish', async () => {
+  const r = rig();
+  r.cues.hash = 'h1';
+  r.share.saved();
+  stop(r);
+  for (const hash of ['h2', 'h3']) {
+    r.advance(ANNOUNCE_GAP_MS);
+    r.cues.hash = hash;
+    r.share.saved();
+  }
+  assert.deepEqual(hashes(r), ['h1']);
+  r.world.published = true;
+  // The save of the publication itself: no second to wait for, since nothing was sent.
+  r.share.saved();
+  assert.deepEqual(hashes(r), ['h1', 'h3']);
+  r.advance(ANNOUNCE_GAP_MS);
+  r.share.saved();
+  assert.equal(r.staged.length, 2);
+
+  // The first publish of a production that was edited before is the same.
+  const first = rig({ published: false });
+  first.cues.hash = 'h1';
+  first.share.saved();
+  first.world.published = true;
+  first.share.saved();
+  assert.deepEqual(hashes(first), ['h1']);
+});
+
+test('the new log has seen nothing: the same cues, and an edit taken back while stopped, are announced again', async () => {
+  for (const between of [[], ['h2', 'h1']]) {
+    const r = rig();
+    r.cues.hash = 'h1';
+    r.share.saved();
+    r.share.heard(SHARE_GRAPHIC, from('me', 1, 'h1'));
+    stop(r);
+    // Its echo again, late: it speaks of the log that is gone.
+    r.share.heard(SHARE_GRAPHIC, from('me', 1, 'h1'));
+    for (const hash of between) {
+      r.cues.hash = hash;
+      r.share.saved();
+    }
+    r.world.published = true;
+    r.advance(ANNOUNCE_GAP_MS);
+    r.share.saved();
+    assert.deepEqual(hashes(r), ['h1', 'h1']);
+  }
+});
+
+test('stopped while an announcement waits for its second or for a try: it goes after Publish', async () => {
+  const gap = rig();
+  gap.cues.hash = 'h1';
+  gap.share.saved();
+  gap.cues.hash = 'h2';
+  gap.share.saved();
+  stop(gap);
+  gap.advance(ANNOUNCE_GAP_MS);
+  assert.deepEqual(hashes(gap), ['h1']);
+  gap.world.published = true;
+  gap.share.saved();
+  assert.deepEqual(hashes(gap), ['h1', 'h2']);
+
+  const tried = rig();
+  tried.world.stage = refusal;
+  tried.cues.hash = 'h1';
+  tried.share.saved();
+  await settle();
+  stop(tried);
+  tried.advance(TRY_MS[0]);
+  assert.equal(tried.staged.length, 1);
+  tried.world.stage = () => Promise.resolve();
+  tried.world.published = true;
+  tried.share.saved();
+  assert.deepEqual(hashes(tried), ['h1', 'h1']);
+});
+
+test('a page whose log was replaced reads once, a press waits for that, and a failed read is tried again', async () => {
+  const r = rig();
+  r.share.logReplaced();
+  assert.equal(r.pulls.length, 1);
+  const first = await press(r);
+  assert.equal(first.now, 'waits');
+  await answer(r, 0, 'refused');
+  assert.equal(first.now, false);
+  r.advance(TRY_MS[0]);
+  assert.equal(r.pulls.length, 2);
+  await answer(r, 1);
+  assert.equal((await press(r)).now, true);
+  r.advance(60_000);
+  assert.equal(r.pulls.length, 2, 'no second look: what was saved meanwhile is not known');
+});
+
+test('a replaced log and the announcement on it cost one read more at most, and none for cues this page holds', async () => {
+  for (const [hash, reads] of [['h0', 1], ['h1', 2]]) {
+    const r = rig();
+    r.share.logReplaced();
+    r.share.heard(SHARE_GRAPHIC, from('phone', 1, hash));
+    r.share.heard(SHARE_GRAPHIC, from('phone', 1, hash));
+    r.pulls[0]();
+    await settle();
+    assert.equal(r.pulls.length, reads, hash);
+  }
+  // Replaced while a read is out: that one may have read too early.
+  const out = rig();
+  out.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  out.share.logReplaced();
+  await answer(out, 0);
+  assert.equal(out.pulls.length, 2);
+});
+
+test('a save that a page tried to announce between two logs reaches the new one', async () => {
+  const r = rig();
+  r.world.stage = refusal;
+  r.cues.hash = 'h1';
+  r.share.saved();
+  await settle();
+  r.world.stage = () => Promise.resolve();
+  r.share.logReplaced();
+  await answer(r, 0);
+  r.advance(TRY_MS[0]);
+  assert.deepEqual(hashes(r), ['h1', 'h1']);
+});

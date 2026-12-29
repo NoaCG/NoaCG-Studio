@@ -25,6 +25,12 @@
  * apart, and only where nothing else tries: a read the cloud did not answer is sync's own to repeat,
  * and a team read is its poll's (`PullOutcome` 'away').
  *
+ * A LOG ENDS WITH ITS PUBLICATION (#5070, whose rules these are). Stop publishing deletes it, and the
+ * next Publish starts an empty one at the same address. So a page forgets what an ended log held, and
+ * cues count as announced only once they were sent. A page that followed all along, having never
+ * noticed the stop, reads once when it learns that its log is a new one: a correction made in
+ * between was announced nowhere, and the page that made it may be closed.
+ *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
 import { canonicalJson } from '../model/ografTyped.ts';
@@ -87,6 +93,10 @@ export interface CueShare {
    *  False when the press goes without the save: the page says so, and never holds the show. Once a
    *  read has failed, one press that waited in full is enough: the next ones go at once. */
   settled: () => Promise<boolean>;
+  /** This production is not published any more: what its log held is gone with it. */
+  logEnded: () => void;
+  /** The log this page follows was replaced by a new one: read what was saved meanwhile. */
+  logReplaced: () => void;
   /** Drop every announcement and read still waiting for its time (the page is going). */
   dispose: () => void;
 }
@@ -205,6 +215,13 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     });
   };
 
+  /** A save was announced: wait for no try of an older one, and read unless this page holds it. */
+  const owe = (hash: string | null) => {
+    dropTry();
+    owed = { hash, at: now(), failed: false, read: false, tries: 0, lookedAgain: false, waited: false };
+    if (!holds()) pull();
+  };
+
   /** This page's newest announcement. Only its failure and its echo count. */
   interface Said {
     rev: number;
@@ -220,11 +237,12 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     sayTimer = null;
   };
   const say = (mine: Said) => {
+    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
+    if (!sent) return;
     lastAnnounced = now();
     lastLog = mine.hash;
     ownAnnounced = mine.hash;
-    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
-    if (sent) void Promise.resolve(sent).catch(() => {
+    void Promise.resolve(sent).catch(() => {
       if (said !== mine || mine.arrived) return;
       // Whether it arrived is not known, so neither is what the log holds.
       if (lastLog === mine.hash) lastLog = null;
@@ -251,7 +269,18 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     say(said);
   };
 
+  /** An announcement still being tried keeps its tries, for the log that is there by then. */
+  const forget = () => {
+    lastLog = null;
+    ownAnnounced = null;
+  };
+
   return {
+    logEnded: forget,
+    logReplaced: () => {
+      forget();
+      owe(null);
+    },
     saved: () => {
       if (announceTimer !== null) return;
       const wait = lastAnnounced + ANNOUNCE_GAP_MS - now();
@@ -279,10 +308,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       heardRevs.set(by, n);
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
-      dropTry();
-      owed = { hash, at: now(), failed: false, read: false, tries: 0, lookedAgain: false, waited: false };
-      // Already what this page holds: nothing to pull.
-      if (!holds()) pull();
+      owe(hash);
     },
     settled: () => {
       if (holds() || !owed || owed.read) return Promise.resolve(true);

@@ -2853,6 +2853,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       cueShare.dispose();
     };
   }, [cueShare]);
+  useEffect(() => {
+    if (!hostedSlug) cueShare.logEnded();
+  }, [cueShare, hostedSlug]);
   /** A press on the phone page wrote its figure into the cue. */
   const phoneWrote = useRef(false);
   // What counts as this page's own save landing is control/cueShare.ts `createSaveWatch`.
@@ -3584,6 +3587,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       });
     },
     epochReset: () => {
+      cueShare.logReplaced();
       folderPlayout.endWaiting('this page read the show again');
       if (runEpochRef.current !== null) retiredEpochsRef.current.add(runEpochRef.current);
       runEpochRef.current = null;
