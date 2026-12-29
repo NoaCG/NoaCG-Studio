@@ -92,8 +92,11 @@ export async function runStop(io: StopIo, { agreed, before, onStep }: { agreed: 
       onStep?.('off');
       const sent = await sendOuts(io, up, at.epoch, () => (press += 1));
       if (sent === 'other') return failed(AGAIN);
-      // Somebody else may have stopped it while they were tried.
-      if (!sent) return (await io.row()) === 'gone' ? stopped() : asks(stuckQuestion(up, agreed, false));
+      if (!sent) {
+        // Somebody else may have stopped it, or published it again, while they were tried.
+        const now = await io.row();
+        return now === 'gone' ? stopped() : now === 'other' ? failed(AGAIN) : asks(stuckQuestion(up, agreed, false));
+      }
       off = true;
       if (outputOpen(at.facts) !== false) {
         onStep?.('waiting');

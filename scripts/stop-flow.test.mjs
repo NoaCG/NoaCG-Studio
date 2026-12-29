@@ -226,6 +226,9 @@ test('published again while the Outs leave: none reaches the new publication', a
   }
   // Stopped by somebody else before the first Out: that is what was asked for.
   assert.deepEqual(await server({ on, over: { row: async () => 'gone' } }).yes(), { kind: 'stopped' });
+  let rows = 0;
+  const unanswered = server({ on, over: { send: async () => ({ kind: 'again' }), row: async () => (rows++ ? 'other' : { outputSeenAt: null }) } });
+  assert.match((await unanswered.yes()).message, /published again just now/);
   // Or while they were tried, or after an Out that no output confirmed.
   assert.deepEqual(await server({ on, over: { send: async (w) => { w.published = false; return { kind: 'again' }; } } }).yes(), { kind: 'stopped' });
   const back = server({ on: ['Bug'], output: null, over: { stop: async (w) => { w.take('Bug'); w.published = false; return { outcome: 'on', on: ['Bug'] }; } } });
