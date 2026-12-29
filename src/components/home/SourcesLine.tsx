@@ -492,7 +492,8 @@ export function OldValuesNote({ show, live, tree, store, onShow }: { show: Show;
           <div key={sourceId}>
             {/* Focus opens a line too long for its place, as hover does. */}
             <strong tabIndex={0} title={words}>{words}</strong>
-            <button type="button" onClick={() => onShow(sourceId, one.writes)} data-testid="show-new-values">
+            {/* A double click's second half may land here as a question in this place goes. */}
+            <button type="button" onClick={(e) => { if (e.detail < 2) onShow(sourceId, one.writes); }} data-testid="show-new-values">
               Show the new values
             </button>
             {i === 0 && waiting.length > 1 && <span className="pd-old-values-more">+{waiting.length - 1} more</span>}
