@@ -17,7 +17,7 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { sampleName } from '../../shared/sampleNames';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 /** The drawn waveform's bar heights, at 1080p reference. Uneven on purpose — an even comb
@@ -196,7 +196,9 @@ ${slot(o, 1, 'lower-third-name', '        ')}
   line-height: 1.1;                 /* big text sits tight */
   letter-spacing: var(--display-tracking);  /* the family's display tracking */
   color: var(--text-color);         /* primary text color */
-}`,
+}
+
+${emptiedLinesCss(['.lower-third-headrow'])}`,
       hasAccent: true,
     };
   },

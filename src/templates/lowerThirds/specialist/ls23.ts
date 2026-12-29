@@ -13,7 +13,7 @@
 
 import { MASKED_ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls23: TemplateVariant = defineVariant(
@@ -50,8 +50,7 @@ export const ls23: TemplateVariant = defineVariant(
   (o) => {
     // The kicker BAND is unconditional — it holds this design's .lower-third-accent node,
     // which the animation data keyframes by selector — while the word inside it is the
-    // operator's. A band with no word is still the editorial mark's colour, and dropping the
-    // band entirely would take the accent element with it.
+    // operator's. A band with no word closes to no height, and keeps the node.
     const kicker = `      <!-- The editorial mark. It leads, and it is the loudest thing here. -->
       <div class="lower-third-kickerrow">
         <div class="lower-third-accent"></div>
@@ -152,7 +151,9 @@ ${MASKED_ONE_LINE_TRIM_CSS}
   text-transform: uppercase;        /* the label voice */
   color: var(--label-color);        /* the family's label color */
   margin-top: calc(11px * var(--scale));  /* its own beat below the credential */
-}`,
+}
+
+${emptiedLinesCss([])}`,
       hasAccent: true,
       tokens: { labelColor: 'var(--text-dim)' },
     };

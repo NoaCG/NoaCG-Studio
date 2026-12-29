@@ -5,16 +5,16 @@ a push and so never notices that a week went by, a dependency aged, a competitor
 somebody left feedback nobody read.
 
 They live per machine, not in this repo, under `~/.claude/scheduled-tasks/<id>/SKILL.md`, and run
-while Claude Code is open.
+while Claude Code is open. The market review is the exception: it runs in the cloud.
 
 | Routine | Cadence | Task id | Reaches the owner |
 |---|---|---|---|
 | Morning brief | daily 07:00, before the wave is planned | `daily-morning-brief` | only when something needs him |
 | Delegation tooling update | Tuesdays, when switched on | `codex-update-check` | only when an update broke |
-| Competitor review | 1st of the month, 10:00 | `monthly-competitor-review` | monthly |
+| Market review | 5th (full) and 19th (short) of the month, 10:12 | a cloud scheduled task | twice a month |
 | Quality / refactor review | 15th of the month, 10:00 | `monthly-quality-review` | monthly |
 
-These four Claude Code routines remain. The delegation tooling update runs only once the owner
+These four routines remain. The delegation tooling update runs only once the owner
 switches it on in the scheduler. Two former routines are now part of the ongoing work: the What's new
 update (see "Every few days" below) and, from 2026-12-29, the weekly owner session (see "Weekly - the
 owner's part of the Tuesday report").
@@ -168,19 +168,21 @@ in its scoped doc, private context in `docs/private/`.
 `.agent-workflows/orchestrator-week.md` stays as the procedure of the `/orchestrator-week` command,
 for a full session on demand.
 
-## Monthly - competitor review
+## Twice a month - the market review
 
-MXMZ, Loopic, Singular.Live, Flowics, and the SPX / CasparCG / OGraf ecosystem: what each shipped
-since the last run, what it means for us, and **what we would need in place before their users could
-switch**. That third section is the point; the first two exist to earn it. It is measured against
-`docs/GOALS.md` NOW so it proposes against the real road, a quiet month is reported as one, and
-`docs/private/competitors/COMPETITORS.md` + `docs/private/competitors/COMPETITOR_MXMZ.md` are the background it starts from.
+What other live graphics products can do, what they released and plan, what their users struggle
+with, and where NoaCG is ahead, equal or behind, measured against `docs/GOALS.md` and the
+changelogs as they stand that day. The 5th is the full look, with one deeper comparison whose
+subject changes each month; the 19th is a short one for the products that move fastest.
 
-**Its OGraf findings reach a wave, and the routine still does not write.** The OGraf-leads bet is
-decided by OTHER PEOPLE's adoption over months, so each run re-reads the dated releases from the
-sources rather than a ledger, and anything that should become work goes in its closing prompt. The
-ledger it used to append to is
-[`docs/backlog/ograf-ecosystem-watch.md`](https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/ograf-ecosystem-watch.md) at 745c6f2.
+It replaced the local task `monthly-competitor-review` on 2026-12-29. It runs as a scheduled task on
+claude.ai, in a cloud environment with no repository, keys or saved notes, because it reads the open
+web. So it reads this repository as any visitor does, and each run looks back a little further than
+the last one (35 and 18 days) instead of remembering it.
+
+**It reports and never writes.** Its facts are checked at the source, and what it says NoaCG lacks is
+checked against the code, before anything becomes an issue. A product's terms of use are followed: a
+site that forbids automated reading is not opened.
 
 ## Monthly - quality and refactor review
 
@@ -195,8 +197,8 @@ nothing - is each wave's retro (`.agent-workflows/orchestrator.md`, step 6). Thi
 hands any doc defect over. Two reviews that overlap get read as one, then neither.
 
 It ends with one ranked prompt for the owner's next wave and files nothing; a month with nothing
-worth a branch says so and prints no prompt. It is deliberately not merged with the competitor
-review, though both are monthly and both produce ranked findings: two reviews in one prompt get
+worth a branch says so and prints no prompt. It is deliberately not merged with the market
+review, though both produce ranked findings: two reviews in one prompt get
 read as one, then neither.
 
 ## Every few days - the What's new update

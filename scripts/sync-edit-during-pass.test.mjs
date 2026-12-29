@@ -47,13 +47,16 @@ async function now() {
 }
 const graphic = (id, name, updatedAt) => ({ kind: 'graphic', id, updatedAt, deleted: false, body: { id, name, updatedAt, deleted: false } });
 
+/** Where a side keeps a record: the draft has one place, whatever id it carries. */
+const place = (kind, id) => (kind === 'project' ? 'draft' : id);
+
 /** One side of the sync; the cloud lists summaries and is fetched whole, as Supabase is. Hooks run
  *  once (`onSecondListRead` is described where it runs): `onList` as the pass lists graphics, before the listing is taken; `onFetch` as it fetches
  *  what it will pull; `onPut` inside a put, before it lands - the moment to act "during the pass",
  *  after it has listed both sides. A put naming the version it read (`over`) lands only while the
  *  side holds that version or the record's own, as SupabaseProvider's does. */
 function side(records = [], { cloud = false } = {}) {
-  const rows = new Map(records.map((r) => [r.id, r]));
+  const rows = new Map(records.map((r) => [place(r.kind, r.id), r]));
   const once = async (where, name) => {
     const hook = where[name];
     where[name] = null;
@@ -77,17 +80,17 @@ function side(records = [], { cloud = false } = {}) {
     },
     async getMany(kind, ids) {
       await once(this, 'onFetch');
-      return ids.map((id) => rows.get(id)).filter(Boolean);
+      return ids.map((id) => rows.get(place(kind, id))).filter(Boolean);
     },
-    async get(kind, id) { return rows.get(id) ?? null; },
+    async get(kind, id) { return rows.get(place(kind, id)) ?? null; },
     async put(record, over) {
       await once(this, 'onPut');
-      if (over !== undefined && ![over, record.updatedAt].includes(rows.get(record.id)?.updatedAt)) {
+      if (over !== undefined && ![over, record.updatedAt].includes(rows.get(place(record.kind, record.id))?.updatedAt)) {
         throw Object.assign(new Error('Cloud put(graphic) not made: it was saved elsewhere meanwhile.'), { putStale: true });
       }
-      rows.set(record.id, record);
+      rows.set(place(record.kind, record.id), record);
     },
-    async putMany(records) { for (const r of records) rows.set(r.id, r); },
+    async putMany(records) { for (const r of records) rows.set(place(r.kind, r.id), r); },
   };
 }
 const edit = async (where, id, name) => where.rows.set(id, graphic(id, name, await now()));
@@ -395,9 +398,8 @@ const draft = (id, name, updatedAt) => ({ ...graphic(id, name, updatedAt), kind:
 const withDrafts = async () => {
   const all = await synced();
   await all.runSync(all.local, all.remote);
-  all.local.get = async (kind, id) => (kind === 'project' ? [...all.local.rows.values()].find((r) => r.kind === kind) : all.local.rows.get(id)) ?? null;
-  all.local.rows.set('draft-here', draft('draft-here', 'Draft', new Date(Date.now() - 60_000).toISOString()));
-  all.remote.rows.set('draft-there', draft('draft-there', 'Draft on two', await now()));
+  all.local.rows.set('draft', draft('draft-here', 'Draft', new Date(Date.now() - 60_000).toISOString()));
+  all.remote.rows.set('draft', draft('draft-there', 'Draft on two', await now()));
   return all;
 };
 
@@ -405,22 +407,134 @@ test('the draft, held under another id elsewhere, is pulled, and an edit of it m
   const quiet = await withDrafts();
   assert.equal((await quiet.runSync(quiet.local, quiet.remote)).pulled, 1);
   const { runSync, local, remote } = await withDrafts();
-  remote.onFetch = async () => local.rows.set('draft-here', draft('draft-here', 'Draft edited', await now()));
+  remote.onFetch = async () => local.rows.set('draft', draft('draft-here', 'Draft edited', await now()));
   assert.equal((await runSync(local, remote)).pulled, 0);
-  assert.equal(local.rows.get('draft-here').body.name, 'Draft edited');
-  assert.equal(local.rows.has('draft-there'), false);
+  assert.equal(local.rows.get('draft').body.name, 'Draft edited');
 });
 
-test('a draft the pass moves to the conflicted copy is its own write, and holds back no pull of it', async () => {
-  const { runSync, local, remote } = await withDrafts();
-  await edit(local, 'shared', 'Edit on one');
-  await edit(remote, 'shared', 'Edit on two');
+/** The local side moves its draft to the conflicted copy, as LocalStorageProvider does: the draft
+ *  as it is now, under a new time. */
+const movesDraft = (local) => {
   local.lostConflict = () => {
-    const moved = draft('draft-here', 'Draft moved to the copy', new Date().toISOString());
-    local.rows.set('draft-here', moved);
-    return [moved];
+    const found = local.rows.get('draft');
+    const rewritten = draft(found.id, `${found.body.name}, moved`, new Date().toISOString());
+    local.rows.set('draft', rewritten);
+    return [{ found, rewritten }];
   };
+};
+const draftOf = (where) => where.rows.get('draft').body.name;
+const conflictOn = async ({ local, remote }, id) => {
+  await edit(local, id, `${id} on one`);
+  await edit(remote, id, `${id} on two`);
+};
+
+test('a draft the pass moves to the conflicted copy is its own write, and holds back no pull of it', async () => {
+  const all = await withDrafts();
+  const { runSync, local, remote } = all;
+  await conflictOn(all, 'shared');
+  movesDraft(local);
   const pass = await runSync(local, remote);
   assert.deepEqual({ conflicts: pass.conflicts, failures: pass.failures.length }, { conflicts: 1, failures: 0 });
-  assert.equal(local.rows.get('draft-there').body.name, 'Draft on two');
+  assert.equal(local.rows.get('draft').body.name, 'Draft on two');
 });
+
+test('a draft moved twice in one pass is still its own write', async () => {
+  const all = await withDrafts();
+  const { runSync, local, remote } = all;
+  await conflictOn(all, 'shared');
+  await conflictOn(all, 'trigger');
+  movesDraft(local);
+  remote.onPut = now;
+  const pass = await runSync(local, remote);
+  assert.deepEqual({ conflicts: pass.conflicts, failures: pass.failures.length }, { conflicts: 2, failures: 0 });
+  assert.equal(draftOf(local), 'Draft on two');
+});
+
+test('an edit of the draft before the pass moves it is kept, in that pass and the next (#4823)', async () => {
+  const all = await withDrafts();
+  const { runSync, local, remote } = all;
+  await conflictOn(all, 'shared');
+  movesDraft(local);
+  remote.onFetch = async () => local.rows.set('draft', draft('draft-here', 'Draft edited', await now()));
+  const pass = await runSync(local, remote);
+  assert.deepEqual(Array.from(pass.failures, (f) => f.kind), ['project'], 'the pull waits, and says so');
+  assert.equal(draftOf(local), 'Draft edited, moved');
+  const next = await runSync(local, remote);
+  assert.equal(next.failures.length, 0);
+  assert.equal(draftOf(local), 'Draft edited, moved');
+  assert.equal(draftOf(remote), 'Draft edited, moved', 'the newest draft is the one both hold');
+});
+
+test('an edit of the draft between two moves in one pass is kept (#4823)', async () => {
+  const all = await withDrafts();
+  const { runSync, local, remote } = all;
+  await edit(local, 'second', 'Second');
+  await runSync(local, remote);
+  local.rows.set('draft', draft('draft-here', 'Draft', new Date(Date.now() - 60_000).toISOString()));
+  remote.rows.set('draft', draft('draft-there', 'Draft on two again', await now()));
+  await conflictOn(all, 'shared');
+  await conflictOn(all, 'second');
+  movesDraft(local);
+  // The first conflicted copy goes up between the two moves.
+  remote.onPut = async () => local.rows.set('draft', draft('draft-here', 'Draft edited', await now()));
+  const pass = await runSync(local, remote);
+  assert.equal(pass.conflicts, 2);
+  assert.equal(draftOf(local), 'Draft edited, moved');
+  await runSync(local, remote);
+  assert.equal(draftOf(local), 'Draft edited, moved');
+  assert.equal(draftOf(remote), 'Draft edited, moved');
+});
+
+test('an edit of a draft the pass does not pull is carried as an edit, against a draft saved elsewhere meanwhile (#4823)', async () => {
+  const all = await synced();
+  const { runSync, local, remote } = all;
+  const same = draft('draft-here', 'Draft', await now());
+  local.rows.set('draft', same);
+  remote.rows.set('draft', same);
+  await runSync(local, remote);
+  await conflictOn(all, 'shared');
+  movesDraft(local);
+  remote.onFetch = async () => {
+    remote.rows.set('draft', draft('draft-here', 'Draft on two', await now()));
+    local.rows.set('draft', draft('draft-here', 'Draft edited', await now()));
+  };
+  await runSync(local, remote);
+  assert.equal(draftOf(local), 'Draft edited, moved');
+  await runSync(local, remote);
+  assert.equal(draftOf(local), 'Draft edited, moved');
+  assert.equal(draftOf(remote), 'Draft edited, moved');
+});
+
+test('an edited draft that goes up with the pass is pushed as moved, and nothing is reported', async () => {
+  const all = await synced();
+  const { runSync, local, remote } = all;
+  await runSync(local, remote);
+  local.rows.set('draft', draft('draft-here', 'Draft', await now()));
+  await conflictOn(all, 'shared');
+  movesDraft(local);
+  remote.onFetch = async () => local.rows.set('draft', draft('draft-here', 'Draft edited', await now()));
+  const pass = await runSync(local, remote);
+  assert.equal(pass.failures.length, 0);
+  assert.equal(draftOf(remote), 'Draft edited, moved');
+  const next = await runSync(local, remote);
+  assert.deepEqual({ pushed: next.pushed, pulled: next.pulled, conflicts: next.conflicts }, { pushed: 0, pulled: 0, conflicts: 0 });
+});
+
+for (const moves of [false, true]) {
+  test(`a draft made here during the first pull of one is kept${moves ? ', also when the pass moves it' : ''} (#4823)`, async () => {
+    const all = await synced();
+    const { runSync, local, remote } = all;
+    await runSync(local, remote);
+    if (moves) {
+      await conflictOn(all, 'shared');
+      movesDraft(local);
+    }
+    remote.rows.set('draft', draft('draft-there', 'Draft on two', await now()));
+    remote.onFetch = async () => local.rows.set('draft', draft('draft-here', 'Draft made here', await now()));
+    const kept = moves ? 'Draft made here, moved' : 'Draft made here';
+    await runSync(local, remote);
+    assert.equal(draftOf(local), kept);
+    await runSync(local, remote);
+    assert.deepEqual([draftOf(local), draftOf(remote)], [kept, kept]);
+  });
+}

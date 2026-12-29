@@ -8,7 +8,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { maskLine, maskLines } from '../shared/standard';
-import { defineVariant } from './shared';
+import { defineVariant, emptiedLinesCss } from './shared';
 
 export const lt56: TemplateVariant = defineVariant(
   {
@@ -115,7 +115,9 @@ ${maskLines([maskLine('lower-third', o, 2, 'lower-third-reason', '    ')])}`,
   padding-left: calc(6px * var(--scale));  /* nudge in from the pill's rounded edge */
   color: var(--text-dim);           /* dimmed — never full white twice */
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5);  /* it sits on video, not on the glass */
-}`,
+}
+
+${emptiedLinesCss([])}`,
     hasAccent: false,
   }),
 );

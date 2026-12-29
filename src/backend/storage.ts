@@ -21,14 +21,15 @@ import {
 } from '../model/packets';
 import { applyPulledProfile, clearProfile, loadProfile } from '../model/accountProfile';
 import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand } from '../model/brand';
-import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
+import { authoringWorkspace, loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
+import { sameWorkspaceValue } from '../model/workspaceStage';
 import { loadAllShows, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
 import { mergeSyncedShow } from '../model/showSyncMerge';
 import { captureDurableWrites, commitDurableReceipt, readSyncBase, writeSyncBase, type DurableKey } from '../model/durableStore';
 import { loadAllGraphics, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
 import {
   loadAllSavedVideoRecords,
-  upsertSavedVideoRecord,
+  upsertSavedVideoRecords,
   deleteSavedVideoProject,
   type SavedVideoRecord,
 } from '../model/videoProject';
@@ -125,8 +126,9 @@ export interface StorageProvider {
   remove(kind: SyncKind, id: string): Promise<void>;
   /** A record of this side lost a true conflict (sync.ts): the other side's version is about to
    *  replace it, and its own edit has just been written as `copy`, a "(conflicted copy)".
-   *  Answers the records of this side it rewrote in response. */
-  lostConflict?(record: StoredRecord, copy: StoredRecord): StoredRecord[];
+   *  Answers the records of this side it rewrote in response, each with the version it rewrote:
+   *  an edit made since the pass listed that record is in both. */
+  lostConflict?(record: StoredRecord, copy: StoredRecord): { found: StoredRecord; rewritten: StoredRecord }[];
   /** THE MERGE BASE (sync.ts, #2562): the version of a record this side and the other last held
    *  alike, or null when none is kept. */
   readBase?(kind: SyncKind, id: string): Promise<StoredRecord | null>;
@@ -219,7 +221,7 @@ export class LocalStorageProvider implements StorageProvider {
     if (record.kind === 'look') await kept('spx-gfx-looks', () => upsertLooks([record.body as SavedLook]));
     else if (record.kind === 'show') await kept('spx-gfx-shows', () => upsertShows([record.body as Show]));
     else if (record.kind === 'graphic') await kept('spx-gfx-graphics', () => upsertGraphics([record.body as GraphicDoc]));
-    else if (record.kind === 'video') await kept('spx-gfx-video-saved', () => upsertSavedVideoRecord(record.body as SavedVideoRecord));
+    else if (record.kind === 'video') await kept('spx-gfx-video-saved', () => upsertSavedVideoRecords([record.body as SavedVideoRecord]));
     else if (record.kind === 'project') await kept('spx-gfx-project', () => upsertProject(record.body as SavedProject));
     else if (record.kind === 'profile') {
       // MERGED, never replaced (model/accountProfile.ts): this side's newer fields and favourites
@@ -235,26 +237,33 @@ export class LocalStorageProvider implements StorageProvider {
    * doing that once per record without waiting for anything held a full copy of the library per
    * record in flight: on 2026-09-30 an account of 138 graphics and 13 productions (about 27 MB)
    * ran Chrome's renderer out of memory within seconds of signing in, on every reload. Graphics,
-   * productions and looks, the kinds an account holds many of, are written once each; the rest
-   * are few and go through `put`.
+   * productions, looks and videos are written once each; the rest hold one record and go through
+   * `put`.
+   *
+   * EVERY WRITE IS MADE BEFORE THE FIRST WAIT. The caller has just checked that nobody edited these
+   * records here (sync.ts, `unchanged`); one written after a wait would go over an edit made in it
+   * (#4823).
    */
   async putMany(records: StoredRecord[]): Promise<void> {
     const graphics: GraphicDoc[] = [];
     const shows: Show[] = [];
     const looks: SavedLook[] = [];
+    const videos: SavedVideoRecord[] = [];
     const rest: StoredRecord[] = [];
     for (const record of records) {
       if (record.kind === 'graphic') graphics.push(record.body as GraphicDoc);
       else if (record.kind === 'show') shows.push(record.body as Show);
       else if (record.kind === 'look') looks.push(record.body as SavedLook);
+      else if (record.kind === 'video') videos.push(record.body as SavedVideoRecord);
       else rest.push(record);
     }
     const writes = await Promise.allSettled([
       graphics.length > 0 ? kept('spx-gfx-graphics', () => upsertGraphics(graphics)) : null,
       shows.length > 0 ? kept('spx-gfx-shows', () => upsertShows(shows)) : null,
       looks.length > 0 ? kept('spx-gfx-looks', () => upsertLooks(looks)) : null,
+      videos.length > 0 ? kept('spx-gfx-video-saved', () => upsertSavedVideoRecords(videos)) : null,
+      ...rest.map((record) => this.put(record)),
     ]);
-    for (const record of rest) await this.put(record);
     const refused = writes.find((write): write is PromiseRejectedResult => write.status === 'rejected');
     if (refused) throw refused.reason;
   }
@@ -262,12 +271,17 @@ export class LocalStorageProvider implements StorageProvider {
   /** The working draft stops being that graphic: another device's version holds its id now, so
    *  the draft links to the copy that holds its own saved work instead of writing over the
    *  other device's (#1443, #1466). */
-  lostConflict(record: StoredRecord, copy: StoredRecord): StoredRecord[] {
+  lostConflict(record: StoredRecord, copy: StoredRecord): { found: StoredRecord; rewritten: StoredRecord }[] {
     if (record.kind !== 'graphic') return [];
+    const found = loadProject();
+    const waiting = !sameWorkspaceValue(authoringWorkspace(), found?.workspace);
     const { template, legibility, aiSpec, aiThread } = copy.body as GraphicDoc;
     if (!graphicSuperseded(record.id, { id: copy.id, template, legibility, aiSpec, aiThread })) return [];
     const project = loadProject();
-    return project ? [toStoredRecord('project', project.id, project)] : [];
+    if (!found || !project) return [];
+    const rewritten = toStoredRecord('project', project.id, project);
+    // An edit still waiting for its autosave went into the rewrite: what was found is that new too.
+    return [{ found: { ...toStoredRecord('project', found.id, found), ...(waiting ? { updatedAt: rewritten.updatedAt } : {}) }, rewritten }];
   }
 
   async readBase(kind: SyncKind, id: string): Promise<StoredRecord | null> {

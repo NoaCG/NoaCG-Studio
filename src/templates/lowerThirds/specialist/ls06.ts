@@ -12,7 +12,7 @@
 // a considered reveal.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { duoGridCss, duoSplitBalanced, hasLine, personColumn } from './shared';
 import { keepWordsWholeCss } from '../../shared/standard';
 import { keepWordsFitJs } from '../../shared/keepWords';
@@ -139,7 +139,9 @@ ${duoGridCss({
 }
 
 /* A long name comes down in size before a word breaks; the layout keeps its measure (#3108). */
-${keepWordsWholeCss('lower-third', 'lower-third-caller', 'fit')}`,
+${keepWordsWholeCss('lower-third', 'lower-third-caller', 'fit')}
+
+${emptiedLinesCss(['.lower-third-callers'])}`,
       runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-caller'),
       // The accent is the header band — a filled surface, not a bar node. The presets fall
       // back to moving the box, which is right: the booth arrives as one slab.

@@ -508,3 +508,40 @@ test('editing paused between the two writes of a kit stores no production, and s
   const next = await tab(setCode);
   assert.deepEqual([names(next), graphics(next)], [[], 3]);
 });
+
+for (const form of ['text', 'records']) {
+  for (const labels of [['What about schools?'], ['One', 'Two']]) test(`edits (${labels.length}) another tab stored from this page's closing note are not made again, stored as ${form} (#5032)`, async () => {
+    const a = await tab(setCode), other = globalThis.window;
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    const mine = a.store.shows.createShowNamed('Mine');
+    a.store.shows.addGraphicToShow(mine.id, template('Card'));
+    await settled(a);
+    const b = await tab(setCode);
+    b.deafen();
+    b.close();
+    // The other tab takes the note in before this page's own save has its turn.
+    const { setItem } = localStorage;
+    let taken = 0;
+    localStorage.setItem = (key, newValue) => {
+      setItem(key, newValue);
+      if (key !== 'spx-gfx-closing-saves') return;
+      taken++;
+      other.dispatchEvent(Object.assign(new Event('storage'), { key, newValue }));
+    };
+    const made = [];
+    try {
+      const [card] = b.store.shows.loadShows().find((show) => show.id === mine.id).graphics;
+      for (const label of labels) {
+        made.push(b.store.shows.addShowCue(mine.id, card.id, { label, stagedFrom: { candidateId: label, fields: [], at: '2026-12-29T00:00:00.000Z' } }).cueId);
+      }
+      await settled(b, a);
+    } finally { localStorage.setItem = setItem; }
+    assert.ok(taken, 'the page noted its edit');
+    const next = await tab(setCode);
+    for (const each of [a, b, next]) {
+      const cues = each.store.shows.loadShows().find((show) => show.id === mine.id).cues;
+      assert.deepEqual(cues.map((cue) => cue.label), ['Card', ...labels]);
+      assert.deepEqual(cues.slice(1).map((cue) => cue.id), made);
+    }
+  });
+}

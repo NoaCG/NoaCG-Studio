@@ -12,7 +12,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { maskLine, maskLines } from '../shared/standard';
-import { defineVariant } from './shared';
+import { defineVariant, emptiedLinesCss } from './shared';
 
 export const lt55: TemplateVariant = defineVariant(
   {
@@ -116,7 +116,9 @@ ${maskLines([maskLine('lower-third', o, 2, 'lower-third-reason', '      ')])}
   line-height: 1.35;                /* body text gets room to breathe */
   margin-top: calc(10px * var(--scale));  /* ask → reason: one clear break */
   color: var(--text-dim);           /* dimmed — never full white twice */
-}`,
+}
+
+${emptiedLinesCss([])}`,
     hasAccent: true,
   }),
 );

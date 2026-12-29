@@ -4,7 +4,7 @@
 // line lengths create a stepped, badge-like silhouette. Zero radius, zero gap.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineVariant, lineMasks } from './shared';
+import { defineVariant, lineMasks, emptiedLinesCss } from './shared';
 
 export const lt06: TemplateVariant = defineVariant(
   {
@@ -63,7 +63,9 @@ ${lineMasks(o)}
   line-height: 1.3;                /* small caps get room to breathe */
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;       /* matches the name's caps */
-}`,
+}
+
+${emptiedLinesCss()}`,
     hasAccent: false,
     tokens: {
       displayWeight: '900',

@@ -60,6 +60,7 @@ export default function LiveDock({
   cards = NO_CARDS,
   cardLine = null,
   update = null,
+  noUpdate = '',
   onUpdate,
 }: {
   show: Show;
@@ -115,6 +116,8 @@ export default function LiveDock({
   cardLine?: string | null;
   /** A saved text to send to the cue on air (AC-12), and the press that sends it. */
   update?: DockUpdateOffer | null;
+  /** What Update's place says while there is none. */
+  noUpdate?: string;
   onUpdate?: (offer: DockUpdateOffer) => void;
 }) {
   // AC-1, #3367: OBS's browser dock shows no `title` tooltip, so a shortened name is drawn whole by
@@ -268,7 +271,7 @@ export default function LiveDock({
         </section>
       )}
       <Cards key={show.id} cards={cards} here={here} />
-      {onUpdate && <UpdatePlace offer={update} onUpdate={onUpdate} line={cardLine} />}
+      {onUpdate && <UpdatePlace offer={update} none={noUpdate} onUpdate={onUpdate} line={cardLine} />}
       {overlay && <OverlayBlock cues={overlay} cueOnAir={cueOnAir} takeRefusal={takeRefusal} marks={marks} now={now} onPress={onPress} />}
       {layout && (
         <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes">
@@ -419,8 +422,8 @@ function Cards({ cards, here }: { cards: readonly LiveBlockView[]; here: boolean
  * UPDATE (AC-12): one place of one height above the cue rows. First what the last press of a card or of
  * Update came to; then which saved text waits to be sent, and to which cue.
  */
-function UpdatePlace({ offer, onUpdate, line }: { offer: DockUpdateOffer | null; onUpdate: (offer: DockUpdateOffer) => void; line: string | null }) {
-  const says = offer ? `${offer.label}${offer.more > 0 ? ` (and ${offer.more} more)` : ''}. ${offer.says}` : 'No changed text to send';
+function UpdatePlace({ offer, none, onUpdate, line }: { offer: DockUpdateOffer | null; none: string; onUpdate: (offer: DockUpdateOffer) => void; line: string | null }) {
+  const says = offer ? `${offer.label}${offer.more > 0 ? ` (and ${offer.more} more)` : ''}. ${offer.says}` : none;
   return (
     <section className="live-dock-section live-dock-update" data-testid="dock-update">
       <p className="status-warn" role="status" data-testid="dock-card-line">{line}</p>

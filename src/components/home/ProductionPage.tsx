@@ -337,8 +337,8 @@ import {
 } from '../../control/hostedControl';
 import { collectionsRefusal } from '../../control/publishedCollections';
 import { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
-import { onSyncState, syncNow } from '../../backend/syncController';
-import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/teamProductions';
+import { getSyncState, onSyncState, syncNow, syncReadSince } from '../../backend/syncController';
+import { getTeamState, refreshTeams, subscribeTeamState, teamReadSince } from '../../backend/teamProductions';
 import type { ReplayItem } from '../../control/outputRecovery';
 import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
@@ -395,7 +395,7 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
-import { createDockUpdates, type WaitingCue } from '../../control/dockUpdate';
+import { createDockUpdates, noOfferWords, type WaitingCue } from '../../control/dockUpdate';
 import { createPhonePresses, DOCK_CARDS, ON_PHONE, phonePressLine, phoneStopOf } from '../../control/phonePresses';
 import { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
@@ -2851,7 +2851,18 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [cueShare] = useState(() =>
     createCueShare(uuid(), {
       stage: (data) => (hostedSlugRef.current ? announceSaved(hostedSlugRef.current, SHARE_GRAPHIC, data) : null),
-      pull: () => (teamShowRef.current ? refreshTeams() : syncNow()),
+      pull: async () => {
+        const at = Date.now();
+        if (teamShowRef.current) {
+          await refreshTeams();
+          return teamReadSince(id, at) ? 'read' : 'away';
+        }
+        const { retrying } = await syncNow();
+        return syncReadSince(id, at) ? 'read' : retrying ? 'away' : 'refused';
+      },
+      readSince: (at) => (teamShowRef.current ? teamReadSince : syncReadSince)(id, at),
+      mayLookAgain: () => !teamShowRef.current && getSyncState().phase === 'synced',
+      unsaid: () => setNote('Other open pages of this production may not have your last change yet.'),
       hash: () => cuesHash(cuesRef.current, graphicsRef.current),
       // The render of what the pull wrote; a pull that changed nothing renders nothing, so a short
       // wait answers too.
@@ -7051,7 +7062,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     };
     /** The on-air cues whose saved text differs from what air was last sent. A graphic this page has no
      *  record of is not judged, as on the production page. */
-    const waiting: WaitingCue[] = !airKnown.current ? [] : Object.entries(liveCue).flatMap(([graphic, cueId]) => {
+    const waiting: WaitingCue[] | null = !airKnown.current || dockShut.current ? null : Object.entries(liveCue).flatMap(([graphic, cueId]) => {
       const cue = cues.find((c) => c.id === cueId);
       const m = poolMachines.get(graphic);
       const aired = airedData[graphic];
@@ -7062,7 +7073,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const place = pressAsksOtherwise(adjustStateOf(cue), appliedLooks[graphic]);
       return fields.length === 0 && !place ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place }];
     });
-    const offered = dockUpdates(waiting);
+    const offered = dockUpdates(waiting ?? []);
+    /** Nothing lost yet: the live channel has not joined for the first time, or the dock still asks if the show is published. */
+    const opening = !offline && (dockShut.current ? !publication.note : !follow);
     return withTeamEdits(
       <LiveDock
         show={show}
@@ -7083,6 +7096,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
         update={offered && { ...offered, can: offered.can && !compactCard.startOff }}
+        noUpdate={noOfferWords(waiting, airWords ?? (opening ? 'checking what is on air' : null))}
         onUpdate={(offer) =>
           phoneVerbs.bump(
             offer.graphic,
