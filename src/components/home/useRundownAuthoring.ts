@@ -97,6 +97,8 @@ export interface RundownActionsIo {
   id: string;
   show: Show;
   setShows: (shows: Show[]) => void;
+  /** The same for this operator's own edit; what the cloud brought is not one. */
+  setOwnShows: (shows: Show[]) => void;
   setNote: (note: string | null) => void;
   /** The cue editor's draft: a removal drops it. */
   setDraft: (draft: null) => void;
@@ -134,7 +136,7 @@ export interface RundownActionsIo {
 export function rundownActions(state: RundownAuthoringState, io: RundownActionsIo) {
   const { clip, setClip, pendingClip, rangeEnd, setRangeIds, setRangeEnd, setRundownNote, setRefreshingRundown, refreshingId, pageOwner, removalAsk, setRemovalAsk } = state;
   const {
-    id, show, setShows, setNote, setDraft, library, graphicByPoolId, removalAir, rundown, range, cursorRow,
+    id, show, setShows, setOwnShows, setNote, setDraft, library, graphicByPoolId, removalAir, rundown, range, cursorRow,
     selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir, serverOut, toggleCollapse,
   } = io;
@@ -230,7 +232,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       return;
     }
     const { shows: afterPool, kept } = keptWrite(() => addGraphicToShow(show.id, template, { into }));
-    setShows(afterPool);
+    setOwnShows(afterPool);
     const poolFailure = await kept;
     if (poolFailure) {
       setNote(`The pictures were not added: ${poolFailure}`);
@@ -261,7 +263,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
         }
         return next;
       });
-      setShows(labelled.shows);
+      setOwnShows(labelled.shows);
       const cueFailure = await labelled.kept;
       if (cueFailure) {
         setNote(`The pictures were added, but not all of their cues were saved: ${cueFailure}`);

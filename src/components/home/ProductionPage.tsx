@@ -136,7 +136,7 @@ import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
-import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
+import { answeredSince, applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
@@ -162,7 +162,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
-import { leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
+import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
@@ -1162,10 +1162,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** What the Take button means, as each render draws it, and when something else changed that (#4835). */
   const [turned] = useState(() => takeTurned(() => performance.now()));
-  const takeDrawn = useRef<{ target: string | null; meaning: string } | null>(null);
+  const takeDrawn = useRef<{ target: string | null; meaning: string; list: string | null } | null>(null);
   useLayoutEffect(() => {
-    if (takeDrawn.current) turned.drew(takeDrawn.current.target, takeDrawn.current.meaning);
+    if (takeDrawn.current) turned.drew(takeDrawn.current.target, takeDrawn.current.meaning, takeDrawn.current.list);
   });
+  /** This operator's edit of the rundown, as it will be drawn (null: given up): a step it moves in the
+   *  held folder is no surprise (#4876). */
+  const rundownIsMine = (edited: Parameters<typeof folderListOf>[0] | null) => {
+    const drawn = takeDrawn.current;
+    if (drawn?.target && drawn.list !== null) turned.edited(edited && folderListOf(edited, drawn.target));
+  };
+  const setOwnShows = (next: Show[]) => {
+    rundownIsMine(next.find((s) => s.id === id) ?? null);
+    setShows(next);
+  };
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
   /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/serverTakesOut.ts). */
@@ -1939,7 +1949,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     record ? serverFilesKey(record.id, null, record.cues ?? [], record.playoutItems ?? [], true, 0) : null;
   const playoutRelevance = relevantPlayout({ configured: playoutConfigured(relevanceSettings), casparOn });
   /** Prepare for Live's own publish, set once `publishNow` exists below. */
-  const preparePublishRef = useRef<() => Promise<HeldVersion | null>>(async () => null);
+  const preparePublishRef = useRef<ReturnType<typeof publishActions>['publishNow']>(async () => null);
   const prepareFlow = usePrepareForLive({
     showId: show?.id ?? null,
     presence: livePresence,
@@ -2534,9 +2544,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       cancelDraft();
     },
     cueDraft.rebased,
-    (before, after) => rundownEdited.current(before, after),
+    (before, after) => { rundownIsMine(after); rundownEdited.current(before, after); },
     cueDraft.carried,
     cueDraft.pressed,
+    rundownIsMine,
   );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
@@ -5052,7 +5063,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (taking) outTakes.end(taking, null);
       throw failure;
     }
-    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot, done.verb === 'out' && item.kind === 'template' ? cue.id : undefined);
+    for (const done of outcome.accepted) if (!done.late && (done.verb === 'take' || done.verb === 'out')) outTakes.replaced(done.slot, done.verb === 'out' && item.kind === 'template' ? cue.id : undefined);
     if (taking) outTakes.end(taking, outcome);
     const stopped = taking && stoppedOutcome(taking, outcome, label, passed);
     if (stopped) return stopped;
@@ -5529,8 +5540,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const result = await act(loadPlayoutSettings(), { verb: 'clear', slot }, canSendCaspar);
     if (!result) return;
     if (result.state === 'ok') {
-      serverPlayout.apply(parts => applyClearedSlot(parts, { slot, generation: result.generation, session: result.session }));
-      outTakes.replaced(slot);
+      const { generation, session, sent } = result;
+      const late = answeredSince(serverPlayout.ownership.get(), slot, result);
+      serverPlayout.apply(parts => applyClearedSlot(parts, { slot, generation, session, sent }));
+      if (!late) outTakes.replaced(slot);
     }
     setNote(result.state === 'ok' ? `✓ Stop/Clear ${slotAddress(slot)} accepted. Check program to confirm it is clear.` : `Stop/Clear ${slotAddress(slot)} failed: ${playoutTrouble(result, slot)}`);
     bridgeWatch.current?.wake();
@@ -5597,7 +5610,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (selectedFolder
       ? !enabledHeldMembers.some(isServerCue) && enabledHeldMembers.some(isGraphicCue)
       : !selectedPlayoutItem && !isControlCue(selectedCue));
-  takeDrawn.current = { target: selectedFolder?.id ?? selectedCue?.id ?? null, meaning: takeMeaning(selectedFolder ? view.folderUp : view.selectedCueIsLive, heldStep) };
+  takeDrawn.current = { target: selectedFolder?.id ?? selectedCue?.id ?? null, meaning: takeMeaning(selectedFolder ? view.folderUp : view.selectedCueIsLive, heldStep), list: selectedFolder ? folderListOf(show, selectedFolder.id) : null };
   const takeButton = {
     ...view.take,
     face: view.take.step ? { ...view.take.step, className: takeFace(view.take.space).className } : takeFace(view.take.space),
@@ -5753,7 +5766,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, savedShow, editIds, removeCues, cutIds,
     newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
-    id, show, setShows, setNote, setDraft: dropDraft, library, graphicByPoolId, rundown, range,
+    id, show, setShows, setOwnShows, setNote, setDraft: dropDraft, library, graphicByPoolId, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn,
     removalAir: () => ({
@@ -5768,6 +5781,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       published: !!hostedSlug,
       practice: practised !== null,
     }),
+    // Not told to `turned` as an own press, on purpose: SPACE pressed as the button turns must not take
+    // again what is about to be deleted.
     offAir: async (graphic) => {
       const older = takesOut.before(graphic);
       const { ok } = await verbs.outGraphic(graphic);
@@ -7712,8 +7727,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 onMode={(mode) => {
                   const r = setFolderMode(show.id, id, mode);
                   if (r.error) return r.error;
-                  turned.edited();
-                  setShows(r.shows);
+                  setOwnShows(r.shows);
                   return null;
                 }}
                 onEnd={(end) => setShows(setFolderPlayback(show.id, id, { end }))}
@@ -8205,7 +8219,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         openCueBook={practised === null ? () => setCueBookOpen(true) : undefined}
         refreshRundown={refreshRundown}
         refreshing={refreshingRundown}
-        setShows={setShows}
+        setShows={setOwnShows}
       />
       </PanelBoundary>
       </>)}
