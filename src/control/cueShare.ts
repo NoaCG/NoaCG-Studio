@@ -115,7 +115,6 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     return hash;
   };
   const spread = (ms: number) => Math.round(ms * (0.75 + (io.random ?? Math.random)() * 0.5));
-  let disposed = false;
 
   /** The announced save this page does not hold yet; null when it holds what it heard of. */
   interface Owed {
@@ -158,7 +157,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   };
   /** What the last read came to, for the save still owed. */
   const conclude = (outcome: PullOutcome) => {
-    if (disposed || holds() || !owed) return;
+    if (holds() || !owed) return;
     owed.failed = outcome !== 'read';
     if (outcome === 'refused' && owed.tries < TRY_MS.length) tryLater(TRY_MS[owed.tries++]);
     else if (outcome === 'read' && !owed.lookedAgain && owed.hash !== null && io.mayLookAgain()) {
@@ -221,7 +220,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     ownAnnounced = mine.hash;
     const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${mine.rev}`, '@hash': mine.hash });
     if (sent) void Promise.resolve(sent).catch(() => {
-      if (disposed || said !== mine || mine.arrived) return;
+      if (said !== mine || mine.arrived) return;
       // Whether it arrived is not known, so neither is what the log holds.
       if (lastLog === mine.hash) lastLog = null;
       if (ownAnnounced === mine.hash) ownAnnounced = null;
@@ -231,7 +230,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   };
   const sayAgain = (mine: Said) => {
     sayTimer = null;
-    if (disposed || said !== mine || mine.arrived) return;
+    if (said !== mine || mine.arrived) return;
     // Another page's save is being read: what this page holds after it decides.
     if (pulling) return void pulling.then(() => sayAgain(mine));
     if (look() === mine.hash && lastLog !== mine.hash) say(mine);
@@ -302,11 +301,15 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       });
     },
     dispose: () => {
-      disposed = true;
       if (announceTimer !== null) io.clearTimeout(announceTimer);
       announceTimer = null;
       dropTry();
       dropSay();
+      // What is still out finds nothing waiting for it. The page may come back to this one (React's
+      // development remount), so nothing here is for good.
+      owed = null;
+      said = null;
+      pullAgain = false;
     },
   };
 }

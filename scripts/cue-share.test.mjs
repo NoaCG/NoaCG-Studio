@@ -537,4 +537,16 @@ test('unpublished or closed during a wait, nothing more goes out', async () => {
   await answer(r, 0, 'refused');
   r.advance(60_000);
   assert.equal(r.pulls.length, 1, 'a read that ends after the page is gone starts none');
+  // The page came back to it (React's development remount): it tries again as before.
+  r.share.heard(SHARE_GRAPHIC, from('phone', 2, 'h2'));
+  await answer(r, 1, 'refused');
+  r.advance(TRY_MS[0]);
+  assert.equal(r.pulls.length, 3);
+  await answer(r, 2);
+  r.world.stage = refusal;
+  r.cues.hash = 'h3';
+  r.share.saved();
+  await settle();
+  r.advance(TRY_MS[0]);
+  assert.equal(r.staged.length, 2);
 });
