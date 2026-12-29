@@ -1839,7 +1839,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (s.stop?.aborted) return notLanded('');
       const other = up ? p.cueById?.(up)?.label : undefined;
       if (goes) {
-        if (up) s.note(by === 'lost' ? `Out of ${cue.label} went, though its Take had no answer: ${other ?? 'another cue'} may have gone off instead.` : `Out went without an answer to the Take of ${other ?? 'another cue'}: it may have gone off too.`);
+        if (up) s.note(by === 'lost' ? `Out of ${cue.label} went, though its Take had no answer: another cue on ${graphic} may have gone off instead.` : `Out went without an answer to the Take of ${other ?? 'another cue'}: it may have gone off too.`);
         return clearOne(s, graphic);
       }
       return up ? { ...notLanded(leftOnNote(cue.label, graphic, other, later)), leftOn: up } : notLanded('');

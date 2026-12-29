@@ -53,7 +53,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
   const toCome = new Map<string, { graphic: string; n: number; over: boolean }>();
   /** Per graphic, the presses not answered yet: a row settles a press for the marker, not for this. */
   const waiting = new Map<string, Set<number>>();
-  /** Per graphic, the newest press of this sender when another screen's cue was last heard there (not its Out). */
+  /** Per graphic, the newest press of this sender that a heard cue is newer than: another screen's (not its Out), or
+   *  a later press of its own. */
   const heardAfter = new Map<string, number>();
   /** Per graphic, the cues whose Take got no answer, by their press, until something newer is known to be there. */
   const lost = new Map<string, Map<string, number>>();
@@ -146,6 +147,7 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
         toCome.delete(oid);
         const wasLost = unanswered.delete(oid);
         overtake(m.graphic, m.n);
+        heardAfter.set(m.graphic, Math.max(heardAfter.get(m.graphic) ?? 0, m.n - 1));
         if (deps.ordered()) {
           if (again) continue;
           const stands = [...toCome.values()].some((p) => p.graphic === m.graphic && p.n > m.n && !p.over);
