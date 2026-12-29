@@ -85,12 +85,19 @@ export const STAGE_DRAWN_JS = `// THE ROOM IS MEASURED FROM THE DESIGN'S OWN WOR
 var stageDrawn = [];             // every panel as the design drew it
 var stageHeld = null;            // the calibration still owed, while the graphic is not shown
 var stageMeasuring = false;      // a calibration is running
-var STAGE_STEADY = '[data-stage-strip]';   // the panels that keep their height whatever they say
+var STAGE_STEADY = '[data-stage-strip]';   // the panels that keep their height whatever they say, with the tables below
 var STAGE_KEPT = ['room', 'fill', 'selfh', 'selffill'];
 var STAGE_PINS = ['fontSize', 'maxWidth', 'height', 'minHeight', 'paddingBottom', 'whiteSpace', 'overflowWrap', 'textAlign', 'display', 'webkitBoxOrient', 'webkitLineClamp'];
 
 function stageOnPage() {
   return document.documentElement.getClientRects().length > 0;
+}
+
+// A strip on air all match, and a results table: pressing Final adds a word to its heading, and a
+// table whose heading needs one row more for it would jump at that press.
+function stageSteady(box) {
+  if (!box.matches) return false;
+  return box.matches(STAGE_STEADY) || (typeof markFinal === 'function' && box.matches('.results-board-box'));
 }
 
 function stageWithin(box) {
@@ -267,12 +274,12 @@ function stageGoOn(moving) {
 // THE PANEL IS AS TALL AS ITS WORDS NEED, up to the room it was drawn with. The lines at their drawn
 // size, and the empty ones, let their height go; when that makes the panel lower by more than a
 // rebuilt row's few pixels it stays so, and otherwise everything keeps the height it had. A line that
-// had to get smaller keeps its room, and the panels in STAGE_STEADY keep their height.
+// had to get smaller keeps its room, and the panels stageSteady names keep their height.
 function stageGiveRowsBack() {
   if (!stageCalibrated || stageMeasuring || typeof stageLayoutHeight !== 'function') return;
   stageFitBoxes().forEach(function (box) {
     var held = parseFloat(box.style.minHeight);
-    if (!held || (box.matches && box.matches(STAGE_STEADY))) return;
+    if (!held || stageSteady(box)) return;
     var pinned = [].slice.call(box.querySelectorAll('[data-stage-room], [data-stage-selfh]')).filter(function (el) { return el.style.height; });
     var full = { room: held + 'px', els: pinned, heights: pinned.map(function (el) { return el.style.height; }) };
     pinned.forEach(function (el) { if (!el.style.fontSize || !(el.textContent || '').trim()) el.style.height = ''; });

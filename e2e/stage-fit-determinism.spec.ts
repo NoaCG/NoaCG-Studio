@@ -591,7 +591,7 @@ const ARRIVALS: Record<string, string> = {
   card35: 'a card of text lines', card80: 'two columns of text', card23: 'a line in the middle left empty',
   al01: 'tiles as tall as the panel', sb01: 'names beside a score', sb05: 'a strip that keeps its height',
   sb22: 'four long names go two by two', qz01: 'a board of rows', qz13: 'an answer count above the panel',
-  pl11: 'rows with a column of figures', st02: 'a board whose rows take a size of their own', ig02: 'rows built from a list',
+  pl11: 'rows with a column of figures', st02: 'a table that keeps its height', tt02: 'a table that keeps its height', rs01: 'a board whose rows take a size of their own', ig02: 'rows built from a list',
   gt04: 'a badge that floats', pi03: 'a line emptied after a long text', lb02: 'tiles closed by a class',
 };
 test('the same words give the same panel whenever they arrive', async ({ page }) => {
@@ -667,7 +667,7 @@ test('the same words give the same panel whenever they arrive', async ({ page })
     expect(heights[id].long, `${id}: a long text never makes a lower panel`).toBeGreaterThanOrEqual(heights[id].own);
   }
   expect(heights.qz01.long, 'a long question gets smaller inside the drawn room').toBe(heights.qz01.own);
-  expect(Math.abs(heights.sb05.gaps - heights.sb05.own), 'a strip on air all match keeps its height').toBeLessThanOrEqual(1);
+  for (const id of ['sb05', 'st02', 'tt02']) for (const kind of ['short', 'gaps']) expect(Math.abs(heights[id][kind] - heights[id].own), `${id}: a strip on air all match and a table with a Final press keep their height, a rebuilt row's few pixels apart`).toBeLessThanOrEqual(6);
 });
 
 // THE SCRIPTS OF AN SPX PACKAGE ARE FILES OF THEIR OWN, and there the fonts are "ready" before the body is

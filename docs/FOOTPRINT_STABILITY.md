@@ -21,11 +21,14 @@ answer - inside a stage text WRAPS first, then SHRINKS to the type floor, never 
 too. A panel is as tall as its current text needs, it grows up to the rows of the design's own
 example text, and past that the text gets smaller. Only at the smallest text size, or with more list
 rows than the example, does it grow further. A text with as many rows as the example looks as the
-example does, and a line left empty closes up. The panel keeps its anchor and moves in the same frame as the words. That
-includes a press that changes what is shown: a results table whose title wraps when the FINAL tag
-appears grows by that row (the eight st and tt tables), where the held height used to hide it.
-A question list can do the same when its live row turns bold. A strip that is on
-air all match (`data-stage-strip`, the `STAGE_STEADY` selector in stageFit.ts) keeps its height.
+example does, and a line left empty closes up. The panel keeps its anchor and moves in the same frame
+as the words.
+
+**Two kinds of panel keep their height** (`stageSteady` in stageFit.ts): a strip that is on air all
+match (`data-stage-strip`), and the eight results tables with a Final press (st, tt). The press adds
+FINAL to the heading, which can then need one row more, and the table would jump by it. Pressed
+through on every staged design, no other panel moved at a press where the held height used to hide
+it. A question list could, when its live row turns bold and its words no longer fit the row.
 
 **The mechanism.** `stageBoxCss` (shared/base.ts) emits the width, the `--stage-width` marker,
 `box-sizing` and where the slack goes; `stageExtraJs` (shared/stageFit.ts) emits the runtime that

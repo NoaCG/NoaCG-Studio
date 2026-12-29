@@ -75,7 +75,7 @@ const SCAFFOLD_FUNCTIONS = new Set([
   'stageContentWidth', 'stageLayoutHeight', 'fitStagedText', 'fitOneStagedLine', 'stageUnpin',
   'holdStageHeight', 'holdStageStrips', 'holdOneStageBox', 'drawnBoxOf', 'stagePaints', 'stageIsFigure', 'stageRowCount', 'stageOutgrown', 'stageDesignSize', 'stageAlone', 'stageGrowBack', 'stageFitsAt', 'stageBrokenWord', 'stageForgetLateFaces',
   'stageOnPage', 'stageCalibrate', 'stageContentOf', 'stageSwapContent', 'stageHoldForPage', 'stageStillHeld',
-  'stageWithin', 'stagePinsOf', 'stagePin', 'stageAttrsOf', 'stageSetAttrs', 'stageKeepDrawn', 'stageChanged', 'stageRunCalibration',
+  'stageWithin', 'stageSteady', 'stagePinsOf', 'stagePin', 'stageAttrsOf', 'stageSetAttrs', 'stageKeepDrawn', 'stageChanged', 'stageRunCalibration',
   'stageLayRowsOut', 'stageMeasureDrawn', 'stageGoOn', 'stageWhenReady', 'stageOwe', 'stageGiveRowsBack', 'stageTakeRowsBack',
   'stageStartFull', 'stageKept', 'stageMeasure',
 ]);
