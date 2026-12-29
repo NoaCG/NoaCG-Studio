@@ -162,6 +162,8 @@ test('what is on air is read from the cues and the heads, and an unreadable answ
   const off = { state: { groups: { main: 'off' } } };
   assert.deepEqual(says(null, {}, { Bug: { data: {} }, Logo: off }), AIR([], ['Bug']));
   assert.deepEqual(says(null, { Logo: { on: true } }, { Bug: { data: {} }, Logo: off }), AIR(['Logo'], ['Bug'], ['Logo']));
+  // A hand-written graphic says whether it is shown; an output that kept its picture says neither (#4859).
+  assert.deepEqual(says(null, {}, { Card: { state: { shown: false } }, Up: { state: { shown: true } }, Kept: { state: { run: { e: 'x', n: 4 } } } }), AIR([], ['Kept', 'Up']));
   for (const odd of [null, undefined, [], 'x', {}, { live_cue: null }, { graphics: {} }, { live_cue: 4, graphics: {} }, { live_cue: { v: 3 }, graphics: {} }]) {
     assert.equal(airFrom(odd), null, JSON.stringify(odd));
   }

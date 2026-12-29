@@ -378,6 +378,7 @@ import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGa
 import ServerDiagnostics from './ServerDiagnostics';
 import { CueEndsRow, ProgramAutoChip } from './CueTiming';
 import {
+  armStands,
   chipLane,
   nextGraphicCue,
   readAuto,
@@ -5769,7 +5770,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const outs = folderPlayout.outsUnderWay();
     const named = [
       ...livePlayoutLayers.map((l) => l.label), ...vmixUnnamed.map((u) => u.file),
-      ...Object.values(cueArms).map((arm) => cueLabel(arm.cue) ?? 'a timed cue'),
+      ...Object.entries(cueArms).filter(([graphic, arm]) => armStands(arm, liveCue[graphic] === arm.cue)).map(([, arm]) => cueLabel(arm.cue) ?? 'a timed cue'),
       ...folders.filter((f) => sendingFolders.has(f.id)).map(folderName),
       ...cues.filter((c) => oscOwed.has(c.id) || outs.has(c.id) || marks[c.id]?.state === 'sending' || serverTakes.has(c.id)).map((c) => c.label),
       // What All out clears: with CasparCG off it clears none, and none holds the start for good.

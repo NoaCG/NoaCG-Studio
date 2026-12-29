@@ -1,11 +1,12 @@
 // covers: src/components/home/{ProductionLinks.tsx,StopPublishing.tsx,useProductionPublish.ts}, supabase/migrations/0040_production_url_identity.sql
 // covers: src/components/home/sections/ProductionsSection.tsx, src/control/{publishedTidy.ts,publishedUse.ts,stopFlow.ts}
 // covers: supabase/migrations/0207_control_show_stop.sql
+// covers: src/output/main.ts, src/control/outputRecovery.ts
 // covers: src/model/profile.ts, supabase/migrations/0058_control_profile.sql
 
 import { randomUUID } from 'node:crypto';
 import { publishProduction } from '../_publish';
-import { test, expect, type Route } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, serviceRoleKey, settleSync, signIn, SUPABASE_URL } from './_helpers';
 import { openOutput } from './_homeIce';
@@ -35,8 +36,8 @@ import { shutStatusPanel } from './_panel';
 
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset — configured-mode spec');
 
-test('unpublishing and publishing again keeps every capability URL, and each publish writes the control profile', async ({ page }) => {
-  test.setTimeout(180_000);
+test('unpublishing and publishing again keeps every capability URL, each publish writes the control profile, and an output cut off meanwhile gives its old picture to no other', async ({ page, browser }) => {
+  test.setTimeout(300_000);
   await signIn(page);
   await page.keyboard.press('Escape'); // the wizard signIn leaves open — not this walk
   // Shows SYNC, so a failed earlier run can leave a published production behind whose slugs
@@ -200,6 +201,36 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   });
   expect(outsider.status, 'signed out').toBe(401);
 
+  // An output shows the graphic and then loses its network, picture and all (#4859). The context's offline
+  // switch leaves an open socket open, so that one is cut here, before the stop sends its Outs.
+  /** Where the graphic stands on an output: "off", or a state of its entrance. */
+  const poseOn = (air: Page) => air.frameLocator('iframe').locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main).catch(() => 'none');
+  let connected = true;
+  const sockets: { close: () => Promise<void> }[] = [];
+  const cutOff = await openOutput(browser, first.output!, (air) => air.routeWebSocket(/\/realtime\//, (socket) => {
+    if (!connected) return void socket.close();
+    socket.connectToServer();
+    sockets.push(socket);
+  }));
+  await expect.poll(() => poseOn(cutOff), { timeout: 30_000 }).not.toMatch(/^(off|none)$/);
+  await cutOff.waitForTimeout(1_000); // the entrance is over
+  const airPose = await poseOn(cutOff);
+  /** What the outputs last reported of the graphic, as the server keeps it. */
+  const reported = () => page.evaluate(async ([slug, id]) => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { data } = await (await getSupabase())!.rpc('control_show_resolve', { p_slug: slug });
+    const name = loadShows().find((x) => x.id === id)!.graphics[0].name;
+    return (data as { live?: Record<string, { state?: { groups?: Record<string, string>; run?: unknown } | null }> }).live?.[name]?.state ?? null;
+  }, [first.control!, showId] as const);
+  // Its report of that has landed: one still waiting could leave after the republish, before the page
+  // hears of the new log. An output that starts reads such a report by its log (monitor-replay.test.mjs).
+  await expect.poll(async () => (await reported())?.groups?.main, { timeout: 30_000 }).toBe(airPose);
+  connected = false;
+  await cutOff.context().setOffline(true);
+  for (const socket of sockets) await socket.close();
+  await setOutputSeen(hourAgo());
+
   await yes.click();
   await expect(card.getByTestId('production-badge')).toHaveText('Idle');
   await expect(card.getByTestId('stop-publishing-error')).toHaveCount(0);
@@ -243,6 +274,27 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   });
   expect(await shownLinks()).toEqual(firstShown);
 
+  // THE CUT-OFF OUTPUT COMES BACK (#4859): it keeps its picture, says what it holds in the new log, and
+  // never that it is on air, so no other output puts the old graphic up when it starts again.
+  expect(await poseOn(cutOff), 'it heard no Out').toBe(airPose);
+  connected = true;
+  await cutOff.context().setOffline(false);
+  // A forced report waits up to 21 s, after the page has found its network again.
+  await expect.poll(async () => !!(await reported())?.run, { timeout: 70_000 }).toBe(true);
+  expect((await reported())!.groups, 'never that it is on air').toBeUndefined();
+  expect(await poseOn(cutOff), 'nothing changes on its own picture').toBe(airPose);
+  const other = await openOutput(browser, first.output!);
+  await other.waitForTimeout(2_000); // the boot has settled: nothing came up after it read the report
+  expect(await poseOn(other), 'the old graphic is on no other output').toBe('off');
+  // A Take in the new log is on air as ever, and a reload brings it back.
+  expect(await send('play', 4)).toBe(true);
+  await expect.poll(async () => (await reported())?.groups?.main, { timeout: 20_000 }).toBe(airPose);
+  await other.reload();
+  await expect.poll(() => poseOn(other), { timeout: 30_000 }).toBe(airPose);
+  expect(await send('stop', 5)).toBe(true);
+  await expect.poll(() => poseOn(cutOff), { timeout: 20_000 }).not.toBe(airPose);
+  for (const air of [cutOff, other]) await air.context().close();
+
   // DELETE (#4405): refused only while an output is open. A production still published, with a graphic
   // left on, goes on the one question once its output has been closed for a while.
   await page.goto('/app#/home/productions');
@@ -255,7 +307,7 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   await remove();
   await expect(card.getByTestId('production-delete-error')).toContainText('or stop publishing first');
   expect(await publishedRowCount(), 'a refused delete leaves the publication').toBe(1);
-  expect(await send('play', 4)).toBe(true);
+  expect(await send('play', 6)).toBe(true);
   await setOutputSeen(hourAgo());
   await remove();
   await expect(card).toHaveCount(0);

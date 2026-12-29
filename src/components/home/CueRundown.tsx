@@ -73,7 +73,7 @@ import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
 import { ArmedTag, RowAutoChip } from './CueTiming';
-import { armedNext, readAuto, type CueArms } from '../../control/cueAuto';
+import { armedNext, armStands, readAuto, type CueArms } from '../../control/cueAuto';
 import CueShortcutDialog from './CueShortcutDialog';
 import { cueShortcutLabel } from '../../model/cueShortcuts';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
@@ -1288,9 +1288,10 @@ export default function CueRundown({
           const offline = !!playoutItem && !poolEntry && !!offlineItems?.includes(playoutItem.id);
           const miss = !cueIsLive ? takeMisses[cue.id] : undefined;
           // A TIMED CUE (docs/RUNDOWN_AUTOMATION_PLAN.md §2.1), only where timed cues run: its length and
-          // end, or its own lane's countdown while it is the cue that armed it.
+          // end, or its own lane's countdown while it is the cue that armed it. A missed Out
+          // says so only while its cue is up: a card that left by itself needed none (#4860).
           const lane = cueGraphic ? cueArms?.[cueGraphic] : undefined;
-          const laneArm = lane?.cue === cue.id ? lane : undefined;
+          const laneArm = lane?.cue === cue.id && armStands(lane, cueIsLive) ? lane : undefined;
           const timedAuto = cueArms && cueGraphic && cue.auto ? readAuto(cue) : null;
           const armingArm = !cueIsLive ? armedBy?.get(cue.id) : undefined;
           const adjusted = adjustedSays(poolEntry?.adjust, cue.adjust);
