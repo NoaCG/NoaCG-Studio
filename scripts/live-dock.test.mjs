@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { dockBlocks, holdBlocks, holdOrder, sceneHealth, startTimeField, hasCountdownStart, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
+const { dockBlocks, holdBlocks, holdOrder, lateFirst, sceneHealth, startTimeField, hasCountdownStart, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
 const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
 const { overlayCues, sceneCueMap } = await import('../src/model/obsScenes.ts');
 
@@ -129,6 +129,12 @@ test('AC-3 (#3365): a held list drops a gone item and puts a new one last', () =
 });
 
 test('K6: one line toned as the worst row', () => {
+  // Late presses come first, unless a scene link has another fault of its own (AC-13).
+  const link = (tone, state) => ({ tone, state });
+  assert.equal(lateFirst([]), true);
+  assert.equal(lateFirst([link('ok', 'Ready, connected'), link('idle', 'Not loaded'), link('warn', 'Commands may arrive up to 30 s late')]), true);
+  assert.equal(lateFirst([link('ok', 'Ready, connected'), link('warn', 'Not ready: Scorebug')]), false);
+  assert.equal(lateFirst([link('bad', 'Not answering')]), false);
   assert.equal(sceneHealth([]), null);
   const ok = (name) => ({ name, tone: 'ok', state: 'Ready, connected' });
   assert.deepEqual(sceneHealth([ok('Desk')]), { tone: 'ok', words: 'The scene is ready', title: 'Desk: Ready, connected' });

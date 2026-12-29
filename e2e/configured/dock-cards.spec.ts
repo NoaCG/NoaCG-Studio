@@ -8,7 +8,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { installDoor } from '../_door';
 import { E2E_EMAIL, E2E_PASSWORD, haveCreds, signInAs } from './_helpers';
-import { hold, openOutput, publishHomeIce, SCORE, scoreOn } from './_homeIce';
+import { hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
@@ -242,6 +242,30 @@ test('Update in the dock sends the text saved on the production page to the cue 
   await scoreRow(dock).getByTestId('dock-out').click();
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
   await expect(says).toHaveText('No changed text to send');
+  await dock.context().close();
+  await air.context().close();
+});
+
+test('an output whose live channel never opens: the dock and the phone page say that commands are slow, and the Take still airs once', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const { id, output } = await publishHomeIce(page);
+  const dock = await openDock(browser, id);
+  const phone = await dock.context().newPage();
+  await phone.goto(`/app#/phone/${encodeURIComponent(id)}`);
+  await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 60_000 });
+  await expect(dock.getByTestId('dock-late')).toHaveCount(0);
+  const y = await takeTop(dock);
+  const air = await (await browser.newContext()).newPage();
+  await air.routeWebSocket(/\/realtime\/v1\//, () => {});
+  await air.goto(`/output?production=${encodeURIComponent(output)}`);
+  await expect(dock.getByTestId('dock-late')).toContainText('Commands slow', { timeout: 60_000 });
+  await expect(phone.getByTestId('phone-line')).toHaveText('Commands slow', { timeout: 60_000 });
+  await expect(phone.getByTestId('phone-line')).toHaveClass('status-warn');
+  expect(await takeTop(dock)).toBe(y);
+  // The output says it once it holds the show; then the press is only late.
+  await scoreRow(dock).getByTestId('dock-take').click();
+  await expect(goalOf(dock)).toBeEnabled({ timeout: 30_000 });
+  await expect.poll(() => plays(air), { timeout: 45_000 }).toBe('1');
   await dock.context().close();
   await air.context().close();
 });

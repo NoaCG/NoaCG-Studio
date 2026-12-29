@@ -7,7 +7,7 @@ import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
-import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, hasCountdownStart, holdBlocks, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
+import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, hasCountdownStart, holdBlocks, lateFirst, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
 import { useOperatorHere } from './useOperatorHere';
 import LiveCard from './LiveCard';
 import type { LiveBlockView } from './LiveControls';
@@ -54,6 +54,7 @@ export default function LiveDock({
   deadlineValue,
   writeDeadline,
   noLinks = false,
+  late = null,
   switcher,
   cards = NO_CARDS,
   cardLine = null,
@@ -101,6 +102,8 @@ export default function LiveDock({
   /** No link of the production reports (obs-scene-operations AC-9): the dock says so, and nothing
    *  about what OBS shows. */
   noLinks?: boolean;
+  /** Presses reach an output late: the production page's words for it (AC-13). */
+  late?: { words: string; why: string } | null;
   /** The permanent dock link's switch (AC-9), only on bare `#/dock`. */
   switcher?: DockSwitcher;
   /** The live controls pinned on the production page, a card each (AC-11). */
@@ -230,13 +233,22 @@ export default function LiveDock({
       <div className="live-dock-dim live-dock-selected" title="What Companion's Select, Take and Next keys act on" data-testid="dock-selected">
         Selected: {selected ?? 'nothing'}
       </div>
-      {noLinks ? (
-        <div className="live-dock-health live-dock-tone--idle" data-testid="dock-no-links">
-          {NO_LINKS}
-        </div>
-      ) : health && (
-        <div className={`live-dock-health live-dock-tone--${health.tone}`} title={health.title} data-testid="dock-health" data-tone={health.tone}>
-          <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
+      {/* It keeps its room while empty, so no button moves as a line comes and goes (AC-13). */}
+      {published && (
+        <div className="live-dock-line">
+          {late && (noLinks || lateFirst(rows ?? [])) ? (
+            <div className="live-dock-health live-dock-tone--warn" title={late.why} data-testid="dock-late">
+              <span aria-hidden="true">{TONE_DOT.warn}</span> {late.words}
+            </div>
+          ) : noLinks ? (
+            <div className="live-dock-health live-dock-tone--idle" data-testid="dock-no-links">
+              {NO_LINKS}
+            </div>
+          ) : health && (
+            <div className={`live-dock-health live-dock-tone--${health.tone}`} title={health.title} data-testid="dock-health" data-tone={health.tone}>
+              <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
+            </div>
+          )}
         </div>
       )}
       {(paths.length > 0 || countdowns) && <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} />}

@@ -133,6 +133,24 @@ test('an amber line from the outputs\' health has words, in the header and in th
   assert.notEqual(status({ ready: { tone: 'warn', label: '▲ x', outputs: 1, ready: 0 } }).text, '', 'never a triangle alone');
 });
 
+test('only an output that hears presses by its 30 s read is late, for the pages that say nothing else about outputs', async () => {
+  const { describeOutputHealth, OUTPUT_FRESH_MS } = await import('../src/control/livePath.ts');
+  const now = Date.parse('2026-12-29T02:00:00Z');
+  const out = (id, more = {}) => ({ id, kind: 'output', engine: 'OBS · Chromium 127', since: now - 60_000, log: true, cmd: true, ...more });
+  const beat = (ago) => new Date(now - ago).toISOString();
+  const late = (heard) => describeOutputHealth({ presence: 'joined', peers: [], seenAt: null, heartbeatLive: true, now, ...heard }).late === true;
+  assert.equal(late({ peers: [out('a', { log: false })] }), true);
+  assert.equal(late({ peers: [out('a'), out('b', { log: false })] }), true, 'one of two');
+  assert.equal(late({ seenAt: beat(20_000) }), true, 'checks in and is not on the channel');
+  assert.equal(late({ seenAt: beat(1_000), outputLeftAt: now - 60_000 }), true, 'left the channel and still checks in');
+  assert.equal(late({ peers: [out('a')] }), false, 'healthy');
+  assert.equal(late({ peers: [out('a', { cmd: false })] }), false, 'the fast road only: some hundred ms');
+  assert.equal(late({ seenAt: beat(20_000), outputLeftAt: now - 19_000 }), false, 'closed: its last beat');
+  assert.equal(late({ seenAt: beat(OUTPUT_FRESH_MS + 1) }), false, 'an old beat');
+  assert.equal(late({}), false, 'nobody ever');
+  assert.equal(late({ presence: 'down', seenAt: beat(20_000) }), false, 'this page is not on the channel itself: not known');
+});
+
 test('red is for loss and faults, named, and the deciding check comes first', () => {
   const cases = [
     [status({ ready: { tone: 'bad', label: '✕ OBS not answering (40 s)', lead: 'OBS not answering (40 s)', outputs: 1, ready: 0, lost: 'OBS' } }), 'OBS lost'],

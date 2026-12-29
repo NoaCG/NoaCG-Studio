@@ -6876,6 +6876,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         deadlineValue={(path) => getPath(liveData, path)}
         writeDeadline={(path, value) => writeTree(path, value, 'The break deadline was not set')}
         noLinks={!!hostedSlug && livePresence.status === 'joined' && dockLinks.length === 0}
+        late={readiness.late}
         switcher={switcher}
       />,
     );
@@ -6902,7 +6903,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const unsure = phonePressLine(phoneState.marks, (g) => takesNow.has(g));
     // What went wrong last comes before an older press that was not confirmed: each press clears the note.
     const wrong = note && !note.startsWith('✓') ? note : null;
-    const text = phoneAway ?? (airing ? (wrong ?? unsure ?? note) : 'Checking what is on air.');
+    /** Said before a press that went well, never before one that did not (AC-9). */
+    const late = !phoneAway && airing && !wrong && !unsure ? readiness.late : null;
+    const text = phoneAway ?? (airing ? (wrong ?? unsure ?? late?.words ?? note) : 'Checking what is on air.');
     return (
       <Phone
         name={show.name}
@@ -6926,7 +6929,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         onAllOut={phoneVerbs.allOut}
         allOutOff={compactCard.outOff || !view.allOutEnabled}
         clearing={clearing}
-        line={text ? { text, bad: !text.startsWith('✓') } : null}
+        line={text ? { text, tone: late ? 'warn' : text.startsWith('✓') ? 'ok' : 'bad' } : null}
       />
     );
   }

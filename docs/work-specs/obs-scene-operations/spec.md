@@ -426,6 +426,21 @@ press, a hold and lost connections, for an own and a connected figure.
 Check: `scripts/dock-update.test.mjs`; `scripts/graphic-verbs.test.mjs` for the press; `e2e/configured/dock-cards.spec.ts` (saved elsewhere, a changed
 figure, a lost connection); `e2e/live-dock-layout.spec.ts` for the place at every width.
 
+### AC-13: The dock says when presses arrive late (#4981)
+
+- While an output is not on the live channel, it reads presses every 30 seconds. The dock's line about the
+  outputs then says "Commands slow" in amber, the production page's words, unless a scene link has another
+  fault of its own ("Not ready: Scorebug", "Not answering"). A scene not made ready yet is none: its own
+  block says it.
+- One source with the production page (`describeOutputHealth`, `late`). An output that only misses the fast
+  road is not late.
+- The line keeps its room while it is empty, so no button moves. Nothing is disabled or sent.
+- Not said: the dock's own channel is down too. As on the production page, a dock opened some minutes after
+  an output closed can still count its last check-in.
+
+Check: `scripts/playout-status.test.mjs`; `e2e/live-dock-layout.spec.ts` at every width;
+`e2e/configured/dock-cards.spec.ts` with an output whose channel never opens, on the dock and the phone page.
+
 ## Compatibility
 
 - New optional fields only: a role on the scene-owned pool graphic and a shared mark on the
