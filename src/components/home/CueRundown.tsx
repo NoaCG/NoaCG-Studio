@@ -67,6 +67,7 @@ import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
 import { SlotRemaining } from './ClipClock';
+import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
@@ -196,6 +197,7 @@ export default function CueRundown({
   offOutputs,
   offlineItems,
   started,
+  takenAt,
   casparOn,
   vmixOn,
   vmixMediaReady,
@@ -240,6 +242,7 @@ export default function CueRundown({
   removeCue,
   removeCues,
   removeGraphic,
+  removalAsks,
   newFolder,
   newEmptyFolder,
   duplicateCues,
@@ -296,6 +299,8 @@ export default function CueRundown({
   /** The production is started, so a graphic's Take reaches air. Not started, a graphic that is up
    *  plays on this page only and its row says UP, never ON AIR (the program monitor's rule). */
   started: boolean;
+  /** When each graphic on air was taken, by the server's clock, where that is known. */
+  takenAt: ReadonlyMap<string, number>;
   /** The production's CasparCG switch (playout-workflow-simplification AC-4): on, the graphics'
    *  badge names the slot they ride on and the CasparCG add items show; off, a native cue reads
    *  "CasparCG off" and cannot be taken. */
@@ -387,6 +392,8 @@ export default function CueRundown({
   /** Remove the selected cues, in one write, each taken off air first as one removal would be. */
   removeCues: (cueIds: readonly string[]) => Promise<void>;
   removeGraphic: (poolId: string) => Promise<void>;
+  /** A delete that takes something off air asks by itself (home/RemovalQuestion.tsx), so the menu does not. */
+  removalAsks: (what: { cueIds: readonly string[]; sourceId?: string }) => boolean;
   newFolder: (cueIds: readonly string[]) => Promise<void>;
   /** A folder with no cue yet, after every cue (#3382). */
   newEmptyFolder: () => Promise<boolean>;
@@ -1527,6 +1534,7 @@ export default function CueRundown({
                   NEXT
                 </span>
               ) : null}
+              {cueAirs && !playoutItem && takenAt.has(cueGraphic ?? '') && <OnAirFor since={takenAt.get(cueGraphic ?? '')!} />}
               {timed && (
                 <span className="pd-cue-len" data-testid="cue-length">
                   {/* While the clip is up, the time it has LEFT, counting between readings. */}
@@ -1758,7 +1766,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'range') {
+                        if (armedRemove !== 'range' && !removalAsks({ cueIds: [...range] })) {
                           setArmedRemove('range');
                           return;
                         }
@@ -1776,7 +1784,7 @@ export default function CueRundown({
                   <button
                     role="menuitem"
                     onClick={() => {
-                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue') {
+                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue' && !removalAsks({ cueIds: [cue.id] })) {
                         setArmedRemove('cue');
                         return;
                       }
@@ -1804,7 +1812,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'graphic') {
+                        if (armedRemove !== 'graphic' && !removalAsks({ cueIds: [], sourceId: cue.sourceId })) {
                           setArmedRemove('graphic');
                           return;
                         }

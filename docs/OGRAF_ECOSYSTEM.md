@@ -82,8 +82,8 @@ What its architecture actually is, verified in source:
 **Verdict argued.** The strongest reason to keep it close is exactly the reason not to adopt it:
 it is the de-facto reference implementation, maintained by the spec's main author, so driving our
 export through it (the 2026-08-18/22 walks, to become the scripted round) is the cheapest
-external proof there is, and its generated `/ograf/v1` routes are the conformance oracle for the
-Server API facade `/output` will one day wear. Adopting it *inside* NoaCG would import a second
+external proof there is, and its generated `/ograf/v1` routes are the conformance oracle for a
+Server API facade on `/output`, which is not planned. Adopting it *inside* NoaCG would import a second
 playout system - Koa/JSON-RPC/React-19/MobX beside our command log - that solves less than the
 log already solves: the log has durable ordering, boot recovery and per-graphic baselines
 (`docs/CLOUD_PLAYOUT.md`); the inspected ograf-server renderer holds instance state in memory.
@@ -497,8 +497,8 @@ here may delay it.
    layers behind the boundary, recovery replays via the standard's snap on the log's baselines -
    the owner-ruled next-major item, and the thing no ecosystem product gives its users today
    (the reference server itself has no recovery, §1a).
-5. **`/output` wears the Server API facade** (already on the ladder): ingress that writes the
-   log; contract tests off the published OpenAPI, with ograf-server as the behavioural oracle.
+5. **`/output` wears the Server API facade**: not planned (Mirko, 2026-12-28; `OGRAF_FULL_STACK_PLAN.md`
+   section 8).
 
 **Gated outreach, only after a real production runs on the above:** ograf.dev listing (one
 curator, approachable - §1d), the checker-CI community contribution, ebu/ograf doc PRs

@@ -96,6 +96,9 @@ export function applyUnsureTake(parts: ServerParts, slot: VmixPlayerSlot, cueId:
   return { ...parts, ownership: settle(ownership, { ...ownership, vmixUnsure }) };
 }
 
+/** Whether a vMix Take of this cue came back unconfirmed and nothing has settled it yet. */
+export const vmixCueUnsure = (own: ServerOwnership, cueId: string): boolean => Object.values(own.vmixUnsure ?? {}).some((u) => cueId in u.cues);
+
 /** Every vMix playback of this production that no cue of the rundown names, so only All out can end it:
  *  what a reading found (`vmixUnnamed`), and a clip this page took whose cue has gone since, which
  *  the next reading would find. */
