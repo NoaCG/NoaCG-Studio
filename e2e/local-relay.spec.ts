@@ -2177,11 +2177,25 @@ test('a cue off air keeps its score, clocks and names when the exported controll
 
   // A CORRECTED PACKAGE over this one, its log still there: what was corrected comes from the package,
   // the rest goes on.
+  // A name still on air from the package before stays that package's, also when it is sent again.
+  await take(ctl, 'c1');
   files.set('controller.html', await packed('HOMETOWN'));
+  await reload(ctl);
+  await select(ctl, 'c1');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program().at(-1)?.t).toBe('update');
+  expect((await held(ctl, 'c1')).f0).toBe('HOME');
+  await off(ctl, 'c1');
+  // What the graphic's own panel plays after a Stop of its own is no cue's.
+  await take(ctl, 'c2');
+  await ctl.evaluate(async () => {
+    const msgs = [{ t: 'stop' }, { t: 'update', data: { f1: '77' } }, { t: 'play' }, { t: 'stop' }];
+    await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ items: msgs.map((msg) => ({ graphic: 'Board', stream: 'program', msg })) }) });
+  });
   await reload(ctl);
   expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOMETOWN', f2: 'VISITORS', f3: '4' });
   expect(ends((await held(ctl, 'c1')).f5)).toBe(end);
-  expect(await held(ctl, 'c2')).toEqual(shot);
+  expect(await held(ctl, 'c2')).toMatchObject({ f1: '1', f3: '0' });
   files.set('controller.html', await packed('HOMETOWN', '2'));
   await reload(ctl);
   expect(await held(ctl, 'c1')).toMatchObject({ f0: 'HOMETOWN', f2: 'VISITORS', f3: '2' });

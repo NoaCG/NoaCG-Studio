@@ -309,7 +309,8 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   back (`giveBack`, #5015) except a field typed here and not sent, and one the package prepares
   differently now: a corrected package unpacked over the old one keeps the log, so each row with
   figures says what the cue was prepared with for the fields it moves (`msg.prepared`), and a log with
-  no such word gives nothing back. A cue left on air keeps what aired, whatever the package says. The
+  no such word gives nothing back. Rows of the per-graphic panel, once it has played or stopped the
+  graphic itself, are no cue's. A cue left on air keeps what aired, whatever the package says. The
   log is one show: the relay starts another after two hours without running. Two limits: a launcher
   left running overnight keeps its show, and a press held at boot goes after 5 s even when the log has
   still not answered, with the values the page has then. After that a cue on air keeps following air

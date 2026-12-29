@@ -710,7 +710,7 @@ function named(items, cue) {
     if (!whose || !data) return it;
     var from = {};
     for (var k in data) {
-      var was = preparedWord(cueById(whose), k);
+      var was = markOf(whose, k, String(data[k]));
       if (was !== String(data[k])) from[k] = was;
     }
     return { graphic: it.graphic, stream: it.stream, msg: Object.assign({}, it.msg, { cue: whose, prepared: from }) };
@@ -1270,11 +1270,11 @@ function foldAir(into, row) {
   var byCue = into.sent[row.graphic] || (into.sent[row.graphic] = {});
   var sent = whose ? byCue[whose] || (byCue[whose] = {}) : {};
   for (var k in data) aired[k] = sent[k] = String(data[k]);
-  if (into.last && whose) noteLast(into.last, row.graphic, whose, m, data);
+  // A row that names no cue is the layer's cue's, unless the per-graphic panel plays or stopped it since.
+  if (into.last && whose && (m.cue || !into.bare[row.graphic])) noteLast(into.last, row.graphic, whose, m, data);
 }
 // cue -> field -> the value last sent for the cue, on air or not (#5015), and what the cue was prepared
-// with then: undefined when no row says. A row that says nothing (a clock's own Out, the per-graphic
-// panel's) goes by the row before it.
+// with then: undefined when no row says. A row that says nothing goes by the row before it.
 function noteLast(last, graphic, id, m, data) {
   var cue = cueById(id);
   if (!cue || cue.graphic !== graphic) return;
@@ -1366,6 +1366,14 @@ function preparedValue(cue, key) {
 function preparedWord(cue, key) {
   var value = preparedValue(cue, key);
   return value === undefined ? null : value;
+}
+// cue -> field -> a value on air when this page opened that the package before this one prepared
+// differently ({ value, prepared }). Sent again as it is, it is still that package's.
+var olderMarks = {};
+function markOf(id, key, value) {
+  var cue = cueById(id);
+  var older = (olderMarks[id] || {})[key];
+  return older && older.value === plainValue(cue.graphic, key, value) ? older.prepared : preparedWord(cue, key);
 }
 // What a press on the cue on air counts from: what this page sent for it while that counts, else what
 // air was last sent for it, by any page.
@@ -2025,7 +2033,15 @@ function recoverAir() {
   });
   dropReplaced();
   followEvery();
-  PAYLOAD.cues.forEach(function (cue) { if (pgmLive[cue.graphic] !== cue.id) giveBack(cue, boot.air.last[cue.id] || {}); });
+  PAYLOAD.cues.forEach(function (cue) {
+    var last = boot.air.last[cue.id] || {};
+    if (pgmLive[cue.graphic] !== cue.id) { giveBack(cue, last); return; }
+    var older = olderMarks[cue.id] = {};
+    for (var k in last) {
+      if (last[k].prepared === undefined || last[k].prepared === preparedWord(cue, k)) continue;
+      older[k] = { value: plainValue(cue.graphic, k, last[k].value), prepared: last[k].prepared };
+    }
+  });
   paint();
 }
 // A CUE OFF AIR WHEN THE PAGE OPENS GOES ON FROM WHAT WAS LAST SENT FOR IT (#5015): an Out and a reload
