@@ -11,9 +11,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
-import { clockHeldBeforeRow, clockRowEffect, clockValueAfterUpdate, declaredClocksEffect, noClockValue, pressBeside } from '../src/control/matchClockWire.ts';
+import { clockHeldBeforeRow, clockRowEffect, clockValueAfterRow, clockValueAfterUpdate, declaredClocksEffect, noClockValue, pressBeside } from '../src/control/matchClockWire.ts';
 
-const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore, clockVerbRows, noClockValue };`)();
+const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore, clockVerbRows, clockOwnTime, noClockValue };`)();
 
 const IMPORTED = { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' };
 const CLOCKS = {
@@ -181,6 +181,119 @@ test('a time typed into a running clock runs on from its press on the exported p
   // Nothing sent yet, or an Update with no clock in it: the row goes as it is.
   assert.deepEqual(update([match], { f5: '10:00' }, {}).values, {});
   assert.deepEqual(update([match], { f1: '4' }).rows, [{ t: 'update', data: { f1: '4' } }]);
+});
+
+// ── A CLOCK FOR ONE COMPETITOR AFTER ANOTHER (`newRun`, #4861, #5123): the page's Take names its cue. ──
+const RUNS = {
+  up: { field: 'f1', countsDown: false, seed: '0:00', resetTo: '0:00', newRun: true },
+  upStops: { field: 'f1', countsDown: false, stopsAt: 10, seed: '0:00', resetTo: '0:00', newRun: true },
+  down: { field: 'f1', countsDown: true, seed: '0:30', resetTo: '0:30', newRun: true },
+};
+/** One clock on the page: what it sends, folded into what it holds, as fieldClocked keeps it. */
+const pageClock = (clock, held) => {
+  const p = {
+    held, sent: [],
+    send(msg, at, run) {
+      const step = page.clockVerbRows([clock], msg, () => p.held, at, () => p.held, run);
+      p.sent = step.rows;
+      for (const row of step.rows) p.held = (row.data ?? {})[clock.field] ?? p.held;
+      return p.held;
+    },
+    take: (run, at, time = clock.seed) => p.send({ t: 'update', data: { [clock.field]: time } }, at, run),
+    press: (event, at) => p.send({ t: 'event', event }, at),
+  };
+  return p;
+};
+const MARKED = (time) => [
+  undefined, `${time}@/${time}/${time}~a`, `${time}@p400/${time}/${time}~a`, `${time}@${T - 5_000}/${time}/${time}~a`,
+  `${time}@${T - 30_000}/${time}/${time}~a`, `${time}@${T - 90_000}/${time}/${time}~a`, `0:00@${T - 90_000}/${time}/0:00~a`,
+];
+
+test('a Take on an exported page starts such a clock over exactly when the wire does (#5123)', () => {
+  let over = 0;
+  for (const [name, clock] of Object.entries(RUNS)) {
+    for (const held of MARKED(clock.seed)) {
+      for (const run of ['a', 'b']) {
+        for (const time of [clock.seed, '0:45']) {
+          const msg = { t: 'update', data: { f1: time }, run };
+          const folded = clockValueAfterRow(clock, held, time, { msg, created_at: new Date(T).toISOString() }, T);
+          const effect = clockRowEffect({ msg: { ...msg, data: { f1: folded } } }, clock, folded, T);
+          const p = pageClock(clock, held);
+          assert.equal(p.take(run, T, time), effect?.value ?? folded, `${name}: ${held} <- ${time} for ${run}`);
+          assert.equal(p.sent.find((m) => m.t === 'event')?.event, effect?.press);
+          if (run === 'b' && held?.includes(String(T - 90_000)) && clock !== RUNS.up) over += 1;
+        }
+      }
+    }
+  }
+  assert.equal(over, 8);
+});
+
+test('the next cue after an end waits at its own time, and the same cue keeps the end (#5123)', () => {
+  const p = pageClock(RUNS.down);
+  assert.equal(p.take('a', T), '0:30@/0:30/0:30~a');
+  p.press('clockStart', T);
+  const ended = p.held;
+  assert.equal(p.take('a', T + 40_000), ended, 'the same cue again');
+  assert.equal(p.send({ t: 'update', data: { f1: '0:30' } }, T + 41_000), ended, 'an Update never starts it over');
+  assert.equal(p.take('b', T + 42_000), '0:30@/0:30/0:30~b');
+  assert.deepEqual(p.sent.map((m) => m.event ?? m.data.f1), [`0:30@0z${T + 30_000}/0:30/0:30~b`, 'clockStop', '0:30@/0:30/0:30~b']);
+  p.press('clockStart', T + 50_000);
+  assert.equal(p.take('a', T + 79_999), `0:30@${T + 50_000}/0:30/0:30~a`, 'just before the end it runs on, under the cue taken');
+  assert.equal(p.take('a', T + 81_000), `0:30@${T + 50_000}/0:30/0:30~a`);
+  // Start again at 0:00 has nothing left to run.
+  p.press('clockStart', T + 85_000);
+  assert.equal(p.held, `0:00@${T + 85_000}/0:30/0:30~a`);
+  assert.equal(p.take('b', T + 86_000), '0:30@/0:30/0:30~b');
+});
+
+test('Reset and an equal time move the clock to the next cue, whose end is then its own (#5123)', () => {
+  const p = pageClock(RUNS.down);
+  p.take('a', T);
+  p.press('clockStart', T);
+  p.press('clockReset', T + 5_000);
+  assert.equal(p.take('b', T + 6_000), '0:30@/0:30/0:30~b');
+  p.press('clockStart', T + 7_000);
+  const ended = p.held;
+  assert.equal(p.take('b', T + 60_000), ended);
+  // Stopped and started again: its own time is the one its box shows.
+  p.take('a', T + 61_000);
+  p.press('clockStart', T + 62_000);
+  p.press('clockStop', T + 74_000);
+  assert.equal(p.held, '0:18@/0:30/0:30~a');
+  p.press('clockStart', T + 75_000);
+  assert.equal(p.take('a', T + 95_000, '0:18'), `0:18@${T + 75_000}/0:30/0:30~a`);
+  assert.equal(p.take('b', T + 96_000), '0:30@/0:30/0:30~b');
+});
+
+test('a value with no cue in it, and a clock without the attribute, move as before (#5123)', () => {
+  const old = pageClock(RUNS.down, `0:30@${T - 60_000}/0:30/0:30`);
+  assert.equal(old.take('b', T), `0:30@${T - 60_000}/0:30/0:30~b`, 'the end stays, and is this cue\'s from now on');
+  assert.equal(old.take('a', T + 1), '0:30@/0:30/0:30~a');
+  const match = { ...RUNS.down, newRun: undefined };
+  for (const held of [undefined, '0:18@p700/0:30/0:30', `0:30@${T - 5_000}/0:30/0:30`, `0:30@${T - 60_000}/0:30/0:30`]) {
+    for (const time of ['0:30', '0:45', '0:18']) {
+      const as = (run) => page.clockVerbRows([match], { t: 'update', data: { f1: time } }, () => held, T, undefined, run);
+      assert.deepEqual(as('b'), as(undefined), `${held} <- ${time}`);
+    }
+  }
+});
+
+test('beside a match clock that ended, only the clock that carries the attribute starts over (#5123)', () => {
+  const match = { field: 'f5', countsDown: true, seed: '0:10', resetTo: '0:10' };
+  const on = { start: ['go'], stop: ['clockStop'], reset: [] };
+  const [pen, plain] = [{ field: 'f6', countsDown: true, seed: '2:00', resetTo: '2:00', newRun: true, on }, { field: 'f7', countsDown: true, seed: '2:00', resetTo: '2:00', on }];
+  const held = { f5: `0:10@${T}/0:10/0:10`, f6: `2:00@${T}/2:00/2:00~a`, f7: `2:00@${T}/2:00/2:00` };
+  const take = (run) => {
+    const step = page.clockVerbRows([match, pen, plain], { t: 'update', data: { f5: '0:10', f6: '2:00', f7: '2:00' } }, (f) => held[f], T + 20_000, undefined, run);
+    return { ...held, ...step.values };
+  };
+  assert.deepEqual(take('b'), { ...held, f6: '2:00@/2:00/2:00~b', f7: '1:50@/2:00/2:00' });
+  assert.deepEqual(take('a'), { ...held, f6: '1:50@/2:00/2:00~a', f7: '1:50@/2:00/2:00' });
+  const own = (at, run) => page.clockOwnTime(pen, [match, pen, plain], (f) => held[f], '2:00', run, at);
+  assert.equal(own(T + 20_000, 'b'), '2:00@/2:00/2:00~b', 'PREVIEW of another cue');
+  assert.equal(own(T + 9_000, 'b'), null, 'still running');
+  assert.equal(own(T + 20_000, 'a'), null, 'its own cue');
 });
 
 test('an event that resets the clock takes the next Update with it (#4346)', () => {

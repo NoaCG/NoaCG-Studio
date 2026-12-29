@@ -556,8 +556,9 @@ function pressGate() {
 }
 // A row that carries a cue's whole value set is built again when it goes, so a send held for the
 // boot read carries what the presses held before it moved.
-function cueRow(cue, stream) {
-  return { graphic: cue.graphic, stream: stream, cue: cue };
+// take: it is a Take's, which can start a clock over (newRun); an Update never does.
+function cueRow(cue, stream, take) {
+  return { graphic: cue.graphic, stream: stream, cue: cue, take: take };
 }
 // ── A PRESS ON TAKE JUST AFTER SOMETHING ELSE TURNED IT DOES NOTHING (#4915): the production page's own
 // rule (control/takeTurned.ts) and its double click (control/takeBounce.ts), carried as their source.
@@ -645,7 +646,7 @@ function post(items, said, at, cues, press, done) {
       wholes.push({ cue: it.cue.id, sent: whole });
       wholeSent[it.cue.id] = (wholeSent[it.cue.id] || []).slice(-9).concat([whole]);
     }
-    return { graphic: it.graphic, stream: it.stream, msg: msg };
+    return { graphic: it.graphic, stream: it.stream, msg: msg, take: it.take };
   });
   var clocked = withClocks(items, at);
   items = named(clocked.items, press && press.cue);
@@ -753,10 +754,26 @@ function clockOf(key) { return clocks[key] || (clocks[key] = clockFollower(undef
 // never taken for a newer one.
 var clockRowAt = {};
 function fieldKey(graphic, field) { return 'program|' + graphic + '|' + field; }
-// Where a cue's value for a clock stands: the clock itself when it is on that time, else the time.
-function fieldClockAt(cue, field, value) {
+// Where a cue's value for a clock stands: the clock itself when it is on that time, else the time. One
+// that starts over with another cue (newRun) and stands at another's end is on the cue's own time.
+function fieldClockAt(cue, field, value, at) {
   var held = clockOf(fieldKey(cue.graphic, field)).held;
-  return clockResent(held, clockPlain(value)) ? held : value;
+  var own = value == null ? null : ownClockTime(cue, field, value, at);
+  return own !== null ? own : clockResent(held, clockPlain(value)) ? held : value;
+}
+// Never for the cue on air: its clock is the one everybody sees.
+function ownClockTime(cue, field, value, at) {
+  if (bootLog || pgmLive[cue.graphic] === cue.id) return null;
+  var fields = clocksInFields(graphicByName(cue.graphic));
+  var clock = fields.filter(function (c) { return c.field === field; })[0];
+  return clockOwnTime(clock, fields, function (f) { return clockOf(fieldKey(cue.graphic, f)).held; }, clockPlain(value), clockRun(cue.id), at);
+}
+// The same for a ⚡ press, which on such a clock names the cue whose time it counts from.
+function pressClockAt(cue, clock, value, at) {
+  var stands = fieldClockAt(cue, clock.field, value, at);
+  if (!clock.newRun || bootLog || stands == null || clockSlots(stands) || clockOrigin(stands) !== null) return stands;
+  var time = clockPlain(stands) || clock.resetTo;
+  return clockSlotValue(time, '', clock.resetTo, time, clockRun(cue.id));
 }
 // A plain time the graphic reads as a resend (matchClockUpdate) moves nothing.
 function clockResent(held, value) {
@@ -772,13 +789,15 @@ function fieldClocked(it, at, fails) {
     row = Object.assign({}, it.msg, { data: Object.assign({}, it.msg.data) });
     fields.forEach(function (clock) {
       var value = row.data[clock.field];
-      if (value !== undefined) row.data[clock.field] = it.stream === 'preview' ? fieldClockAt(cue, clock.field, clockPlain(value)) : clockPlain(value);
+      if (value !== undefined) row.data[clock.field] = it.stream === 'preview' ? fieldClockAt(cue, clock.field, clockPlain(value), at) : clockPlain(value);
     });
   }
   if (it.stream === 'preview') return [{ graphic: it.graphic, stream: it.stream, msg: row }];
   fields.forEach(function (clock) { clockOf(fieldKey(it.graphic, clock.field)).settle(null); });
+  var wire = function (field) { return clockOf(fieldKey(it.graphic, field)).held; };
+  // While the log is still being read, whose clock it is is not known: the Take goes as an Update does.
   var step = row.t !== 'update' ? { rows: [row], values: {}, stopped: {} }
-    : clockVerbRows(fields, row, function (field) { return clockOf(fieldKey(it.graphic, field)).held; }, at);
+    : clockVerbRows(fields, row, wire, at, wire, it.take && cue && !bootLog ? clockRun(cue.id) : undefined);
   var rows = step.rows;
   // A clock the match clock's own end held goes into the cue on air at once, unless a time was typed
   // there: the next Update would send the cue's older time, which reads as a correction (#4535).
@@ -1596,10 +1615,16 @@ function fireEvent(g, cue, e, offAir) {
     // puts it on every later ⟳ TAKE and ✎ Update: a stamped value is idempotent, so re-sending it a
     // minute later still resolves to the right second, where a plain snapshot dragged a running
     // clock back to it on every score bump. An imported clock is folded on the way out (withClocks).
-    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return fieldClockAt(cue, field, values[field]); }, at,
-      function (field) { return clockOf(fieldKey(cue.graphic, field)).held; });
-    // Held by the match clock's own end under a time typed here and not sent: that stays in the cue.
-    for (var cf in step.values) if (step.values[cf] !== step.stopped[cf] || !(typedHere[cue.id] || {})[cf]) moved[cf] = step.values[cf];
+    var fields = clocksInFields(g);
+    var wire = function (field) { return clockOf(fieldKey(cue.graphic, field)).held; };
+    var clockIn = function (field) { return fields.filter(function (c) { return c.field === field; })[0]; };
+    var step = clockVerbRows(fields, eventRow.msg, function (field) { return pressClockAt(cue, clockIn(field), values[field], at); }, at, wire);
+    // Held by the match clock's own end under a time typed here and not sent, or under this cue's own
+    // time where the clock was another cue's: that stays in the cue.
+    for (var cf in step.values) {
+      if (step.values[cf] === step.stopped[cf] && ((typedHere[cue.id] || {})[cf] || ownClockTime(cue, cf, '', at) !== null)) continue;
+      moved[cf] = step.values[cf];
+    }
     var items = step.rows.map(function (msg) { return msg === eventRow.msg ? eventRow : { graphic: cue.graphic, stream: 'program', msg: msg }; });
     if (marked) items.unshift(marked);
     return { items: items, moved: moved, said: '⚡ ' + e.label + ': ' + cue.graphic };
@@ -1860,7 +1885,7 @@ function takeTo(stream, pinned, word) {
     return outRows(mates.filter(function (g) { return off.indexOf(g) === -1 && (stream === 'preview' ? pvwLive : pgmLive)[g]; }), stream);
   };
   items.push(
-    cueRow(cue, stream),
+    cueRow(cue, stream, true),
     { graphic: cue.graphic, stream: stream, msg: { t: 'play' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: cue.id } },
   );
