@@ -242,7 +242,7 @@ export default function LiveDock({
           <div className="live-dock-health live-dock-tone--idle" data-testid="dock-checking">
             {checking}
           </div>
-        ) : !published ? null : late && (noLinks || lateFirst(rows ?? [])) ? (
+        ) : published && late && (noLinks || lateFirst(rows ?? [])) ? (
           <div className="live-dock-health live-dock-tone--warn" title={late.why} data-testid="dock-late">
             <span className="live-dock-late-dot" aria-hidden="true">{TONE_DOT.warn}</span> {late.words}
           </div>
