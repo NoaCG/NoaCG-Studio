@@ -76,7 +76,7 @@ export async function saveTemplateSetToProduction(
   const names = loadGraphics().map((g) => g.name);
   const fresh = templates.flatMap((template, i) => {
     if (opts.reuse?.[i]) return [];
-    const name = freeName(names, template.name.trim()) || template.name;
+    const wanted = template.name.trim(), name = wanted ? freeName(names, wanted) : template.name;
     names.push(name);
     return [{ template: { ...template, name }, name, packageId: null, fromPack: fromPacks?.[i], origin: opts.origins?.[i] }];
   });
@@ -97,17 +97,17 @@ export async function saveTemplateSetToProduction(
   // also the layer paint order (index 0 furthest back). One default cue each: a pack writes its
   // own cues over it, so a reused record's saved entries stay offered in + Add instead.
   const add = (showId: string, doc: (typeof docs)[number]) => addGraphicToShow(showId, doc.template, { graphicId: doc.id, defaultCue: true });
-  const look = captureLookFromTemplate(docs[0].template);
 
   // A set usually IS a new production, and that stays the default — but the caller can aim it
   // AT one (a production page's "+ New graphic"), and building a second production beside the
   // one the user started from is not what they asked for. An existing pick that has since been
   // deleted (another tab) falls back to a new one rather than dropping the work on the floor.
   const target = dest.kind === 'existing' ? loadShows().find((s) => s.id === dest.id) : undefined;
-  let failure: string;
+  let failure: string, built: Show | undefined;
   try {
+    const look = captureLookFromTemplate(docs[0].template);
     if (!target) {
-      const show = buildShow(dest.kind === 'new' ? dest.name : fallbackName, (id) => {
+      const show = built = buildShow(dest.kind === 'new' ? dest.name : fallbackName, (id) => {
         for (const doc of docs) {
           const { error } = add(id, doc);
           if (error) throw new Error(error);
@@ -124,14 +124,18 @@ export async function saveTemplateSetToProduction(
     for (const doc of docs) await landed(() => add(id, doc));
     // Never over a look the production already has, which is the rule the single-graphic door follows.
     if (!loadShows().find((s) => s.id === id)?.look) await landed(() => { setShowLook(id, look); return { error: null }; });
-    if (opts.finish) await landed(() => { opts.finish!(id); return { error: null }; });
+    if (opts.finish) await landed(() => {
+      // What it wrote before it threw is waited for as well.
+      try { opts.finish!(id); return { error: null }; }
+      catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+    });
     // Another tab may have deleted it meanwhile.
     if (!loadShows().some((s) => s.id === id)) throw new Error('That show no longer exists.');
     return target;
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   }
-  throw new Error(await takeBack(failure, made, target?.id));
+  throw new Error(await takeBack(failure, made, { into: target?.id, refused: built?.id }));
 }
 
 /** Wait until the storage has taken `write`; throws its refusal. */
@@ -141,12 +145,13 @@ async function landed(write: () => { error: string | null }): Promise<void> {
 }
 
 /**
- * After a failure: remove the graphics this call made that no production uses. A new production was
- * never stored; one that was there before (`into`) keeps those it already took. Answers `failure`,
- * with a sentence on whatever is left.
+ * After a failure: remove the graphics this call made that no production uses. A new production
+ * (`refused`) is not stored, but the page can still show it while another edit made behind it waits
+ * for the database, so it does not count. One that was there before (`into`) keeps those it already
+ * took. Answers `failure`, with a sentence on whatever is left.
  */
-async function takeBack(failure: string, made: ReadonlyMap<string, string>, into?: string): Promise<string> {
-  const shows = loadShows();
+async function takeBack(failure: string, made: ReadonlyMap<string, string>, { into, refused }: { into?: string; refused?: string } = {}): Promise<string> {
+  const shows = loadShows().filter((s) => s.id !== refused);
   const used = new Set(shows.flatMap((s) => s.graphics.map((g) => g.graphicId)));
   const loose = new Map([...made].filter(([id]) => !used.has(id)));
   if (loose.size) await keptWrite(() => takeBackNew<GraphicDoc>('spx-gfx-graphics', loose, buryGraphic), ['spx-gfx-graphics']).kept;

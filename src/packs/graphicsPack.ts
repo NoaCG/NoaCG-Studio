@@ -777,7 +777,8 @@ export async function installPack(
       },
     );
   } catch (error) {
-    if (made && !loadShows().some((s) => s.id === made)) clearLiveData(made);
+    // A new production that failed is not stored, whatever the page still shows of it.
+    if (made && dest?.kind !== 'existing') clearLiveData(made);
     throw error;
   }
   return loadShows().find((s) => s.id === show.id) ?? show;
