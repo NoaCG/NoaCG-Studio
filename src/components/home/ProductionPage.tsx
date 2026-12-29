@@ -5823,7 +5823,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     note: noteTake,
     noteOver: (shown, text) => setNote((now) => (now === shown ? text : now)),
     noteUp: (text, up) => {
-      folderLine.current = { text, cues: up, seen: false };
+      // Read now: a second Take can write the same line, and then nothing redraws before it all goes off.
+      const now = { items: playoutItems, ownership: serverPlayout.ownership.get(), liveCue: session.air.get().liveCue, graphicName: cueGraphicName };
+      folderLine.current = { text, cues: up, seen: up.some((c) => cueOnAir(c, now)) };
       noteTake(text);
     },
   };

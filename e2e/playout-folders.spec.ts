@@ -2895,6 +2895,12 @@ test('the line of a folder\'s Take goes once All out took it all off, and stays 
   await page.getByTestId('verb-out').click();
   await expect(page.getByTestId('cue-up-here')).toHaveCount(1);
   await expect(note).toHaveText('✓ Take: Opening, 2 of 2 on air');
+  // The second Take writes the same line again.
+  await holdFolder(page, 'Opening');
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
+  await page.waitForTimeout(800);
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(2);
   await page.getByTestId('verb-out-all').click();
   await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
   await expect(page.getByText('2 of 2 on air')).toHaveCount(0);
