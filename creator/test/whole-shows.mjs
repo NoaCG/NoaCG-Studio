@@ -26,7 +26,11 @@ import { studioDoors } from './studio-doors.mjs';
 const pictures = process.argv[2];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-whole-')));
 /** One of its hundred files that does not come says nothing about a show. */
-const page = (tries = 3) => getPage({ fetch, to: path.join(root, 'page') }).catch((error) => { if (tries > 1) return page(tries - 1); throw error; });
+const page = (tries = 3) => getPage({ fetch, to: path.join(root, 'page') }).catch(async (error) => {
+  if (tries === 1) throw error;
+  await new Promise((resolve) => { setTimeout(resolve, 5000); });
+  return page(tries - 1);
+});
 const { commit } = await page();
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const site = await studioDoors(root, (pathname) => {
