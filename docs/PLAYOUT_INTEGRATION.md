@@ -340,7 +340,8 @@ play clips this way.
   clear, not as the way to end a graphic.
 - **vMix 27 to 29 render with Chromium 115**, below NoaCG's floor of 117 but above everything the
   catalogue uses. vMix leaves no mark on the page, so the playout status names it "Chrome 115";
-  add `&name=vMix` to the output URL to see it by name.
+  add `&name=vMix` to the output URL to see it by name. vMix 30's release notes say Chromium 152,
+  which is above the floor; it is not measured here.
 - **An exported HTML overlay plays its entrance when vMix loads it.** For a live show use the
   output URL, or the export's launcher and relay so its controller can take and out.
 

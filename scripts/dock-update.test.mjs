@@ -62,6 +62,65 @@ test('a text beside a goal that differs is offered alone', () => {
   assert.deepEqual({ says, texts, can }, { says: 'Name: Anna', texts: { f1: 'Anna' }, can: true });
 });
 
+test('a goal beside a waiting text changes nothing about its offer', () => {
+  const { read, after } = dock();
+  const waits = (score, name = 'Anna') => [cue('a', { f1: name, ...(score === null ? {} : { score }) })];
+  // A stale figure moves every second from the start: the text is offered after its three seconds.
+  for (let s = 0; s < DOCK_UPDATE_SETTLED_MS / 1000; s++) {
+    assert.equal(read(waits(String(s))), null);
+    after(1_000);
+  }
+  read(waits('7'));
+  after(DOCK_UPDATE_NEW_MS);
+  const offer = read(waits('8'));
+  assert.deepEqual([offer.says, offer.can, offer.texts], ['Name: Anna', true, { f1: 'Anna' }]);
+  // The goal makes the saved figure agree with air, a late save makes it differ, and it agrees again; a
+  // figure of another cue goes the same way.
+  assert.deepEqual(read(waits(null)), offer);
+  assert.deepEqual(read(waits('1')), offer);
+  assert.deepEqual(read(waits(null)), offer);
+  assert.deepEqual(read([...waits(null), cue('b', { score: '2' })]), offer);
+  // The save that brings the figure brings another name: that name waits as any other.
+  assert.equal(read(waits('2', 'Anna B')), null);
+});
+
+test('a figure on its own is named once it has stood still', () => {
+  const { read, after } = dock();
+  read([cue('a', { score: '0' })]);
+  after(DOCK_UPDATE_SETTLED_MS - 1_000);
+  read([cue('a', { score: '1' })]);
+  after(DOCK_UPDATE_SETTLED_MS - 1_000);
+  assert.equal(read([cue('a', { score: '1' })]), null);
+  after(1_000);
+  assert.equal(read([cue('a', { score: '1' })]).says, 'Score differs. Use the production page.');
+});
+
+test('a figure that waited long gives a new text beside it no head start, nor takes over from a sent one', () => {
+  const { read, after } = dock();
+  read([cue('a', { score: '0' })]);
+  after(10_000);
+  assert.equal(read([cue('a', { score: '0' })]).says, 'Score differs. Use the production page.');
+  assert.equal(read([cue('a', { f1: 'An', score: '0' })]), null);
+  after(DOCK_UPDATE_SETTLED_MS);
+  assert.equal(read([cue('a', { f1: 'An', score: '0' })]).says, 'Name: An');
+  assert.equal(read([cue('a', { score: '0' })]), null, 'sent: the figure stands its own three seconds first');
+});
+
+test('while another place is asked for a goal leaves the line, and the text waits anew once it is not', () => {
+  const { read, after } = dock();
+  const placed = (fields) => [cue('a', fields, { place: true })];
+  read(placed({ f1: 'Anna', score: '0' }));
+  after(DOCK_UPDATE_SETTLED_MS);
+  const says = 'Place, size or style differs. Use the production page.';
+  assert.equal(read(placed({ f1: 'Anna', score: '0' })).says, says);
+  assert.equal(read(placed({ f1: 'Anna' })).says, says);
+  assert.equal(read([cue('a', { f1: 'Anna' })]), null);
+  read(placed({ score: '0' }));
+  after(DOCK_UPDATE_SETTLED_MS);
+  read(placed({ score: '0' }));
+  assert.equal(read(placed({ score: '1' })).says, says);
+});
+
 test('the place keeps its cue while others come, and the next one waits before it can be pressed', () => {
   const { read, after } = dock();
   const a = cue('a', { f1: 'Anna' });
