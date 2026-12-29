@@ -1719,8 +1719,9 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(air.locator('#f3')).toHaveText('0');
   await ctl.locator('#v-update').click();
   await expect(air.locator('#f1')).toHaveText('2', { timeout: 10_000 });
-  // A half point is kept (#4151).
-  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').fill('2.5');
+  // A half point is kept (#4151), typed with a comma too (#4944).
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').press('ControlOrMeta+a');
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').pressSequentially('2,5');
   await ctl.locator('#v-update').click();
   await expect(air.locator('#f1')).toHaveText('2.5', { timeout: 10_000 });
   await goalA.click();

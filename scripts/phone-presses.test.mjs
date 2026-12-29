@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { ASLEEP_MS, HOLD_MS, PHONE_PRESS_MS, PHONE_TAP_MS, createHold, createPhonePresses, phonePressLine, takesHold } = await import('../src/control/phonePresses.ts');
+const { ASLEEP_MS, DOCK_CARDS, HOLD_MS, PHONE_PRESS_MS, PHONE_TAP_MS, createHold, createPhonePresses, phonePressLine, takesHold } = await import('../src/control/phonePresses.ts');
 const { onBeforeAttempt } = await import('../src/control/beforeAttempt.ts');
 const { sendWithResend, unansweredError } = await import('../src/control/failedSends.ts');
 const { createCueArmWire } = await import('../src/control/cueArmWire.ts');
@@ -39,10 +39,10 @@ function clock() {
   };
 }
 
-function page() {
+function page(place) {
   const time = clock();
   const stops = [];
-  const phone = createPhonePresses({ ...time, stopSending: () => stops.push(time.now()) });
+  const phone = createPhonePresses({ ...time, stopSending: () => stops.push(time.now()) }, place);
   const open = () => {
     let done;
     const answer = new Promise((resolve) => { done = resolve; });
@@ -266,4 +266,22 @@ test('a page that only follows timed cues asks the server for no anchor and no e
     wire.stop();
     assert.equal(asked.length > 0, !followOnly);
   }
+});
+
+test('the Live dock is never locked, and slowed timers end only a press over its own time, never the page', async () => {
+  const { time, stops, phone, open } = page(DOCK_CARDS);
+  const old = open();
+  const young = open();
+  const limits = [];
+  assert.ok(phone.start(goal, 'goal', (limit) => { limits.push(limit); return old.answer; }));
+  assert.equal(phone.start(goal, 'goal', () => old.answer), false, 'a double press is one press');
+  // OBS hides the dock: its next look at the clock is seconds late.
+  time.sleep(ASLEEP_MS + 1_000);
+  assert.ok(phone.start({ ...goal, label: 'Minus' }, 'minus', (limit) => { limits.push(limit); return young.answer; }));
+  assert.deepEqual(states(phone), ['card sending', 'card sending']);
+  time.sleep(PHONE_PRESS_MS - ASLEEP_MS);
+  phone.check();
+  assert.deepEqual(limits.map((l) => l.aborted), [true, false]);
+  assert.deepEqual(stops, [], 'the Takes and Outs of the dock go on');
+  assert.equal(phonePressLine(phone.get().marks), 'Not confirmed: Goal. Look at the output.');
 });

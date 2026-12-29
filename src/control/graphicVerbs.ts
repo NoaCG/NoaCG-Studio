@@ -60,7 +60,7 @@ import type { BoundPress } from './productionDataSession';
 import type { createSendDebts } from './failedSends';
 import { ALL_OUT_CONFIRM_MS, allOutTargets } from './allOut.ts';
 import { createAirCorrections } from './airCorrections.ts';
-import { askedPlace, effectiveAdjust, IDENTITY, styleKey, type AppliedAppearance, type PlaceHint } from './cueAdjust.ts';
+import { askedPlace, asksOtherwise, effectiveAdjust, IDENTITY, styleKey, type AppliedAppearance, type PlaceHint } from './cueAdjust.ts';
 import { createLivePress } from './livePress.ts';
 import { moveLiveCue } from './airState.ts';
 import { mintOid, oidOf } from './commandRoads.ts';
@@ -81,6 +81,7 @@ import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNo
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { AiredFirst } from '../model/teamShowMerge';
 import type { PressDone } from './panelActions';
+import { directCue } from '../model/cueShortcuts.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
 import type { DockOutcome } from './dockPress.ts';
@@ -461,6 +462,8 @@ export interface GraphicVerbs {
   /** Update and Next answer what they came to for an agent's press (./agentOperate.ts); the page's
    *  own buttons ignore it, since the note line already says it. */
   update: (sel: VerbSelection) => Promise<PressDone>;
+  /** The Live dock's Update (./dockUpdate.ts): exactly these saved texts to the cue on air, and nothing else of it. */
+  updateText: (sel: VerbSelection, texts: Readonly<Record<string, string>>) => Promise<PressDone>;
   /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
    *  it reached the output with no other screen's figure heard over it meanwhile
    *  (control/resultFollow.ts, #3423, #4281). `mark`: the round and its vote total;
@@ -1279,11 +1282,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => rule.after(graphic, rule.outs(graphic), sharedSave(graphic), press);
 
   /** A graphic cue's Take, reporting nothing: its sentence comes back, for one cue or a folder's
-   *  whole Take to say. Null when its graphic is gone. */
+   *  whole Take to say. Null when its graphic is gone. A direct one starts no next cue, so its marker
+   *  names none: every page would count down to a cue that never comes. */
   const takeGraphicWith = (s: VerbSender, p: GraphicPage, cue: ShowCue, label: string, direct = false, after?: Promise<boolean>, joined = false): Promise<GraphicTake | null> => {
     const graphic = p.graphicOf(cue);
     if (!graphic) return Promise.resolve(null);
-    const sent = behind([graphic], takeOn(s, p, cue, graphic, label, direct, io.now(), after, joined));
+    const sent = behind([graphic], takeOn(s, p, direct ? directCue(cue) : cue, graphic, label, direct, io.now(), after, joined));
     p.takeOut?.(graphic, cue.id, sent);
     return sent;
   };
@@ -1592,6 +1596,39 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (sent.ok && reachedOutput(sent, graphic)) captured.landed();
     else captured.undo(sent.ok ? undefined : sent);
     return doneOf(sent, graphic);
+  };
+
+  /**
+   * THE LIVE DOCK'S UPDATE sends the texts its place showed as a PARTIAL update, as ± does, so it can
+   * take no goal back and moves no place: a graphic placed by its own box is only fitted again. It goes in the press order, and once it is its turn the cue
+   * must still be on air and an Update of it would still send these very texts: one typed over since,
+   * corrected on air by another page, or fed by data by now sends nothing.
+   */
+  const updateText = async (sel: VerbSelection, texts: Readonly<Record<string, string>>): Promise<PressDone> => {
+    const s = sender();
+    const p = page();
+    const { airCue: cue, selectedGraphic: graphic } = sel;
+    if (!cue || !graphic) return refused(offAirNote(graphic ?? 'The graphic'));
+    const typed = typedRefused(s, cue, graphic);
+    if (typed) return refused(typed);
+    const still = instance(s, graphic, cue);
+    if (!still()) return refused(changedNote(graphic));
+    return afterPress(graphic, async (): Promise<PressDone> => {
+      await p.flush();
+      const own = await p.appearanceOf?.(cue, graphic);
+      if (!still()) return refused(changedNote(graphic));
+      const now = p.cueById?.(cue.id) ?? cue;
+      // The layer would go on following the candidate, whose next change would replace the text (E7.1).
+      if (p.airedCandidateFields(graphic).some((key) => key in texts)) return refused(`${cue.label} shows a live candidate. Use the production page.`);
+      if (own && asksOtherwise(own, session.air.get().looks?.[graphic])) return refused(`${cue.label}: its place, size or style differs. Use the production page.`);
+      const selection = p.selectionFor(now, graphic);
+      const waits = selection.status === 'refused' ? Object.keys(texts) : (p.unreadFor?.(now, graphic)?.fields ?? []);
+      const { data } = sendData(p, now, graphic, selection, { status: 'none' }, keptOf(graphic, now).values);
+      if (typedSendRefusal(now) || Object.entries(texts).some(([key, text]) => waits.includes(key) || data[key] !== text)) return refused(`${cue.label}: what this would send has changed. Nothing was sent.`);
+      const sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data: { ...texts }, ...(own?.from ? { appearance: own } : {}) } }]], 'Update');
+      if (!sent.ok) s.note(sent.note);
+      return doneOf(sent, graphic);
+    });
   };
 
   /** What a Take or an Update puts in its update: the cue's values with the live tree and its
@@ -2408,5 +2445,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, updateText, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

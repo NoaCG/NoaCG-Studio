@@ -1169,8 +1169,8 @@ test('team inverse retries a failed save and refuses a conflicting teammate rund
 
 test('a teammate’s save that crosses the press of cues in a spreadsheet stands and is named (#4636)', async ({ page }) => {
   const { ids, state, advance } = await teamBackend(page);
-  await makeFile(page, 'History.xlsx');
-  await typeInFile(page, 'History.xlsx', 'Guests', { Alpha: { Title: 'From the file' }, Beta: { Title: 'From the file' } });
+  await makeFile(page, 'History cues.xlsx');
+  await typeInFile(page, 'History cues.xlsx', 'Guests', { Alpha: { Title: 'From the file' }, Beta: { Title: 'From the file' } });
   await page.getByTestId('cue-book-read').click();
   await expect(page.getByTestId('cue-book-change')).toHaveText('Change 2 cues');
   let release!: () => void;
@@ -1181,7 +1181,7 @@ test('a teammate’s save that crosses the press of cues in a spreadsheet stands
     await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
     teammateValues(state, ids.cues[0], { f1: 'Theirs' }); advance();
   } finally { release(); }
-  await expect(page.getByTestId('rundown-note')).toContainText('1 cue changed from History.xlsx. Changed by somebody else at the same time, so left as they are: Alpha.');
+  await expect(page.getByTestId('rundown-note')).toContainText('1 cue changed from History cues.xlsx. Changed by somebody else at the same time, so left as they are: Alpha.');
   expect([serverValues(state, ids.cues[0])?.f1, serverValues(state, ids.cues[1])?.f1]).toEqual(['Theirs', 'From the file']);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

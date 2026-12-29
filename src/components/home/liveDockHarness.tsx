@@ -12,6 +12,7 @@ import type { Show } from '../../model/shows';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { createSourceStatusStore } from '../../control/sheetSource';
 import { createDockPresses } from '../../control/dockPress';
+import type { DockUpdateOffer } from '../../control/dockUpdate';
 import type { PanelAnswerState } from '../control/PanelControl';
 import LiveDock from './LiveDock';
 import { obsScenesOf } from '../../model/obsScenes';
@@ -65,6 +66,10 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
   let noLinks = false;
   let panel = PANEL;
   const switchedTo: string[] = [];
+  /** Update's place (AC-12): what it offers, the line over it, and the cues it was pressed for. */
+  let update: DockUpdateOffer | null = null;
+  let cardLine: string | null = null;
+  const updated: string[] = [];
   const choices = [
     { id: show.id, name: show.name, teamId: null, owner: 'Personal' },
     { id: 'p2', name: 'Morning Show', teamId: 't1', owner: 'Studio team' },
@@ -126,6 +131,9 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
             );
             render();
           }}
+          update={update}
+          onUpdate={(offer) => updated.push(offer.cueId)}
+          cardLine={cardLine}
           deadlineValue={() => null}
           writeDeadline={() => {}}
           noLinks={noLinks}
@@ -177,6 +185,13 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       noLinks = on;
       render();
     },
+    /** What Update's place offers, and the last press's line. */
+    offerUpdate(next: { offer: DockUpdateOffer | null; line: string | null }) {
+      update = next.offer;
+      cardLine = next.line;
+      render();
+    },
+    updated: () => [...updated],
     /** The productions the dock switched to. */
     switchedTo: () => [...switchedTo],
     /** The commands Ready sent, in order. */

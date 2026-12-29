@@ -139,6 +139,22 @@
 .live-dock .live-dock-switch-why { display: grid; font-size: 13px; }
 .live-dock-switch-why > * { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
 .live-dock-switch-held { visibility: hidden; }
+/* THE PINNED LIVE CONTROLS (AC-11): the production page's card in this column. OBS's dock shows no
+   tooltip, so a button's fixed words wrap and are never cut; one that reads a name from air keeps two
+   lines of place, and nothing on air changes a card's height. */
+.live-dock .pd-card-stack { margin: 0; }
+.live-dock .pd-card { padding: 6px; }
+.live-dock .pd-card button { height: auto; min-height: 30px; min-width: 30px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+.live-dock .pd-card .pd-card-step { width: 30px; }
+.live-dock .pd-card .pd-card-section { flex-wrap: wrap; }
+.live-dock .pd-card .pd-action { overflow: visible; }
+.live-dock .pd-card .pd-action.named { height: 38px; overflow: hidden; }
+.live-dock .pd-card .pd-action.destructive { margin-left: 0; }
+.live-dock .live-dock-card[inert] { opacity: 0.4; }
+/* Update's place (AC-12): one height whatever it says, so no Take under it moves. */
+.live-dock .live-dock-update { display: grid; grid-template: 32px 48px / minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
+.live-dock .live-dock-update > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin: 0; font-size: 12px; line-height: 16px; overflow: hidden; overflow-wrap: anywhere; }
+.live-dock .live-dock-update > .status-warn { grid-column: 1 / -1; -webkit-line-clamp: 2; }
 /* A NARROW DOCK: OBS first docks a new browser dock at about 80 px, where the buttons left the name no
    width at all. The name gets its own row, whole; the state and the Ready line get places of one height
    whatever they say, so no press and no cut moves a row (K5). The scrollbar's place is kept, since a
@@ -152,6 +168,9 @@
   /* Its words change without a press when a refusal is over, and take one line or two. */
   .live-dock .live-dock-switch [aria-expanded] { height: 44px; }
   .live-dock .live-dock-cue { grid-template-columns: 1fr 1fr; }
+  .live-dock .live-dock-update { grid-template: 80px 96px 30px / minmax(0, 1fr); align-items: end; }
+  .live-dock .live-dock-update > p { -webkit-line-clamp: 6; }
+  .live-dock .live-dock-update > .status-warn { -webkit-line-clamp: 5; }
   .live-dock .live-dock-cue-name { grid-column: 1 / -1; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
   .live-dock .live-dock-cue-name .live-dock-dim { white-space: normal; }
   .live-dock .live-dock-cue-state { grid-column: 1 / -1; height: 16px; line-height: 16px; }
@@ -160,6 +179,8 @@
   .live-dock .live-dock-ready .live-dock-dim { grid-area: 1 / 2; }
 }
 @media (max-width: 149px) {
+  .live-dock .live-dock-update { grid-template-rows: 112px 96px 30px; }
+  .live-dock .live-dock-update > .status-warn { -webkit-line-clamp: 7; }
   html:has(.live-dock) { scrollbar-width: thin; }
   .live-dock { padding-inline: 3px; overflow-wrap: anywhere; }
   .live-dock .live-dock-cue { padding: 4px 2px; }
