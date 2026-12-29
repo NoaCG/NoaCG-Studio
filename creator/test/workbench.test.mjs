@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { AgentSession, modelsIn, firstModel } from '../src/session.mjs';
 import { Stage } from '../src/stage.mjs';
 import { foundIn, Workbench } from '../src/workbench.mjs';
+import { until as waitUntil } from './until.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
 const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
@@ -65,12 +66,11 @@ async function open(options) {
   return id;
 }
 const read = (...name) => fs.readFileSync(path.join(project, ...name), 'utf8');
-async function until(what) {
-  for (let left = 200; !await what(); left -= 1) {
-    assert.ok(left, 'it did not happen');
-    await wait(20);
-  }
-}
+/** How far each Creator got is told with a wait that ends without what it waited for. */
+const until = (what) => waitUntil(what, () => Promise.all([...new Set([bench, ...others])].map(async (one) => {
+  const { state, waiting, notice, entries } = await one.view();
+  return { state, waiting, notice, last: entries?.slice(-3) };
+})));
 /** Says yes to whatever is asked until the message is through. */
 async function answerAll(sent) {
   let through = false;
@@ -329,7 +329,7 @@ test('undo does not take back what another program did without saying so', async
 test('nothing is edited or undone while the agent works or asks', async () => {
   await open();
   const sent = bench.send(`Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`);
-  for (let left = 200; !(await bench.view()).waiting.length; left -= 1) { assert.ok(left); await wait(20); }
+  await until(async () => (await bench.view()).waiting.length);
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
   await bench.undo();
   const { notice, undo, state, waiting } = await bench.view();
