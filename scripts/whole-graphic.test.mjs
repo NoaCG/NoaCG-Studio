@@ -295,29 +295,52 @@ test('what the server reads and is on screen already is never taken for a press'
   assert.equal(w.state.status.waiting.graphics.length, 1);
 });
 
-test('random reads by pages and the server, and Publish: one name never stands above another’s list', async () => {
+test('two graphics share a value after Publish: a reader without the data holds the new name of both', async () => {
+  const w = world({ Card: [['Player', 'text'], ['Photo', 'image'], ['Score A', 'number']], Bug: [['Team A', 'text'], ['Score A', 'number']] });
+  await w.read({ Player: 'Ida', Photo: 'ida.png', 'Score A': '100', 'Team A': 'Larks' });
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await w.read({ Player: 'Ola', Photo: NA, 'Score A': '0', 'Team A': 'Gulls' }, { blind: true }), {});
+  assert.equal(w.state.status.waiting.graphics.length, 2);
+});
+
+test('after a press and a failed read the server knows the name that was let through', async () => {
+  const waiting = async () => {
+    const w = await published({ ...MILL, Candidates: NA });
+    w.press();
+    await w.read(null);
+    return w;
+  };
+  const same = await waiting();
+  assert.deepEqual(await same.read({ ...MILL, Counted: '83', Candidates: NA }, { blind: true }), { Counted: '83' });
+  const back = await waiting();
+  assert.deepEqual(await back.read({ ...HARBOUR, Candidates: NA }, { blind: true }), {});
+});
+
+test('random reads by pages and the server, and Publish: one name never stands above another’s figures', async () => {
   let seed = 7;
   const pick = (n) => (seed = (seed * 48271) % 2147483647) % n;
   let waited = 0;
-  for (let run = 0; run < 400; run += 1) {
-    const w = world(DISTRICT);
+  const two = { ...DISTRICT, Leader: [['Leader', 'text'], ['Photo', 'image'], ['Candidates', 'lines']] };
+  const labels = ['District', 'Candidates', 'Leader', 'Photo'];
+  for (let run = 0; run < 1500; run += 1) {
+    const w = world(two);
     const said = [];
-    await w.read({ District: 'Ward 0', Counted: '0', Candidates: 'Person 0, 1' });
+    const of = (n) => ({ District: `Ward ${n}`, Counted: '1', Candidates: `Person ${n}, 1`, Leader: `Leader ${n}`, Photo: `p${n}.png` });
+    await w.read(of(0));
     for (let step = 0, ward = 0; step < 8; step += 1) {
       if (pick(5) === 0) w.state = { snapshot: {}, content: null, status: initialStatus('this') };
       ward = pick(3) === 0 ? pick(4) : ward;
-      const values = { District: `Ward ${ward}`, Counted: `${pick(9)}`, Candidates: `Person ${ward}, 1` };
-      const broken = pick(4);
-      if (broken < 2) values[['District', 'Candidates'][broken]] = NA;
+      const values = { ...of(ward), Counted: `${pick(9)}` };
+      for (const label of labels) if (pick(5) === 0) values[label] = NA;
       const blind = pick(2) === 0;
-      await w.read(values, { blind });
+      await w.read(pick(8) === 0 ? null : values, { blind });
       said.push(`${blind ? 'server' : 'page'} ${JSON.stringify(values)}`);
       if (w.state.status.waiting) waited += 1;
       const on = (label) => getPath(w.tree, `sheet.s1.values.${label}`).match(/\d/)[0];
-      assert.equal(on('District'), on('Candidates'), said.join('\n'));
+      assert.deepEqual([on('District'), on('Leader'), on('Photo')], Array(3).fill(on('Candidates')), said.join('\n'));
     }
   }
-  assert.ok(waited > 200, `${waited} reads waited`);
+  assert.ok(waited > 1000, `${waited} reads waited`);
 });
 
 test('a press for a broken list does not let a name through that is lost at the next read', async () => {

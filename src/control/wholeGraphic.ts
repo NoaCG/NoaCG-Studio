@@ -118,7 +118,8 @@ export function waitingGraphics(o: {
   before?: Waiting;
 }): { waiting: Waiting | null; keep: ReadonlySet<string>; memory: Record<string, string> } {
   const { graphics, read, snapshot, shown } = o;
-  const last = (p: string) => (shown ? snapshot[p] ?? shown(p) : snapshot[keptKey(p)] ?? snapshot[p]);
+  const last = (p: string): string | undefined =>
+    snapshot[p]?.trim() ? snapshot[p] : shown ? snapshot[p] ?? shown(p) : snapshot[keptKey(p)] ?? snapshot[p];
   /** This read changes what the graphic shows. */
   const moves = (p: string) => read[p] !== undefined && read[p] !== last(p) && read[p] !== shown?.(p);
   const lost = (p: string) => read[p] === undefined && !!(shown?.(p) ?? last(p))?.trim();
@@ -154,6 +155,7 @@ export function waitingGraphics(o: {
       strange: lostNames.length > 0 && !memory[key] ? paths.filter((p) => moves(p) && (figures.has(p) || hasLetter(read[p]))) : [],
       // Never read before and no data to ask: whether the names changed is not known.
       unknown: !shown && paths.every((p) => snapshot[p] === undefined) ? paths.filter((p) => read[p] === undefined) : [],
+      unread: !shown && paths.every((p) => last(p) === undefined) && [...names].some((p) => read[p] !== undefined),
       named: g.fields.some((f) => f.kind === 'text' && f.path !== null),
     };
   });
@@ -167,7 +169,7 @@ export function waitingGraphics(o: {
       if (waits.has(f.g.graphic)) continue;
       const own = f.own.length > 0 ? f.own : f.named ? f.unknown : [];
       const shared = f.paths.find((p) => keep.has(p) && moves(p));
-      if (!((own.length > 0 && (f.renamed.length > 0 || f.strange.length > 0 || f.unknown.length > 0)) || (shared !== undefined && f.renamed.length > 0))) continue;
+      if (!((own.length > 0 && (f.renamed.length > 0 || f.strange.length > 0 || f.unknown.length > 0)) || (shared !== undefined && (f.renamed.length > 0 || f.unread)))) continue;
       const root = shared === undefined ? undefined : keep.get(shared)!;
       const entry: WaitingGraphic =
         own.length > 0 || !root
