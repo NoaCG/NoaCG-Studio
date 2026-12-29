@@ -14,7 +14,7 @@
 // It imports only spxFiles.ts at run time, so scripts/spx-rundown.test.mjs runs it in Node.
 
 import type { SpxField, SpxSettings } from '../model/types';
-import { spxFileField } from './spxFiles.ts';
+import { spxField } from './spxFiles.ts';
 
 /** The rundown's file name inside the project's `data/` folder. */
 export const SPX_RUNDOWN_NAME = 'rundown';
@@ -49,7 +49,7 @@ function dataFields(fields: SpxField[], values: Record<string, string> = {}): Re
   // SPX's import gives a template without fields this one instruction row.
   if (fields.length === 0) return [{ ftype: 'instruction', value: 'No editable fields' }];
   return fields.map((own) => {
-    const f = spxFileField(own, own.field ? values[own.field] : undefined);
+    const f = spxField(own, own.field ? values[own.field] : undefined);
     let { value } = f;
     if (f.ftype === 'checkbox') value = spxCheckbox(value);
     const entry: Record<string, unknown> = { field: f.field, ftype: f.ftype, title: f.title, value };

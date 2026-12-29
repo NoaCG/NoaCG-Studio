@@ -18,11 +18,11 @@ import type { GenerationSpec } from './generationSpec';
 import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
-import { durable } from './durableStore';
+import { canAuthorAccount, durable } from './durableStore';
 import { findHeld, heldRecordsOf, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
-import { designLocked, newGraphicDoc, type GraphicDocBase, type PackStamp } from './graphicDoc';
+import { designLocked, newGraphicDoc, type GraphicDocBase, type GraphicOrigin, type PackStamp, type PreviousVersion } from './graphicDoc';
 
 // The record SHAPE and its pure builder live in model/graphicDoc.ts (DOM-free, storage-free,
 // so the /bridge page and the save API mint the identical record); this module binds the AI
@@ -312,6 +312,41 @@ export function updateGraphic(
   return { doc, error: save(() => replaceHeld(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', own, doc)!) };
 }
 
+/**
+ * RESTORE: the version kept in `previous` becomes the graphic's design, and the design it replaces
+ * takes its place there, so a Restore is undone by another. Name, folder and entries stay. The
+ * library record only: a production keeps its copy and offers its own Update.
+ *
+ * `version` is the kept version with its files fetched; it is written only while the record still
+ * holds that one (`replacedAt`). Stamped after the record's own time even on a slow clock, or the
+ * sync would lose it and a production would not see a newer design. The design stamp of the agent's
+ * delivery stays off it: the person chose this design, so an agent's `--update` meets it as edited, and
+ * the next agent save keeps it (without the stamp, migration 0206 does not count it as an agent's).
+ */
+export function restoreGraphicVersion(id: string, version: PreviousVersion): { doc: GraphicDoc | null; error: string | null } {
+  const own = (g: GraphicDoc) => g.id === id && !g.deleted;
+  const doc = storedGraphic(own);
+  if (!canAuthorAccount()) return { doc: null, error: 'Account editing is paused. Sign in again.' };
+  if (!doc) return { doc: null, error: 'That graphic no longer exists.' };
+  if (doc.previous?.replacedAt !== version.replacedAt || designLocked(doc)) return { doc: null, error: 'The graphic changed meanwhile. Look again before you restore.' };
+  const at = new Date(Math.max(Date.now(), (Date.parse(doc.updatedAt) || 0) + 1)).toISOString();
+  doc.previous = {
+    template: doc.template,
+    ...(doc.baseline ? { baseline: doc.baseline } : {}),
+    ...(doc.origin ? { origin: doc.origin } : {}),
+    replacedAt: at,
+  };
+  doc.template = { ...version.template, name: doc.name };
+  doc.type = doc.template.type;
+  if (version.baseline) doc.baseline = version.baseline;
+  else delete doc.baseline;
+  const { design: _stamp, ...origin } = version.origin ?? {};
+  if (version.origin) doc.origin = origin as GraphicOrigin;
+  else delete doc.origin;
+  doc.updatedAt = at;
+  return { doc, error: save(() => replaceHeld(GRAPHICS_KEY, durable.getItem(GRAPHICS_KEY) ?? '[]', own, doc)!) };
+}
+
 /** Duplicate a graphic (same package), returning the fresh copy under a free name. */
 export function duplicateGraphic(id: string): { doc: GraphicDoc | null; error: string | null } {
   const src = graphicById(id);
@@ -347,6 +382,7 @@ export function buryGraphic(doc: GraphicDoc): void {
   doc.deleted = true;
   doc.template = { ...doc.template, html: '', css: '', js: '', assets: [], fields: [], layers: [] };
   doc.baseline = undefined;
+  delete doc.previous;
   doc.entries = [];
   doc.updatedAt = nowIso();
 }

@@ -239,6 +239,7 @@ export async function buildShowZip(from: Show, opts?: ShowExportOptions): Promis
       fileName: `${name}.html`,
       forSpx: true,
       appearance: opts?.appearances?.graphics[graphic.id],
+      values: [activeEntryValues(graphic, library), ...(show.cues ?? []).filter((cue) => cue.sourceId === graphic.id).map((cue) => cue.values)],
     });
   }
   root.file(

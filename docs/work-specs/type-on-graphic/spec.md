@@ -691,6 +691,88 @@ In `e2e/`: the presses on the talk show; a cue on air is not ticked, and when th
 
 Still to be tried in desktop Excel on Windows, once: the file opens in Excel in Finnish without a repair question, stays open while it is read, sorting the table keeps each number with its row, and sorting one column asks or keeps them together.
 
+### Part 5: the same workbook as a Google Sheet
+
+One press makes the workbook of part 2 or 3 in the person's own Google Drive and connects it. High risk: it asks Google for a permission, makes something of the person's readable by its link, and what
+is typed there goes on air without Update. The workbook, the list with its ticks, the refusals and the one write are those of parts 2 and 3, and their rules hold unless one below says otherwise.
+The reader is today's reader of a shared Sheet, unchanged. New are only the permission, the few requests to Google, the button, and a Sheet as a source in `MakeSheet` and `connectNewSheet`, which know files only.
+
+**Today** a person uploads the workbook to Google Drive, opens it as a Sheet, shares it, copies the address of one tab and connects each graphic by hand.
+
+#### Rules
+
+*The permission*
+
+1. **As little as possible.** Only `https://www.googleapis.com/auth/drive.file`: files that NoaCG makes itself, no other file. No name, no address, no profile, and `include_granted_scopes` is false.
+   It is not the sign-in to NoaCG: no account is needed, and the Google account may be another one.
+2. **Only at a press, for that press.** Nothing of Google is loaded before the person opens "Make my Google Sheet…". The key that Google gives lives in the memory of the open card, is sent to
+   Google's own two addresses only (`www.googleapis.com`, `sheets.googleapis.com`), and is forgotten when the card closes. It is never stored, logged, put in an address or an error, or sent to NoaCG.
+   No key that renews itself is asked for, and there is no client secret. Google is asked directly in the press, before anything is waited for, also at "Try again", or browsers block its window; so the button waits
+   for Google's script. The script comes only from `https://accounts.google.com/gsi/client`. It stays in the page until a reload and could read what the page can, as any script could; Google does not support a copy of our own.
+3. **NoaCG uses it for these four things**: make the file, read its tab numbers, put a warning on typing in the cells that are not for typing, and let anyone with the link view it. The first tab's words are in the workbook before it goes up.
+   It lists nothing, opens no other file, deletes nothing and changes nothing afterwards. Later reading goes by the link, without a permission.
+4. **Without our Google client the button is not there.** Its id is public and works from `https://noacg.studio` only, so the button shows only where the page's own address is that one.
+
+*What the person is told before the press*
+
+5. The list says, before Google is asked: "Anyone who has its link can read all of it, hidden tabs and names not shown yet too. Leave out names that must stay private." and "What is typed in it goes on air at once, cell by cell". A Sheet has no Ctrl+S: a value goes out
+   when its cell is left. What belongs together outside a list goes out as it stands; an unfinished row of a list holds that list, as in part 3.
+6. The first tab of the Sheet has words for Google Sheets: nothing about Ctrl+S, AutoSave or Enable Editing. They say to empty a row, never to delete or insert one, and what rule 15 says. A kit's first tab without words on files gets them under its own.
+
+*Making it*
+
+7. **What is on air now blocks it**, as in part 2, looked at again right before the write.
+8. **One file for one press.** Once Google has made the file, a later failure keeps it: the card names it with its link and "Try again" goes on with the same file. If the answer to the making itself is lost, the page says that a file may be in the
+   person's Drive, and makes no second one by itself.
+9. **Google's own result decides.** After the sharing the page reads the NoaCG tab with today's reader, by the link and without the key, as every later read does. It connects only if every value that would be connected is the
+   one on the list. Google calculates the formulas itself, so a difference would go on air with nothing typed. It reads again until the cells equal the list, for 30 seconds at most; only then does a difference make a new list, which needs a press of its own.
+   The workbook goes up with its saved results. Google shows none of them: tried by hand on 28 December 2026 with a wrong result put in on purpose, which Google replaced by its own.
+10. **The link names the tab by its number**, taken from Google's answer, never the first tab and never guessed.
+11. **Nothing is connected half.** A refused permission, a closed window, a refused sharing, a read that does not come within 30 seconds or a production that changed leaves the production as it was, and the page says what is left in the person's Drive, whether anyone with the link can read it or that this is not known, and how to stop that in Google. The words stay on the Data tab when the card is closed. Those about a file that Google has named stand there after the tab was left too, and beside whatever is opened or said next, until that Sheet is connected or the page is loaded again.
+12. **A workplace can forbid links that anyone can open.** Then the Sheet cannot feed graphics. The page says so and names the Excel file as the other way. NoaCG never shares it more widely than "anyone with the link can view", which search does not find.
+13. **Locks are only a help.** Google drops the workbook's locks. The NoaCG tab and the worked cells of every tab get a warning, not a lock; if that request fails, the Sheet is connected all the same.
+    A row that is deleted or a tab that is renamed or deleted may break formulas for good: then the graphic keeps what it had, and a new Sheet is made. It never gives another graphic's value.
+
+*Afterwards*
+
+14. It is a shared Sheet like any other: Pause, Disconnect, "Another sheet…" and the warnings are today's. The person ends NoaCG's permission in their Google account, which ends every permission given to the same Google project, a later sign-in with Google too; the Sheet goes on feeding, because reading needs only the link.
+    To stop reading, they disconnect it or take the link away. A connected graphic keeps its last value then, as today.
+15. **An emptied value can wait for an error above it.** The link gives cells as plain text, which cannot tell a value emptied on purpose from a cell that a broken formula left empty. So the reader holds empty values under an error, to the next filled one
+    or, for `#REF!`, to the end of the tab. In an Excel file it can tell. To keep this small, the NoaCG tab of the file made from a production has the lists' rows last; a kit's keeps its order. The first tab says it.
+
+It works in every browser, so Firefox and Safari have a way too. The Excel button stays, and a production has one of the two, as part 3's offer needs a production without a sheet or a file.
+
+**Unchanged**: the workbooks, the Excel button, part 4's file, Connect data and its links, the readers and their timing, stored productions, sign-in to NoaCG, the database and the server. No migration.
+
+**A show on air when it deploys**: nothing changes. The button appears once the client id is in.
+
+#### Privacy and Google's check
+
+- Google asks every app that uses its users' data to say in its privacy policy what it reads, uses, stores and shares. `privacy.html` gets a section for this, in the same landing as the button and never after it. It also says that the production keeps the Sheet's number, that teammates of the production get it, and that for a published production NoaCG's server may read the Sheet while no page is open.
+- `drive.file` is one of Google's non-sensitive permissions, so no full check is needed. To show our name and logo in Google's window, Google checks the brand: the home page, its privacy link and that we own the domain. It is usually done in minutes, else in 2 to 3 working days.
+- The Google project must be "In production". In "Testing" only listed people can use it, and their permission ends after a week.
+
+#### Not in this version
+
+Private Sheets; making it again in the same file; writing to it later; Microsoft's Excel on the web; part 4's cues as a Sheet; a Sheet for a production that is connected already.
+
+#### Failure cases
+
+With Google's answers played by the test (`e2e/google-sheet.spec.ts`), and no request to Google itself:
+
+- Nothing is loaded from Google before the card is opened. The key is in no storage, no address, no message to NoaCG's own server and no error text, also when a request fails.
+- The window is blocked, closed, refused, or the box for the permission is left empty: nothing made, nothing connected.
+- Making fails with 401, 403, 429, 500 or no answer. After the making: tab numbers, sharing and the warning fail, each alone; "Try again" makes no second file. The key has run out at "Try again": Google is asked again.
+- A workplace refuses the sharing. The read answers with a sign-in page, with an error, with nothing for 30 seconds, and with old cells first.
+- Google's result differs in one value: a new list, nothing connected until the second press. A formula gives an error: its graphic is left out, named.
+- The production changes, a graphic goes on air, or the card is closed while each request is under way: nothing connected.
+- Two presses, and a second page that connects another file meanwhile: one source at most.
+- An error of each kind (`#N/A`, `#REF!`, `Loading...`) with an emptied value under it: rule 15. The card is closed after the sharing and before the read: the words of rule 11 stand on the tab.
+- No header of ours stops Google's window (`Cross-Origin-Opener-Policy`). The button is not there on another address.
+- An address with another id than Google's answer, or an answer without a NoaCG tab: refused.
+
+By hand, once, with a real Google account before anyone gets the button: a kit's workbook and a live file with odd values, in an account set to Finnish, one set to English and one set to German (an unfinished row must hold its graphic: the reader knows Google's error words in English and Finnish only); every value unchanged; "10.5" and "5/1" typed; a row sorted, a cell cut and pasted; a list's row deleted and one inserted; a whole tab sorted; a tab renamed; a second person typing through a link that lets them edit.
+
 ## Still to prove
 
 Graphics with steps, uploaded designs, two people on one table, hosted outputs, the cost of one more
