@@ -402,6 +402,7 @@ import { publishActions, publishFacts, publishedFacts, useProductionPublish } fr
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
 import { removalCues } from '../../control/removalAir';
+import { partOut } from '../../control/removalRun';
 import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
@@ -5760,15 +5761,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     }),
     // Not told to `turned` as an own press, on purpose: SPACE pressed as the button turns must not take
     // again what is about to be deleted.
-    offAir: async (graphic, only) => {
-      if (only !== undefined) {
-        // The graphic keeps a cue, which may be up by now, or on its way: that one stays (#5007).
-        verbs.outOf([only]);
-        const { goes, later } = await verbs.judgeOut(graphic, only);
-        if (!goes && !later) return true;
-        const newest = takesOut.newest(graphic);
-        // Not answered in time, so nobody knows which of the two is up: no Out, and the cue is kept.
-        if (!goes || (newest !== undefined && newest !== only)) return false;
+    offAir: async (graphic, part) => {
+      if (part) {
+        verbs.outOf(part.leaving);
+        const goes = await partOut(part, { judge: (row) => verbs.judgeOut(graphic, row), newest: () => takesOut.newest(graphic) });
+        if (goes !== 'out') return goes === 'leave';
       }
       const older = takesOut.before(graphic);
       const { ok } = await verbs.outGraphic(graphic);

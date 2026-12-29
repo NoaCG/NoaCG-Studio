@@ -70,8 +70,8 @@ export const removalGrew = (removal: Removal, cues: readonly ShowCue[]): boolean
 /** Whether the graphic keeps a cue: its Out is then for the removed one only (`Leaves.row`), since a cue
  *  that stays may be taken before it goes. */
 export const keepsCue = (removal: Removal, graphic: string, air: Pick<RemovalAir, 'cues' | 'graphicNames'>): boolean => {
-  const gone = new Set(removalCues(removal, air.cues).map((c) => c.id));
-  return air.cues.some((c) => !gone.has(c.id) && air.graphicNames.get(c.sourceId) === graphic);
+  const own = removalCues(removal, air.cues).filter((c) => air.graphicNames.get(c.sourceId) === graphic);
+  return air.cues.some((c) => !own.includes(c) && own.some((o) => o.sourceId === c.sourceId));
 };
 
 /** What goes off air with it, graphics first, in the order their Outs are sent. */

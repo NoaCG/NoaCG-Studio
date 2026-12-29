@@ -1447,6 +1447,13 @@ test('a click on a row beside its buttons selects it, so SPACE acts on the row t
   await expect(cue('Bug')).toHaveClass(/in-range/);
   await page.getByTestId('folder-kind').click();
   await expect(page.getByTestId('select-folder')).toHaveAttribute('aria-current', 'true');
+
+  // In a find's results, where leaving the box would draw the whole list under the pointer.
+  await held('Hairline').click();
+  await page.getByTestId('rundown-find').fill('Bug');
+  await page.getByTestId('rundown-find-match').locator('.pd-cue-no').click();
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
 });
 
 test('rows say their channel when the rundown plays on two, and a folder hangs its cues from a line', async ({ page }) => {

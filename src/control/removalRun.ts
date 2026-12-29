@@ -10,13 +10,30 @@ import { answerStands, askedOf, keepsCue, mayWrite, nowSeen, removalCues, remova
 /** How long the last Outs of a "remove anyway" may take before the cues go regardless. */
 export const LAST_OUT_MS = 3000;
 
+/** The delete of some of a graphic's cues: the one that is up or being taken, and all that go. */
+export interface PartOf {
+  row: string;
+  leaving: readonly string[];
+}
+
+/** Whether the Out for such a delete goes (#5007): an Out names the graphic, and a cue that stays may hold
+ *  it by now. `leave`: one does, or a removed cue was taken again, which is asked about. `unsure`: a Take of
+ *  one that stays was not answered in time, so nobody knows which is up. `judge` waits for that answer
+ *  (./graphicVerbs.ts `judgeOut`); `newest` is the graphic's newest Take without one (./takesOut.ts). */
+export async function partOut({ row, leaving }: PartOf, io: { judge: (row: string) => Promise<{ goes: boolean; up?: string; later?: true }>; newest: () => string | undefined }): Promise<'out' | 'leave' | 'unsure'> {
+  const stays = (id: string | undefined) => id !== undefined && !leaving.includes(id);
+  const { goes, up, later } = await io.judge(row);
+  if (!goes && !later && (up === undefined || stays(up))) return 'leave';
+  return stays(io.newest()) || (later && stays(up)) ? 'unsure' : 'out';
+}
+
 export interface RemovalIo {
   showId: string;
   /** The page's live state over the rundown as saved. */
   air: () => RemovalAir;
-  /** One Out. False when it did not go through. `only`: a graphic's, while this cue holds it; true with
-   *  nothing sent when a cue that stays holds it by now. */
-  out: (l: Leaves, only?: string) => Promise<boolean>;
+  /** One Out. False when it did not go through. `part`: of a graphic that keeps a cue, judged by
+   *  `partOut` first; true with nothing sent when a cue that stays holds it by now. */
+  out: (l: Leaves, part?: PartOf) => Promise<boolean>;
   wait: (ms: number) => Promise<void>;
   /** Put a question, or take the standing one away. */
   ask: (next: RemovalAsk | null) => void;
@@ -39,8 +56,9 @@ export function removalRun(io: RemovalIo) {
 
   /** One Out, judged as it is sent: the Outs before it took their time (#5007). */
   const send = async (removal: Removal, l: Leaves): Promise<boolean> => {
-    if (l.graphic === undefined || !keepsCue(removal, l.graphic, io.air())) return io.out(l);
-    return l.row === undefined ? true : io.out(l, l.row);
+    const air = io.air();
+    if (l.graphic === undefined || !keepsCue(removal, l.graphic, air)) return io.out(l);
+    return l.row === undefined ? true : io.out(l, { row: l.row, leaving: removalCues(removal, air.cues).map((c) => c.id) });
   };
 
   /** Off air first, then the write. An Out the question was about that did not go through keeps the

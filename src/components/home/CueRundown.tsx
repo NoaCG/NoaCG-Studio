@@ -1310,7 +1310,7 @@ export default function CueRundown({
           return (
             <div
               key={cue.id}
-              onMouseDown={(e) => e.shiftKey && besideButtons(e) && e.preventDefault()}
+              onMouseDown={(e) => (finding || e.shiftKey) && besideButtons(e) && e.preventDefault()}
               onClick={(e) => { if (besideButtons(e)) press(e); }}
               className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? (ografSays || offProgram ? ' up-off' : ' up-here') : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={finding ? 'rundown-find-match' : rowTestId(row)}
