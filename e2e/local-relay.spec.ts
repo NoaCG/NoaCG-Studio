@@ -2946,8 +2946,10 @@ test('controller.html: a run clock that ended by itself waits at the next cue\'s
   await expect(shows('preview')).toHaveText(/^0:0[1-4]$/);
   await button('Stop clock').click();
   await select('nalle');
-  await expect(shows('preview')).toHaveText('0:05');
+  await expect(shows('preview')).toHaveText('0:04');
   await ctl.waitForTimeout(1_500);
+  await expect(shows('preview')).toHaveText('0:04');
+  await box().fill('0:05');
   await expect(shows('preview')).toHaveText('0:05');
   await select('bella');
   await button('Reset clock').click();
