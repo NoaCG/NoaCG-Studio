@@ -246,6 +246,19 @@ test('the two files are told apart', async () => {
   assert.match(read.sheets[0].rows.flat().join(' '), /Cues in a spreadsheet/);
 });
 
+test('as a Google Sheet it has its own words and paths, and lists come last for both', async () => {
+  const show = showOf([graphic('Table', [field('f0', 'textarea', 'Rows', 'a|1\nb|2'), field('f1', 'textfield', 'Title', 'Cup')]), graphic('Host', [field('f0', 'textfield', 'Name', 'Ann')])]);
+  const [file, sheet] = await Promise.all(['file', 'sheet'].map((kind) => liveBook(liveView(show), 'Evening', all, kind)));
+  assert.deepEqual(sheet.read, file.read);
+  const kinds = sheet.rows.map((r) => r.kind === 'lines');
+  assert.ok(kinds.includes(true) && kinds.indexOf(true) > kinds.lastIndexOf(false), JSON.stringify(kinds));
+  const said = (await parseWorkbook(sheet.bytes)).sheets[0].rows.flat().join('\n');
+  assert.doesNotMatch(said, /Excel|Ctrl|AutoSave/);
+  const plan = planLive(liveView(show), sheet.read, 's1', sheet, 'sheet');
+  assert.equal(plan.changes.length, 0);
+  assert.ok(plan.entries.length > 0 && plan.entries.every((e) => e.path.startsWith('sheet.s1.values.')));
+});
+
 test('another file saved over the live one is one line, and no value moves (#4829)', async () => {
   const rows = ['Host', 'Guest', 'Team', 'City'];
   const show = one(...rows.map((title, i) => field(`f${i}`, 'textfield', title, `${title} now`)));

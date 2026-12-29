@@ -222,8 +222,10 @@ export function importHtmlTemplate(
   // Here a picture is known by its path in the package, so it is written that way again. Only when
   // the definition read above is NoaCG's own block: an author's own, further up, is left as it is.
   const known = new Set(extra?.assets?.map((a) => `./${a.path}`));
+  // A number SPX got as a text field is read as a number again, and written so.
   const ownBlock = html.indexOf(DEFINITION_SCRIPT_ID);
-  if (parsed && ownBlock >= 0 && !parseDefinition(html.slice(0, ownBlock)) && parsed.fields.some((f) => f.ftype === 'filelist' && known.has(f.value))) {
+  const asSpxHasIt = parsed?.fields.some((f) => f.ftype === 'filelist' && known.has(f.value)) || /\bnumeric["']?\s*:\s*true\b/.test(html);
+  if (parsed && asSpxHasIt && ownBlock >= 0 && !parseDefinition(html.slice(0, ownBlock))) {
     const fields = parsed.fields.map((f) => (f.ftype === 'filelist' && known.has(f.value) ? { ...f, value: f.value.slice(2) } : f));
     parsed = { ...parsed, fields };
     html = replaceDefinitionInHtml(html, parsed.settings, fields);

@@ -9,6 +9,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { armStorageFailure, durableValue, fillStorage, freeStorage } from './_storage';
 
 // WHICH GRAPHICS BELONG TO WHICH PRODUCTION (https://github.com/NoaCG/NoaCG-Studio/blob/01f6cfd26c21be5205177e7f2b540c7fb06f9bb4/docs/backlog/browse-a-productions-graphics.md).
 //
@@ -232,4 +233,171 @@ test('a library with no productions grows no filter and no column', async ({ pag
   await expect(page.getByTestId('library-production')).toHaveCount(0);
   await expect(page.getByTestId('library-thead')).not.toContainText('Productions');
   await expect(page.getByTestId('row-productions')).toHaveCount(0);
+});
+
+// RESTORE (issue #4849): the version an agent's save replaced comes back as the graphic. What must
+// not move is asserted beside it: the production keeps its design until its own Update, and a draft
+// of the replaced design can no longer save itself over the restored one.
+test('restoring the version an agent replaced leaves productions alone and lets go of open drafts', async ({ page, context }) => {
+  await armStorageFailure(page);
+  const seeded = await seedLibrary(page);
+  const id = seeded.bothId;
+  // Written into Friday's copy as well; Saturday's (a team's, say) was not, and holds the old design.
+  await page.evaluate(async ({ id, showId }) => {
+    const { graphicById, loadGraphics, newerLibraryDesign, upsertGraphic } = await __noacgImport('/src/model/library.ts');
+    const { loadShows, updateCopyFromLibrary } = await __noacgImport('/src/model/shows.ts');
+    const doc = graphicById(id)!;
+    const at = new Date(Date.now() + 1000).toISOString();
+    upsertGraphic({ ...doc, template: { ...doc.template, css: `${doc.template.css}\n.agent-v2{}` }, updatedAt: at, previous: { template: doc.template, replacedAt: at } });
+    const copy = loadShows().find((s) => s.id === showId)!.graphics.find((g) => g.graphicId === id)!;
+    updateCopyFromLibrary(showId, copy.id, newerLibraryDesign(copy, loadGraphics())!, copy.savedAt);
+  }, { id, showId: seeded.productionAId });
+  await settleDurableWrites(page);
+
+  const draft = (p: Page) => p.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { saved, template } = useTemplateStore.getState();
+    return { graphicId: saved.graphicId, dirty: saved.dirty, agent: template.css.includes('.agent-v2'), mine: template.css.includes('.by-hand') };
+  });
+  const openDraft = async (p: Page) => {
+    await p.goto(`/app#/control/${id}`);
+    await p.getByRole('button', { name: 'Edit graphic' }).click();
+  };
+  const records = (p: Page) => p.evaluate(async ({ id, showId }) => {
+    const { graphicById, newerLibraryDesign, loadGraphics } = await __noacgImport('/src/model/library.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const doc = graphicById(id)!;
+    const show = loadShows().find((s) => s.id === showId)!;
+    const copy = show.graphics.find((g) => g.graphicId === id)!;
+    return { agent: doc.template.css.includes('.agent-v2'), kept: doc.previous!.template.css.includes('.agent-v2'), show: JSON.stringify(show), offersUpdate: !!newerLibraryDesign(copy, loadGraphics()) };
+  }, { id, showId: seeded.productionAId });
+
+  // Opening or changing a draft saves it 0.8 seconds later. Written out before storage starts to
+  // refuse, or that save is the one refused, and its dialog covers the page.
+  const settleDrafts = async (p: Page) => {
+    await p.evaluate(() => { window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush')); });
+    await settleDurableWrites(p);
+  };
+
+  // Two tabs have it open: this one unchanged, the other with an edit of its own.
+  await openDraft(page);
+  await expect.poll(() => draft(page)).toMatchObject({ graphicId: id, dirty: false, agent: true });
+  const other = await context.newPage();
+  await openDraft(other);
+  await expect.poll(() => draft(other)).toMatchObject({ graphicId: id, agent: true });
+  await other.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { template, applyTemplate } = useTemplateStore.getState();
+    applyTemplate({ ...template, css: `${template.css}\n.by-hand{}` });
+  });
+  await expect.poll(() => draft(other)).toMatchObject({ graphicId: id, dirty: true, mine: true });
+  await settleDrafts(other);
+
+  // By the hash: a new load would open whichever tab's draft was written last.
+  await page.evaluate(() => { location.hash = '#/home/graphics'; });
+  await page.getByTestId('home-search').fill('Weekend');
+  const row = page.getByTestId(`graphic-row-${id}`);
+  const before = await records(page);
+  expect(before.agent).toBe(true);
+
+  // Refused by the storage, nothing happened: the design, the kept version and both drafts stay.
+  await settleDrafts(page);
+  await fillStorage(page);
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('“Weekend shared” was not restored.');
+  await freeStorage(page);
+  expect(await records(page)).toEqual(before);
+  expect(await draft(page)).toMatchObject({ graphicId: id, dirty: false, agent: true, mine: false });
+  expect(await draft(other)).toMatchObject({ graphicId: id, dirty: true });
+
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toHaveText('✓ Restored the previous version of “Weekend shared”. To use it in “Friday Quiz Night”, press Update there.');
+
+  const after = await records(page);
+  expect(after).toMatchObject({ agent: false, kept: true, offersUpdate: true });
+  expect(after.show, 'the production is as it was').toBe(before.show);
+  expect(await draft(page), 'the unchanged draft shows the restored design').toMatchObject({ graphicId: id, dirty: false, agent: false });
+  await expect.poll(() => draft(other), 'the edited one keeps its work and is no longer this graphic').toMatchObject({ graphicId: null, dirty: true, mine: true });
+
+  // The library takes it and the drafts' own write is refused: said as that, and the next save writes them.
+  await settleDrafts(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    const w = window as unknown as { freeDrafts: () => void };
+    w.freeDrafts = () => { IDBObjectStore.prototype.put = put; };
+    IDBObjectStore.prototype.put = function refuseDrafts(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (String(key).startsWith('spx-gfx-project')) throw new DOMException('The browser storage quota is exhausted.', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('“Weekend shared” is restored, but a draft of it was not saved.');
+  // Longer than an autosave waits: none is left to be refused on its own.
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => (window as unknown as { freeDrafts: () => void }).freeDrafts());
+  expect((await records(page)).agent).toBe(true);
+  await expect(page.getByTestId('storage-alert')).toHaveCount(0);
+  await page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).scheduleProjectAutosave());
+  await settleDrafts(page);
+  expect(JSON.parse((await durableValue(page, 'spx-gfx-project'))!)).toMatchObject({ graphicId: id, template: { css: expect.stringContaining('.agent-v2') } });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('✓ Restored');
+
+  // The same press undoes it, and a graphic that keeps nothing offers nothing.
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect.poll(async () => (await records(page)).agent).toBe(true);
+  await expect(page.getByTestId('bulk-note')).toContainText('✓ Restored');
+
+  // Where the drafts cannot be written, they could not let go of the design either: nothing is restored.
+  await settleDrafts(page);
+  const slot = await page.evaluate(async () => {
+    const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    const raw = durable.getItem('spx-gfx-project')!;
+    durable.setItem('spx-gfx-project', JSON.stringify({ ...JSON.parse(raw), workspace: { v: 99 } }));
+    return raw;
+  });
+  const undone = await records(page);
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('was not restored.');
+  expect(await records(page)).toEqual(undone);
+
+  // The slot stops taking writes only while the library's is on its way: no draft write even starts,
+  // and a document that is not this graphic's is not marked for it.
+  const status = () => page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().saved);
+  await page.evaluate(async () => {
+    const { saved, setSaved } = (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState();
+    setSaved({ ...saved, status: 'idle' });
+  });
+  const own = await status();
+  expect(own.graphicId).toBeNull();
+  await page.evaluate(async ({ raw, id }) => {
+    const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    durable.setItem('spx-gfx-project', JSON.stringify({ ...JSON.parse(raw), graphicId: id }));
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function closeSlot(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (String(key).startsWith('spx-gfx-graphics')) {
+        IDBObjectStore.prototype.put = put;
+        queueMicrotask(() => durable.setItem('spx-gfx-project', JSON.stringify({ ...JSON.parse(raw), graphicId: id, workspace: { v: 99 } })));
+      }
+      return put.call(this, value, key);
+    };
+  }, { raw: slot, id });
+  await row.getByTestId('row-menu').click();
+  await row.getByTestId('restore-graphic').click();
+  await expect(page.getByTestId('bulk-note')).toContainText('is restored, but a draft of it was not saved.');
+  expect((await records(page)).agent).toBe(!undone.agent);
+  expect(await status()).toEqual(own);
+  await page.evaluate(async (raw) => (await __noacgImport('/src/model/durableStore.ts')).durable.setItem('spx-gfx-project', raw), slot);
+
+  await page.getByTestId('home-search').fill('');
+  const plain = page.getByTestId(`graphic-row-${seeded.neitherId}`);
+  await plain.getByTestId('row-menu').click();
+  await expect(plain.getByTestId('duplicate-graphic')).toBeVisible();
+  await expect(plain.getByTestId('restore-graphic')).toHaveCount(0);
 });

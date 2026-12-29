@@ -3,12 +3,12 @@
 // Only a real backend orders two screens' presses and keeps a press that comes late. The presses' age and
 // the double press are scripts/phone-presses.test.mjs, the layout e2e/live-dock-layout.spec.ts.
 // covers: src/components/home/LiveDock.tsx, src/components/home/LiveCard.tsx, src/components/home/CueActions.tsx
-// covers: src/components/home/ProductionPage.tsx, src/control/phonePresses.ts
+// covers: src/components/home/ProductionPage.tsx, src/control/phonePresses.ts, src/control/publicationAsk.ts, src/components/home/useHeldPublication.ts
 
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { installDoor } from '../_door';
 import { E2E_EMAIL, E2E_PASSWORD, haveCreds, signInAs } from './_helpers';
-import { hold, openOutput, publishHomeIce, SCORE, scoreOn } from './_homeIce';
+import { dataRead, hold, openOutput, plays, publishHomeIce, SCORE, scoreOn } from './_homeIce';
 
 test.beforeEach(({ context }) => installDoor(context));
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
@@ -18,9 +18,15 @@ async function openDock(browser: Browser, id: string, permanent = false): Promis
   await installDoor(context);
   const dock = await context.newPage();
   await signInAs(dock, E2E_EMAIL, E2E_PASSWORD);
+  const read = dataRead(dock);
   await dock.goto(permanent ? '/app#/dock' : `/app#/dock/${encodeURIComponent(id)}`);
   if (permanent) await dock.locator(`[data-testid="dock-home-choice"][data-id="${id}"]`).click({ timeout: 60_000 });
   await expect(dock.getByTestId('dock-cards')).toBeVisible({ timeout: 60_000 });
+  // A new device can read the account before the publish has reached it. The dock then takes nothing until
+  // it has asked the server (#4989).
+  await expect(dock.getByTestId('dock-checking')).toHaveCount(0, { timeout: 30_000 });
+  await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0, { timeout: 30_000 });
+  await read;
   return dock;
 }
 const scoreRow = (dock: Page) => dock.getByTestId('dock-cue').filter({ has: dock.getByText(SCORE, { exact: true }) });
@@ -243,5 +249,113 @@ test('Update in the dock sends the text saved on the production page to the cue 
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
   await expect(says).toHaveText('No changed text to send');
   await dock.context().close();
+  await air.context().close();
+});
+
+test('an output whose live channel never opens: the dock and the phone page say that commands are slow, and the Take still airs once', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const { id, output } = await publishHomeIce(page);
+  const dock = await openDock(browser, id);
+  const phone = await dock.context().newPage();
+  await phone.goto(`/app#/phone/${encodeURIComponent(id)}`);
+  await expect(phone.getByTestId('phone-unlock')).toBeEnabled({ timeout: 60_000 });
+  await expect(dock.getByTestId('dock-late')).toHaveCount(0);
+  const y = await takeTop(dock);
+  const air = await (await browser.newContext()).newPage();
+  await air.routeWebSocket(/\/realtime\/v1\//, () => {});
+  await air.goto(`/output?production=${encodeURIComponent(output)}`);
+  await expect(dock.getByTestId('dock-late')).toContainText('Commands slow', { timeout: 60_000 });
+  await expect(phone.getByTestId('phone-line')).toHaveText('Commands slow', { timeout: 60_000 });
+  await expect(phone.getByTestId('phone-line')).toHaveClass('status-warn');
+  expect(await takeTop(dock)).toBe(y);
+  // The output says it once it holds the show; then the press is only late.
+  await scoreRow(dock).getByTestId('dock-take').click();
+  await expect(goalOf(dock)).toBeEnabled({ timeout: 30_000 });
+  await expect.poll(() => plays(air), { timeout: 45_000 }).toBe('1');
+  await dock.context().close();
+  await air.context().close();
+});
+
+test('a dock whose copy is from before the publish takes nothing until it knows, and opens with a word when the server does not answer (#4989)', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const { id, output } = await publishHomeIce(page, true);
+  const air = await openOutput(browser, output);
+  /** A dock that read the account a moment before the publish reached it. `answer` is what its question gets. */
+  const early = async (answer: (route: Route) => Promise<void>) => {
+    const context = await browser.newContext({ viewport: { width: 300, height: 900 } });
+    await installDoor(context);
+    const dock = await context.newPage();
+    await dock.route(/\/rest\/v1\/documents\?/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/"(hostedSlug|outputSlug|joinSlug|presenterSlug)":\s*"[^"]*",/g, '');
+      return route.fulfill({ response, body });
+    });
+    await dock.route(/\/rest\/v1\/control_shows\?select=slug.*published_rev/, answer);
+    await signInAs(dock, E2E_EMAIL, E2E_PASSWORD);
+    await dock.goto(`/app#/dock/${encodeURIComponent(id)}`);
+    return dock;
+  };
+
+  let answerNow = () => {};
+  const held = new Promise<void>((resolve) => { answerNow = resolve; });
+  const dock = await early(async (route) => { await held; await route.continue(); });
+  await expect(dock.getByTestId('dock-checking')).toHaveText('Checking show', { timeout: 60_000 });
+  await expect(scoreRow(dock).getByTestId('dock-take')).toBeDisabled();
+  await expect(dock.getByTestId('live-number-f1-up').first()).toBeDisabled();
+  await expect(goalOf(dock)).toBeDisabled();
+  const y = await takeTop(dock);
+  answerNow();
+  await expect(dock.getByTestId('dock-checking')).toHaveCount(0, { timeout: 30_000 });
+  await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0);
+  expect(await takeTop(dock)).toBe(y);
+  await scoreRow(dock).getByTestId('dock-take').click();
+  await expect.poll(() => plays(air), { timeout: 30_000 }).toBe('1');
+  await scoreRow(dock).getByTestId('dock-out').click();
+  await expect(goalOf(dock)).toBeDisabled({ timeout: 30_000 });
+  await dock.context().close();
+
+  // The read fails: open, with the reason; asked again, it finds the show and says what the Take was.
+  let fails = true;
+  const cut = await early((route) => (fails ? route.abort() : route.continue()));
+  await expect(cut.getByTestId('production-note')).toContainText('did not answer', { timeout: 60_000 });
+  await expect(cut.getByTestId('dock-unpublished')).toBeVisible();
+  await scoreRow(cut).getByTestId('dock-take').click();
+  await expect(cut.getByTestId('live-card-state').first()).toHaveText('Up, not live');
+  fails = false;
+  await expect(cut.getByTestId('production-note')).toContainText('never went on air', { timeout: 40_000 });
+  await expect(cut.getByTestId('live-card-state').first()).toHaveText('Off air', { timeout: 30_000 });
+  expect(await plays(air), 'nothing of it aired').toBe('1');
+
+  // Unpublished afterwards: it asks once more and works as a show that is not published.
+  await cut.evaluate(async (show) => {
+    await (await __noacgImport('/src/control/hostedControl.ts')).unpublishControlShow(show);
+    const S = await __noacgImport('/src/model/shows.ts');
+    S.setShowHostedSlug(show, undefined);
+    S.setShowOutputSlug(show, undefined);
+    window.dispatchEvent(new Event('spx-data-changed'));
+  }, id);
+  await expect(cut.getByTestId('dock-unpublished')).toBeVisible({ timeout: 60_000 });
+  await expect(cut.getByTestId('dock-checking')).toHaveCount(0);
+  await scoreRow(cut).getByTestId('dock-take').click();
+  await expect(cut.getByTestId('live-card-state').first()).toHaveText('Up, not live');
+
+  // The same record on the device as the dock opens again, still signing in: nothing is taken until then.
+  await cut.evaluate(async () => {
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!;
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), expires_at: 1 }));
+  });
+  let signNow = () => {};
+  const signing = new Promise<void>((resolve) => { signNow = resolve; });
+  await cut.route(/\/auth\/v1\/token/, async (route) => { await signing; await route.continue(); });
+  await cut.reload();
+  await expect(cut.getByTestId('dock-checking')).toHaveText('Checking show', { timeout: 60_000 });
+  await expect(cut.getByTestId('dock-unpublished')).toHaveCount(0);
+  await expect(scoreRow(cut).getByTestId('dock-take')).toBeDisabled();
+  signNow();
+  await expect(cut.getByTestId('dock-unpublished')).toBeVisible({ timeout: 30_000 });
+  await expect(scoreRow(cut).getByTestId('dock-take')).toBeEnabled();
+  await cut.context().close();
   await air.context().close();
 });

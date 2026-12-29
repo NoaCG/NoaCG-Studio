@@ -42,6 +42,11 @@ import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { RELAY_FOLLOW_PAGE_JS } from './relayFollow';
 import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
+import { CARD_WORDS_PAGE_JS } from './cardWords';
+import { CONTROLLER_CARDS_CSS, CONTROLLER_CARDS_JS } from './controllerCardsPageJs';
+import type { ControllerCard } from './liveCard';
+import { TAKE_BOUNCE_MS, TAKE_BOUNCE_PAGE_JS } from './takeBounce';
+import { TAKE_TURNED_PAGE_JS, TURN_TIMES } from './takeTurned';
 import {
   CONTROLLER_SPACE_MODE_KEY,
   PREVIEW_EMPTY_LABEL,
@@ -76,6 +81,8 @@ export interface ControllerPayload {
    *  order, by the names in graphics: their live blocks stay above the editor whatever cue is
    *  selected. Absent = none is pinned. */
   pinned?: string[];
+  /** Their live cards (../export/controllerCards.ts), in pin order. */
+  cards?: ControllerCard[];
   /** The PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-7): the pinned cues this
    *  controller airs, by cue id in pin order, each a chip with its own Play and Out. Absent = none. */
   pinCues?: string[];
@@ -115,7 +122,8 @@ function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-export function renderProductionControllerHtml(payload: ControllerPayload): string {
+/** `cardCss`: styles/live-card.css as text, handed in by the export, for a page with cards. */
+export function renderProductionControllerHtml(payload: ControllerPayload, cardCss = ''): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -159,20 +167,21 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
      header never moves. */
   header { display:flex; align-items:center; gap:10px; height:50px; padding:0 14px; flex:none;
     border-bottom:1px solid var(--line); background:var(--panel); }
-  header h1 { font-size:14px; margin:0; font-weight:600; white-space:nowrap; }
+  /* A long show name gives way: All out never leaves the window. */
+  header h1 { font-size:14px; margin:0; font-weight:600; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   header h1 span { color:var(--dim); font-weight:400; }
   .mode { font-size:11px; font-weight:700; letter-spacing:.1em; padding:3px 10px; border-radius:99px;
-    color:var(--dim); border:1px solid var(--line); white-space:nowrap; }
+    color:var(--dim); border:1px solid var(--line); white-space:nowrap; flex:none; }
   .mode.on { color:var(--ok); background:rgba(74,222,128,.1); border-color:rgba(74,222,128,.4); }
   .mode.down { color:#fff; background:var(--air); border-color:var(--air); }
   .clock { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
   header .spacer { flex:1; }
-  header a { color:var(--dim); font-size:12px; text-decoration:none; border-bottom:1px solid var(--line); }
+  header a { flex:none; white-space:nowrap; color:var(--dim); font-size:12px; text-decoration:none; border-bottom:1px solid var(--line); }
   header a:hover { color:var(--text); }
   /* All out sits apart from the verbs: it is the panic control, and a hand reaching for TAKE
      must never land on it. */
   .allout { font:inherit; font-size:13px; font-weight:600; color:var(--air); background:transparent;
-    border:1px solid rgba(239,68,68,.55); border-radius:7px; padding:7px 13px; cursor:pointer; white-space:nowrap; }
+    border:1px solid rgba(239,68,68,.55); border-radius:7px; padding:7px 13px; cursor:pointer; white-space:nowrap; flex:none; }
   .allout:disabled { color:var(--dim); border-color:var(--line); cursor:default; }
 
   /* The grid under the header takes exactly what is left. minmax(0,1fr) on the row is what
@@ -218,7 +227,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
        red one - auto-placement would drop it wherever its DOM position landed. */
     .stagehead .verbs .take { grid-area:1 / 1 / 2 / 3; }
     .stagehead .verbs button { min-height:40px; justify-content:center; gap:6px; }
-    .stagehead .onair-line { grid-column:1 / -1; margin-left:0; margin-top:2px; white-space:normal;
+    .stagehead .onair-line { grid-column:1 / -1; margin-top:2px;
       text-align:center; }
   }
 
@@ -232,11 +241,11 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
     grid-template-columns: repeat(2, minmax(0, calc(clamp(170px, calc(26vh + (100vh - 768px) * 0.28), 38vh) * ${Math.min(payload.width / payload.height, 16 / 9).toFixed(4)}))); }
   .monitor { display:flex; flex-direction:column; min-width:0; }
   .monitor h2 { margin:0 0 5px; font-size:10.5px; letter-spacing:.16em; font-weight:700;
-    display:flex; align-items:center; gap:7px; min-width:0; }
+    display:flex; align-items:center; gap:7px; min-width:0; white-space:nowrap; }
   .monitor .dot { width:7px; height:7px; border-radius:50%; flex:none; }
   .monitor .what { font-weight:400; letter-spacing:0; font-size:12px; color:var(--dim);
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-  .monitor .lay { margin-left:auto; font-size:10px; color:var(--dim); font-family:var(--mono); flex:none; }
+  .monitor .lay { margin-left:auto; font-size:10px; color:var(--dim); font-family:var(--mono); line-height:1; flex:none; }
   .mon-pvw h2 { color:var(--amber); } .mon-pvw .dot { background:var(--amber); }
   .mon-pgm h2 { color:var(--air); } .mon-pgm .dot { background:var(--air); }
   .screen { position:relative; width:100%; aspect-ratio:${payload.width} / ${payload.height};
@@ -260,7 +269,9 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .verbs kbd { font-family:var(--mono); font-size:10px; letter-spacing:.06em; padding:2px 5px;
     border-radius:4px; background:rgba(255,255,255,.07); border:1px solid var(--line); color:var(--dim); }
   .verbs .pvw { border-color:rgba(246,166,35,.55); color:#f8c675; }
-  .verbs .take { background:var(--air); border-color:var(--air); color:#fff; font-weight:700; padding:0 24px; }
+  .verbs .take { background:var(--air); border-color:var(--air); color:#fff; font-weight:700; padding:0 24px;
+    /* The width of its widest face, so TAKE turning into TAKE OFF never moves Out or Next. */
+    min-width:14.5em; justify-content:center; }
   .verbs .take:hover:not(:disabled) { background:#f05a5a; }
   .verbs .take kbd { background:rgba(0,0,0,.22); border-color:rgba(255,255,255,.25); color:#fff; }
   /* The toggle's OFF half: not the take red, because red means "this puts something on air". */
@@ -271,12 +282,14 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .verbs .take.preview { background:rgba(246,166,35,.12); border-color:rgba(246,166,35,.75); color:#f8c675; }
   .verbs .take.preview:hover:not(:disabled) { background:rgba(246,166,35,.2); }
   .verbs .take.preview kbd { background:rgba(0,0,0,.22); border-color:rgba(246,166,35,.45); color:#f8c675; }
-  .onair-line { margin-left:auto; font-size:12px; color:var(--dim); white-space:nowrap; }
+  /* One line however much is up, cut at its end: a second one would push the cards down under a press. */
+  .onair-line { flex:1 1 9em; min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:right; font-size:12px; color:var(--dim); white-space:nowrap; }
   .onair-line b { color:var(--air); font-weight:600; }
   /* The SPACE-mode checkbox, beside the key it changes; the on-air line's size and colour. */
   .space-mode { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--dim);
     white-space:nowrap; cursor:pointer; user-select:none; }
-  .space-mode input { margin:0; accent-color:#f6a623; }
+  /* Its own size: Safari gives a tick box the whole width that the boxes below ask for. */
+  .space-mode input { width:auto; flex:none; margin:0; accent-color:#f6a623; }
 
   /* The cue editor. */
   /* Content-sized, never a scroller: this is the pane the owner reported. */
@@ -287,7 +300,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .ed-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:9px; }
   .ed-kicker { font-family:var(--mono); font-size:10.5px; letter-spacing:.14em; color:var(--amber); white-space:nowrap; }
   .editor.live .ed-kicker { color:var(--air); }
-  .ed-name { font-size:14px; font-weight:600; }
+  .ed-name { min-width:0; overflow-wrap:anywhere; font-size:14px; font-weight:600; }
   .ed-fate { font-size:12px; color:var(--dim); }
   /* TOO LONG TO FIT. Red, not the amber beside it: an unsent change is a step still to take,
      this is the picture already being wrong. */
@@ -301,6 +314,8 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
     color:var(--dim); margin-bottom:3px; }
   input, textarea, select { width:100%; font:inherit; font-size:13px; color:var(--text); background:var(--bg);
     border:1px solid var(--line); border-radius:6px; padding:7px 9px; }
+  /* Safari takes no padding on a list, so its height is said. */
+  .fields > .field > select { height:34px; }
   textarea { min-height:70px; resize:vertical; }
   .numrow { display:flex; gap:4px; }
   .numrow input { flex:1 1 auto; min-width:0; }
@@ -337,14 +352,17 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
   .events-more summary { cursor:pointer; font-size:11.5px; color:var(--dim); padding:3px 0; }
   .events-more .events-row { margin-top:4px; }
 
-  /* THE PIN STRIP (show-control-surfaces AC-7), the studio's chips: a dot, the name and the cue's
-     own Play and Out. On air reads red like a rundown row. */
+  /* THE PIN STRIP (show-control-surfaces AC-7), the studio's chips: the state in words, the name and the
+     cue's own Play and Out. On air reads red like a rundown row. */
   .pin-strip { display:flex; flex-wrap:wrap; gap:6px; flex:none; }
   .pin-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 4px 3px 9px; max-width:100%; min-width:0;
     border:1px solid var(--line); border-radius:8px; background:var(--panel); }
   .pin-chip.live { border-color:rgba(239,68,68,.85); background:rgba(239,68,68,.09); }
-  .pin-dot { width:7px; height:7px; border-radius:50%; border:1.5px solid var(--dim); flex:none; }
-  .pin-chip.live .pin-dot { background:var(--air); border-color:var(--air); }
+  .pin-state { display:flex; align-items:center; justify-content:center; width:58px; height:20px; flex:none; font-size:11px;
+    font-weight:600; color:#a3acba; border:1px solid var(--line); border-radius:5px; white-space:nowrap; }
+  .pin-chip.live .pin-state { background:#d2363b; border-color:#d2363b; color:#fff; }
+  /* Out of hearing it is what was last heard, which is no sure thing: the same red, not filled. */
+  .pin-chip.live.unheard .pin-state { background:none; color:var(--text); }
   .pin-name { font-size:12.5px; font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pin-chip button { font:inherit; font-size:11.5px; line-height:1.2; padding:3px 9px; color:var(--text);
     background:var(--panel-2); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
@@ -352,21 +370,12 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
   .pin-left-out { margin:0; font-size:12px; color:var(--dim); flex:none; }
   .pin-strip + .pin-left-out { margin-top:-4px; }
 
-  /* PINNED LIVE CONTROLS: one block per pinned graphic above the editor, each acting on the cue
-     on its own layer. The selected cue's graphic, when pinned, is the block with the edge. */
+  /* PINNED LIVE CONTROLS: one card per pinned graphic above the editor, each acting on the cue on its
+     own layer, in the production page's own look (styles/live-card.css). */
   .live-stack { display:flex; flex-direction:column; gap:8px; flex:none; }
   .live-stack:empty { display:none; }
-  .live-block { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:8px 13px; }
-  .live-block.selected { box-shadow: inset 3px 0 0 var(--amber); }
-  .lb-head { display:flex; align-items:baseline; gap:8px; margin-bottom:6px; min-width:0; }
-  .lb-name { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .lb-cue { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .live-block .events { margin-top:0; }
-  .lb-numbers { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:8px; }
-  .lb-number { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; }
-  .lb-number .step { font:inherit; font-size:14px; color:var(--text); background:var(--panel-2);
-    border:1px solid var(--line); border-radius:6px; min-width:34px; padding:4px 0; cursor:pointer; }
-  .live-block button:disabled, .events button:disabled { opacity:.4; cursor:default; }
+${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*\n/g, '\n') : ''}
+  .events button:disabled { opacity:.4; cursor:default; }
   .events button[aria-disabled="true"] { opacity:.4; }
   /* A ONE-PRESS PICK: the control's word, then one button per option; the option the layer was
      last sent reads active. */
@@ -376,7 +385,7 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
   .events button.pick-option.active { border-color:var(--amber); color:var(--amber); }
 
   /* Activity: one collapsed line. */
-  .feed { flex:none; font-size:12.5px; color:var(--dim); padding-bottom:12px; }
+  .feed { flex:none; overflow-wrap:anywhere; font-size:12.5px; color:var(--dim); padding-bottom:12px; }
   .feed summary { cursor:pointer; padding:2px 0; }
   .feed div { padding:1px 0; }
   .feed .t { font-family:var(--mono); font-size:11px; color:#5c6371; margin-right:8px; }
@@ -416,7 +425,8 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
      and the verbs are pinned to the bottom of the screen. */
   @media (max-width: 900px) {
     main { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; }
-    .stage { border-right:none; overflow:visible; }
+    /* Its own height, or a tall card or editor runs on underneath the rundown. */
+    .stage { border-right:none; overflow:visible; flex:none; }
     .stagehead, .controls { display:contents; }
     .monitors { padding:0; }
     .rail { border-top:1px solid var(--line); }
@@ -426,10 +436,16 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
     .monitor h2 { font-size:9px; letter-spacing:.1em; }
     .monitor .what { display:none; }
     .verbs { position:sticky; bottom:0; z-index:5; background:var(--bg); border-top:1px solid var(--line);
-      padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px)); margin:0 -14px; flex-wrap:nowrap; }
-    .verbs button { flex:1 1 0; justify-content:center; min-height:52px; padding:0 10px; }
+      padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px));
+      /* Fixed shares: what TAKE says never moves the buttons beside it. */
+      display:grid; grid-template-columns:1.7fr 1.35fr 1fr 1fr auto; }
+    .verbs button, .verbs .take { justify-content:center; min-width:0; min-height:52px; padding:0 4px; }
     .verbs kbd, .verbs .pvw, .verbs #v-update, .onair-line { display:none; }
-    .live-block button, .pin-chip button { min-height:40px; }
+    .pin-chip button { min-height:40px; }
+  }
+  @media (max-width: 480px) {
+    .verbs { grid-template-columns:1.7fr 1.35fr 1fr 1fr; }
+    .space-mode { grid-column:1 / -1; }
   }
 </style>
 </head>
@@ -478,7 +494,7 @@ ${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where t
          and the hosted page carry (docs/CONTROL_PANEL_PARITY.md). -->
     <div class="controls">
     ${pinStripHtml(payload)}
-    <div class="live-stack" id="live-stack"></div>
+    <div class="live-stack pd-card-stack" id="live-stack"></div>
     <div class="editor" id="editor" style="display:none">
       <div class="ed-head">
         <span class="ed-kicker" id="ed-kicker"></span>
@@ -528,7 +544,7 @@ function finishBootRead() {
   // press made meanwhile goes behind them all.
   var next = function () {
     var go = heldPresses.shift();
-    if (!go) { bootRead = true; return; }
+    if (!go) { bootRead = true; cardsMoved(); return; }
     go();
     setTimeout(next, 0);
   };
@@ -542,6 +558,38 @@ function pressGate() {
 // boot read carries what the presses held before it moved.
 function cueRow(cue, stream) {
   return { graphic: cue.graphic, stream: stream, cue: cue };
+}
+// ── A PRESS ON TAKE JUST AFTER SOMETHING ELSE TURNED IT DOES NOTHING (#4915): the production page's own
+// rule (control/takeTurned.ts) and its double click (control/takeBounce.ts), carried as their source.
+// The button is told once per read of the log, never per row: this page's own Take and Out answered in
+// one read are one change. ──
+${TAKE_TURNED_PAGE_JS}
+${TAKE_BOUNCE_PAGE_JS}
+var pageNow = function () { return performance.now(); };
+var turned = takeTurned(pageNow, ${jsonForScript(TURN_TIMES)});
+var bounce = takeBounce(pageNow, ${TAKE_BOUNCE_MS});
+var readingRows = false;
+function takeDrawn() {
+  if (readingRows) return;
+  var sel = cueById(selectedId);
+  turned.drew(sel ? sel.id : null, sel && pgmLive[sel.graphic] === sel.id ? 'on' : 'off');
+}
+// What this page sends to the selected cue's graphic leads the button there. A Clear or Next counts when
+// it ends the cue, as the graphic on PROGRAM stands.
+function noteOwn(items) {
+  var sel = cueById(selectedId);
+  if (!sel) return;
+  items.forEach(function (it) {
+    var m = it.msg;
+    if (it.stream === 'preview' || it.graphic !== sel.graphic || !m) return;
+    if (m.t === 'cue') turned.asked(m.cue === sel.id ? 'on' : 'off');
+    if ((m.t !== 'event' && m.t !== 'next') || m.refused || pgmLive[sel.graphic] !== sel.id) return;
+    try {
+      var w = stageFrames.program[it.graphic].contentWindow;
+      var main = w.noacgMachine.groups[0];
+      if (endsCard(main, w.noacgMachineState().groups[main.id], m.t === 'event' ? m.event : null)) turned.ended();
+    } catch (e) { /* no machine to ask: nothing is claimed */ }
+  });
 }
 // EVERY SEND GOES AT ONCE, whatever is still out: a Take, an Out, All out and ✎ Update never wait
 // for a press. A live press (pressLive) and » Next wait for them. The promise ends with the relay's
@@ -562,6 +610,7 @@ function send(items, said, at, press, more) {
   if (said) feed(said);
   if (at === undefined) at = Date.now();
   var cues = noteCues(items);
+  cardsMoved();
   var graphics = [];
   items.forEach(function (it) { if (it.stream !== 'preview' && graphics.indexOf(it.graphic) === -1) graphics.push(it.graphic); });
   // Out for the presses after it from here on: one still held is behind the presses held before it.
@@ -572,6 +621,7 @@ function send(items, said, at, press, more) {
       cues = cues.concat(noteCues(ahead.filter(function (it) { return rule.cueDue(it.graphic) === undefined; })));
       items = ahead.concat(items);
     }
+    noteOwn(items);
     return rule.behind(graphics, new Promise(function (done) { post(items, said, at, cues, press, done); }));
   };
   if (bootRead || press) return go();
@@ -600,6 +650,7 @@ function post(items, said, at, cues, press, done) {
   var clocked = withClocks(items, at);
   items = named(clocked.items, press && press.cue);
   var noted = noteSent(items);
+  cardsMoved();
   // A send that never reached the relay holds nothing: its figures stop being the base, unless a
   // newer send has held the field since, and an imported clock it moved goes back to what the
   // relay's log confirmed (clockFollower). One with no answer in its window counts as that too.
@@ -608,7 +659,9 @@ function post(items, said, at, cues, press, done) {
     if (answered) return;
     answered = true;
     settleSent(noted, cues, ok);
+    cardsMoved();
     if (ok) return;
+    noteUnanswered(items);
     // Never "not sent": a relay can take a press and stop before it answers.
     if (said) feed('NOT CONFIRMED, check the output: ' + said);
     clocked.failed();
@@ -621,6 +674,7 @@ function post(items, said, at, cues, press, done) {
     if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
     if (press && press.then) press.then(ok, noted.stamp);
     airMoved = true;
+    cardsMoved();
     done();
   };
   // No answer in the window: the press waiting behind this send goes first, counting from its
@@ -631,6 +685,7 @@ function post(items, said, at, cues, press, done) {
     setTimeout(function () {
       answer(false);
       if (press && press.unheard) press.unheard();
+      cardsMoved();
       // The log may have shown it all the same.
       followEvery();
     }, 0);
@@ -903,7 +958,11 @@ function noteSelfClear(name, machine, groups) {
     delete clearedLive[name];
     return true;
   }
-  if (!seenUp[name] || !pgmLive[name]) return false;
+  if (!seenUp[name]) return false;
+  // Played by the per-graphic panel, with no cue row: only the cards say it is up.
+  var played = bare[name] === 'play';
+  if (played) delete bare[name];
+  if (!pgmLive[name]) return played;
   clearedLive[name] = pgmLive[name];
   delete pgmLive[name];
   return true;
@@ -927,7 +986,7 @@ function readAirStates() {
     if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
   }
   if (cleared) paint();
-  else if (moved) paintButtons();
+  else if (moved) paintStack();
 }
 setInterval(readAirStates, 100);
 // controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
@@ -1155,7 +1214,7 @@ function feed(text) {
 }
 
 // ── THE LIVE-PRESS RULE (control/livePress.ts, the production page's own copy, carried here as its
-// source): a pinned block's press acts only on the cue on its graphic's layer, and a moved figure
+// source): a card's press acts only on the cue on its graphic's layer, and a moved figure
 // counts from what this page sent while that send is out or until the log shows it back, else
 // from what the log shows air was last sent. A value typed into the editor and not yet aired is
 // never that base. This page's rows carry no id, so its own are known by their figures. ──
@@ -1166,8 +1225,10 @@ var airedVals = {};  // graphic -> field -> value, from the program rows of the 
 // Air shows whatever was sent last, also for a cue another window had just replaced (#4267): that never
 // becomes the value of the cue there now. A row that names no cue is the layer's cue's.
 var sentFor = {};
-// What the log says of the streams, as one record: the two tallies, air's values and each cue's.
-var air = { pgm: pgmLive, pvw: pvwLive, aired: airedVals, sent: sentFor };
+// What the log says of the streams, as one record: the two tallies, air's values, each cue's and bare.
+// bare: a graphic's program play or stop with no cue row after it, as the per-graphic panel sends one.
+var bare = Object.create(null);
+var air = { pgm: pgmLive, pvw: pvwLive, aired: airedVals, sent: sentFor, bare: bare };
 // One log row into such a record: the live one, or the one the boot read builds (readBoot).
 function foldAir(into, row) {
   var m = row.msg || {};
@@ -1185,6 +1246,8 @@ function foldAir(into, row) {
     else if (m.t === 'play' || m.t === 'cue') delete into.stopped[key];
   }
   if (preview) return;
+  if (m.t === 'cue') delete into.bare[row.graphic];
+  else if (m.t === 'play' || m.t === 'stop') into.bare[row.graphic] = m.t;
   if (m.t === 'stop') into.aired[row.graphic] = {};
   if (m.t === 'stop' || m.t === 'cue') {
     var on = m.t === 'cue' && m.cue;
@@ -1256,7 +1319,7 @@ function noteSent(items) {
 function settleSent(noted, cues, ok) {
   noted.entries.forEach(function (n) { rule.settle(n.graphic, n.entry, ok); });
   if (ok) noted.stops.forEach(function (s) { rule.stopped(s.graphic, s.stamp); });
-  cues.forEach(function (drop) { if (ok) setTimeout(drop, SENT_HOLD_MS); else drop(); });
+  cues.forEach(function (drop) { if (ok) setTimeout(function () { drop(); cardsMoved(); }, SENT_HOLD_MS); else drop(); });
 }
 // A row from the log: what a program row takes past is the rule's, then the record moves.
 function noteRow(row) {
@@ -1314,7 +1377,7 @@ function inTurn(g, taking, run, look) {
   };
   rule.after(g, [], gate, turn);
 }
-// ── ONE LIVE PRESS (livePress.ts), from a pinned block or the editor: a ⚡ or a ± acts only on the
+// ── ONE LIVE PRESS (livePress.ts), from a card or the editor: a ⚡ or a ± acts only on the
 // cue on its graphic's layer, in its turn (inTurn). It is asked for its cue again then: an Out, or
 // another cue there meanwhile, ends it. So does a correction of a figure it moves, typed and sent
 // (✎ Update, Take) while it waited: the correction stands. build(at, baseOf, values) works out the
@@ -1406,7 +1469,7 @@ function repaintNames(cue, changed) {
   (g ? g.controls : []).forEach(function (c) { if (c.names && has(changed, c.names.list) && repaint[c.key]) repaint[c.key](); });
 }
 
-// ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
+// ── ONE ⚡ PRESS, from the editor or a card: the event on the cue's graphic, on program.
 // The SAME rule as controlModel.ts eventPayload (this page ships without it): payload fields ride
 // at the cue's current value; adjust fields (a goal's +1) ride moved by their delta, counted from
 // airBase (adjustedValue, carried above); set fields (a score
@@ -1506,7 +1569,7 @@ function bumpLive(g, cue, c, dir) {
 // (control/actionButtons.ts, carried above as actionButtons): the hover, the greying, the pick's
 // options and the option that reads active. This page owes it only what it knows. Every press acts on
 // the cue on air. The cue passed is the editor's, whose press also goes with nothing on its layer
-// (#2117), where no machine state greys it; a pinned block passes none.
+// (#2117), where no machine state greys it; a card passes none.
 function buttonContext(g, cue) {
   var on = pgmLive[g.name] || null;
   var labels = {};
@@ -1527,9 +1590,8 @@ function paintGrey(b, grey, ctx) {
   b.disabled = grey && !ctx.live && !ctx.offAir;
   if (grey && !b.disabled) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
 }
-// Every drawn ⚡ control's repaint, by where it is drawn: 'stack' for the pinned blocks, built
-// once, and 'editor' for the editor's, rebuilt with its cue.
-var buttonPaints = { stack: [], editor: [] };
+// The editor's drawn ⚡ controls' repaints, rebuilt with its cue.
+var buttonPaints = [];
 
 // One graphic's ⚡ controls as the baked arrangement places them: pinned above the fold, the
 // sections, and the hidden ones behind one drawer. A ONE-PRESS PICK is its word and one button
@@ -1626,85 +1688,34 @@ function arrangedInto(host, g, press, context, paints) {
   }
 }
 
-// ── THE PINNED BLOCKS, built once (the pins are fixed at export) and painted from the tally: each
-// presses on the cue live on its own graphic's layer, never on the selection. ──
+// The graphics whose ⚡ controls stand on a card, and so not in the editor.
 var PINNED = PAYLOAD.pinned || [];
-var stackBlocks = [];
-function buildStack() {
-  var host = document.getElementById('live-stack');
-  PINNED.forEach(function (name) {
-    var g = graphicByName(name);
-    if (!g) return;
-    var block = document.createElement('div');
-    block.className = 'live-block';
-    block.setAttribute('data-graphic', g.name);
-    var head = document.createElement('div');
-    head.className = 'lb-head';
-    var nm = document.createElement('span');
-    nm.className = 'lb-name';
-    nm.textContent = g.name;
-    var cueEl = document.createElement('span');
-    cueEl.className = 'lb-cue';
-    head.appendChild(nm);
-    head.appendChild(cueEl);
-    block.appendChild(head);
-    var onAir = function () { return cueById(pgmLive[g.name]); };
-    var events = document.createElement('div');
-    events.className = 'events';
-    arrangedInto(events, g, function (e) {
-      var cue = onAir();
-      if (cue) fireEvent(g, cue, e);
-    }, function () { return buttonContext(g, null); }, buttonPaints.stack);
-    if (events.firstChild) block.appendChild(events);
-    // The ± LIVE NUMBERS: every number field no ⚡ event carries as payload.
-    var payloadKeys = {};
-    g.events.forEach(function (e) { (e.payload || []).forEach(function (k) { payloadKeys[k] = true; }); });
-    var numbers = document.createElement('div');
-    numbers.className = 'lb-numbers';
-    g.controls.forEach(function (c) {
-      if (c.kind !== 'number' || payloadKeys[c.key]) return;
-      var pair = document.createElement('span');
-      pair.className = 'lb-number';
-      pair.setAttribute('data-field', c.key);
-      var word = document.createElement('span');
-      word.textContent = c.label;
-      pair.appendChild(word);
-      [[-1, '−'], [1, '+']].forEach(function (d) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'step';
-        b.textContent = d[1];
-        b.onclick = function () {
-          var cue = onAir();
-          if (cue) bumpLive(g, cue, c, d[0]);
-        };
-        pair.appendChild(b);
-      });
-      numbers.appendChild(pair);
-    });
-    if (numbers.firstChild) block.appendChild(numbers);
-    host.appendChild(block);
-    stackBlocks.push({ g: g, el: block, cueEl: cueEl });
+${CARD_WORDS_PAGE_JS}
+${CONTROLLER_CARDS_JS}
+// The cards and chips again, once for whatever moved: also what brings no log row (a send that left, was
+// answered, failed or ran out of time; the relay going or coming back). Theirs alone: the rundown, the editor
+// and the hold on TAKE (takeDrawn) keep their own paint. One card that fails never stops the page.
+var relayGone = false;   // the first ping failed: no relay was found
+var cardsDue = false;
+function cardsMoved() {
+  if (cardsDue) return;
+  cardsDue = true;
+  setTimeout(function () { cardsDue = false; paintCards(); paintPins(); }, 0);
+}
+function paintCards() {
+  cards.forEach(function (card) {
+    try { card.paint(); } catch (e) { console.error(e); }
   });
 }
-function paintStack() {
-  var sel = cueById(selectedId);
-  stackBlocks.forEach(function (b) {
-    var cue = cueById(pgmLive[b.g.name]);
-    b.el.className = 'live-block' + (sel && sel.graphic === b.g.name ? ' selected' : '');
-    b.cueEl.textContent = cue ? cue.label : bootLog ? '' : 'not on air';
-    var steps = b.el.querySelectorAll('button.step');
-    for (var i = 0; i < steps.length; i++) steps[i].disabled = !cue;
-  });
-  paintButtons();
-}
-// Every ⚡ control on the page, the stack's and the editor's, from what the layers hold now.
+// Every ⚡ control on the page, the cards' and the editor's.
+function paintStack() { paintCards(); paintButtons(); }
+// The editor's, from what the layers hold now.
 function paintButtons() {
-  buttonPaints.stack.concat(buttonPaints.editor).forEach(function (repaint) { repaint(); });
+  buttonPaints.forEach(function (repaint) { repaint(); });
 }
 
 // ── THE PIN STRIP (show-control-surfaces AC-7), built once (the pins are fixed at export) and
-// painted from the tally. A chip presses its own cue: Play is the cue's Take to program (a cue
+// painted like the cards. A cue whose Play is on a card has no chip. A chip presses its own cue: Play is the cue's Take to program (a cue
 // already on air takes again, as a cue shortcut does), Out is its graphic's Out while the cue is up.
 // Neither moves the selection or stages anything on PREVIEW. ──
 var pinChips = [];
@@ -1719,9 +1730,9 @@ function buildPins() {
     chip.setAttribute('data-testid', 'pin-chip');
     chip.setAttribute('data-kind', 'cue');
     chip.setAttribute('data-id', cue.id);
-    var dot = document.createElement('span');
-    dot.className = 'pin-dot';
-    dot.setAttribute('role', 'img');
+    var state = document.createElement('span');
+    state.className = 'pin-state';
+    state.setAttribute('data-testid', 'pin-state');
     var nm = document.createElement('span');
     nm.className = 'pin-name';
     nm.textContent = cue.label;
@@ -1735,21 +1746,24 @@ function buildPins() {
     out.textContent = 'Out';
     out.setAttribute('data-testid', 'pin-out');
     out.onclick = function () { if (pgmLive[cue.graphic] === cue.id) outCue('program', cue); };
-    chip.appendChild(dot);
+    chip.appendChild(state);
     chip.appendChild(nm);
     chip.appendChild(play);
     chip.appendChild(out);
     host.appendChild(chip);
-    pinChips.push({ cue: cue, el: chip, dot: dot, out: out });
+    pinChips.push({ cue: cue, el: chip, state: state, out: out });
   });
 }
 function paintPins() {
   pinChips.forEach(function (p) {
     var live = pgmLive[p.cue.graphic] === p.cue.id;
-    p.el.className = 'pin-chip' + (live ? ' live' : '');
-    if (live) p.el.setAttribute('data-live', 'true');
+    var words = chipWords(p.cue);
+    var up = live && isUp(p.cue.graphic);
+    p.el.className = 'pin-chip' + (up ? ' live' : '') + (relayDown ? ' unheard' : '');
+    if (up) p.el.setAttribute('data-live', 'true');
     else p.el.removeAttribute('data-live');
-    p.dot.setAttribute('aria-label', live ? 'On air' : bootLog ? '' : 'Off air');
+    say(p.state, words[1]);
+    p.state.title = words[0];
     p.out.disabled = !live;
   });
 }
@@ -1840,9 +1854,14 @@ function allOut() {
 // gesture - and the button says which of the two it is about to do. Re-take (replaying a live
 // cue's entrance) is a separate control with its own key, never this one wearing a second
 // meaning while a cue happens to be live.
-function toggleProgram() {
+// e: the click or the key. Only a click bounces, and only while the layer holds the cue or this page's
+// own Take of it is still out.
+function toggleProgram(e) {
   var cue = cueById(selectedId);
   if (!cue) return;
+  if (e.type === 'click' && layerCue(cue.graphic) === cue.id && bounce.justTook(cue.id)) return;
+  var stale = turned.held(cue.id, e.timeStamp);
+  if (stale) { feed(turnedNote(cue.label, stale)); return; }
   var next = spaceAction(spaceMode, { live: pgmLive[cue.graphic] === cue.id, previewed: stagedId === cue.id });
   if (next === 'take-off') {
     outCue('program');
@@ -1851,7 +1870,7 @@ function toggleProgram() {
     // the row.
     if (stagedId !== cue.id) takeTo('preview');
   } else if (next === 'preview') takeTo('preview');
-  else takeTo('program');
+  else { bounce.took(cue.id); takeTo('program'); }
 }
 function retake() {
   var cue = cueById(selectedId);
@@ -1911,7 +1930,9 @@ document.addEventListener('keydown', function (e) {
     arrowup: function () { stepSelection(-1); }, arrowdown: function () { stepSelection(1); } }[key];
   if (!run) return;
   e.preventDefault();
-  run();
+  // One press per key held down, as on the production page: a held SPACE would take and stop over and over.
+  if (e.repeat && key.indexOf('arrow') !== 0) return;
+  run(e);
 });
 
 // ── The log follow: the tally comes from the LOG (never assumed locally), so a second
@@ -1925,8 +1946,11 @@ function applyRow(row) {
   noteRow(row);
   if (!bootLog && typedBack.length) { judgeTyped({ pgm: pgmLive }, row); dropReplaced(); }
   followClock(row);
+  // Played again: it has to be seen up again before it can have taken itself off.
+  if (m.t === 'play' && row.stream !== 'preview') delete seenUp[row.graphic];
   if (m.t !== 'cue') {
-    if (m.t === 'update' || m.t === 'event') paintStack();
+    if (m.t === 'update' || m.t === 'event') paintButtons();
+    cardsMoved();
     return;
   }
   if (row.stream !== 'preview') {
@@ -1943,7 +1967,7 @@ function applyRow(row) {
 // sent, and each imported clock. The poll follows from the head meanwhile, so a slow read holds no
 // live row back; the rows it brought are folded in after the ones read here. A read that failed is
 // not a short log: it goes on from where it stopped until it has reached the head. ──
-var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, sent: {}, stopped: {} }, live: [] };
+var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, sent: {}, bare: Object.create(null), stopped: {} }, live: [] };
 function readBoot(after, head) {
   relayLogWalk(after, function (row) {
     followClock(row);
@@ -2038,6 +2062,7 @@ function noteRelay(answered) {
   if (relayDown === !answered) return;
   relayDown = !answered;
   paintMode();
+  cardsMoved();
   feed(relayDown ? 'The relay is not answering' : 'The relay is answering again');
 }
 function paintMode() {
@@ -2059,6 +2084,7 @@ function poll() {
       reading = null;
       noteRelay(!!(data && data.rows));
       if (!data || !data.rows) return;
+      noteHeard(read.at);
       var log = data.log || 0;
       var changed = (logId && log !== logId) || data.head < cursor;
       if (log !== logId) nameLog(log);
@@ -2070,7 +2096,10 @@ function poll() {
         for (var fk in clocks) if (fk.split('|').length > 2) delete clocks[fk];
         return;
       }
-      for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
+      readingRows = true;
+      try { for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); } }
+      finally { readingRows = false; }
+      takeDrawn();
       if (airMoved) followEvery();
     })
     .catch(function () {
@@ -2139,6 +2168,7 @@ function paint() {
   document.getElementById('live-line').innerHTML = pgmNames.length
     ? 'on air: <b>● ' + esc(pgmNames.join(' · ')) + '</b>'
     : bootLog ? '' : '○ nothing on air';
+  document.getElementById('live-line').title = pgmNames.join(' · ');
   document.getElementById('v-allout').disabled = !relayOk;
   // The toggle's faces, painted from the same decision the key runs.
   var selLive = !!(sel && pgmLive[sel.graphic] === sel.id);
@@ -2159,6 +2189,7 @@ function paint() {
   paintEditor();
   paintStack();
   paintPins();
+  takeDrawn();
 }
 
 // Which cue the FIELDS were built for. paint() runs on every log poll that brings a tally, and rebuilding
@@ -2568,15 +2599,15 @@ function paintEditor() {
   // template literal, and one would end the string mid-page.)
   var events = document.getElementById('editor-events');
   events.innerHTML = '';
-  buttonPaints.editor = [];
-  // A PINNED graphic's controls are its block in the stack above, so nothing is drawn twice.
+  buttonPaints = [];
+  // A PINNED graphic's controls are on its card in the stack above, so nothing is drawn twice.
   if (PINNED.indexOf(cue.graphic) === -1) {
     // As on the production page, a press acts on the cue on the graphic's layer, whichever cue is
     // selected (docs/PLAYOUT_DASHBOARD.md §7b); with none there it is the selected cue's own.
     arrangedInto(events, g, function (e) {
       var on = cueById(layerCue(g.name)) || cue;
       fireEvent(g, on, e, on === cue);
-    }, function () { return buttonContext(g, cue); }, buttonPaints.editor);
+    }, function () { return buttonContext(g, cue); }, buttonPaints);
   }
 }
 
@@ -2605,6 +2636,8 @@ fetch('/relay/ping')
     setInterval(poll, ${RELAY_POLL_MS});
   })
   .catch(function () {
+    relayGone = !relayOk;
+    cardsMoved();
     document.getElementById('mode').textContent = '○ NO RELAY';
     document.getElementById('nolisten').style.display = 'block';
   });

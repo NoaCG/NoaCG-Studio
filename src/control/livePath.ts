@@ -843,6 +843,8 @@ export interface OutputHealth {
    *  (`ReadySummary.lead`): without them its button is a triangle that says nothing. */
   lead?: string;
   leadShort?: string;
+  /** Presses reach an output by its 30 s read only: what the Live dock and the phone page say. */
+  late?: true;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -967,6 +969,7 @@ export function describeOutputHealth(input: {
         show: true,
         lead: `C${late.slice(1)}`,
         leadShort: 'Commands slow',
+        ...(slow.length > 0 ? { late: true as const } : {}),
       };
     }
     return {
@@ -996,6 +999,7 @@ export function describeOutputHealth(input: {
         show: true,
         lead: 'An output closed or left the live channel. If it is still open, commands may arrive up to 30 s late',
         leadShort: 'Commands slow',
+        late: true,
       };
     }
     return {

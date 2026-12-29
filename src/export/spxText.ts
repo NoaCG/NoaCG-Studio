@@ -45,6 +45,15 @@
 // default. Only in a template with the contract's writer: an imported one keeps SPX's behaviour.
 // SPX cannot tell an emptied field from one the graphic got after the item was made: both go empty.
 //
+// A FIGURE (issue #4945). SPX gets a number field as a text field, which keeps what is typed
+// (spxFiles.ts), and the figure is read here as Studio's number boxes read it (control/numberText.ts):
+// 52,3 is 52.3. A text that is no plain figure airs as typed: 1,234 can mean two figures, so it is
+// turned into neither. Only the decimal comma of its single figure becomes a point (`52,3 pts`), for
+// graphics that calculate take a comma for a thousand's mark. The graphic's example and the values a
+// production's cues hold air as they stand until somebody types. Only on a page SPX has played an item
+// on: SPX's Update sends no `epochID`, so one item is enough to know the page is SPX's. In every
+// template: a figure holds no markup, and the text around one stays as SPX sent it.
+//
 // Every SPX-layout package carries it, and so does the CasparCG single file, whose guide says how
 // to play it from SPX. It is always its own script tag at the end of the body, never part of the
 // template's JS, so the import door strips it by its id and a re-exported graphic carries it once:
@@ -58,16 +67,18 @@
 // ES5, for CasparCG 2.3.x's Chromium 71 (SPX can play a template there). Dependency-free, so
 // scripts/spx-text.test.mjs runs it in Node.
 
+import { numberText } from '../control/numberText.ts';
 import type { SpxField, SpxTemplate } from '../model/types';
 
 export const SPX_TEXT_SCRIPT_ID = 'noacg-spx-text';
 
-/** The rule, as one ES5 declaration of the only name it adds: `spxTyped(fields, asText, files, keepsWord, emptiable)`
+/** The rule, as one ES5 declaration of the only name it adds: `spxTyped(fields, asText, files, keepsWord, emptiable, numbers)`
  *  returns a copy of `fields` with SPX's escaping undone once in every string value when `asText`
  *  (the template writes values as text), and in the `files` (filelist field ids) always. SPX's words
  *  for "no file" become empty in the `files`, unless the template reads the word itself
  *  (`keepsWord`) and is not `asText`. In an `asText` template, data from an SPX rundown item also
- *  names the `emptiable` fields SPX left out, as empty. */
+ *  names the `emptiable` fields SPX left out, as empty. In data from SPX, `numbers` (`numberFields`)
+ *  has the fields to read as figures; without it none is. */
 export const SPX_TYPED_JS = `var spxTyped = (function () {
   var CHARS = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039;': "'", '&#92;': '\\\\' };
   function asTyped(value) {
@@ -76,13 +87,24 @@ export const SPX_TYPED_JS = `var spxTyped = (function () {
       .replace(/&(?:amp|lt|gt|quot|#039|#92);/g, function (entity) { return CHARS[entity]; })
       .replace(/<br>/g, '\\n');
   }
-  return function (fields, asText, files, keepsWord, emptiable) {
+  var plainNumber = ${String(numberText)};
+  function figure(value, kept) {
+    if (typeof value !== 'string' || kept.indexOf(asTyped(value)) !== -1) return value;
+    var plain = plainNumber(value);
+    if (plain !== null) return plain;
+    var figures = value.match(/\\d(?:[.,]?\\d|[ \\u00a0\\u202f]\\d{3}(?!\\d))*/g);
+    if (!figures || figures.length !== 1 || !/,\\d+$/.test(figures[0])) return value;
+    plain = plainNumber(figures[0]);
+    return plain !== null && plain.indexOf('.') !== -1 ? value.replace(figures[0], plain) : value;
+  }
+  return function (fields, asText, files, keepsWord, emptiable, numbers) {
     var typed = {}, fromItem = asText && !!fields.epochID;
     for (var key in fields) {
       if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
       var value = fields[key], file = files.indexOf(key) !== -1;
       if (file && (asText || !keepsWord) && (value === 'none' || value === 'undefined')) typed[key] = '';
       else if (!fromItem || value !== 'undefined') typed[key] = asText || file ? asTyped(value) : value;
+      if (numbers && typed[key] && Object.prototype.hasOwnProperty.call(numbers, key)) typed[key] = figure(typed[key], numbers[key]);
     }
     for (var i = 0; fromItem && i < emptiable.length; i++) {
       if (!Object.prototype.hasOwnProperty.call(typed, emptiable[i])) typed[emptiable[i]] = '';
@@ -114,26 +136,38 @@ export function emptiableFields(fields: SpxField[]): string[] {
     .map((f) => f.field);
 }
 
+/** The number fields, each with the values that air as they stand though they are no plain figure:
+ *  the graphic's example and what a production's cues hold (`values`). */
+export function numberFields(fields: SpxField[], values: Record<string, string>[] = []): Record<string, string[]> {
+  return Object.fromEntries(
+    fields
+      .filter((f) => f.ftype === 'number')
+      .map((f) => [f.field, [...new Set([f.value, ...values.map((v) => v[f.field])])].filter((v) => typeof v === 'string' && numberText(v) !== v)]),
+  );
+}
+
 /** The runtime, as the body of a classic script. `fileFields` are the ids of the template's
  *  filelist fields, whose paths are decoded whatever writer the template has. `keepsWord` is
- *  `keepsNoFileWord`, `emptiable` is `emptiableFields`. */
-export function spxTextJs(fileFields: string[] = [], keepsWord = false, emptiable: string[] = []): string {
+ *  `keepsNoFileWord`, `emptiable` is `emptiableFields`, `numbers` is `numberFields`. */
+export function spxTextJs(fileFields: string[] = [], keepsWord = false, emptiable: string[] = [], numbers: Record<string, string[]> = {}): string {
   // JSON inside a script element: no field id may close the tag.
-  const list = (ids: string[]) => JSON.stringify(ids).replace(/</g, '\\u003c');
+  const list = (ids: unknown) => JSON.stringify(ids).replace(/</g, '\\u003c');
   return `/* SPX sends field values HTML-escaped, with a line break as <br>: hand them over as typed. */
 (function () {
   var update = window.update;
   var asText = typeof window.setFieldValue === 'function';
   var FILES = ${list(fileFields)};
-  if (typeof update !== 'function' || (!asText && !FILES.length)) return;
+  if (typeof update !== 'function' || (!asText && !FILES.length && ${!Object.keys(numbers).length})) return;
 ${SPX_TYPED_JS.replace(/^/gm, '  ')}
+  var spx = false;
   window.update = function (data) {
     var fields = data;
     if (typeof data === 'string') {
       try { fields = JSON.parse(data); } catch (e) { return update.apply(this, arguments); }
     }
     if (!fields || typeof fields !== 'object') return update.apply(this, arguments);
-    var typed = spxTyped(fields, asText, FILES, ${keepsWord}, ${list(emptiable)});
+    spx = spx || !!fields.epochID;
+    var typed = spxTyped(fields, asText, FILES, ${keepsWord}, ${list(emptiable)}, spx && ${list(numbers)});
     return update.call(this, typeof data === 'string' ? JSON.stringify(typed) : typed);
   };
 })();`;
@@ -143,7 +177,7 @@ ${SPX_TYPED_JS.replace(/^/gm, '  ')}
 export const SPX_TEXT_JS = spxTextJs();
 
 /** The script tag a package appends to the end of the template's body, after the template's JS. */
-export function spxTextScript(template: Pick<SpxTemplate, 'fields' | 'html' | 'js'>): string {
+export function spxTextScript(template: Pick<SpxTemplate, 'fields' | 'html' | 'js'>, values?: Record<string, string>[]): string {
   const files = template.fields.filter((f) => f.ftype === 'filelist').map((f) => f.field);
-  return `<script id="${SPX_TEXT_SCRIPT_ID}">\n${spxTextJs(files, keepsNoFileWord(template), emptiableFields(template.fields))}\n</script>`;
+  return `<script id="${SPX_TEXT_SCRIPT_ID}">\n${spxTextJs(files, keepsNoFileWord(template), emptiableFields(template.fields), numberFields(template.fields, values))}\n</script>`;
 }

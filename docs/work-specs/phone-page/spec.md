@@ -77,6 +77,8 @@ Derived choices, all reversible.
   return the page says "Out not confirmed" until the air is known. A copy already on its way can still land.
 - D11. Offline: every button is off. Online but the air not heard yet: Play and card buttons are off, Out
   (last heard on air) and All out stay. One line in a place of fixed size says why. Nothing is queued.
+- D11b. An output that is not on the live channel gets presses up to 30 seconds late: the same line says
+  "Commands slow" in amber, after anything that went wrong and before a press that went well (#4981).
 - D12. Way in: on the computer, Setup > Links gets "Phone" with a link to copy (no QR code yet). The
   phone asks for the usual NoaCG sign-in. The link gives nobody access; rights are the production's own.
 - D13. Not published: the page says "Publish the show on the computer first."
