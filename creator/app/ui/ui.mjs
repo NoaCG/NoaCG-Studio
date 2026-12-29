@@ -161,6 +161,7 @@ const ENDS = {
 const NOT_RUN = {
   studio: 'noacg.studio could not be reached',
   browser: 'Google Chrome or Microsoft Edge was not found. Install one of them',
+  blocked: 'Google Chrome or Microsoft Edge could not start. Restart the computer',
   old: 'noacg.studio needs a newer version of Creator',
   slow: 'the check took too long',
 };

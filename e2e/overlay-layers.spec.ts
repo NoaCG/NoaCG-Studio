@@ -303,6 +303,8 @@ test('no notice at the foot covers a Take or an Out on a page that runs a show (
     }
     for (const [width, height] of [[360, 664], [390, 844], [844, 360], [900, 700], [1024, 600], [1366, 768]]) {
       await page.setViewportSize({ width, height });
+      // The page gives the notice its room at the new size one frame later.
+      await drawn(page);
       for (const verb of ['verb-take', 'verb-out', 'verb-out-all']) await expect(page.getByTestId(verb)).toBeVisible();
       expect(await covered(page, '[data-testid=verb-take], [data-testid=verb-next], [data-testid=verb-out], [data-testid=verb-out-all]'), `${width} px, save notice ${saveNotice}`).toEqual([]);
       if (!saveNotice) continue;
@@ -320,6 +322,8 @@ test('no notice at the foot covers a Take or an Out on a page that runs a show (
     await expect(page.locator(root)).toBeVisible();
     for (const [width, height] of [...(route === 'dock' ? [[80, 500], [149, 500]] : []), [300, 700], [390, 664], [1024, 600], [1366, 768]]) {
       await page.setViewportSize({ width, height });
+      // The page gives the notice its room at the new size one frame later.
+      await drawn(page);
       // The dock and a narrow or low Operate scroll as one page: what is under the warning scrolls clear
       // of it. The phone page has no buttons for an unpublished show; e2e/configured/phone-page.spec.ts
       // checks those.

@@ -2089,7 +2089,7 @@ test('an event goes at once with the ON-AIR cue as typed, moves an adjusted figu
   assert.deepEqual(r.log, [['send', 'Score:event']]);
   assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'both', payload: { answer: 'typed' } });
   r.sends[0].answer.resolve({ ...noneLeft });
-  await pressing;
+  assert.deepEqual(await pressing, { outcome: 'accepted', sent: { answer: 'typed' } }, 'and says what it sent');
   assert.equal(r.flushes.length, 1, 'the save starts once the send is answered');
   assert.deepEqual(r.log.filter(([k]) => k === 'writeLive'), [], 'the figure waits for the press\'s own save');
   r.flushes[0].resolve();

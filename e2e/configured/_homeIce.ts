@@ -62,8 +62,9 @@ export async function publishHomeIce(page: Page, bound = false) {
   return show;
 }
 
-export async function openOutput(browser: Browser, slug: string): Promise<Page> {
+export async function openOutput(browser: Browser, slug: string, prepare?: (air: Page) => Promise<void>): Promise<Page> {
   const air = await (await browser.newContext()).newPage();
+  await prepare?.(air);
   await air.goto(`/output?production=${encodeURIComponent(slug)}`);
   await expect.poll(async () => { const r = await readyOf(air); return !!r && r.of > 0 && r.n === r.of; }, { timeout: 60_000 }).toBe(true);
   // Until its channel is up it reads the log every 30 s, so a press shows that late: the first show on a
