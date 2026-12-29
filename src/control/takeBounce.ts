@@ -4,6 +4,7 @@
 // 2026-11-30). This remembers what this page last took and when; the dispatcher ignores a CLICK
 // that would take that same cue or folder off within TAKE_BOUNCE_MS. Keys and panels never bounce.
 // A button that something ELSE turned is ./takeTurned.ts.
+// The exported controller carries its source (`TAKE_BOUNCE_PAGE_JS`), so it reads nothing outside itself.
 // Runs in Node (scripts/verb-dispatch.test.mjs).
 
 /** Longer than any double-click (60-70 ms on air, the OS default tops out near 500 ms but a
@@ -25,3 +26,6 @@ export function takeBounce(now: () => number, windowMs = TAKE_BOUNCE_MS): TakeBo
     justTook: (target) => last !== null && last.target === target && now() - last.at < windowMs,
   };
 }
+
+/** `takeBounce` as a page's script declares it: the exported controller's copy. */
+export const TAKE_BOUNCE_PAGE_JS = `var takeBounce = (${String(takeBounce)});`;
