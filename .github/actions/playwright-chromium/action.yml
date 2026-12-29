@@ -101,8 +101,8 @@ runs:
           echo "ok=false" >> "$GITHUB_OUTPUT"
         fi
 
-    # `timeout` + a status check rather than a step-level `timeout-minutes` / `continue-on-error`,
-    # because composite actions support neither on their own steps. The effect is the one that
+    # `timeout` + a status check rather than a step-level `timeout-minutes`, because composite
+    # actions do not support that on their own steps. The effect is the one that
     # matters: a stalled mirror costs three minutes and a warning in the log instead of the
     # job's entire budget and a red gate. If Chromium really is missing something, Playwright
     # says so by name when it launches - a far clearer failure than a silent 20-minute hang.
