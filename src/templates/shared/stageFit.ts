@@ -83,6 +83,7 @@ export const STAGE_DRAWN_JS = `// THE ROOM IS MEASURED FROM THE DESIGN'S OWN WOR
 var stageDrawn = [];             // every panel as the design drew it
 var stageHeld = null;            // the calibration still owed, while the graphic is not shown
 var stageMeasuring = false;      // a calibration is running
+var STAGE_STEADY = '[data-stage-strip]';   // the panels that keep their height whatever they say
 var STAGE_KEPT = ['room', 'fill', 'selfh', 'selffill'];
 var STAGE_PINS = ['fontSize', 'maxWidth', 'height', 'minHeight', 'paddingBottom', 'whiteSpace', 'overflowWrap', 'textAlign', 'display', 'webkitBoxOrient', 'webkitLineClamp'];
 
@@ -254,8 +255,34 @@ function stageGoOn(moving) {
   });
 }
 
+// THE PANEL IS AS TALL AS ITS WORDS NEED, up to the room it was drawn with. The lines at their drawn
+// size, and the empty ones, let their height go; when that makes the panel lower by more than a
+// rebuilt row's few pixels it stays so, and otherwise everything keeps the height it had. A line that
+// had to get smaller keeps its room, and the panels in STAGE_STEADY keep their height.
+function stageGiveRowsBack() {
+  if (!stageCalibrated || stageMeasuring) return;
+  stageFitBoxes().forEach(function (box) {
+    var held = parseFloat(box.style.minHeight);
+    if (!held || (box.matches && box.matches(STAGE_STEADY))) return;
+    var pinned = [].slice.call(box.querySelectorAll('[data-stage-room], [data-stage-selfh]')).filter(function (el) { return el.style.height; });
+    var free = pinned.filter(function (el) { return !el.style.fontSize || !(el.textContent || '').trim(); });
+    var heights = free.map(function (el) { return el.style.height; });
+    free.forEach(function (el) { el.style.height = ''; });
+    box.style.minHeight = '';
+    if (stageLayoutHeight(box, window.getComputedStyle(box)) > held - STAGE_FIT_FLOOR_PX / 2) {
+      free.forEach(function (el, i) { el.style.height = heights[i]; });
+      box.style.minHeight = held + 'px';
+      return;
+    }
+    // A tile as tall as the panel was goes down with it.
+    pinned.forEach(function (el) { if (el.offsetHeight > box.clientHeight) el.style.height = ''; });
+  });
+}
+
 // Runs the calibration once the document is ready and the fonts its text asked for are in.
 function stageWhenReady(calibrate) {
+  var holdHeight = holdStageHeight;
+  holdStageHeight = function () { holdHeight(); stageGiveRowsBack(); };
   var parsed = document.readyState !== 'loading', early = false;
   function measure() {
     if (!parsed) { early = true; return; }   // no body yet: there is nothing to measure
