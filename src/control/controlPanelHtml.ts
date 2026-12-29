@@ -19,7 +19,7 @@
 // graphic is just a show of one — renderControlPanelHtml wraps the same page builder.
 
 import type { SpxField } from '../model/types';
-import type { FieldDescriptor } from '../model/fieldModel';
+import type { FieldDescriptor, ListReading } from '../model/fieldModel';
 import {
   arrangeControls,
   continueEvents,
@@ -42,20 +42,23 @@ import { pickOptions, type PickGroup } from './liveControls';
 import { clockSpecFromHtml, countdownTargetField, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
 import { clockSettingFields } from './airState';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { NUMBER_COMMA_PAGE_JS } from './numberComma';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { machineToFollow, type FollowedMachine } from './machineFollow';
 import { machineForPage, RELAY_FOLLOW_PAGE_JS } from './relayFollow';
 import { isImageAsset } from '../assets/assetUtils';
-import { listColumns } from './listTable';
+import { listColumns, listShape } from './listTable';
+import { linkedFields, withListShapes } from './listShapes';
 import { orderRuleOf, type OrderRule } from './listOrder';
 import { clearedCells, fieldTable, tableCells, type FieldTable } from './fieldTable';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
+import { NAME_BOX_PAGE_CSS, NAME_BOX_PAGE_JS } from './litNamesPageJs';
 
-interface EmittedControl extends FieldDescriptor {
+interface EmittedControl extends Omit<FieldDescriptor, 'list'> {
   value: string;
   /** A list box drawn as a table (`listTable.ts`): its columns, and whether it has a Clear all: not where
    *  a button sends the list as it stands. `order` is the rule its graphic declares for it (`listOrder.ts`). */
-  list?: { columns: string[]; clears: boolean; order?: OrderRule };
+  list?: { columns: string[]; clears: boolean; order?: OrderRule; reading?: ListReading; headings?: string };
 }
 
 interface EmittedImage {
@@ -169,15 +172,21 @@ function emitArrangement(
 }
 
 /** The descriptors + their current values, serialized into the page's generic renderer. */
-function emitControls(fields: SpxField[], events: ControlButton[], html: string): EmittedControl[] {
+function emitControls(fields: SpxField[], events: ControlButton[], html: string, js: string): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
-  return withPressMins(fieldDescriptors(fields), events).map((d) => {
-    const columns = listColumns(d);
+  return linkedFields(withListShapes(withPressMins(fieldDescriptors(fields), events), { html, js }), (key) => byId.get(key)?.value).map((descriptor) => {
+    const { list: shape, ...d } = descriptor;
+    // Under headings of its own a list is a table as soon as they name columns, so it is emitted as one without.
+    const named = listColumns(descriptor);
+    const columns = named ?? (shape?.headings ? [] : null);
+    const { reading, headings } = listShape(descriptor) ?? (!named && columns ? shape : undefined) ?? {};
     const order = columns && orderRuleOf(html, d.key, columns);
     return {
       ...d,
+      // The page reads its list itself, as it stands there.
+      ...(d.names ? { names: { ...d.names, text: '' } } : {}),
       value: byId.get(d.key)?.value ?? '',
-      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events), ...(order ? { order } : {}) } } : {}),
+      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events), ...(order ? { order } : {}), ...(reading ? { reading } : {}), ...(headings ? { headings } : {}) } } : {}),
     };
   });
 }
@@ -218,7 +227,7 @@ export function emitGraphic(
       };
     });
   const moreClocks = declaredClocksFromHtml(template.html ?? '');
-  const controls = emitControls(template.fields, events, template.html ?? '');
+  const controls = emitControls(template.fields, events, template.html ?? '', template.js);
   const table = fieldTable(controls);
   const clock = clockSpecFromHtml(template.html ?? '', template.js);
   // Which presses it refuses (#4570): only a clock turns a refused one into a wrong time on air.
@@ -380,7 +389,7 @@ function renderPanelPage(title: string, graphics: EmittedGraphic[]): string {
   .thumb { width:40px; height:40px; object-fit:contain; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
   .nolisten { display:none; max-width:680px; margin:14px auto 0; padding:12px 16px; border:1px solid #8a4a2a; border-radius:10px; background:#2d1c12; color:#f0c9a8; font-size:13px; line-height:1.5; }
   .nolisten strong { color:#f5d8bd; }
-${FIELD_TABLE_PAGE_CSS}</style>
+${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}</style>
 </head>
 <body>
 <header>
@@ -483,7 +492,8 @@ ${RELAY_FOLLOW_PAGE_JS}
 var refusals = relayFollowers(GRAPHICS);
 relayReady.push(refusals.start);
 ${ADJUSTED_VALUE_PAGE_JS}
-${FIELD_TABLE_PAGE_JS}
+${NUMBER_COMMA_PAGE_JS}
+${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 function el(tag, attrs, kids) {
   var e = document.createElement(tag);
@@ -641,7 +651,7 @@ GRAPHICS.forEach(function (g) {
     for (var k in empty) {
       if (state[k] === empty[k]) continue;
       cleared[k] = cleared[k] === undefined ? state[k] : lists[k] ? takenList(lists[k], cleared[k], state[k]) : cleared[k];
-      state[k] = empty[k];
+      setText(k, empty[k]);
       any = true;
     }
     if (!any) return;
@@ -658,7 +668,7 @@ GRAPHICS.forEach(function (g) {
   }
   function undoTable(empty) {
     if (holds(function () { undoTable(empty); })) return;
-    for (var k in empty) if (cleared[k] !== undefined) { state[k] = lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]; delete cleared[k]; }
+    for (var k in empty) if (cleared[k] !== undefined) { setText(k, lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]); delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
     keepWaiting();
@@ -686,8 +696,18 @@ GRAPHICS.forEach(function (g) {
     held = false;
     paintStaged();
   }
-  function onChange(field, value, waits) {
+  // An edit of a list takes the box that names a row of it along (litNames.ts).
+  function setText(field, value) {
+    var was = state[field];
     state[field] = value;
+    g.controls.forEach(function (c) {
+      if (!c.names || c.names.list !== field) return;
+      state[c.key] = litBoxes.follow(g.channel + ':' + c.key, String(was || ''), String(value || ''), String(state[c.key] || ''), c.names.reading, onAirHere());
+      if (repaint[c.key]) repaint[c.key]();
+    });
+  }
+  function onChange(field, value, waits) {
+    setText(field, value);
     if (turns.length > 0 && !inTurn) typedAt[field] = ++typing;
     if (!lists[field]) delete cleared[field];
     if (sendsAsTyped() && !waits) { press(sendTyped); return; }
@@ -941,6 +961,8 @@ GRAPHICS.forEach(function (g) {
     keepWaiting();
   }
 
+  // The lists whose columns another field names, by that field (headedBox).
+  var followers = {};
   function buildControl(c) {
     // The box carries its key and a hidden TOO LONG mark, painted by paintOverflow() below —
     // rebuilding a control to show a warning would take the focus out of the box being typed
@@ -981,23 +1003,31 @@ GRAPHICS.forEach(function (g) {
       var kids = [minus, input, plus];
       if (c.step == null) kids.push(stepWrap);
       wrap.appendChild(el('div', { class: 'row' }, kids));
-    } else if (c.list) {
-      var list = listTable({
-        columns: c.list.columns, text: v || '', order: c.list.order, orderKey: g.channel + ':' + c.key,
-        changed: function (text, waits) { onChange(c.key, text, waits); },
-        left: function () { rowLeft(c.key); },
-        clear: c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undo: undoOf(emptiedList(c, v))
-      });
-      repaint[c.key] = function () { list.paint(state[c.key] || ''); };
-      wrap.appendChild(list.element);
     } else if (c.kind === 'lines') {
-      var ta = el('textarea', { placeholder: 'one entry per line' });
-      ta.value = v || '';
-      ta.oninput = function () { onChange(c.key, ta.value); };
-      // An ⚡ event that ADDS a line to this list (a puzzle's Reveal letter) or takes one back
-      // writes the state and asks the box to repaint, exactly as a number's adjust does.
-      repaint[c.key] = function () { ta.value = state[c.key] || ''; };
-      wrap.appendChild(ta);
+      var drawLines = function () {
+        if (c.list && c.list.columns.length > 0) {
+          var list = listTable({
+            columns: c.list.columns, reading: c.list.reading, text: state[c.key] || '', order: c.list.order, orderKey: g.channel + ':' + c.key,
+            changed: function (text, waits) { onChange(c.key, text, waits); },
+            left: function () { rowLeft(c.key); },
+            clear: c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undo: undoOf(emptiedList(c, state[c.key]))
+          });
+          repaint[c.key] = function () { list.paint(state[c.key] || ''); };
+          return list.element;
+        }
+        var ta = el('textarea', { placeholder: 'one entry per line' });
+        ta.value = state[c.key] || '';
+        ta.oninput = function () { onChange(c.key, ta.value); };
+        // An ⚡ event that ADDS a line to this list (a puzzle's Reveal letter) or takes one back
+        // writes the state and asks the box to repaint, exactly as a number's adjust does.
+        repaint[c.key] = function () { ta.value = state[c.key] || ''; };
+        return ta;
+      };
+      if (c.list && c.list.headings) {
+        var headed = headedBox(c, function () { return state[c.list.headings]; }, drawLines);
+        followers[c.list.headings] = headed.follow;
+        wrap.appendChild(headed.element);
+      } else wrap.appendChild(drawLines());
     } else if (c.kind === 'select') {
       var opts = c.options || [];
       // The in-app control's rule, kept in step: a SHORT constrained choice (a quiz's A/B/C/D)
@@ -1059,6 +1089,10 @@ GRAPHICS.forEach(function (g) {
       paint(isel.value || v);
       isel.onchange = function () { paint(isel.value); onChange(c.key, isel.value); };
       wrap.appendChild(el('div', { class: 'row' }, [isel, img]));
+    } else if (c.names) {
+      var names = nameBox(c, g.channel + ':' + c.key, function () { return String(state[c.names.list] || ''); }, function () { return String(state[c.key] || ''); }, function (value) { onChange(c.key, value); }, holds);
+      repaint[c.key] = names.paint;
+      wrap.appendChild(names.element);
     } else {
       var t = el('input', { type: 'text' });
       // THE CLOCK FIELD HOLDS THE WIRE VALUE, which while the clock runs carries its origin
@@ -1078,6 +1112,7 @@ GRAPHICS.forEach(function (g) {
       // too; the clock box is repainted by its own verbs and keeps its plain-time reading.
       if (!isClock) repaint[c.key] = function () { t.value = state[c.key] || ''; };
       wrap.appendChild(t);
+      tellFollower(wrap, c.key, repaint, followers);
     }
     return wrap;
   }

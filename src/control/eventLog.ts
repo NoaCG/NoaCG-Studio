@@ -17,6 +17,7 @@ import { END_WORDS, countText, readWireArm } from './cueAuto';
 import { readVoteMark } from './voteMark';
 import { ografStepWords, readOgrafStep } from './ografSteps';
 import { cyrb53 } from './payloadVersion';
+import { readEnds } from './folderEnds';
 
 /** One readable line of the log. `at` is null when the row's time is genuinely unknown. */
 export interface LogEntry {
@@ -81,6 +82,8 @@ export function describeLogRow(
   eventLabel?: (graphic: string, event: string) => string | null,
 ): LogEntry | null {
   const msg = row.msg;
+  // Sent to a graphic that was off, so that a folder on another page sends it no more.
+  if (readEnds(msg)?.idle) return null;
   const { snd, src } = msg as { snd?: { i?: unknown; at?: unknown }; src?: unknown };
   const base = { id: row.id, at: row.created_at ?? null, graphic: row.graphic, ...(snd ? { press: `${snd.i}|${snd.at}` } : src ? {} : { press: '' }) };
   switch (msg.t) {

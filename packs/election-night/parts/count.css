@@ -1,0 +1,13 @@
+/* ── The corner ── */
+.@-box { position: absolute; right: 96px; top: 54px; display: flex; align-items: stretch; justify-content: flex-end; max-width: 1500px; }
+.@-left { display: flex; align-items: center; padding: S(11) S(26) S(11) S(20); }
+.@-meter { display: flex; align-items: center; }
+.@-dial { width: S(42); height: S(42); }
+.@-figure { font-size: Z(32); margin-left: S(14); line-height: 1.3; }
+.@-meter + .@-mask { margin-left: S(12); }
+.@-words { font-size: Z(27); font-weight: 600; line-height: 1.3; }
+.@-right { display: flex; align-items: center; padding: S(11) S(34) S(11) S(24); border-radius: 0 S(32) S(32) 0; }
+.@-right.is-empty { display: none; }
+.@-status { font-size: Z(27); font-weight: 800; line-height: 1.3; }
+.@-left .@-mask { max-width: 640px; }
+.@-right .@-mask { max-width: 520px; }

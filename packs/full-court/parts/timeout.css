@@ -1,0 +1,11 @@
+.P { left: 0; bottom: 262px; width: 1920px; height: 124px; }
+.P-box { position: absolute; left: 0; top: 0; width: 1920px; height: 124px; display: flex; justify-content: center; align-items: stretch; }
+.P-word, .P-team { display: flex; align-items: center; }
+.P-word { border-radius: S(62) 0 0 S(62); padding: 0 S(40) 0 S(52); }
+.P-team { border-radius: 0 S(62) S(62) 0; padding: 0 S(60) 0 S(40); }
+.P-word.is-empty, .P-team.is-empty { display: none; }
+.P-word.is-empty + .P-team { border-radius: S(62); padding-left: S(60); }
+.P-word.is-alone { border-radius: S(62); padding-right: S(60); }
+.P-mask { max-width: 660px; }
+.P-text, .P-name { font-size: Z(72); font-weight: 900; line-height: 1.1; }
+.P-bars { flex: none; width: S(38); height: S(52); margin-right: S(28); border-left: S(13) solid currentColor; border-right: S(13) solid currentColor; }

@@ -63,6 +63,11 @@ execute (V8 function coverage, `e2e/_trace.ts`), and lands the result as
 `scripts/e2e-traced.json` through a bot pull request (`bot/e2e-traced`, regenerated and
 force-pushed each night, never merged by hand). `scripts/e2e-traced.mjs` has the mechanism.
 
+A pull request that changes the browser tests or the recorder also runs with the recorder on, and
+so does main's second run of a failed spec (`recordsBeforeLanding`). Its record is thrown away: the
+point is that a test the recorder cannot follow is red before it lands. The tests take 8 to 10%
+longer.
+
 The planner adds the specs the map names for a changed file to those the headers name. It never
 removes one, and it never makes an unknown file look mapped: an unmapped path still escalates.
 

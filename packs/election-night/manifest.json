@@ -1,0 +1,42 @@
+{
+  "name": "Election Night",
+  "description": "A whole election evening: a countdown until the polls close, results with the change from last time, gains and losses, seats in the hall, parties together, districts, candidates, turnout, a strip and a corner mark for the count, names and headlines. The percentages are worked out from the votes, and one sheet fills everything.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "countdown", "name": "Countdown", "type": "starting-soon", "layer": 40 },
+    { "slug": "results", "name": "Results", "type": "infographic", "layer": 40 },
+    { "slug": "gains", "name": "Gains and losses", "type": "infographic", "layer": 40 },
+    { "slug": "seats", "name": "Seats", "type": "infographic", "layer": 40 },
+    { "slug": "majority", "name": "Parties together", "type": "infographic", "layer": 40 },
+    { "slug": "strip", "name": "Results strip", "type": "infographic", "layer": 10 },
+    { "slug": "count", "name": "Count", "type": "infographic", "layer": 30 },
+    { "slug": "district", "name": "District", "type": "infographic", "layer": 18 },
+    { "slug": "candidate", "name": "Candidate", "type": "lower-third", "layer": 20 },
+    { "slug": "turnout", "name": "Turnout", "type": "lower-third", "layer": 20 },
+    { "slug": "name", "name": "Name", "type": "lower-third", "layer": 20 },
+    { "slug": "headline", "name": "Headline", "type": "lower-third", "layer": 20 }
+  ],
+  "cues": [
+    { "graphic": "Countdown", "label": "Countdown" },
+    { "graphic": "Results", "label": "Results" },
+    { "graphic": "Gains and losses", "label": "Gains and losses" },
+    { "graphic": "Seats", "label": "Seats" },
+    { "graphic": "Parties together", "label": "Parties together" },
+    { "graphic": "Results strip", "label": "Results strip" },
+    { "graphic": "Count", "label": "Count" },
+    { "graphic": "District", "label": "District" },
+    { "graphic": "Candidate", "label": "Candidate" },
+    { "graphic": "Turnout", "label": "Turnout" },
+    { "graphic": "Name", "label": "Name" },
+    { "graphic": "Headline", "label": "Headline" }
+  ],
+  "pins": [
+    { "graphic": "Count" },
+    { "graphic": "Results strip" }
+  ],
+  "publish": [
+    "election-night-sheet-empty.xlsx",
+    "election-night-sheet-example.xlsx",
+    "HOW-TO.md"
+  ]
+}

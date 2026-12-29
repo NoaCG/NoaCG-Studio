@@ -1,0 +1,11 @@
+.quote { position: absolute; left: 120px; bottom: 108px; width: 1680px; opacity: 0; }
+.quote-box { position: relative; display: flex; width: -moz-fit-content; width: fit-content; max-width: 1560px; margin: 0 auto; text-align: center; }
+.quote-drape { flex: none; width: S(92); margin-bottom: S(-22); }
+.quote-panel { position: relative; min-width: S(420); padding: S(40) S(72) S(42); }
+.quote-line { margin-left: auto; margin-right: auto; }
+.quote-cover { top: 0; bottom: S(-22); left: 0; width: 50.1%; }
+.quote-cover2 { left: auto; right: 0; transform-origin: 100% 50%; }
+.quote-text { font-size: Z(76); font-weight: 800; line-height: 1.12; letter-spacing: -0.012em; }
+.quote-who { font-size: Z(40); font-weight: 800; line-height: 1.25; margin-top: S(22); }
+.quote-where { color: var(--text-dim); font-size: Z(33); font-weight: 600; line-height: 1.3; }
+.quote-text.is-empty + .quote-who { margin-top: 0; }

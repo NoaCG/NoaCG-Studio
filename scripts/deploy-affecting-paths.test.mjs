@@ -97,6 +97,9 @@ test('documentation, contracts, tooling and tests are not', () => {
     '.claude/rules/everywhere.md',
     'supabase/migrations/0052_x.sql',
     'cli/scripts/build-skill.mjs',
+    'creator/app/main.mjs',
+    'creator/package.json',
+    'companion-module/src/main.ts',
     'LICENSE',
   ]) {
     assert.equal(affectsDeployment(file), false, `${file} must not trigger a build`);
@@ -129,6 +132,20 @@ test('the Bridge files the bundle holds are named, and none of them needs Node',
     assert.doesNotMatch(read(file), /from 'node:|\bBuffer\.|\bprocess\.\w/, `${file} runs in a browser too`);
   }
   assert.equal(affectsDeployment('cli/src/playout/server.ts'), false);
+});
+
+test('nothing the site is built from reads NoaCG Creator or the Companion module', () => {
+  // Both folders are denied. The day the site imports or copies a file of theirs, a change to it would never go live.
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'src', 'api', 'player-host', 'render-worker', 'packs', '*.html', 'vite.config.ts', 'package.json', 'vercel.json', ...DEPLOY_AFFECTING_SCRIPTS],
+    { cwd: root, encoding: 'utf8', windowsHide: true }).split('\n').filter((file) => /\.(ts|tsx|mjs|cjs|js|json|html|css)$/.test(file) && affectsDeployment(file));
+  assert.ok(files.length > 500 && files.includes('vite.config.ts'), `expected the site's own files, got ${files.length}`);
+  // A path into the folder, in quotes or relative; not the word in a sentence and not a link to it on GitHub.
+  const path = /(?:['"`(]|(?:\.{1,2}\/)+)(?:creator|companion-module)\/[\w.*-]/;
+  const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/https?:\/\/\S+/g, '');
+  const readers = files.filter((file) => file !== 'scripts/deploy-affecting-paths.mjs' && statSync(join(root, file), { throwIfNoEntry: false }) && path.test(code(readFileSync(join(root, file), 'utf8'))));
+  assert.deepEqual(readers, [], 'reads a folder whose changes build no site (NEVER_DEPLOYED_DIRS)');
+  for (const line of ["import x from '../../creator/src/a.mjs'", "readFileSync('companion-module/src/a.ts')"]) assert.match(line, path);
 });
 
 test('scripts/ is denied except the ones build:vercel runs', () => {

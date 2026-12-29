@@ -9,8 +9,8 @@ import type { BindingEntry, OfferedValue, ProductionBindings } from '../model/pr
 import { ownReaderHolds } from '../model/ownReaderHolds';
 import { preparedMessageField, ownSheetGraphics, type Show } from '../model/shows';
 import { collectionFields } from '../model/productionData';
+import { pressedFields } from './cellWords';
 import { fieldDescriptors } from './controlModel';
-import { pressedFields } from './cueTyping';
 import { fillMatches } from './fillMore';
 import { KIT_SHEETS, type KitSheet } from './kitSheets';
 import { fieldValue } from './sheetSource';
@@ -55,7 +55,7 @@ export function sheetView(show: Show): SheetView {
 }
 
 /** Spaces beside a "|" and empty lines at the end of a list are nothing a graphic shows. */
-const plainText = (d: FieldDescriptor, text: string): string =>
+export const plainText = (d: FieldDescriptor, text: string): string =>
   d.kind === 'lines' ? text.replace(/\r\n?/g, '\n').replace(/[ \t]*\|[ \t]*/g, '|').replace(/[ \t]+$/gm, '').replace(/\n+$/, '') : text;
 
 /** What a workbook with these rows would fill and change. `holds` false only names, before a file is read. */
@@ -100,14 +100,14 @@ export function planSheet(view: SheetView, offered: readonly OfferedValue[], nam
 /** Whether two lists are the same promise. */
 export const samePlan = (a: SheetPlan, b: SheetPlan): boolean => JSON.stringify([a.entries, a.changes]) === JSON.stringify([b.entries, b.changes]);
 
-/** The kit workbook made for this production's graphics, or null: none names two of them, two name as
- *  much, or a graphic follows a sheet or a file already. */
+/** The kit workbook made for this production's graphics, or null: none names two of them in four rows or more ("Name"
+ *  and "Title" are in every other production too), two name as much, or a graphic follows a sheet or a file already. */
 export function kitSheetFor(show: Show): KitSheet | null {
   if ((show.sources ?? []).some((s) => s.kind === 'sheet' || s.kind === 'file')) return null;
   const view = sheetView(show);
   const found = KIT_SHEETS.map((kit) => {
     const plan = planSheet(view, kit.rows.map((label) => ({ path: `file.kit.values.${label}`, label, sample: '' })), true);
-    return { kit, fields: plan.fills.length > 1 ? plan.entries.length : 0 };
+    return { kit, fields: plan.fills.length > 1 && new Set(plan.entries.map((e) => e.path)).size > 3 ? plan.entries.length : 0 };
   }).sort((a, b) => b.fields - a.fields);
   return found[0].fields > found[1].fields ? found[0].kit : null;
 }

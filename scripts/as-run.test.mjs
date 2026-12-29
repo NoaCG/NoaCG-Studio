@@ -92,3 +92,9 @@ test('the time carries its offset', () => {
   assert.match(asRunTime(at()), /^2026-12-2[45] \d\d:\d\d:00 [+-]\d\d:\d\d$/);
   assert.equal(asRunTime(undefined), '');
 });
+
+test('the Out an All out sends to a graphic that was off is not a line; one that took something off is (#4862)', () => {
+  const ends = (n, graphic = 'Name') => [row({ t: 'stop', ends: { of: 'all', id: 'p', idle: true }, ...snd(n) }, graphic), row({ t: 'cue', cue: null, ends: { of: 'all', id: 'p', idle: true }, ...snd(n) }, graphic)];
+  assert.deepEqual(read(ends(1)), []);
+  assert.deepEqual(read([...take(1), ...ends(2), ...ends(3)]).map((l) => l.Action), ['Take', 'Out']);
+});

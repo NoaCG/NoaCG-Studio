@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 // NO OLD-EDITOR IMPORT, on purpose (owner, 2026-09-24). The old code editor (AppShell) was closed
 // then and deleted on 2026-10-17; nothing here may pull an editor shell (and Monaco behind it)
 // into the bundle every visitor downloads except the two surfaces below.
 import EditorFoundation from './components/editorFoundation/EditorFoundation';
 import AccountAuthoringGate from './components/AccountAuthoringGate';
+import OtherPageLoad from './components/draw/OtherPageLoad';
 import VideoAppShell from './components/video/VideoAppShell';
 import SendIn from './showchat/SendIn';
 import OldControlLink from './components/OldControlLink';
@@ -36,12 +37,16 @@ import { arrivingRecoveryLink, isRecoveryRequestUrl } from './backend/recoveryLi
 import { useDocKindStore } from './store/docKindStore';
 import { useTemplateStore } from './store/templateStore';
 import { parseRoute, useRouter, type Route } from './app/router';
+import { loadedToDraw } from './app/drawHash';
 import { practised } from './model/practicePage';
 import { RouteTitle } from './app/pageTitle';
 import { raiseStorageAlert } from './store/storageAlert';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import StorageHealthNotice from './components/StorageHealthNotice';
 import AccountSaveNotice from './components/AccountSaveNotice';
+
+const DrawPage = lazy(() => import('./components/draw/DrawPage'));
+const PictureWindow = lazy(() => import('./components/draw/PictureWindow'));
 
 /** The production page's own fault (components/PanelBoundary): the outputs never depend on this page. */
 const productionPage = (key: string, page: ReactNode) => (
@@ -337,7 +342,8 @@ export default function App() {
       raiseStorageAlert({
         action: 'Saving to this browser',
         error: detail?.message ?? 'Your work could not be saved to browser storage.',
-        outcome: 'Your work is still open here — export it or free some room, then save again.',
+        outcome: 'Your work is still open here. Export it or free some room, then save again.',
+        background: true,
       });
       // The topbar must not keep reading "Saved" for a write that did not land.
       const s = useTemplateStore.getState();
@@ -394,6 +400,11 @@ export default function App() {
     return <PasswordRecoveryPage />;
   }
 
+  // DRAW ON A PICTURE, instead of the studio: a mixer shows the picture window to viewers, so none of
+  // the app's notices or dialogs may mount beside it (docs/work-specs/draw-on-picture/spec.md R12).
+  if ((route.view === 'draw') !== loadedToDraw) return <OtherPageLoad />;
+  if (route.view === 'draw') return <Suspense fallback={null}>{route.picture ? <PictureWindow /> : <DrawPage />}</Suspense>;
+
   // Routed surfaces: Home, a saved graphic's control panel, a production's page, the video
   // workspace and the new editor, all open to everyone, with no login wall (Era 5.6). Account
   // features (cloud sync, community, AI) gate themselves via useAuthState and the on-demand
@@ -434,6 +445,8 @@ export default function App() {
     : route.view === 'dock' ? (isBackendConfigured() ? <DockHome /> : <HomePage key="home" route={{ view: 'home', section: 'productions' }} />)
     // OPERATE is the production page drawn for running the show from its scenes, with its own key.
     : route.view === 'operate' ? productionPage(`operate:${route.id}`, <ProductionPage id={route.id} operate />)
+    // THE PHONE PAGE is the production page drawn for a phone, with its own key.
+    : route.view === 'phone' ? productionPage(`phone:${route.id}`, <ProductionPage id={route.id} phone />)
     // THE MULTIVIEW TAB is a watcher, not the production page (obs-scene-operations AC-6).
     : route.view === 'multiview' ? <MultiviewPage key={`multiview:${route.id}`} id={route.id} />
     // A join link's SURFACE is Home - the dialog itself mounts below, with the app-level
@@ -484,19 +497,21 @@ export default function App() {
           reload (components/teams/TeamSync.tsx). Nothing at all offline or signed out. */}
       <TeamSync />
       <ExportWindow />
-      {/* A failed write to browser storage is announced HERE, not by whichever surface hit it:
-          the wizard closes itself the moment a create replaces the route, so an inline message
-          would unmount before it could be read (the "add to production dumps you in the canvas"
-          defect). */}
-      <StorageAlertDialog />
-      {/* Not over the Live dock (OS6), Operate or a production: it would cover their Take and Out
-          buttons. It asks again on Home, and Settings keeps the choice. */}
-      {route.view !== 'dock' && route.view !== 'operate' && route.view !== 'production' && <AnalyticsConsentBanner />}
+      {/* Not over the Live dock (OS6), Operate, the phone page or a production: it would cover their Take and
+          Out buttons. It asks again on Home, and Settings keeps the choice. */}
+      {route.view !== 'dock' && route.view !== 'operate' && route.view !== 'phone' && route.view !== 'production' && <AnalyticsConsentBanner />}
       {/* A boot that could not use IndexedDB (blocked, wedged, or absent) says so once,
           honestly - model/durableStore.ts durableStoreHealth. Renders null on the healthy
           path, which is every ordinary browser. */}
       <StorageHealthNotice />
-      <AccountSaveNotice />
+      {/* A failed write to browser storage is announced HERE, not by whichever surface hit it:
+          the wizard closes itself the moment a create replaces the route, so an inline message
+          would unmount before it could be read (the "add to production dumps you in the canvas"
+          defect). After the notice above, which it may lie over on a page that runs a show. */}
+      <StorageAlertDialog />
+      {/* The phone page's unlock button stands at the foot, and a notice that comes and goes with the
+          connection would move it under the finger. */}
+      <AccountSaveNotice signInOnly={route.view === 'phone'} />
     </>
   );
 }

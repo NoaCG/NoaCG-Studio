@@ -401,6 +401,13 @@ Still to come: the other two agents, dictation on a real Windows and macOS, and 
 - The list of projects has a page about privacy: what leaves the computer and what stays on it.
 - A graphic follows one table through `material/data.json`, which an agent can write too. The table fills
   the values that the graphic starts with. It is no live connection: that stays Studio's work.
+- Values that stand beside their names in a second table can be connected too, one by one (`beside`), such as the
+  time of an update under the results. When a newer file takes the place of an older one, Creator names every value
+  in the graphics that follow it which is still the older file's.
+- A graphic that has no states cannot say whether it is on air. For it the last Play or Stop counts: it comes on
+  again when its files change, and Stop, Update and Next are dimmed after Stop.
+- A cue that only shows a graphic goes by the graphic's name when `rundown.json` gives it no `label`. Every other
+  kind of cue needs one. "Add to Studio" names the cues that still say a text which was replaced in their graphic.
 - Rows are matched by a column that tells them apart. A row that is gone or doubled changes nothing, and
   a text that a person changed by hand stays through a refresh.
 - Templates, packs and earlier projects become graphics through the same bridge as `noacg scaffold`, so
@@ -551,7 +558,9 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   writes only into the graphic. Any other download is still a question.
 - **The model has a name.** An agent's "Default" stands in the list under the name of the model behind it, with what
   the agent says about it, and the button under the message shows the model in use. When an agent does not tell what
-  is behind its default, its own word stays.
+  is behind its default, its own word stays. A new project begins with the model that the agent recommends, also when
+  the agent's own conversations begin with another one, and with that one when the agent recommends none. From the
+  first message on the project stays with it until the person chooses another.
 - **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
   for them in words or with "Ask me questions first".
 - **No bare templates.** A new graphic comes on the picture when the agent has looked at its own version, or when its
@@ -647,4 +656,8 @@ Three versions and upright video worked. The repairs after it:
 - **Add to Studio** names the graphics whose picture shows words that were only typed below it, because the files go
   along and those words do not. Creator has a sign-in to NoaCG Studio of its own. It keeps what Studio calls each graphic,
   to find it again later.
+- **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
+  only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
+  first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole
+  set before it is added, and Tune changes a color in every graphic that has the same one, as one step of Undo.
 - **What must land first:** #4528 (on main), #4034 and #4043.

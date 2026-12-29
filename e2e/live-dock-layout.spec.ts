@@ -52,7 +52,12 @@ async function mount(page: Page) {
     { count: 12, names: [...Array.from({ length: 12 }, (_, i) => name40(`Scene ${i + 1}`)), name40('Evening News production'), name40('Lower third for the guest')] },
   );
   await expect(page.getByTestId('live-dock')).toBeVisible();
+  await leave(page);
 }
+
+/** The pointer out of the dock. It starts at 0,0, which Chromium can report as over the dock, and a
+ *  pointer over it holds the blocks as they are (AC-3). */
+const leave = (page: Page) => page.mouse.move(WIDTH + 40, 10);
 
 const cut = (page: Page, positions: Record<string, string | null>) =>
   page.evaluate((p) => (window as unknown as { __dock: { cut: (p: Record<string, string | null>) => void } }).__dock.cut(p), positions);
@@ -451,9 +456,28 @@ test('AC-9: Switch production is refused with its reason, or lists, asks once na
   await expect(row.getByTestId('dock-switch-refused')).toContainText('still being sent');
   expect(await call('switchedTo')).toEqual([]);
 
-  // Allowed again: the confirm switches, to the production it named.
+  // The reason goes, another comes, then none is left: the words never outlast their reason, and no
+  // row under them moves (K5).
+  const why = row.getByTestId('dock-switch-refused');
+  const under = async () => (await dock.getByTestId('dock-scene').first().boundingBox())!.y;
+  const y = await under();
+  await call('refuseSwitch', 'Desk is on Program in OBS.');
+  await expect(why).toHaveText('Cannot switch now.');
+  expect(await under()).toBe(y);
   await call('refuseSwitch', null);
+  await expect(why).toHaveText('You can switch now.');
+  expect(await under()).toBe(y);
+
+  // Refused again as it is pressed: the new reason, and nothing switches.
+  await call('refuseSwitch', 'Desk is on Program in OBS.');
   await row.getByTestId('dock-switch-open').click();
+  await row.getByTestId('dock-switch-open').click();
+  await expect(why).toHaveText('Cannot switch now. Desk is on Program in OBS.');
+  expect(await call('switchedTo')).toEqual([]);
+
+  // Allowed again: one press opens the list, and the confirm switches to the production it named.
+  await call('refuseSwitch', null);
+  await expect(row.getByTestId('dock-switch-open')).toHaveText('Switch production');
   await row.getByTestId('dock-switch-open').click();
   await row.getByTestId('dock-switch-choice').click();
   await row.getByTestId('dock-switch-confirm').click();
@@ -465,6 +489,106 @@ test('AC-9: Switch production is refused with its reason, or lists, asks once na
   await expect(dock.getByTestId('dock-no-links')).toHaveText('No links reporting for this production');
   await expect(dock.getByTestId('dock-obs-unknown')).toHaveCount(0);
   await expect(dock.getByTestId('dock-health')).toHaveCount(0);
+});
+
+test('a dock as narrow as OBS first makes it keeps every cue name, Take and Out inside the column, and no press moves a row (AC-4, K5)', async ({ page }) => {
+  await mount(page);
+  const dock = page.getByTestId('live-dock');
+  const cues = dock.getByTestId('dock-cue');
+  await cut(page, { s0: 'program', s1: 'preview' });
+  await expect(cues).toHaveCount(4);
+  /** Where every cue row and button is, and what is cut off or missing. */
+  const read = () =>
+    page.evaluate(() => {
+      const width = document.documentElement.clientWidth;
+      const bad: string[] = [];
+      const places: number[] = [];
+      for (const cue of document.querySelectorAll('[data-testid="dock-cue"]')) {
+        const name = cue.querySelector<HTMLElement>('.live-dock-cue-name')!;
+        if (name.clientWidth < 40 || name.scrollWidth > name.clientWidth + 1) bad.push(`name ${name.clientWidth} of ${name.scrollWidth}`);
+        const state = cue.querySelector<HTMLElement>('.live-dock-cue-state')!;
+        if (state.scrollWidth > state.clientWidth + 1 || state.scrollHeight > state.clientHeight + 1) bad.push(`state "${state.textContent}" is cut`);
+        for (const b of cue.querySelectorAll('button')) {
+          const r = b.getBoundingClientRect();
+          if (r.left < 0 || r.right > width || r.height < 24 || b.scrollWidth > b.clientWidth + 1) bad.push(`${b.textContent} ${r.left}..${r.right} x ${r.height}`);
+          places.push(r.left, r.top + scrollY);
+        }
+      }
+      return { bad, places };
+    });
+  for (const width of [80, 120, 150, 200, 239]) {
+    await page.setViewportSize({ width, height: 800 });
+    const before = await read();
+    expect(before.bad, `${width} px`).toEqual([]);
+    // Every word a row's state can say, in its own place.
+    const words = await cues.first().getByTestId('dock-cue-state').evaluate((el) => {
+      const was = el.textContent;
+      const cut = ['Sending', 'Refused', 'Not confirmed', 'On'].filter((w) => ((el.textContent = w), el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
+      el.textContent = was;
+      return cut;
+    });
+    expect(words, `state words cut at ${width} px`).toEqual([]);
+    // An Out and a Take, which also turn the scene's Ready to Not ready and back.
+    await cues.first().getByTestId('dock-take').click();
+    await expect(cues.first()).toHaveAttribute('data-on', 'true');
+    expect((await read()).places, `Take at ${width} px`).toEqual(before.places);
+    await cues.first().getByTestId('dock-out').click();
+    await expect(cues.first()).toHaveAttribute('data-on', 'false');
+    expect((await read()).places, `Out at ${width} px`).toEqual(before.places);
+  }
+  // What comes and goes with no press moves no row either: a refusal that is over and one that is
+  // back, and the panel's line as other pages take the panel.
+  const call = (method: string, arg?: unknown) =>
+    page.evaluate(([m, a]) => (window as unknown as { __dock: Record<string, (x?: unknown) => unknown> }).__dock[m as string](a), [method, arg] as const);
+  for (const width of [80, 120, 150, 200, 239]) {
+    await page.setViewportSize({ width, height: 800 });
+    await call('refuseSwitch', 'Desk is on Program in OBS.');
+    await dock.getByTestId('dock-switch-open').click();
+    const { places } = await read();
+    for (const [method, arg] of [['refuseSwitch', null], ['refuseSwitch', 'Another reason.'], ['panel', 'held'], ['panel', 'here'], ['panel', 'off']] as const) {
+      await call(method, arg);
+      expect((await read()).places, `${method} ${arg} at ${width} px`).toEqual(places);
+    }
+    await dock.getByTestId('dock-switch-open').click();
+    await expect(dock.getByTestId('dock-switch')).toHaveAttribute('data-step', 'closed');
+  }
+
+  // From 240 px the row is the one line it was.
+  await page.setViewportSize({ width: 240, height: 800 });
+  const line = await cues.first().evaluate((el) => [...el.children].map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2)));
+  expect(Math.max(...line) - Math.min(...line)).toBeLessThanOrEqual(2);
+});
+
+test('Update stands in one place, names its cue, and nothing it says moves a row, at any width (AC-12)', async ({ page }) => {
+  await mount(page);
+  await cut(page, { s0: 'program', s1: 'preview' });
+  const place = page.getByTestId('dock-update');
+  const press = page.getByTestId('dock-update-press');
+  const offer = (next: unknown) => page.evaluate((n) => (window as unknown as { __dock: { offerUpdate: (n: unknown) => void } }).__dock.offerUpdate(n), next);
+  const tops = () => page.getByTestId('dock-cue').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().top + scrollY));
+  const one = { graphic: 'g', cueId: 'c-s0-0', label: name40('Lower third for the guest'), says: `Name: ${'Long name '.repeat(6).trim()}`, can: true, more: 2 };
+  for (const width of [80, 120, 150, 200, 239, 240, 300]) {
+    await page.setViewportSize({ width, height: 800 });
+    await offer({ offer: null, line: null });
+    await expect(place).toContainText('No changed text to send');
+    await expect(press).toBeDisabled();
+    const before = await tops();
+    for (const next of [
+      { offer: one, line: null },
+      { offer: { ...one, can: false, says: 'Place or size differs. Use the production page.' }, line: 'Not confirmed: Update, Score and clock. Look at the output.' },
+    ]) {
+      await offer(next);
+      expect(await tops(), `rows at ${width} px`).toEqual(before);
+      const r = (await press.boundingBox())!;
+      expect(r.x >= 0 && r.x + r.width <= width && r.height >= 24, `Update at ${width} px`).toBe(true);
+    }
+    // The line of the last press is whole: it says where to look.
+    expect(await page.getByTestId('dock-card-line').evaluate((el) => el.scrollHeight <= el.clientHeight + 1), `the line at ${width} px`).toBe(true);
+    await expect(press).toBeDisabled();
+  }
+  await offer({ offer: one, line: null });
+  await press.click();
+  expect(await page.evaluate(() => (window as unknown as { __dock: { updated: () => string[] } }).__dock.updated())).toEqual(['c-s0-0']);
 });
 
 test('obs-overlay-default AC-8: without scenes the dock shows the rundown as one Overlay block, each graphic cue with its own Take and Out, inside 300 px', async ({ page }) => {
@@ -548,6 +672,7 @@ test('obs-overlay-default AC-6: a cue in two scenes is in both blocks, marked wi
   });
   const dock = page.getByTestId('live-dock');
   const block = (id: string) => dock.locator(`[data-testid="dock-scene"][data-scene="${id}"]`);
+  await leave(page);
   await cut(page, { desk: 'program', game: 'preview' });
   await expect(block('desk').locator('[data-cue="c-score"]')).toHaveCount(1);
   await expect(block('game').locator('[data-cue="c-score"]')).toHaveCount(1);

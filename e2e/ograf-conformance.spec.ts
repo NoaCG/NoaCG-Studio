@@ -767,14 +767,44 @@ test('values SPX 1.4.1 escaped reach the graphic as typed, and values from any o
     const afterLoad = read(spx);
     await spx.updateAction({ data: updated });
     const afterUpdate = read(spx);
+    // The file list back on "-", which SPX sends as `none`: no picture. The caption keeps the word.
+    await spx.updateAction({ data: { f0: 'none', f1: 'none' } });
+    const cleared = read(spx);
+    const empty = read(await mount({ data: { f0: 'none', f1: 'none' }, rundownData: { fields: [] } }));
+    // An emptied field is left out of a rundown item's data (issue #4935); the item's id says so.
+    const emptied = read(await mount({ data: { epochID: '1' }, rundownData: { fields: [] } }));
+    const example = read(await mount({ data: { epochID: '1' } }));
     // Any other renderer sends no rundownData: what it sends is what the graphic gets.
     const other = await mount({ data: loaded });
-    return { afterLoad, afterUpdate, other: read(other) };
+    const otherRead = read(other);
+    await other.updateAction({ data: { f1: 'none' } });
+    return { afterLoad, afterUpdate, cleared, empty, emptied, example, other: otherRead, otherNone: read(other).logo };
   }, { origin: mark.origin, loaded, updated: updatedSent });
   expect(result.afterLoad).toEqual({ caption: typed.f0, logo: `${mark.origin}/images/Q&A.png` });
   // Undone once only, so text typed as entities comes back as typed.
   expect(result.afterUpdate).toEqual({ caption: updated.f0, logo: `${mark.origin}/images/Q&A.png` });
+  expect(result.cleared).toEqual({ caption: 'none', logo: null });
+  expect(result.empty).toEqual({ caption: 'none', logo: null });
+  expect(result.emptied).toEqual({ caption: '', logo: null });
+  expect(result.example.caption).not.toBe('');
+  expect(result.otherNone).toBe('none');
   expect(result.other).toEqual({ caption: loaded.f0, logo: `${mark.origin}/images/Q&amp;A.png` });
+});
+
+test('an OGraf number whose default is 0 is not taken for emptied, because SPX leaves an untouched 0 out too', async ({ page }) => {
+  // SPX reads an OGraf default as `prop.default || ''` (issue #4935). A default that is not a
+  // number is written to the manifest as 0.
+  await page.goto('/app');
+  const list = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const template = variantById('sb05')!.create({});
+    const numbers = ['0', '', '52,3', '5', '-2'].map((value, i) => ({ field: `n${i}`, ftype: 'number' as const, title: 'Number', value }));
+    const zip = await ografTarget.build({ ...template, fields: [{ field: 'f0', ftype: 'textfield', title: 'Text', value: '0' }, ...numbers] }, { graphicUsage: 'live' });
+    const code = await zip.file(Object.keys(zip.files).find((n) => n.endsWith('graphic.mjs'))!)!.async('string');
+    return /const SPX_EMPTIABLE = (.*);/.exec(code)![1];
+  });
+  expect(JSON.parse(list)).toEqual(['f0', 'n3', 'n4']);
 });
 
 test("SPX 1.4.1's custom-action buttons reach the graphic through the package's handler, on the item's own layer", async ({ page }) => {

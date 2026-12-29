@@ -215,7 +215,7 @@ test('guards refuse unsupported sources, invalid geometry, missing assets and pr
     name = 'box'; check(() => applyOperations(custom.template, [{ kind: 'image.replace', selector: custom.selector, assetPath: 'images/a.png', box: { width: 0, height: 20 } }]));
     return errors;
   });
-  for (const [key, pattern] of Object.entries({ element: /not a replaceable/, missing: /image asset/, geometry: /positive finite/, timeline: /timeline/, srcset: /responsive/, field: /field type/, driven: /driven by code/, unknown: /preserve exactly/, box: /box to render/ })) expect(result[key], key).toMatch(pattern);
+  for (const [key, pattern] of Object.entries({ element: /not a replaceable/, missing: /image asset/, geometry: /positive finite/, timeline: /does not know all of this graphic/, srcset: /responsive/, field: /field type/, driven: /driven by code/, unknown: /does not know all of this graphic/, box: /box to render/ })) expect(result[key], key).toMatch(pattern);
 });
 
 test('Escape, failed reads and stale revisions discard a whole file batch', async ({ page }) => {

@@ -2,7 +2,7 @@ import type { Resolution } from './types';
 
 export interface CompositionValues { x: number; y: number; scale: number }
 const MARK = '\n\n/* Whole graphic placement; artwork and playback motion remain intact. */\n';
-const unsupported = (): never => { throw new Error('The saved graphic placement is not a supported source rule; source is preserved.'); };
+const unsupported = (): never => { throw new Error('The saved graphic placement is not a supported source rule. The graphic stays as it is.'); };
 
 /** Values actually emitted into CSS are the values used to derive its fixed output crop. */
 export function normalizedComposition(values: CompositionValues): CompositionValues {

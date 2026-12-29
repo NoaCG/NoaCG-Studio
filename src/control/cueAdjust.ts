@@ -515,6 +515,14 @@ export function askedPlace(a: AppliedAppearance | null | undefined): string {
   return JSON.stringify([r2(f.dx), r2(f.dy), f.s, ...(f.s === 1 ? [] : [r2(f.ox), r2(f.oy)])]);
 }
 
+/** Whether a look asks for another place, size or style than `applied`: more than the same preset
+ *  fitted again to a longer text. One that comes out where the graphic stands asks for nothing, also a
+ *  preset that moves nothing, which air holds as no look at all (`lookAfter`). */
+export function asksOtherwise(own: AppliedAppearance, applied: AppliedAppearance | null | undefined): boolean {
+  if (styleKey(own) !== styleKey(applied)) return true;
+  return askedPlace(own) !== askedPlace(applied) && !appearanceEquals({ v: 1, frame: own.frame }, { v: 1, frame: applied?.frame });
+}
+
 /** Whether two appearances put a graphic at the same place and size, resolved from the same thing. */
 export function samePlace(a: AppliedAppearance | null | undefined, b: AppliedAppearance | null | undefined): boolean {
   return appearanceEquals({ v: 1, frame: a?.frame }, { v: 1, frame: b?.frame }) && JSON.stringify(a?.from) === JSON.stringify(b?.from);
@@ -843,3 +851,16 @@ export function publishedAppearance(
 
 /** The qualification a measuring frame applies (preview/measureDocument.ts `Qualify`). */
 export const MEASURE_QUALIFY = { read: readMeasurement, step: qualifyStep, gapMs: QUALIFY_GAP_MS };
+
+/** How many comparisons a frame that nobody waits for gets to find the words at rest. */
+export const PATIENT_TRIES = 12;
+/** The same with patience, for a page that shows no PREVIEW and so never measures the cue again: a
+ *  design whose words move for a second or two is asked until they rest. Then what did rest counts. */
+export const MEASURE_PATIENTLY = {
+  ...MEASURE_QUALIFY,
+  step: (first: Measurement | null, m: Measurement, tries: number): ReturnType<typeof qualifyStep> => {
+    const step = qualifyStep(first, m, 0);
+    if (tries + 1 >= PATIENT_TRIES) return 'done' in step ? step : { giveUp: true };
+    return 'done' in step && step.done.info ? step : { again: m, tries: first ? tries + 1 : tries };
+  },
+};

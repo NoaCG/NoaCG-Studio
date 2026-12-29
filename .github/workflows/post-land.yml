@@ -22,6 +22,11 @@ concurrency:
 permissions:
   contents: read
 
+# Give up on a code download that has stopped, so that actions/checkout tries again (reviewed.yml has why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
 jobs:
   migrate:
     name: Apply migrations

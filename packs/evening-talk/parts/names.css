@@ -1,0 +1,11 @@
+.names { position: absolute; left: 120px; bottom: 108px; width: 1680px; display: flex; align-items: flex-end; justify-content: space-between; opacity: 0; }
+.names-box { position: relative; display: flex; max-width: 790px; }
+.names-right { margin-left: auto; text-align: right; }
+.names-drape { flex: none; width: S(56); margin-bottom: S(-16); }
+.names-cover { top: 0; bottom: S(-16); left: S(56); right: 0; }
+.names-cover2 { left: 0; right: S(56); transform-origin: 100% 50%; }
+.names-panel { min-width: S(220); padding: S(14) S(40) S(19) S(28); }
+.names-right .names-panel { padding: S(14) S(28) S(19) S(40); }
+.names-right .names-line { margin-left: auto; }
+.names-who { font-size: Z(60); font-weight: 800; line-height: 1.12; letter-spacing: -0.01em; }
+.names-what { color: var(--text-dim); font-size: Z(33); font-weight: 700; line-height: 1.24; margin-top: S(2); }

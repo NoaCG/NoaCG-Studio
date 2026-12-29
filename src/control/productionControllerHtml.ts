@@ -35,7 +35,9 @@ import {
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { NUMBER_COMMA_PAGE_JS } from './numberComma';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
+import { NAME_BOX_PAGE_CSS, NAME_BOX_PAGE_JS } from './litNamesPageJs';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { RELAY_FOLLOW_PAGE_JS } from './relayFollow';
@@ -308,7 +310,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
      moment a cue went live would shove the field beside it sideways at the worst possible
      time. */
   .numrow .step:disabled { opacity:.4; cursor:default; }
-${FIELD_TABLE_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "act on air", as the production page's
+${FIELD_TABLE_PAGE_CSS}${NAME_BOX_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "act on air", as the production page's
      block kicker says it). Red, because that is the word for air on this page. */
   .field .airmark { color:var(--air); font-weight:700; letter-spacing:.06em; margin-left:6px; }
   .seg { display:inline-flex; }
@@ -658,7 +660,8 @@ ${RELAY_FOLLOW_PAGE_JS}
 // 45:00 goes on air with the next Stop. Judged from the log, never from the PROGRAM monitor, which lags.
 var refusals = relayFollowers(PAYLOAD.graphics);
 ${ADJUSTED_VALUE_PAGE_JS}
-${FIELD_TABLE_PAGE_JS}
+${NUMBER_COMMA_PAGE_JS}
+${FIELD_TABLE_PAGE_JS}${NAME_BOX_PAGE_JS}
 
 // A graphic's clock on this field, the native one or a declared one (#769), whose box shows the plain
 // time of the value it holds.
@@ -1395,6 +1398,12 @@ function keepPressed(cue, pressed, stamp, was) {
 function repaintFields(cue, figures) {
   var values = cueValues(cue);
   for (var k in figures) if (has(figures, k) && repaint[k]) repaint[k](values[k]);
+  repaintNames(cue, figures);
+}
+// The boxes that name a row of a changed list: a number there can mean another name now.
+function repaintNames(cue, changed) {
+  var g = graphicByName(cue.graphic);
+  (g ? g.controls : []).forEach(function (c) { if (c.names && has(changed, c.names.list) && repaint[c.key]) repaint[c.key](); });
 }
 
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
@@ -2165,6 +2174,7 @@ var stepButtons = [];
 // puzzle's Reveal letter adding a line to the revealed list - repaints the new value into the
 // box rather than rebuilding the editor around it.
 var repaint = {};
+var followers = {};      // the lists whose columns another field names, by that field (headedBox)
 // Every field's box and its hidden TOO LONG mark, for the same reason once more: the warning
 // arrives from a poll, and rebuilding a box to show it would take the focus out of the input
 // the operator is typing into at exactly the moment they need to shorten it.
@@ -2208,9 +2218,21 @@ function paintSteppers(onAir) {
   }
 }
 
+// An edit of a list takes the box that names a row of it along (litNames.ts).
+function withNames(cue, values) {
+  var g = graphicByName(cue.graphic), out = Object.assign({}, values), held = cueValues(cue);
+  var text = function (value) { return String(value === undefined || value === null ? '' : value); };
+  (g ? g.controls : []).forEach(function (c) {
+    if (!c.names || !has(values, c.names.list) || has(values, c.key)) return;
+    var next = litBoxes.follow(cue.id + ':' + c.key, text(held[c.names.list]), text(values[c.names.list]), text(held[c.key]), c.names.reading, pgmLive[cue.graphic] === cue.id);
+    if (next !== text(held[c.key])) out[c.key] = next;
+  });
+  return out;
+}
 // What is typed into a cue's boxes, or emptied by Clear all: staged, on every value it holds at once.
 function stageValues(cue, values) {
   if (!drafts[cue.id]) drafts[cue.id] = {};
+  values = withNames(cue, values);
   for (var key in values) {
     noteTyped(cue, key, values[key], cueValues(cue)[key]);
     if (undoClears[cue.id] && !listOf(cue, key)) delete undoClears[cue.id][key];
@@ -2218,6 +2240,7 @@ function stageValues(cue, values) {
     (typedHere[cue.id] || (typedHere[cue.id] = {}))[key] = true;
     keepTyped(cue.id, key);
   }
+  if (editorCueId === cue.id) repaintNames(cue, values);
   // Live-edit the PREVIEW: editing refreshes the PVW monitor without touching air. A cue
   // that is on both streams (the usual case after a Take) shows the staged version on PVW
   // and the aired one on PGM — which is what makes the pair worth having.
@@ -2232,6 +2255,7 @@ function clockBox(cue, g, key, input, stage) {
   var before = null;
   var marked = function () { return !!(typedHere[cue.id] || {})[key]; };
   input.oninput = function () {
+    input.removeAttribute('data-value');
     var draft = drafts[cue.id] || (drafts[cue.id] = {});
     if (before && before.staged && !marked()) before = null;
     if (!before) before = { drafted: has(draft, key), value: draft[key], typed: marked(), entry: (byHand[cue.id] || {})[key], staged: false };
@@ -2248,6 +2272,7 @@ function clockBox(cue, g, key, input, stage) {
   };
   input.onchange = input.onblur = function () {
     if (onlyWindowLeft(input)) return;
+    input.removeAttribute('data-value');
     before = null;
     var held = cueValues(cue)[key];
     if (noClockValue(input.value)) input.value = clockOn(g, key) ? clockPlain(held) : held;
@@ -2341,6 +2366,7 @@ function paintEditor() {
   fields.innerHTML = '';
   stepButtons = [];
   repaint = {};
+  followers = {};
   overBoxes = {};
   var values = cueValues(cue);
   (g ? g.controls : []).forEach(function (c) {
@@ -2369,14 +2395,39 @@ function paintEditor() {
       stageValues(cue, one);
     };
     var input;
-    if (c.list) {
-      var text = values[c.key] !== undefined ? String(values[c.key]) : '';
+    var drawTable = function () {
+      var text = cueValues(cue)[c.key] !== undefined ? String(cueValues(cue)[c.key]) : '';
       var list = listTable({
-        columns: c.list.columns, text: text, order: c.list.order, orderKey: cue.id + ':' + c.key, byHand: (cue.handOrdered || []).indexOf(c.key) >= 0, changed: stage,
+        columns: c.list.columns, reading: c.list.reading, text: text, order: c.list.order, orderKey: cue.id + ':' + c.key, byHand: (cue.handOrdered || []).indexOf(c.key) >= 0, changed: stage,
         clear: c.list.clears && function () { clearTable(cue, emptiedList(c, cueValues(cue)[c.key])); }, undo: undoOf(cue, emptiedList(c, text))
       });
       repaint[c.key] = function (value) { list.paint(String(value)); };
-      box.appendChild(list.element);
+      return list.element;
+    };
+    if (c.list && c.list.headings) {
+      var headed = headedBox(c, function () { return cueValues(cue)[c.list.headings]; }, function () {
+        if (c.list.columns.length > 0) return drawTable();
+        var plain = document.createElement('textarea');
+        plain.oninput = function () { stage(plain.value); };
+        repaint[c.key] = function (value) { plain.value = value === undefined ? '' : value; };
+        repaint[c.key](cueValues(cue)[c.key]);
+        return plain;
+      });
+      followers[c.list.headings] = headed.follow;
+      box.appendChild(headed.element);
+      fields.appendChild(box);
+      return;
+    }
+    if (c.list) {
+      box.appendChild(drawTable());
+      fields.appendChild(box);
+      return;
+    }
+    if (c.names) {
+      var textNow = function (key) { var now = cueValues(cue)[key]; return String(now === undefined || now === null ? '' : now); };
+      var names = nameBox(c, cue.id + ':' + c.key, function () { return textNow(c.names.list); }, function () { return textNow(c.key); }, stage);
+      repaint[c.key] = names.paint;
+      box.appendChild(names.element);
       fields.appendChild(box);
       return;
     }
@@ -2442,7 +2493,8 @@ function paintEditor() {
       input.type = 'number';
       input.value = values[c.key] !== undefined ? values[c.key] : '';
       if (!clockBox(cue, g, c.key, input, stage)) input.oninput = function () { stage(input.value); };
-      repaint[c.key] = function (value) { if (!setsClock(g, c.key) || !emptiedByHand(input)) input.value = value; };
+      // A figure that arrives while the box stands empty is what a refused one goes back to (control/numberComma.ts).
+      repaint[c.key] = function (value) { if (!setsClock(g, c.key) || !emptiedByHand(input)) input.value = value; else input.setAttribute('data-value', value); };
       var numRow = document.createElement('div');
       numRow.className = 'numrow';
       var makeStep = function (dir, label) {
@@ -2491,6 +2543,7 @@ function paintEditor() {
     // repainted like a number; the clock box shows the plain time of the value it is given.
     repaint[c.key] = isClock ? function (value) { if (!emptiedByHand(input)) input.value = clockPlain(value); } : function (value) { input.value = value; };
     box.appendChild(input);
+    tellFollower(box, c.key, repaint, followers);
     fields.appendChild(box);
   });
   if (g && g.table) tabulateFields(fields, g.controls, g.table, function (key) { return overBoxes[key] && overBoxes[key].box; },

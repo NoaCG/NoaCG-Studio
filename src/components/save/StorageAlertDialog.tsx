@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useStorageAlert } from '../../store/storageAlert';
 import { formatBytes, measureStorage } from '../../model/storageHealth';
 import { storageEstimate } from '../../model/durableStore';
 import { useRouter } from '../../app/router';
+import StorageAlertNotice from './StorageAlertNotice';
 import { useModalGate } from '../spaceKey';
 
 /**
@@ -21,14 +22,22 @@ import { useModalGate } from '../spaceKey';
  * (Home's library rows, a production's page, the saved-videos modal), each with its own two-step
  * arming; a modal that removed a graphic from under the whole app would be the one destructive
  * control with no context around it.
+ *
+ * On a page that runs or shows a live production it is a notice instead (./StorageAlertNotice.tsx):
+ * a dialog there covers Take, Out and All out, and a background save can raise one (#4923).
  */
+const SHOW_VIEWS: readonly string[] = ['production', 'operate', 'dock', 'phone', 'multiview'];
+
 export default function StorageAlertDialog() {
-  const alert = useStorageAlert((s) => s.alert);
+  const alerts = useStorageAlert((s) => s.alerts);
+  const alert = alerts[0] ?? null;
   const dismiss = useStorageAlert((s) => s.dismiss);
-  useModalGate(!!alert);
+  const show = useRouter((s) => SHOW_VIEWS.includes(s.route.view));
+  const asked = !!alert && !show;
+  useModalGate(asked);
   // Measured when the dialog opens, not on every render: the numbers describe the moment the
   // write failed, and re-measuring under the user would make the list move as they read it.
-  const report = useMemo(() => (alert && !alert.refused ? measureStorage() : null), [alert]);
+  const report = useMemo(() => (asked && !alert.refused ? measureStorage() : null), [asked, alert]);
   const pressedOnBackdrop = useRef(false);
 
   // How much room the BROWSER says there is. There is no synchronous quota API, so this
@@ -36,7 +45,7 @@ export default function StorageAlertDialog() {
   // estimate is a real answer ("we cannot tell you"), never a number we invent.
   const [room, setRoom] = useState<{ usage: number; quota: number } | null>(null);
   useEffect(() => {
-    if (!alert || alert.refused) return;
+    if (!asked || alert.refused) return;
     let live = true;
     void storageEstimate().then((e) => {
       if (live) setRoom(e);
@@ -44,32 +53,39 @@ export default function StorageAlertDialog() {
     return () => {
       live = false;
     };
-  }, [alert]);
+  }, [asked, alert]);
 
   useEffect(() => {
-    if (!alert) return;
+    if (!asked) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismiss();
+      if (e.key === 'Escape' && !e.repeat) dismiss();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [alert, dismiss]);
+  }, [asked, dismiss]);
 
   if (!alert) return null;
 
   const title = alert.refused ? 'Not added' : 'Could not save';
+  if (show) return <StorageAlertNotice key={`${alert.action} ${alert.error}`} alert={alert} title={title} more={alerts.length - 1} onClose={dismiss} />;
   const biggest = report?.items.slice(0, 5) ?? [];
-  const goHome = () => {
+  /** The second press of a double one must not answer the next alert unread. */
+  const close = (e: MouseEvent) => {
+    if (e.detail < 2) dismiss();
+  };
+  const goHome = (e: MouseEvent) => {
+    if (e.detail > 1) return;
     dismiss();
     useRouter.getState().navigate({ view: 'home', section: 'graphics' });
   };
 
   return (
     <div
+      key={`${alert.action} ${alert.error}`}
       className="gallery-backdrop"
       onMouseDown={(e) => { pressedOnBackdrop.current = e.target === e.currentTarget; }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && pressedOnBackdrop.current) dismiss();
+        if (e.target === e.currentTarget && pressedOnBackdrop.current) close(e);
         pressedOnBackdrop.current = false;
       }}
     >
@@ -82,7 +98,7 @@ export default function StorageAlertDialog() {
       >
         <div className="wz-header">
           <h2>{title}</h2>
-          <button className="gallery-close" onClick={dismiss} title="Close">✕</button>
+          <button className="gallery-close" onClick={close} title="Close">✕</button>
         </div>
         <div className="save-dialog-body">
           <p data-testid="storage-alert-action"><strong>{alert.action}</strong> did not complete.</p>
@@ -121,7 +137,7 @@ export default function StorageAlertDialog() {
           )}
 
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-            <button onClick={dismiss} data-testid="storage-alert-close">Close</button>
+            <button onClick={close} data-testid="storage-alert-close">Close</button>
             <button className="primary" onClick={goHome} data-testid="storage-alert-home">
               Open my graphics
             </button>

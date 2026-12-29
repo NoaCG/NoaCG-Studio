@@ -12,6 +12,7 @@ import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ogr
 import type { VoteMark } from './voteMark';
 import type { SelfClearSpecs } from './selfClear';
 import type { OgrafStepOp } from './ografSteps';
+import type { FolderEnds } from './folderEnds';
 import { parseAnimData } from '../blocks/animData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
 import { upgradeControls } from './controlUpgrades';
@@ -742,6 +743,23 @@ export function advanceTarget(
 }
 
 /**
+ * Whether this press ends the graphic as it stands: the operator event it fires, or null for » Next,
+ * takes the main group from the reported state to its exit or back to off (`selfClearing`). False
+ * until the graphic has reported.
+ */
+export function pressEnds(js: string, state: { groups?: Record<string, string> } | null | undefined, event: string | null): boolean {
+  const main = machineOf(js)?.groups[0];
+  const cur = main && state?.groups?.[main.id];
+  if (!main || cur === undefined || cur === main.initial) return false;
+  const ends = (to: string | undefined) => to === main.initial || to === main.defaultPath?.[main.defaultPath.length - 1];
+  if (event === null) {
+    const next = advanceTarget(js, state);
+    return !!next && ends(next.state);
+  }
+  return main.transitions.some((t) => t.trigger === 'operator' && t.from === cur && t.event === event && ends(t.to));
+}
+
+/**
  * The words » Next wears for its target: the control's word when the arrow is one, as the ⚡
  * button wears it (the answer board's `judge` reads "Reveal correct", or the production's rename
  * of it - pass the ARRANGED controls), else the state's own name. A plain `next` arrow is no
@@ -834,13 +852,17 @@ export type ControlMessage =
   // applies `appearance` as it is.
   // `follow` (#3085, migration 0139): beside `typed`, the mark that hands the graphic's follow to the
   // server (control/typedFollow.ts). Renderers never read it.
+  // `run` (#4861): the cue a Take is of, for a clock that starts over with each (`data-new-run`,
+  // ./matchClockWire.ts `runOf`). A receiver that does not know it reads a resend, as before.
   // `vote` (#3467): a running vote's counts following on their own (control/resultFollow.ts), not a
   // press (./voteMark.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; vote?: VoteMark }
+  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }
-  | { t: 'stop'; sound?: false }
+  // `ends`: the Out or All out that wrote it also ends waiting folders (./folderEnds.ts); renderers
+  // never read it. A cue marker carries it too, and a Take's the ending presses its page had `seen`.
+  | { t: 'stop'; sound?: false; ends?: FolderEnds }
   // `after` is the rebuild's own, never on the wire (./outputRecovery.ts `stepsBack`).
   | { t: 'next'; after?: number }
   // `step` (#1775, migration 0166): one step of an imported OGraf package, Back, a Goto or a step that

@@ -188,6 +188,9 @@
 .pd-fill-more button + button, .pd-fill-more button + .hint { margin-left: 8px; }
 .pd-make-sheet p { margin: 8px 0; font-size: 13px; }
 .pd-make-sheet button + button { margin-left: 8px; }
+.pd-make-sheet-picks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; padding: 0; border: 0; font-size: 13px; }
+.pd-make-sheet-picks label { display: inline-flex; align-items: center; gap: 6px; }
+.pd-make-sheet-picks legend { padding: 0 0 4px; }
 .pd-another-sheet { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .pd-another-sheet input { flex: 1 1 320px; width: auto; }
 .pd-another-sheet p { flex: 1 1 100%; margin: 0; }

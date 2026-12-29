@@ -86,6 +86,6 @@ export function applyEditorLoop(template: SpxTemplate, operation: LoopOperation)
   if (!Object.keys(settings).length) delete loops[owner];
   if (!Object.keys(loops).length) delete step.loops;
   const js = writeOutData(template.js, data);
-  if (js === null) throw new Error('This loop needs the supported animation runtime. The source is preserved.');
+  if (js === null) throw new Error('This graphic’s player code was changed by hand, so loops cannot be edited here. The graphic stays as it is.');
   return js === template.js ? template : { ...template, js };
 }

@@ -15,6 +15,8 @@ export interface RenderedPart {
   /** The source layer parent space, for structural grouping (unscaled CSS or SVG units). */
   parentSpace?: [number, number, number, number, number, number];
   corners?: { x: number; y: number }[];
+  /** A box over the whole frame that paints nothing itself, so a press on it meets an empty place. */
+  empty?: boolean;
   anchor?: { x: number; y: number };
   /** SVG path user space to composition, including a created path's HTML frame. */
   pathMatrix?: [number, number, number, number, number, number];

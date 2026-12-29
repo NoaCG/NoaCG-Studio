@@ -1,4 +1,4 @@
-// guards: src/export/spxProject.ts
+// guards: src/export/spxProject.ts, src/export/spxFiles.ts
 //
 // THE SPX PROJECT A PRODUCTION PACKAGE CARRIES (docs/SPX_ON_A_REAL_SERVER.md §11). The SPX flavour
 // of the production export writes `DATAROOT/<project>/profile.json` and `data/rundown.json`, and
@@ -8,8 +8,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 const { SPX_RUNDOWN_NAME, spxProfileJson, spxProjectReadmeMd, spxRundownJson } = await import('../src/export/spxProject.ts');
+const { spxFileField } = await import('../src/export/spxFiles.ts');
 
 // One item of the sample rundown SPX 1.4.1 ships (DATAROOT/MyFirstProject/data/MyFirstRundown.json,
 // SPX-GC v.1.4.1, MIT), as it stood on disk after SPX had opened it.
@@ -145,4 +147,49 @@ test('the README says which cues SPX does not get, a clip and an OGraf graphic a
   assert.match(said, /2 cues of this production play a graphic on an OGraf server/);
   assert.match(said, /1 cue/);
   assert.doesNotMatch(spxProjectReadmeMd('my_show', 3, 1), /OGraf server/);
+});
+
+// PICTURE FIELDS (issues #4906, #4907).
+
+/** What SPX's rundown page does with a file list field: the value its select stands on, which the
+ *  next Save stores. `PopulateFilelistOptions` in SPX 1.4.1's server.js and `getFileList` in its
+ *  utils/spx_server_functions.js, without the disk. `inFolder` is what lies in the graphic's folders. */
+function spxSelects({ value, assetfolder, extension }, inFolder) {
+  const folder = assetfolder.startsWith('./') ? assetfolder : `ASSETS${assetfolder}`;
+  const slash = folder.endsWith('/') ? folder : `${folder}/`;
+  const files = (inFolder[slash] ?? []).filter((file) => path.extname(file).toUpperCase().includes(extension.toUpperCase()));
+  return files.map((file) => slash + file).includes(value) ? value : 'none';
+}
+const FILES = { './images/': ['logo.png', 'mark.svg', 'photo one.jpg'], './images/teams/': ['ash.png'], './themes/': ['Default.css'] };
+
+test('SPX finds the picture that was chosen, in the profile and in a cue', () => {
+  const at = (field) => ({ relpath: '/s/a/a.html', settings: settings('A', 1), fields: [{ field: 'f0', ftype: 'filelist', title: 'Logo', ...field }] });
+  const cases = [
+    [{ value: 'images/logo.png', assetfolder: './images/', extension: '' }, './images/logo.png'],
+    [{ value: './images/logo.png', assetfolder: './images/', extension: 'png' }, './images/logo.png'],
+    [{ value: 'images/logo.png', assetfolder: 'images/', extension: 'png' }, './images/logo.png'],
+    [{ value: 'images/logo.png', assetfolder: 'images', extension: 'png' }, './images/logo.png'],
+    [{ value: 'images/photo one.jpg', assetfolder: './images', extension: 'png' }, './images/photo one.jpg'],
+    [{ value: 'images/mark.svg', assetfolder: './images/', extension: 'png' }, './images/mark.svg'],
+    [{ value: 'images/teams/ash.png', assetfolder: './images/', extension: 'png' }, './images/teams/ash.png'],
+    [{ value: 'images/logo.png' }, './images/logo.png'],
+    [{ value: './themes/Default.css', assetfolder: './themes/', extension: 'css' }, './themes/Default.css'],
+  ];
+  for (const [field, chosen] of cases) {
+    const [inProfile] = spxProfileJson([at(field)], NOW).templates;
+    assert.equal(inProfile.DataFields[0].value, chosen);
+    assert.equal(spxSelects(inProfile.DataFields[0], FILES), chosen);
+    const cue = { template: 0, description: 'A', values: { f0: field.value } };
+    const [item] = spxRundownJson([at({ ...field, value: '' })], [cue], NOW).templates;
+    assert.equal(spxSelects(item.DataFields[0], FILES), chosen);
+  }
+});
+
+test('a picture field always names a folder and an extension, and other values stay as they are', () => {
+  const field = (value) => spxFileField({ field: 'f0', ftype: 'filelist', title: 'Logo', value });
+  for (const value of ['', 'https://example.com/images/a.png', 'data:image/png;base64,AA/BB', '../images/a.png', 'logo.png', '/media/a.png']) {
+    assert.deepEqual(field(value), { field: 'f0', ftype: 'filelist', title: 'Logo', value, assetfolder: './images/', extension: '' });
+  }
+  const text = { field: 'f1', ftype: 'textfield', title: 'Path', value: 'images/logo.png' };
+  assert.deepEqual(spxFileField(text), text);
 });

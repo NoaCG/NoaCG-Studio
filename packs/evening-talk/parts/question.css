@@ -1,0 +1,9 @@
+.question { position: absolute; left: 120px; bottom: 108px; opacity: 0; }
+.question-box { width: -moz-fit-content; width: fit-content; min-width: S(560); max-width: 1180px; }
+.question-strip { padding: S(12) S(48) S(10); }
+.question-small { font-size: Z(36); font-weight: 700; line-height: 1.25; }
+.question-panel { padding: S(32) S(48) S(36); }
+.question-valance:not(.is-gone) + .question-panel { padding-top: S(50); }
+.question-text { font-size: Z(66); font-weight: 800; line-height: 1.12; letter-spacing: -0.01em; }
+.question-who { color: var(--text-dim); font-size: Z(36); font-weight: 700; line-height: 1.24; margin-top: S(18); }
+.question-text.is-empty + .question-who { margin-top: 0; }
