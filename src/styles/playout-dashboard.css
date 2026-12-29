@@ -786,6 +786,8 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   .pd-status-msgs:has(> p) .pd-removal-ask button { padding: 0 10px; line-height: 16px; }
   .pd-status-slot .pd-status-msgs:has(.pd-removal-ask) > p { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; padding-top: 24px; font-size: 12px; line-height: 16px; }
 }
+/* The question before our own sample name airs (home/SampleNameQuestion.tsx): the same place, not a danger. */
+.pd-sample-ask { border-color: var(--warn); }
 .pd-removal-ask span { flex: 1; min-width: 0; max-height: 32px; overflow-y: auto; }
 .pd-removal-ask button { flex: none; padding: 4px 10px; font-size: 12px; }
 /* A phone's column is narrow: the question grows down over the rundown's heading, so all of it is read. */

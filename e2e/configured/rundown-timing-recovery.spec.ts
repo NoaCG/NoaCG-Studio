@@ -43,7 +43,9 @@ async function seed(page: Page, name: string): Promise<{ id: string; a: string; 
     const { show, error: notCreated } = shows.createShowNamedChecked(showName);
     if (notCreated) throw new Error(notCreated);
     for (const graphicName of ['Guest', 'Host']) {
-      const tpl = variantById('lt01')!.create({});
+      const lt = variantById('lt01')!;
+      // A typed name: our own sample asks before its first Take (#5073).
+      const tpl = lt.create({ lines: lt.suggestedLines.map((l, i) => (i ? l : { ...l, sample: 'Maija Virta' })) });
       const { doc, error } = createGraphic(tpl, { name: graphicName });
       if (error) throw new Error(error);
       shows.addGraphicToShow(show.id, { ...tpl, name: graphicName }, { graphicId: doc!.id });

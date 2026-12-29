@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { SpxTemplate } from '../src/model/types';
 import type { ProjectBrand } from '../src/model/brand';
 
@@ -21,6 +21,11 @@ type Built = {
 // time (checked over all 539 variants), so the first call in a worker builds it through the
 // wizard's own code and later calls hand that result to the same apply, look and flush steps.
 const BUILT = new Map<string, Built>();
+
+/** Browsers whose graphics go on air for real: a Take of our own sample name asks first there
+ *  (control/sampleName.ts, #5073), so what is created in them starts with a name somebody typed. */
+const NAMED = new WeakSet<BrowserContext>();
+export const typeNames = (page: Page, on = true): void => void (on ? NAMED.add(page.context()) : NAMED.delete(page.context()));
 
 export interface CreateSpec {
   /** Exact catalog variant name, e.g. 'Hairline', 'Match Strip', 'Glass Mark'. */
@@ -55,8 +60,9 @@ export async function bootstrapGraphic(page: Page, spec: string | CreateSpec = '
   // than a slow one. Measured 2026-09-05: the first two wave2 tests failed here on two
   // consecutive full plans and all six passed in 15 s when the file ran alone.
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
-  const key = JSON.stringify(wanted);
-  const made = await page.evaluate(async ({ s, ready }: { s: CreateSpec; ready: Built | null }) => {
+  const named = NAMED.has(page.context());
+  const key = JSON.stringify([wanted, named]);
+  const made = await page.evaluate(async ({ s, ready, named }: { s: CreateSpec; ready: Built | null; named: boolean }) => {
     const { setDefaultBrand } = await __noacgImport('/src/model/brand.ts');
     const { createLook } = await __noacgImport('/src/model/packets.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
@@ -80,11 +86,12 @@ export async function bootstrapGraphic(page: Page, spec: string | CreateSpec = '
         : pool[s.index ?? 0];
       if (!variant) throw new Error(`bootstrapGraphic: no catalog variant for ${JSON.stringify(s)}`);
 
+      const { isSamplePerson } = await __noacgImport('/src/control/sampleName.ts');
       // The same draft the wizard holds after picking this variant card (CreationWizard's
       // onPickVariant patch on a fresh draft), then the same create path as its Create button.
       const draft = mergeDraft(initialDraft(), {
         variantId: variant.id,
-        lines: variant.suggestedLines.map((l) => ({ ...l })),
+        lines: variant.suggestedLines.map((l) => (named && isSamplePerson(l.sample) ? { ...l, sample: 'Maija Virta' } : { ...l })),
         zone: null,
         logoEnabled: null,
         animation: s.steps ? { presetId: null, outPresetId: null, steps: true } : { presetId: null, outPresetId: null },
@@ -126,7 +133,7 @@ export async function bootstrapGraphic(page: Page, spec: string | CreateSpec = '
     await commitDurableWrites();
     // Only a template that crosses to Node whole is kept: a Blob asset would arrive empty.
     return built.template.assets.every((a) => typeof a.data === 'string') ? built : null;
-  }, { s: wanted, ready: BUILT.get(key) ?? null });
+  }, { s: wanted, ready: BUILT.get(key) ?? null, named });
   if (made) BUILT.set(key, made);
   await expect(page.locator('.wz-modal')).toBeHidden();
 }
@@ -166,7 +173,8 @@ export async function openProductionWithCurrent(page: Page, name: string): Promi
 /** Add a catalog graphic to a production through the same model call the rundown's "+ Add" makes. */
 export async function addCatalogGraphic(page: Page, showId: string, name: string, into?: string): Promise<void> {
   await page.evaluate(
-    async ([id, wanted, folder]) => {
+    async ([id, wanted, folder, named]) => {
+      const { isSamplePerson } = await __noacgImport('/src/control/sampleName.ts');
       const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
       const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
       const { formatTemplate } = await __noacgImport('/src/format/formatCode.ts');
@@ -176,7 +184,7 @@ export async function addCatalogGraphic(page: Page, showId: string, name: string
       if (!variant) throw new Error(`no catalog variant ${wanted}`);
       const draft = mergeDraft(initialDraft(), {
         variantId: variant.id,
-        lines: variant.suggestedLines.map((l) => ({ ...l })),
+        lines: variant.suggestedLines.map((l) => (named && isSamplePerson(l.sample) ? { ...l, sample: 'Maija Virta' } : { ...l })),
         zone: null,
         logoEnabled: null,
         animation: { presetId: null, outPresetId: null },
@@ -188,7 +196,7 @@ export async function addCatalogGraphic(page: Page, showId: string, name: string
       const failure = error ?? (await commitDurableWrites());
       if (failure) throw new Error(failure);
     },
-    [showId, name, into] as const,
+    [showId, name, into, NAMED.has(page.context())] as const,
   );
 }
 

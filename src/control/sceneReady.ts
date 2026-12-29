@@ -113,6 +113,15 @@ export interface ReadyView {
   /** The other scenes its list would change, by name (obs-overlay-default AC-6, D7): a graphic of
    *  one cue in several scenes is one air state. Absent when it changes this scene only. */
   others?: string[];
+  /** The cues it would take with our own sample name, where viewers would see it (#5073): they ask for the
+   *  confirm too, which names them. Absent without one. */
+  samples?: SceneSample[];
+}
+
+/** A cue with our own sample name (./sampleName.ts). */
+export interface SceneSample {
+  cueId: string;
+  name: string;
 }
 
 /** One scene's Ready as the dock shows it. `marks` are the `airMark` of each of `graphics`. */
@@ -209,6 +218,8 @@ export function sceneReadyViews(input: {
   held?: readonly HeldJoin[];
   /** Each graphic's playout layer, where the page knows it: a layer holds one graphic. */
   layerOf?: (graphic: string) => number | null;
+  /** Our own sample name that a Take of the scene's cue of a graphic would air, not yet answered. */
+  sampleOf?: (scene: string, graphic: string) => SceneSample | null;
 }): Map<string, ReadyView> {
   const carried = new Map(input.scenes.map((scene) => [scene.id, readyGraphics(scene, input.published, input.productionPublished)] as const));
   return new Map(
@@ -221,7 +232,9 @@ export function sceneReadyViews(input: {
       const rival = (graphic: string) => graphics.includes(graphic) && !scene.onDemand?.includes(graphic);
       const overtaken = (h: HeldJoin) => !!h.mates?.some((m) => rival(m.graphic) && input.air.liveCue[m.graphic] && airMark(input.air, m.graphic) !== m.mark);
       const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark && !overtaken(h)).map((h) => h.graphic));
-      const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf);
+      const plain = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf);
+      const samples = plain.steps.flatMap((s) => (s.action === 'take' && input.sampleOf?.(scene.id, s.graphic)) || []);
+      const view = samples.length ? { ...plain, samples, confirm: true, key: JSON.stringify([plain.key, samples]) } : plain;
       // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries
       // it. The list names them, and any of them on Program, or unknown, asks for the confirm.
       // Read from what each link carries now (published) and what it will carry (saved), so a

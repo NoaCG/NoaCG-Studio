@@ -822,6 +822,11 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
   takes no focus, so SPACE stays Take. The Out goes before the row does, and one that does not go
   through keeps the cue. A page that cannot read what is on air says so and sends no Out.
   A cue of that graphic that stays and was taken meanwhile is not taken off: no Out goes then.
+- **Our own sample name asks once before it airs** (#5073, `control/sampleName.ts`, `control/samplePeople.ts`): a
+  name nobody typed, equal to the design's own and on the catalog's list of made-up people. The row, the pin
+  and the editor say so; the first Take viewers would see asks, on the page, the dock, Operate and the phone.
+  Yes, or the same Take pressed again, sends it. A folder asks once for all it takes, a scene's Ready in its
+  confirm. Agents are told in words. A panel's own buttons, scores and clocks never ask.
 - **A click on a row's marks selects the row** (#5009), a folder's header too: only a row's buttons have
   another job. A lost click would leave SPACE on the row held before.
 - **A cursor that moves by itself holds the press meant for the row before** (#5014, `control/heldRow.ts`): the

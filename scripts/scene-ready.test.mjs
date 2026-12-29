@@ -284,3 +284,18 @@ test('#4878: a command a later press took the place of is no failure, and the re
   const done = await sendReady({ live: () => true, stopped: () => false, send: async (s) => (sent.push(s.graphic), s.graphic === 'A' ? { ok: false, note: 'A later press replaced it.', replaced: true } : { ok: true, note: null }) }, steps);
   assert.deepEqual([sent, done], [['A', 'B'], { failed: [], rest: [] }]);
 });
+
+test('a Ready that would take our own sample name asks for its confirm, bound to the names (#5073)', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['Strap'] }];
+  const views = (name) => sceneReadyViews({
+    scenes, published: scenes, productionPublished: true, positions: new Map([['desk', 'hidden']]), air: { liveCue: {}, tookAt: {} },
+    sampleOf: () => (name ? { cueId: 'a', name } : null),
+  }).get('desk');
+  assert.equal(views(null).confirm, false);
+  assert.equal(views(null).samples, undefined);
+  assert.equal(views('Alexandra Riva').confirm, true);
+  assert.deepEqual(views('Alexandra Riva').samples, [{ cueId: 'a', name: 'Alexandra Riva' }]);
+  assert.notEqual(views('Alexandra Riva').key, views('Marcus Chen').key);
+  assert.notEqual(views('Alexandra Riva').key, views(null).key);
+});
