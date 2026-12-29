@@ -21,6 +21,7 @@ import { besides, count as made, cuesOf, doubles, follow, makeTheRest, missing, 
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { nameOf, sharing, tune, tuned } from './tune.mjs';
+import { handedOn } from './layers.mjs';
 import { versionsOf } from './versions.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
@@ -116,21 +117,24 @@ export class Workbench {
   get project() { return this.#open?.project ?? null; }
   get graphics() { return this.#open?.stage.graphics ?? []; }
   /** Whether an agent works, so that nothing else can change the project. */
-  get working() { const open = this.#open; return Boolean(open && (open.talk.state !== 'idle' || open.sending)); }
+  get working() { const open = this.#open; return Boolean(open && this.#busy(open)); }
+  /** An agent that only starts, to tell its models, keeps nothing from anybody, unless a message waits for it. */
+  #busy({ talk, sending, goes }) { return sending || (talk.state !== 'idle' && !(talk.preparing && !goes.size)); }
 
   async view() {
     const open = this.#open;
     const { history, talk, stage, project } = open ?? {};
     const steps = history?.steps ?? [];
     const now = steps.findIndex((step) => step.now);
-    const idle = talk?.state === 'idle' && !open.sending;
+    const idle = Boolean(open) && !this.#busy(open);
     // Read with it: a message can begin while the running order is read. A moment before and after the agent's
     // own work, nothing else can begin yet.
-    const state = open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null;
+    const state = idle ? 'idle' : open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null;
     const runs = this.#runs();
     const models = this.#models[this.#agent];
     // Another project can still work as it was begun.
-    const auto = open && talk.state !== 'idle' ? talk.auto : this.#autoOf(open);
+    const works = Boolean(talk) && talk.state !== 'idle' && !talk.preparing;
+    const auto = works ? talk.auto : this.#autoOf(open);
     const begun = open?.begun;
     const show = open && await this.#showOf(open, idle);
     return {
@@ -152,7 +156,7 @@ export class Workbench {
       }),
       agent: this.#agent,
       // Several agents can make the versions of one message.
-      by: talk && talk.state !== 'idle' ? talk.by : null,
+      by: works ? talk.by : null,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
       runs,
       project: open && { id: project.id, name: project.name },
@@ -232,7 +236,8 @@ export class Workbench {
     const alive = [...this.#alive.values()].map((open) => {
       const { project: { id, name }, talk, goes } = open;
       const last = talk.entries.at(-1);
-      return { id, name, state: talk.state, last, later: goes.size, here: open === this.#open, work: talk.state === 'waiting' ? 'waiting' : open.jobs ? 'working' : null };
+      const busy = this.#busy(open);
+      return { id, name, state: busy ? talk.state : 'idle', last, later: goes.size, here: open === this.#open, work: talk.state === 'waiting' ? 'waiting' : open.jobs && (busy || !talk.preparing) ? 'working' : null };
     });
     return [...alive, ...[...this.#ended].filter(([id]) => !this.#alive.has(id)).map(([id, one]) => ({ id, ...one, state: 'idle', here: false }))];
   }
@@ -674,10 +679,14 @@ export class Workbench {
     const open = this.#need();
     const agent = this.#about();
     if (!agent || !this.#usable(agent.id) || this.#models[agent.id] || open.talk.state !== 'idle' || open.sending) return;
+    let waited = false;
     await this.#job(open, async () => {
       await open.talk.prepare(agent, this.#autoOf(open));
+      waited = open.goes.size > 0;
       await this.#sendLater(open);
     });
+    // Another one was chosen while this one started. A message that waited has started it already.
+    if (this.#open === open && !open.leaving && !open.talk.stopped && !waited && this.#agent !== agent.id) await this.askModels();
   }
 
   async newConversation() {
@@ -943,7 +952,8 @@ export class Workbench {
       const house = await this.house.of(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
+      const went = await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent), auto: this.#autoOf(open), material, halted: open.halted });
+      if (went === false) return void await this.#keep(open, message);
       // The first time the agent only now said which models it has.
       await this.#stayWith(open, agent);
       const said = talk.entries.slice(Math.max(0, talk.entries.findLastIndex(({ type }) => type === 'person')));
@@ -1194,6 +1204,7 @@ export class Workbench {
       const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
       try {
         const was = this.project.sheets;
+        const keepLayer = await handedOn(path.join(project.folder, base), base);
         const { step } = await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
           for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
           await follow(project.folder, (rundown) => {
@@ -1203,6 +1214,7 @@ export class Workbench {
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
+          await keepLayer(page);
           await this.own.moved(project.folder, graphic, base, was?.[base], page);
           await remove(graphic);
           kept = base;
@@ -1360,7 +1372,7 @@ export class Workbench {
     const run = async () => {
       const how = {};
       if (this.#open !== open) return how;
-      if (open.talk.state !== 'idle' || open.sending) {
+      if (this.#busy(open)) {
         if (!quiet) this.#say('Wait until the agent is done.');
         return { busy: true };
       }

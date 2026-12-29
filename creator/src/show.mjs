@@ -353,6 +353,14 @@ export function partFor(rundown, { titles, all, equipment = false, existing = fa
   };
 }
 
+/** What a package of these graphics leaves behind of the running order, in the person's words: it takes only their cues.
+ *  @param {{ titles: string[], all: string[] }} which as for `partFor` */
+export function behind(rundown, which) {
+  const { cues, folders, pins, bindings, data } = partFor(rundown, { ...which, equipment: true }).rundown;
+  const [clips, devices] = [cues.some((one) => kindOf(one) === 'clip'), cues.some((one) => kindOf(one) && kindOf(one) !== 'clip')];
+  return [folders && 'folders', pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values'].filter(Boolean);
+}
+
 /** The graphics that come into a production as new ones, by the command's plan. */
 export const addedBy = (plan) => plan.graphics.filter(({ action }) => action === 'add').map(({ name }) => name);
 

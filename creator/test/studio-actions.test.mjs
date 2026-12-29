@@ -443,11 +443,12 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   fs.mkdirSync(beside);
   const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }, { name: 'theirs', title: 'Clock', elsewhere: { format: 'spx' } }];
   const run = [];
+  let copies = 'copy';
   let typed = null;
   const { actions, also } = studioActions({ ...rest,
     shown: async (name) => (name === 'strap' ? typed : null),
     bench: { ...bench, graphics, valuesOf: async () => ({ f0: 'Aino' }), project: { id: 'one', name: 'Evening', folder } },
-    studio: { onCopy: async (project, names, work) => work(names.map((name) => path.join('copy', name)), beside) },
+    studio: { onCopy: async (project, names, work) => work(names.map((name) => path.join(copies, name)), beside) },
     where: async (name) => path.join(root, name),
     command: async (args) => { run.push(args); return { ok: true, output: '--plan --for spx' }; } });
   await new Promise((resolve) => { setImmediate(resolve); });
@@ -455,7 +456,7 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   const out = ['--for', 'spx', '--out', path.join(root, 'Evening for SPX.zip')];
   assert.equal(await actions.spx(false), 'Evening for SPX.zip');
   assert.deepEqual(run.at(-1), ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', ...out], 'nobody arranged them');
-  const cues = [{ graphic: 'Clock', label: 'Now' }, { device: 'camera', label: 'Camera 2' }, { graphic: 'Phone', label: 'Phone' }, { graphic: 'Strap', label: 'Host', values: { f0: 'Aino' } }, { graphic: 'Table', label: 'Not made yet' }];
+  const cues = [{ graphic: 'Clock', label: 'Now' }, { label: 'Camera 2', osc: { device: 'Camera', address: '/2' } }, { graphic: 'Phone', label: 'Phone' }, { graphic: 'Strap', label: 'Host', values: { f0: 'Aino' } }, { graphic: 'Table', label: 'Not made yet' }];
   fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, pins: [{ cue: 'Host' }] }));
   await actions.spx(false);
   assert.deepEqual(run.at(-1).slice(3), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...out]);
@@ -467,6 +468,14 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   await actions.spx(true);
   assert.deepEqual(run.at(-1).slice(1, 2), [path.join('copy', 'phone')]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[2]]);
+  // Its pin is of the other shape.
+  assert.deepEqual([await actions.behind(false), await actions.behind(true), await actions.behind(null)], [['pins', 'device cues'], ['device cues'], ['pins', 'device cues']]);
+  // The layers of a template set go into both files.
+  const { marked } = await import('../src/layers.mjs');
+  for (const name of ['strap', 'clock']) { fs.mkdirSync(path.join(root, 'copies', name), { recursive: true }); fs.writeFileSync(path.join(root, 'copies', name, 'index.html'), marked('<head></head>', { set: 'basics', layer: 20 }, name)); }
+  copies = path.join(root, 'copies');
+  await actions.spx(false);
+  assert.deepEqual(run.at(-1).slice(3, 7), ['--name', 'Evening', '--layer', '20,20']);
 });
 
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
@@ -587,7 +596,7 @@ test('the list before the press comes from this computer, and only an answer tha
   await assert.rejects(one.actions.addtostudio('a1'), /Look at what will be added first/);
   assert.equal((await one.plan({ seen: key })).asSeen, true);
   assert.equal((await one.plan()).asSeen, undefined);
-  assert.equal((await one.plan({ seen: key, where: { kind: 'new', name: 'Other' } })).asSeen, false, 'another name');
+  assert.equal((await one.plan({ seen: key, where: { kind: 'new', name: 'Other' } })).asSeen, true, 'the name is typed on beside the list');
   assert.equal((await one.plan({ seen: key, here: true })).asSeen, true, 'they went along anyway');
   // A light that sends something else, a production that is there, and one that Studio reads in another way.
   await writeRundown(one.folder, { ...file, cues: [cues[0], cues[1], { ...cues[2], osc: { device: 'Desk', address: '/other' } }, cues[3]] });

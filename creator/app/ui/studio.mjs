@@ -168,6 +168,9 @@ async function drawBefore() {
   if (!told.show) return drawPlan(told);
   const known = asks.where.kind !== 'new';
   const { show, key, short, without: gone = [] } = told;
+  // The name can be typed on while the list stands: the key is of what is read here, and the name goes as it is at the press.
+  const add = action('Add to Studio', () => look(undefined, undefined, known ? undefined : key));
+  add.classList.toggle('named', !known);
   say(
     drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
@@ -176,7 +179,7 @@ async function drawBefore() {
     // To one that is there go only graphics and their cues. How it differs is known after the press.
     known ? drawShow({ rows: show.rows.filter((one) => one.graphic) }) : drawShow(show, true, drawBefore),
     line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
-    row(action('Add to Studio', () => look(undefined, undefined, known ? undefined : key))),
+    row(add),
   );
 }
 
@@ -455,6 +458,14 @@ const exported = async (place, ...what) => {
   if (place !== 'asitcame') used(place);
 };
 
+/** What of the running order the file does not hold. Nothing is said where nothing is missing. */
+async function drawBehind(place) {
+  const says = by(`${place}behind`);
+  says.textContent = '';
+  const names = await act('behind', place === 'spx' ? upright : null);
+  if (names?.length && opens() === place) says.textContent = `Not in this file: ${list(names)}.${place === 'pack' ? ' “Add to Studio” takes them along to a new rundown.' : ''}`;
+}
+
 // ── A stinger ──
 
 let sting = null; // what one graphic's stinger can be made for, and which graphic that is
@@ -605,6 +616,7 @@ export function startStudio(ask) {
   startPlaces((place) => {
     by('saved').textContent = '';
     drawProgress();
+    if (['spx', 'pack'].includes(place)) void drawBehind(place);
     // Nobody who only wants a file is told to sign in, and Studio is not asked for them either.
     if (place !== 'studio' || asking) return;
     asking = true;
@@ -625,7 +637,12 @@ export function startStudio(ask) {
   });
   by('otheraccount').addEventListener('click', () => signIn(true));
   by('signout').addEventListener('click', signOut);
-  by('production').addEventListener('input', () => { asked += 1; say(); });
+  by('production').addEventListener('input', ({ target }) => {
+    asked += 1;
+    const add = by('studioplan').querySelector('.named');
+    // What Studio said was about another name.
+    if (add) add.disabled = !target.value.trim(); else say();
+  });
   const typed = () => { if (!by('studioplan').childElementCount) void drawBefore(); };
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
