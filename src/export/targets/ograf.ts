@@ -1,3 +1,4 @@
+import { CANVAS_UNITS_JS } from '../canvasFit';
 import { scriptKind } from '../../model/scriptKind';
 import { APPEARANCE_RUNTIME_JS } from '../../control/appearanceRuntime';
 import { isIdentity, type AppliedAppearance } from '../../control/cueAdjust';
@@ -1395,15 +1396,7 @@ function fittedFrame(fit, own) {
   return { dx: fit.x + fit.s * (f.ox + f.dx) - f.ox, dy: fit.y + fit.s * (f.oy + f.dy) - f.oy, s: fit.s * f.s, ox: f.ox, oy: f.oy };
 }
 
-// A vw in the design is a hundredth of its own canvas. The browser reads it off the renderer's
-// page, which on a render area of another size is another number. Strings, addresses, comments and
-// escaped names are stepped over, and a class name that only ends like a length (.w-100vw) stays.
-function canvasUnits(css) {
-  const w = CANVAS.width, h = CANVAS.height;
-  const base = { vw: w, vi: w, vh: h, vb: h, vmin: Math.min(w, h), vmax: Math.max(w, h) };
-  const token = /\\/\\*[\\s\\S]*?\\*\\/|"(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|url\\(\\s*[^"'\\s][^)]*\\)|\\\\[\\s\\S]|(^|[\\s:(,+*/])([+-]?\\d*\\.?\\d+)[dsl]?(vw|vh|vi|vb|vmin|vmax)\\b/gi;
-  return css.replace(token, (whole, lead, n, unit) => (unit ? lead + (Number(n) * base[unit.toLowerCase()]) / 100 + 'px' : whole));
-}
+${CANVAS_UNITS_JS}
 
 // The canvas is the element in the shadow root that carries the attribute (see _claimCanvas):
 // the box the template's \`html, body\` rule describes, made a block (all: initial makes it

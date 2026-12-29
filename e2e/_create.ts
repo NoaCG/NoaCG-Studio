@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { SpxTemplate } from '../src/model/types';
 import type { ProjectBrand } from '../src/model/brand';
 
@@ -238,6 +238,12 @@ export async function openExportWindow(page: Page, target?: string): Promise<voi
   });
   await expect(page.getByTestId('export-window')).toBeVisible();
   if (target) await page.locator('.issue', { hasText: target }).click();
+}
+
+/** The export window's button that gives a ZIP: the OBS target gives its one page first (#5072). */
+export async function zipExportButton(page: Page): Promise<Locator> {
+  const withPanel = page.getByTestId('export-with-panel');
+  return (await withPanel.isVisible()) ? withPanel : page.getByRole('button', { name: /Validate & download/ });
 }
 
 /**

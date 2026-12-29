@@ -14,7 +14,7 @@ initializeCanvas(
 
 /** One thing on the canvas: an outline (`out` cuts it), or a line of text in Inter. */
 export type Ink =
-  | { d: string; fill?: string; rule?: 'nonzero' | 'evenodd'; alpha?: number; out?: boolean }
+  | { d: string; fill?: string; rule?: 'nonzero' | 'evenodd'; alpha?: number; out?: boolean; line?: { color: string; width: number }; /** Only what of it is inside this. */ within?: Ink; /** Clipped to what is there already, which stays as see-through as it is. */ on?: true }
   | { text: string; x: number; y: number; size: number; weight?: number; fill?: string; align?: 'left' | 'center' | 'right' };
 
 type Placed = { left: number; top: number; right: number; bottom: number; imageData: PixelData };
@@ -24,22 +24,33 @@ export async function paint(page: Page, ink: Ink[], { whole = false, size = PSD_
   const got = await page.evaluate(async ({ ink, whole, size }) => {
     const face = new FontFace('PsdInter', 'url(/fonts/inter.woff2)', { weight: '100 900' });
     if (![...document.fonts].some((f) => f.family === 'PsdInter')) document.fonts.add(await face.load());
-    const canvas = Object.assign(document.createElement('canvas'), size);
-    const pen = canvas.getContext('2d')!;
-    for (const one of ink) {
+    const sheet = () => Object.assign(document.createElement('canvas'), size).getContext('2d')!;
+    const pen = sheet();
+    const lay = (pen: CanvasRenderingContext2D, one: Ink): void => {
       pen.fillStyle = one.fill ?? '#ffffff';
       if ('text' in one) {
         pen.font = `${one.weight ?? 700} ${one.size}px PsdInter`;
         pen.textAlign = one.align ?? 'left';
         pen.fillText(one.text, one.x, one.y);
-        continue;
+        return;
+      }
+      if (one.within) {
+        const [whole, inside] = [sheet(), sheet()];
+        lay(whole, { ...one, within: undefined });
+        lay(inside, one.within);
+        whole.globalCompositeOperation = 'destination-in';
+        whole.drawImage(inside.canvas, 0, 0);
+        pen.drawImage(whole.canvas, 0, 0);
+        return;
       }
       pen.globalAlpha = one.alpha ?? 1;
-      pen.globalCompositeOperation = one.out ? 'destination-out' : 'source-over';
+      pen.globalCompositeOperation = one.out ? 'destination-out' : one.on ? 'source-atop' : 'source-over';
       pen.fill(new Path2D(one.d), one.rule ?? 'nonzero');
+      if (one.line) { pen.strokeStyle = one.line.color; pen.lineWidth = one.line.width; pen.stroke(new Path2D(one.d)); }
       pen.globalAlpha = 1;
       pen.globalCompositeOperation = 'source-over';
-    }
+    };
+    for (const one of ink) lay(pen, one);
     const all = pen.getImageData(0, 0, size.width, size.height).data;
     let [left, top, right, bottom] = whole ? [0, 0, size.width, size.height] : [size.width, size.height, 0, 0];
     if (!whole) for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {

@@ -218,7 +218,9 @@ client; it is the only place the two vocabularies meet.
 
 1. **Sources → + → Browser**.
 2. For the cloud output: paste the `…/output?production=<slug>` URL.
-   For an exported overlay: tick **Local file** and pick the `.html`.
+   For one exported graphic: drag its `.html` into OBS. It fits itself to OBS's canvas, so skip
+   step 3. For new words, export again and choose the new file under **Local file**.
+   From the overlay's zip: tick **Local file** and pick the `.html`.
 3. Set **Width** and **Height** to the graphic's own resolution (1920 × 1080 unless you chose
    otherwise), and **FPS** to your channel's.
 4. Leave the background alone — the page is already transparent.
@@ -246,7 +248,7 @@ OBS-specific notes (the dock, local-file and refresh behaviour below was measure
   load: for those, tick **"Refresh browser when scene becomes active"**, and OBS reloads the page
   as the scene goes on program. The cloud output and a relay-driven source wait for a command
   instead of playing by themselves.
-- An exported overlay package ships a **local relay + launcher**: double-click
+- The overlay's zip ships a **local relay + launcher**: double-click
   "Start controller.cmd" (Windows) or "start-controller.command" (macOS; Linux
   `./start-controller.sh`). It serves the folder at `http://localhost:<port>/`, opens the
   operator page, and relays every command through an ordered log, which reaches a graphic in

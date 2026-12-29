@@ -12,6 +12,7 @@
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/components/home/ProductionShell.tsx, src/components/home/useFolderCollapse.ts
 // covers: src/model/{folderCollapse,rundownFind}.ts
+// covers: src/control/cueWords.ts
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
 // covers: src/components/home/useRundownAuthoring.ts
@@ -2438,6 +2439,47 @@ test('the find: `/` and a few words find a cue, Down and Enter select it without
   await expect(find).not.toBeFocused();
   await page.keyboard.press(' ');
   await expect.poll(() => sent(fake)).toEqual(['take 2-10 FILLER_20']);
+});
+
+test('cues of one graphic with the same first texts read the choice they differ in, and the find still knows both (#4953)', async ({ page }) => {
+  await production(page);
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { template } = useTemplateStore.getState();
+    const show = m.loadShows().at(-1)!;
+    // A graphic that holds a whole tournament: its first texts are the same in every cue, a choice picks the player.
+    const items = ['Opening match, left', 'Final, upper player', 'Final, lower player'].map((text, i) => ({ text, value: String(i) }));
+    const { error } = m.addGraphicToShow(show.id, { ...template, name: 'Cup players', fields: [...template.fields, { field: 'f90', ftype: 'dropdown', title: 'Player on air', value: '0', items }] });
+    if (error) throw new Error(error);
+    const pooled = m.loadShows().find((s) => s.id === show.id)!.graphics.find((g) => g.name === 'Cup players')!;
+    const first = m.loadShows().find((s) => s.id === show.id)!.cues!.find((c) => c.sourceId === pooled.id)!;
+    const all = { f0: 'Vantar', f1: 'Mirelle' };
+    m.updateShowCue(show.id, first.id, { label: 'Player one', values: { ...all, f90: '0' } });
+    m.addShowCue(show.id, pooled.id, { label: 'Player two', values: { ...all, f90: '1' } });
+    m.addShowCue(show.id, pooled.id, { label: 'Player three', values: { ...all, f90: '2' } });
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+  });
+  await page.reload();
+  const words = (label: string) => cue(page, label).locator('.pd-cue-sum');
+  await expect(words('Player one')).toHaveText('Opening match, left');
+  await expect(words('Player two')).toHaveText('Final, upper player');
+  await expect(words('Player three')).toHaveText('Final, lower player');
+
+  // A name typed into one cue tells that cue apart by itself; the others keep their choice.
+  await selectCue(page, 'Player three');
+  await page.getByTestId('cue-field-f0').fill('Tessera');
+  await expect(words('Player three')).toHaveText('Tessera · Mirelle');
+  await expect(words('Player two')).toHaveText('Final, upper player');
+
+  const find = page.getByTestId('rundown-find');
+  const matches = list(page).getByTestId('rundown-find-match').locator('.pd-cue-label strong');
+  await find.fill('final upper');
+  await expect(matches).toHaveText(['Player two']);
+  await find.fill('vantar');
+  await expect(matches).toHaveText(['Player one', 'Player two']);
 });
 
 test('the find reaches into a collapsed folder by the folder\'s name, and Escape puts the selection, the scroll and the folder back', async ({ page }) => {

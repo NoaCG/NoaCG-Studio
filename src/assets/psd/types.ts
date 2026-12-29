@@ -46,18 +46,23 @@ export interface PsdOutline {
 
 export interface PsdStroke { color: string; width: number; opacity?: number; dash?: number[]; offset?: number; cap?: string; join?: string }
 
+/** What lets a layer or a group through in part: a drawn outline or a painted grey picture, with one
+ *  grey (0 to 255) all round it. White lets through. */
+export type PsdMask = (PsdOutline & { outside: number }) | { grey: Blob | null; box: Box; outside: number };
+
 interface Common {
   name: string;
   hidden: boolean;
   opacity: number;
   /** Its line in the report. */
   report: number;
+  masks?: PsdMask[];
 }
 export type PsdNode =
-  | (Omit<Common, 'report'> & { kind: 'group'; children: PsdNode[] })
-  | (Common & { kind: 'text'; text: PsdText; box: Box; /** Where the SVG draws it. */ drawn?: Box })
+  | (Omit<Common, 'report'> & { kind: 'group'; children: PsdNode[]; /** The first one cuts all the others to what it shows (Photoshop's clipping); such a group has no name. */ cut?: true })
+  | (Common & { kind: 'text'; text: PsdText; box: Box; /** Where the SVG draws it. */ drawn?: Box; /** And its lines there, as a canvas writes them. */ ink?: { font: string; tracking: number; lines: Array<{ text: string; x: number; y: number }> } })
   | (Common & PsdOutline & { kind: 'shape'; fill: string; stroke?: PsdStroke; box: Box })
-  | (Common & { kind: 'picture'; blob: Blob; box: Box });
+  | (Common & { kind: 'picture'; blob: Blob; box: Box; /** Parts of it are see-through in part. */ soft?: true });
 
 export interface PsdStructure {
   width: number;

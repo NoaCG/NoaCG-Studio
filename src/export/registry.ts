@@ -48,6 +48,13 @@ export interface ExportTarget {
    *  "drop the folder in", a browser-source target says "add the .html as a source", etc. */
   successMessage: string;
   build: (template: SpxTemplate, ctx?: ExportContext) => Promise<JSZip>;
+  /** A target whose graphic also leaves as ONE page with nothing beside it, no zip (#5072). */
+  oneFile?: {
+    /** Why this graphic cannot, for the person exporting it; null when it can. */
+    refusal: (template: SpxTemplate) => string | null;
+    successMessage: string;
+    build: (template: SpxTemplate, ctx?: ExportContext) => Promise<string>;
+  };
 }
 
 // Imported AFTER the interfaces so targets can import types from here without a cycle.
@@ -74,18 +81,29 @@ function withCurrentSoundRuntime(template: SpxTemplate): SpxTemplate {
 /** A stranger's OGraf package (model/foreignPackage.ts) leaves only as itself: the OGraf target
  *  hands back its own bytes, verified first, and every other target refuses it, since nothing here
  *  can rebuild somebody else's Graphic for another host. */
-const foreignAware = (target: ExportTarget): ExportTarget => ({
-  ...target,
-  build: async (template, ctx) => {
-    // A Google font picked before #3080 gains its licence here (#3104), so every target ships it.
-    if (!isForeignGraphic(template)) {
-      const licensed = await withGoogleFontLicences(withCurrentSoundRuntime(template), (families) => ctx?.onNotice?.(licenceOfflineNotice(families)));
-      return target.build(licensed, ctx);
-    }
-    if (target.id === 'ograf') return foreignPackageZip(template);
-    return Promise.reject(new Error(foreignExportRefusal(template.name)));
-  },
-});
+const foreignAware = (target: ExportTarget): ExportTarget => {
+  // A Google font picked before #3080 gains its licence here (#3104), so every target ships it.
+  const current = (template: SpxTemplate, ctx?: ExportContext) =>
+    withGoogleFontLicences(withCurrentSoundRuntime(template), (families) => ctx?.onNotice?.(licenceOfflineNotice(families)));
+  const { oneFile } = target;
+  return {
+    ...target,
+    build: async (template, ctx) => {
+      if (!isForeignGraphic(template)) return target.build(await current(template, ctx), ctx);
+      if (target.id === 'ograf') return foreignPackageZip(template);
+      throw new Error(foreignExportRefusal(template.name));
+    },
+    ...(oneFile && {
+      oneFile: {
+        ...oneFile,
+        build: async (template, ctx) => {
+          if (isForeignGraphic(template)) throw new Error(foreignExportRefusal(template.name));
+          return oneFile.build(await current(template, ctx), ctx);
+        },
+      },
+    }),
+  };
+};
 
 /** In the order every picker lists them. The FIRST is what a picker opens on until somebody has
  *  chosen: OBS, which most newcomers have, with SPX right under it. */

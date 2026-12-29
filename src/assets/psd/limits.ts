@@ -14,6 +14,8 @@ export const PSD_LIMITS = {
   /** Of the drawing, which goes on to one graphic (src/validation/templateBench.ts holds 24 files and
    *  12 MiB as text; typefaces need a place too). */
   pictures: 20,
+  /** Drawn masks on groups: each is drawn over the whole picture, and the comparison opens it. */
+  groupMasks: 60,
   pictureBytes: 8 * 1024 * 1024,
 } as const;
 
