@@ -484,7 +484,9 @@ The page:
   until the next Take, and while it still reads the log a Take goes as an Update does. A stopped clock there takes any
   cue's own time as typed (#4406). "Own time" is what the cue's box shows: a clock
   stopped at 0:18 and started again comes back at 0:18. The single-graphic panel does not follow these clocks: a press
-  there sends a value with no cue, so the controller's next Take moves as before, and Reset puts it right.
+  there sends a value with no cue, so the controller's next Take moves as before, and Reset puts it right. PREVIEW stops the graphic's
+  match clock before it shows another cue's own time: a declared clock that listens to that Stop can stand still
+  there while it runs on air, and one that carries the attribute beside a match clock without it can count on there.
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from
