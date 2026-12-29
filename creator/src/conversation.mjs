@@ -111,6 +111,8 @@ function touched(project, known) {
   walk(project);
   return files;
 }
+/** How often a working agent's files are looked at, in milliseconds. */
+const LOOKS_EVERY = 5000;
 const without = (all, name) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== name));
 const differs = (a, b) => a.size !== b.size || [...b].some(([name, mark]) => a.get(name) !== mark);
 
@@ -165,6 +167,14 @@ export class Conversation {
   doing = null;
   entries = [];
   #heard = 0;
+  /** Since when this agent works, without the time in which it waited for the person, or null. */
+  since = null;
+  #waits = 0;
+  /** The newest change of a file while this agent worked, whoever made it: `{ at, name }`, with the graphic if it is in one. */
+  latest = null;
+  #seenFiles = new Map();
+  #marked = 0;
+  #watching = null;
   #session = null;
   /** What the person had chosen to pay with when it was started, and whether it has the NoaCG tools. */
   #paid;
@@ -254,6 +264,31 @@ export class Conversation {
   /** Since when a working agent told nothing at all, or null while one of its steps runs. Its connection
    *  can be lost: it tries again for minutes, without a word about it. */
   get quiet() { return this.state === 'working' && !this.#session?.running ? this.#heard : null; }
+
+  /** Looks which file changed last. Some agents write for minutes without a word about it. */
+  #watch() {
+    const was = this.#seenFiles;
+    if (!this.#mark()) return;
+    const files = [...new Set([...this.#seenFiles.keys(), ...was.keys()])].filter((file) => this.#seenFiles.get(file) !== was.get(file));
+    if (!files.length) return;
+    let names;
+    // The folder can go away between the two.
+    try { names = this.#graphics().sort((a, b) => b.length - a.length); } catch { return; }
+    const found = files.map((file) => {
+      const time = Number(this.#seenFiles.get(file)?.split(' ')[1]);
+      // A copy can keep an old time, and one that is gone has none.
+      return { at: time > this.#marked - LOOKS_EVERY * 2 && time <= this.#marked ? time : this.#marked, name: names.find((name) => file.startsWith(path.join(this.project, name) + path.sep)) ?? null };
+    });
+    this.latest = found.sort((a, b) => Boolean(b.name) - Boolean(a.name) || b.at - a.at)[0];
+    this.onChange();
+  }
+
+  /** Keeps how the files are now. False when they cannot be read, as while the project's folder is away. */
+  #mark() {
+    try { this.#seenFiles = this.#touched(); } catch { return false; }
+    this.#marked = Date.now();
+    return true;
+  }
 
   /** The agent of the running message, or of the last one. */
   get by() { return this.#agent; }
@@ -957,8 +992,15 @@ export class Conversation {
   }
 
   #set(state) {
-    this.#heard = Date.now();
+    const now = Date.now();
+    this.#heard = now;
+    if (state === 'idle') this.since = this.latest = null;
+    else if (this.state === 'waiting' && state !== 'waiting') { this.since += now - this.#waits; this.#mark(); }
+    // Each of several agents begins here.
+    else if (state === 'starting') { this.since = now; this.latest = null; this.#mark(); }
+    if (state === 'waiting' && this.state !== 'waiting') { this.#waits = now; if (this.state === 'working') this.#watch(); }
     this.state = state;
+    if (state !== 'working') { clearInterval(this.#watching); this.#watching = null; } else this.#watching ??= setInterval(() => this.#watch(), LOOKS_EVERY).unref();
     if (state !== 'waiting' && state !== 'working') this.doing = null;
     this.onChange();
   }

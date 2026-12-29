@@ -49,8 +49,8 @@ Authorization: Bearer <data key>
   read endpoint is compatible with it.)
 - **Rotation / revocation** (owner-side): overwrite or clear the key directly on the row - a
   cleared key (`NULL`) switches ingest off for that production while everything else keeps
-  running. The production page has no unpublish control; its published row goes, key included,
-  only when the production is deleted.
+  running. **Stop publishing** and deleting the production remove its published row, key included,
+  and publishing again makes a new key: give it to every sender again.
 
 ## Write production data: `PATCH /api/data/patch`
 
@@ -577,5 +577,5 @@ The key is on the production's `control_shows` row (`data_key`), minted at publi
 the production's **Data** tab (the Another system card, then Reveal or Copy); an owner session can also read
 the column directly, since the row is RLS-guarded and only you and the server can see it.
 
-Hand it to the integrator out of band. Rotate by updating the column (the page has no unpublish
-control); clear it to `NULL` to turn ingest off entirely.
+Hand it to the integrator out of band. Rotate by updating the column; clear it to `NULL` to
+turn ingest off entirely. Stop publishing ends the key, and the next publish makes a new one.

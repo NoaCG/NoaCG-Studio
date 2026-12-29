@@ -111,7 +111,24 @@ function movesItself(js: string): boolean {
   const words = own.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
   return /(?<![\w$])(?:buildInTimeline|buildOutTimeline|revealNextStep)(?![\w$])/.test(own)
     || /(?<![\w$])(?:window|globalThis|self|this)\s*(?:\.\s*(?:play|stop|next)(?![\w$])|\[)/.test(own)
-    || verbs.some((name) => !new RegExp(`\\bvar ${name}\\b`).test(own) && new RegExp(`(?<![\\w$.-])${name}(?![\\w$-]|\\s*:)`).test(words));
+    || verbs.some((name) => {
+      const word = new RegExp(`(?<![\\w$.-])${name}(?![\\w$-]|\\s*:)`, 'g');
+      const left = withoutOwnWord(words, new RegExp(`\\bvar ${name}\\b`), word);
+      return left !== null && left.search(word) >= 0;
+    });
+}
+
+/** The code with `word` gone from each function that declares a variable of that name, or null where one
+ *  outside every function does: there the word says nothing. Inner functions first, so that a clock's
+ *  own `stop` hides no use of the graphic's beside it. */
+function withoutOwnWord(js: string, declares: RegExp, word: RegExp): string | null {
+  let code = js;
+  for (const at of [...js.matchAll(/\bfunction\b/g)].map((m) => m.index).reverse()) {
+    const end = blockEnd(code, at);
+    const body = end < 0 ? '' : code.slice(at, end);
+    if (declares.test(body)) code = code.slice(0, at) + body.replace(word, (its) => ' '.repeat(its.length)) + code.slice(end);
+  }
+  return declares.test(code) ? null : code;
 }
 
 const isGroup = (g: Partial<Group> | null | undefined): g is Group =>
