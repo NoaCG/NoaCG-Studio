@@ -261,7 +261,10 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const faded = (parts: string[]) => [`<g opacity="${+strength.toFixed(3)}">`, ...parts, '</g>'];
     const edge = line ? around(line, ' fill="none"') : '';
     const rim = edge ? [faint ? `<g${faint}>${edge}</g>` : edge] : [];
-    if (!whole) out.push(...first, ...within, ...over, ...(rim.length && strength < 1 ? faded(rim) : rim));
+    if (line && others.length && !look?.together && (strength < 1 || faint)) {
+      // What is cut to it lies between its paint and its line, which are as see-through as one: the paint ends where the line begins.
+      out.push(`<g${cutOut(0, around({ ...line, color: '#000' }, ' fill="none"'))}>`, ...first, '</g>', ...within, ...(strength < 1 ? faded(rim) : rim));
+    } else if (!whole) out.push(...first, ...within, ...over, ...rim);
     else if (line || !look!.interior) out.push(...faded([...first, ...within, ...rim]), ...over);
     else if (look!.together || !others.length) out.push(...faded([...first, ...within, ...over]));
     else out.push(...faded([...first, ...over]), ...within);
