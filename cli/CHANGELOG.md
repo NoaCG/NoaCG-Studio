@@ -10,7 +10,7 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
-## Unreleased
+## 0.27.0 - 2026-12-29
 
 - **A button works right after a take in a rehearsal.** `noacg operate action` was refused until the agent had looked
   again, because it did not know the buttons of a graphic it had just taken. It now reads them by itself, and presses
@@ -19,6 +19,9 @@ internal names.
 - **`noacg doctor` no longer passes off another agent's old plugin as yours.** With Claude Code's plugin out of date, an
   agent in Antigravity told its user to update it. That plugin now has a line of its own, `other agent`.
 - **The guide for a set says to type a result once** and to look at graphics that can be up at the same time together.
+- **More of a Photoshop file is kept.** Clipping, masks, drop shadows, strokes, and colour and gradient overlays now stay
+  as they were in Photoshop. It works in 0.26.0 too, since the command loads this part fresh. The file still stays on
+  your computer.
 
 ## 0.26.0 - 2026-12-29
 
