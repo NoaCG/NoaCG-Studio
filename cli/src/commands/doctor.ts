@@ -11,7 +11,7 @@
 // is a report, and the exit code stays what the browser and the bridge say, so a script that
 // gates on `doctor` does not start failing the day a release lands.
 
-import { browserLabel, launchBrowser } from '../browser.js';
+import { BrowserDidNotStart, browserLabel, launchBrowser } from '../browser.js';
 import { BridgeClient } from '../bridgeClient.js';
 import { browserExecutable, cliVersion, configDir, credentialsDir, noacgUrl, UNKNOWN_VERSION } from '../config.js';
 import { displayPrefix, resolveKey } from '../auth.js';
@@ -84,12 +84,14 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   report.mcpPlugins = plugins.filter((p) => p.kind === 'mcp');
   const copies = folderSkills();
   report.skillFolders = copies;
+  let didNotStart: string | undefined;
   try {
     await launchBrowser();
     report.browser = browserLabel();
   } catch (e) {
     report.browser = null;
     report.browserError = e instanceof Error ? e.message : String(e);
+    if (e instanceof BrowserDidNotStart) didNotStart = e.said;
   }
   if (report.browser) {
     try {
@@ -152,7 +154,9 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
       ? `NOT READY: no NoaCG bridge at ${report.url}. Check the address (NOACG_URL) and that the deployment is up, then run doctor again.`
       : named
         ? `NOT READY: NOACG_BROWSER (${named}) does not start a browser. Point it at a Chromium executable, or unset it to use Google Chrome or Microsoft Edge, then run doctor again.`
-        : 'NOT READY: no browser to drive. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER to a Chromium executable, then run doctor again.',
+        : didNotStart
+          ? `NOT READY: ${didNotStart} Ask the user to let \`noacg doctor\` run outside it, then run doctor again.`
+          : 'NOT READY: no browser to drive. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER to a Chromium executable, then run doctor again.',
   );
   return EXIT_USAGE;
 }
