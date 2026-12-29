@@ -1646,6 +1646,21 @@ test('a working agent shows how long it works, and which graphic changed last wi
   const now = await bench.view();
   assert.equal(now.latest.name, 'lower-third');
   assert.ok(now.latest.at >= before);
+  // Of several the newest counts, and one inside a graphic comes before one beside them.
+  const put = (file, ago) => { const at = path.join(project, file); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, `<b>${ago}</b>`); fs.utimesSync(at, new Date(), new Date(Date.now() - ago)); };
+  put('a-first/index.html', 1500);
+  put('lower-third/late.css', 700);
+  put('a.txt', 0);
+  await until(async () => (await bench.view()).latest.at !== now.latest.at);
+  assert.equal((await bench.view()).latest.name, 'lower-third');
+  // A folder that is away for a moment is looked at again later.
+  const { latest: older } = await bench.view();
+  fs.renameSync(project, `${project} away`);
+  await wait(5500);
+  fs.renameSync(`${project} away`, project);
+  put('a-first/index.html', 0);
+  await until(async () => (await bench.view()).latest.at !== older.at);
+  assert.equal((await bench.view()).latest.name, 'a-first');
   // It is no word of the agent, and the time goes on from where it began.
   assert.equal(now.since, since);
   await bench.stop();
@@ -1662,6 +1677,17 @@ test('a working agent shows how long it works, and which graphic changed last wi
   assert.ok((await bench.view()).since >= began + 300);
   await bench.stop();
   await asks;
+});
+
+test('each of several agents has a time of its own, and no change of the one before', async () => {
+  const third = { ...agent, id: 'third', name: 'Third' };
+  const { connect } = make();
+  let seen;
+  await open({ agents: [agent, third], connect: async (start) => { if (start.agent.id === 'third') seen = await bench.view(); return connect(start); } });
+  await answerAll(bench.send('A clock', [], [{ agent: 'stand-in' }, { agent: 'third' }, { agent: 'third' }]));
+  const first = (await bench.view()).entries.find(({ type }) => type === 'done');
+  assert.ok(seen.since >= Date.parse(first.at));
+  assert.equal(seen.latest, null);
 });
 
 test('Stop counts also in the moment before the agent has the message', async () => {

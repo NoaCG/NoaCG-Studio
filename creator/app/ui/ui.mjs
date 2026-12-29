@@ -421,16 +421,17 @@ function soFar() {
   if (!minutes) return '';
   const title = graphics.find(({ name }) => name === latest?.name)?.title;
   const ago = latest && minutesSince(latest.at);
-  return `Working for ${minutes} min${latest && state === 'working' ? `. Last change: ${title ? `“${title}”, ` : ''}${ago ? `${ago} min ago` : 'just now'}` : ''}`;
+  return `${minutes} min so far${latest && state === 'working' ? `. Last change: ${title ? `“${title}”, ` : ''}${ago ? `${ago} min ago` : 'just now'}` : ''}`;
 }
 function drawState() {
   const [how, text] = standing();
   const now = by('now');
   now.hidden = !WORKING[view.state];
   now.className = 'now';
-  const does = now.hidden ? '' : `${agentName(view.by ?? view.agent)}: ${doingNow()}`;
-  const far = now.hidden ? '' : soFar();
-  if (fresh('now', does, far)) now.replaceChildren(make('span', {}, does, far && make('small', { ariaLive: 'off' }, far)));
+  now.textContent = now.hidden ? '' : `${agentName(view.by ?? view.agent)}: ${doingNow()}`;
+  // Beside the line that is read aloud: this one changes every minute.
+  by('far').textContent = now.hidden ? '' : soFar();
+  by('far').hidden = !by('far').textContent;
   by('state').hidden = !text;
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';
