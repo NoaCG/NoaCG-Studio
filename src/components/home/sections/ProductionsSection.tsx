@@ -247,6 +247,7 @@ export default function ProductionsSection({
   const [readAt, setReadAt] = useState(0);
   const [commands, setCommands] = useState<Record<string, string | null>>({});
   const [stopError, setStopError] = useState<{ id: string; message: string } | null>(null);
+  /** The one production being asked about or stopped: no other can be until it ends. */
   const [stopping, setStopping] = useState<string | null>(null);
   /** What the press found, put to the person before anything stops (#5041). */
   const [stopAsk, setStopAsk] = useState<({ id: string } & StopQuestion) | null>(null);
@@ -653,7 +654,7 @@ export default function ProductionsSection({
               { label: 'Rename', icon: <IconPencil />, testid: 'rename-production', onClick: () => { setRenameError(null); setRenaming(r.id); } },
               // STOP PUBLISHING (#2304): one press; the links come back on the next publish. Offered
               // where Delete is, once the server says the production is published.
-              ...(row && canDelete && stopping !== r.id ? [{ label: 'Stop publishing', icon: <IconStop />, testid: 'stop-publishing', onClick: () => stopPublishingPress(r) }] : []),
+              ...(row && canDelete && !stopping ? [{ label: 'Stop publishing', icon: <IconStop />, testid: 'stop-publishing', onClick: () => stopPublishingPress(r) }] : []),
               { label: 'Duplicate production', icon: <IconCopy />, testid: 'duplicate-production', onClick: () => { void (async () => {
                 const result = keptWrite(() => duplicateShowChecked(r.id));
                 const failure = await result.kept;

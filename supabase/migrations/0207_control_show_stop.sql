@@ -1,6 +1,5 @@
-set lock_timeout = '100ms';
-set statement_timeout = '10s';
-
+-- live-path add: control_show_stop removes a publication unless a graphic is on air
+--
 -- STOP PUBLISHING ASKS AND THEN DOES IT (#5041, docs/CLOUD_PLAYOUT.md "Publication lifecycle").
 --
 -- A production can be stopped while an output is open and while a graphic is on air. The page asks,
@@ -24,7 +23,10 @@ set statement_timeout = '10s';
 -- them commits first and is seen; one that comes after waits, and finds no production. Each wait is
 -- bounded at 500 ms and answers 55P03, on which the page tries again.
 --
--- LIVE PATH: a new function only. Revert: drop it, and the page uses its own delete.
+-- Additive: one new function. Revert: drop it, and the page uses its own delete.
+
+set lock_timeout = '100ms';
+set statement_timeout = '10s';
 
 create or replace function public.control_show_stop(p_show uuid, p_created timestamptz, p_force boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -98,6 +100,8 @@ declare
   v_sig     constant text := 'public.control_show_stop(uuid, timestamptz, boolean)';
   v_owner   uuid;
   v_other   uuid := gen_random_uuid();
+  v_mate    uuid := gen_random_uuid();
+  v_team    uuid;
   v_show    uuid := gen_random_uuid();
   v_created timestamptz;
   v_slug    text;
@@ -143,6 +147,32 @@ begin
       end if;
       delete from public.control_shows s where s.id = v_show;
     end loop;
+    -- In a team only its owner, whoever published first and so stands on the row. Needs a second
+    -- account, made here and rolled back with the rest, where this instance lets it be made.
+    begin
+      insert into auth.users (id, instance_id, aud, role, email)
+      values (v_mate, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '0207-self-check@noacg.invalid');
+    exception when others then
+      raise notice '0207 self-check: no throwaway account could be made (%), skipping the team half', sqlerrm;
+      v_mate := null;
+    end;
+    if v_mate is not null then
+      insert into public.teams (name, owner_id) values ('0207 self-check', v_mate) returning id into v_team;
+      insert into public.team_members (team_id, user_id, display_name) values (v_team, v_mate, 'A'), (v_team, v_owner, 'B') on conflict do nothing;
+      insert into public.control_shows (id, owner_id, team_id, title) values (v_show, v_owner, v_team, '0207 self-check')
+        returning created_at into v_created;
+      for v_case in select value from jsonb_array_elements(jsonb_build_array(
+          jsonb_build_object('who', v_owner, 'say', 'denied'), jsonb_build_object('who', v_other, 'say', 'denied'),
+          jsonb_build_object('who', v_mate, 'say', 'stopped'))) loop
+        perform set_config('request.jwt.claims', json_build_object('sub', v_case->>'who', 'role', 'authenticated')::text, true);
+        set local role authenticated;
+        v_said := public.control_show_stop(v_show, v_created, true)->>'outcome';
+        execute format('set local role %I', v_role);
+        if v_said is distinct from v_case->>'say' then
+          raise exception '0207 self-check failed: in a team, % answered %', v_case, v_said;
+        end if;
+      end loop;
+    end if;
     set local role authenticated;
     v_said := public.control_show_stop(v_show, v_created, true)->>'outcome';
     execute format('set local role %I', v_role);
@@ -159,5 +189,4 @@ begin
 end $$;
 
 -- The CLI's ledger insert runs under the last setting.
-set lock_timeout = '2s';
 set statement_timeout = '1s';

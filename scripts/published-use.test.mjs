@@ -123,12 +123,13 @@ test('a yes covers the graphics it was asked about, and no other', () => {
 
 test('an Out is confirmed by an output that has run it, not by any report', () => {
   const live = (seq, graphic, run) => ({ seq, graphic, msg: { t: 'live', data: {}, state: run ? { run: { o: 'x', e: 'e', h: {}, ...run } } : null } });
-  const left = (...rows) => { const outs = new Map([['Bug', 10], ['Logo', 12]]); confirmOuts(outs, rows); return [...outs.keys()]; };
+  const left = (...rows) => { const outs = new Map([['Bug', 10], ['Logo', 12]]); confirmOuts(outs, rows, 'e'); return [...outs.keys()]; };
   assert.deepEqual(left({ seq: 11, graphic: 'Bug', msg: { t: 'stop' } }), ['Bug', 'Logo'], 'the Out itself is no report');
   assert.deepEqual(left(live(13, 'Bug', { p: 9 })), ['Bug', 'Logo'], 'written before it ran the Out');
   assert.deepEqual(left(live(13, 'Bug', { p: 10 })), ['Logo']);
   assert.deepEqual(left(live(13, 'Other', { p: 12 })), [], 'its cursor covers every graphic');
   assert.deepEqual(left(live(13, 'Other', { p: 12, h: { Bug: [10, 'loading'] } })), ['Bug'], 'held while it loads');
+  assert.deepEqual(left(live(13, 'Bug', { p: 99, e: 'older' })), ['Bug', 'Logo'], 'its numbers are of another log');
   // An output from before run reports.
   assert.deepEqual(left(live(13, 'Bug')), ['Logo']);
   assert.deepEqual(left(live(9, 'Bug')), ['Bug', 'Logo']);

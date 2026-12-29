@@ -14,7 +14,7 @@ function server({ on = [], live = {}, output = 200, seenAgo = 1_000, over = {} }
   let now = 1_800_000_000_000;
   const w = {
     heads: Object.fromEntries(on.map((g) => [g, { on: true, cue: 'c' }])), live, seq: 40, log: [], published: true, epoch: 'e1',
-    sends: [], stops: [], removed: 0, steps: [],
+    newest: 0, sends: [], stops: [], removed: 0, steps: [],
     get time() { return now; },
     take(g) { w.heads[g] = { on: true, cue: 'c' }; w.log.push({ seq: ++w.seq, graphic: g, msg: { t: 'play' }, at: now }); },
     onNow: () => Object.keys(w.heads).filter((g) => w.heads[g].on),
@@ -23,13 +23,17 @@ function server({ on = [], live = {}, output = 200, seenAgo = 1_000, over = {} }
     read: async () => ({ answer: w.published ? { live_cue: { v: 2, layers: {} }, graphics: structuredClone(w.heads), live: w.live, epoch: w.epoch, seq: w.seq, output_seen_at: seenAgo === null ? null : new Date(now - seenAgo).toISOString() } : null, serverNow: now }),
     send: async (items, press) => {
       now += 50;
+      // As control_send_seq: a number it knows is answered and not applied, one below the newest refused.
+      if (press === w.newest) return { kind: 'landed', seq: w.seq, epoch: w.epoch };
+      if (press < w.newest) return { kind: 'never' };
+      w.newest = press;
       w.sends.push({ press, graphics: [...new Set(items.map((i) => i.graphic))], items });
       for (const { graphic, msg } of items) {
         w.heads[graphic] = { ...w.heads[graphic], ...(msg.t === 'stop' ? { on: false } : { cue: null }) };
         w.log.push({ seq: ++w.seq, graphic, msg, at: now });
       }
-      if (output !== null) w.log.push({ seq: w.seq + 1, graphic: items[0].graphic, msg: { t: 'live', state: { run: { o: 'o', p: w.seq, h: {}, e: 'e1' } } }, at: now + output }), w.seq += 1;
-      return { kind: 'landed', seq: w.seq - (output !== null ? 1 : 0) };
+      if (output !== null) w.log.push({ seq: w.seq + 1, graphic: items[0].graphic, msg: { t: 'live', state: { run: { o: 'o', p: w.seq, h: {}, e: w.epoch } } }, at: now + output }), w.seq += 1;
+      return { kind: 'landed', seq: w.seq - (output !== null ? 1 : 0), epoch: w.epoch };
     },
     tail: async (after) => ({ rows: w.log.filter((r) => r.seq > after && r.at <= now) }),
     stop: async (force) => {
@@ -136,7 +140,7 @@ test('one that comes back is taken off once more on the same yes, and then it is
   const comes = (times) => ({ stop: async (w, real, force) => { if (times > 0 && !force) { times -= 1; w.take('Bug'); } return real(force); } });
   const once = server({ on: ['Bug'], over: comes(1) });
   assert.deepEqual(await once.yes(), { kind: 'stopped' });
-  assert.equal(once.sends.length, 2);
+  assert.deepEqual(once.sends.map((x) => x.press), [1, 2]);
 
   const always = server({ on: ['Bug'], over: comes(9) });
   const stuck = await always.yes();
@@ -162,11 +166,11 @@ test('Outs that cannot land end in a question, in time, and never leave later', 
   }
 });
 
-test('a lost Out is sent again under the same number', async () => {
-  let lost = true;
-  const s = server({ on: ['Bug'], over: { send: async (w, real, ...a) => { if (lost) { lost = false; w.sends.push({ press: a[1] }); return { kind: 'again' }; } return real(...a); } } });
+test('an Out whose answer is lost is sent again under the same number, and applied once', async () => {
+  const tried = [];
+  const s = server({ on: ['Bug'], over: { send: async (w, real, ...a) => { tried.push(a[1]); const said = await real(...a); return tried.length === 1 ? { kind: 'again' } : said; } } });
   assert.deepEqual(await s.yes(), { kind: 'stopped' });
-  assert.deepEqual(s.sends.map((x) => x.press), [1, 1]);
+  assert.deepEqual([tried, s.sends.length], [[1, 1], 1]);
 });
 
 test('forty-five graphics leave in batches the server takes', async () => {

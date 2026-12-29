@@ -110,8 +110,8 @@ export async function stopPublishing(id: string, { agreed = null, slug: known, b
       const timer = setTimeout(() => stop.abort(), giveUpMs);
       const { data, error } = await sb.rpc('control_send_seq', { p_slug: slug, p_items: items.map(({ graphic, msg }) => ({ graphic, msg: withSender(msg, pressed) })), p_sender: { id: sender, press, base: {}, all_out: true } }).abortSignal(stop.signal);
       clearTimeout(timer);
-      const { ok, head } = (data ?? {}) as { ok?: boolean; head?: { seq?: number } };
-      if (!error && ok === true && typeof head?.seq === 'number') return { kind: 'landed', seq: head.seq };
+      const { ok, head, epoch } = (data ?? {}) as { ok?: boolean; epoch?: string; head?: { seq?: number } };
+      if (!error && ok === true && typeof head?.seq === 'number') return { kind: 'landed', seq: head.seq, epoch: epoch ?? null };
       // Switched off for this account, no such function, or an answer this cannot read: no use trying on.
       return { kind: !error || error.code === '42501' || error.code === 'PGRST202' ? 'never' : 'again' };
     },

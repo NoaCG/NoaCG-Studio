@@ -10,7 +10,7 @@
  */
 
 import { readLiveCue } from './liveCue.ts';
-import { ranFor, readRun } from './runReport.ts';
+import { epochTag, ranFor, readRun } from './runReport.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Unused this long, a published production gets its quiet mark. */
@@ -209,7 +209,7 @@ export function stuckQuestion(names: string[], agreed: Agreed, back: boolean): S
   const them = names.length === 1 ? 'it' : 'them';
   return {
     message: `${back ? `${namesText(names)} came back on air after the Out.` : `Could not take ${namesText(names)} off air.`} It is still published.\n` +
-      `Try again, or stop without taking ${them} off: an output may then keep the picture until it is loaded again.`,
+      `Keep it published and try again, or stop without taking ${them} off: an output may then keep the picture until it is loaded again.`,
     yes: `Stop without taking ${them} off`,
     strong: true,
     agree: { names: [...new Set([...agreed.names, ...names])], known: true, force: true },
@@ -223,12 +223,14 @@ export const unconfirmedNote = (names: string[]): string =>
 /**
  * WHETHER AN OUTPUT HAS RUN THE OUTS, from rows of the numbered log: `outs` holds each graphic's Out by
  * its number, and each `live` row says how far that output has come (runReport.ts). Takes away the
- * graphics that `rows` confirm.
+ * graphics that `rows` confirm. A report on another log (`epoch`), from before a republish, counts its
+ * numbers there and says nothing here.
  */
-export function confirmOuts(outs: Map<string, number>, rows: readonly { seq: number; graphic: string; msg: unknown }[]): void {
+export function confirmOuts(outs: Map<string, number>, rows: readonly { seq: number; graphic: string; msg: unknown }[], epoch: string | null): void {
   for (const { seq, graphic, msg } of rows) {
     if (!isObject(msg) || msg.t !== 'live') continue;
     const run = readRun(isObject(msg.state) ? msg.state.run : null);
+    if (run && epoch && run.e !== epochTag(epoch)) continue;
     for (const [name, out] of outs) {
       // An output from before run reports says it by reporting the graphic at all.
       if (run ? ranFor(run, name) >= out : name === graphic && seq > out) outs.delete(name);

@@ -1113,7 +1113,8 @@ so the productions list now helps without taking anything down by itself:
      goes to a CasparCG, vMix, OBS or OGraf server. The production page first ends what it may still send.
   3. *The output's time.* With an output open, at least 3 s, and until one reports that it has run each Out
      (`state.run`), at most 35 s: one whose live connection is blocked reads the log every 30 s. After that
-     the stop goes on, and the page says that no output confirmed.
+     the stop goes on, and the page says that no output confirmed. With several outputs open, the first
+     answers for all: one beside it with its live connection blocked can keep its picture.
   4. *The stop.* `control_show_stop` (migration 0207) locks the show and its head, and in one step answers
      that a graphic is on air or removes the publication, so no Take gets in between. It is given the
      `created_at` that the page read, so it never stops a later publication.
