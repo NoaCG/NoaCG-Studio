@@ -9,6 +9,8 @@
 // It talks to `/api/me/operate`, which only asks, presses and stops: nothing here can allow. A press
 // says which revision of the cue or control was read, kept beside the login from the last time this
 // machine showed how it stands, so an edit the agent has not seen is refused rather than aired.
+// One exception, never on air: `action` on a graphic whose cue this agent has just taken reads the
+// controls of that graphic by itself, since those it read before are of an earlier cue, or of none.
 //
 // ON AIR IS ASKED FOR IN SO MANY WORDS, and every press says whether it is meant for air, as this machine
 // last read the pass to be. A press made for a rehearsal therefore never runs on air.
@@ -87,6 +89,8 @@ interface Remembered {
   state?: OperateState;
   /** When this machine last sent a press. */
   pressedAt?: number;
+  /** Not on air: the cue it has taken on a graphic since it last read that graphic's controls. */
+  taken?: Record<string, string>;
 }
 
 const VERBS = ['take', 'retake', 'update', 'next', 'out'];
@@ -99,6 +103,8 @@ const PRESS_WAIT_MS = 12_000;
 const AIR_PRESS_WAIT_MS = 20_000;
 /** A graphic takes a moment to act on a press, and the page a moment to tell. */
 const SETTLE_MS = 2_000;
+/** A graphic just taken can need another moment before its controls are told. */
+const CONTROL_READS = 3;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ENDED: Record<string, string> = {
@@ -239,13 +245,14 @@ export function controlValues(state: OperateState | undefined, control: OperateC
   return `If it sends a field of its cue, change that first: \`noacg operate update "${name}" --set <field>=<text>\`. Then press it.`;
 }
 
-/** The control a graphic and a word name, with the arguments a value stands for. Pure. */
-export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined, state?: OperateState): { control: OperateControl; args: Record<string, unknown> } | string {
+/** The control a graphic and a word name, with the arguments a value stands for. `list`: name the
+ *  graphic's controls when none fits. Pure. */
+export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined, state?: OperateState, list = false): { control: OperateControl; args: Record<string, unknown> } | string {
   const of = controls.filter((c) => same(c.graphic, graphic));
   if (!of.length) return `"${graphic}" was not on, or has no controls, in what you last read. \`noacg operate\` lists them.`;
   const named = of.filter((c) => c.id === wanted);
   const found = named.length ? named : of.filter((c) => same(c.label, wanted));
-  if (found.length !== 1) return found.length ? `Several controls of "${graphic}" are named "${wanted}". Name one by id: ${found.map((c) => c.id).join(', ')}.` : `No control "${wanted}" on "${graphic}". \`noacg operate\` lists them.`;
+  if (found.length !== 1) return found.length ? `Several controls of "${graphic}" are named "${wanted}". Name one by id: ${found.map((c) => c.id).join(', ')}.` : `No control "${wanted}" on "${graphic}". ${list ? `It has: ${of.map((c) => `"${c.label}" [${c.id}]`).join(', ')}.` : '`noacg operate` lists them.'}`;
   const control = found[0];
   const plain = !control.options && !control.args;
   if (json !== undefined) {
@@ -261,6 +268,23 @@ export function pickControl(controls: OperateControl[], graphic: string, wanted:
   if (control.options) return value !== undefined && control.options.includes(value) ? { control, args: { option: value } } : `"${control.label}" needs one of: ${control.options.join(', ')}.`;
   if (control.args === 'step') return value === '1' || value === '+1' || value === '-1' ? { control, args: { delta: Number(value) } } : `"${control.label}" needs 1 or -1.`;
   return value === undefined ? { control, args: {} } : `"${control.label}" takes no value${plain ? `. ${controlValues(state, control)}` : ', only --args <json>.'}`;
+}
+
+/** What was read of a graphic this agent has taken: its controls, or why nothing is pressed. `wait` when
+ *  another read may still bring them. Pure. */
+export function controlsOfTaken(held: { name: string; state?: OperateState }, graphic: string, cue: string, now: Standing): { controls: OperateControl[] } | { why: string; wait?: boolean } {
+  if (now.status !== 'allowed' || !now.page || now.air) return { why: standingText(held.name, { ...now, state: undefined }) };
+  const look = 'Look with `noacg operate`, then press again if it is still wanted.';
+  if (!now.state) return { why: `The page has not told how it stands. ${look}`, wait: true };
+  if (!now.state.practice !== !held.state?.practice) return { why: `A practice has started or ended since you last looked. ${look}` };
+  const up = now.state.onAir.find((on) => on.graphic === graphic)?.cue;
+  if (!up) return { why: `"${graphic}" is not on. ${look}`, wait: true };
+  if (up !== cue) {
+    const label = now.state.cues.find((c) => c.id === up)?.label;
+    return { why: `"${graphic}" shows ${label ? `"${label}"` : 'another cue'} now, not the cue you took. ${look}`, wait: true };
+  }
+  const controls = now.state.controls.filter((c) => c.graphic === graphic && c.cue === cue);
+  return controls.length ? { controls } : { why: `"${graphic}" has no controls with the cue you took.`, wait: true };
 }
 
 /** The texts of `--set <field>=<text>`, by field id. Pure. */
@@ -316,8 +340,13 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
   const post = (body: Record<string, unknown>) => postAsAgent<Record<string, unknown> & { refused?: string; message?: string }>(origin, key, 'operate', body);
   const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}&${press === undefined ? 'texts=1&rows=1' : `press=${press}`}&air=1`);
   const show = async (held: Remembered, s: Standing): Promise<number> => {
-    if (s.state) await remember(origin, { ...held, air: s.air === true, state: withoutTexts(s.state) });
+    if (s.state) await remember(origin, { ...held, air: s.air === true, state: withoutTexts(s.state), taken: undefined });
     return say(s.status === 'allowed', standingText(held.name, s), { production: { id: held.id, name: held.name }, ...s });
+  };
+
+  const settle = async (held: Remembered): Promise<void> => {
+    const left = (held.pressedAt ?? 0) + SETTLE_MS - Date.now();
+    if (left > 0 && left <= SETTLE_MS) await sleep(left);
   };
 
   try {
@@ -340,11 +369,10 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       return await show(production, s);
     }
 
-    const held = (await readAll())[origin];
+    let held = (await readAll())[origin];
     if (!held) return say(false, 'You have not asked to operate a production. Ask with `noacg operate ask "<name>"`; `noacg productions` lists them.');
     if (verb === 'show') {
-      const settled = (held.pressedAt ?? 0) + SETTLE_MS - Date.now();
-      if (settled > 0 && settled <= SETTLE_MS) await sleep(settled);
+      await settle(held);
       return await show(held, await read(held.id));
     }
     if (verb === 'stop') {
@@ -354,6 +382,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
 
     let target = '';
     let press: Record<string, unknown> | undefined;
+    let took: [graphic: string, cue: string] | undefined;
     if (VERBS.includes(verb)) {
       const cue = pickCue([...(held.state?.cues ?? []), ...(held.state?.practice?.folders ?? [])], words.join(' '));
       if (typeof cue === 'string') return say(false, cue);
@@ -362,18 +391,39 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       if (values && !('graphic' in cue && cue.graphic)) return say(false, 'Only a cue of a graphic takes values.');
       const step = verb === 'next' ? held.state?.onAir.find((on) => on.cue === cue.id)?.step : undefined;
       [target, press] = [cue.id, { rev: cue.rev, ...(step ? { step } : {}), ...(values ? { values } : {}) }];
+      if ((verb === 'take' || verb === 'retake') && !held.air && 'graphic' in cue && cue.graphic) took = [cue.graphic, cue.id];
     } else if (verb === 'action') {
-      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'), held.state);
+      const mine = held.air ? undefined : Object.entries(held.taken ?? {}).find(([graphic]) => same(graphic, words[0]));
+      if (mine) {
+        const [graphic, cue] = mine;
+        await settle(held);
+        let found: ReturnType<typeof controlsOfTaken>;
+        for (let left = CONTROL_READS; ; await sleep(1_000)) {
+          try {
+            found = controlsOfTaken(held, graphic, cue, await read(held.id));
+          } catch (e) {
+            found = { why: failure(e) };
+          }
+          left -= 1;
+          if ('controls' in found || !found.wait || !left) break;
+        }
+        if ('why' in found) return say(false, `Nothing was pressed. ${found.why}`);
+        // Only these controls: a cue edited since the agent read it is still refused.
+        const taken = Object.fromEntries(Object.entries(held.taken ?? {}).filter(([g]) => g !== graphic));
+        held = { ...held, taken, state: { ...held.state!, controls: [...held.state!.controls.filter((c) => c.graphic !== graphic), ...found.controls] } };
+        await remember(origin, held);
+      }
+      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'), held.state, !held.air);
       if (typeof picked === 'string') return say(false, picked);
       const { control } = picked;
       [target, press] = [control.graphic, { control: control.id, cue: control.cue, rev: control.rev, args: picked.args }];
     }
-    return await send(held, verb, target, press);
+    return await send(held, verb, target, press, took);
   } catch (e) {
     return say(false, failure(e));
   }
 
-  async function send(held: Remembered, sent: string, target: string, press: Record<string, unknown> | undefined): Promise<number> {
+  async function send(held: Remembered, sent: string, target: string, press: Record<string, unknown> | undefined, took?: [graphic: string, cue: string]): Promise<number> {
     const unknown = 'It is not known whether it ran. Look with `noacg operate` before you press again.';
     let n: number;
     try {
@@ -410,7 +460,8 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       }
       const p = s.press;
       if (!p?.outcome) continue;
-      await remember(origin, { ...held, pressedAt: Date.now() });
+      const taken = took && p.outcome === 'ran' ? { ...held.taken, [took[0]]: took[1] } : held.taken;
+      await remember(origin, { ...held, pressedAt: Date.now(), taken });
       const what = p.label ? `${sent} ${p.label}` : sent;
       const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}${p.outcome === 'refused' && p.note === NOT_FETCHED ? `. ${NOTHING_RAN}` : ''}`;
       return say(p.outcome === 'ran', s.status === 'ended' ? `${words} ${standingText(held.name, s)}` : words, { outcome: p.outcome, note: p.note, status: s.status });

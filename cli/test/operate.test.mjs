@@ -273,6 +273,128 @@ test('a press no page fetched in time says that nothing ran; another answer with
   }
 });
 
+/** A rehearsal where the agent has read STATE and nothing of Score is up. `state` and `over` give what the page tells at
+ *  each read after the first press, counted from 1; `over(-1)` is what it told before. */
+async function rehearsal({ outcome = () => 'ran', before = {}, over = () => ({}), state }) {
+  let n = 0;
+  const reads = [];
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS, status: 'allowed' }];
+    if (body) return [200, { n: ++n }];
+    if (query.has('press')) return [200, { status: 'allowed', page: true, press: { n, outcome: outcome(n), note: '', label: 'x' } }];
+    reads.push(n);
+    if (n === 0) return [200, allowed({ state: { ...TAKING, ...before }, ...over(-1) })];
+    const at = reads.filter((r) => r > 0).length;
+    const extra = over(at);
+    return extra === 'gone' ? [500, {}] : [200, allowed({ state: { ...TAKING, ...state?.(at) }, ...extra })];
+  });
+  await w.run('ask', NEWS.id);
+  return { ...w, reads: () => reads.filter((r) => r > 0).length, presses: () => w.seen.filter((s) => s.do === 'press'), kept: async () => Object.values(JSON.parse(await readFile(path.join(w.dir, 'operate.json'), 'utf8')))[0] };
+}
+const TAKING = { cues: [{ id: 'd1', label: 'Dog 1', graphic: 'Clock', rev: 'r1' }, { id: 'd2', label: 'Dog 2', graphic: 'Clock', rev: 'r2' }], onAir: [], controls: [{ graphic: 'Score', id: 'event:goal', label: 'Goal', cue: 'c9', rev: 'k1' }] };
+const START = (cue) => ({ graphic: 'Clock', id: 'event:start', label: 'Start clock', cue, rev: `s-${cue}` });
+const up = (cue, controls = [START(cue)]) => ({ onAir: [{ graphic: 'Clock', cue }], controls });
+const slow = { timeout: 60_000 };
+
+test('a button works by its name right after a take, with one read and one press (#5095)', slow, async () => {
+  // The user edits Dog 2 meanwhile: the read for the button must not renew what the agent read of it.
+  const w = await rehearsal({ state: () => ({ ...up('d1'), cues: [TAKING.cues[0], { ...TAKING.cues[1], rev: 'edited' }] }) });
+  try {
+    await w.run('take', 'Dog 1');
+    assert.deepEqual((await w.run('action', 'clock', 'start clock')).code, 0);
+    assert.deepEqual([w.reads(), w.presses().at(-1).target, w.presses().at(-1).press], [1, 'Clock', { control: 'event:start', cue: 'd1', rev: 's-d1', args: {} }]);
+    const kept = await w.kept();
+    assert.deepEqual([kept.taken, kept.state.controls.map((c) => c.graphic)], [{}, ['Score', 'Clock']]);
+    await w.run('action', 'Clock', 'event:start');
+    assert.equal(w.reads(), 1, 'known now, so not read again');
+    const wrong = await w.run('action', 'Clock', 'Go');
+    assert.deepEqual(wrong, { code: 1, stdout: 'No control "Go" on "Clock". It has: "Start clock" [event:start].' });
+    await w.run('take', 'Dog 2');
+    assert.deepEqual(w.presses().map((s) => s.press.rev), ['r1', 's-d1', 's-d1', 'r2']);
+  } finally {
+    await w.close();
+  }
+});
+
+test('the buttons of an earlier cue are not used, and a page that is a moment behind is read again (#5095)', slow, async () => {
+  // First the earlier cue, then the new one with the old buttons, then all of it.
+  const w = await rehearsal({ before: up('d1'), state: (at) => (at === 1 ? up('d1') : at === 2 ? up('d2', [START('d1')]) : up('d2')) });
+  try {
+    await w.run('take', 'Dog 2');
+    assert.equal((await w.run('action', 'Clock', 'Start clock')).code, 0);
+    assert.deepEqual([w.reads(), w.presses().length, w.presses().at(-1).press.cue], [3, 2, 'd2']);
+  } finally {
+    await w.close();
+  }
+});
+
+test('nothing is pressed when what is up is not what the agent took, however often it tries (#5095)', slow, async () => {
+  await Promise.all([
+    [() => up('d2'), undefined, /"Clock" shows "Dog 2" now, not the cue you took/],
+    [() => ({}), undefined, /"Clock" is not on/],
+    [() => up('d1', []), undefined, /has no controls with the cue you took/],
+    [() => ({ ...up('d1'), practice: { folders: [], rows: [], open: [], untried: [] } }), undefined, /A practice has started or ended/],
+    [() => up('d1'), (at) => (at < 0 ? {} : { status: 'ended', reason: 'stopped' }), /pressed Stop/],
+    [() => up('d1'), (at) => (at < 0 ? {} : { status: 'none' }), /have not asked/],
+    [() => up('d1'), (at) => (at < 0 ? {} : { page: false }), /No open production page/],
+    [() => up('d1'), (at) => (at < 0 ? {} : { state: null }), /has not told how it stands/],
+    [() => up('d1'), (at) => (at < 0 ? {} : 'gone'), /Nothing was pressed/],
+  ].map(async ([state, over, says]) => {
+    const w = await rehearsal({ state, ...(over ? { over } : {}) });
+    try {
+      await w.run('take', 'Dog 1');
+      for (let twice = 0; twice < 2; twice += 1) {
+        const { code, stdout } = await w.run('action', 'Clock', 'Start clock');
+        assert.equal(code, 1);
+        assert.match(stdout, /^Nothing was pressed\. /);
+        assert.match(stdout, says);
+        assert.ok(w.reads() <= 3 * (twice + 1), 'three reads at most');
+      }
+      assert.equal(w.presses().length, 1, 'only the take');
+      assert.deepEqual((await w.kept()).taken, { Clock: 'd1' });
+    } finally {
+      await w.close();
+    }
+  }));
+});
+
+test('a take that did not run leaves nothing to read for, and a refused press is not made again (#5095)', slow, async () => {
+  for (const outcome of ['refused', 'unknown', 'failed']) {
+    const w = await rehearsal({ outcome: () => outcome, state: () => up('d1') });
+    try {
+      await w.run('take', 'Dog 1');
+      assert.match((await w.run('action', 'Clock', 'Start clock')).stdout, /was not on, or has no controls, in what you last read/);
+      assert.deepEqual([w.reads(), w.presses().length], [0, 1]);
+    } finally {
+      await w.close();
+    }
+  }
+  for (const outcome of ['refused', 'unknown']) {
+    const w = await rehearsal({ outcome: (n) => (n === 1 ? 'ran' : outcome), state: () => up('d1') });
+    try {
+      await w.run('take', 'Dog 1');
+      assert.equal((await w.run('action', 'Clock', 'Start clock')).code, 1);
+      assert.deepEqual([w.reads(), w.presses().length], [1, 2]);
+    } finally {
+      await w.close();
+    }
+  }
+});
+
+test('on air a button after a take still waits for a look, in the words it had (#5095)', slow, async () => {
+  const w = await rehearsal({ before: up('d1'), over: () => ({ air: true }), state: () => up('d2') });
+  try {
+    await w.run('take', 'Dog 2');
+    // The button it read, of the earlier cue: sent as it was read, for the page to refuse.
+    await w.run('action', 'Clock', 'Start clock');
+    assert.deepEqual(w.presses().at(-1).press, { control: 'event:start', cue: 'd1', rev: 's-d1', args: {} });
+    assert.equal((await w.run('action', 'Clock', 'Go')).stdout, 'No control "Go" on "Clock". `noacg operate` lists them.');
+    assert.deepEqual([w.reads(), (await w.kept()).taken], [0, undefined]);
+  } finally {
+    await w.close();
+  }
+});
+
 test('on air is asked for in so many words, said first, and carried by every press', async () => {
   let pass = { status: 'allowed', page: true, air: true, state: { ...STATE, onAir: [{ graphic: 'Name', cue: 'c1', step: 'x3' }], air: { known: true, output: true } } };
   let noPage = false;
