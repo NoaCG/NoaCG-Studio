@@ -32,7 +32,7 @@
  * stop, may miss a save made in between. When it learns that its log is a new one it waits for that
  * announcement, a press with it, and reads by itself if none comes (the publisher may be closed).
  * Not before: the record names no address until that save, so the page would take itself for not
- * published, and lose the press.
+ * published in the middle of the press.
  *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
@@ -167,7 +167,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   /** The read that is out, then the render of what it brought; null when none is. */
   let pulling: Promise<void> | null = null;
   /** Presses waiting for a read to end, or for the announcement on a new log. */
-  let presses: (() => void)[] = [];
+  const presses: (() => void)[] = [];
   const answerPresses = () => {
     for (const answer of presses.splice(0)) answer();
   };
