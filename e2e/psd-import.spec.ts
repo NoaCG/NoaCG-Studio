@@ -363,7 +363,7 @@ test('more pictures and masks than a graphic takes are joined or named, not refu
   // Both squares of every one are there, also of those that became one picture.
   const seen = await compare(page, people);
   expect(seen).toMatchObject({ result: 'agrees', layers: [] });
-  // One small square alone is 0.0005 of the picture; the rims of the circles are 0.0002.
+  // One small square alone is 0.0005 of the picture.
   expect(seen.share).toBeLessThan(0.0004);
 
   const mask = { left: 0, top: 0, right: 40, bottom: 40, defaultColor: 0, imageData: { width: 40, height: 40, data: new Uint8ClampedArray(6400).fill(255) } };

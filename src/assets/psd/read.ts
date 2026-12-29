@@ -663,7 +663,8 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     const cut = crop(got.pixels, { left: got.box.left, top: got.box.top }, { left: ink.left, top: ink.top, width: ink.right - ink.left, height: ink.bottom - ink.top })!;
     Object.assign(line, { state: 'picture', box: ink });
     const { data } = cut.pixels;
-    const soft = data.some((v, i) => i % 4 === 3 && v > 2 && v < 253);
+    let soft = false;
+    for (let i = 3; i < data.length && !soft; i += 4) soft = data[i] > 2 && data[i] < 253;
     return [{ ...common, kind: 'picture', blob: await encodePicture(cut.pixels), box: ink, ...(soft ? { soft } : {}) }];
   };
   const each = async (layers: Layer[], path: string[], hidden: boolean): Promise<PsdNode[]> => {
