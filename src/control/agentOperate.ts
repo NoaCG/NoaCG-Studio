@@ -330,7 +330,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       const ending = page.air?.endFolders?.(up) ?? null;
       const ended = ending && (up.length || ending.graphics.length) ? await send(() => page.verbs.outAll(up, ending)) : null;
       if (ended && !ended.ok) return said(ended.uncertain ? 'unknown' : 'failed', ended.note);
-      if (ended && up.length) return said('ran');
+      if (ended && (up.length || ended.note)) return said('ran', ended.note || undefined);
       if (up.length === 0) {
         return page.air && !page.air.known() ? said('unknown', 'The page has not read what is on air.') : said('ran', 'No graphic was up.');
       }

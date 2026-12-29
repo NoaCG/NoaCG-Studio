@@ -1536,6 +1536,19 @@ test('All out with nothing to clear sends nothing; unpublished it asks no heads 
   assert.deepEqual(r2.liveCue(), {});
 });
 
+test("a late All out names what it left to another page's Take, and does not wait for it to go off (#5092)", async () => {
+  const r = rig({ liveCue: { Strap: 'c1', Score: 's1' } });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1', Score: 's1' } } }));
+  r.heads.say = new Map([['Strap', true], ['Score', true]]);
+  const clearing = r.verbs.allOut();
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft, skipped: ['Strap'], newer: ['Strap'] });
+  await clearing;
+  assert.deepEqual(r.log.filter(([k]) => k === 'headsStillOn').map((l) => l[2]), ['Score']);
+  assert.deepEqual(r.notes, ['All out did not take Strap off: another page put it on air meanwhile.']);
+  assert.deepEqual(r.liveCue(), { Strap: 'c1' }, 'the mark stays with the Take that is up');
+});
+
 test('All out clears the graphics without waiting for the On Out messages, then says their failures', async () => {
   const r = rig({ liveCue: {} });
   r.heads.say = new Map([['Clock', false]]);

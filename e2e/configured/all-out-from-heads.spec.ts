@@ -114,7 +114,7 @@ test('All out clears a graphic the server says is on that this page holds no cue
   await wipeMyGraphics(page);
 });
 
-test('All out also takes off a graphic whose Take has no answer yet, online and pressed without a connection (#5089)', async ({ page, context }) => {
+test('All out also takes off a graphic whose Take has no answer yet, and leaves up what another page put on air after it (#5089, #5092)', async ({ page, context }) => {
   test.setTimeout(240_000);
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -201,6 +201,32 @@ test('All out also takes off a graphic whose Take has no answer yet, online and 
     await expect(op.getByTestId('verb-out')).toBeDisabled();
     await expect(op.getByTestId('production-note').filter({ hasText: 'may have reached air' })).toHaveCount(0);
   }
+
+  // Pressed without a connection; before it is back, the first page takes one graphic again.
+  await take(0);
+  await take(1);
+  await expect.poll(on, { timeout: 20_000 }).toBe('Hairline, Strap 2');
+  await expect(op.getByTestId('verb-out')).toBeEnabled();
+  cut = true;
+  for (const socket of sockets) await socket.close();
+  await connected(false);
+  await op.getByTestId('verb-out-all').click();
+  await page.getByTestId('select-cue').nth(1).click();
+  await page.getByTestId('verb-out').click();
+  await expect.poll(on, { timeout: 20_000 }).toBe('Hairline');
+  await op.waitForTimeout(6000); // later than the press by more than the 4 s of an ordinary send
+  await page.getByTestId('verb-take').click();
+  await expect.poll(on, { timeout: 20_000 }).toBe('Hairline, Strap 2');
+  cut = false;
+  await connected(true);
+  await expect.poll(on, { timeout: 60_000 }).toBe('Strap 2');
+  await expect(op.getByTestId('production-note').filter({ hasText: 'All out did not take Strap 2 off: another page put it on air meanwhile.' })).toHaveCount(1);
+  await expect(chip).toContainText('Strap 2', { timeout: 40_000 });
+  await op.waitForTimeout(8000);
+  expect(await on(), 'it stays up').toBe('Strap 2');
+  // With a working connection All out clears everything.
+  await op.getByTestId('verb-out-all').click();
+  await expect.poll(on, { timeout: 20_000 }).toBe('');
   await op.close();
   await clearPublishedShows(page);
   await wipeMyGraphics(page);

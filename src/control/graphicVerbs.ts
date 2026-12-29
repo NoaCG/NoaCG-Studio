@@ -86,6 +86,7 @@ import { directCue } from '../model/cueShortcuts.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
 import type { DockOutcome } from './dockPress.ts';
+import { newerNote, type LogMark } from './lateAllOut.ts';
 import { notTakenNote } from './offOutputs.ts';
 
 /** What one send came to: landed, with what it left alone, or the note line's sentence.
@@ -189,6 +190,8 @@ export interface VerbSender {
   /** The stop generation the press was made in (hostedControl.ts `sendStopGeneration`), stamped
    *  by the verbs when they take the page at the press. Absent, the press is made as it leaves. */
   madeIn?: number;
+  /** All out: where the log stood as it was pressed (#5092). */
+  mark?: LogMark | null;
   /** The press's place among this page's presses, given when it is made (#4878), Takes and Outs alike. */
   press?: number;
   /** A member of a folder's Take: the number of the folder's press, which is what later presses are
@@ -370,6 +373,7 @@ export interface GraphicVerbIo {
   verbsSkipped: typeof import('./hostedControl').verbsSkipped;
   verbSentItems: typeof import('./hostedControl').verbSentItems;
   headsSay: typeof import('./hostedControl').headsSay;
+  logMark?: typeof import('./hostedControl').logMark;
   headsStillOn: typeof import('./hostedControl').headsStillOn;
   adjustedValue: (current: string | number | undefined, delta: number, min?: number) => string;
   movedKeys: (button: ControlButton) => string[];
@@ -1091,6 +1095,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         serverInstant: p.serverInstant,
         allOut,
         ...(p.madeIn !== undefined ? { madeIn: p.madeIn } : {}),
+        ...(p.mark ? { mark: p.mark } : {}),
         ...(p.stop ? { stop: p.stop } : {}),
         ...(p.dropLate ? { dropLate: p.dropLate.as } : {}),
         ...(stillSending ? { stillSending } : {}),
@@ -1943,6 +1948,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const p = sender();
     return p.published ? [...new Set([...markers.takesOut(), ...Object.keys(p.debts().owedTakes())])] : [];
   };
+  /** The graphics a late All out left to another page's Take, named (#5092). */
+  const leftNote = (sent: Sent) => (sent.ok && sent.newer?.length ? newerNote(io.nameList(sent.newer)) : '');
   const outAll: GraphicVerbs['outAll'] = (up, ending) => {
     const s = sender();
     outs.all = s.press ?? 0;
@@ -1951,7 +1958,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const { clears, others } = allOutRows(up, ending);
     return behind(all, sendWith(s, [...clears, ...others], 'All out', true).then((sent) => {
       settle(sent);
-      if (sent.ok) return { ok: true, note: '' };
+      if (sent.ok) return { ok: true, note: leftNote(sent) };
       ending.missed();
       s.note(sent.note);
       return notLanded(sent.note, sent);
@@ -1973,11 +1980,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const allOut: GraphicVerbs['allOut'] = async (server, takes) => {
     if (!session.alive()) return;
     const doubt = takesUnanswered();
+    const s = sender();
+    // What another page puts on air from here on is newer than this All out (#5092).
+    s.mark = s.published ? io.logMark?.(s.published) ?? null : null;
     // Nothing pressed before the panic is sent after it, and a press made while All out cuts the
     // server's layers below is a press made after it (#2655 R7a): the line is drawn here, first.
     // An earlier All out still being sent goes on (#2656).
     io.stopSending?.({ keepAllOuts: true });
-    const s = sender();
+    if (io.stopGeneration) s.madeIn = io.stopGeneration();
     outs.all = s.press ?? 0;
     const p = page();
     // A folder's Take still being sent sends nothing more, and what of it lands after is cut too:
@@ -1987,6 +1997,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     let ografFailures: string[] = [];
     let takeFailures: string[] = [];
     let graphicSaid = '';
+    let leftSaid = '';
     // The panic control cuts, as it always did, whatever fade out a clip is set to.
     const cutFailures: string[] = [];
     let lastCutNote = '';
@@ -2014,7 +2025,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const report = async (graphicFailure?: string) => {
       if (graphicFailure) graphicSaid = graphicFailure;
       const oscFailures = (await oscOuts) ?? [];
-      const said = [...cutFailures, ...takeFailures, ...oscFailures, ...ografFailures, graphicSaid].filter(Boolean).join(' ');
+      const said = [...cutFailures, ...takeFailures, ...oscFailures, ...ografFailures, graphicSaid, leftSaid].filter(Boolean).join(' ');
       const note = (said && unloaded ? `${said.replace(/\.?$/, '.')} ${unloaded}` : said || unloaded) || lastCutNote;
       if (note) (server?.report ?? s.note)(note);
     };
@@ -2053,7 +2064,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (others.length) {
         void sendWith(s, others, 'All out', true).then((sent) => {
           settleOthers?.(sent);
-          if (sent.ok) return;
+          leftSaid = leftNote(sent);
+          if (sent.ok) return leftSaid ? report() : undefined;
           ending!.missed();
           return report(notEnded);
         });
@@ -2083,12 +2095,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const sent = await behind(cleared, new Promise<Sent>((resolve, reject) => {
         const landed = (sofar: VerbSent) => {
           clearsLanded = true;
+          leftSaid = leftNote({ ok: true, ...sofar });
           resolve({ ok: true, ...sofar });
         };
         sendWith(s, [...clears, ...others], 'All out', true, undefined, stillSending, undefined, undefined, others.length ? { batches: clears.length, landed } : undefined).then((all) => {
           settleOthers?.(all);
           if (!all.ok) ending?.missed();
+          const left = leftNote(all);
+          const more = clearsLanded && left !== '' && left !== leftSaid;
+          if (left) leftSaid = left;
           if (clearsLanded && !all.ok) void report(notEnded);
+          else if (more) void report();
           resolve(all);
         }, reject);
       }));
