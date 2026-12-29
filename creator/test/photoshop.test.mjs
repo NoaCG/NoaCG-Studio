@@ -145,8 +145,8 @@ test('what is refused leaves nothing behind, and the other files come in', async
   await add(file('Broken.psd'), file('photo.png', 'x'));
   assert.deepEqual(material(), ['photo.png']);
   assert.equal(await notice(), 'Broken.psd: This Photoshop file is broken or was not saved to its end.');
-  for (const [away, says] of [['studio', /^noacg\.studio could not be reached/], ['browser', /^Google Chrome or Microsoft Edge/], ['photoshop', /^Creator needs the internet once to learn to read Photoshop files/], ['slow', /^Reading Away\.psd took too long/]]) {
-    answers['Away.psd'] = { away };
+  for (const [away, says] of [['studio', /^noacg\.studio could not be reached/], ['browser', /^Google Chrome or Microsoft Edge/], [null, /^Creator needs the internet once to learn to read Photoshop files/], ['slow', /^Reading Away\.psd took too long/]]) {
+    answers['Away.psd'] = away ? { away } : { refused: 'The NoaCG at https://noacg.studio cannot read Photoshop files yet - point NOACG_URL at a newer deployment.' };
     const before = calls.length;
     await add(file('Away.psd'));
     assert.match(await notice(), says);

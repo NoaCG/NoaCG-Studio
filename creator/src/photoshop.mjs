@@ -229,6 +229,8 @@ export class Photoshop {
     if (!ok) {
       const lost = (why) => (why === 'slow' ? `Reading ${one.label} took too long. Merge layers or make it smaller in Photoshop.` : SAID[why]);
       if (away) return lost(away);
+      // The page that the command kept, or a site of one's own, is from before it could.
+      if (/cannot read Photoshop files yet/.test(said)) return 'Creator needs the internet once to learn to read Photoshop files. Connect, then try again.';
       const listed = board === undefined ? await ask('--list') : null;
       if (signal.aborted) return null;
       if (listed?.away) return lost(listed.away);

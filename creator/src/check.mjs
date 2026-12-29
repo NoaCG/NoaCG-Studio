@@ -31,13 +31,12 @@ export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, 
 });
 /** Why the command could not do its work, or null. Then nothing was checked, so nothing was found either:
  *  it works with a page of noacg.studio in Chrome or Edge.
- *  @returns {'studio'|'browser'|'blocked'|'old'|'photoshop'|'slow'|null} */
+ *  @returns {'studio'|'browser'|'blocked'|'old'|'slow'|null} */
 function missing(output, error) {
   if (/No NoaCG bridge at/.test(output)) return 'studio';
   if (/No Chromium found/.test(output)) return 'browser';
   if (/is installed but could not start here/.test(output)) return 'blocked';
   if (/This NoaCG speaks bridge v/.test(output)) return 'old';
-  if (/cannot read Photoshop files yet/.test(output)) return 'photoshop';
   return error?.killed && !error.code ? 'slow' : null;
 }
 /** The same in words, for the person. */
@@ -46,7 +45,6 @@ export const SAID = {
   browser: 'Google Chrome or Microsoft Edge was not found on this computer. Install one of them, then try again.',
   blocked: 'Google Chrome or Microsoft Edge could not start. Restart the computer, then try again.',
   old: 'noacg.studio needs a newer version of Creator. Get that one, then try again.',
-  photoshop: 'Creator needs the internet once to learn to read Photoshop files. Connect, then try again.',
   slow: 'The check took too long. Close other programs, then try again.',
 };
 /** What went wrong with the command. */
