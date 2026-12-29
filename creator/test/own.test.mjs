@@ -11,6 +11,7 @@ import { AgentSession } from '../src/session.mjs';
 import { fault, readRundown, stillOld } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
+import { until } from './until.mjs';
 import { workbook } from './workbook.mjs';
 
 const PAGE = `<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","ftype":"textfield","title":"Name","value":"Maya"},{"field":"f1","ftype":"textfield","title":"Role","value":"Host"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Host</i></body></html>`;
@@ -205,7 +206,7 @@ test('a table that arrives after its project was left goes nowhere', async () =>
   bench.own.request = () => new Promise((resolve) => { go = () => resolve(new Response('Nr,Name\n7,Mo\n', { headers: { 'content-type': 'text/csv' } })); });
   const sheet = bench.own.sheet('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd/edit#gid=0');
   sheet.catch(() => {});
-  for (let left = 200; !go; left -= 1) { assert.ok(left); await new Promise((resolve) => { setTimeout(resolve, 10); }); }
+  await until(() => go);
   const [, other] = (await bench.projects.list()).map((each) => each.id);
   await bench.open(other);
   go();
