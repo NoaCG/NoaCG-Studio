@@ -4402,6 +4402,13 @@ export function moveShowGraphic(showId: string, graphicId: string, dir: -1 | 1):
   return all.filter((s) => !s.deleted);
 }
 
+/** The production is not published any more. The audience pair stays: the join and presenter links are the
+ *  same ones the next publish reads back. */
+export function clearShowPublication(showId: string): Show[] {
+  setShowHostedSlug(showId, undefined);
+  return setShowOutputSlug(showId, undefined);
+}
+
 /** Record (or clear, with undefined) a show's hosted control slug after (un)publishing. */
 export function setShowHostedSlug(showId: string, slug: string | undefined): Show[] {
   const all = readEditable();
