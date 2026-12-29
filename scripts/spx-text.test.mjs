@@ -1,4 +1,4 @@
-// guards: src/export/spxText.ts
+// guards: src/export/spxText.ts, src/control/numberText.ts
 //
 // SPX HANDS EVERY VALUE OVER HTML-ESCAPED (issue #788, docs/SPX_ON_A_REAL_SERVER.md §11): its
 // `cleanUpString` turns a line break into <br> and then & > < " ' \ into entities, and NoaCG
@@ -8,10 +8,14 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const { SPX_TEXT_JS, SPX_TYPED_JS, spxTextJs, spxTextScript, keepsNoFileWord, emptiableFields, SPX_TEXT_SCRIPT_ID } = await import('../src/export/spxText.ts');
+const { SPX_TEXT_JS, SPX_TYPED_JS, spxTextJs, spxTextScript, keepsNoFileWord, emptiableFields, numberFields, SPX_TEXT_SCRIPT_ID } = await import('../src/export/spxText.ts');
 /** The source of NoaCG's animation code, which stands in the graphic between its two marks. */
 const ANIM_SOURCE = readFileSync(new URL('../src/templates/shared/animRuntime.ts', import.meta.url), 'utf8').replace(/\/\* == [A-Z ]*ANIMATION/g, '');
 
@@ -210,11 +214,11 @@ test('the script tag carries the id the import door strips it by', () => {
 
 /** The rule as the OGraf wrapper runs it (issue #1047): spxTyped() on the data SPX 1.4 hands
  *  load() and updateAction(), already parsed. */
-function spxTyped(fields, asText, files, keepsWord, emptiable) {
+function spxTyped(fields, asText, files, keepsWord, emptiable, numbers) {
   const context = {};
   vm.createContext(context);
   vm.runInContext(SPX_TYPED_JS, context);
-  return context.spxTyped(fields, asText, files, keepsWord, emptiable);
+  return context.spxTyped(fields, asText, files, keepsWord, emptiable, numbers);
 }
 
 test('an OGraf payload SPX escaped comes back as typed, once only', () => {
@@ -342,4 +346,87 @@ test('an imported SPX template is not told about a field SPX left out', () => {
 test('the OGraf rule empties the fields its package names', () => {
   assert.deepEqual({ ...spxTyped({ f0: 'Ada', epochID: '1' }, true, [], false, ['f0', 'f1']) }, { f0: 'Ada', f1: '', epochID: '1' });
   assert.deepEqual({ ...spxTyped({ f0: 'Ada' }, true, [], false, ['f0', 'f1']) }, { f0: 'Ada' });
+});
+
+// A FIGURE (issue #4945): SPX gets a number field as a text field, and the script reads what was typed.
+
+const SHARE = [{ field: 'f0', ftype: 'number', value: '1,204' }, { field: 'f1', ftype: 'textfield', value: '' }];
+/** What is typed in SPX's text box, and what airs. */
+const FIGURES = [
+  ['52,3', '52.3'], ['52.3', '52.3'], ['71', '71'], ['0', '0'], ['-3,5', '-3.5'], ['12,5 %', '12.5'], ['1 234,5', '1234.5'], ['1 234', '1234'],
+  ['1.234,5', '1234.5'], ['2,345,678', '2345678'], [' 4 ', '4'], [' ', ''],
+  // Two readings, no figure, or more than one: as typed.
+  ['1,234', '1,234'], ['DNF', 'DNF'], ['3,5 / 4,5', '3,5 / 4,5'], ['1,234 votes', '1,234 votes'], ['2,345,678 votes', '2,345,678 votes'], ['12:30', '12:30'],
+  // One figure among other text: a graphic that calculates would read its comma as a thousand's mark.
+  ['52,3 pts', '52.3 pts'], ['€52,3', '€52.3'], ['1 234,5 pts', '1234.5 pts'], ['52.3 pts', '52.3 pts'],
+];
+const FOREIGN = 'var seen; function update(data) { seen = JSON.parse(data); }';
+/** The script of a package over a page of its own, as SPX plays an item on it. */
+function played(fields, { values, templateJs, make = spxTextScript } = {}) {
+  const p = page({ script: inTag(make({ fields, html: '', js: '' }, values)), templateJs });
+  for (const { field } of fields) p.el(field).textContent = 'example';
+  const air = (data) => { p.spxUpdate(data); return p.elements.f0.textContent; };
+  return { ...p, air };
+}
+
+test('a figure typed in SPX airs as Studio reads it, and one with two readings as typed', () => {
+  for (const [typed, aired] of FIGURES) assert.equal(played(SHARE).air({ f0: typed, epochID: '1' }), aired, typed);
+  const text = played(SHARE);
+  text.spxUpdate({ f1: '52,3', epochID: '1' });
+  assert.equal(text.elements.f1.textContent, '52,3', 'a text field keeps its comma');
+});
+
+test('the graphic\'s example and the values of the production\'s cues air as they stand', () => {
+  const values = [{ f0: '2,345,678' }, { f0: '48,1' }, {}];
+  assert.deepEqual(numberFields(SHARE, values), { f0: ['1,204', '2,345,678', '48,1'] });
+  assert.deepEqual(numberFields([{ field: 'f0', ftype: 'number', value: '7' }], [{ f0: '8.5' }]), { f0: [] });
+  const { air } = played(SHARE, { values });
+  for (const kept of ['1,204', '2,345,678', '48,1']) assert.equal(air({ f0: kept, epochID: '1' }), kept);
+  assert.equal(air({ f0: '48,2', epochID: '1' }), '48.2');
+});
+
+test('SPX\'s Update, which names no item, reads figures on a page SPX has played on', () => {
+  const { air, elements } = played(SHARE);
+  // Another sender's data stays as sent until then.
+  assert.equal(air({ f0: '52,3' }), '52,3');
+  assert.equal(air({ f0: '52,3', epochID: '1' }), '52.3');
+  assert.equal(air({ f0: '52,4' }), '52.4');
+  air({ f1: 'only this' });
+  assert.equal(elements.f0.textContent, '52.4', 'a field the update does not name keeps its value');
+  assert.equal(air({ epochID: '1' }), '', 'an emptied number airs empty');
+});
+
+test('a template with its own writer gets the figure, and nothing else changes for it', () => {
+  const { context, spxUpdate } = played(SHARE, { templateJs: FOREIGN });
+  spxUpdate({ f0: '52,3', f1: 'A & B', epochID: '1' });
+  assert.deepEqual({ ...context.seen }, { f0: '52.3', f1: 'A &amp; B', epochID: '1' });
+  spxUpdate({ f1: 'A', epochID: '1' });
+  assert.deepEqual({ ...context.seen }, { f1: 'A', epochID: '1' });
+  spxUpdate({ f0: 'undefined', epochID: '1' });
+  assert.equal(context.seen.f0, 'undefined');
+});
+
+test('the OGraf rule reads figures only when it is given the number fields', () => {
+  assert.equal(spxTyped({ f0: '52,3' }, true, [], false, [], { f0: [] }).f0, '52.3');
+  assert.equal(spxTyped({ f0: '52,3' }, true, [], false, [], { f0: ['52,3'] }).f0, '52,3');
+  assert.equal(spxTyped({ f0: '52,3' }, true, [], false, []).f0, '52,3');
+  assert.equal(spxTyped({ f0: 52.3 }, true, [], false, [], { f0: [] }).f0, 52.3);
+});
+
+test('the production build carries the same reader, in words Chromium 71 knows', async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const fromVite = createRequire(createRequire(join(root, 'package.json')).resolve('vite'));
+  const { rolldown } = await import(pathToFileURL(fromVite.resolve('rolldown')).href);
+  const out = mkdtempSync(join(tmpdir(), 'spx-text-'));
+  try {
+    const bundle = await rolldown({ input: join(root, 'src/export/spxText.ts'), transform: { target: 'es2017' } });
+    await bundle.write({ dir: out, format: 'es', minify: true, entryFileNames: 'spx-text.mjs' });
+    await bundle.close();
+    const make = (await import(pathToFileURL(join(out, 'spx-text.mjs')).href)).spxTextScript;
+    // The build writes its strings between backticks, which CasparCG 2.3.x's Chromium 71 reads.
+    assert.doesNotMatch(make({ fields: SHARE, html: '', js: '' }), /=>|\blet\b|\bconst\b|\?\.|\?\?/);
+    for (const [typed, aired] of FIGURES) assert.equal(played(SHARE, { make }).air({ f0: typed, epochID: '1' }), aired, typed);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });

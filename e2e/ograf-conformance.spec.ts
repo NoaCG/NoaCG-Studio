@@ -130,7 +130,9 @@ test('every catalog graphic emits a manifest that satisfies the OGraf v1 schema,
           const prop = manifest.schema.properties[field.field];
           if (!prop) continue;
           const drawn = prop.v_spx ? prop.v_spx.ftype : prop.type === 'boolean' ? 'checkbox' : prop.type === 'number' ? 'number' : 'textfield';
-          if (drawn !== field.ftype) failures.push(`${template.name} (SPX import): ${field.field} is a ${field.ftype}, SPX draws a ${drawn}`);
+          // SPX's number box loses a typed comma, so a number is drawn as a text box (#4945).
+          const wanted = field.ftype === 'number' ? 'textfield' : field.ftype;
+          if (drawn !== wanted || (field.ftype === 'number' && prop.type !== 'number')) failures.push(`${template.name} (SPX import): ${field.field} is a ${field.ftype}, SPX draws a ${drawn}`);
           if (field.ftype === 'dropdown' && JSON.stringify(prop.v_spx?.items) !== JSON.stringify((field.items ?? []).map((i) => ({ text: i.text, value: i.value })))) {
             failures.push(`${template.name} (SPX import): ${field.field}'s dropdown items differ`);
           }
@@ -802,9 +804,11 @@ test('an OGraf number whose default is 0 is not taken for emptied, because SPX l
     const numbers = ['0', '', '52,3', '5', '-2'].map((value, i) => ({ field: `n${i}`, ftype: 'number' as const, title: 'Number', value }));
     const zip = await ografTarget.build({ ...template, fields: [{ field: 'f0', ftype: 'textfield', title: 'Text', value: '0' }, ...numbers] }, { graphicUsage: 'live' });
     const code = await zip.file(Object.keys(zip.files).find((n) => n.endsWith('graphic.mjs'))!)!.async('string');
-    return /const SPX_EMPTIABLE = (.*);/.exec(code)![1];
+    return ['SPX_EMPTIABLE', 'SPX_NUMBERS'].map((name) => new RegExp(`const ${name} = (.*);`).exec(code)![1]);
   });
-  expect(JSON.parse(list)).toEqual(['f0', 'n3', 'n4']);
+  expect(JSON.parse(list[0])).toEqual(['f0', 'n3', 'n4']);
+  // The figures SPX's text boxes hold are read, and an example with a comma airs as drawn (#4945).
+  expect(JSON.parse(list[1])).toEqual({ n0: [], n1: [], n2: ['52,3'], n3: [], n4: [] });
 });
 
 test("SPX 1.4.1's custom-action buttons reach the graphic through the package's handler, on the item's own layer", async ({ page }) => {
