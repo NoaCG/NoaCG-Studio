@@ -5748,6 +5748,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       published: !!hostedSlug,
       practice: practised !== null,
     }),
+    // Not told to `turned` as an own press, on purpose: SPACE pressed as the button turns must not take
+    // again what is about to be deleted.
     offAir: async (graphic) => {
       const older = takesOut.before(graphic);
       const { ok } = await verbs.outGraphic(graphic);
