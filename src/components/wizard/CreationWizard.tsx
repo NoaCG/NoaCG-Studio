@@ -1240,7 +1240,7 @@ export default function CreationWizard() {
             {stepId === 'animation' && variant && (
               <AnimationStep
                 variant={variant}
-                template={previewTemplate}
+                template={previewTemplate} stretchDemo={mode === 'design'}
                 draft={draft}
                 onDraft={patch}
                 onReplay={() => setReplayKey((k) => k + 1)}
