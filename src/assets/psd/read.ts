@@ -4,7 +4,7 @@
 
 import { getCompositeImageData, getLayerImageData, getLayerMaskImageData, getLayerRealMaskImageData, initializeCanvas, readPsd, type Color, type Layer, type LayerMaskData, type ParagraphStyle, type PixelData, type Psd, type TextStyle } from 'ag-psd';
 import { judgeBitmap, judgeHeader, judgeSide, judgeTotal, openedBytes, plainName, PSD_LIMITS, PsdRefusal } from './limits';
-import type { Box, PsdLayerReport, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdStructure, PsdText } from './types';
+import type { Box, PsdLayerReport, PsdMask, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdStructure, PsdText } from './types';
 
 initializeCanvas(
   () => { throw new Error('no canvas is needed'); },
@@ -189,6 +189,19 @@ function layerPixels(layer: Layer, area: Area): { pixels: Pixels; box: Box } | n
   return { pixels: { ...cut.pixels, data }, box: cut.box };
 }
 
+/** The pixels let through by the layer's drawn mask alone. */
+function cutOut({ pixels, box }: { pixels: Pixels; box: Box }, { parts, invert, density }: DrawnMask): { pixels: Pixels; box: Box } {
+  const pen = new OffscreenCanvas(pixels.width, pixels.height).getContext('2d', { willReadFrequently: true })!;
+  const all = () => pen.fillRect(box.left, box.top, pixels.width, pixels.height);
+  pen.translate(-box.left, -box.top);
+  pour(pen, parts, all);
+  if (invert) { pen.globalCompositeOperation = 'xor'; all(); }
+  const cover = pen.getImageData(0, 0, pixels.width, pixels.height).data;
+  const data = new Uint8ClampedArray(pixels.data);
+  for (let i = 3; i < data.length; i += 4) data[i] = (data[i] * (255 - (255 - cover[i]) * density)) / 255;
+  return { pixels: { ...pixels, data }, box };
+}
+
 /** The part of the picture that is really drawn, or null when it is empty. A shadow counts from its
  *  faintest pixel; a letter's edge from where a measured one does. */
 function inkOf({ pixels, box }: { pixels: Pixels; box: Box }, least: number): Box | null {
@@ -224,6 +237,16 @@ function pathData(outlines: Outline[]): string {
   }).join('');
 }
 
+/** Outlines as Photoshop draws them: added, cut and crossed in turn. */
+function pour(pen: OffscreenCanvasRenderingContext2D, parts: OutlinePart[], everywhere: () => void): void {
+  // The first one cut out of nothing is cut out of everything.
+  if (parts[0].operation === 'subtract' || parts[0].operation === 'intersect') everywhere();
+  for (const part of parts) {
+    pen.globalCompositeOperation = ({ combine: 'source-over', subtract: 'destination-out', intersect: 'destination-in', exclude: 'xor' } as const)[part.operation];
+    pen.fill(new Path2D(pathData(part.outlines)), part.rule);
+  }
+}
+
 /** Photoshop adds, cuts and crosses outlines in turn; an SVG path fills them all by one rule. The two
  *  ways to write it are drawn beside what Photoshop does, and the one that shows the same is taken.
  *  Where neither does, they are cut out in turn; null when that cannot be said either. */
@@ -238,14 +261,7 @@ function outlineOf(parts: OutlinePart[], box: Box, lined: boolean): PsdOutline |
     draw(pen);
     return pen.getImageData(0, 0, width, height).data;
   };
-  const right = alpha((pen) => {
-    // The first one cut out of nothing is cut out of everything.
-    if (parts[0].operation === 'subtract' || parts[0].operation === 'intersect') pen.fillRect(box.left - 2 / scale, box.top - 2 / scale, width / scale + 4 / scale, height / scale + 4 / scale);
-    for (const part of parts) {
-      pen.globalCompositeOperation = ({ combine: 'source-over', subtract: 'destination-out', intersect: 'destination-in', exclude: 'xor' } as const)[part.operation];
-      pen.fill(new Path2D(pathData(part.outlines)), part.rule);
-    }
-  });
+  const right = alpha((pen) => pour(pen, parts, () => pen.fillRect(box.left - 2 / scale, box.top - 2 / scale, width / scale + 4 / scale, height / scale + 4 / scale)));
   // Every outline that adds runs one way round, every one that cuts the other way.
   const inside = (a: Outline, b: Outline) => a !== b && ['min', 'max'].every((side) => [2, 3].every((i) => {
     const edge = (o: Outline) => Math[side as 'min' | 'max'](...o.at.map((p) => p[i]));
@@ -269,6 +285,73 @@ function outlineOf(parts: OutlinePart[], box: Box, lined: boolean): PsdOutline |
   return { d: pathData(all), rule: 'nonzero', cuts: parts.map((p) => ({ d: pathData(p.outlines), rule: p.rule, out: p.operation === 'subtract' })) };
 }
 
+/** How far a curve goes between two corners, on one side: its ends and where it turns. */
+function reaches(a: number, b: number, c: number, d: number): number[] {
+  const at = (t: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d;
+  const [x, y, z] = [d - 3 * c + 3 * b - a, 2 * (c - 2 * b + a), b - a];
+  const root = Math.sqrt(y * y - 4 * x * z);
+  return [a, d, ...[(-y + root) / (2 * x), (-y - root) / (2 * x), -z / y].filter((t) => t > 0 && t < 1).map(at)];
+}
+
+type Paths = NonNullable<Layer['vectorMask']>['paths'];
+/** The outlines of a shape or a drawn mask in the order Photoshop puts them together, or what is wrong with them. */
+function partsOf(paths: Paths, area: Area): { parts: OutlinePart[]; box: Box } | string {
+  const box: Box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  // An outline that says nothing goes on with the one before it: a hole in it, or an island.
+  const parts: OutlinePart[] = [];
+  for (const path of paths) {
+    const at = path.knots.map(({ points }) => points.map((v, i) => v - (i % 2 ? area.top : area.left)));
+    if (!at.length) continue;
+    if (!at.flat().every(Number.isFinite)) return 'its outline is broken';
+    for (const [i, p] of at.entries()) {
+      const next = path.open && i === at.length - 1 ? p : at[(i + 1) % at.length];
+      const [xs, ys] = [0, 1].map((n) => (next === p && at.length > 1 ? [p[2 + n]] : reaches(p[2 + n], p[4 + n], next[n], next[2 + n])));
+      box.left = Math.min(box.left, ...xs); box.right = Math.max(box.right, ...xs);
+      box.top = Math.min(box.top, ...ys); box.bottom = Math.max(box.bottom, ...ys);
+    }
+    if (path.operation || !parts.length) parts.push({ operation: path.operation ?? 'combine', rule: path.fillRule === 'non-zero' ? 'nonzero' : 'evenodd', outlines: [] });
+    parts[parts.length - 1].outlines.push({ at, open: path.open });
+  }
+  if (!parts.length) return 'it has no outline';
+  return { parts, box };
+}
+
+interface DrawnMask { parts: OutlinePart[]; box: Box; invert: boolean; density: number; soft: boolean }
+/** The layer's drawn mask, null without one, or why it is not kept. */
+function drawnMask(layer: Layer, area: Area): DrawnMask | string | null {
+  const drawn = layer.vectorMask;
+  // Without an outline it hides nothing.
+  if (!drawn || drawn.disable || (!drawn.paths.length && !drawn.invert)) return null;
+  const found = partsOf(drawn.paths, area);
+  if (typeof found === 'string') return found;
+  const { vectorMaskDensity: density = 1, vectorMaskFeather: feather = 0 } = layer.mask ?? {};
+  return { ...found, invert: !!drawn.invert, density, soft: feather > 0 };
+}
+
+/** That mask for a text or a group, which stay as they are under it. */
+function maskAsOutline({ parts, box, invert, density }: DrawnMask, area: Area): PsdMask | null {
+  const drawn = outlineOf(parts, box, false);
+  if (!drawn) return null;
+  const outside = Math.round(255 * (1 - density));
+  if (!invert) return { ...drawn, outside };
+  if (drawn.cuts) return null;
+  const all = `M0 0L${area.width} 0L${area.width} ${area.height}L0 ${area.height}Z`;
+  return { d: all, rule: 'nonzero', outside, cuts: [{ d: all, rule: 'nonzero', out: false }, { d: drawn.d, rule: drawn.rule, out: true }] };
+}
+
+/** A painted mask on a group, as a grey picture. */
+async function maskAsPicture({ mask, density, open }: NonNullable<ReturnType<typeof paintedMask>>, area: Area): Promise<PsdMask> {
+  const grey = (v: number) => Math.round(255 - (255 - v) * density);
+  const { width, height } = sizeOf(mask);
+  const opened = width && height ? open() : undefined;
+  const cut = opened && crop(to8(opened, true), { left: mask.left ?? 0, top: mask.top ?? 0 }, area);
+  const outside = grey(mask.defaultColor ?? 0);
+  if (!cut) return { grey: null, box: { left: 0, top: 0, right: 0, bottom: 0 }, outside };
+  const data = new Uint8ClampedArray(cut.pixels.data);
+  for (let i = 0; i < data.length; i += 4) { data.fill(grey(data[i]), i, i + 3); data[i + 3] = 255; }
+  return { grey: await encodePicture({ ...cut.pixels, data }), box: cut.box, outside };
+}
+
 /** A drawn shape in one colour as a path, or why it is not one. */
 function shapeOf(layer: Layer, area: Area): { outline: PsdOutline; fill: string; stroke?: PsdStroke; box: Box; notes: string[] } | string {
   const color = layer.vectorFill?.type === 'color' ? layer.vectorFill.color : undefined;
@@ -285,21 +368,9 @@ function shapeOf(layer: Layer, area: Area): { outline: PsdOutline; fill: string;
   const lined = line?.strokeEnabled === true;
   if (filled && layer.vectorFill?.type !== 'color') return `it is filled with a ${layer.vectorFill?.type === 'pattern' ? 'pattern' : 'gradient'}`;
   if (lined && line?.content?.type !== 'color') return 'its line is not in one colour';
-  const box: Box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-  // An outline that says nothing goes on with the one before it: a hole in it, or an island.
-  const parts: OutlinePart[] = [];
-  for (const path of paths) {
-    const at = path.knots.map(({ points }) => points.map((v, i) => v - (i % 2 ? area.top : area.left)));
-    if (!at.length) continue;
-    if (!at.flat().every(Number.isFinite)) return 'its outline is broken';
-    for (const p of at) {
-      box.left = Math.min(box.left, p[2]); box.right = Math.max(box.right, p[2]);
-      box.top = Math.min(box.top, p[3]); box.bottom = Math.max(box.bottom, p[3]);
-    }
-    if (path.operation || !parts.length) parts.push({ operation: path.operation ?? 'combine', rule: path.fillRule === 'non-zero' ? 'nonzero' : 'evenodd', outlines: [] });
-    parts[parts.length - 1].outlines.push({ at, open: path.open });
-  }
-  if (!parts.length) return 'it has no outline';
+  const found = partsOf(paths, area);
+  if (typeof found === 'string') return found;
+  const { parts, box } = found;
   const drawn = outlineOf(parts, box, lined);
   if (!drawn) return 'its outlines cut each other';
   // A line can be measured in points, which the file says the size of; its dashes in widths of the line.
@@ -309,7 +380,10 @@ function shapeOf(layer: Layer, area: Area): { outline: PsdOutline; fill: string;
   const offset = dash.length ? px(line?.lineDashOffset) : 0;
   if (lined && ![width, offset, ...dash].every((v) => Number.isFinite(v))) return 'the width of its line is not in pixels or points';
   const lineColor = lined && line?.content?.type === 'color' ? line.content.color : undefined;
+  const { vectorMaskDensity: density = 1, vectorMaskFeather: feather = 0 } = layer.mask ?? {};
   const notes = [
+    ...(feather > 0 ? ['its edge is not softened'] : []),
+    ...(density < 1 ? ['its colour does not show faintly round its outline'] : []),
     ...(lined && line?.lineAlignment !== 'center' ? ['its line is drawn on the edge, not beside it'] : []),
     ...((filled && !exact(color)) || (lined && !exact(lineColor)) ? [near] : []),
     ...(lined && line?.blendMode && line.blendMode !== 'normal' ? [`its line is blended as "normal", not "${line.blendMode}"`] : []),
@@ -415,6 +489,30 @@ function placeOfFill(layer: Layer, area: Area): Box {
   return (cut && inkOf(cut, 32)) ?? everywhere;
 }
 
+/** A plain upright rectangle, or null for any other outline. */
+function rectangleOf({ d, cuts }: PsdOutline): Box | null {
+  // Photoshop's own ends where it began; the one for a whole picture is closed without that.
+  const n = !cuts && /^M[-\d. ]+(?:L[-\d. ]+){3,4}Z$/.test(d) ? (d.match(/-?[\d.]+/g) ?? []).map(Number) : [];
+  const [x1, y1, x2, y2, x3, y3, x4, y4, x5 = x1, y5 = y1] = n;
+  const upright = n.length >= 8 && x5 === x1 && y5 === y1 && ((y1 === y2 && x2 === x3 && y3 === y4 && x4 === x1) || (x1 === x2 && y2 === y3 && x3 === x4 && y4 === y1));
+  return upright ? { left: Math.min(x1, x3), top: Math.min(y1, y3), right: Math.max(x1, x3), bottom: Math.max(y1, y3) } : null;
+}
+const rectangle = (box: Box) => {
+  const [left, top, right, bottom] = [box.left, box.top, box.right, box.bottom].map((v) => +v.toFixed(2));
+  return `M${left} ${top}L${right} ${top}L${right} ${bottom}L${left} ${bottom}Z`;
+};
+/** Where both are, or null. */
+const both = (a: Box, b: Box): Box | null => {
+  const box = { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+  return box.right > box.left && box.bottom > box.top ? box : null;
+};
+/** Drawn past both ends of the other, or right up to them. */
+const across = (a: Box, b: Box) => a.left <= b.left + 1 && a.right >= b.right - 1;
+
+const EMPTY = 'it is empty', OUTSIDE = 'nothing of it is inside the picture';
+/** The layer that others are cut to, and whether a text stands on it, so that it grows. */
+interface Base { node: Exclude<PsdNode, { kind: 'group' }>; plate: boolean }
+
 export async function readLayers(bytes: Uint8Array, wanted: string | undefined): Promise<PsdRead> {
   const opened = openStructure(bytes);
   const { psd, structure, boards } = opened;
@@ -426,14 +524,14 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
   let total = 0;
   const judge = (layers: Layer[]) => {
     for (const layer of layers) {
-      if (layer.children) { judge(layer.children); continue; }
       const name = layer.name || 'Layer';
-      const own = openedBytes(sizeOf(layer), structure.bits, cmyk);
+      const own = layer.children ? 0 : openedBytes(sizeOf(layer), structure.bits, cmyk);
       judgeBitmap(name, 'layer', own);
       const mask = paintedMask(layer)?.mask;
       const cover = mask ? openedBytes(sizeOf(mask), structure.bits, false) : 0;
       judgeBitmap(name, 'mask of the layer', cover);
       total += own + cover;
+      if (layer.children) judge(layer.children);
     }
   };
   judge(list);
@@ -442,7 +540,18 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
   const report: PsdLayerReport[] = [];
   const lost: PsdRead['lost'] = [];
 
-  const one = async (layer: Layer, path: string[], hiddenAbove: boolean): Promise<PsdNode[]> => {
+  const written: Box[] = [];
+  const findTexts = (layers: Layer[]) => {
+    for (const l of layers) {
+      if (l.hidden) continue;
+      if (l.children) findTexts(l.children);
+      else if (l.text) written.push({ left: (l.left ?? 0) - area.left, top: (l.top ?? 0) - area.top, right: (l.right ?? 0) - area.left, bottom: (l.bottom ?? 0) - area.top });
+    }
+  };
+  findTexts(list);
+
+  let groupMasks = 0;
+  const one = async (layer: Layer, path: string[], hiddenAbove: boolean, base?: Base | null): Promise<PsdNode[]> => {
     const name = layer.name?.trim() || 'Layer';
     const hidden = !!layer.hidden;
     const opacity = (layer.opacity ?? 1) * (layer.fillOpacity ?? 1);
@@ -452,17 +561,23 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     const blended = layer.blendMode && layer.blendMode !== 'normal' && layer.blendMode !== 'pass through' && `blended as "normal", not "${layer.blendMode}"`;
     if (layer.children) {
       const first = report.length;
+      const [painted, drawn] = [paintedMask(layer), drawnMask(layer, area)];
+      const outline = drawn && typeof drawn !== 'string' && groupMasks < PSD_LIMITS.groupMasks ? maskAsOutline(drawn, area) : null;
+      if (outline) groupMasks += 1;
+      const masks = [...(outline ? [outline] : []), ...(painted ? [await maskAsPicture(painted, area)] : [])];
       const children = await each(layer.children, [...path, name], hiddenAbove || hidden);
       // A group has no line of its own, so what it loses is said of each layer in it.
       const lost = [
-        ...(paintedMask(layer) || (layer.vectorMask && !layer.vectorMask.disable) ? ['without the mask of its group'] : []),
+        ...(drawn && !outline ? ['without the drawn mask of its group'] : []),
+        ...(painted?.soft || (outline && (drawn as DrawnMask).soft) ? ['the edge of the mask of its group is not softened'] : []),
         ...(effects.length ? [`without the ${effects.join(', ')} of its group`] : []),
         ...(blended ? [`its group is ${blended}`] : []),
         ...blendIf.map((what) => `${what} of its group`),
-        ...(layer.clipping ? ['its group is not cut to the layer under it'] : []),
+        ...(layer.clipping && base === undefined ? ['its group is not cut to the layer under it'] : []),
       ].map((what) => `${what} ("${plainName(name)}")`);
       for (const line of report.slice(first)) line.notes.push(...lost);
-      return children.length ? [{ kind: 'group', name, hidden, opacity, children }] : [];
+      if (masks.length) for (const at of textsIn(children)) report[at].notes.push(`a longer text is cut at the mask of its group ("${plainName(name)}")`);
+      return children.length ? [{ kind: 'group', name, hidden, opacity, children, ...(masks.length ? { masks } : {}) }] : [];
     }
     const notes: string[] = [];
     const line: PsdLayerReport = { name, path, state: 'not kept', notes, ...(hidden || hiddenAbove ? { hidden: true } : {}) };
@@ -472,8 +587,9 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     if (effects.length) notes.push(`without its ${effects.join(', ')}`);
     if (blended) notes.push(blended);
     if (blendIf.length) notes.push('without its "Blend If", which hides parts of it by how light they are');
-    if (layer.clipping) notes.push('not cut to the layer under it');
+    if (layer.clipping && base === undefined) notes.push('not cut to the layer under it');
     const painted = paintedMask(layer);
+    const drawn = layer.vectorFill && !layer.text ? null : drawnMask(layer, area);
 
     if (layer.text && !painted) {
       const text = textOf(layer, area);
@@ -484,11 +600,14 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
         const own = layerPixels(layer, { left: layer.left ?? 0, top: layer.top ?? 0, ...sizeOf(layer) });
         const ink = own && inkOf(own, 32);
         const box = ink ? { left: ink.left + left, top: ink.top + top, right: ink.right + left, bottom: ink.bottom + top } : { left, top, right: (layer.right ?? 0) - area.left, bottom: (layer.bottom ?? 0) - area.top };
-        const drawn = box.right > box.left && box.bottom > box.top;
-        if (drawn ? box.right <= 0 || box.bottom <= 0 || box.left >= area.width || box.top >= area.height : rest.baseline === undefined) { line.notes = ['nothing of it is inside the picture']; return []; }
-        notes.push(...said, ...(layer.vectorMask && !layer.vectorMask.disable ? ['without its drawn mask'] : []));
+        const seen = box.right > box.left && box.bottom > box.top;
+        if (seen ? box.right <= 0 || box.bottom <= 0 || box.left >= area.width || box.top >= area.height : rest.baseline === undefined) { line.notes = [OUTSIDE]; return []; }
+        const outline = drawn && typeof drawn !== 'string' ? maskAsOutline(drawn, area) : null;
+        notes.push(...said, ...(drawn && !outline ? ['without its drawn mask'] : []));
+        if (outline && typeof drawn === 'object') notes.push('a longer text is cut at its drawn mask', ...(drawn!.soft ? ['the edge of its drawn mask is not softened'] : []));
+        if (base) notes.push('a longer text is cut at the layer it is cut to');
         Object.assign(line, { state: 'editable', box });
-        return [{ ...common, kind: 'text', text: rest, box }];
+        return [{ ...common, kind: 'text', text: rest, box, ...(outline ? { masks: [outline] } : {}) }];
       }
       notes.push(`a picture, because ${text}`);
     } else if (layer.text) notes.push('a picture, because the text has a mask');
@@ -496,8 +615,8 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
     /** A colour that is not drawn is looked for where it was. */
     const missed = () => { if (!hidden && !hiddenAbove) lost.push({ report: index, box: placeOfFill(layer, area) }); };
     // Without the layer under it or its way of blending, such a colour would be one opaque sheet over all.
-    if (layer.vectorFill && !layer.text && !(layer.vectorMask && !layer.vectorMask.disable) && (layer.clipping || blended)) {
-      line.notes = [`a colour ${layer.clipping ? 'cut to the layer under it' : `blended as "${layer.blendMode}"`}, which cannot be drawn yet`];
+    if (layer.vectorFill && !layer.text && !(layer.vectorMask && !layer.vectorMask.disable) && ((layer.clipping && !base) || blended)) {
+      line.notes = [`a colour ${layer.clipping && !base ? 'cut to the layer under it' : `blended as "${layer.blendMode}"`}, which cannot be drawn yet`];
       missed();
       return [];
     }
@@ -505,21 +624,41 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
       const shape = painted ? 'it has a painted mask' : shapeOf(layer, area);
       if (typeof shape !== 'string') {
         notes.push(...shape.notes);
-        const { outline, fill, stroke, box } = shape;
+        const { fill, stroke } = shape;
+        let { outline, box } = shape;
+        if (base?.node.kind === 'shape') {
+          // A plate grows by its outline, and what is as wide as it would be taken for the plate.
+          const whole = base.node.box;
+          const plain = stroke ? null : rectangleOf(outline);
+          const inside = both(box, whole);
+          if (!inside) { line.notes = ['nothing of it is inside the layer it is cut to']; return []; }
+          if (plain) box = across(box, whole) && box.top <= whole.top + 1 && box.bottom >= whole.bottom - 1 ? { left: 0, top: 0, right: area.width, bottom: area.height } : inside;
+          else if (base.plate && across(box, whole)) notes.push('it does not get wider with the layer it is cut to');
+          if (plain) outline = { d: rectangle(box), rule: 'nonzero' };
+        }
         Object.assign(line, { state: 'editable', box });
         return [{ ...common, kind: 'shape', ...outline, fill, ...(stroke ? { stroke } : {}), box }];
       }
       notes.push(`a picture, because ${shape}`);
-    } else if (layer.vectorMask && !layer.vectorMask.disable && !layer.text) notes.push('without its drawn mask');
+    } else if (typeof drawn === 'string') notes.push('without its drawn mask');
 
-    const got = layerPixels(layer, area);
-    const ink = got && inkOf(got, 1);
+    const whole = layerPixels(layer, area);
+    const got = whole && drawn && typeof drawn !== 'string' ? cutOut(whole, drawn) : whole;
+    let ink = got && inkOf(got, 1);
     if (!got || !ink) {
-      line.notes = [layer.vectorFill && !sizeOf(layer).width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? 'it is empty' : sizeOf(layer).width ? 'nothing of it is inside the picture' : 'it is empty'];
+      line.notes = [layer.vectorFill && !sizeOf(layer).width ? `${notes[notes.length - 1]?.replace('a picture, because ', '') ?? 'a fill'}, and the file holds no pixels of it` : got ? EMPTY : sizeOf(layer).width ? OUTSIDE : EMPTY];
       if (layer.vectorFill && !sizeOf(layer).width) missed();
       return [];
     }
     if (painted?.soft) notes.push('the edge of its mask is not softened');
+    if (drawn && typeof drawn !== 'string' && drawn.soft) notes.push('the edge of its drawn mask is not softened');
+    // Cropped to a plate it goes with the end that it stands at; what covers the plate shows more of itself.
+    if (base && (base.node.kind === 'text' || (base.plate && across(ink, base.node.box)))) notes.push('it does not get wider with the layer it is cut to');
+    else if (base) {
+      const { left, top, right, bottom } = base.node.box;
+      ink = both(ink, { left: Math.floor(left), top: Math.floor(top), right: Math.ceil(right), bottom: Math.ceil(bottom) });
+      if (!ink) { line.notes = ['nothing of it is inside the layer it is cut to']; return []; }
+    }
     // Only the part that is drawn travels on.
     const cut = crop(got.pixels, { left: got.box.left, top: got.box.top }, { left: ink.left, top: ink.top, width: ink.right - ink.left, height: ink.bottom - ink.top })!;
     Object.assign(line, { state: 'picture', box: ink });
@@ -527,8 +666,40 @@ export async function readLayers(bytes: Uint8Array, wanted: string | undefined):
   };
   const each = async (layers: Layer[], path: string[], hidden: boolean): Promise<PsdNode[]> => {
     const nodes: PsdNode[] = [];
-    for (const layer of layers) nodes.push(...await one(layer, path, hidden));
+    for (let at = 0; at < layers.length; at++) {
+      const layer = layers[at];
+      const line = report.length;
+      const own = await one(layer, path, hidden);
+      let next = at + 1;
+      while (!layer.clipping && layers[next]?.clipping) next += 1;
+      const cut = layers.slice(at + 1, next);
+      if (!cut.length) { nodes.push(...own); continue; }
+      at = next - 1;
+      const [node] = own;
+      if (!layer.children && !node && [EMPTY, OUTSIDE].includes(report[line].notes[0])) {
+        for (const l of cut) unseen(l, path, hidden || !!layer.hidden);
+      } else if (!node || node.kind === 'group' || layer.transparencyShapesLayer === false) {
+        nodes.push(...own);
+        // A base whose see-through part shapes nothing cuts nothing in Photoshop either.
+        for (const l of cut) nodes.push(...await one(l, path, hidden, layer.transparencyShapesLayer === false ? null : undefined));
+      } else {
+        const { left, top, right, bottom } = node.box;
+        const plate = node.kind === 'shape' && written.some((t) => { const [x, y] = [(t.left + t.right) / 2, (t.top + t.bottom) / 2]; return x > left && x < right && y > top && y < bottom; });
+        const inner: PsdNode[] = [];
+        for (const l of cut) inner.push(...await one(l, path, hidden || node.hidden, { node, plate }));
+        if (!inner.length) { nodes.push(node); continue; }
+        // Its fill opacity is of the whole unless the file keeps the layers apart.
+        const apart = layer.blendClippendElements === false;
+        nodes.push({ kind: 'group', cut: true, name: '', hidden: node.hidden, opacity: apart ? layer.opacity ?? 1 : node.opacity, ...(node.masks ? { masks: node.masks } : {}), children: [{ ...node, masks: undefined, hidden: false, opacity: apart ? layer.fillOpacity ?? 1 : 1 }, ...inner] });
+      }
+    }
     return nodes;
+  };
+  /** What is cut to a layer that shows nothing shows nothing. */
+  const unseen = (layer: Layer, path: string[], hidden: boolean): void => {
+    const name = layer.name?.trim() || 'Layer';
+    if (layer.children) for (const l of layer.children) unseen(l, [...path, name], hidden || !!layer.hidden);
+    else report.push({ name, path, state: 'not kept', notes: ['it is cut to a layer that shows nothing'], ...(hidden || layer.hidden ? { hidden: true } : {}) });
   };
   const nodes = await each(list, [], false);
   // An artboard has a ground of its own: 1 white, 2 black, 3 none, 4 another colour.
@@ -581,20 +752,74 @@ async function storedPicture(psd: Psd, structure: PsdStructure, area: Area): Pro
   }
 }
 
+const textsIn = (nodes: PsdNode[]): number[] => nodes.flatMap((n) => (n.kind === 'group' ? textsIn(n.children) : n.kind === 'text' ? [n.report] : []));
+
+const leavesIn = (nodes: PsdNode[]): number[] => nodes.flatMap((n) => (n.kind === 'group' ? leavesIn(n.children) : [n.report]));
+
 type PictureNode = Extract<PsdNode, { kind: 'picture' }>;
 
 /** Join neighbours until there are few enough pictures, then make them lighter until they fit. */
 async function fitPictures(nodes: PsdNode[], report: PsdLayerReport[]): Promise<void> {
   const lists: PsdNode[][] = [];
-  const collect = (list: PsdNode[]) => { lists.push(list); for (const n of list) if (n.kind === 'group') collect(n.children); };
+  const bases = new Set<PsdNode>();
+  let covers = 0, coverBytes = 0;
+  const collect = (list: PsdNode[]) => {
+    lists.push(list);
+    for (const n of list) {
+      for (const m of n.masks ?? []) if ('grey' in m && m.grey) { covers += 1; coverBytes += m.grey.size; }
+      if (n.kind !== 'group') continue;
+      if (n.cut) bases.add(n.children[0]);
+      collect(n.children);
+    }
+  };
   collect(nodes);
   const pictures = () => lists.flatMap((l) => l.filter((n): n is PictureNode => n.kind === 'picture'));
-  const plain = (n: PsdNode | undefined): n is PictureNode => n?.kind === 'picture' && !n.hidden && n.opacity === 1 && !/^f:/i.test(n.name);
+  const plain = (n: PsdNode | undefined): n is PictureNode => n?.kind === 'picture' && !bases.has(n) && !n.hidden && n.opacity === 1 && !/^f:/i.test(n.name);
   const around = (a: Box, b: Box): Box => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) });
   const size = (b: Box) => (b.right - b.left) * (b.bottom - b.top);
-  // First which ones, then each group once from its own pictures: joined pair by pair they would lose a little each time.
   const joined = new Map<PictureNode, PictureNode[]>();
-  while (pictures().length > PSD_LIMITS.pictures) {
+  /** A picture and the pictures cut to it as one. */
+  const flatten = async (): Promise<boolean> => {
+    for (const list of lists) for (const [at, n] of list.entries()) {
+      if (n.kind !== 'group' || !n.cut || n.opacity < 1 || !n.children.every((c): c is PictureNode => c.kind === 'picture' && !c.hidden && c.opacity === 1)) continue;
+      const [base, ...others] = n.children as PictureNode[];
+      const { left, top, right, bottom } = base.box;
+      // One that was joined stands for all its own pictures, which are not one yet.
+      const cuts = others.flatMap((c) => joined.get(c) ?? [c]);
+      const pen = new OffscreenCanvas(right - left, bottom - top).getContext('2d', { willReadFrequently: true })!;
+      for (const c of [base, ...cuts]) {
+        const bitmap = await createImageBitmap(c.blob);
+        pen.drawImage(bitmap, c.box.left - left, c.box.top - top);
+        bitmap.close();
+        pen.globalCompositeOperation = 'source-atop';
+      }
+      list[at] = { ...base, hidden: n.hidden, blob: await encodePicture(pen.getImageData(0, 0, right - left, bottom - top)) };
+      lists.splice(lists.indexOf(n.children), 1);
+      for (const c of cuts) report[c.report].notes.push(`joined into "${plainName(base.name)}"`);
+      return true;
+    }
+    return false;
+  };
+  /** One painted mask of a group less, which is said. */
+  const unmask = (): boolean => {
+    for (const n of lists.flat()) {
+      const grey = n.kind === 'group' && n.masks?.find((m) => 'grey' in m && m.grey);
+      if (!grey || n.kind !== 'group') continue;
+      n.masks = n.masks!.filter((m) => m !== grey);
+      covers -= 1;
+      coverBytes -= ('grey' in grey && grey.grey?.size) || 0;
+      const name = `("${plainName(n.name)}")`;
+      for (const at of leavesIn(n.children)) {
+        const { notes } = report[at];
+        report[at].notes = notes.filter((what) => what !== `the edge of the mask of its group is not softened ${name}` && (n.masks!.length || what !== `a longer text is cut at the mask of its group ${name}`));
+      }
+      for (const at of leavesIn(n.children)) report[at].notes.push(`without the painted mask of its group ${name}, because a graphic takes ${PSD_LIMITS.pictures} pictures`);
+      return true;
+    }
+    return false;
+  };
+  // First which ones, then each group once from its own pictures: joined pair by pair they would lose a little each time.
+  while (pictures().length + covers > PSD_LIMITS.pictures) {
     let best: { list: PsdNode[]; at: number; box: Box } | null = null;
     for (const list of lists) {
       for (let at = 0; at + 1 < list.length; at++) {
@@ -604,7 +829,10 @@ async function fitPictures(nodes: PsdNode[], report: PsdLayerReport[]): Promise<
         if (!best || size(box) < size(best.box)) best = { list, at, box };
       }
     }
-    if (!best) throw new PsdRefusal(`This Photoshop file needs ${pictures().length} pictures; one graphic takes ${PSD_LIMITS.pictures}. Merge the ones that belong together in Photoshop.`);
+    if (!best) {
+      if (await flatten() || unmask()) continue;
+      throw new PsdRefusal(`This Photoshop file needs ${pictures().length + covers} pictures; one graphic takes ${PSD_LIMITS.pictures}. Merge the ones that belong together in Photoshop.`);
+    }
     const [a, b] = best.list.slice(best.at, best.at + 2) as PictureNode[];
     const whole = { ...a, box: best.box };
     joined.set(whole, [a, b].flatMap((n) => joined.get(n) ?? [n]));
@@ -624,7 +852,7 @@ async function fitPictures(nodes: PsdNode[], report: PsdLayerReport[]): Promise<
     Object.assign(report[whole.report], { box: whole.box, joined: parts.map((n) => n.name) });
     for (const n of parts.slice(1)) report[n.report].notes.push(`joined into "${plainName(whole.name)}"`);
   }
-  const weight = () => pictures().reduce((sum, p) => sum + p.blob.size, 0);
+  const weight = () => pictures().reduce((sum, p) => sum + p.blob.size, coverBytes);
   for (const quality of QUALITIES.slice(1)) {
     if (weight() <= PSD_LIMITS.pictureBytes) return;
     for (const p of pictures()) {

@@ -5,7 +5,7 @@
 import { SVG_PLACE_ATTR } from '../svgImport';
 import { FONTS, type BundledFont } from '../../model/fonts';
 import { plainName } from './limits';
-import type { PsdNode, PsdRead, PsdStroke, PsdText } from './types';
+import type { PsdMask, PsdNode, PsdOutline, PsdRead, PsdStroke, PsdText } from './types';
 
 export interface PsdTypeface {
   /** Its name in the file, as `Inter-Bold`. */
@@ -112,7 +112,10 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
     const baseline = t.baseline ?? node.box.top + pen.measureText(first.line).actualBoundingBoxAscent - first.y;
     const drawn = Math.max(...lines.map(({ line }) => { const m = pen.measureText(line.trim()); return m.actualBoundingBoxLeft + m.actualBoundingBoxRight + t.tracking * Math.max(0, line.trim().length - 1); }));
     const from = t.x - (t.align === 'start' ? 0 : t.align === 'end' ? drawn : drawn / 2);
-    node.drawn = { left: from, top: baseline - t.size, right: from + drawn, bottom: baseline + placed[placed.length - 1].y + t.size * 0.3 };
+    // The layer itself, of which this can be a copy.
+    const kept = texts.find((n) => n.report === node.report)!;
+    kept.drawn = { left: from, top: baseline - t.size, right: from + drawn, bottom: baseline + placed[placed.length - 1].y + t.size * 0.3 };
+    kept.ink = { font: pen.font, tracking: t.tracking, lines: placed.map((l) => { const wide = width(l.line); return { text: l.line, x: t.x - (t.align === 'start' ? 0 : t.align === 'end' ? wide : wide / 2), y: baseline + l.y }; }) };
     const stored = node.box.right - node.box.left;
     if (face.bundled && stored > 0 && Math.abs(drawn / stored - 1) > 0.04) notes.push(`${Math.round(Math.abs(drawn / stored - 1) * 100)}% ${drawn > stored ? 'wider' : 'narrower'} than in Photoshop`);
     if (!face.bundled) notes.push(`drawn in a stand-in for ${plainName(t.font)}, which NoaCG does not carry`);
@@ -130,8 +133,51 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
   let cutName = 'cut-';
   while (names(read.nodes).some((name) => name.startsWith(cutName))) cutName += '-';
   let cut = 0;
-  const draw = async (node: PsdNode): Promise<string> => {
-    const attrs = ` id="${esc(idOf(node.name))}"${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}`;
+  const outlines = (cuts: NonNullable<PsdOutline['cuts']>, out = '#000') => cuts.map((c) => `<path fill="${c.out ? out : '#fff'}"${c.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''} d="${c.d}"/>`).join('');
+  // As wide as anything can travel.
+  const everywhere = `x="${-read.width}" y="${-read.height}" width="${3 * read.width}" height="${3 * read.height}"`;
+  /** One mask, and the attribute that puts it on. */
+  const masked = async (mask: PsdMask): Promise<{ made: string; attr: string }> => {
+    const id = `${cutName}${++cut}`;
+    if (!('grey' in mask) && !mask.cuts && !mask.outside) return { made: `<clipPath id="${id}"><path${mask.rule === 'evenodd' ? ' clip-rule="evenodd"' : ''} d="${mask.d}"/></clipPath>\n`, attr: ` clip-path="url(#${id})"` };
+    const grey = `rgb(${mask.outside},${mask.outside},${mask.outside})`;
+    let inner = `<rect fill="${grey}" ${everywhere}/>`;
+    if ('grey' in mask) {
+      const { left, top, right, bottom } = mask.box;
+      if (mask.grey) inner += `<image x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" href="${await dataUrl(mask.grey)}"/>`;
+    } else inner += outlines(mask.cuts ?? [{ ...mask, out: false }], grey);
+    return { made: `<mask id="${id}" maskUnits="userSpaceOnUse" ${everywhere}>${inner}</mask>\n`, attr: ` mask="url(#${id})"` };
+  };
+  /** A layer and what is cut to it. */
+  const cutTo = async ([base, ...others]: PsdNode[]): Promise<string> => {
+    // An address with % and two such signs is read as another one.
+    const id = idOf(base.name.replace(/%(?=[0-9a-f]{2})/gi, ' '));
+    const line = base.kind === 'shape' && !base.cuts ? base.stroke : undefined;
+    // Its own opacity is not that of what is cut to it.
+    const faint = base.opacity < 1 ? ` opacity="${+base.opacity.toFixed(3)}"` : '';
+    const drawn = await draw({ ...base, opacity: 1, ...(line ? { stroke: undefined } : {}) } as PsdNode, id);
+    const way = `${cutName}${++cut}`;
+    const again = (more = '') => `<use href="#${esc(id)}"${more}/>`;
+    const solid = base.kind === 'text' || (base.kind === 'shape' && !base.cuts);
+    const inner: string[] = [];
+    for (const other of others) inner.push(await draw(other));
+    return [
+      // What has no paint of its own takes that of its group, and its line can be drawn again over the rest.
+      line ? `<g fill="${(base as { fill: string }).fill}"${faint}>${drawn.replace(/ fill="[^"]*"/, '')}</g>` : faint ? `<g${faint}>${drawn}</g>` : drawn,
+      solid ? `<clipPath id="${way}">${again()}</clipPath>` : `<mask id="${way}" mask-type="alpha" maskUnits="userSpaceOnUse" ${everywhere}>${again()}</mask>`,
+      `<g ${solid ? 'clip-path' : 'mask'}="url(#${way})">\n${inner.join('\n')}\n</g>`,
+      ...(line ? [again(` fill="none"${lineOf(line)}${faint}`)] : []),
+    ].join('\n');
+  };
+  const draw = async (node: PsdNode, fixed?: string): Promise<string> => {
+    const [first, ...rest] = await Promise.all((node.masks ?? []).map(masked));
+    if (first) {
+      const drawn = await draw({ ...node, masks: undefined }, fixed);
+      const put = `${first.made}${drawn.replace(/^(<\w+)/, (tag) => tag + first.attr)}`;
+      return rest.reduce((all, m) => `${m.made}<g${m.attr}>\n${all}\n</g>`, put);
+    }
+    if (node.kind === 'group' && node.cut) return `<g${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}>\n${await cutTo(node.children)}\n</g>`;
+    const attrs = ` id="${esc(fixed ?? idOf(node.name))}"${node.opacity < 1 ? ` opacity="${+node.opacity.toFixed(3)}"` : ''}${node.hidden ? ' display="none"' : ''}`;
     if (node.kind === 'group') {
       const inner: string[] = [];
       for (const child of node.children) inner.push(await draw(child));
@@ -142,10 +188,9 @@ export async function psdToSvg(read: PsdRead): Promise<PsdSvg> {
       const { left, top, right, bottom } = node.box;
       const at = `x="${f(left)}" y="${f(top)}" width="${f(right - left)}" height="${f(bottom - top)}"`;
       const mask = `${cutName}${++cut}`;
-      const outlines = node.cuts.map((c) => `<path fill="${c.out ? '#000' : '#fff'}"${c.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''} d="${c.d}"/>`).join('');
-      return `<mask id="${mask}" maskUnits="userSpaceOnUse" ${at}>${outlines}</mask>\n<rect${attrs} fill="${node.fill}" mask="url(#${mask})" ${at}/>`;
+      return `<mask id="${mask}" maskUnits="userSpaceOnUse" ${at}>${outlines(node.cuts)}</mask>\n<rect${attrs} fill="${node.fill}" mask="url(#${mask})" ${at}/>`;
     }
-    if (node.kind === 'shape') return `<path${attrs} fill="${node.fill}"${node.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${node.stroke ? lineOf(node.stroke) : ''} d="${node.d}"/>`;
+    if (node.kind === 'shape') return `<path${attrs} fill="${node.fill}"${node.rule === 'evenodd' ? ` fill-rule="evenodd"${fixed ? ' clip-rule="evenodd"' : ''}` : ''}${node.stroke ? lineOf(node.stroke) : ''} d="${node.d}"/>`;
     const { left, top, right, bottom } = node.box;
     return `<image${attrs} x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" href="${await dataUrl(node.blob)}"/>`;
   };

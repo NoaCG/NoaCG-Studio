@@ -139,6 +139,246 @@ test('no result that is known to be wrong is said to look right', async ({ page 
   }
 });
 
+/** The graphic on air with other values: the colour at each place, as `r,g,b`. */
+async function onAir(page: Page, { svg, width, height }: Converted, values: Record<string, string>, places: Array<[number, number]>): Promise<string[]> {
+  const html = await page.evaluate(async (svg) => {
+    const bridge = window.noacgBridge as unknown as Bridge;
+    const { template } = (await bridge.scaffold({ svg, fileName: 'artwork.svg' })) as { template: { css: string } };
+    return bridge.compose({ ...template, css: `${template.css}\n.imported-design { left: 0; top: 0; right: auto; bottom: auto; transform: none; }\n` }, 'onair') as Promise<string>;
+  }, svg);
+  const view = await page.context().newPage();
+  await view.setViewportSize({ width, height });
+  await view.goto('/bridge');
+  await view.setContent(html);
+  await view.addStyleTag({ content: 'html, body { background: #000 !important; }' });
+  await view.evaluate(() => document.fonts.ready);
+  await view.waitForTimeout(2_000); // the entrance
+  await view.evaluate((data) => (window as unknown as { update: (data: string) => void }).update(data), JSON.stringify(values));
+  await view.waitForTimeout(1_200);
+  const png = (await view.screenshot()).toString('base64');
+  await view.close();
+  return page.evaluate(async ([png, places]) => {
+    const pen = document.createElement('canvas').getContext('2d')!;
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    Object.assign(pen.canvas, { width: bitmap.width, height: bitmap.height });
+    pen.drawImage(bitmap, 0, 0);
+    return places.map(([x, y]) => [...pen.getImageData(x, y, 1, 1).data.slice(0, 3)].join());
+  }, [png, places] as const);
+}
+
+// A lined plate with a photo at its end and a tint over all of it, a picture in letters, one cut to a
+// ring and one cut to another picture.
+const LINED: Ink = { d: outlineOf(PLATE), fill: '#0b1f3a' };
+const LINE = { color: '#ffb400', width: 8 };
+const cutTo = (within: Ink, d: string, fill: string): Ink => ({ d, fill, within });
+const LETTERS: Ink = { text: 'GOAL', x: 600, y: 200, size: 110, fill: '#ffffff' };
+const BALL: Ink = { d: 'M200 90A70 70 0 1 0 201 90Z', fill: '#12b886' };
+const CUT_RING: Ink = { d: outlineOf(RING) + outlineOf(HOLE), rule: 'evenodd', fill: '#7048e8' };
+const END = outlineOf(box(500, 300, 200, 230)), STRIPE = outlineOf(box(560, 150, 400, 25)), HALF = outlineOf(box(620, 360, 60, 150)), TOP = outlineOf(box(100, 60, 200, 80));
+async function clipped(page: Page, finished: 'right' | 'clip ignored' | 'line under' = 'right') {
+  const own = (ink: Ink) => paint(page, [ink]);
+  const over = (d: string, fill: string) => own({ d, fill });
+  const inside = (base: Ink, d: string, fill: string): Ink => (finished === 'clip ignored' ? { d, fill } : cutTo(base, d, fill));
+  const line: Ink = { ...LINED, fill: '#0000', line: LINE };
+  const layers: Layer[] = [
+    shape('Plate %41', '#0b1f3a', [{ at: PLATE, does: 'combine' }], await own({ ...LINED, line: LINE }), { vectorStroke: { strokeEnabled: true, fillEnabled: true, lineWidth: { value: 8, units: 'Pixels' }, lineAlignment: 'center', content: { type: 'color', color: { r: 255, g: 180, b: 0 } } } }),
+    { name: 'Tint', vectorFill: { type: 'color', color: { r: 0, g: 96, b: 160 } }, clipping: true },
+    { name: 'Photo', ...await over(END, '#e8590c'), clipping: true },
+    text('Name', 'Anna Virtanen', { x: 110, y: 430, size: 38, fill: '#ffffff' }, await own(NAME)),
+    text('Big', 'GOAL', { x: 600, y: 200, size: 110, fill: '#ffffff' }, await own(LETTERS)),
+    { name: 'In letters', ...await over(STRIPE, '#f03e3e'), clipping: true },
+    { name: 'Ball', ...await own(BALL) },
+    { name: 'On the ball', ...await over(TOP, '#fab005'), clipping: true },
+    shape('Ring', '#7048e8', [{ at: RING, does: 'combine' }, { at: HOLE }], await own(CUT_RING)),
+    { name: 'On the ring', ...await over(HALF, '#22b8cf'), clipping: true },
+  ];
+  const drawn = await paint(page, [
+    LINED, ...(finished === 'line under' ? [line] : []), inside(LINED, outlineOf(box(0, 0, 960, 540)), '#0060a0'), inside(LINED, END, '#e8590c'), ...(finished === 'line under' ? [] : [line]), NAME,
+    LETTERS, inside(LETTERS, STRIPE, '#f03e3e'), BALL, inside(BALL, TOP, '#fab005'), CUT_RING, inside(CUT_RING, HALF, '#22b8cf'),
+  ], { whole: true });
+  return psd(layers, drawn);
+}
+
+test('a layer cut to the one under it is cut in the graphic, and follows a plate that grows', async ({ page }) => {
+  test.slow();
+  await toBridge(page);
+  const made = await convert(page, await clipped(page));
+  expect(made.refused).toBeUndefined();
+  expect(made.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join('; ')}`)).toEqual([
+    'Plate %41: editable: ', 'Tint: editable: ', 'Photo: picture: ', 'Name: editable: ', 'Big: editable: ', 'In letters: picture: it does not get wider with the layer it is cut to',
+    'Ball: picture: ', 'On the ball: picture: ', 'Ring: editable: ', 'On the ring: picture: ',
+  ]);
+  // The tint lies over the whole plate, so nothing can be said of that.
+  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [], unchecked: ['Plate %41'] });
+  for (const how of ['clip ignored', 'line under'] as const) {
+    const wrong = await compare(page, await convert(page, await clipped(page, how)));
+    expect.soft(wrong, how).toMatchObject({ result: 'differs' });
+  }
+  // With a longer name the photo goes along with the plate's end, as wide as it was, and the tint and the
+  // line round it reach that end. The stripe is cut to the new letters.
+  const row = Array.from({ length: 96 }, (_, i): [number, number] => [i * 10, 400]);
+  const stripe = Array.from({ length: 96 }, (_, i): [number, number] => [i * 10, 160]);
+  const [short, long] = [await onAir(page, made, { f0: 'Anna Virtanen', f1: 'GOAL' }, [...row, ...stripe]), await onAir(page, made, { f0: 'Anna Virtanen-Koskinen Lindholm', f1: 'III' }, [...row, ...stripe])];
+  const seen = (all: string[]) => ({
+    photo: all.slice(0, 96).flatMap((c, i) => (c === '232,89,12' ? [i * 10] : [])), tint: all.slice(0, 96).filter((c) => c === '0,96,160').length,
+    after: all.slice(0, 96).lastIndexOf('255,180,0') * 10, stripe: all.slice(96).filter((c) => c === '240,62,62').length,
+  });
+  expect(seen(short)).toEqual({ photo: Array.from({ length: 10 }, (_, i) => 500 + i * 10), tint: expect.any(Number), after: 600, stripe: expect.any(Number) });
+  expect(seen(long).photo).toHaveLength(10);
+  expect(seen(long).photo[0]).toBeGreaterThan(600);
+  expect(seen(long).after).toBe(seen(long).photo[9] + 10);
+  expect(seen(long).tint).toBeGreaterThan(seen(short).tint + 4);
+  expect(seen(long).stripe).toBeGreaterThan(0);
+  expect(seen(long).stripe).toBeLessThan(seen(short).stripe);
+});
+
+// Masks drawn and painted, on pictures, texts and groups. `ignored` is a file whose picture shows them whole.
+async function masked(page: Page, ignored = false) {
+  const spot = (x: number, y: number) => box(x, y, 160, 120);
+  const corner = (x: number, y: number): Array<[number, number]> => [[x, y], [x + 160, y], [x, y + 120]];
+  const other = (x: number, y: number): Array<[number, number]> => [[x + 160, y], [x + 160, y + 120], [x, y + 120]];
+  const own = (d: Array<[number, number]>, fill: string) => paint(page, [{ d: outlineOf(d), fill }]);
+  const drawn = (at: Array<[number, number]>, more: object = {}) => ({ ...shape('', '#000000', [{ at, does: 'combine' }], {}).vectorMask!, ...more });
+  const none = { left: 0, top: 0, right: 0, bottom: 0, defaultColor: 0, fromVectorData: true };
+  const grey = (x: number, y: number, value: number) => ({ left: x, top: y, right: x + 80, bottom: y + 120, imageData: { width: 80, height: 120, data: new Uint8ClampedArray(80 * 120 * 4).map((_, i) => (i % 4 === 3 ? 255 : value)) } });
+  const title: Ink = { text: 'Night', x: 60, y: 480, size: 60, fill: '#ffffff' };
+  const layers: Layer[] = [
+    { name: 'Drawn', ...await own(spot(40, 40), '#e03131'), vectorMask: drawn(corner(40, 40)) },
+    { name: 'Turned over', ...await own(spot(240, 40), '#2f9e44'), vectorMask: drawn(corner(240, 40), { invert: true }) },
+    { name: 'Switched off', ...await own(spot(440, 40), '#1971c2'), vectorMask: drawn(corner(440, 40), { disable: true }) },
+    { name: 'Thin', ...await own(spot(640, 40), '#f08c00'), vectorMask: drawn(corner(640, 40)), mask: { ...none, vectorMaskDensity: 0.4 } },
+    { name: 'Both', ...await own(spot(40, 200), '#9c36b5'), vectorMask: drawn(corner(40, 200)), mask: { ...none }, realMask: { ...grey(40, 200, 255), defaultColor: 0 } },
+    { name: 'Cut group', opened: true, vectorMask: drawn(corner(240, 200)), children: [shape('In a corner', '#0c8599', [{ at: spot(240, 200), does: 'combine' }], await own(spot(240, 200), '#0c8599'))] },
+    { name: 'Holed group', opened: true, vectorMask: drawn(corner(440, 200), { invert: true }), children: [shape('Round it', '#e8590c', [{ at: spot(440, 200), does: 'combine' }], await own(spot(440, 200), '#e8590c'))] },
+    { name: 'Painted group', opened: true, mask: { ...grey(640, 200, 102), defaultColor: 255 }, children: [shape('Half faint', '#66a80f', [{ at: spot(640, 200), does: 'combine' }], await own(spot(640, 200), '#66a80f'))] },
+    text('Title', 'Night', { x: 60, y: 480, size: 60, fill: '#ffffff' }, await paint(page, [title]), { vectorMask: drawn(box(0, 460, 960, 80)) }),
+  ];
+  const ink = (all: Array<[number, number]>, part: Array<[number, number]>, fill: string): Ink => ({ d: outlineOf(ignored ? all : part), fill });
+  const finished = await paint(page, [
+    ink(spot(40, 40), corner(40, 40), '#e03131'), ink(spot(240, 40), other(240, 40), '#2f9e44'), { d: outlineOf(spot(440, 40)), fill: '#1971c2' },
+    { d: outlineOf(corner(640, 40)), fill: '#f08c00' }, { d: outlineOf(other(640, 40)), fill: '#f08c00', alpha: ignored ? 1 : 0.6 },
+    ignored ? ink(spot(40, 200), [], '#9c36b5') : { d: outlineOf(box(40, 200, 80, 120)), fill: '#9c36b5', within: { d: outlineOf(corner(40, 200)), fill: '#000000' } },
+    ink(spot(240, 200), corner(240, 200), '#0c8599'), ink(spot(440, 200), other(440, 200), '#e8590c'),
+    { d: outlineOf(box(720, 200, 80, 120)), fill: '#66a80f' }, { d: outlineOf(box(640, 200, 80, 120)), fill: '#66a80f', alpha: ignored ? 1 : 0.4 },
+    ignored ? title : { d: outlineOf(box(0, 460, 960, 80)), fill: '#ffffff', within: title },
+  ], { whole: true });
+  return psd(layers, finished);
+}
+
+test('drawn and painted masks cut what they are on, and one that is ignored is seen', async ({ page }) => {
+  await toBridge(page);
+  const made = await convert(page, await masked(page));
+  expect(made.refused).toBeUndefined();
+  expect(Object.fromEntries(made.layers.map((l) => [l.name, `${l.state}: ${l.notes.join('; ')}`]))).toEqual({
+    Drawn: 'picture: ', 'Turned over': 'picture: ', 'Switched off': 'picture: ', Thin: 'picture: ', Both: 'picture: ',
+    'In a corner': 'editable: ', 'Round it': 'editable: ', 'Half faint': 'editable: ', Title: 'editable: a longer text is cut at its drawn mask',
+  });
+  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [], unchecked: [] });
+  const wrong = await compare(page, await convert(page, await masked(page, true)));
+  expect(wrong.result).toBe('differs');
+  expect(wrong.layers.map((l) => l.name).sort()).toEqual(['Both', 'Cut group / In a corner', 'Drawn', 'Holed group / Round it', 'Painted group / Half faint', 'Thin', 'Title', 'Turned over']);
+});
+
+test('what cannot be cut is drawn whole and named, and what is cut to nothing is not drawn', async ({ page }) => {
+  await toBridge(page);
+  const at = (x: number, y: number, fill = '#ff0000') => paint(page, [{ d: outlineOf(box(x, y, 80, 80)), fill }]);
+  const cut = { clipping: true };
+  const plate = (name: string, x: number, more: Partial<Layer> = {}) => shape(name, '#0b1f3a', [{ at: box(x, 300, 300, 100), does: 'combine' }], {}, more);
+  const words = text('Words', 'Hello', { x: 420, y: 360, size: 30, fill: '#ffffff' }, await paint(page, [{ text: 'Hello', x: 420, y: 360, size: 30 }]));
+  const made = await convert(page, psd([
+    { name: 'At the bottom', ...await at(10, 10), ...cut },
+    { name: 'Hidden base', ...await at(100, 10), hidden: true }, { name: 'On hidden', ...await at(120, 10), ...cut },
+    { name: 'Nothing' }, { name: 'On nothing', ...await at(200, 10), ...cut }, { name: 'Group on nothing', ...cut, children: [{ name: 'Deep', ...await at(220, 10) }] },
+    { name: 'Folder', opened: true, children: [{ name: 'In folder', ...await at(300, 10) }] }, { name: 'On folder', ...await at(320, 10), ...cut },
+    { name: 'Levels', adjustment: { type: 'invert' } }, { name: 'On levels', ...await at(400, 10), ...cut },
+    { name: 'Not shaping', ...await at(500, 10), transparencyShapesLayer: false }, { name: 'On it', ...await at(520, 10), ...cut },
+    { name: 'cut-1', ...await at(600, 10) }, { name: 'Beside it', ...await at(800, 10), ...cut }, { name: 'Partly', ...await at(640, 10, '#00ff00'), ...cut },
+    plate('Plate', 400), shape('Stripe', '#ffb400', [{ at: box(380, 300, 400, 20), does: 'combine' }], {}, cut), shape('Slope', '#ff8800', [{ at: [[380, 400], [720, 400], [720, 330]], does: 'combine' }], {}, cut),
+    { name: 'Across', ...await paint(page, [{ d: outlineOf(box(350, 380, 500, 40)), fill: '#00ffff' }]), ...cut }, words,
+    plate('Faint', 40, { opacity: 0.8, fillOpacity: 0.5 }), { name: 'Whole on it', ...await at(50, 310), ...cut },
+    plate('Apart', 40, { opacity: 0.8, fillOpacity: 0.5, blendClippendElements: false }), { name: 'Not faint on it', ...await at(50, 310), ...cut },
+  ], await paint(page, [], { whole: true })));
+  expect(made.refused).toBeUndefined();
+  const wide = 'it does not get wider with the layer it is cut to';
+  expect(Object.fromEntries(made.layers.map((l) => [l.name, `${l.state}: ${l.notes.join('; ')}`]))).toEqual({
+    'At the bottom': 'picture: not cut to the layer under it', 'Hidden base': 'picture: ', 'On hidden': 'picture: ', Nothing: 'not kept: it is empty',
+    'On nothing': 'not kept: it is cut to a layer that shows nothing', Deep: 'not kept: it is cut to a layer that shows nothing',
+    'In folder': 'picture: ', 'On folder': 'picture: not cut to the layer under it', Levels: 'not kept: an adjustment layer: it changes the layers under it', 'On levels': 'picture: not cut to the layer under it',
+    'Not shaping': 'picture: ', 'On it': 'picture: ', 'cut-1': 'picture: ', 'Beside it': 'not kept: nothing of it is inside the layer it is cut to', Partly: 'picture: ',
+    Plate: 'editable: ', Stripe: 'editable: ', Slope: `editable: ${wide}`, Across: `picture: ${wide}`, Words: 'editable: ', Faint: 'editable: ', 'Whole on it': 'picture: ', Apart: 'editable: ', 'Not faint on it': 'picture: ',
+  });
+  const drawn = await page.evaluate((svg) => {
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const seen = (id: string) => { const all: string[] = []; for (let e = doc.getElementById(id); e; e = e.parentElement) all.push(`${e.getAttribute('display') ?? ''}${e.getAttribute('opacity') ?? ''}`); return all.filter(Boolean); };
+    return {
+      hidden: seen('On hidden'), partly: ['x', 'width'].map((n) => doc.getElementById('Partly')!.getAttribute(n)), stripe: doc.getElementById('Stripe')!.getAttribute('d'),
+      faint: [seen('Faint'), seen('Whole on it')], apart: [seen('Apart'), seen('Not faint on it')],
+      // Each address leads to one thing, and none of them to a layer that only has such a name.
+      lost: [...svg.matchAll(/(?:url\(|href=")#([^")]+)/g)].filter(([, id]) => doc.querySelectorAll(`[id="${id}"]`).length !== 1).length, cuts: [...doc.querySelectorAll('clipPath, mask')].filter((e) => !e.id.startsWith('cut--')).length,
+    };
+  }, made.svg);
+  expect(drawn).toEqual({ hidden: ['none'], partly: ['640', '40'], stripe: 'M400 300L700 300L700 320L400 320Z', faint: [['0.402'], ['0.402']], apart: [['0.502', '0.8'], ['0.8']], lost: 0, cuts: 0 });
+});
+
+test('a photo cut to a curved shape is whole in it, and a base keeps its own see-through to itself', async ({ page }) => {
+  await toBridge(page);
+  // A leaf: two corners on one height, all of it above and below them.
+  const LEAF = 'M100 200C100 80 400 80 400 200C400 320 100 320 100 200Z';
+  const leaf: Layer = { ...shape('Leaf', '#0b1f3a', [], await paint(page, [{ d: LEAF, fill: '#0b1f3a' }])), vectorMask: { paths: [{ open: false, fillRule: 'even-odd', operation: 'combine', knots: [{ linked: false, points: [100, 320, 100, 200, 100, 80] }, { linked: false, points: [400, 80, 400, 200, 400, 320] }] }] as never } };
+  const photo = outlineOf(box(80, 90, 340, 100)), sheet = outlineOf(box(90, 220, 330, 40)), spot = outlineOf(box(520, 100, 160, 160)), part = outlineOf(box(560, 60, 80, 260));
+  const word: Ink = { text: 'NOW', x: 520, y: 460, size: 90, fill: '#ffffff' };
+  const lower = box(0, 420, 960, 120), upper = outlineOf(box(0, 0, 960, 420)), stripe = outlineOf(box(500, 380, 300, 60));
+  const made = await convert(page, psd([
+    leaf, { name: 'Photo', ...await paint(page, [{ d: photo, fill: '#e8590c' }]), clipping: true }, shape('Sheet', '#12b886', [{ at: box(90, 220, 330, 40), does: 'combine' }], {}, { clipping: true }),
+    { name: 'Faint', ...await paint(page, [{ d: spot, fill: '#1971c2' }]), fillOpacity: 0.2, blendClippendElements: false }, { name: 'Strong', ...await paint(page, [{ d: part, fill: '#f03e3e' }]), clipping: true },
+    text('Word', 'NOW', { x: 520, y: 460, size: 90, fill: '#ffffff' }, await paint(page, [word]), { vectorMask: { ...shape('', '#000000', [{ at: lower, does: 'combine' }], {}).vectorMask!, invert: true } }), { name: 'In the word', ...await paint(page, [{ d: stripe, fill: '#fab005' }]), clipping: true },
+  ], await paint(page, [
+    { d: LEAF, fill: '#0b1f3a' }, { d: photo, fill: '#e8590c', within: { d: LEAF } }, { d: sheet, fill: '#12b886', within: { d: LEAF } }, { d: spot, fill: '#1971c2', alpha: 0.2 }, { d: part, fill: '#f03e3e', within: { d: spot } },
+    { d: upper, fill: '#ffffff', within: word }, { d: outlineOf(box(500, 380, 300, 40)), fill: '#fab005', within: word },
+  ], { whole: true })));
+  expect(made.layers.map((l) => `${l.name}: ${l.state}: ${l.notes.join('; ')}`)).toEqual([
+    'Leaf: editable: ', 'Photo: picture: ', 'Sheet: editable: ', 'Faint: picture: ', 'Strong: picture: ', 'Word: editable: a longer text is cut at its drawn mask', 'In the word: picture: it does not get wider with the layer it is cut to',
+  ]);
+  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [], unchecked: [] });
+});
+
+test('more pictures and masks than a graphic takes are joined or named, not refused, and compared in time', async ({ page }) => {
+  test.slow();
+  await toBridge(page);
+  const at = (i: number) => [40 + (i % 11) * 80, 60 + Math.floor(i / 11) * 90] as const;
+  const [photos, ink]: [Layer[], Ink[]] = [[], []];
+  for (let i = 0; i < 11; i++) {
+    const [x, y] = at(i), round: Ink = { d: `M${x} ${y + 30}A30 30 0 1 0 ${x + 60} ${y + 30}A30 30 0 1 0 ${x} ${y + 30}Z`, fill: '#1971c2' }, half: Ink = { d: outlineOf(box(x, y, 60, 30)), fill: '#fab005' }, chin: Ink = { d: outlineOf(box(x + 20, y + 36, 16, 16)), fill: '#12b886' };
+    photos.push({ name: `Round ${i}`, ...await paint(page, [round]) }, { name: `Face ${i}`, ...await paint(page, [half]), clipping: true }, { name: `Chin ${i}`, ...await paint(page, [chin]), clipping: true });
+    ink.push(round, { ...half, within: round } as Ink, chin);
+  }
+  const people = await convert(page, psd(photos, await paint(page, ink, { whole: true })));
+  expect(people.refused).toBeUndefined();
+  expect(people.svg.match(/<image /g)!.length).toBeLessThanOrEqual(20);
+  expect(people.layers.filter((l) => l.notes.some((n) => /^joined into/.test(n))).length).toBeGreaterThan(0);
+  // Both squares of every one are there, also of those that became one picture.
+  const seen = await compare(page, people);
+  expect(seen).toMatchObject({ result: 'agrees', layers: [] });
+  // One small square alone is 0.0005 of the picture; the rims of the circles are 0.0002.
+  expect(seen.share).toBeLessThan(0.0004);
+
+  const mask = { left: 0, top: 0, right: 40, bottom: 40, defaultColor: 0, imageData: { width: 40, height: 40, data: new Uint8ClampedArray(6400).fill(255) } };
+  const bar = (i: number) => shape(`Bar ${i}`, '#ff0000', [{ at: box(...at(i), 60, 60), does: 'combine' }], {});
+  const many = await convert(page, psd(Array.from({ length: 22 }, (_, i) => ({ name: `Group ${i}`, opened: true, mask, children: [bar(i), text(`Text ${i}`, 'Go', { x: at(i)[0], y: at(i)[1] + 30, size: 20, fill: '#ffffff' }, {})] })), await paint(page, [], { whole: true })));
+  expect(many.refused).toBeUndefined();
+  expect(many.layers.filter((l) => l.notes.join() === `without the painted mask of its group ("Group ${l.name.split(' ')[1]}"), because a graphic takes 20 pictures`)).toHaveLength(4);
+
+  // Each layer in 28 groups that have a mask: the file is small and the work would not be.
+  const deep = (i: number, n: number): Layer => (n ? { name: `G${n}`, opened: true, vectorMask: shape('', '#000000', [{ at: box(0, 0, 960, 540), does: 'combine' }], {}).vectorMask, children: [deep(i, n - 1)] } : bar(i % 60));
+  const nested = await convert(page, psd(Array.from({ length: 150 }, (_, i) => deep(i, 28)), await paint(page, [], { whole: true })));
+  expect(nested.refused).toBeUndefined();
+  expect(nested.svg.match(/<clipPath /g)).toHaveLength(60);
+  expect(nested.layers[149].notes).toContain('without the drawn mask of its group ("G28")');
+  const from = Date.now();
+  await compare(page, nested);
+  expect(Date.now() - from).toBeLessThan(20_000);
+});
+
 test('a missing typeface hides no other fault, and a layer that is not kept is missed', async ({ page }) => {
   await toBridge(page);
   const strap = (fill: string): Ink => ({ d: outlineOf(box(80, 380, 520, 110)), fill });
@@ -190,6 +430,11 @@ test('many pictures become few, each as it was, and a file that Photoshop writes
   expect(seen).toMatchObject({ result: 'agrees', layers: [] });
   expect(seen.share).toBeLessThan(0.001);
 
+  // Two that belong together are not joined with the others, nor with each other.
+  const pair = await convert(page, psd([...layers, { name: 'Base', ...await paint(page, [tiles[0]]) }, { name: 'Cut', ...await paint(page, [tiles[0]]), clipping: true }], finished));
+  expect(pair.svg.match(/<image /g)).toHaveLength(20);
+  for (const name of ['Base', 'Cut']) expect(pair.layers.find((l) => l.name === name)).toMatchObject({ state: 'picture', notes: [] });
+
   const few = layers.slice(0, 3), some = await paint(page, tiles.slice(0, 3), { whole: true });
   const deep = (from: { width: number; height: number; data: ArrayLike<number> }) => ({ width: from.width, height: from.height, data: Uint16Array.from(from.data, (v) => v * 257) });
   const cases: Array<[string, Uint8Array]> = [
@@ -234,8 +479,8 @@ test('what the converter cannot do is named, and nothing is left out in silence'
   expect(Object.fromEntries(made.layers.map((l) => [l.name, `${l.state}: ${l.notes.join('; ')}`]))).toEqual({
     Shadowed: 'picture: without its drop shadow',
     Multiplied: 'picture: blended as "normal", not "multiply"',
-    Clipped: 'picture: not cut to the layer under it',
-    Tint: 'not kept: a colour cut to the layer under it, which cannot be drawn yet',
+    Clipped: 'picture: ',
+    Tint: 'editable: ',
     Wash: 'not kept: a colour blended as "soft light", which cannot be drawn yet',
     'By light': 'picture: without its "Blend If", which hides parts of it by how light they are',
     'In a group': 'picture: without the "Blend If" of its group ("Lit")',
@@ -281,8 +526,8 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
   expect(made.refused).toBeUndefined();
   const lines = Object.fromEntries(made.layers.map((l) => [l.name, `${l.state}: ${l.notes.join('; ')}`]));
   expect(lines).toMatchObject({
-    Ground: 'editable: ', Haze: 'picture: ', Half: 'picture: without its drawn mask', Hsb: 'editable: ', Lab: 'editable: its colour is close, not exact', Dashed: 'editable: ', Spaced: 'editable: ', Uneven: 'editable: ',
-    'In badge': 'editable: without the drop shadow of its group ("Badge"); its group is blended as "normal", not "multiply" ("Badge"); its group is not cut to the layer under it ("Badge")',
+    Ground: 'editable: ', Haze: 'picture: ', Half: 'picture: ', Hsb: 'editable: ', Lab: 'editable: its colour is close, not exact', Dashed: 'editable: ', Spaced: 'editable: ', Uneven: 'editable: ',
+    'In badge': 'editable: without the drop shadow of its group ("Badge"); its group is blended as "normal", not "multiply" ("Badge")',
     Raised: 'picture: a picture, because the text has several styles',
   });
   const drawn = await page.evaluate(async (svg) => {
@@ -302,7 +547,7 @@ test('what a file says in an uncommon way is drawn as Photoshop draws it, or nam
   }, made.svg);
   expect(drawn).toMatchObject({
     ground: ['M0 0L960 0L960 540L0 540Z', 'rgb(0,0,120)'], haze: ['100', '100'], half: expect.any(Number), hsb: ['rgb(0,255,0)'],
-    line: ['12.5', '0.3', '50 25'], masks: ['cut--1'], masked: ['url(#cut--1)'], apart: ['440', '498'], uneven: ['120', '210', '300'], space: ['preserve'],
+    line: ['12.5', '0.3', '50 25'], masks: ['cut--1', 'cut--2'], masked: ['url(#cut--1)'], apart: ['440', '498'], uneven: ['120', '210', '300'], space: ['preserve'],
   });
   expect(Math.abs(drawn.half - 128)).toBeLessThan(4);
   // Pure red, as Photoshop says it in Lab.
