@@ -6672,7 +6672,7 @@ test('a dashboard button: Out of a Take that was never answered goes though anot
   const { r, b, outs } = await lostOver();
   await b.press('c2');
   assert.equal(outs(), 1);
-  assert.match(r.notes.at(-1), /C1.* may have gone off instead/);
+  assert.match(r.notes.at(-1), /C2 went.* another cue on Strap may have gone off instead/);
   await b.answer(1);
   assert.deepEqual([r.liveCue().Strap ?? null, b.state('c1').word, b.state('c2').word], [null, 'Off air', 'Off air']);
 });

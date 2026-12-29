@@ -424,3 +424,27 @@ function logWalk(seed, steps) {
 test('4000 seeded walks beside other screens and timed cues: all heard and answered, the marker names what airs (#4565)', () => {
   for (let seed = 1; seed <= 4000; seed += 1) logWalk(seed, 40);
 });
+
+test('a Take with no answer may be up until something newer is known to be there', () => {
+  for (const [after, want] of [
+    [() => {}, true],
+    [(s, take) => s.answer(take('b'), () => true), false],
+    [(s, take) => s.failed(take('b'), 0, [], false), true],
+    [(s) => s.withoutOwn([{ graphic: 'Strap', msg: { t: 'cue', cue: 'x', oid: 'theirs' } }]), false],
+    [(s) => s.withoutOwn([{ graphic: 'Strap', msg: { t: 'cue', cue: null, oid: 'theirs' } }]), true],
+  ]) {
+    const s = createMarkerSender({ live: () => ({ Strap: 'b' }), mark: () => {}, ordered: () => true, mintOid: (n) => `m${n}` });
+    const take = (cue) => { const { pressed } = s.stamp([[{ graphic: 'Strap', msg: { t: 'cue', cue } }]]); s.press(pressed); return pressed; };
+    s.failed(take('a'), 0, [], true);
+    after(s, take);
+    assert.equal(s.mayBeUp('Strap', 'a'), want, String(after));
+  }
+  // A newer press known by its row alone, before the older one is given up.
+  const s = createMarkerSender({ live: () => ({}), mark: () => {}, ordered: () => true, mintOid: (n) => `m${n}` });
+  const take = (cue) => { const { pressed } = s.stamp([[{ graphic: 'Strap', msg: { t: 'cue', cue } }]]); s.press(pressed); return pressed; };
+  const a = take('a');
+  const [c] = take('c');
+  s.heardOwn([{ graphic: 'Strap', msg: { t: 'cue', cue: 'c', oid: c.oid } }]);
+  s.failed(a, 0, [], true);
+  assert.equal(s.mayBeUp('Strap', 'a'), false);
+});
