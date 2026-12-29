@@ -259,6 +259,19 @@ function resetMatchClock() {
   paintMatchClock();
 }
 
+// matchClockSettleEnd(): a clock that has ended is stopped, though the repaint that says so is still to
+// come: a hidden page repaints late, and a reload plays many rows at once. Settled here first, or the
+// time that arrives next would run on from now (#4872). A press still waiting for its frame goes first:
+// it may stop or reset the clock itself, and would otherwise act on the time that arrives.
+function matchClockSettleEnd() {
+  if (matchClockAt === null || !matchClockOver(matchClockValue())) return;
+  matchClockSettlePress();
+  if (matchClockAt === null) return;
+  stopMatchClock();
+  matchClockShowState('stopMatchClock');
+  matchClockSettlePress();
+}
+
 // matchClockUpdate(key, value): called from update() for every field written. When the value
 // lands in the CLOCK element it is the clock's own truth, and this adopts it.
 //
@@ -308,6 +321,7 @@ ${opts.target ? TARGET_UPDATE : ''}  var incoming = String(value == null ? '' : 
     return;
   }
   matchClockSent = incoming;
+  if (stamp === null) matchClockSettleEnd();
   var wasRunning = matchClockAt !== null;
   matchClockBase = parseMatchClock(incoming);
   matchClockPart = matchClockPartOf(incoming);
@@ -407,6 +421,7 @@ function matchClockShowState(call) {
 // gets Stop, Out and Take in one go, and the Take would read a clock that Stop has yet to hold. So
 // what the groups have started and not yet run is run first, before an Out or a Take drops it.
 function matchClockSettlePress() {
+  if (typeof noacgMachinePlay !== 'function') return;
   noacgMachine.groups.slice(1).forEach(function (group) {
     var tl = noacgGroupTl[group.id];
     if (tl && tl.time() === 0) tl.progress(1);

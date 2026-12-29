@@ -137,7 +137,7 @@ exists for:
   (`data-count` on the clock element), so an operator can never pick the wrong one. A clock that
   counts up runs on unless the design says where it stops (`data-stop-at="20:00"`, #4737).
 - **A Take never moves it, unless it times one competitor after another.** Such a clock says so
-  (`data-new-run`, #4861), and a Take of another cue then puts a stopped clock at that cue's time.
+  (`data-new-run`, #4861), and a Take of another cue then puts a stopped clock, or one that ended by itself, at that cue's time.
 - **The operator owns the value.** The clock element IS a data field, so typing `43:12` into
   the control page re-seeds the running clock. Every live clock drifts from the stadium's, and
   one that cannot be corrected stops being trusted. Without the re-seed, the next tick a second

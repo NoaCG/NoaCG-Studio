@@ -35,8 +35,7 @@ import {
   clockHeldBeforeRow,
   clockRowEffect,
   clockSpecFromHtml,
-  clockValueAfterUpdate,
-  runOf,
+  clockValueAfterRow,
   declaredClocksEffect,
   declaredClocksFromHtml,
   pressBeside,
@@ -1288,7 +1287,7 @@ async function boot(): Promise<void> {
     if (msg.t === 'update') {
       const merged = { ...mergedData.get(row.graphic), ...msg.data };
       // …except the CLOCK fields, which are not ordinary values: a resend of the cue's plain
-      // time must not erase the origin this renderer stamped onto it (clockValueAfterUpdate).
+      // time must not erase the origin this renderer stamped onto it (clockValueAfterRow).
       const prior = mergedData.get(row.graphic);
       const data = msg.data;
       const clockFields: string[] = [];
@@ -1298,8 +1297,7 @@ async function boot(): Promise<void> {
         merged[field] = after(prior?.[field], data[field]);
       };
       for (const own of [...(clock ? [clock] : []), ...(declared ?? [])]) {
-        const run = runOf(own, msg);
-        keepOrigin(own.field, (was, incoming) => clockValueAfterUpdate(was, incoming, own.stopsAt, run));
+        keepOrigin(own.field, (was, incoming) => clockValueAfterRow(own, was, incoming, row, rowNow));
       }
       // Both speaking clocks, for the same reason: the cue stores the plain allowance forever, so
       // every Take mid-debate re-sends "05:00" over a speech that has moved on (#2161).

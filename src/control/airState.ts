@@ -33,8 +33,7 @@ import {
   clockHeldBeforeRow,
   clockRowEffect,
   clockSpecFromHtml,
-  clockValueAfterUpdate,
-  runOf,
+  clockValueAfterRow,
   countdownField,
   declaredClocksEffect,
   declaredClocksFromHtml,
@@ -337,7 +336,7 @@ export function programItems(
     const first = clockHeldBeforeRow(clock, clocks[item.graphic], !!air.liveCue[item.graphic]);
     if (first !== undefined && first !== clocks[item.graphic]) clocks = { ...clocks, [item.graphic]: first };
     const value = carried?.[clock.field];
-    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterUpdate(clocks[item.graphic], value, clock.stopsAt, runOf(clock, msg)) : value };
+    if (value !== undefined) clocks = { ...clocks, [item.graphic]: msg.t === 'update' ? clockValueAfterRow(clock, clocks[item.graphic], value, item, now) : value };
     // Every match clock keeps its value through an Out, as the renderer does (#1889): an imported
     // one's says it is off air and what its next Take counts, and a native one's what its cue last
     // sent, so the next Take's resend moves nothing (control/matchClockWire.ts).
@@ -396,8 +395,8 @@ export function programItems(
     const before = { ...held(), ...(matchHeld !== undefined ? { [match!.field]: matchHeld } : {}) };
     const folded: Record<string, string> = {};
     for (const own of declared) {
-      const { field, stopsAt } = own;
-      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field], stopsAt, runOf(own, msg)) : carried[field];
+      const { field } = own;
+      if (carried?.[field] !== undefined) folded[field] = msg.t === 'update' ? clockValueAfterRow(own, speaking[item.graphic]?.[field], carried[field], item, now) : carried[field];
     }
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
