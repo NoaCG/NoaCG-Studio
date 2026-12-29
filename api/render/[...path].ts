@@ -8,6 +8,7 @@
 import { apiError } from '../_lib/http.js';
 import cancel from '../_lib/renderRoutes/cancel.js';
 import complete from '../_lib/renderRoutes/complete.js';
+import downloads from '../_lib/renderRoutes/downloads.js';
 import file from '../_lib/renderRoutes/file.js';
 import status from '../_lib/renderRoutes/status.js';
 
@@ -15,7 +16,7 @@ interface Handler {
   fetch(req: Request): Promise<Response>;
 }
 
-const ROUTES: Record<string, Handler> = { cancel, complete, file, status };
+const ROUTES: Record<string, Handler> = { cancel, complete, downloads, file, status };
 
 export default {
   async fetch(req: Request): Promise<Response> {

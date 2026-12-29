@@ -31,6 +31,7 @@ const sources = [
   'api/_lib/statusProbe.test.ts',
   'api/_lib/outputAudio.test.ts',
   'api/_lib/unusedFiles.test.ts',
+  'api/_lib/releaseDownloads.test.ts',
   'api/_lib/outputOgraf.test.ts',
   'api/_lib/feedbackStore.test.ts',
   'api/_lib/entitlements.test.ts',

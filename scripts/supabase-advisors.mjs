@@ -123,7 +123,10 @@ const ACCEPTED_CLASSES = {
     'read and written only by the agent_pass_* functions, with every client privilege revoked. ' +
     'pack_requests and pack_request_settings (0196, what users ask NoaCG to make, and its switch) are read ' +
     'and written only by the pack_request_* functions, with every client privilege revoked and the absence ' +
-    'on both asserted by 0196\'s self-check.',
+    'on both asserted by 0196\'s self-check. ' +
+    'release_downloads (0209) holds the public download totals of each released version, written only by the ' +
+    'service role from the hourly count, with every client privilege revoked and the absence asserted by ' +
+    '0209\'s self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
