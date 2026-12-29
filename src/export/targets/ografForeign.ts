@@ -38,7 +38,7 @@ import {
 import { DEFAULT_GRAPHICS_FORMAT, resolutionForSelection } from '../../model/projectFormat';
 import { ASSET_MIME, importedResolution, toDataUrl } from '../../model/importTemplate';
 import { DEFAULT_SETTINGS, type AssetFile, type SpxTemplate } from '../../model/types';
-import { findManifestPath, readNoacgVendorBlock } from './ografImport';
+import { componentEdited, componentPath, findManifestPath, readNoacgVendorBlock } from './ografImport';
 import { slug } from '../../model/slug';
 import { validateOgrafManifest, validateOgrafPackage } from './ografSchema';
 
@@ -234,15 +234,17 @@ const isRecordValue = (v: unknown): v is Record<string, unknown> => typeof v ===
 
 /** Whether a file map is a STRANGER'S Graphic: a manifest that is not a NoaCG dual package's, whose
  *  `main` the package contains or beside no html page at all. Anything else (no manifest, ours, or
- *  an html page with a manifest beside it, E1's case) is the native importer's. */
+ *  an html page with a manifest beside it, E1's case) is the native importer's. One of ours whose
+ *  component somebody changed by hand counts as a stranger's, so that it plays as they left it. */
 export function isForeignOgraf(files: ReadonlyMap<string, Uint8Array>): boolean {
   const manifestPath = findManifestPath(files.keys());
-  return !!manifestPath && foreignShape([...files.keys()], manifestPath, decoder.decode(files.get(manifestPath)));
+  const read = (path: string) => (files.has(path) ? decoder.decode(files.get(path)) : null);
+  return !!manifestPath && foreignShape([...files.keys()], manifestPath, read(manifestPath), read);
 }
 
 /** The same judgement over entry names and the manifest's text alone, so an archive refused for a
  *  bound is still judged as the package it would have been. */
-function foreignShape(names: readonly string[], manifestPath: string, manifestText: string | null): boolean {
+function foreignShape(names: readonly string[], manifestPath: string, manifestText: string | null, read: (path: string) => string | null): boolean {
   // With no page to fall back on, a broken stranger's package is still one: refused here with its
   // reason, not as "no .html file".
   const noPage = manifestBesideNoPage(names);
@@ -253,9 +255,9 @@ function foreignShape(names: readonly string[], manifestPath: string, manifestTe
     return noPage;
   }
   if (!isRecordValue(manifest)) return false;
-  if (readNoacgVendorBlock(manifest)?.source) return false;
-  const dir = manifestPath.slice(0, manifestPath.lastIndexOf('/') + 1);
-  return (typeof manifest.main === 'string' && names.includes(dir + manifest.main.replace(/^\.\//, ''))) || noPage;
+  const main = componentPath(manifestPath, manifest);
+  if (readNoacgVendorBlock(manifest)?.source && !componentEdited(manifest, main && read(main))) return false;
+  return (main !== null && names.includes(main)) || noPage;
 }
 
 /** A manifest named among the entries and no html page beside it: a stranger's Graphic, whatever
@@ -263,11 +265,25 @@ function foreignShape(names: readonly string[], manifestPath: string, manifestTe
 const manifestBesideNoPage = (names: readonly string[]) =>
   names.some((n) => n.toLowerCase().endsWith('.ograf.json')) && !names.some((n) => n.toLowerCase().endsWith('.html'));
 
-/** The manifest's text out of an archive that broke a bound, read under the one-file bound, or null. */
-async function manifestTextOf(bytes: Uint8Array, manifestPath: string): Promise<string | null> {
+/** `foreignShape` for an archive that broke a bound. A component that cannot be read counts as
+ *  changed by hand: refusing the package loses nothing, remaking it could lose that change. */
+async function foreignPastBounds(bytes: Uint8Array, names: readonly string[], manifestPath: string): Promise<boolean> {
+  const manifestText = await textOf(bytes, manifestPath);
+  let main: string | null = null;
+  try {
+    main = componentPath(manifestPath, JSON.parse(manifestText ?? ''));
+  } catch {
+    // `foreignShape` judges a broken manifest.
+  }
+  const component = main && names.includes(main) ? ((await textOf(bytes, main)) ?? '') : null;
+  return foreignShape(names, manifestPath, manifestText, () => component);
+}
+
+/** One file's text out of an archive that broke a bound, read under the one-file bound, or null. */
+async function textOf(bytes: Uint8Array, path: string): Promise<string | null> {
   try {
     const zip = await JSZip.loadAsync(bytes);
-    const entry = Object.values(zip.files).find((e) => ((e as { unsafeOriginalName?: string }).unsafeOriginalName ?? e.name).replace(/\\/g, '/') === manifestPath);
+    const entry = Object.values(zip.files).find((e) => ((e as { unsafeOriginalName?: string }).unsafeOriginalName ?? e.name).replace(/\\/g, '/') === path);
     const out = entry ? await inflateBounded(entry, OGRAF_ARCHIVE_LIMITS.fileBytes) : null;
     return out instanceof Uint8Array ? decoder.decode(out) : null;
   } catch {
@@ -490,7 +506,7 @@ export async function importForeignOgraf(fileName: string, data: ArrayBuffer | U
     // native importer reading past the bounds.
     const files = names.filter((n) => !n.endsWith('/')).map((n) => n.replace(/\\/g, '/'));
     const manifestPath = findManifestPath(files);
-    const foreign = !!manifestPath && foreignShape(files, manifestPath, await manifestTextOf(bytes, manifestPath));
+    const foreign = !!manifestPath && await foreignPastBounds(bytes, files, manifestPath);
     return foreign ? { ok: false, reason: archive.reason } : null;
   }
   if (!isForeignOgraf(archive.files)) return null;

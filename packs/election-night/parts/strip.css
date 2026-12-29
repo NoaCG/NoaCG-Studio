@@ -1,0 +1,13 @@
+/* ── The strip ── */
+.@-box { position: absolute; left: 96px; bottom: 54px; width: 1728px; height: S(92); display: flex; }
+.@-lead { flex: none; min-width: S(150); max-width: S(900); box-sizing: border-box; padding: 0 S(28); display: flex; align-items: center; }
+.@-title { font-size: Z(28); font-weight: 700; line-height: 1.1; }
+.@-counted { font-size: Z(34); margin-left: S(20); }
+.@-mask.is-empty + .@-counted { margin-left: 0; }
+.@-band { position: relative; flex: 1; min-width: 0; overflow: hidden; border-radius: 0 S(46) S(46) 0; }
+.@-cell { position: absolute; top: 0; height: 100%; display: flex; align-items: stretch; }
+.@-short { flex: 0 0 46%; min-width: 0; background: var(--party); color: var(--ink); display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 800; line-height: 1.05; }
+.@-short span { display: block; overflow-wrap: anywhere; max-width: 100%; }
+.@-share { flex: 1; display: flex; align-items: center; justify-content: center; }
+.is-stacked .@-cell { flex-direction: column; }
+.is-stacked .@-short { flex: 0 0 48%; }

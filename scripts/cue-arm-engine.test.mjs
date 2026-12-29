@@ -62,6 +62,7 @@ function rig({ cues = [timed('a', 4, 'out'), manual('b')], session = createPlayo
     answer: OK,
     cueView: (cue) => ({ values: cue.values }),
     withBoundValues: (_graphic, values) => ({ ...values, bound: '1' }),
+    newRun: () => false,
     graphicOf: (cue) => cue.id.toUpperCase(),
     liveCueOf: () => liveCue,
     setLiveCue: (fold) => (liveCue = fold(liveCue)),
@@ -314,6 +315,19 @@ test('the next cue\'s Take carries its place and size, as every Take does (playo
   await r.advance(2000);
   assert.deepEqual(r.sent[0].batches[1][0], { graphic: 'B', msg: { t: 'update', data: { name: 'b', bound: '1' }, appearance: look } });
   r.engine.stop();
+});
+
+test('the next cue\'s Take names its cue for a clock that starts over with each, and for no other (#4861)', async () => {
+  for (const [marked, extra] of [[true, { run: 'b' }], [false, {}]]) {
+    const r = rig({ cues: [timed('a', 2, 'out-next'), manual('b')] });
+    r.page.newRun = (graphic) => marked && graphic === 'B';
+    r.engine.onMarker(take('a'));
+    r.setLive({ A: 'a' });
+    r.engine.onProgramState('A');
+    await r.advance(2000);
+    assert.deepEqual(r.sent[0].batches[1][0], { graphic: 'B', msg: { t: 'update', data: { name: 'b', bound: '1' }, ...extra } });
+    r.engine.stop();
+  }
 });
 
 test('a next cue not measured yet is taken on time with its place hint, and the page settles its place once it is on air (#1733)', async () => {

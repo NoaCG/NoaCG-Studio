@@ -54,7 +54,7 @@ test('placement never stretches or enlarges and maps frame center through the dr
   assert.deepEqual(p, { x: 560, y: -560, width: 480, height: 120 });
   assert.deepEqual(imagePlacement(t, { width: 80, height: 240 }, { x: 100, y: 100 }, [1, 0, 0, 1, 0, 0]), { x: 60, y: -20, width: 80, height: 240 });
   for (const size of [{ width: 0, height: 1 }, { width: NaN, height: 1 }, { width: 1, height: Infinity }]) assert.throws(() => imagePlacement(t, size, { x: 0, y: 0 }, [1, 0, 0, 1, 0, 0]), /size/i);
-  assert.throws(() => imagePlacement(t, { width: 1, height: 1 }, { x: 0, y: 0 }, [0, 0, 0, 0, 0, 0]), /singular|surface/i);
+  assert.throws(() => imagePlacement(t, { width: 1, height: 1 }, { x: 0, y: 0 }, [0, 0, 0, 0, 0, 0]), /scaled to nothing/);
   assert.throws(() => imagePlacement(t, { width: 1, height: 1 }, { x: NaN, y: 0 }, [1, 0, 0, 1, 0, 0]), /surface/i);
-  assert.throws(() => imagePlacement(t, { width: 1, height: 1 }, { x: 0, y: 0 }, [2, 0, 0, 1, 0, 0]), /surface/i);
+  assert.throws(() => imagePlacement(t, { width: 1, height: 1 }, { x: 0, y: 0 }, [2, 0, 0, 1, 0, 0]), /scaled to nothing/);
 });

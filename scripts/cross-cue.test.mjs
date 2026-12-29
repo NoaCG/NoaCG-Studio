@@ -673,9 +673,9 @@ test('the key move operation writes one lossless region and refuses machines, ca
   assert.ok(animData.losslessAnimData(moved.js));
   assert.equal(animation.applyKeyMove(t, { kind: 'key.move', keys: [key(0, '#title', 'x', 0.8)], delta: 0 }), t);
   const called = fixture(); called.steps[1].calls = [{ time: 0, call: 'startClock' }];
-  assert.throws(() => animation.applyKeyMove(templateOf(called), { kind: 'key.move', keys: [key(0, '#title', 'x', 0.8)], delta: 0.1 }), /calls, measured motion, loops/);
+  assert.throws(() => animation.applyKeyMove(templateOf(called), { kind: 'key.move', keys: [key(0, '#title', 'x', 0.8)], delta: 0.1 }), /own logic moves this artwork/);
   const custom = { ...t, js: t.js.replace('var noacgStepsPlayed = 0;', 'var noacgStepsPlayed = 0; window.customTail = true;') };
-  assert.throws(() => animation.applyKeyMove(custom, { kind: 'key.move', keys: [key(1, '#box', 'rotation', 0.6)], delta: 0.6 }), /custom source/);
+  assert.throws(() => animation.applyKeyMove(custom, { kind: 'key.move', keys: [key(1, '#box', 'rotation', 0.6)], delta: 0.6 }), /changed by hand/);
   // Out through the template: the playhead snaps and the region is lossless too.
   const out = applyOut(t, { kind: 'out.set', time: 1.52 });
   assert.equal(animData.parseAnimData(out.js).steps[2].carried, 0.28);

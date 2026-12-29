@@ -67,6 +67,7 @@ import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
 import { SlotRemaining } from './ClipClock';
+import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
 import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
@@ -88,7 +89,8 @@ import { obsSceneWarning, type ObsScenesLook } from '../../control/obsSceneSend'
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 import { said } from '../../control/practiceWords';
-import { IconLayers } from '../icons';
+import { IconLayers, IconPin } from '../icons';
+import { pinnedCues } from '../../control/pinChips';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
 export function nameList(names: string[]): string {
@@ -140,6 +142,9 @@ interface Aim {
   plan: DropPlan | null;
 }
 
+/** Beside a CasparCG address, a graphic's layer number reads like one of the server's. */
+const TWO_LAYER_SYSTEMS = 'NoaCG layers and CasparCG layers are separate: a graphic and a clip on another CasparCG layer never replace each other.';
+
 /**
  * THE CUE RUNDOWN of the playout dashboard (docs/PLAYOUT_DASHBOARD.md §2 and §4): the rows, the
  * drag reorder, each row's ⋯ menu, and the rail foot, which is how graphics, pictures and server
@@ -172,11 +177,9 @@ interface Aim {
  */
 export default function CueRundown({
   pinnedGraphics,
-  liveGraphics,
   pinnedItems,
   onPinItem,
   onPin,
-  onePin,
   takeValues,
   emptyOf,
   typedSummaryOf,
@@ -194,6 +197,7 @@ export default function CueRundown({
   offOutputs,
   offlineItems,
   started,
+  takenAt,
   casparOn,
   vmixOn,
   vmixMediaReady,
@@ -238,6 +242,7 @@ export default function CueRundown({
   removeCue,
   removeCues,
   removeGraphic,
+  removalAsks,
   newFolder,
   newEmptyFolder,
   duplicateCues,
@@ -294,6 +299,8 @@ export default function CueRundown({
   /** The production is started, so a graphic's Take reaches air. Not started, a graphic that is up
    *  plays on this page only and its row says UP, never ON AIR (the program monitor's rule). */
   started: boolean;
+  /** When each graphic on air was taken, by the server's clock, where that is known. */
+  takenAt: ReadonlyMap<string, number>;
   /** The production's CasparCG switch (playout-workflow-simplification AC-4): on, the graphics'
    *  badge names the slot they ride on and the CasparCG add items show; off, a native cue reads
    *  "CasparCG off" and cannot be taken. */
@@ -362,17 +369,13 @@ export default function CueRundown({
    *  operator types without the page (control/cueDraft.ts; production-page refactor D12). */
   draft: Pick<CueDraft, 'part'>;
   cueGraphicName: (cue: ShowCue) => string | null;
-  /** The graphics whose live controls stay on screen (pinned live controls), and the one write
-   *  that pins or unpins a graphic, shared with the block head's pin. */
+  /** The graphics whose live controls stay on screen (pinned live controls). */
   pinnedGraphics: readonly string[];
-  /** The pool graphics that have live controls (⚡ actions or ± numbers): only these offer "Pin live controls". */
-  liveGraphics: ReadonlySet<string>;
   /** The pin strip's cues and folders (show-control-surfaces AC-1, AC-2), and the press that pins or unpins one. */
   pinnedItems: readonly PinnedItem[];
   onPinItem: (item: PinnedItem, pinned: boolean) => void;
-  onPin: (graphic: string, pinned: boolean) => void;
-  /** One Pin for a cue and its graphic's live controls in place of the two (#4685), on trial. */
-  onePin?: { pinned: (cue: ShowCue) => boolean; press: (cue: ShowCue, pinned: boolean) => void };
+  /** The one Pin (#4685): a cue and its graphic's live controls together. */
+  onPin: (cue: ShowCue, pinned: boolean) => void;
   playoutItemFor: (cue: ShowCue) => PlayoutItem | null;
   /** Where a Play-through folder plays, `2-10`. */
   folderSlotOf: (folder: ShowFolder) => string;
@@ -389,6 +392,8 @@ export default function CueRundown({
   /** Remove the selected cues, in one write, each taken off air first as one removal would be. */
   removeCues: (cueIds: readonly string[]) => Promise<void>;
   removeGraphic: (poolId: string) => Promise<void>;
+  /** A delete that takes something off air asks by itself (home/RemovalQuestion.tsx), so the menu does not. */
+  removalAsks: (what: { cueIds: readonly string[]; sourceId?: string }) => boolean;
   newFolder: (cueIds: readonly string[]) => Promise<void>;
   /** A folder with no cue yet, after every cue (#3382). */
   newEmptyFolder: () => Promise<boolean>;
@@ -439,6 +444,7 @@ export default function CueRundown({
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
   // NEWEST FIRST (a copy): `library` itself feeds the credits and the pool in stored order.
   const libraryNewestFirst = useMemo(() => newestFirst(library), [library]);
+  const pinnedIds = pinnedCues(cues, pinnedItems, pinnedGraphics, (cue) => (isGraphicCue(cue) ? cueGraphicName(cue) : null));
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
   const sceneIds = useMemo(() => new Set(sceneCues.keys()), [sceneCues]);
@@ -1250,8 +1256,9 @@ export default function CueRundown({
           // THE BADGE NAMES THE LAYER (D10): the output word went; with CasparCG on, the slot the
           // graphics ride on there comes first, since that is where they air.
           const carrier = `${playoutSettings.channel}-${playoutSettings.layer}`;
-          const graphicBadge = casparOn ? `${carrier} · G${layer}` : `G${layer}`;
-          const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `; CasparCG ${carrier}` : ''}`;
+          // The G stands only beside a CasparCG address, which counts its own layers.
+          const graphicBadge = casparOn ? `${carrier} · G${layer}` : String(layer);
+          const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `, on CasparCG ${carrier}. ${TWO_LAYER_SYSTEMS}` : ''}`;
           const routeTone = playoutItem && !vmixItem && !ografItem ? routeColor(show.rundownColors, channelOfCue(cue)) : graphicsTone;
           const summary = summaryOf(cue);
           // What the cue plays of its file: a trimmed clip reads its own length.
@@ -1378,6 +1385,12 @@ export default function CueRundown({
                 {adjusted && (
                   <span className="pd-cue-mark" role="img" aria-label={adjusted} title={adjusted} data-testid="cue-adjusted-mark">
                     ✥
+                  </span>
+                )}
+                {/* PINNED: its Play or its buttons stand on the page beside the rundown. */}
+                {pinnedIds.has(cue.id) && (
+                  <span className="pd-cue-mark pd-cue-pinned" role="img" aria-label="Pinned" title="Pinned" data-testid="cue-pinned-mark">
+                    <IconPin size={11} />
                   </span>
                 )}
                 {/* The OPERATOR NOTE ("after the intro") is a mark with the note in its tooltip
@@ -1521,6 +1534,7 @@ export default function CueRundown({
                   NEXT
                 </span>
               ) : null}
+              {cueAirs && !playoutItem && takenAt.has(cueGraphic ?? '') && <OnAirFor since={takenAt.get(cueGraphic ?? '')!} />}
               {timed && (
                 <span className="pd-cue-len" data-testid="cue-length">
                   {/* While the clip is up, the time it has LEFT, counting between readings. */}
@@ -1538,8 +1552,8 @@ export default function CueRundown({
                     tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(layerPeers(poolEntry.name), clashWith, sceneClashWith)}`} Click to change its layer.`}
-                    aria-label={`${graphicBadge}, ${meets ? meets.text : 'shared layer'}`}
+                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(layerPeers(poolEntry.name), clashWith, sceneClashWith)}`} Click to change its layer.${casparOn ? ` ${TWO_LAYER_SYSTEMS}` : ''}`}
+                    aria-label={`${casparOn ? graphicBadge : `Layer ${layer}`}, ${meets ? meets.text : 'shared layer'}`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >
@@ -1600,35 +1614,10 @@ export default function CueRundown({
                   testid="cue-actions-menu"
                 >
                   <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={cueColor(undefined, show.graphicColors?.[cue.sourceId], routeTone)} onPreview={color => onAccentPreview(cue.id, color)} />
-                  {/* The PIN STRIP (show-control-surfaces AC-1): this cue as a chip with its own Play and Out. */}
-                  {(() => {
-                    const cuePinned = onePin ? onePin.pinned(cue) : pinnedItems.some((p) => p.kind === 'cue' && p.id === cue.id);
-                    if (onePin) {
-                      return (
-                        <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onePin.press(cue, !cuePinned); }}>
-                          {cuePinned ? 'Unpin' : 'Pin'}
-                        </button>
-                      );
-                    }
-                    return (
-                      <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPinItem({ kind: 'cue', id: cue.id }, !cuePinned); }}>
-                        {cuePinned ? 'Unpin cue' : 'Pin cue'}
-                      </button>
-                    );
-                  })()}
-                  {(() => {
-                    // The row pins its GRAPHIC, never the cue: a quiz with twenty questions has one Reveal.
-                    // Offered only for a graphic that has live controls: a pin of one with none draws
-                    // nothing. An already pinned one can still be unpinned.
-                    const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-                    if (onePin || !graphic || (!liveGraphics.has(graphic) && !pinnedGraphics.includes(graphic))) return null;
-                    const isPinned = pinnedGraphics.includes(graphic);
-                    return (
-                      <button role="menuitem" data-testid="cue-pin-live" onClick={() => { setMenuRowId(null); onPin(graphic, !isPinned); }}>
-                        {isPinned ? 'Unpin live controls' : 'Pin live controls'}
-                      </button>
-                    );
-                  })()}
+                  {/* THE ONE PIN (show-control-surfaces AC-1): this cue's Play and Out stay on the page, on its graphic's card or as a chip. */}
+                  <button role="menuitem" data-testid="cue-pin" onClick={() => { setMenuRowId(null); onPin(cue, !pinnedIds.has(cue.id)); }}>
+                    {pinnedIds.has(cue.id) ? 'Unpin' : 'Pin'}
+                  </button>
                   {/* The graphic's colour, beside its pin: every cue of it wears it unless one sets its own. */}
                   {(poolEntry || playoutItem) && !isControlCue(cue) && (
                     <GraphicColorControl show={show} sourceId={cue.sourceId} name={poolEntry?.name ?? (ografItem ? ografGraphicName(ografItem) : playoutItem!.name)} setShows={setShows} fallback={routeTone} />
@@ -1777,7 +1766,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'range') {
+                        if (armedRemove !== 'range' && !removalAsks({ cueIds: [...range] })) {
                           setArmedRemove('range');
                           return;
                         }
@@ -1795,7 +1784,7 @@ export default function CueRundown({
                   <button
                     role="menuitem"
                     onClick={() => {
-                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue') {
+                      if (siblingCues === 1 && pictures > 0 && armedRemove !== 'cue' && !removalAsks({ cueIds: [cue.id] })) {
                         setArmedRemove('cue');
                         return;
                       }
@@ -1823,7 +1812,7 @@ export default function CueRundown({
                     <button
                       role="menuitem"
                       onClick={() => {
-                        if (armedRemove !== 'graphic') {
+                        if (armedRemove !== 'graphic' && !removalAsks({ cueIds: [], sourceId: cue.sourceId })) {
                           setArmedRemove('graphic');
                           return;
                         }

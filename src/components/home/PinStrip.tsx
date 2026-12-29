@@ -1,5 +1,6 @@
 import { said } from '../../control/practiceWords';
 import type { PinChip, PinState } from '../../control/pinChips';
+import { holdPlaceOf } from './strayPress';
 
 /**
  * THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2): one compact chip per
@@ -21,8 +22,8 @@ export default function PinStrip({
   onOut: (chip: PinChip) => void;
   /** Only a gone chip offers it here: a live target is unpinned from its own row's menu. */
   onUnpin: (chip: PinChip) => void;
-  /** Given, a chip says its state in words where the dot was (#4685, on trial). */
-  stateOf?: (chip: PinChip) => PinState | null;
+  /** What a chip says of its target in words; null for a gone one. */
+  stateOf: (chip: PinChip) => PinState | null;
   /** What a cue would go on air without (#4831), by the cue's id. Its Play stays offered. */
   warnings: Readonly<Record<string, string>>;
 }) {
@@ -30,7 +31,7 @@ export default function PinStrip({
   return (
     <div className="pd-pin-strip" data-testid="pin-strip">
       {chips.map((c) => {
-        const state = stateOf?.(c);
+        const state = stateOf(c);
         return (
         <div
           key={`${c.kind}:${c.id}`}
@@ -41,14 +42,10 @@ export default function PinStrip({
           data-live={c.live || undefined}
           title={c.gone ?? undefined}
         >
-          {stateOf ? (
-            state && (
-              <span className="pd-pin-state" role="img" aria-label={said(state.words)} title={said(state.words)} data-testid="pin-state">
-                {said(state.short)}
-              </span>
-            )
-          ) : (
-            <span className="pd-pin-dot" role="img" aria-label={c.live ? said('On air') : 'Off air'} />
+          {state && (
+            <span className="pd-pin-state" role="img" aria-label={said(state.words)} title={said(state.words)} data-testid="pin-state">
+              {said(state.short)}
+            </span>
           )}
           <span className="pd-pin-name">{c.name}</span>
           {c.kind === 'cue' && warnings[c.id] && (
@@ -62,7 +59,7 @@ export default function PinStrip({
               <button type="button" className="pd-pin-play" disabled data-testid="pin-play">
                 Play
               </button>
-              <button type="button" className="pd-pin-unpin" onClick={() => onUnpin(c)} aria-label={`Unpin ${c.kind}`} title={`Unpin ${c.kind}`} data-testid="pin-unpin">
+              <button type="button" className="pd-pin-unpin" onClick={(e) => { holdPlaceOf(e.currentTarget, e.timeStamp); onUnpin(c); }} aria-label={`Unpin ${c.kind}`} title={`Unpin ${c.kind}`} data-testid="pin-unpin">
                 ✕
               </button>
             </>

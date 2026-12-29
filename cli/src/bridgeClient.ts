@@ -206,7 +206,12 @@ export interface PackageRead {
   kind: 'noacg' | 'spx' | 'ograf';
   imported: { template: SpxTemplate; noacg?: { type: string | null; sourceHash: string | null; stale: boolean } | null } | null;
   ograf: OgrafPackageRead | null;
+  /** One of NoaCG's whose graphic.mjs was changed by hand. Absent from an older page. */
+  componentEdited?: boolean;
 }
+
+/** Said by every `validate` that reads such a package. */
+export const COMPONENT_EDITED = 'graphic.mjs was changed by hand, so it was checked as it is and not made again from the html, css and js files. To work on those instead, remove "componentHash" from "v_noacg" in the manifest: the next validate then writes graphic.mjs again.';
 
 export interface NormalizeResult {
   template: SpxTemplate;

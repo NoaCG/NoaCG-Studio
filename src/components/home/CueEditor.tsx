@@ -2359,6 +2359,7 @@ export default function CueEditor({
                 descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
                 value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
                 onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
+                onEmpty={() => editDraft({ values: { [d.key]: '' } })}
                 testIdPrefix="cue-field"
               />
             ))}

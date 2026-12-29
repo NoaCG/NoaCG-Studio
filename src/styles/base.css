@@ -45,6 +45,8 @@
      which is where the production Links popover's own footer lands, so a notice that outranked
      popovers would cover ⟳ Publish changes instead of a dialog. */
   --z-notice: 80;
+  /* What the notices at the window's foot take (components/useNoticeHeight.ts). */
+  --notice-height: calc(var(--account-notice-height, 0px) + var(--storage-notice-height, 0px));
   /* Menus, dropdowns and popovers - opened by a click, closed by the next one. */
   --z-popover: 90;
   /* Every dialog backdrop in the app (`.gallery-backdrop`). */

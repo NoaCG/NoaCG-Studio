@@ -1,0 +1,46 @@
+/* Draw on a picture, `#/draw` and `#/draw/picture` (docs/work-specs/draw-on-picture/spec.md). */
+.draw-picture { position: fixed; inset: 0; background: #000; cursor: none; overflow: hidden; }
+.draw-picture canvas { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+.draw-page { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 240px; background: var(--bg-app); }
+.draw-page [hidden] { display: none; }
+.draw-bar { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; }
+.draw-page button, .draw-page select { min-height: 40px; }
+.draw-line { flex: 1; min-width: 0; color: var(--text-mid); font-size: 13px; }
+/* The app's own label rule is a field's small caption; this one is a button. */
+.draw-page .draw-file { position: relative; margin: 0; font-size: 13px; color: var(--text); display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-3); cursor: pointer; }
+.draw-file:focus-within { outline: 2px solid var(--accent); }
+.draw-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+
+.draw-room { grid-column: 1; min-width: 0; min-height: 0; margin: 0 12px; display: grid; place-items: center; overflow: hidden; background: var(--bg-deepest); }
+.draw-stage { position: relative; background: #000; }
+.draw-stage > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.draw-live-pen { touch-action: none; cursor: crosshair; }
+.draw-grip { fill: #fff; stroke: #14181c; }
+.draw-chosen { fill: none; stroke: #fff; stroke-dasharray: 12 9; }
+.draw-trim { fill: rgba(0, 0, 0, 0.6); }
+
+.draw-out { grid-area: 1 / 2 / 4 / 3; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; border-left: 1px solid var(--hairline); background: var(--bg-panel); }
+.draw-out h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-mid); }
+.draw-out p { margin: 0 0 6px; font-size: 13px; color: var(--text-mid); }
+.draw-out time { font-size: 13px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.draw-help { font-size: 13px; color: var(--text-mid); }
+.draw-help summary { cursor: pointer; }
+.draw-help ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.draw-held { aspect-ratio: 16 / 9; display: grid; place-items: center; background: #000; color: var(--text-dim); font-size: 13px; overflow: hidden; }
+.draw-held svg { width: 100%; height: 100%; min-height: 0; }
+.draw-page .draw-take { min-height: 56px; font-size: 17px; }
+
+.draw-colors { display: flex; gap: 2px; }
+.draw-colors button { width: 40px; padding: 0; display: grid; place-items: center; background: none; border-color: transparent; }
+.draw-colors button[aria-pressed='true'] { border-color: var(--text); }
+.draw-colors i { width: 22px; height: 22px; border-radius: 50%; }
+
+@media (max-width: 768px) {
+  .draw-page { height: 100dvh; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+  .draw-out { grid-area: auto; border-left: 0; border-top: 1px solid var(--hairline); flex-flow: row wrap; align-items: center; max-height: 34vh; }
+  .draw-out h2 { width: 100%; }
+  .draw-held { width: 112px; }
+  .draw-page .draw-take { flex: 1; }
+  .draw-help { width: 100%; }
+}

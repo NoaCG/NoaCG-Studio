@@ -12,6 +12,7 @@ import type { Show } from '../../model/shows';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { createSourceStatusStore } from '../../control/sheetSource';
 import { createDockPresses } from '../../control/dockPress';
+import type { DockUpdateOffer } from '../../control/dockUpdate';
 import type { PanelAnswerState } from '../control/PanelControl';
 import LiveDock from './LiveDock';
 import { obsScenesOf } from '../../model/obsScenes';
@@ -63,7 +64,12 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
    *  dock asked to go. */
   let refusal: string | null = null;
   let noLinks = false;
+  let panel = PANEL;
   const switchedTo: string[] = [];
+  /** Update's place (AC-12): what it offers, the line over it, and the cues it was pressed for. */
+  let update: DockUpdateOffer | null = null;
+  let cardLine: string | null = null;
+  const updated: string[] = [];
   const choices = [
     { id: show.id, name: show.name, teamId: null, owner: 'Personal' },
     { id: 'p2', name: 'Morning Show', teamId: 't1', owner: 'Studio team' },
@@ -77,7 +83,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           store={store}
           currentMatch={{ get: () => null, pick: () => {} }}
           ownReaders={[]}
-          panel={PANEL}
+          panel={panel}
           published
           owner="Personal"
           selected={null}
@@ -125,6 +131,9 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
             );
             render();
           }}
+          update={update}
+          onUpdate={(offer) => updated.push(offer.cueId)}
+          cardLine={cardLine}
           deadlineValue={() => null}
           writeDeadline={() => {}}
           noLinks={noLinks}
@@ -161,15 +170,28 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       move(cueId);
       render();
     },
-    /** Why a switch is refused from now on (null: allowed), read at the press and at the confirm. */
+    /** Why a switch is refused from now on (null: allowed), drawn at once as the page's clock would. */
     refuseSwitch(why: string | null) {
       refusal = why;
+      render();
+    },
+    /** The panel lease as other pages take and let go of it: this page answers, another holds it, or none. */
+    panel(state: 'here' | 'held' | 'off') {
+      panel = { ...PANEL, on: state === 'here', holder: state === 'held' ? 'The production page' : null };
+      render();
     },
     /** No link of the production reports. */
     noLinks(on: boolean) {
       noLinks = on;
       render();
     },
+    /** What Update's place offers, and the last press's line. */
+    offerUpdate(next: { offer: DockUpdateOffer | null; line: string | null }) {
+      update = next.offer;
+      cardLine = next.line;
+      render();
+    },
+    updated: () => [...updated],
     /** The productions the dock switched to. */
     switchedTo: () => [...switchedTo],
     /** The commands Ready sent, in order. */

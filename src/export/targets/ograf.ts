@@ -32,9 +32,11 @@ import { RENDER_RUNTIME_JS, GSAP_DETACH_JS } from '../../render/runtimeScript';
 import { addReferencedFonts, projectFormatReadme } from '../common';
 import { slug } from '../../model/slug';
 import { fieldReferenceMd } from '../fieldReference';
+import type { ControlEntry } from '../../model/library';
 import type { ExportTarget, GraphicUsage } from '../registry';
-import { spxLayerFor } from './spxStarter';
-import { SPX_TYPED_JS } from '../spxText';
+import { componentHashOf } from './ografImport';
+import { buildStarterInto, spxLayerFor, withPlayoutLayer } from './spxStarter';
+import { emptiableFields, keepsNoFileWord, SPX_TYPED_JS } from '../spxText';
 import { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage } from './ografSchema';
 
 export { OGRAF_SCHEMA_URL, validateOgrafManifest, validateOgrafPackage };
@@ -387,6 +389,9 @@ export function ografGraphicId(name: string): string {
  *  - `sourceHash`: the sources' content hash at generation time, so a reader can tell a fresh
  *    package from one whose sources were edited after the generated half was written (a stale
  *    `graphic.mjs` is the one way the two halves can disagree);
+ *  - `componentHash`: `graphic.mjs` as written, in an OGraf export that ships sources. Its guide
+ *    tells people how to change that file by hand, and a package where somebody did is read as a
+ *    finished graphic (ografImport.ts `componentEdited`), so their change is never rebuilt away;
  *  - `generator`: who wrote the package;
  *  - `playout`: the template's OWN layer (`playlayer`, `webplayout`). The dual package's SPX
  *    half declares the SPX layer instead (`spxLayerFor`, #1048), and the importer restores this
@@ -403,6 +408,7 @@ export interface NoacgVendorBlock {
   type: TemplateType;
   source?: { html: string; css: string; js: string };
   sourceHash: string;
+  componentHash?: string;
   generator: string;
   /** The template's own layer, when the package's SPX half declares another (noacgPackage.ts). */
   playout?: { playlayer: string; webplayout: string };
@@ -1490,6 +1496,9 @@ function withPackagePaths(data) {
 // after a load() that carried SPX's own rundownData, which no other renderer sends, so values
 // from any other host are used exactly as sent.
 ${SPX_TYPED_JS}
+// The fields SPX leaves out when an operator emptied them (issue #4935). Not a number whose default
+// is 0: SPX leaves that one out untouched too, and the graphic's own 0 has to stay.
+const SPX_EMPTIABLE = ${JSON.stringify(emptiableFields(template.fields.filter((f) => schemaDefault(f) !== 0)))};
 
 // Non-real-time rendering runs in an isolated, virtual-clock document. The document is
 // recreated for every seek, so no prior playback, timer, GSAP state, or seek order can leak.
@@ -2299,7 +2308,7 @@ class Graphic extends HTMLElement {
   // A real-time payload as the template should get it: as typed when SPX escaped it, with the
   // file-list paths resolved inside the package.
   _asSent(data) {
-    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS) : data);
+    return withPackagePaths(this._fromSpx ? spxTyped(data, this._runtime.asText, FILE_FIELDS, ${keepsNoFileWord(template)}, SPX_EMPTIABLE) : data);
   }
 
   // True when the graphic's state machine says every group is back at its initial state.
@@ -2409,7 +2418,10 @@ export async function addOgrafPackage(
   const thumbnails: OgrafThumbnail[] = opts.thumbnail
     ? [{ file: opts.thumbnail.file, resolution: { width: opts.thumbnail.width, height: opts.thumbnail.height } }]
     : [];
-  const manifest = buildOgrafManifest(template, usage, { noacg: opts.noacg, thumbnails });
+  const component = graphicModule(template, lib, opts.appearance);
+  // Not in the CLI's folder (`lib` given), whose component is rebuilt on every validate.
+  const noacg = opts.noacg && !opts.lib ? { ...opts.noacg, componentHash: componentHashOf(component) } : opts.noacg;
+  const manifest = buildOgrafManifest(template, usage, { noacg, thumbnails });
   const errors = validateOgrafManifest(manifest);
   if (errors.length) throw new Error(`OGraf manifest invalid: ${errors.join(' ')}`);
 
@@ -2423,7 +2435,7 @@ export async function addOgrafPackage(
   };
 
   write(`${slug(template.name)}.ograf.json`, JSON.stringify(manifest, null, 2));
-  write('graphic.mjs', graphicModule(template, lib, opts.appearance));
+  write('graphic.mjs', component);
   // The ID table travels with every package (LiveOS inherits it here too): an OGraf host's
   // data keys ARE these field ids, and only the package can say what each one means.
   write(
@@ -2458,6 +2470,38 @@ export async function addOgrafPackage(
   const missing = validateOgrafPackage(manifest, packaged);
   if (missing.length) throw new Error(`OGraf package incomplete: ${missing.join(' ')}`);
   return manifest;
+}
+
+/**
+ * The package with its editable SOURCES: the SPX layout first (it IS the sources), then the OGraf
+ * half generated from the template and stamped with the hash of the source files as they landed in
+ * the zip. The sources are what lets NoaCG Studio, NoaCG Creator and `noacg` open the package as
+ * their own graphic; a renderer reads the manifest and `graphic.mjs` and ignores them. The caller
+ * writes the README. Live only: regenerating from the sources writes a live manifest.
+ */
+export async function addOgrafWithSources(
+  root: JSZip,
+  template: SpxTemplate,
+  opts: { entries?: ControlEntry[] } & Pick<OgrafPackageOptions, 'appearance' | 'thumbnail' | 'lib'> = {},
+): Promise<Record<string, unknown>> {
+  const { entries, ...rest } = opts;
+  // The SPX half plays on the layer the SPX export gives the same graphic (spxLayerFor), so two
+  // packages in one SPX 1.4 rundown do not all land on Solo's layer 5 (#1048). The template's
+  // own layer travels in the NoaCG half (`v_noacg.playout`), which the importer reads back.
+  const layered = withPlayoutLayer(template, spxLayerFor(template));
+  await buildStarterInto(root, layered, { entries, appearance: opts.appearance });
+  const source = noacgSourcePaths(layered);
+  const [html, css, js] = await Promise.all(
+    [source.html, source.css, source.js].map((path) => root.file(path)?.async('string') ?? Promise.resolve('')),
+  );
+  return addOgrafPackage(root, layered, 'live', {
+    ...rest,
+    noacg: noacgVendorBlock(layered, {
+      source,
+      sourceHash: sourceHash({ html, css, js }),
+      playout: { playlayer: template.settings.playlayer, webplayout: template.settings.webplayout },
+    }),
+  });
 }
 
 // ── SPX 1.4 ───────────────────────────────────────────────────────────────────
@@ -2524,6 +2568,24 @@ function spxReadmeMd(template: SpxTemplate, manifest: Record<string, unknown>): 
   );
 }
 
+/** The template with its own name in the page's `<title>`, where the importer reads it: a copy that
+ *  a production calls "Ident 2" would otherwise come back as "Ident", with the first one's id. */
+function titled(template: SpxTemplate): SpxTemplate {
+  const name = template.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return { ...template, html: template.html.replace(/(<head\b(?:(?!<\/head>)[\s\S])*?<title[^>]*>)[^<]*(<\/title>)/i, (_, open: string, close: string) => open + name + close) };
+}
+
+/** The README's word on the sources, for whoever wants to change the graphic. */
+function sourcesReadmeMd(template: SpxTemplate): string {
+  const name = slug(template.name);
+  return (
+    `\n## Changing it\n\n` +
+    `Open the zip in NoaCG Studio: it comes back as an editable graphic. Studio reads \`${name}.html\`,\n` +
+    `\`css/template.css\` and \`js/template.js\`, and makes \`graphic.mjs\` and \`${name}.ograf.json\` from them\n` +
+    `again. After a change in \`graphic.mjs\` itself, the package opens as a finished graphic instead.\n`
+  );
+}
+
 // ── The target ────────────────────────────────────────────────────────────────
 
 export const ografTarget: ExportTarget = {
@@ -2535,8 +2597,16 @@ export const ografTarget: ExportTarget = {
     const zip = new JSZip();
     const root = zip.folder(slug(template.name))!;
     const usage = ctx?.graphicUsage ?? 'live';
-    const manifest = await addOgrafPackage(root, template, usage, { appearance: ctx?.appearance });
     const live = usage !== 'post-production';
+    // The renderer's half stays as it always was, `lib/` included: the sources only come beside it.
+    // None for a graphic that a production placed or restyled: NoaCG drops that on the way back in,
+    // so such a package comes back finished, looking as it does here.
+    const sources = usage === 'live' && isIdentity(ctx?.appearance);
+    const manifest = sources
+      ? await addOgrafWithSources(root, titled(template), { appearance: ctx?.appearance })
+      : await addOgrafPackage(root, template, usage, { appearance: ctx?.appearance });
+    // An OGraf renderer is the controller here, so no page that promises to be one.
+    if (sources) root.remove('controlpanel.html');
     if (live && manifest.customActions) root.file(SPX_CUSTOM_ACTIONS_FILE, SPX_CUSTOM_ACTIONS_JS);
     root.file(
       'README.md',
@@ -2544,7 +2614,8 @@ export const ografTarget: ExportTarget = {
         `Load the manifest (${slug(template.name)}.ograf.json) in any OGraf v1 compatible renderer.\n` +
         `Actions map to the embedded template runtime: load/updateAction → update(), playAction → play()/next(), stopAction → stop().\n` +
         `When the graphic carries a state machine, its operator events are declared as customActions in the manifest — customAction({id, payload}) fires them through the template's own serial event queue, payload applied only if the machine accepts the event.\n` +
-        (live ? spxReadmeMd(template, manifest) : ''),
+        (live ? spxReadmeMd(template, manifest) : '') +
+        (sources ? sourcesReadmeMd(template) : ''),
     );
     return zip;
   },

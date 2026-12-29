@@ -250,6 +250,8 @@ export async function start(options = {}) {
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer or in the page, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
+    rule: (was, rule) => bench.house.set(was === null ? null : String(was), String(rule)),
+    rules: (text, follow) => bench.house.take(String(text), follow === true),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
     send: async (text, points = [], versions = false, { fresh = false, on = null } = {}, project) => {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) }, project === undefined ? undefined : String(project));

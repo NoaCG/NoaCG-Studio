@@ -344,7 +344,7 @@ test('takes-b', async ({ page, browser }) => {
     samples.quickSecondOfTwo.push(await secondOfTwo(page, goal, 'cue-action-goalA', SEND));
     await settle(page);
   }
-  const up = page.getByTestId('live-numbers').locator('[data-testid^="live-number-"][data-testid$="-up"]').first();
+  const up = page.getByTestId('live-block').locator('[data-testid^="live-number-"][data-testid$="-up"]').first();
   await expect(up).toBeEnabled({ timeout: 20_000 });
   const upId = (await up.getAttribute('data-testid'))!;
   for (let i = 0; i < count('plusOne'); i++) {

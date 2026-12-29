@@ -120,7 +120,7 @@ export function applyOperations(template: SpxTemplate, operations: EditorOperati
     } else if (operation.kind === 'loop.set') {
       next = applyEditorLoop(next, operation); targets.add(operation.selector);
     } else if (operation.kind === 'graphic.insert') {
-      if (!losslessAnimData(next.js)) throw new Error('This animation has unsupported data. Its source is preserved.');
+      if (!losslessAnimData(next.js)) throw new Error('This graphic’s animation holds something the editor does not know, so this change is not possible here. The graphic stays as it is.');
       const result = insertTemplateGraphic(next, operation.variant, operation);
       if ('error' in result) throw new Error(result.error);
       next = result.template; targets.add(result.selector);
@@ -129,11 +129,11 @@ export function applyOperations(template: SpxTemplate, operations: EditorOperati
       const document = new DOMParser().parseFromString(next.html, 'text/html');
       const node = document.querySelector(operation.selector);
       if (!data || !node?.matches('[data-gfx][id^="gfx-"]') || !Number.isInteger(operation.press) || operation.press < -1 || operation.press > data.steps.length - 2) {
-        throw new Error('Choose an inserted graphic and an appearance step. Its source is preserved.');
+        throw new Error('Choose an inserted graphic and an appearance step. The graphic stays as it is.');
       }
       if (operation.press === data.steps.length - 2) {
         const extended = addStep(data);
-        if (!extended) throw new Error('This appearance step cannot be added safely. Its source is preserved.');
+        if (!extended) throw new Error('This appearance step cannot be added safely. The graphic stays as it is.');
         data = extended;
       }
       const from = layerPress(data, operation.selector);
@@ -146,7 +146,7 @@ export function applyOperations(template: SpxTemplate, operations: EditorOperati
           return selector !== operation.selector && matches.length > 0 && matches.every(child => node.contains(child));
         });
         for (const selector of children) {
-          if (destination.layers[selector] || destination.loops?.[selector] || source.spans?.[selector] || destination.spans?.[selector]) throw new Error('This entrance overlaps authored motion or visibility in that step. Its source is preserved.');
+          if (destination.layers[selector] || destination.loops?.[selector] || source.spans?.[selector] || destination.spans?.[selector]) throw new Error('This entrance overlaps authored motion or visibility in that step. The graphic stays as it is.');
           const tracks = source.layers[selector];
           if (tracks) {
             destination.layers[selector] = tracks; delete source.layers[selector];
@@ -159,7 +159,7 @@ export function applyOperations(template: SpxTemplate, operations: EditorOperati
         }
         const changed = setLayerActivation(data, operation.selector, operation.press, 'rise');
         const js = changed && writeAnimData(next.js, changed);
-        if (!changed || !js) throw new Error('This appearance cannot be changed safely. Its source is preserved.');
+        if (!changed || !js) throw new Error('This appearance cannot be changed safely. The graphic stays as it is.');
         const settings = { ...next.settings, steps: String(spxSteps(changed)) };
         next = { ...next, js, settings, html: replaceDefinitionInHtml(next.html, settings, next.fields) };
       }
@@ -250,10 +250,10 @@ export function applyOperations(template: SpxTemplate, operations: EditorOperati
 function applyKeyOperations(template: SpxTemplate, operations: Extract<EditorOperation, { kind: 'key.set' }>[]): OperationPatch {
   const location = locateAnimData(template.js);
   let data = parseAnimData(template.js);
-  if (!data || !location) throw new Error('This source has no supported animation data. Its code is preserved.');
+  if (!data || !location) throw new Error('This graphic moves with its own code, so its motion cannot be edited here. The graphic stays as it is.');
   const original = template.js.slice(location.start, location.end);
   if (ordered(JSON.parse(original)) !== ordered(JSON.parse(serializeAnimData(data)))) {
-    throw new Error('This animation contains data the current writer cannot preserve exactly.');
+    throw new Error('This graphic’s animation holds something the editor does not know.');
   }
   const parts = new Set(getTemplateParts(template.html, template.fields, true).map(p => p.selector));
   const changedTargets = new Set<string>();

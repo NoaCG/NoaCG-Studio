@@ -34,8 +34,11 @@
      `hidden` that `.app` sets: a `hidden` box is still a scroll container that
      `scrollIntoView` or a focus change can scroll by script, which would move everything in
      it. A `clip` box cannot be scrolled by anything. */
-  height: calc(100vh - var(--account-notice-height, 0px));
-  height: calc(100dvh - var(--account-notice-height, 0px));
+  height: calc(100vh - var(--notice-height));
+  height: calc(100dvh - var(--notice-height));
+  /* On a phone `.app` is as tall as the window at least, which would put the verbs under a notice. */
+  min-height: 0;
+  padding-bottom: 0;
   overflow: clip;
   /* The header's own height. */
   --pd-header-h: 50px;
@@ -512,7 +515,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 14px 12px;
+  padding: 0 14px calc(12px + var(--alert-room, 0px));
 }
 /* A sub-page (Data, Audience) has no rail, so it takes the whole width rather than leaving a
    380px column of nothing beside it, and it scrolls inside the body the way the control area
@@ -745,6 +748,38 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs p { display: block; }
+/* THE QUESTION BEFORE A DELETE THAT TAKES SOMETHING OFF AIR (home/RemovalQuestion.tsx): it takes the whole
+   slot while it stands and moves nothing. With a note of a Take or an Out it leaves that a line. */
+.pd-removal-ask {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  background: var(--bg-2, #14161c);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 16px;
+  pointer-events: auto;
+}
+.pd-status-slot .pd-status-msgs:has(.pd-removal-ask) { inset: 0; max-height: none; margin: 0; padding: 0; }
+@media (min-width: 700px) {
+  .pd-status-msgs:has(> p) .pd-removal-ask { bottom: 16px; padding-right: 2px; }
+  .pd-status-msgs:has(> p) .pd-removal-ask span { max-height: 16px; }
+  .pd-status-msgs:has(> p) .pd-removal-ask button { padding: 0 10px; line-height: 16px; }
+  .pd-status-slot .pd-status-msgs:has(.pd-removal-ask) > p { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; padding-top: 24px; font-size: 12px; line-height: 16px; }
+}
+.pd-removal-ask span { flex: 1; min-width: 0; max-height: 32px; overflow-y: auto; }
+.pd-removal-ask button { flex: none; padding: 4px 10px; font-size: 12px; }
+/* A phone's column is narrow: the question grows down over the rundown's heading, so all of it is read. */
+@media (max-width: 699px) {
+  .pd-status-slot .pd-status-msgs:has(.pd-removal-ask) { overflow: visible; }
+  .pd-removal-ask { inset: 0 0 auto; min-height: 100%; padding-block: 3px; }
+  .pd-removal-ask span { max-height: 96px; }
+}
 
 /* ── THE VERB COLUMN, and THE CLIP CLOCK under it (docs/CLIP_PLAYBACK_PLAN.md §6.4) ───────────
    The column holds the verbs and, only while a server clip is on air, the clock. The clock takes
@@ -911,6 +946,13 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   overflow: hidden;
 }
 .pd-monitor-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The time of day at the end of PROGRAM's heading, in digits that do not move it as they change. */
+.pd-time { flex: none; margin-left: auto; font-family: var(--mono); font-size: 11px; line-height: 1; font-weight: 400; letter-spacing: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pd-layer-badge ~ .pd-time { margin-left: 0; }
+/* It gives way where the heading has no room for it beside the monitor's own words: on a phone, or with
+   the rundown dragged wide. */
+.pd-pgm h2 { container: pd-pgm-head / inline-size; }
+@container pd-pgm-head (max-width: 290px) { .pd-time { display: none; } }
 .pd-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 /* The cue name only fills what the label and the badge leave (a zero basis never adds to the
    overflow), so the label is not handed a fraction of a shrink and an ellipsis while the name
@@ -1578,9 +1620,8 @@ span.pd-mv-name { cursor: default; }
   .pd-cue-meta--slot > .pd-field-note { grid-column: 1 / -1; }
 }
 
-/* GRAPHIC ACTIONS (docs/PLAYOUT_DASHBOARD.md §8) — the machine's ⚡ buttons, straight under the
-   monitors and above the cue editor (live actions first, 2026-10-02). Its own panel, NOT part of the editor's frame: the editor's fields air on Take,
-   these act on the live graphic immediately, and the two must never read as one surface. */
+/* A graphic's live controls are the card (live-card.css). Here: the row of an imported package's steps
+   (home/OgrafSteps.tsx), the arranger's rows (home/ActionArranger.tsx) and the buttons themselves. */
 .pd-actions {
   flex: 0 0 auto;
   background: var(--bg-2, #14161c);
@@ -1588,43 +1629,18 @@ span.pd-mv-name { cursor: default; }
   border-radius: 9px;
   padding: 8px 13px 10px;
 }
-.pd-actions-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pd-actions-kicker {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--text-dim, #9aa1ad);
 }
-/* The machine's current state. A quiz has ONE group and reads "Locked in"; a scorebug has
-   four and reads "main: Enter · clock: At period start · play: In play · result: Live" - about
-   65 characters. The chip was written against the one-group case, so it had no width bound at
-   all and a sports cue stretched the actions header until it pushed the row out of shape.
-   Cap it, keep it on one line, and mark a truncation honestly (the full text is in the title
-   attribute) rather than letting it silently reflow the panel. */
-.pd-state-chip {
-  font-size: 12px;
-  color: var(--accent);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 1px 10px;
-  max-width: 100%;
-  min-width: 0;                    /* a flex item refuses to shrink below content without this */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* COMPACT (owner, 2026-10-03: "use more horizontal space ... all graphics should try to be
-   compact"). The sections sit SIDE BY SIDE and wrap, each a caption on the left of its buttons, so
-   a scorebug's four groups take two rows of a 1600-wide page rather than eight stacked ones. A
-   section never splits from its caption: its buttons wrap inside it only when it alone is wider
-   than the block (a phone). */
-.pd-actions-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin-top: 6px; }
 .pd-actions-section { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .pd-actions-section .pd-actions-row { margin-top: 0; }
 /* Narrow (a phone, a slim column) the caption goes over its buttons instead: beside a row that
    wraps, it floated in the middle of a ragged block and no longer read as the row's name. Judged
    on the block's own width, since a phone and a desk give it different room. */
-.pd-actions { container-type: inline-size; }
+.pd-arrange { container-type: inline-size; }
 @container (max-width: 620px) {
   .pd-actions-section { flex-direction: column; align-items: flex-start; gap: 3px; }
 }
@@ -1642,35 +1658,6 @@ span.pd-mv-name { cursor: default; }
    (a long rename on a phone) is cut short with "…" rather than pushing the page sideways; its
    hover carries the whole word. */
 .pd-actions-row > button { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-/* A label that names a player ("+1 ANNA", blocks/controlLabels.ts) holds a FIXED slot: a name
-   sent mid-show must not move the buttons under the operator's finger, and a long one truncates
-   rather than wrapping - the hover carries it whole. */
-.pd-actions-row > button.named { width: 9.5em; }
-/* A fixed two-line name slot keeps the scoring targets still across live edits.
-   At phone widths the name gets a full line above the same button order. */
-.pd-score-section { width: 100%; }
-.pd-score-rows { flex: 1; min-width: 0; width: 100%; display: grid; gap: 5px; }
-.pd-score-row { display: grid; grid-template-columns: minmax(0, 16rem) 1fr; gap: 10px; align-items: center; }
-.pd-score-row > span {
-  font-weight: 600;
-  font-size: 13px;
-  line-height: 16px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-}
-.pd-score-row bdi {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow-wrap: anywhere;
-  overflow: hidden;
-}
-.pd-score-row > div { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.pd-score-row .pd-action { width: 62px; min-height: 32px; padding: 5px; font-variant-numeric: tabular-nums; }
-@container (max-width: 600px) {
-  .pd-score-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-}
 /* PINNED — the controls this production put above the fold (the profile's ARRANGE,
    docs/CONTROL_PANEL_ANY_GRAPHIC.md §6b). The HAIRLINE IS THE FOLD: everything under it is the
    full generated panel in its sections, so the operator's handful reads as the top of one list
@@ -1714,52 +1701,25 @@ span.pd-mv-name { cursor: default; }
 /* A choice's option on air (#2849): marked as a pick's option is, and still pressable. */
 .pd-action.active { border-color: var(--accent); color: var(--accent); }
 
-/* PINNED LIVE CONTROLS (home/LiveControls.tsx): one block per pinned graphic, then the selected
-   cue's graphic. Each block names its graphic and the cue on its layer; the selected one carries
-   the accent edge, so the block that changes with the selection is the one marked. */
-.pd-live-stack { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; }
-.pd-live-block { display: flex; flex-direction: column; gap: 6px; }
-.pd-live-block.selected > .pd-actions { box-shadow: inset 3px 0 0 var(--accent); }
 .pd-live-name { font-size: 12.5px; font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-live-cue { font-weight: 400; color: var(--text-dim, #9aa1ad); }
 .pd-pin-toggle { font-size: 12px; padding: 3px 8px; color: var(--text-dim, #9aa1ad); line-height: 1; }
 .pd-pin-toggle:hover:not(:disabled) { color: var(--text); }
 .pd-pin-toggle.on { color: var(--accent); border-color: var(--accent); }
-.pd-live-numbers .pd-pin-toggle { margin-left: auto; }
-@media (max-width: 900px) {
-  /* A finger's height on a phone (AC-10). */
-  .pd-live-stack button { min-height: 40px; }
-}
 
 /* THE PIN STRIP (home/PinStrip.tsx, show-control-surfaces AC-1/AC-2): compact chips that wrap,
-   each a dot, the name and its own Play and Out. On air reads red like a rundown row; a gone
+   each its state, the name and its own Play and Out. On air reads red like a rundown row; a gone
    target is greyed and says why in its name. */
 .pd-pin-strip { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
 .pd-pin-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2, #14161c); max-width: 100%; min-width: 0; }
 .pd-pin-chip.live { border-color: rgba(239, 68, 68, 0.85); background: rgba(239, 68, 68, 0.09); }
 .pd-pin-chip.gone { opacity: 0.55; }
-.pd-pin-dot { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--text-dim, #9aa1ad); flex: 0 0 auto; }
-.pd-pin-chip.live .pd-pin-dot { background: #ef4444; border-color: #ef4444; }
 .pd-pin-name { font-size: 12.5px; font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-pin-chip button { font-size: 11.5px; padding: 3px 9px; line-height: 1.2; }
-.pd-live-out { font-size: 11.5px; padding: 3px 10px; }
 @media (max-width: 900px) {
   .pd-pin-chip button { min-height: 40px; }
 }
 
-/* RESET - the ⚡ block's head, beside Arrange (#2181): the graphic back to its first step, still
-   on air. Quiet like Arrange, because it is not a beat of the show. */
-.pd-actions-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.pd-actions-tools .pd-arrange-toggle { margin-left: 0; }
-.pd-actions-reset { font-size: 11.5px; padding: 3px 10px; }
-
-/* ARRANGING (components/home/ActionArranger.tsx) - the ⚡ block's own authoring posture. The
-   toggle is quiet at rest (it is not a press of the show) and amber while on, and the block's
-   frame turns dashed so a block whose buttons do not fire cannot be mistaken for one that does. */
-.pd-arrange-toggle { margin-left: auto; font-size: 11.5px; padding: 3px 10px; color: var(--text-dim, #9aa1ad); }
-.pd-arrange-toggle.on { color: var(--text); border-color: var(--amber); }
-.pd-actions.arranging { border-style: dashed; border-color: var(--amber); }
-/* One chip per control, the size of the button it stands for: pin, the name, hide. */
+/* EDITING THE BUTTONS (home/ActionArranger.tsx). One chip per control, the size of the button it stands for: pin, the name, hide. */
 .pd-arrange-chip {
   display: inline-flex;
   align-items: center;
@@ -1845,7 +1805,6 @@ span.pd-mv-name { cursor: default; }
   border-radius: 7px;
   background: var(--bg-panel, rgba(255, 255, 255, 0.02));
 }
-.pd-live-number-label { font-size: 12px; color: var(--text-dim); }
 .pd-live-number button {
   font-size: 14px;
   line-height: 1;
@@ -1908,7 +1867,7 @@ span.pd-mv-name { cursor: default; }
 /* The DATA workspace: the production's own tables. */
 /* Content-sized like every other block on this surface (§2): a production with twelve datasets
    makes a long page, not a tall pane with its own bar. */
-.pd-data { min-width: 0; padding: 14px 16px 24px; }
+.pd-data { min-width: 0; padding: 14px 16px calc(24px + var(--alert-room, 0px)); }
 .pd-data-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .pd-data-head h2 { margin: 0; font-size: 16px; }
 .pd-data-head .hint { max-width: 560px; margin: 0; }
@@ -1934,7 +1893,7 @@ span.pd-mv-name { cursor: default; }
 /* THE AUDIENCE WORKSPACE. One row per submission, and the row is built around the fact that
    there are TWO texts in it: what was sent (evidence, never edited) and what would go on air
    (the operator's). The broadcast version leads, because that is what the decision is about. */
-.pd-audience { padding: 16px 18px 24px; }
+.pd-audience { padding: 16px 18px calc(24px + var(--alert-room, 0px)); }
 .pd-aud-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .pd-aud-open { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
 .pd-aud-open input { width: auto; }
@@ -2510,6 +2469,7 @@ span.pd-mv-name { cursor: default; }
   color: var(--text-dim);
 }
 .pd-cue-mark { flex: none; font-size: 12px; color: var(--text-dim); }
+.pd-cue-pinned { display: inline-flex; align-self: center; }
 /* A data problem's mark (#2248): amber, at the marks' size rather than the warning text's. */
 .pd-cue-mark.status-warn { font-size: 12px; color: var(--amber); }
 /* NEXT ON SERVER after the name (plan §6.2): the clip waits on its slot behind the one playing. The
@@ -2571,6 +2531,8 @@ span.pd-mv-name { cursor: default; }
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+/* A graphic's time on air reaches hours, and takes no more of the name than it needs. */
+.pd-cue-air { width: auto; }
 .pd-rundown .pd-cue-layer {
   flex: none;
   min-width: 34px;
@@ -2841,6 +2803,8 @@ span.pd-mv-name { cursor: default; }
 /* A community pack's credit (spec AC-5): the foot's last line, quiet. */
 .pd-credit { margin: 0; font-size: 11px; color: var(--text-dim); }
 
+.pd-verbs-room { display: none; }
+
 /* ── Phone (docs/PLAYOUT_DASHBOARD.md §3) ──────────────────────────────────────
    One column: header, the two monitors STILL SIDE BY SIDE (seeing preview and air together is
    the whole point of the surface), the cue list, the editor, and a fixed bottom verb bar. */
@@ -2859,6 +2823,8 @@ span.pd-mv-name { cursor: default; }
   .pd-main,
   .pd-control-area { display: contents; }
   .pd-status-slot { order: 1; margin: 8px 12px 0; }
+  /* The question stays in view however far the page is scrolled. */
+  .pd-status-slot:has(.pd-removal-ask) { position: sticky; top: 8px; z-index: 6; }
   /* The stage head stands down HERE TOO, for the same reason .pd-main does: this breakpoint
      orders the monitors, the rail, the editor and the verb bar as siblings of one scrolling
      column, and a wrapper around two of them would take them out of that ordering - the verbs
@@ -2875,11 +2841,10 @@ span.pd-mv-name { cursor: default; }
   .pd-monitors { order: 1; padding: 10px 12px 0; }
   .pd-rail { order: 2; border-top: 1px solid var(--border); margin-top: 10px; }
   .pd-editor { order: 3; margin: 10px 12px 0; }
-  .pd-actions { order: 3; margin: 10px 12px 0; }
-  /* Arranging is authoring, like Export: it stands down on the phone, where the block is operated. */
-  .pd-arrange-toggle:not(.on) { display: none; }
   .pd-activity { order: 4; padding: 8px 12px 0; }
   .pd-verbs { order: 5; }
+  /* Above the bar: its gap, and the room a failed save's notice asks for (StorageAlertNotice.tsx). */
+  .pd-verbs-room { display: block; order: 5; flex: none; height: calc(10px + var(--alert-room, 0px)); }
   /* In ONE scrolling column nothing may take its height from leftover space — there is none to
      take, and `flex: 1 1 0` collapsed the cue list to a sliver while its siblings overlapped
      each other. Every block is content-sized here; the PAGE scrolls, and only the cue list caps
@@ -2961,10 +2926,9 @@ span.pd-mv-name { cursor: default; }
     bottom: 0;
     z-index: 5;
     background: var(--bg);
-    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px) + var(--bar-rest, 0px));
     border-top: 1px solid var(--border);
     flex-wrap: nowrap;
-    margin-top: 10px;
   }
   .pd-verb { flex: 1 1 0; justify-content: center; min-height: 52px; padding: 0 10px; }
   /* The « Back and » Next pair holds two buttons, so it takes TAKE's wider share. */
@@ -3314,9 +3278,9 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-add-field input { flex: 1; min-width: 0; }
 /* On the PROGRAM header, what is up on the server - a badge beside the layer badge, dimmer:
    it names a fact the monitor cannot show. */
-.pd-server-badge { opacity: 0.8; }
-/* It gives way before PROGRAM's own words do: a place on an OGraf server is a long name. */
-.pd-server-badge--named { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* It gives way before PROGRAM's own words and the time of day do: a clip's name can be long. The factor
+   leaves the words less than the 1/64 pixel that would end them in an ellipsis. */
+.pd-server-badge { opacity: 0.8; flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── TIMED CUES (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0, §2.1) ───────────────────────────────────
    A timed row wears its length and end in the same mono figures as a clip's length; on air the
@@ -3492,4 +3456,6 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pic-editor input:focus { z-index: 2; border-color: var(--accent); background: var(--bg); color: var(--text); font-size: min(var(--size), 26px); width: max(var(--wide), var(--typed)); }
 .pic-editor p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 0 16px; text-align: center; color: var(--text-dim); }
 .pic-going { position: absolute; z-index: 3; left: 10px; bottom: 8px; padding: 3px 9px; border-radius: 6px; background: var(--bg); color: var(--accent); font-size: 12px; }
-.typing-gone { position: fixed; left: 50%; bottom: 24px; z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }
+.typing-gone { position: fixed; left: 50%; bottom: calc(24px + var(--notice-height)); z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }
+/* On a phone the production page's verbs stand there, so it goes under the header. */
+@media (max-width: 900px) { .typing-gone { top: 52px; bottom: auto; } }

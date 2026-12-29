@@ -108,13 +108,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           # The E2E protection check below diffs against the change's base.
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -252,6 +260,8 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
       specs: ${{ steps.plan.outputs.specs }}
       catalog: ${{ steps.plan.outputs.catalog }}
+      # 'true' when the change could break the test recorder (`recordsBeforeLanding`).
+      records: ${{ steps.plan.outputs.records }}
       matrix: ${{ steps.plan.outputs.matrix }}
       # The ASSIGNMENT: a JSON array of arrays, one explicit spec-file list per shard, bin-packed
       # by measured duration. `matrix` is sized from this same array, so the runner count and the
@@ -291,13 +301,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           # The plan IS a diff, so the default shallow clone has nothing to diff against.
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -597,6 +615,7 @@ jobs:
               `mode=${plan.mode}`,
               `specs=${plan.specs.join(" ")}`,
               `catalog=${plan.catalog}`,
+              `records=${plan.records}`,
               `shardspecs=${JSON.stringify(plan.shardSpecs)}`,
               `quarantined=${JSON.stringify(plan.quarantined ?? [])}`,
               `configuredmanifest=${JSON.stringify(plan.configured ?? null)}`,
@@ -797,10 +816,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -831,8 +856,10 @@ jobs:
           NOACG_BLOB_NAME: report-${{ matrix.shardIndex }}.zip
           # MAIN'S FULL RUN RECORDS THE TRACED SPEC MAP (scripts/e2e-traced.mjs), so the nightly can
           # take the map, the report and the triage from this run instead of running the same tree
-          # again (nightly.yml, `covered`). Empty elsewhere, which leaves tracing off.
-          NOACG_E2E_TRACE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/e2e-trace', runner.temp) || '' }}
+          # again (nightly.yml, `covered`). A pull request that changes the browser tests or the
+          # recorder records too, so a test the recorder cannot follow is red before it lands; that
+          # record is not uploaded. Empty elsewhere, which leaves tracing off.
+          NOACG_E2E_TRACE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && needs.plan.outputs.records == 'true')) && format('{0}/e2e-trace', runner.temp) || '' }}
         # This shard's own file list, as anchored Playwright filters. `specFilterArg` builds them
         # in tested code rather than here, because the anchoring is load-bearing: Playwright's
         # positional args are REGEXES over the file path, so a bare `control.spec.ts` also selects
@@ -963,12 +990,20 @@ jobs:
       # that ("Invalid symmetric difference expression").
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -1020,6 +1055,9 @@ jobs:
           NOACG_E2E_ON_BUILD: '1'
           TMPDIR: ${{ runner.temp }}
           NOACG_BLOB_NAME: report-retry.zip
+          # Recorded when the shards recorded. Without it a fault in the recorder passed here and
+          # read as a flaky test, which quarantined the test (#4965).
+          NOACG_E2E_TRACE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/e2e-trace', runner.temp) || '' }}
         run: npm run test:e2e -- $FILTERS
 
       # A dead shard's files, for their FIRST verdict on this commit. The implicit `success()` skips
@@ -1037,6 +1075,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           NOACG_BLOB_NAME: report-retry-unreported.zip
           PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report-unreported
+          NOACG_E2E_TRACE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('{0}/e2e-trace', runner.temp) || '' }}
         run: npm run test:e2e -- --output=test-results-unreported $FILTERS
 
       # Named OUTSIDE the `blob-report-*` glob the combined report downloads: this job runs beside
@@ -1079,10 +1118,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1130,10 +1175,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1181,10 +1232,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1281,10 +1338,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
 
       - uses: actions/setup-node@v5
         with:
@@ -1364,12 +1427,20 @@ jobs:
       # change against the main it was merged onto.
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
 
@@ -1464,10 +1535,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1504,10 +1581,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -1589,13 +1672,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           # Production's build commit and the Companion tags are read from history.
           fetch-depth: 0
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v5
@@ -1658,12 +1749,20 @@ jobs:
       # carries the write scopes and runs only on main and in the merge group.
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           sparse-checkout: scripts
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           sparse-checkout: scripts
 
@@ -1921,14 +2020,23 @@ jobs:
 
       - uses: actions/checkout@v5
         id: code
-        timeout-minutes: 2
+        timeout-minutes: 1
         continue-on-error: true
         with:
           fetch-depth: 60
           # The quarantine and revert pushes use this credential.
           token: ${{ steps.bot.outputs.token || github.token }}
       - uses: actions/checkout@v5
+        id: again
         if: ${{ steps.code.outcome != 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 60
+          token: ${{ steps.bot.outputs.token || github.token }}
+      - uses: actions/checkout@v5
+        if: ${{ steps.code.outcome != 'success' && steps.again.outcome != 'success' }}
+        timeout-minutes: 2
         with:
           fetch-depth: 60
           token: ${{ steps.bot.outputs.token || github.token }}

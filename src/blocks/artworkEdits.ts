@@ -82,8 +82,8 @@ export interface ArtworkStyle {
   fit?: LineFitMode; width?: number; height?: number;
 }
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const DESIGN_LINES = 'This design lays out and fits its own lines, so their alignment and long text stay with it. Its source is preserved.';
-const SVG_LINES = 'SVG text is placed by its x and text-anchor, which an imported design’s fit ladder sets itself, so its alignment and long text stay with the design. Its source is preserved.';
+const DESIGN_LINES = 'This design lays out and fits its own lines, so their alignment and long text stay with it. The graphic stays as it is.';
+const SVG_LINES = 'SVG text is placed by its x and text-anchor, which an imported design’s fit ladder sets itself, so its alignment and long text stay with the design. The graphic stays as it is.';
 /**
  * Why a text layer cannot take a type control here, by control (R1.2b.2, docs/research/editor-r1-2b-2).
  * A placed line takes them all. A catalog line keeps alignment and fit with its design, which lays
@@ -92,7 +92,7 @@ const SVG_LINES = 'SVG text is placed by its x and text-anchor, which an importe
  */
 export function typeReasons(template: SpxTemplate, selector: string): { align?: string; fit?: string; lineHeight?: string } {
   if (artworkNode(template, selector).namespaceURI === SVG_NS) {
-    return { align: SVG_LINES, fit: SVG_LINES, lineHeight: 'Each line of SVG text is its own element, so it has no line spacing. Its source is preserved.' };
+    return { align: SVG_LINES, fit: SVG_LINES, lineHeight: 'Each line of SVG text is its own element, so it has no line spacing. The graphic stays as it is.' };
   }
   return placedLines(template.html, template.css)[selector] ? {} : { align: DESIGN_LINES, fit: DESIGN_LINES };
 }

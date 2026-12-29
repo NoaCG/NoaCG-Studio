@@ -316,8 +316,8 @@ export-time reflow, stretching, or cropping.
   `DATAROOT/<production>/profile.json` and `data/rundown.json`, one rundown item per cue over a
   pool graphic with the cue's values (one per graphic when there are no cues), in SPX's own file
   shape, so the operator copies two folders and opens the show in SPX
-  (docs/SPX_ON_A_REAL_SERVER.md §11). It imports nothing at run time: scripts/spx-rundown.test.mjs
-  runs it in Node against SPX's sample item. `relpath` assumes the package folder sits directly
+  (docs/SPX_ON_A_REAL_SERVER.md §11). It imports only spxFiles.ts at run time:
+  scripts/spx-rundown.test.mjs runs it in Node against SPX's sample item. `relpath` assumes the package folder sits directly
   in SPX's `ASSETS/templates`, which the README says.
 - **spxLeftBehind.ts** - what the SPX production package (`buildShowZip`) SAYS it drops
   (docs/CONTROL_PANEL_ANY_GRAPHIC.md §6h), written into its README and GETTING-ON-AIR.md. The
@@ -330,12 +330,20 @@ export-time reflow, stretching, or cropping.
   SPX starter layout (`<slug>.html`, `css/template.css`, `js/template.js`, `js/gsap.min.js`,
   images/, fonts/ - the editable SOURCES) and a valid OGraf v1 package (`<slug>.ograf.json` +
   `graphic.mjs` - GENERATED, never edited). `addGraphicPackage(root, template, {thumbnail?})`
-  builds the SPX half with `buildStarterInto` on the SPX export's layer (`spxLayerFor`, #1048;
+  calls **targets/ograf.ts `addOgrafWithSources`**, which builds the SPX half with `buildStarterInto` on the SPX export's layer (`spxLayerFor`, #1048;
   the template's own goes into `v_noacg.playout`, which the importer restores while the html
   still declares the written layer), reads the three source files back, and hands the
   OGraf exporter `lib` paths pointing at the shared `js/` copies (so the package carries ONE
   gsap) plus the `v_noacg` vendor block; `buildGraphicPackage` zips it under `<slug>/`. The
   agent workspace, the bridge's `exportPackage`, and the Import door's round trip all use it.
+  The LIVE `ograf` target (and so the /ograf starters) calls `addOgrafWithSources` too, so its
+  package opens in Studio and Creator as an editable graphic, but keeps `lib/` and `graphic.mjs`
+  exactly as LiveOS gets them and ships no operator page. Post-production and "both" carry no
+  sources: regenerating from them writes a live manifest. Nor does a graphic that a production
+  placed or restyled, which the importer would drop. `v_noacg.componentHash` is `graphic.mjs` as
+  written: Studio, the bridge and Creator read a package where it differs as a finished graphic
+  (`componentEdited`), so a change made by hand is never rebuilt away. Pinned by
+  e2e/ograf-starters.spec.ts and creator/test/import.test.mjs.
 - **targets/ograf.ts `v_noacg`** - the manifest's only NoaCG-specific content, all under the
   spec's `v_` vendor prefix and ignored by every renderer: per-property `v_noacg.kind` (the
   control kind the JSON-schema type collapsed, written only where no standard `gddType` holds the

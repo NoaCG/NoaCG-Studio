@@ -1,0 +1,32 @@
+
+/* Reset and a transparent canvas: the graphic lies over the picture. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; font-family: var(--font-heading); }
+
+/* ── What all graphics of the set share ── */
+/* Everything grows out of the edge of the picture. A bar in your colour, a thin line under it, and
+   the sheet with the words: the rule over a newspaper column. */
+.desk-bar { background: var(--accent); color: var(--on-accent, var(--panel-bg)); }  /* --on-accent: js/template.js picks what reads best */
+.desk-rule { height: S(12); background: var(--panel-bg); border-bottom: S(3) solid var(--accent); }
+.desk-sheet { background: var(--panel-bg); color: var(--text-color); }
+.desk-label { font-family: var(--font-numeric); font-size: Z(30); font-weight: 600; line-height: 1.25; }
+.desk-line {                       /* a line of words: js/template.js fits it */
+  display: block;
+  width: -moz-fit-content;
+  width: fit-content;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.desk-ink {                        /* never seen: js/template.js reads the colours here */
+  position: absolute; width: 0; height: 0; visibility: hidden;
+  background: var(--accent);
+  border: 0 solid var(--panel-bg);
+  outline-color: var(--text-color);
+}
+.desk-ink-alert { background: var(--alert); }
+.is-empty { display: none !important; }
+.noacg-data-source { display: none; }  /* read by the template, never drawn */
+.desk-logo { display: none; }
+.desk-logo.has-image { display: block; }
+.desk-logo img { display: block; width: auto; }
+

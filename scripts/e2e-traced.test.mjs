@@ -17,6 +17,7 @@ import {
   queueTracedMap,
   readRecords,
   readTracedMap,
+  recordsBeforeLanding,
   repoFileOf,
   serializeMap,
   traceOf,
@@ -235,4 +236,15 @@ test('the reporter starts from an empty trace directory and writes into it even 
     if (before === undefined) delete process.env.NOACG_E2E_TRACE;
     else process.env.NOACG_E2E_TRACE = before;
   }
+});
+
+test('a pull request records when it changes a browser test, a helper or the recorder, and when its diff is unknown', () => {
+  for (const file of ['e2e/draw-on-picture.spec.ts', 'e2e/_trace.ts', 'e2e/_stage.ts', 'e2e/tsconfig.trace.json', 'playwright.config.ts', 'scripts/e2e-trace-reporter.mjs', 'scripts/e2e-traced.mjs', 'scripts/e2e-build-sources.mjs']) {
+    assert.equal(recordsBeforeLanding(['src/App.tsx', file]), true, file);
+  }
+  for (const file of ['src/App.tsx', 'e2e/configured/a.spec.ts', 'e2e/catalog/a.spec.ts', 'e2e/quarantine.json', 'e2e/AGENTS.md', 'scripts/e2e-traced.json', 'playwright.live.config.ts']) {
+    assert.equal(recordsBeforeLanding([file]), false, file);
+  }
+  assert.equal(recordsBeforeLanding([]), false);
+  assert.equal(recordsBeforeLanding(null), true);
 });

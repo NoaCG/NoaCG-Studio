@@ -16,13 +16,18 @@ export const CASPAR_DATA_SHIM = `// ── CasparCG data shim ──────
 // CasparCG clients send template data either as JSON ({"f0":"…"}) or as XML:
 //   <templateData><componentData id="f0"><data id="text" value="…"/></componentData>…
 // This wrapper converts the XML form into the JSON form the template understands.
+// A \\n typed in the client arrives as a real line break in either form. XML reads one inside
+// quotes as a space and JSON refuses it, so it is written the way each of them keeps it.
 (function () {
   var jsonUpdate = window.update;
   if (typeof jsonUpdate !== 'function') return;
   window.update = function (raw) {
     if (typeof raw === 'string' && raw.replace(/^\\s+/, '').charAt(0) === '<') {
       var fields = {};
-      var doc = new DOMParser().parseFromString(raw, 'text/xml');
+      var kept = raw.replace(/"[^"<]*"|'[^'<]*'/g, function (quoted) {
+        return quoted.replace(/\\r\\n|\\r|\\n/g, '&#10;');
+      });
+      var doc = new DOMParser().parseFromString(kept, 'text/xml');
       var components = doc.getElementsByTagName('componentData');
       for (var i = 0; i < components.length; i++) {
         var id = components[i].getAttribute('id');
@@ -31,6 +36,19 @@ export const CASPAR_DATA_SHIM = `// ── CasparCG data shim ──────
       }
       jsonUpdate(JSON.stringify(fields));
     } else {
+      if (typeof raw === 'string') {
+        try {
+          JSON.parse(raw);
+        } catch (error) {
+          var mended = raw.replace(/"[^"\\\\]*(?:\\\\[\\s\\S][^"\\\\]*)*"/g, function (quoted) {
+            return quoted.replace(/\\r\\n|\\r|\\n/g, '\\\\n');
+          });
+          try {
+            JSON.parse(mended);
+            raw = mended;
+          } catch (still) {} // not JSON at all: the template's own update() decides
+        }
+      }
       jsonUpdate(raw);
     }
   };

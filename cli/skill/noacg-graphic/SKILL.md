@@ -69,7 +69,9 @@ To try the WHOLE show, ask the user to press Setup, Practice on the production p
 a copy; ask for that copy by its name), then ask in the same way. In a practice you can press every cue and folder, and nothing
 reaches any equipment. Run it in order, then read `noacg operate`: it lists what each press would have
 sent, what was refused and why, what is not ready and which cues nobody tried. Report those by name, and
-any text that looks like a sample or does not fit the show. Scores and answers changed in a practice are
+any text that looks like a sample or does not fit the show. A value the user would type during the show, such as a result, goes with a press:
+`noacg operate update "<cue>" --set f3=38.42` (or take, retake), then the button that uses it; read again before the next press of that cue.
+Never add buttons to a graphic, change its cues or save a second production for a rehearsal. Scores and answers changed in a practice are
 forgotten when it ends: nothing to set back. It cannot tell whether a device, file or button is really there, so never say that it is.
 
 **Offer a start.** When the user has not said what to make (or asks what NoaCG can do), ask with
@@ -333,7 +335,7 @@ user gave a brand, the report ends with its lines ("The user's brand" below): wh
 from where, what you could not use or that you used all of it, and the logo's rights.
 
 The commands above are the NoaCG CLI, reached two ways. In a terminal: `noacg <command>`
-(`npx -y @noacg/cli@0.24.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.24.0` once makes every
+(`npx -y @noacg/cli@0.25.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.25.0` once makes every
 call faster). As an MCP tool, when your client has one named `noacg` (the `noacg-mcp` plugin, or
 `noacg mcp` added as a server): call that ONE tool with `command` set to the verb and the flags as
 arguments - `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns the

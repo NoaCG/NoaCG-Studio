@@ -539,10 +539,12 @@ test('the rundown badge reads the layer, with the CasparCG slot only when Caspar
   await seedSettings(page);const bridge=await fakeBridge(page);
   const b=backend();await account(page,b);const id=await seed(page);
   const graphic=page.locator('.pd-cue').first().getByTestId('cue-layer');
-  await expect(graphic).toHaveText(/^G\d+$/);
+  await expect(graphic).toHaveText(/^\d+$/);
   const before=await page.locator('.pd-cue').first().boundingBox();
   await setCasparSwitch(page,true);
   await expect(graphic).toHaveText(/^1-20 · G\d+$/);
+  // Two layer systems side by side: the badge's hover says they are separate.
+  await expect(graphic).toHaveAttribute('title',/layers are separate/);
   expect((await page.locator('.pd-cue').first().boundingBox())!.height).toBe(before!.height);
   const cueId=await page.evaluate(async showId=>(await __noacgImport('/src/model/shows.ts')).addPlayoutItem(showId,{adapter:'casparcg',kind:'media',name:'OPENER',channel:2,layer:10}).cueId,id);
   const clip=page.getByTestId(`cue-${cueId}`);
@@ -550,7 +552,7 @@ test('the rundown badge reads the layer, with the CasparCG slot only when Caspar
   await expect(clip.getByTestId('cue-caspar-off')).toHaveCount(0);
   // Switched off, a native cue says why it cannot be taken, in place.
   await setCasparSwitch(page,false);
-  await expect(graphic).toHaveText(/^G\d+$/);
+  await expect(graphic).toHaveText(/^\d+$/);
   await expect(clip.getByTestId('cue-caspar-off')).toHaveText('CasparCG off');
   // Its greyed TAKE says the same, rather than nothing.
   await clip.getByTestId('select-cue').click();
@@ -687,6 +689,7 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
     /make a scene “NoaCG overlay” and add a Browser source with this link.*“Shutdown source when not visible” and “Refresh browser when scene becomes active” off/,
     /In every other scene, Add Existing and pick that source, or add the overlay scene as a Scene source/,
     /Keep it at the top of each scene's source list/,
+    /open Docks, Custom Browser Docks and add the Live dock link below/,
   ]);
   await expect(steps.getByTestId('obs-overlay-guide')).toHaveAttribute('href',/docs\/OBS_SCENES\.md$/);
   await steps.getByTestId('overlay-dock-copy').click();
@@ -718,7 +721,7 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await expect(panel.getByTestId('copy-output-url')).toHaveText('Link copied');
   // The steps are the same after the first publish, and the link they name is the one copied.
   await panel.getByTestId('obs-overlay-toggle').click();
-  await expect(panel.getByTestId('obs-overlay-steps').locator('li')).toHaveCount(3);
+  await expect(panel.getByTestId('obs-overlay-steps').locator('li')).toHaveCount(4);
   await downloads(panel.getByTestId('download-output-embed'));
   await page.keyboard.press('Escape');
 

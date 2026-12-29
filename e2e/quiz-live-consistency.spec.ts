@@ -93,7 +93,7 @@ for (const id of CATALOG) {
     const show = ['qz13', 'qz14', 'qz15'].includes(id);
     expect(await actionEvents(page)).toEqual(show ? SHOW_CONTROLS : BOARD_CONTROLS);
     // The model is named where the operator reads it: the pick section's heading.
-    await expect(page.getByTestId('cue-actions').locator('h4').first()).toHaveText(show ? 'Pick, one press' : 'Pick, then lock');
+    await expect(page.getByTestId('cue-actions').getByRole('group').first()).toHaveAccessibleName(show ? 'Pick, one press' : 'Pick, then lock');
 
     await page.getByTestId('verb-take').click();
     await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
@@ -179,7 +179,7 @@ test('the docs example quiz: a correct answer changed on air reaches PROGRAM wit
   await dropSvg(page, DOCS_QUIZ);
   await intoProduction(page, 'Docs quiz', 'Docs quiz night');
   expect(await actionEvents(page)).toEqual(IMPORTED_CONTROLS);
-  await expect(page.getByTestId('cue-actions').locator('h4').first()).toHaveText('Pick, then lock');
+  await expect(page.getByTestId('cue-actions').getByRole('group').first()).toHaveAccessibleName('Pick, then lock');
   const program = page.frameLocator('[data-testid="program-stage"] iframe');
   const look = (name: string) => program.locator(`[data-noacg-role~="${name}"]`);
   // The mapped quiz's letter picker in the cue is the key; the pick is the LIVE block's letters,
@@ -245,7 +245,7 @@ test('a classic board picks in one press, moves the pick, and keeps the hidden-c
   await expect(chip).toHaveText('Locked in');
   await expect(page.getByTestId('cue-pick-select-A')).toBeDisabled();
   await page.getByTestId('verb-out').click();
-  await expect(chip).toHaveText('not on air');
+  await expect(page.getByTestId('live-card-state')).toHaveText('Off air');
 
   // THE HIDDEN CHOICE: typed under Advanced, sealed from the question, shown only on Reveal choice.
   await page.getByTestId('cue-advanced-toggle').click();
@@ -268,7 +268,7 @@ test('a catalog board built with Lock off reveals straight from the pick, and ca
   const program = page.frameLocator('[data-testid="program-stage"] iframe');
   const chip = page.getByTestId('machine-state-chip');
   expect(await actionEvents(page)).toEqual(BOARD_CONTROLS);
-  await expect(page.getByTestId('cue-actions').locator('h4').first()).toHaveText('Pick, lock optional');
+  await expect(page.getByTestId('cue-actions').getByRole('group').first()).toHaveAccessibleName('Pick, lock optional');
 
   await page.getByTestId('verb-take').click();
   await expect(chip).toHaveText('Question');

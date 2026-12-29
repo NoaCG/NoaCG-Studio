@@ -9,7 +9,7 @@ import { appendPlacedTextFitRuntime } from './designLayout';
 import { preparePlacedTextOutput } from '../templates/shared/textFit';
 
 export function refuseComposition(reason: string): never {
-  throw new Error(reason + ' Whole-graphic placement is unavailable; source is preserved.');
+  throw new Error(reason + ' Whole-graphic placement is unavailable. The graphic stays as it is.');
 }
 const normalize = (source: string) => source.replace(/\r\n/g, '\n').trim();
 const inherited = /^(?:--|font(?:-|$)|color$|line-height$|text-rendering$|-webkit-font-smoothing$)/;
