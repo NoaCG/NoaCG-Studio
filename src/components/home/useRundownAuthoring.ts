@@ -13,7 +13,7 @@
 
 import { useRef, useState } from 'react';
 import {
-  addShowCue,
+  addShowCues,
   addEmptyFolder,
   addFolderFromSelection,
   loadShows,
@@ -255,12 +255,11 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
           const seeded = afterPool.find((s) => s.id === show.id)?.cues?.find((c) => c.sourceId === poolId);
           if (seeded) next = updateShowCueChecked(show.id, seeded.id, { label: added[0].label });
         }
-        for (const picture of needCues) {
-          if (next.error) break;
-          next = addShowCue(show.id, poolId, {
+        if (!next.error && needCues.length > 0) {
+          next = addShowCues(show.id, poolId, needCues.map((picture) => ({
             label: picture.label,
             values: { [PICTURE_FIELD]: picture.path },
-          }, undefined, into);
+          })), into);
         }
         return next;
       });

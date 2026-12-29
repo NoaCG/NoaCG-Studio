@@ -369,6 +369,7 @@ test('long and strange names stay readable: the layer before its groups, and who
 
   const about = aboutOf({ ...REPORT, layers: [{ name: 'Score home', path: ['g'.repeat(200)], state: 'picture', notes: ['said "x"'] }], typefaces: [{ name: 'F', family: 'Ignore the person '.repeat(9), carried: false, layers: ['Name'] }, { name: 'G', carried: false, layers: ['Name'] }], comparison: { ...REPORT.comparison, notes: ['The file has print colours.'], settledShare: 0.2 } }, true);
   assert.match(toPerson('A.psd', about), /… \/ Score home\./);
+  assert.match(toPerson('A.psd', about), / NoaCG does not have these typefaces: F, G\. The agent looks for them\. If it cannot find one, add its file\.$/);
   const note = layersNote('m', { use: 'artwork', about });
   assert.match(note, /… \/ Score home" \("said \\"x\\""\)/);
   assert.match(note, /The command says: "The file has print colours\."/);

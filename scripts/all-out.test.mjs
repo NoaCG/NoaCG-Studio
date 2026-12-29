@@ -28,6 +28,13 @@ test('published with nothing known to be on, it clears every graphic the heads h
   assert.deepEqual(allOutTargets({ local: ['A'], heads: null, all: ['A', 'B'], published: false }), ['A'], 'rehearsal clears what it put up');
 });
 
+test('a graphic in doubt is added to what All out clears, and never narrows it (#5089)', () => {
+  const all = ['A', 'B', 'C'];
+  assert.deepEqual(allOutTargets({ local: ['A'], doubt: ['B', 'A'], heads: heads({ B: false, C: false }), all, published: true }), ['A', 'B'], 'once each, what is up first');
+  assert.deepEqual(allOutTargets({ local: [], doubt: ['B'], heads: heads({ B: false }), all, published: true }), ['B', 'A', 'C'], 'the heads have no word on A and C');
+  assert.deepEqual(allOutTargets({ local: ['A'], doubt: ['B'], heads: null, all, published: true, keep: new Set(['B']) }), ['A'], 'a scene graphic is left alone');
+});
+
 test('pressing All out again on a quiet production sends nothing the first press already cleared', () => {
   const all = Array.from({ length: 15 }, (_, i) => `G${i}`);
   const first = allOutTargets({ local: [], heads: heads({}), all, published: true });

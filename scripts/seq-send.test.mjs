@@ -13,6 +13,7 @@ const {
   createGraphicFifo,
   createPressBook,
   createSeqSession,
+  movedSince,
   isStale,
   learnHead,
   readSendAnswer,
@@ -399,4 +400,18 @@ test('R6: Stop sending ends a press waiting in its lane, and the lane moves on',
   await assert.rejects(update, /sending stopped/);
   take.resolve();
   assert.equal(await fifo.run(['p:S'], () => Promise.resolve('next')), 'next');
+});
+
+test('what counts as another page\'s change since a press: not an earlier press of its own page heard late (#5089)', () => {
+  const press = { id: 'me', press: 7, base: { G: 2 } };
+  for (const [summary, moved] of [
+    [{ rev: 2, by: 'other', press: 1 }, false],
+    [{ rev: 3, by: 'me', press: 6 }, false],
+    [{ rev: 3, by: 'me', press: 8 }, true],
+    [{ rev: 3, by: 'other', press: 1 }, true],
+    [{ rev: 3, by: 'legacy', press: 0 }, true],
+    [{ rev: 3 }, true],
+  ]) {
+    assert.equal(movedSince(createSeqSession('e', { G: summary }), 'G', press), moved, JSON.stringify(summary));
+  }
 });

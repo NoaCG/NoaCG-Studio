@@ -186,7 +186,8 @@ function pluginRoots(home: string): PluginRoot[] {
  * It reports what is INSTALLED rather than trying to work out which harness invoked it. A
  * subprocess cannot tell that reliably - this laptop's own sessions carry both `CLAUDECODE` and
  * `CODEX_*` in the same environment - and a wrong attribution would print the wrong update
- * command. Naming the harness on the line costs one word and is always true.
+ * command. Naming the harness on the line costs one word and is always true. `doctor` words a plugin of
+ * another agent differently, and only when exactly one agent is recognised.
  */
 export function installedPlugins(): InstalledPlugin[] {
   const out: InstalledPlugin[] = [];

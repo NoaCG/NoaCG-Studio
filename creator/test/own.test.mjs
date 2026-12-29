@@ -175,6 +175,33 @@ test('a table fills a graphic, and a refresh finds the row again', async () => {
   assert.equal(fs.readFileSync(path.join(project, two, 'index.html'), 'utf8'), other);
 });
 
+test('a table that is connected names the texts that it has no column for, once', async () => {
+  page('strap', [['f0', 'textfield', 'Name', 'Sample'], ['f1', 'textfield', 'Title', 'Head of Research'], ['f2', 'textfield', 'Note', ''], ['f3', 'color', 'Accent', '#ff0000']]);
+  page('board', [['f0', 'textfield', 'Name', 'A'], ...['Home', 'Away', 'Place', 'Day', 'Hour'].map((title, i) => [`f${i + 1}`, 'textfield', title, 'Sample'])]);
+  await again();
+  await bench.own.add([file('ranks.csv', 'Rank,Name,Role\n1,Ana,10\n2,Ben,8\n')]);
+  await bench.own.follow('strap', 'ranks.csv');
+  assert.equal(await notice(), 'Title has no column in ranks.csv, so it keeps its text. Name a column “Title”, or ask the agent to connect another one.');
+  assert.deepEqual([(await values('strap')).f0, (await values('strap')).f1], ['Ana', 'Head of Research']);
+  file('ranks.csv', 'Rank,Name,Role\n2,Ana,12\n1,Ben,14\n');
+  await bench.own.refresh('ranks.csv');
+  assert.doesNotMatch(await notice() ?? '', /no column/);
+  // The column that was asked for fills it.
+  file('ranks.csv', 'Rank,Name,Role,Title\n1,Ana,10,Captain\n2,Ben,8,Coach\n');
+  await bench.own.refresh('ranks.csv');
+  assert.equal((await values('strap')).f1, 'Captain');
+
+  // What the person typed is no sample text, and many are not all named.
+  file('ranks.csv', 'Rank,Name\n1,Ana\n');
+  await bench.own.refresh('ranks.csv');
+  await bench.own.follow('strap', null);
+  bench.keepTyped((await bench.view()).project.id, 'strap', { f1: { value: 'Guest', was: 'Captain' } });
+  await bench.own.follow('strap', 'ranks.csv');
+  assert.doesNotMatch(await notice() ?? '', /no column/);
+  await bench.own.follow('board', 'ranks.csv');
+  assert.match(await notice(), /^Home, Away, Place, and 2 more have no column in ranks\.csv, so they keep their texts\. Name columns after them, or ask the agent to connect others\.$/);
+});
+
 test('a refresh and a newer file stay with the player when the ranks change', async () => {
   const [one, two] = await graphics();
   const ranks = (...rows) => ['Rank,Name,Role', ...rows, ''].join('\n');

@@ -18,10 +18,15 @@ import { displayPrefix, resolveKey } from '../auth.js';
 import { fetchLatestVersion, isBehind } from '../npmLatest.mjs';
 import { ANTIGRAVITY, folderSkills, installedPlugins, type FolderSkill, type InstalledPlugin } from '../skillVersion.js';
 import { skillDir } from './docs.js';
+import { askingAgent } from './operate.js';
 import { EXIT_OK, EXIT_USAGE, refuseStrayArgs, type Out, type ParsedArgs } from '../output.js';
 
-/** The lines one installed plugin earns when it is not the newest one that exists. */
-function stalePluginLines(plugin: InstalledPlugin, cli: string, latest: string | null): string[] | null {
+/** The agents `askingAgent` recognises, as `installedPlugins` and `folderSkills` name them. */
+const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: ANTIGRAVITY };
+
+/** The lines one installed plugin earns when it is not the newest one that exists. `agent`: the one that
+ *  runs this command, when exactly one is recognised. */
+function stalePluginLines(plugin: InstalledPlugin, cli: string, latest: string | null, agent: string | undefined): string[] | null {
   // Measure against the newest version KNOWN to exist, which is this CLI unless npm is ahead of
   // it. One release stamps the package, both plugins' manifests and the marketplace entries from
   // one number (cli/scripts/build-skill.mjs), so a published 0.3.3 means a 0.3.3 plugin is
@@ -32,6 +37,8 @@ function stalePluginLines(plugin: InstalledPlugin, cli: string, latest: string |
   const newest = behindNpm ? (latest as string) : cli;
   const source = behindNpm ? "npm's latest is" : 'this CLI ships';
   if (!isBehind(plugin.version, newest)) return null; // current, or a version nobody can order
+  // Told as its own, the agent passes it on as the reason to update what this session works with (#5097).
+  if (agent && agent !== plugin.harness) return [`other agent  the ${plugin.kind === 'mcp' ? 'mcp' : 'skill'} plugin in ${plugin.harness} is ${plugin.version}, ${source} ${newest} - this session in ${agent} does not use it`];
   // `skill plugin`, never bare `skill`: a session can follow a folder copy of the skill instead,
   // and a bare label read as "your skill is out of date" to agents whose copy was current (#769).
   const label = (plugin.kind === 'mcp' ? 'mcp plugin' : 'skill plugin').padEnd(13);
@@ -128,7 +135,8 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   if (knownCli) {
     // Silent when they match. Every installed plugin that is behind gets its own lines,
     // because the command that fixes one harness does nothing for the other.
-    for (const plugin of plugins) for (const line of stalePluginLines(plugin, cli, latest) ?? []) out.say(line);
+    const agent = AGENT_NAMES[askingAgent() ?? ''];
+    for (const plugin of plugins) for (const line of stalePluginLines(plugin, cli, latest, agent) ?? []) out.say(line);
     // And this CLI against the version it should be. Never `@latest` with a plugin installed: its
     // launcher skips any CLI but its own version, and the lines above already say when a newer
     // plugin exists. `isBehind`, not `!==`, so a checkout built ahead of the published version -

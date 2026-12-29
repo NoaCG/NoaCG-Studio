@@ -528,6 +528,9 @@ export interface GraphicVerbs {
   /** The graphics whose marker a press of this page moved and whose answer is not back yet: the
    *  marker says nothing yet about what airs there. */
   markersOut: () => string[];
+  /** The graphics a Take of this page may have put on air with no word of it here yet: its answer is
+   *  still to come, or never came. What All out clears beside what is known to be up (#5089). */
+  takesUnanswered: () => string[];
   /** AN AGENT'S PRESS (docs/work-specs/agent-operation/spec.md R20): the verb `press` calls at once is
    *  given up when `limit` aborts, its shared values included, and on air moves this page's PROGRAM only
    *  when the server's row comes back. Never another press.
@@ -1933,6 +1936,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     clears: withEnds(clearAllCueBatches([...up]), ending?.ends ?? null),
     others: ending ? withEnds(clearAllCueBatches(ending.graphics), { ...ending.ends, idle: true }) : [],
   });
+  // From the records as they stand, never a render's: read as All out is pressed, before anything is
+  // stopped, since a Take that is stopped is neither on its way nor owed until its failure is booked.
+  // Unpublished, no Take can be on another screen's air.
+  const takesUnanswered: GraphicVerbs['takesUnanswered'] = () => {
+    const p = sender();
+    return p.published ? [...new Set([...markers.takesOut(), ...Object.keys(p.debts().owedTakes())])] : [];
+  };
   const outAll: GraphicVerbs['outAll'] = (up, ending) => {
     const s = sender();
     outs.all = s.press ?? 0;
@@ -1962,6 +1972,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  server's heads say is up, in one send. */
   const allOut: GraphicVerbs['allOut'] = async (server, takes) => {
     if (!session.alive()) return;
+    const doubt = takesUnanswered();
     // Nothing pressed before the panic is sent after it, and a press made while All out cuts the
     // server's layers below is a press made after it (#2655 R7a): the line is drawn here, first.
     // An earlier All out still being sent goes on (#2656).
@@ -2022,9 +2033,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     });
     await p.outUnnamed(takes?.slots);
     // WHAT THE SERVER SAYS IS ON, not only what this page believes (AC-13): a graphic whose cue
-    // marker went missing, or one a renderer kept across a republish, is cleared too.
+    // marker went missing, or one a renderer kept across a republish, is cleared too, and so is one a
+    // Take of this page may have put up, whatever the Take came to (#5089).
     const cleared = allOutTargets({
       local: p.liveLayers.map((l) => l.graphic),
+      doubt,
       heads: s.published ? io.headsSay(s.published) : null,
       all: p.graphics.map((g) => g.name),
       published: !!s.published,
@@ -2469,5 +2482,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, updateText, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, take, press, update, updateText, followFigures, bump, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

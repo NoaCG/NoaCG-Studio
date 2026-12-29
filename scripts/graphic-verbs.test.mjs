@@ -78,6 +78,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
   let owedCount = 0;
   let replacedSince = false;
   let lastRefused;
+  let owedTakes = {};
   const inFlight = [];
   const timers = [];
   const debts = {
@@ -92,6 +93,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
       if (items.length > 0 && !nothingHere) owedCount = Math.max(owedCount, 1);
     },
     owed: () => owedCount,
+    owedTakes: () => owedTakes,
     // Nothing in these walks lands a later press before an earlier one fails, unless a test says so.
     replacedSince: () => replacedSince,
   };
@@ -240,7 +242,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     return press(view, ...rest);
   };
   const verbs = { ...created, event: seeded(created.event), bump: seeded(created.bump), snap: seeded(created.snap) };
-  return { refused: () => lastRefused, setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, left, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
+  return { setOwedTakes: (takes) => (owedTakes = takes), refused: () => lastRefused, setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, left, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
 }
 
 // ── The sender ──────────────────────────────────────────────────────────────────────────────────
@@ -6202,6 +6204,63 @@ test('a figure this page\'s own Undo put back while a press was out is no newer 
     await pressing; await settle();
     assert.deepEqual(r.log.filter(([k]) => k === 'writeLive'), undone ? [['writeLive', 'b1', '{"home":"8"}']] : []);
   }
+});
+
+// ── All out also takes off what a Take of this page may have put up (#5089) ─────────────────────
+
+/** Each send's graphics, in order. */
+const cleared = (r) => r.sends.filter((s) => s.allOut).map((s) => [...new Set(s.batches.flat().map((i) => i.graphic))]);
+
+test('#5089: All out also clears a graphic whose Take is owed, once each, and waits for the heads to say it is off', async () => {
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  r.setOwedTakes({ Clock: { cue: 'c2', refused: false }, Strap: { cue: 'c1', refused: true } });
+  const out = r.verbs.allOut();
+  await settle();
+  assert.deepEqual(cleared(r), [['Strap', 'Clock']]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await out;
+  assert.deepEqual(r.log.filter(([k]) => k === 'headsStillOn').map((l) => l[2]), ['Strap,Clock']);
+});
+
+test('#5089: a Take still on its way counts, also with an Out of it out behind; one pressed after All out does not', async () => {
+  for (const outToo of [false, true]) {
+    const r = rig({ liveCue: { Strap: 'c1' }, fast: true });
+    void r.verbs.take(graphicCue('c2', 'Clock'));
+    await settle();
+    if (outToo) void r.verbs.outGraphic('Clock');
+    await settle();
+    // The page's own server cuts are still running when the next Take is pressed.
+    let cut;
+    r.page.outUnnamed = () => new Promise((resolve) => (cut = resolve));
+    const before = r.sends.length;
+    const out = r.verbs.allOut();
+    await settle();
+    void r.verbs.take(graphicCue('c3', 'Score'));
+    await settle();
+    cut();
+    await settle();
+    assert.deepEqual(cleared(r), [['Strap', 'Clock']], outToo ? 'Take and Out unanswered' : 'Take unanswered');
+    assert.ok(before > 0);
+    r.sends.find((s) => s.allOut).answer.resolve({ ...noneLeft });
+    await out;
+  }
+});
+
+test('#5089: a graphic in doubt turns off nothing that All out clears today: with nothing known to be on, every graphic the heads have no word on goes too', async () => {
+  const r = rig({ liveCue: {} });
+  r.heads.say = new Map([['Clock', false]]);
+  r.setOwedTakes({ Clock: { cue: 'c2', refused: false } });
+  const out = r.verbs.allOut();
+  await settle();
+  assert.deepEqual(cleared(r), [['Clock', 'Strap', 'Score']]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await out;
+});
+
+test('#5089: unpublished, a Take owed from before adds nothing', () => {
+  const r = rig({ liveCue: {}, published: null });
+  r.setOwedTakes({ Clock: { cue: 'c2', refused: false } });
+  assert.deepEqual(r.verbs.takesUnanswered(), []);
 });
 
 // ── All out also ends the folders of every page (#4862, evidence/fix-4862.md F2, F8, F9) ─────────
