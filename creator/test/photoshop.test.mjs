@@ -163,14 +163,38 @@ test('while a file is read no message goes out, and taking it out ends the readi
   const go = hold();
   await bench.own.add([file('Strap.psd'), file('Second.psd')]);
   assert.deepEqual((await given()).map(({ label, reading }) => [label, reading]), [['Strap.psd', true], ['Second.psd', true]]);
-  await assert.rejects(bench.send('Use it'), /Wait until the Photoshop file is read/);
+  assert.equal(await bench.send('Use it'), false);
+  assert.match(await notice(), /^Wait until the Photoshop file is read/);
   await until(() => calls.length === 1);
   const [{ signal }] = calls;
   bench.own.drop((await given())[0].name);
   assert.ok(signal.aborted, 'the command is ended');
   go();
   await bench.own.photoshop.settled();
-  assert.deepEqual([material(), calls.length], [['Second layers'], 2]);
+  assert.deepEqual([material(), calls.length, await notice()], [['Second layers'], 2, null]);
+});
+
+test('what Creator says of a file takes the place of the word to wait', async () => {
+  const go = hold();
+  answers['Strap.psd'] = { report: { comparison: { ...REPORT.comparison, result: 'differs', layers: [{ name: 'Plate', share: 1 }] } } };
+  await bench.own.add([file('Strap.psd')]);
+  assert.equal(await bench.send('Use it'), false);
+  go();
+  await bench.own.photoshop.settled();
+  assert.match(await notice(), /^Strap\.psd is here\. It does not look quite as in Photoshop/);
+});
+
+test('the answer to the list of a show goes while a file waits for the agent', async () => {
+  const sent = bench.send('Plan a show: Scorebug, Goal, Table');
+  const listed = () => bench.view().then(({ entries }) => entries.find((one) => one.list && !one.answer));
+  while (!await listed()) await later(20);
+  await bench.own.add([file('Strap.psd')]);
+  await until(() => calls.length === 1);
+  await bench.send('No Goal');
+  await sent;
+  await bench.own.photoshop.settled();
+  assert.equal((await listed()), undefined);
+  assert.deepEqual([material(), (await given()).map(({ label }) => label)], [['Strap layers'], ['Strap.psd']]);
 });
 
 test('what is ready while an agent works waits for it', async () => {

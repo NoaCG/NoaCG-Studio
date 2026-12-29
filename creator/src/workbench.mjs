@@ -134,7 +134,7 @@ export class Workbench {
     const begun = open?.begun;
     const show = open && await this.#showOf(open, idle);
     return {
-      notice: open ? open.notice : this.#notice,
+      notice: open ? open.notice === READING && !this.#reads(open) ? null : open.notice : this.#notice,
       auto,
       // Why agents ask in this project whatever the person chose.
       asks: Boolean(open && this.#strange(open)),
@@ -746,14 +746,13 @@ export class Workbench {
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
    *  @param {boolean|{ agent: string, model?: string }[]} versions three versions to choose from, and who makes each when that was chosen
    *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture
-   *  @param {string} [project] the one it was written in */
+   *  @param {string} [project] the one it was written in
+   *  @returns {Promise<false | void>} false when it did not go */
   async send(text, points = [], versions = false, { fresh = false, on = null } = {}, project = this.project?.id) {
     const open = this.#need();
     if (open.project.id !== project) throw new Error('This message was written in another project. It is still there.');
     this.#mustWork(open);
     if (!text.trim()) return;
-    // It would go out without the file that it speaks of.
-    if (this.own.photoshop.of(open.project).length) throw new Error(READING);
     const { stops } = open;
     if (!existsSync(open.project.folder)) throw new Error(`The folder of "${open.project.name}" is not there any more: ${open.project.folder}. Put it back, or go to all projects and say where it is now.`);
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
@@ -765,6 +764,8 @@ export class Workbench {
       if (open.talk.listed === listed) return open.talk.answer(listed.id, { go: { own: text.trim() } }, material);
       this.own.giveBack(material, open.project.id);
     }
+    // It would go out without the file that it speaks of. The answer above does go: the file waits for the agent, and the agent for the answer.
+    if (this.#reads(open)) { this.#say(READING); return false; }
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
@@ -1378,6 +1379,7 @@ export class Workbench {
   }
 
   say(text) { this.#say(text); }
+  #reads({ project }) { return this.own.photoshop.of(project).length > 0; }
   /** Beside what stands there. */
   sayToo(text) {
     const there = this.#open && this.#open.notice !== READING ? this.#open.notice : null;
