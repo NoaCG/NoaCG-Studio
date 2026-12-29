@@ -1169,6 +1169,26 @@ test('a success note names the cue once: after a label that already ends in its 
   assert.equal((await letters).note, '✓ Take: e');
 });
 
+test('a direct trigger of a cue that would start the next one says so to no page: an Out stays, a next cue does not', async () => {
+  for (const [then, told] of [['out', { then: 'out', ms: 3000 }], ['out-next', { then: 'out', ms: 3000 }], ['next', undefined]]) {
+    for (const [name, press] of [['an agent', (v, cue) => v.takeGraphic(cue, 'Take', true)], ['a pin or a shortcut', (v, cue) => v.pressGraphic(cue, 'Play now C1', true)]]) {
+      const r = rig();
+      void press(r.verbs, graphicCue('c1', 'Strap', {}, { auto: { then, after: 3 } }));
+      await settle();
+      const marker = r.sends[0].batches[0].find((item) => item.msg.t === 'cue').msg;
+      assert.deepEqual([marker.direct, marker.auto], [true, told], `${then} from ${name}`);
+    }
+    // The operator's own Take still says what comes next.
+    const r = rig();
+    const auto = { then, after: 3 };
+    r.sender.armSpecFor = () => ({ auto, next: 'c2' });
+    void r.verbs.takeGraphic(graphicCue('c1', 'Strap', {}, { auto }), 'Take');
+    await settle();
+    const own = r.sends[0].batches[0].find((item) => item.msg.t === 'cue').msg;
+    assert.deepEqual([own.direct, own.auto?.then], [undefined, then]);
+  }
+});
+
 test('a direct trigger carries `direct` and arms only its own timed end; a cue whose graphic is gone sends nothing', async () => {
   const r = rig();
   const cue = graphicCue('c1', 'Strap', {}, { auto: { then: 'out', after: 3 } });

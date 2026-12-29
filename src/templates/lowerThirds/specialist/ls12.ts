@@ -29,6 +29,8 @@ import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
 import { defineVariant } from '../shared';
 import { hasLine, slot } from './shared';
+import { keepWordsWholeCss } from '../../shared/standard';
+import { keepWordsFitJs } from '../../shared/keepWords';
 
 export const ls12: TemplateVariant = defineVariant(
   {
@@ -216,7 +218,8 @@ ${
 
 /* The role chip (f2) — the house label voice inside an outlined pill. */
 .lower-third-chipwrap {
-  flex: none;                       /* the chip keeps its size whatever the name does */
+  flex: 0 1 auto;                   /* it drops to its own row before it gives up any width */
+  max-width: 100%;                  /* …and a very long role wraps inside the panel */
 }
 .lower-third-extra {
   display: block;                   /* the chip's box is this element */
@@ -233,8 +236,11 @@ ${
                                                 takes the outline with the text — a hard-coded
                                                 tint here would survive the Style panel */
   opacity: 0.85;                    /* the outline reads as a hairline rather than a border */
-  white-space: nowrap;              /* a job title chip never breaks mid-word */
-}`,
+}
+
+/* A long handle comes down in size before it breaks in two; the layout keeps its measure. */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
+      runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
       hasAccent: true,
     };
   },

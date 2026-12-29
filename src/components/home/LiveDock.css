@@ -4,7 +4,7 @@
 .live-dock {
   box-sizing: border-box;
   min-height: 100vh;
-  padding: 8px 8px calc(8px + var(--notice-height));
+  padding: 8px 8px calc(8px + var(--notice-height) + var(--alert-room, 0px));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -161,7 +161,7 @@
 }
 @media (max-width: 149px) {
   html:has(.live-dock) { scrollbar-width: thin; }
-  .live-dock { padding: 8px 3px; overflow-wrap: anywhere; }
+  .live-dock { padding-inline: 3px; overflow-wrap: anywhere; }
   .live-dock .live-dock-cue { padding: 4px 2px; }
   .live-dock .live-dock-cue { grid-template-columns: minmax(0, 1fr); }
   .live-dock button { padding-inline: 2px; }

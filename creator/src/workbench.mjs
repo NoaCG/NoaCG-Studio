@@ -939,7 +939,9 @@ export class Workbench {
       const was = await valuesOf(folder, this.#entry(graphic));
       await this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text));
       const is = await valuesOf(folder, this.#entry(graphic));
-      if (title) await follow(project.folder, (rundown) => rewritten(rundown, title, was, is));
+      if (!title) return;
+      await follow(project.folder, (rundown) => rewritten(rundown, title, was, is));
+      await this.own.keepStill(this.project, title, was, is);
     });
   }
 
@@ -990,7 +992,11 @@ export class Workbench {
       // While two graphics have one name nobody can tell whose cues are whose.
       const taken = this.graphics.some((one) => one.name !== graphic && one.title === name);
       await setName(folder, this.#entry(graphic), name);
-      if (title && !taken) await follow(project.folder, (rundown) => renamed(rundown, title, name));
+      if (!title || taken) return;
+      await follow(project.folder, (rundown) => renamed(rundown, title, name));
+      // Under both names, because Undo brings the old one back.
+      const still = (project[REMEMBERED.still] ?? []).filter((one) => one.title === title);
+      if (still.length) await this.rememberFor(project.id, { [REMEMBERED.still]: [...project[REMEMBERED.still], ...still.flatMap((one) => [{ ...one, title: name }, ...one.label === title ? [{ ...one, title: name, label: name }] : []])].slice(-100) });
     });
   }
 

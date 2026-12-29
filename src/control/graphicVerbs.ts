@@ -81,6 +81,7 @@ import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNo
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { AiredFirst } from '../model/teamShowMerge';
 import type { PressDone } from './panelActions';
+import { directCue } from '../model/cueShortcuts.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
 import type { DockOutcome } from './dockPress.ts';
@@ -1284,11 +1285,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => rule.after(graphic, rule.outs(graphic), sharedSave(graphic), press);
 
   /** A graphic cue's Take, reporting nothing: its sentence comes back, for one cue or a folder's
-   *  whole Take to say. Null when its graphic is gone. */
+   *  whole Take to say. Null when its graphic is gone. A direct one starts no next cue, so its marker
+   *  names none: every page would count down to a cue that never comes. */
   const takeGraphicWith = (s: VerbSender, p: GraphicPage, cue: ShowCue, label: string, direct = false, after?: Promise<boolean>, joined = false): Promise<GraphicTake | null> => {
     const graphic = p.graphicOf(cue);
     if (!graphic) return Promise.resolve(null);
-    const sent = behind([graphic], takeOn(s, p, cue, graphic, label, direct, io.now(), after, joined));
+    const sent = behind([graphic], takeOn(s, p, direct ? directCue(cue) : cue, graphic, label, direct, io.now(), after, joined));
     p.takeOut?.(graphic, cue.id, sent);
     return sent;
   };
