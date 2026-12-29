@@ -66,7 +66,7 @@
 import { isCueDraftFields, type CueFields, type DraftCommit, type DraftCommitId } from './cueDraftCommit';
 import { accountKey, libraryAccount, unscopedKey } from './accountScope';
 import { uuid } from './id';
-import { HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
+import { heldAside, HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
 import * as byRecord from './recordStore.ts';
 import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing, withdrawClosing } from './closingSaves.ts';
 import { isRecordKey, RECORD_KEYS, type RecordIndex, type RecordKey, type Unreadable } from './recordStore.ts';
@@ -882,12 +882,32 @@ const guardedShowsWrites = new Map<string, number>();
 const SHOWS_CHANGED_BEFORE_SAVE = 'The production changed before this save. Try the edit again.';
 
 export function hasPendingShowsRebase(): boolean {
-  return guardedShowsWrites.has(accountKey('spx-gfx-shows', namespace));
+  return !apart && guardedShowsWrites.has(accountKey('spx-gfx-shows', namespace));
+}
+
+/** The list a build works on in the place of `key`'s own, while one runs (`buildApart`). */
+let apart: { key: RecordKey; value: DurableValue } | null = null;
+export const isBuildingApart = (): boolean => apart !== null;
+
+/**
+ * Run `build`, synchronous edits of `key`, on an empty list of its own instead of the stored one, and
+ * answer what it answers. Nothing is stored, held in the mirror or announced, so a record made in many
+ * edits costs its own size and not the library's once per edit (#5006: a kit of twelve graphics
+ * queued sixty whole libraries, and Chrome ran out of memory). The caller stores the finished
+ * record with one write. A build that throws has changed nothing.
+ */
+export function buildApart<T>(key: RecordKey, build: () => T): T {
+  if (apart) throw new Error('A build is already under way.');
+  assertAccountAuthoring();
+  apart = { key, value: indexes.has(key) ? byRecord.emptyList : '[]' };
+  try { return heldAside(key, build); }
+  finally { apart = null; }
 }
 
 function getItem(key: RecordKey): DurableValue | null;
 function getItem(key: string): string | null;
 function getItem(key: string): DurableValue | null {
+  if (apart?.key === key) return apart.value;
   if (!durableKeySet.has(key)) return lsGet(key);
   if (!hydrated || !usingIndexedDb) return lsGet(physical(key));
   return mirror.get(key) ?? null;
@@ -900,6 +920,10 @@ export const durable = {
    *  `rebasedDurableSet` does: for a record every tab writes a part of (the team outbox, #3198). */
   setItem(key: string, given: DurableValue, rebase?: (current: string | null) => { value: string } | { refused: string }): void {
     if (durableKeySet.has(key) && key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
+    if (apart?.key === key) {
+      apart.value = fitted(key, given, apart.value);
+      return;
+    }
     const previous = mirror.get(key) ?? null;
     const value = fitted(key, given, previous);
     if (rebase && durableKeySet.has(key)) {
@@ -1244,6 +1268,12 @@ export function rebasedDurableSet(
 ): void {
   // The team outbox keeps unsaved team work while account editing is paused, as `setItem` does.
   if (key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
+  if (apart?.key === key) {
+    // A build's list is nobody else's, so there is nothing to apply the change to again.
+    if (options?.cueCommit || options?.validateStored) throw new Error('A typed cue cannot be saved while a production is being built.');
+    apart.value = fitted(key, given, apart.value);
+    return;
+  }
   conditionalWrites.get(key)?.();
   const previous = mirror.get(key) ?? null;
   const value = fitted(key, given, previous);

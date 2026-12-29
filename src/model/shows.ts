@@ -38,7 +38,7 @@ import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
 import { findHeld, heldReader, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
-import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
+import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
@@ -803,6 +803,8 @@ const nowIso = () => new Date().toISOString();
 const BACKFILL_TS = '1970-01-01T00:00:00.000Z';
 
 function notifyDataChanged(teamOnly = false): void {
+  // A production being built is nobody's to see yet (`buildShow`).
+  if (isBuildingApart()) return;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: { teamOnly } } : undefined));
   }
@@ -1040,6 +1042,36 @@ export function createShowNamedChecked(name: string): { show: Show; error: strin
   const all = loadAllShows();
   all.push(show);
   return { show, error: saveAll(all) };
+}
+
+/**
+ * A new production made in many edits (a kit, a pack), finished before it is stored: `fill` is given
+ * its id and edits it with the ordinary functions of this module, synchronously. Store the answer with
+ * `addBuiltShow`. What `fill` throws comes through, and nothing was stored.
+ */
+export function buildShow(name: string, fill: (showId: string) => void): Show {
+  return buildApart(SHOWS_KEY, () => {
+    const { show, error } = createShowNamedChecked(name);
+    if (error) throw new Error(error);
+    fill(show.id);
+    const built = editable(show.id);
+    if (!built) throw new Error('The production could not be read back.');
+    return built;
+  });
+}
+
+/** Store a production `buildShow` made, in one write onto the list as the database holds it then. Run
+ *  it inside `keptWrite` to learn whether the storage took it. */
+export function addBuiltShow(show: Show): { error: string | null } {
+  const stored = heldReader(SHOWS_KEY);
+  const withShow = (current: DurableValue | null) => writeHeld(SHOWS_KEY, [...stored<Show[]>(current ?? '[]'), show]);
+  try {
+    rebasedDurableSet(SHOWS_KEY, withShow(durable.getItem(SHOWS_KEY)), (current) => ({ value: withShow(current) }));
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  notifyDataChanged();
+  return { error: null };
 }
 
 /** A copy of a production as a record of its own: a new id, unpublished and in no team. Internal
@@ -4399,7 +4431,7 @@ export function deleteShow(showId: string): Show[] {
 }
 
 /** Make a stored production the tombstone `deleteShow` leaves. */
-export function buryShow(show: Show): void {
+function buryShow(show: Show): void {
   show.deleted = true;
   show.graphics = [];
   show.updatedAt = nowIso();
