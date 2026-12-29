@@ -237,6 +237,22 @@ test('no edit of a table puts the numbers of one person beside the name of anoth
   // Her name was typed by hand, and somebody else has her place.
   await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Kim,9'], { ...leader, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /shows Ben now and not Ana, and the name on it was typed by hand/);
   await says([['#,Name,Role/1,Ana,10/2,Ben,8', '#,Name,Role/1,Zoe,14/2,Ben,9'], { typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /"Ana" is not one row/);
+  // A stop holds for as long as nothing is taken: the next readings are not compared with one that it never took.
+  await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9', 'Rank,Name,Role/1,Ben,15/2,Ana,9', 'Rank,Name,Role/1,Ben,16/2,Ana,9'], { ...leader, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /shows Ben now and not Ana/);
+  await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9', 'Rank,Name,Role/1,Ana,14/2,Ben,14'], { ...leader, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '14', /^$/);
+  await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/2,Ana,9', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /shows Ben now and not Ana/);
+  await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f0': 'ANA V.' }, gone: true }], 'ANA V.', '10', /the table before is not there to compare/);
+  // A place can be written with letters.
+  for (const [column, place] of [['Rank', '1st'], ['Lane', 'Lane A'], ['Country', 'FIN']]) {
+    const [before, after] = ['Ana,10/2,Ben,8', 'Zoe,14/2,Ben,9'].map((rows) => `${column},Name,Role/${place},${rows}`);
+    await says([[before, after], { row: { column, value: place } }], 'Zoe', '14', /shows Zoe now\. It was Ana/);
+    await says([[before, after], { row: { column, value: place }, typed: { '#f0': 'ANA V.' } }], 'ANA V.', '10', /shows Zoe now and not Ana/);
+  }
+  // Two that a longer name fits, and one that comes after she was away.
+  await says([['#,Name,Role/1,Kim,10/2,Lee,8', '#,Name,Role/1,Kim,14/2,Kim,11/3,Lee,8', '#,Name,Role/1,Kim Park,14/2,Kim Berg,11/3,Lee,8']], 'Kim', '10', /"Kim" is not one row/);
+  await says([['#,Name,Role/1,Kim,10/2,Lee,8', '#,Name,Role/1,Kim Park,14/2,Kim Berg,11/3,Lee,8']], 'Kim', '10', /"Kim" is not one row/);
+  await says([['#,Name,Role/1,Kim,10/2,Lee,8', '#,Name,Role/1,Kim Park,14/2,Lee,8']], 'Kim Park', '14', /It was Kim/);
+  await says([['#,Name,Role/1,Ilves,10/2,HJK,8', '#,Name,Role/1,HJK,8', '#,Name,Role/1,Ilves U20,2/2,HJK,8']], 'Ilves', '10', /"Ilves" is not one row/);
   // Other words that were typed do not hold the leader back.
   await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f1': ['x', '10'] } }], 'Ben', '14', /shows Ben now\. It was Ana/);
   await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f1': 'Leader tonight' } }], 'Ben', 'Leader tonight', /keeps what was changed by hand: Role/);
@@ -263,7 +279,8 @@ test('no edit of a table puts the numbers of one person beside the name of anoth
 
 test('what was changed by hand stays when a row was gone for a while', async () => {
   const [one] = await graphics();
-  await bench.own.add([file('players.csv', CSV)]);
+  const shirts = CSV.replace('2,Lee', '22,Lee');
+  await bench.own.add([file('players.csv', shirts)]);
   await bench.own.follow(one, 'players.csv');
   await bench.own.row(one, 2);
   await bench.setText({ graphic: one, selector: '#f1', text: 'Captain' });
@@ -272,7 +289,7 @@ test('what was changed by hand stays when a row was gone for a while', async () 
     await bench.own.refresh('players.csv');
     assert.match((await bench.view()).notice, /stays as it was/);
   }
-  file('players.csv', CSV.replace('Lee', 'Lee Taylor'));
+  file('players.csv', shirts.replace('Lee', 'Lee Taylor'));
   await bench.own.refresh('players.csv');
   assert.deepEqual(await values(one), { f0: 'Lee Taylor', f1: 'Captain' });
   assert.doesNotMatch(fs.readFileSync(path.join(project, 'material', 'data.json'), 'utf8'), /last/);

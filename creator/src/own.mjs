@@ -15,7 +15,7 @@ import { follow, readRundown, REMEMBERED, rewritten, stillSaying, writeRundown }
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, nameIn, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -47,8 +47,8 @@ function byHandStill(hand, now, cells) {
   return { kept, named: kept.filter(([field]) => cells[field] !== undefined) };
 }
 const same = (one, two) => String(one ?? '').trim().toLowerCase() === String(two ?? '').trim().toLowerCase();
-/** What a table gave a graphic, or gave it last when its row is gone. */
-function gave(rows, about, link) { try { return valuesFrom(rows, about, link); } catch { return link.last; } }
+/** What a table gave a graphic, or gave it last when nothing was taken since. */
+function gave(rows, about, link) { try { return link.last ?? valuesFrom(rows, about, link); } catch { return undefined; } }
 /** Names the fields that keep a value from the table before, because the new one has nothing for them: they would
  *  be old beside new ones. When nobody knows what that table gave, it names every field that is left. */
 function stays(about, had, values, held) {
@@ -1025,12 +1025,14 @@ export class Own {
    *  @returns {Promise<boolean>} whether the graphic changed */
   async #renew(graphic, part, before, after, said, { other = false, link = part } = {}) {
     const title = this.#titleOf(graphic);
+    let from = null;
     try {
       const { folder, entry } = this.bench.graphic(graphic);
       const about = aboutPart(await graphicAbout(folder, entry), link, part);
-      // Kept for as long as its row is gone.
+      // Kept for as long as nothing is taken, and with it whom the graphic shows.
       const had = gave(before, about, part);
       if (had) part.last = had;
+      from = nameIn(before, about, part);
       const held = await valuesOf(folder, entry);
       const { row, was, now: is, there } = followedRow(before, after, about, part, other);
       // Another one's numbers beside a name that was typed here would be on air as one.
@@ -1038,6 +1040,8 @@ export class Own {
       if (typed || (was && Object.values(link.beside?.cells ?? {}).some((name) => same(name, was)))) throw new Error(`Its row shows ${is} now and not ${was}, and ${typed ? 'the name on it was typed by hand' : `another table gives it the values of ${was}`}. Choose a row again.`);
       const next = row ? { ...part, row } : part;
       const now = valuesFrom(after, about, next);
+      const name = from ? null : nameIn(after, about, next);
+      if (name && !had && Object.entries(part.hand ?? {}).some(([field, wrote]) => same(now[field], name.value) && wrote === held[field] && !same(wrote, name.value))) throw new Error(`Its row shows ${name.value} now, the name on it was typed by hand, and the table before is not there to compare. Choose a row again.`);
       const { values, kept } = changedValues(before, after, about, part, held, next);
       if (row) part.row = row;
       delete part.last;
@@ -1051,6 +1055,7 @@ export class Own {
       return wrote;
     } catch (error) {
       if (error.twice) part.row = { ...part.row, twice: true };
+      if (from) part.row = { ...part.row, from };
       const { label = part.table } = this.bench.project.sources?.[part.table] ?? {};
       said.push(`${link.beside ? `${title}: what comes from ${label}` : title} stays as it was. ${inWords(error)}`);
       return false;

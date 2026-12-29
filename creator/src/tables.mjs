@@ -306,12 +306,19 @@ function markOf(rows, at, columns) {
 
 /** @returns {number} the place of the marked row, or -1 when no row or more than one fits */
 export function placeOf(rows, mark) {
-  if (!mark) return -1;
+  if (!mark || mark.twice) return -1;
   const column = columnOf(rows, mark.column);
   const fits = rows.flatMap((row, at) => ((mark.cells ? JSON.stringify(row) === JSON.stringify(mark.cells) : at > 0 && column >= 0 && cellOf(row, column) === mark.value) ? [at] : []));
   if (fits.length !== 1 || (mark.who && norm(rows[fits[0]][columnOf(rows, mark.who.column)]) !== norm(mark.who.value))) return -1;
   return fits[0];
 }
+
+/** The name in the row that a connection without one means, by the table or as it was when the graphic last took something. */
+export function nameIn(rows, about, { row, ...link }) {
+  if (!row || row.cells || row.who || row.from) return row?.from ?? null;
+  try { return fill(rows, about, link).rows.find(({ place }) => place === placeOf(rows, row))?.name ?? null; } catch { return null; }
+}
+const namesUnder = (rows, about, link) => { try { return fill(rows, about, link).rows.find(({ name }) => name)?.name.column; } catch { return undefined; } };
 
 /**
  * The row that a graphic shows in a newer reading of its table: the same person, also when another one has the number now.
@@ -325,20 +332,20 @@ export function followedRow(before, after, about, link, other = false) {
   // A graphic that only lists the table, or names its cells, has no row of its own.
   try { if (!Object.keys(fill(after, about, link).rows[0]?.values ?? {}).length) return { row }; } catch { return { row }; /* what is wrong is said when it is filled */ }
   const stood = placeOf(before, row);
-  const who = row.who ?? (/\p{L}/u.test(row.value) ? row : null);
+  const who = row.who ?? (norm(namesUnder(before, about, link) ?? namesUnder(after, about, link)) === norm(row.column) ? row : null);
   if (!who) {
     // An agent wrote it, or an earlier Creator. It can mean whoever is first, so it holds.
-    let one;
-    try { one = fill(before, about, link).rows.find(({ place }) => place === stood); } catch { /* no rows to compare */ }
-    const [is, at] = [placeOf(after, row), one?.name ? columnOf(after, one.name.column) : -1];
-    if (is < 0 || at < 0 || norm(after[is][at]) === norm(one.name.value)) return { row };
-    return { row, was: one.name.value, now: cellOf(after[is], at) || 'nobody', there: placesOf(after, at, one.name.value).length > 0 };
+    const from = nameIn(before, about, link);
+    const { from: _, ...same } = row;
+    const [is, at] = [placeOf(after, row), from ? columnOf(after, from.column) : -1];
+    if (is < 0 || at < 0 || norm(after[is][at]) === norm(from.value)) return { row: same };
+    return { row: same, was: from.value, now: cellOf(after[is], at) || 'nobody', there: placesOf(after, at, from.value).length > 0 };
   }
   const name = columnOf(after, who.column);
   const own = placesOf(after, name, who.value);
   const key = row.who ? columnOf(after, row.column) : -1;
   const was = row.who ? columnOf(before, row.column) : -1;
-  const place = isPlace(after, key) || isPlace(before, was);
+  const place = (isPlace(after, key) || isPlace(before, was)) && !(Number(row.value) >= Math.max(before.length, after.length));
   // A number that is no place in the order, such as the one on a shirt, belongs to one person.
   const numbered = key >= 0 && !place ? own.filter((at) => cellOf(after[at], key) === row.value) : [];
   const found = (at) => {
@@ -358,7 +365,8 @@ export function followedRow(before, after, about, link, other = false) {
   // A place in the order goes to the next one, so there the rest of the row has to be the same too. "Lee" is surely "Lee Taylor".
   const now = at === undefined || name < 0 ? '' : cellOf(after[at], name);
   const rest = (rows, one) => JSON.stringify(rows[one].filter((_, col) => col !== columnOf(rows, who.column)));
-  const longer = [norm(now), norm(who.value)].some((one, i, both) => both[1 - i].startsWith(`${one} `));
+  const isLonger = (one) => [norm(one), norm(who.value)].some((name, i, both) => name && both[1 - i].startsWith(`${name} `));
+  const longer = isLonger(now) && (!place || (stood > 0 && after.filter((cells, i) => i > 0 && isLonger(cells[name])).length === 1));
   if (now && !placesOf(before, columnOf(before, who.column), now).length && (longer || (stood > 0 && (!place || rest(after, at) === rest(before, stood))))) return { ...found(at), was: who.value, now, there: false };
   throw gone(row);
 }
@@ -476,9 +484,9 @@ export function valuesFrom(rows, about, link) {
  */
 export function changedValues(before, after, about, link, values, next = link) {
   const now = valuesFrom(after, about, next);
-  let old = {};
-  // Its row can have been gone for a while. Then what it was filled with last tells what the table changed.
-  try { old = valuesFrom(before, about, link); } catch { old = link.last ?? {}; }
+  let old = link.last;
+  // It can have taken nothing for a while. Then what it was filled with last tells what the table changed.
+  if (!old) try { old = valuesFrom(before, about, link); } catch { old = {}; }
   // An agent may have written a number where the table has text.
   const held = (field) => String(values[field] ?? '');
   const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
