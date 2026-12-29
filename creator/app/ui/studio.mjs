@@ -510,7 +510,7 @@ const can = (place) => {
   if (place === 'spx') return own && view.spx;
   if (place === 'pack') return own;
   if (place === 'stinger') return sting?.of === which();
-  return own && !graphic?.elsewhere;
+  return ['casparcg', 'ograf', 'still'].includes(place) && own && !graphic?.elsewhere;
 };
 
 /** Where the panel opens: at what waits for the person, else where something went last, else at Studio. */
