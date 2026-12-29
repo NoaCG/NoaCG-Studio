@@ -825,7 +825,7 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
   another job. A lost click would leave SPACE on the row held before.
 - **A cursor that moves by itself holds the press meant for the row before** (#5014, `control/heldRow.ts`): the
   held row or folder was removed elsewhere, or a removed row came back. A SPACE or TAKE within 0.7 s says so and
-  does nothing; Out is never held. With the removed row's graphic still up, the cursor goes to another cue of
+  does nothing; Out is never held, and picking a row ends the hold. With the removed row's graphic still up, the cursor goes to another cue of
   that graphic, so Out acts on what is on air. Else it goes to the first cue.
 - **The page claims nothing about air before it has read it** (#5010, `control/airReading.ts`): opened on a
   published production it says "checking what is on air", and "cannot see what is on air" while offline, while
