@@ -201,8 +201,23 @@ test('"Remove anyway" sends a vMix clip its Out once more while its cue is still
   await page.getByTestId('production-status').click();
   await page.getByTestId('production-status-panel').getByTestId('vmix-switch').setChecked(true);
   await page.keyboard.press('Escape');
-  await take(page, 'Clip');
   const sent = () => vmix.media!.actions.map((a) => a.action.verb);
+  // A Take whose answer was lost, and no reading since: the clip may be playing.
+  const lost = { hop: 'target', code: 'uncertain', detail: 'vMix did not answer.' } as const;
+  vmix.state.refuseAction = lost;
+  vmix.state.stateReply = { ok: false, v: 2, error: lost };
+  await select(page, 'Clip');
+  await page.keyboard.press('Space');
+  await expect.poll(sent).toEqual(['take']);
+  await expect(page.getByText('vMix did not answer.').first()).toBeVisible();
+  await page.keyboard.press('Delete');
+  await expect(ask(page)).toContainText('“Clip.mp4” may be on air. Take it off air and remove it?');
+  await page.getByTestId('removal-no').click();
+  vmix.state.refuseAction = undefined;
+  vmix.state.stateReply = undefined;
+  vmix.media!.actions.length = 0;
+
+  await take(page, 'Clip');
   vmix.state.refuseAction = { hop: 'target', code: 'refused', detail: 'vMix refused the function.' };
   await page.keyboard.press('Delete');
   await page.getByTestId('removal-yes').click();

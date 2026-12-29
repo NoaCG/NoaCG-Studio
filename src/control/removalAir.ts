@@ -29,7 +29,8 @@ export interface RemovalAir {
   onAir: ServerOnAir;
   /** A Take of this graphic that is still being sent, or was not answered (./takesOut.ts). */
   takingGraphic: (graphic: string) => TakeOut | undefined;
-  /** The same for a server cue, which may air before anything marks it (./serverTakesOut.ts). */
+  /** The same for a server cue, which may air before anything marks it (./serverTakesOut.ts), a vMix Take
+   *  that was not confirmed included (./serverState.ts). */
   takingCue: (cueId: string) => boolean;
   /** The page has read what is on air and hears every change. */
   known: boolean;

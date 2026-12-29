@@ -134,7 +134,7 @@ import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { cutTakes, serverTakesOut, stoppedOutcome, type ServerTakeOut, type TakesCut } from '../../control/serverTakesOut';
-import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
+import { applyClearedSlot, clipClock, followedClip, unmarkedFiles, vmixCueItem, vmixCueUnsure, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
@@ -5706,7 +5706,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       liveCue: session.air.get().liveCue,
       onAir: serverPlayout.ownership.get().onAir,
       takingGraphic: (graphic) => takesOut.get().get(graphic),
-      takingCue: (cueId) => serverTakes.waits(cueId) || outTakes.mayBeOn(cueId),
+      takingCue: (cueId) => serverTakes.waits(cueId) || outTakes.mayBeOn(cueId) || vmixCueUnsure(serverPlayout.ownership.get(), cueId),
       known: airKnown.current,
       published: !!hostedSlug,
       practice: practised !== null,
