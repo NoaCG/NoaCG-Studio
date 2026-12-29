@@ -770,8 +770,10 @@ async function stinger() {
   const second = path.join(root, 'Stings', 'sweep');
   await window.keyboard.press('Escape');
   fs.cpSync(wipe, second, { recursive: true });
-  await until(async () => (await view()).graphics.length, 2, 60);
-  await window.click('#strip button >> nth=1');
+  await window.click('#home');
+  await window.click('#list li button:has-text("Stings")');
+  await until(async () => (await view()).graphics.map(({ name }) => name).join(), 'sweep,wipe');
+  await window.click('#strip button >> nth=0');
   await emptyPlan();
   await window.click('#tostudio');
   await until(placed, 'stinger');

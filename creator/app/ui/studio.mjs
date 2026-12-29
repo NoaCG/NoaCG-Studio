@@ -88,6 +88,7 @@ function drawUnconfirmed({ production, library, asks, error }) {
     const mine = asked += 1;
     say(line('One moment…', { class: 'now' }));
     const result = await act(...what);
+    if (result?.ok) used('studio');
     if (mine !== asked) return;
     if (!result) return say();
     if (result.none) return opened();
