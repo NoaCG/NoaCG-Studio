@@ -438,6 +438,13 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(readFileSync(new URL('../.github/workflows/endurance.yml', import.meta.url), 'utf8'), teardown);
   // ...after the shard action, whose tree-clean guard a cleanup failure must not skip.
   assert.ok(shards.indexOf('name: Take the local stack down') > shards.indexOf('actions/configured-shard'));
+  // A shard whose test failed or needed its second try ends red, last of all, so "Re-run failed jobs"
+  // runs that test again and not only the verdict on the old report (#4979). The verdict is as strict as before.
+  assert.match(shardAction, /configured-lanes\.mjs run [^\n]*--fail-on-flaky-tests/);
+  assert.match(shardAction, /exit:\n[^\n]*\n {4}value: \$\{\{ steps\.suite\.outputs\.exit \}\}/);
+  assert.match(shards, /uses: \.\/\.github\/actions\/configured-shard\n {8}id: shard\n/);
+  assert.match(shards, /- name: Fail when a test failed or needed a second try\n {8}if: \$\{\{ steps\.shard\.outputs\.exit != '0' \}\}\n {8}run: \|\n[^\n]*\n {10}exit 1\n(\s*#[^\n]*\n?)*\s*$/);
+  assert.match(verdictJob, /if: \$\{\{ !cancelled\(\) && needs\.plan\.outputs\.configured == 'true' \}\}/, 'the verdict still names the test after a red shard');
 });
 
 // A wide change (#3655, 181 files) made reasons.files 157 KB, past the 128 KiB a single argv or env
