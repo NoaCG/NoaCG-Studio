@@ -51,6 +51,8 @@
 .phone .pd-card .pd-action.destructive { margin-left: 0; }
 .phone .pd-card-value { min-width: 24px; }
 .phone .pd-card .pd-action { max-width: 100%; }
+/* A finger has no hover to read the rest of a cut name with. */
+.phone .pd-card-play { max-width: 100%; white-space: normal; }
 
 /* The line holds its place: no button moves for it. */
 .phone-foot { flex: none; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
