@@ -1710,7 +1710,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await goalA.click();
   await expect.poll(() => programEvents().length).toBe(1);
   const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
-  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
+  // What the package prepared rides along, so that a page opened later keeps the score off air too (#5015).
+  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue, prepared: { f1: '0' } });
   await expect(air.locator('#f1')).toHaveText('1', { timeout: 10_000 });
   // The box moved with the press, and the second goal counts from it.
   await expect(ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]')).toHaveValue('1');
@@ -1842,11 +1843,11 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await goalA.click();
   await expect.poll(() => program(before).length).toBe(1);
   const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue, prepared: { f1: '0' } });
   await expect(f1).toHaveValue('1');
   await f3Row.locator('button.step', { hasText: '+' }).click();
   await expect.poll(() => program(before).length).toBe(2);
-  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' }, cue });
+  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' }, cue, prepared: { f3: '0' } });
   await expect(f3Row.locator('input[type="number"]')).toHaveValue('1');
 
   // A press whose send fails writes nothing into the cue: its box keeps the aired figure,
@@ -1889,7 +1890,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   expect(program(before), 'the second press waits for the first').toEqual([]);
   await letPass(ctl, 7_000);
   await expect.poll(() => program(before).length).toBe(1);
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' }, cue });
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' }, cue, prepared: { f1: '0' } });
   await expect(f1).toHaveValue('4');
   await ctl.locator('#v-update').click();
   await expect.poll(() => program(before).length).toBe(2);
@@ -3408,8 +3409,8 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   // The figures the two sends carry: the first failed, so each counts from air.
   const cue = (program().findLast((r) => r.graphic === 'House Score' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   expect(held.map((r) => (r.request().postDataJSON() as { items: { msg: unknown }[] }).items[0].msg)).toEqual([
-    { t: 'update', data: { f3: '2' }, cue },
-    { t: 'update', data: { f3: '2' }, cue },
+    { t: 'update', data: { f3: '2' }, cue, prepared: { f3: '0' } },
+    { t: 'update', data: { f3: '2' }, cue, prepared: { f3: '0' } },
   ]);
   await held[1].abort();
   await expect.poll(() => failures).toBe(2);
@@ -3514,9 +3515,12 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   const offAir = 'The graphic is not on air. Take the cue first.';
   const pinnedOff = ['Goal', 'Goal', 'Clear flag', 'Full time'].map((t) => `${t} | true | ${offAir} | `);
   // The quiz's controls, those named in `illegal` greyed because the machine ignores them where it is.
-  const quiz = (pressed: [string, string], illegal: string[] = []) => {
+  // One that waits for a single press names it (#5023).
+  const quiz = (pressed: [string, string], illegal: string[] = [], waits: Record<string, string> = {}) => {
     const said = (name: string, fires: string) =>
-      illegal.includes(name) ? `grey | ${name} does nothing from where the graphic is now, so it is greyed out` : `false | ${fires}`;
+      !illegal.includes(name) ? `false | ${fires}`
+        : waits[name] ? `grey | Press ${waits[name]} first. ${name} waits for it.`
+          : `grey | ${name} does nothing from where the graphic is now, so it is greyed out`;
     return [
       `A | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with A.')} | ${pressed[0]}`,
       `B | ${said('Select answer', 'Fires Pick, then lock Select answer on the live graphic with B.')} | ${pressed[1]}`,
@@ -3537,18 +3541,18 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   await ctl.locator('#v-take').click();
   await expect(ctl.locator('.cue', { hasText: 'Question 1' })).toHaveClass(/on-air/, { timeout: 10_000 });
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'], { 'Reveal correct': 'Lock it in' })]);
 
   // Another cue of the graphic selected while this one holds its layer: the controls read and press
   // the one on air, as on the production page.
   await ctl.locator('.cue', { hasText: 'Question 2' }).click();
   await expect(ctl.locator('#ed-name')).toHaveText('Question 2');
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'], { 'Reveal correct': 'Lock it in' })]);
 
   // Locked: what the graphic now takes reads pressable, the rest grey. A grey button still sends,
   // since the output may stand somewhere this page cannot see (NoaCG Bridge moves it off the log).
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
-  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'])]);
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'], { 'Audience result': 'Reveal correct' })]);
   const greyPress = rows.length;
   const question1 = (rows.findLast((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Audience result' }).click({ force: true });
