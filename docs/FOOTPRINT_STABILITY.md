@@ -23,7 +23,8 @@ example text, and past that the text gets smaller. Only at the smallest text siz
 rows than the example, does it grow further. A text with as many rows as the example looks as the
 example does, and a line left empty closes up. The panel keeps its anchor and moves in the same frame as the words. That
 includes a press that changes what is shown: a results table whose title wraps when the FINAL tag
-appears grows by that row (the eight st and tt tables), where the held height used to hide it. A strip that is on
+appears grows by that row (the eight st and tt tables), where the held height used to hide it.
+A question list can do the same when its live row turns bold. A strip that is on
 air all match (`data-stage-strip`, the `STAGE_STEADY` selector in stageFit.ts) keeps its height.
 
 **The mechanism.** `stageBoxCss` (shared/base.ts) emits the width, the `--stage-width` marker,
