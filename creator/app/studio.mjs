@@ -7,7 +7,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
+import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
@@ -369,11 +369,15 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, held, says, typed) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const had = told.plan?.production.id && rundownsOf(project).find(({ id }) => id === told.plan.production.id);
     const renamed = had ? renamedSince(had.graphics, going) : [];
+    const known = file ? project[REMEMBERED.still] ?? [] : [];
+    const now = known.length ? Object.fromEntries(await Promise.all(going.map(async ({ name, title }) => [title, await bench.valuesOf(name).catch(() => null)]))) : {};
+    const still = stillOld(file, known, now).map(({ label, text }) => ({ label: seen(label), text: seen(text) }));
     return {
       ...told, ...(told.plan && { plan: readable(told.plan), lost: readable(told.lost) }), typed: stay, ...(follow.length && { follow }), ...(says && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
       ...without(held),
       ...(renamed.length && { renamed }),
+      ...(still.length && { still }),
       ...(told.repair && { repair: `“Add to Studio” cannot use the running order. ${told.repair} Repair it.` }),
     };
   };

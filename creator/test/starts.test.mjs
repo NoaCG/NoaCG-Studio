@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import JSZip from 'jszip';
+import { fieldsOf } from '../src/handedit.mjs';
 import { freeName, KITS, oldProjects, readPackage, write } from '../src/starts.mjs';
 import { fromCsv } from '../src/tables.mjs';
 
@@ -35,6 +36,18 @@ function pretend(fail) {
     close: () => asked.push('closed'),
   }) };
 }
+
+test('a picture that SPX wrote in its own way is known by its path in the package', async (t) => {
+  const at = await folder(t);
+  const fields = [['f0', './images/rose.png'], ['f1', 'rose.png'], ['f2', '/media/images/thorn.png'], ['f3', 'images/rose.png'], ['f4', 'gone.png'], ['f5', 'https://example.com/rose.png']];
+  const page = `<script id="spx-template-definition">window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: fields.map(([field, value]) => ({ field, ftype: 'filelist', title: field, value })) })};</script>${PAGE}`;
+  const { graphics: [one] } = await readPackage(await zipped(at, 'Strap.zip', { 'strap.html': page, ...beside(''), 'images/rose.png': 'a', 'images/thorn.png': 'b' }));
+  assert.deepEqual(fieldsOf(one.files.get('strap.html').toString()).map(({ value }) => value), ['images/rose.png', 'images/rose.png', 'images/thorn.png', 'images/rose.png', 'gone.png', 'https://example.com/rose.png']);
+  // One in other letters is not written again.
+  const old = Buffer.concat([Buffer.from(page), Buffer.from([0x48, 0xe4])]);
+  const { graphics: [other] } = await readPackage(await zipped(at, 'Old letters.zip', { 'strap.html': old, ...beside(''), 'images/rose.png': 'a' }));
+  assert.deepEqual(Buffer.from(other.files.get('strap.html')), old);
+});
 
 test('a package with a page is taken as it is, without its outer folder', async (t) => {
   const at = await folder(t);

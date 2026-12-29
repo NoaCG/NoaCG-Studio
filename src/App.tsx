@@ -342,7 +342,8 @@ export default function App() {
       raiseStorageAlert({
         action: 'Saving to this browser',
         error: detail?.message ?? 'Your work could not be saved to browser storage.',
-        outcome: 'Your work is still open here — export it or free some room, then save again.',
+        outcome: 'Your work is still open here. Export it or free some room, then save again.',
+        background: true,
       });
       // The topbar must not keep reading "Saved" for a write that did not land.
       const s = useTemplateStore.getState();
@@ -496,11 +497,6 @@ export default function App() {
           reload (components/teams/TeamSync.tsx). Nothing at all offline or signed out. */}
       <TeamSync />
       <ExportWindow />
-      {/* A failed write to browser storage is announced HERE, not by whichever surface hit it:
-          the wizard closes itself the moment a create replaces the route, so an inline message
-          would unmount before it could be read (the "add to production dumps you in the canvas"
-          defect). */}
-      <StorageAlertDialog />
       {/* Not over the Live dock (OS6), Operate, the phone page or a production: it would cover their Take and
           Out buttons. It asks again on Home, and Settings keeps the choice. */}
       {route.view !== 'dock' && route.view !== 'operate' && route.view !== 'phone' && route.view !== 'production' && <AnalyticsConsentBanner />}
@@ -508,6 +504,11 @@ export default function App() {
           honestly - model/durableStore.ts durableStoreHealth. Renders null on the healthy
           path, which is every ordinary browser. */}
       <StorageHealthNotice />
+      {/* A failed write to browser storage is announced HERE, not by whichever surface hit it:
+          the wizard closes itself the moment a create replaces the route, so an inline message
+          would unmount before it could be read (the "add to production dumps you in the canvas"
+          defect). After the notice above, which it may lie over on a page that runs a show. */}
+      <StorageAlertDialog />
       {/* The phone page's unlock button stands at the foot, and a notice that comes and goes with the
           connection would move it under the finger. */}
       <AccountSaveNotice signInOnly={route.view === 'phone'} />
