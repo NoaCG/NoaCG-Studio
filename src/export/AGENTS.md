@@ -47,8 +47,10 @@ export-time reflow, stretching, or cropping.
   noacgPackage.ts keeps `controlpanel.html`, which its CLI documents); and a stepped graphic
   carries `spxStepGuardScript`, which turns the Continue after the last step into stop(), because
   SPX 1.2.1 sends one more `next` there and shows the item as stopped. The guard is stripped on
-  import by its id. The panel name is the only difference `forSpx` makes: the dual package is
-  the same SPX layout, so it carries the guard and the text script too (#900).
+  import by its id. `forSpx` decides two things: the panel's name, and that a number field goes to
+  SPX as a text field (spxFiles.ts `spxField`, #4945), because SPX's number box loses a typed comma.
+  The dual package keeps `number`: its page is the source agents and Creator read. It is the same
+  SPX layout otherwise, so it carries the guard and the text script too (#900).
 - **outputEmbed.ts** - the OUTPUT EMBED: one standalone .html that frames a published production's
   `/output?production=<slug>` URL, downloaded from the production page's Links block beside the URL
   itself (never from the export dialog - it packages no graphics, it IS that link in another

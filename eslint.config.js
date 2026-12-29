@@ -50,6 +50,7 @@ export default tseslint.config(
       '.claude/',
       'companion-module/', // the Companion module lints itself with Bitfocus's own config
       '.render-dev/',
+      '.tmp-api-runtime-*/', // a test's compiled copy of src/ (scripts/api-runtime-build.mjs), there while it runs beside the lint
       'render-worker/bundle/', // webpack output (render-worker/bundle.mjs), not source
       'render-worker/remotion/*.generated.ts', // data-URL font CSS (scripts/gen-video-font-css.mjs)
       'src/assets/gsap.min.js',
