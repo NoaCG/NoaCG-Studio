@@ -37,6 +37,7 @@ import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } fro
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type CueRow, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
 import { findMatches } from '../../model/rundownFind';
 import { fieldDescriptors } from '../../control/controlModel';
+import { cueWords, wordFieldsOf, type CueWords, type WordField } from '../../control/cueWords';
 import { verbWords } from '../../control/panelFeedback';
 import { adjustedSays } from '../../control/cueAdjust';
 import { viewOf, type CueDraft } from '../../control/cueDraft';
@@ -517,22 +518,27 @@ export default function CueRundown({
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
-    const out = new Map<string, { key: string; defaultValue: string }[]>();
-    for (const [id, g] of graphicByPoolId) {
-      out.set(
-        id,
-        fieldDescriptors(g.template.fields)
-          .filter((d) => d.kind === 'text' || d.kind === 'lines')
-          .map((d) => ({ key: d.key, defaultValue: String(d.defaultValue ?? '') })),
-      );
-    }
+    const out = new Map<string, WordField[]>();
+    for (const [id, g] of graphicByPoolId) out.set(id, wordFieldsOf(fieldDescriptors(g.template.fields)));
     return out;
   }, [graphicByPoolId]);
   /** The rail, and the list that scrolls inside it. */
   const rail = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  /** Every native cue of a graphic with its words, worked out once a render: they depend on each other. */
+  const graphicWords = new Map<string, Map<string, CueWords>>();
+  const wordsOfGraphic = (poolId: string): Map<string, CueWords> => {
+    let words = graphicWords.get(poolId);
+    if (!words) {
+      const own = cues.filter((c) => c.sourceId === poolId && !isControlCue(c) && typedSummaryOf?.(c) == null);
+      words = cueWords(wordFields.get(poolId) ?? [], own.map((c) => ({ id: c.id, values: takeValues(c, viewOf(typed, c).values) })));
+      graphicWords.set(poolId, words);
+    }
+    return words;
+  };
   /** THE DIM SUMMARY after a row's name: what tells two cues of one graphic apart at a glance - a
-   *  graphic's first words ("Alexandra Riva"), a server item's own name. A graphic with no words (a
+   *  graphic's first words ("Alexandra Riva"), or the values in which cues that read alike differ
+   *  (control/cueWords.ts), a server item's own name. A graphic with no words (a
    *  logo, a picture) falls back to its name, as the old second line did. The find matches it too. */
   const summaryOf = (cue: ShowCue): string => {
     const poolEntry = graphicByPoolId.get(cue.sourceId);
@@ -544,12 +550,7 @@ export default function CueRundown({
       return isOgrafItem(item) ? typedWords || ografGraphicName(item) : item?.name ?? 'missing graphic';
     }
     if (typedWords != null) return typedWords || cueGraphic || '';
-    const shown = takeValues(cue, viewOf(typed, cue).values);
-    return (wordFields.get(poolEntry.id) ?? [])
-      .map((d) => (shown[d.key] ?? d.defaultValue).split('\n')[0].replace(/\s+/g, ' ').trim())
-      .filter(Boolean)
-      .slice(0, 2)
-      .join(' · ') || cueGraphic || '';
+    return wordsOfGraphic(poolEntry.id).get(cue.id)?.row || cueGraphic || '';
   };
 
   // ── THE FIND (docs/work-specs/show-control-surfaces/spec.md AC-4): `/` or Ctrl+K puts the caret
@@ -572,7 +573,7 @@ export default function CueRundown({
         cues.map((c) => {
           const v = viewOf(typed, c);
           const f = c.folderId ? rundown.folders.get(c.folderId) : undefined;
-          return { id: c.id, texts: [v.label, summaryOf(c), v.note, f ? folderName(f) : ''] };
+          return { id: c.id, texts: [v.label, summaryOf(c), graphicWords.get(c.sourceId)?.get(c.id)?.first, v.note, f ? folderName(f) : ''] };
         }),
         query,
       )
