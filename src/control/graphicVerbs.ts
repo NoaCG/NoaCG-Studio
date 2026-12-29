@@ -373,7 +373,7 @@ export interface GraphicVerbIo {
   verbsSkipped: typeof import('./hostedControl').verbsSkipped;
   verbSentItems: typeof import('./hostedControl').verbSentItems;
   headsSay: typeof import('./hostedControl').headsSay;
-  logMark?: typeof import('./hostedControl').logMark;
+  logMark: typeof import('./hostedControl').logMark;
   headsStillOn: typeof import('./hostedControl').headsStillOn;
   adjustedValue: (current: string | number | undefined, delta: number, min?: number) => string;
   movedKeys: (button: ControlButton) => string[];
@@ -1982,7 +1982,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const doubt = takesUnanswered();
     const s = sender();
     // What another page puts on air from here on is newer than this All out (#5092).
-    s.mark = s.published ? io.logMark?.(s.published) ?? null : null;
+    s.mark = s.published ? io.logMark(s.published) : null;
     // Nothing pressed before the panic is sent after it, and a press made while All out cuts the
     // server's layers below is a press made after it (#2655 R7a): the line is drawn here, first.
     // An earlier All out still being sent goes on (#2656).

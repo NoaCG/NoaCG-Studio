@@ -196,6 +196,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
       log.push(['headsSay', slug]);
       return heads.say;
     },
+    // The mark names what had happened as it was read.
+    logMark: () => ({ seq: log.length }),
     headsStillOn: async (slug, graphics, ms) => {
       log.push(['headsStillOn', slug, graphics.join(','), ms]);
       return heads.stillOn;
@@ -1360,6 +1362,7 @@ test('All out stops the folders first, cuts each server cue in turn, clears the 
   // Each Out is a press on its layer before it goes (E7.1).
   assert.deepEqual(r.log, [['outUnnamed'], ['headsSay', 'slug-1'], ['clearing', true], ['aired', 'Strap', '', 'none'], ['aired', 'Score', '', 'none'], ['send', 'Strap:stop+Strap:cue+Score:stop+Score:cue']]);
   assert.equal(r.sends[0].allOut, true);
+  assert.deepEqual(r.sends[0].mark, { seq: 0 }, 'where the log stood is read at the press, not as the graphics are sent (#5092)');
   // A clear sounds nothing.
   assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'stop', sound: false });
   // Clearing… holds until the answer; the marker moves only on it.

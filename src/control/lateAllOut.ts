@@ -16,7 +16,7 @@ export interface LogMark {
   /** This page's clock at the press. */
   at: number;
   /** The smallest delay seen on a live row: the row's time plus this is this page's clock, a little
-   *  late. Null before any live row. */
+   *  late. Null before any live row: the clocks are then taken to agree. */
   offset: number | null;
   /** Per graphic, whether it was on, as this page had heard. */
   on: ReadonlyMap<string, boolean>;
@@ -32,13 +32,15 @@ export interface LateAllOut {
   late: boolean;
   /** The log has just been read for the next attempt. */
   fresh: boolean;
+  /** No read of the log before this: the last one got no answer. */
+  readAgain: number;
   /** Put on air after the press: left out of the rest of this All out. */
   left: Set<string>;
   /** Those of them another page put up and that were still on when last read. */
   named: Set<string>;
 }
 
-export const lateAllOut = (mark: LogMark): LateAllOut => ({ mark, late: false, fresh: false, left: new Set(), named: new Set() });
+export const lateAllOut = (mark: LogMark): LateAllOut => ({ mark, late: false, fresh: false, readAgain: 0, left: new Set(), named: new Set() });
 
 /** The part of a log row this reads. */
 export interface PutOnRow {
@@ -69,7 +71,7 @@ export function judgeRows(all: LateAllOut, rows: readonly PutOnRow[], on: ((grap
       continue;
     }
     const wrote = written === undefined ? NaN : Date.parse(written);
-    if (mark.offset === null || !Number.isFinite(wrote) || wrote + mark.offset > mark.at + PRESS_MARGIN_MS) by.set(graphic, 'other');
+    if (!Number.isFinite(wrote) || wrote + (mark.offset ?? 0) > mark.at + PRESS_MARGIN_MS) by.set(graphic, 'other');
   }
   for (const [graphic, who] of by) {
     all.left.add(graphic);

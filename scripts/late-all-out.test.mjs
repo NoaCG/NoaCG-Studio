@@ -45,7 +45,8 @@ test("another page's Take this page had not heard goes off when it was made befo
   assert.deepEqual(judge([row('play', -500)]), goesOff);
   assert.deepEqual(judge([row('play', PRESS_MARGIN_MS)]), goesOff);
   assert.deepEqual(judge([row('play', PRESS_MARGIN_MS + 1)]), staysNamed);
-  assert.deepEqual(judge([row('play', -500)], { offset: null }), staysNamed, 'no clock to compare');
+  assert.deepEqual(judge([row('play', -500)], { offset: null }), goesOff, 'no live row yet: the clocks are taken to agree');
+  assert.deepEqual(judge([row('play', 6_000)], { offset: null }), staysNamed);
 });
 
 test("this page's own Take goes off when pressed before the All out, and stays without a word after it", () => {

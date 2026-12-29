@@ -45,7 +45,7 @@ import { judgeRows, lateAllOut, type LateAllOut, type LogMark } from './lateAllO
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, droppedError, headBusyError, isDropped, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { watchLatePress, type LatePressIo } from './latePress';
 import { backendReachable } from '../backend/reachable';
-import { liveInstanceId, noteSend, senderOf, withSender, type ScenePosition } from './livePath';
+import { noteSend, senderOf, withSender, type ScenePosition } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
@@ -2326,7 +2326,12 @@ async function sendControlVerbOnce(opts: {
       noteSend(true);
       if (bootHeld && showId) heldPressLanded(showId);
       if (session && sender) sent.pressedAgain = presses.since(opts.slug, sender);
-      if (opts.lateAllOut) sent.skipped = Object.keys(sender?.base ?? {}).filter((graphic) => opts.lateAllOut!.left.has(graphic));
+      // An All out learnt from its own row, not from an answer: what stands on air over it is read here.
+      const { lateAllOut: newest } = opts;
+      if (newest) {
+        await readNewer(opts.slug, newest);
+        sent.skipped = Object.keys(sender?.base ?? {}).filter((graphic) => newest.named.has(graphic));
+      }
       return sent;
     }
     noteSend(false);
@@ -2499,13 +2504,13 @@ async function sendControlVerbsOnce(
           const paced = new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now())));
           await abortable(paced, heldWave ? pressStop : undefined);
         }
-        // Late by design: read here, before this page's own monitor follows the batch.
-        if (newest) {
-          newest.late = true;
-          await readNewer(one.slug, newest, pressStop);
-          newest.fresh = true;
-          items = batch.filter((item) => !newest.left.has(item.graphic));
-        }
+        if (newest) newest.late = true;
+      }
+      // Read here for a batch after the first, before this page's own monitor follows it.
+      if (newest?.late && index > 0) {
+        await readNewer(one.slug, newest, pressStop);
+        newest.fresh = true;
+        items = batch.filter((item) => !newest.left.has(item.graphic));
         sent.skipped.push(...new Set(batch.filter((item) => !items.includes(item)).map((item) => item.graphic)));
       }
       const each = items.length
@@ -2623,8 +2628,9 @@ async function sendSeqVerb(
         // this same attempt, whatever became of the read.
         const newest = lane.lateAllOut;
         if (newest) {
-          if (attempt > 0 && !answeredBusy && Date.now() >= resend.deadline) newest.late = true;
-          if (newest.late && !newest.fresh) await readNewer(slug, newest, signal);
+          if (attempt > 0 && !answeredBusy && Date.now() >= newest.mark.at + RESEND_WINDOW_MS) newest.late = true;
+          // A copy sent for 4 s only has no time for a read of its own.
+          if (held && newest.late && !newest.fresh) await readNewer(slug, newest, signal);
           newest.fresh = false;
         }
         const spared = newest ? graphics.filter((graphic) => newest.left.has(graphic)) : [];
@@ -2690,7 +2696,7 @@ export function logMark(slug: string): LogMark | null {
  *  the rows read so far say is all there is, and All out goes on as it always did. */
 async function readNewer(slug: string, all: LateAllOut, signal?: AbortSignal): Promise<void> {
   const { epoch, seq } = all.mark;
-  if (epoch === null || seq === null) return;
+  if (epoch === null || seq === null || Date.now() < all.readAgain) return;
   const cut = new AbortController();
   const ended = new Promise<null>((resolve) => cut.signal.addEventListener('abort', () => resolve(null), { once: true }));
   const end = () => cut.abort();
@@ -2701,22 +2707,23 @@ async function readNewer(slug: string, all: LateAllOut, signal?: AbortSignal): P
   try {
     for (let after = seq; ; after = rows[rows.length - 1].seq) {
       const tail: SeqTail<SeqLogRow> | null = await Promise.race([hostedControlTailSeq(slug, after, epoch, cut.signal), ended]);
+      // No answer: the other batches do not wait for one too, only the next copy asks again.
+      if (!tail) all.readAgain = Date.now() + RESEND_WINDOW_MS;
       if (!tail || tail.reset || tail.epoch !== epoch) break;
       rows.push(...tail.rows);
       head = tail.head ?? head;
       if (tail.rows.length < SEQ_TAIL_PAGE) break;
     }
   } catch {
-    // Read as far as it came.
+    all.readAgain = Date.now() + RESEND_WINDOW_MS;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', end);
   }
   const graphics = head?.graphics;
-  const me = liveInstanceId();
   const read = rows.map(({ graphic, msg, created_at: written }) => {
-    const from = senderOf(msg);
-    return { graphic, t: msg.t, written, ...(from?.i === me ? { own: from.at } : {}) };
+    const from = sentHere(msg) ? senderOf(msg) : null;
+    return { graphic, t: msg.t, written, ...(from ? { own: from.at } : {}) };
   });
   judgeRows(all, read, graphics ? (graphic) => graphics[graphic]?.on === true : null);
 }

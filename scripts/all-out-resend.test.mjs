@@ -34,7 +34,7 @@ const standInClient = {
 /** The send module, bundled once. */
 async function bundled() {
   const entry = path.join(dir, 'entry.ts');
-  writeFileSync(entry, `export { controlShowBySlug, sendControlVerb, sendControlVerbs, stopSending, stillSendingCount } from ${JSON.stringify(path.join(root, 'src/control/hostedControl.ts'))};`);
+  writeFileSync(entry, `export { controlShowBySlug, followControlLog, sendControlVerb, sendControlVerbs, stopSending, stillSendingCount } from ${JSON.stringify(path.join(root, 'src/control/hostedControl.ts'))};`);
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix, standInClient], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
@@ -397,5 +397,59 @@ test('an All out nobody answered for 4 s reads the log first and leaves up what 
     assert.equal(seen[slug].reads.length, reads, `${slug}: reads of the log`);
     assert.equal(seen[slug].reads[0] ?? 10, 10, `${slug}: read from the press`);
     assert.ok(copies.every((c) => c.sender.all_out && c.sender.press === copies[0].sender.press), `${slug}: one press, sent as All out`);
+  }));
+});
+
+test('an All out of several batches pressed offline: each is judged as it leaves, this page keeps showing what stays up, and one learnt from its own row still names it (#5092)', async () => {
+  const ok = (data) => ({ data, error: null, status: 200 });
+  const names = (n) => Array.from({ length: n }, (_, i) => `G${i}`);
+  const batchesOf = (graphics) => Array.from({ length: Math.ceil(graphics.length / 4) }, (_, b) => graphics.slice(b * 4, b * 4 + 4).flatMap((graphic) => [{ graphic, msg: { t: 'stop', sound: false } }, { graphic, msg: { t: 'cue', cue: null } }]));
+  const shows = {
+    // Another screen takes G5 after 5 s; the connection is back after 7.
+    eight: { count: 8, lost: (copy) => copy <= 4, takes: 'G5', at: 5_000 },
+    // The same with a second wave.
+    wide: { count: 24, lost: (copy) => copy <= 4, takes: 'G22', at: 5_000 },
+    // The first batch lands 3.4 s after the press and the second goes unanswered past 4 s.
+    second: { count: 8, lost: (copy) => copy <= 3 || copy === 5 || copy === 6, takes: 'G5', at: 4_500, moved: true },
+    // The first copy lands, its answer is lost, and the page hears its own rows before the next copy.
+    heard: { count: 2, lost: (copy) => copy <= 4, takes: 'G0', at: 5_000, landsUnanswered: true },
+  };
+  const state = Object.fromEntries(Object.entries(shows).map(([slug, show]) => [slug, { ...show, copies: 0, went: [], monitor: [], rows: [] }]));
+  const headOf = (s) => {
+    const on = Object.fromEntries(names(s.count).map((g) => [g, { rev: 1, on: true }]));
+    for (const { graphic, msg, seq } of s.rows) if (msg.t === 'play' || msg.t === 'stop') on[graphic] = { rev: seq, on: msg.t === 'play' };
+    return { seq: s.rows.at(-1)?.seq ?? 10, graphics: on };
+  };
+  const channel = { state: 'closed', on: () => channel, subscribe: (said) => (setTimeout(() => said('SUBSCRIBED'), 5), channel) };
+  globalThis.__allOutBackend = {
+    channel: () => channel,
+    removeChannel: async () => {},
+    rpc(name, args) {
+      const s = state[args.p_slug];
+      const answer = async () => {
+        if (name === 'control_show_resolve') return ok({ id: args.p_slug, title: 'P', epoch: EPOCH, ...headOf(s), all_out_once: true });
+        if (name === 'control_tail_seq') return ok({ epoch: EPOCH, rows: s.rows.filter((r) => r.seq > args.p_after), head: headOf(s) });
+        if (name !== 'control_send_seq') return { data: null, error: { message: `no ${name} here`, code: 'PGRST202' }, status: 404 };
+        s.copies += 1;
+        if (s.landsUnanswered && s.copies === 1) s.rows = args.p_items.map((item, i) => ({ ...item, id: 11 + i, seq: 11 + i, created_at: new Date().toISOString() }));
+        if (s.lost(s.copies)) return nobody;
+        s.went.push(...new Set(args.p_items.map((i) => i.graphic)));
+        return ok({ ok: true, epoch: EPOCH, head: { graphics: {} }, skipped: [], all_out_once: true });
+      };
+      return { abortSignal() { return this; }, then: (resolve, reject) => answer().then(resolve, reject) };
+    },
+  };
+  const m = await load();
+  await Promise.all(Object.entries(state).map(async ([slug, s]) => {
+    const resolved = await m.controlShowBySlug(slug);
+    setTimeout(() => s.rows.push({ ...logRow(20, s.takes, 'play') }), s.at);
+    let stop = () => {};
+    if (s.landsUnanswered) setTimeout(async () => { stop = await m.followControlLog({ showId: slug, from: 10, tail: async () => [], onRow: () => {}, seq: resolved.value.seq }); }, s.at + 500);
+    const came = await m.sendControlVerbs({ slug, showId: slug, batches: batchesOf(names(s.count)), allOut: true, applyHere: (items) => s.monitor.push(...new Set(items.map((i) => i.graphic))) });
+    stop();
+    assert.deepEqual([came.skipped, came.newer], [[s.takes], [s.takes]], slug);
+    if (s.landsUnanswered) return assert.deepEqual(s.went, [], `${slug}: its own rows ended it`);
+    assert.deepEqual(s.went, names(s.count).filter((g) => g !== s.takes), `${slug}: what went`);
+    if (!s.moved) assert.ok(!s.monitor.includes(s.takes), `${slug}: this page's own monitor keeps it`);
   }));
 });

@@ -621,7 +621,7 @@ function surface({ bound = {}, tree = {}, patchOk = true, pressMin, values = { f
   const io = {
     sendControlVerbs: (opts) => { const h = held(); sends.push({ ...opts, answer: h }); return h.promise; },
     verbStale: (e) => e.stale === true, verbAired: () => false, verbsLanded: () => 0, verbsSkipped: () => [], verbSentItems: () => null,
-    headsSay: () => null, headsStillOn: async () => [],
+    headsSay: () => null, headsStillOn: async () => [], logMark: () => null,
     adjustedValue, movedKeys, pressSend,
     nameList: (names) => names.join(' and '), now: () => 1234, mintOid: (n) => `oid-${n}`,
     setTimeout: () => 0, clearTimeout: () => {},
