@@ -118,6 +118,7 @@ test('ci06: helpers, live config, setup, workflows and the toolchain select the 
     '.github/actions/configured-stack/action.yml',
     '.github/actions/configured-shard/action.yml',
     '.github/actions/configured-merge/action.yml',
+    '.github/actions/download-reports/action.yml',
     'package.json',
     'package-lock.json',
     'vite.config.ts',
@@ -424,7 +425,12 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(suite, /steps\.merge\.outputs\.missing != ''/);
   // The attempt is in the name, and only the newest one of each shard is judged.
   assert.match(shardAction, /name: \$\{\{ inputs\.artifact \}\}-blob-\$\{\{ inputs\.shard-index \}\}-\$\{\{ github\.run_attempt \}\}/);
-  assert.match(action('configured-merge'), /path: all-attempts\n {8}pattern: \$\{\{ inputs\.artifact \}\}-blob-\*\n\n/);
+  // Fetched with gh: actions/download-artifact stops at some whole zip files, on every try (#5106).
+  assert.match(action('configured-merge'), /uses: \.\/\.github\/actions\/download-reports\n {6}with:\n {8}path: all-attempts\n {8}pattern: \$\{\{ inputs\.artifact \}\}-blob-\*\n\n/);
+  for (const reader of [verdictJob, suite.slice(suite.indexOf('name: Configured E2E (authenticated, local Supabase)'))]) assert.match(reader.slice(0, reader.indexOf('steps:')), /actions: read/);
+  // The alarm says so when it was the reports that did not come, not the stack.
+  assert.match(suite, /MERGE: \$\{\{ steps\.merge\.outcome \}\}/);
+  assert.match(suite, /if \[ -z "\$SUMMARY" \] && \[ "\$MERGE" = "failure" \]; then/);
   assert.match(action('configured-merge'), /newestAttempts\(existsSync\("all-attempts"\)/);
   // The shared stack still asserts migrations, grants and the realtime publication, and the accounts sign in.
   const stack = readFileSync(new URL('../.github/actions/configured-stack/action.yml', import.meta.url), 'utf8');
