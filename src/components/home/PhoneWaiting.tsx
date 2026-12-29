@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { LiveCueMap } from '../../control/liveCue';
 import type { PhoneVerbs } from '../../control/phoneVerbs';
 import { fetchWaiting, letWaitingGo } from '../../control/productionDataApi';
-import { createWaitingLook, type WaitingLook } from '../../control/waitingLook';
+import { createWaitingLook, newValuesRefused, type WaitingLook } from '../../control/waitingLook';
 import { waitingWords } from '../../control/wholeGraphic';
 import type { JsonObject } from '../../model/productionData';
 import HoldButton from './HoldButton';
 import { useStorePart } from './useStorePart';
+
+/** Said until nothing waits any more. */
+export const WAIT_CHANGED = 'What waits has changed. Read the line and hold again.';
 
 /**
  * THE GRAPHICS THAT KEEP THEIR OLD VALUES, on the phone page (docs/work-specs/type-on-graphic/spec.md Part 6,
@@ -21,7 +24,8 @@ export default function PhoneWaiting({ slug, live, off, sending, verbs, onTree, 
   sending: (sourceId: string) => boolean;
   verbs: Pick<PhoneVerbs, 'values'>;
   onTree: (slug: string, tree: JsonObject) => void;
-  onHeard: () => void;
+  /** What waits was heard. `sure`: that also says what a press came to; `none`: nothing waits. */
+  onHeard: (sure: boolean, none: boolean) => void;
 }) {
   const heard = useRef(onHeard);
   heard.current = onHeard;
@@ -31,7 +35,7 @@ export default function PhoneWaiting({ slug, live, off, sending, verbs, onTree, 
     now: Date.now,
     setTimeout: (run, ms) => window.setTimeout(run, ms),
     clearTimeout: (timer) => window.clearTimeout(timer as number),
-    heard: () => heard.current(),
+    heard: (sure) => heard.current(sure, Object.keys(look.state.get().waiting).length === 0),
   }), [slug]);
   useEffect(() => {
     look.look();
@@ -61,10 +65,11 @@ export default function PhoneWaiting({ slug, live, off, sending, verbs, onTree, 
           try {
             const came = await letWaitingGo(slug, sourceId, graphics, limit);
             if (came.data) onTree(slug, came.data as JsonObject);
-            return { sure: true, ...(came.changed ? { note: 'What waits has changed. Read the line and hold again.' } : {}) };
+            return { sure: true, ...(came.changed ? { note: WAIT_CHANGED } : {}) };
           } catch (error) {
-            const sure = (error as { press?: string }).press !== 'retry';
-            return { sure, ...(sure ? { note: `The new values were not shown: ${(error as Error).message}` } : {}) };
+            const came = newValuesRefused(error);
+            if (!came.sure) look.doubt();
+            return came;
           } finally {
             look.look();
           }

@@ -71,10 +71,15 @@ export default function Phone({ name, instead, locked, onUnlock, onLock, unlockO
     let tallest = 0;
     const observer = new ResizeObserver(() => {
       tallest = Math.max(tallest, el.offsetHeight);
-      body.current?.style.setProperty('--above-foot', `${tallest}px`);
+      body.current?.style.setProperty('--above-room', `${tallest}px`);
+      // A notice at the foot stands above this too.
+      document.documentElement.style.setProperty('--above-foot', `${el.offsetHeight}px`);
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty('--above-foot');
+    };
   }, []);
   return (
     <div className="phone" data-testid="phone-page" data-locked={locked || undefined}>

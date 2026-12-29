@@ -39,24 +39,43 @@ $$;
 revoke execute on function public.source_waiting_shown(jsonb) from public, anon, authenticated;
 grant execute on function public.source_waiting_shown(jsonb) to service_role;
 
+-- The writes of a wait that the published row can take, as control_source_settle tells them (0097): a path it
+-- binds, whose value may be replaced, with objects above it. A field that was disconnected, or connected
+-- seconds ago, never holds the rest back.
+create or replace function public.source_waiting_writes(p_waiting jsonb, p_bindings jsonb, p_data jsonb)
+returns jsonb language sql stable set search_path = '' as $$
+  select coalesce(jsonb_object_agg(w.key, w.value), '{}'::jsonb)
+    from jsonb_each(case jsonb_typeof(p_waiting->'writes') when 'object' then p_waiting->'writes' else '{}'::jsonb end) w
+    cross join lateral (select string_to_array(w.key, '.') as seg) k
+   where exists (select 1 from jsonb_each(coalesce(p_bindings, '{}'::jsonb)) g
+                   cross join lateral jsonb_each_text(case when jsonb_typeof(g.value) = 'object' then g.value else '{}'::jsonb end) f
+                  where f.value = w.key)
+     and public.production_data_may_replace(coalesce(p_data, '{}'::jsonb) #> k.seg, w.value)
+     and not exists (select 1 from generate_series(1, array_length(k.seg, 1) - 1) i
+                      where coalesce(jsonb_typeof(p_data #> k.seg[1:i]), 'null') not in ('object', 'null'));
+$$;
+revoke execute on function public.source_waiting_writes(jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.source_waiting_writes(jsonb, jsonb, jsonb) to service_role;
+
 create or replace function public.control_source_waiting(p_slug text)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   v_show uuid;
   v_sources jsonb;
+  v_bindings jsonb;
   v_data jsonb;
 begin
-  select s.id, s.sources, s.data into v_show, v_sources, v_data
+  select s.id, s.sources, s.bindings, s.data into v_show, v_sources, v_bindings, v_data
     from public.control_shows s where s.slug = p_slug and p_slug is not null;
   if v_show is null then raise exception 'unknown control slug'; end if;
   return (
     select coalesce(jsonb_object_agg(r.source_id, public.source_waiting_shown(r.status->'waiting')), '{}'::jsonb)
       from public.control_source_reads r
      where r.show_id = v_show
-       and jsonb_typeof(r.status->'waiting'->'writes') = 'object'
+       and r.status ? 'waiting'
        and exists (select 1 from jsonb_array_elements(case jsonb_typeof(v_sources) when 'array' then v_sources else '[]'::jsonb end) e
                     where e.value->>'id' = r.source_id)
-       and exists (select 1 from jsonb_each_text(r.status->'waiting'->'writes') w
+       and exists (select 1 from jsonb_each_text(public.source_waiting_writes(r.status->'waiting', v_bindings, v_data)) w
                     where (v_data #>> string_to_array(w.key, '.')) is distinct from w.value));
 end $$;
 revoke execute on function public.control_source_waiting(text) from public;
@@ -69,6 +88,7 @@ declare
   v_read public.control_source_reads%rowtype;
   v_waiting jsonb;
   v_shown jsonb;
+  v_writes jsonb;
   v_path text;
   v_value jsonb;
   v_one jsonb;
@@ -92,7 +112,10 @@ begin
   select * into v_read from public.control_source_reads r
     where r.show_id = v_show and r.source_id = p_source for update;
   v_waiting := v_read.status->'waiting';
-  if v_waiting is null or jsonb_typeof(v_waiting->'writes') is distinct from 'object' or v_waiting->'writes' = '{}'::jsonb then
+  -- The production's lock before its values are judged, as settle: they are the ones the write lands on.
+  select public.source_waiting_writes(v_waiting, s.bindings, s.data) into v_writes
+    from public.control_shows s where s.id = v_show for no key update;
+  if v_waiting is null or coalesce(v_writes, '{}'::jsonb) = '{}'::jsonb then
     return jsonb_build_object('ok', false, 'gone', true);
   end if;
   v_shown := public.source_waiting_shown(v_waiting);
@@ -100,7 +123,7 @@ begin
     return jsonb_build_object('ok', false, 'changed', true);
   end if;
 
-  for v_path, v_value in select w.key, w.value from jsonb_each(v_waiting->'writes') w loop
+  for v_path, v_value in select w.key, w.value from jsonb_each(v_writes) w loop
     v_seg := string_to_array(v_path, '.');
     v_one := v_value;
     for v_i in reverse coalesce(array_length(v_seg, 1), 0) .. 1 loop
@@ -117,7 +140,7 @@ begin
     from jsonb_array_elements(v_waiting->'graphics') g where jsonb_typeof(g.value->'lost') = 'object';
   -- A reader puts the sentences of the wait first among the problems, one for each graphic.
   update public.control_source_reads r
-     set snapshot = v_read.snapshot || (v_waiting->'writes') || v_notes,
+     set snapshot = v_read.snapshot || v_writes || v_notes,
          status = case when jsonb_typeof(v_read.status->'problems') = 'array'
                        then jsonb_set(v_read.status - 'waiting', '{problems}',
                               (select coalesce(jsonb_agg(p.value order by p.ordinality), '[]'::jsonb)
@@ -209,6 +232,19 @@ begin
     update public.control_source_reads r set status = jsonb_set(v_status, '{waiting,writes,sheet.s1.values.Score}', '"10"')
      where r.show_id = v_show and r.source_id = 's1';
     if public.control_source_waiting(v_slug) <> jsonb_build_object('s1', v_shown) then raise exception '0208 self-check failed: a value still to come is not told'; end if;
+    -- A field that the row does not bind holds nothing back: the rest is told, written and noted.
+    update public.control_source_reads r set status = jsonb_set(v_status, '{waiting,writes,sheet.s1.values.Score}', '"11"')
+     where r.show_id = v_show and r.source_id = 's1';
+    update public.control_shows s set bindings = '{"Card":{"f0":"sheet.s1.values.Name"}}'::jsonb where s.id = v_show;
+    if public.control_source_waiting(v_slug) <> '{}'::jsonb then raise exception '0208 self-check failed: a field no longer connected is told'; end if;
+    update public.control_source_reads r set status = jsonb_set(r.status, '{waiting,writes,sheet.s1.values.Name}', '"Cy"')
+     where r.show_id = v_show and r.source_id = 's1';
+    if public.control_source_waiting(v_slug) <> jsonb_build_object('s1', v_shown) then raise exception '0208 self-check failed: what is still connected is not told'; end if;
+    v_got := public.control_source_let_go(v_slug, 's1', v_shown);
+    if v_got#>'{data,sheet,s1,values}' is distinct from '{"Name":"Cy","Score":"9","Role":"Chief"}'::jsonb
+       or (select r.snapshot->>'sheet.s1.values.Score' from public.control_source_reads r where r.show_id = v_show and r.source_id = 's1') <> '9' then
+      raise exception '0208 self-check failed: with a field no longer connected the press came to %', v_got;
+    end if;
     raise exception '0208 self-check passed';
   exception when others then
     if sqlerrm <> '0208 self-check passed' then

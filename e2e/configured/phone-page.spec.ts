@@ -250,6 +250,11 @@ test('the phone says that a graphic waits for a broken cell, and a hold shows th
   expect(await places(), 'its coming moves no button').toEqual(before);
   expect(await misplaced(phone)).toEqual([]);
   expect(await shown()).toContain('Ann Lee');
+  // A failed save stands above it.
+  await phone.evaluate(() => window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: 'Browser storage is full.' } })));
+  const failed = (await phone.getByTestId('storage-alert').boundingBox())!;
+  expect(failed.y + failed.height, 'the notice ends above what waits').toBeLessThanOrEqual((await waits.boundingBox())!.y);
+  await phone.getByTestId('storage-alert-close').click();
 
   // Locked it still says so, and its button is off. A tap is no answer, and other presses work beside it.
   await phone.getByTestId('phone-lock').click();

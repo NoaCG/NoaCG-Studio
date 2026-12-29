@@ -369,7 +369,7 @@ import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
 import Phone, { type PhoneRow } from './Phone';
-import PhoneWaiting from './PhoneWaiting';
+import PhoneWaiting, { WAIT_CHANGED } from './PhoneWaiting';
 import { fillsByName } from './FillMore';
 import type { CompactCard } from './LiveCard';
 import OperateText from './OperateText';
@@ -7332,7 +7332,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             sending={(sourceId) => phoneState.marks.some((m) => m.graphic === valuesOf(sourceId) && m.state === 'sending')}
             verbs={phoneVerbs}
             onTree={dataSession.holdServerTree}
-            onHeard={phonePresses.valuesHeard}
+            onHeard={(sure, none) => {
+              if (sure) phonePresses.valuesHeard();
+              if (none) setNote((said) => (said === WAIT_CHANGED ? null : said));
+            }}
           />
         )}
         line={text ? { text, tone: late ? 'warn' : text.startsWith('✓') ? 'ok' : 'bad' } : null}

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createWaitingLook, LOOK_MS } = await import('../src/control/waitingLook.ts');
+const { createWaitingLook, LOOK_MS, newValuesRefused } = await import('../src/control/waitingLook.ts');
 
 const settle = async () => { for (let i = 0; i < 10; i += 1) await null; };
 const card = { s1: [{ graphic: 'Card', cells: ['B4 (#N/A)'] }] };
@@ -14,6 +14,7 @@ function rig() {
   let now = 0;
   let awake = true;
   let heard = 0;
+  const sure = [];
   const timers = new Map();
   const asks = [];
   const look = createWaitingLook({
@@ -25,10 +26,10 @@ function rig() {
     now: () => now,
     setTimeout: (run, ms) => { const id = {}; timers.set(id, { run, at: now + ms }); return id; },
     clearTimeout: (id) => timers.delete(id),
-    heard: () => { heard += 1; },
+    heard: (told) => { heard += 1; sure.push(told); },
   });
   return {
-    look, asks,
+    look, asks, sure,
     heard: () => heard,
     sleep: () => { awake = false; },
     wake: () => { awake = true; look.look(); },
@@ -130,4 +131,21 @@ test('stopped, it is silent, and an answer that comes then is nothing; it can st
   r.look.look();
   await r.asks[1].answer(card);
   assert.deepEqual(r.look.state.get().waiting, card);
+});
+
+test('after a press without an answer, only a question asked five seconds later tells what it came to', async () => {
+  const r = rig();
+  r.look.doubt();
+  // The press is over: the page asks at once, and the server may still be at it.
+  r.look.look();
+  await r.asks[0].answer(card);
+  await r.pass(LOOK_MS);
+  await r.asks[1].answer({});
+  assert.deepEqual(r.sure, [false, true]);
+});
+
+test('a "no" of the database is certain, and an answer that never came is not', () => {
+  for (const code of ['23514', '55P03', '40P01', '57014']) assert.deepEqual(newValuesRefused({ code, message: 'x' }), { sure: true, note: 'The new values were not shown. Hold again.' }, code);
+  for (const code of ['42501', 'P0001', 'PGRST202', 'PGRST301']) assert.deepEqual(newValuesRefused({ code, message: 'why' }), { sure: true, note: 'The new values were not shown: why' }, code);
+  for (const code of [undefined, '', '20', '08006', '57P01']) assert.deepEqual(newValuesRefused({ code, message: 'x' }), { sure: false }, String(code));
 });

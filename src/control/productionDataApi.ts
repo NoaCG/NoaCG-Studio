@@ -182,9 +182,9 @@ export async function fetchWaiting(slug: string, signal: AbortSignal): Promise<R
 /** Write what waits, when it is what `graphics` told the operator. `data`: the tree it left. */
 export async function letWaitingGo(slug: string, sourceId: string, graphics: WaitingGraphic[], signal: AbortSignal): Promise<{ data?: Record<string, unknown>; changed?: boolean }> {
   const sb = await getSupabase();
-  if (!sb) throw Object.assign(new Error('This production is not connected to a backend.'), { press: 'refused' as const });
-  const { data, error, status } = await sb.rpc('control_source_let_go', { p_slug: slug, p_source: sourceId, p_graphics: graphics }).abortSignal(signal);
-  if (error) throw boundPressFailure(error, status);
+  if (!sb) throw new Error('This production is not connected to a backend.');
+  const { data, error } = await sb.rpc('control_source_let_go', { p_slug: slug, p_source: sourceId, p_graphics: graphics }).abortSignal(signal);
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return (data ?? {}) as { data?: Record<string, unknown>; changed?: boolean };
 }
 

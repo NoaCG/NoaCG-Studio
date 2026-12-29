@@ -769,5 +769,5 @@ test('after a hold on the phone the server alone goes on writing one by one (mig
   w.state = { ...w.state, snapshot: { ...w.state.snapshot, ...waiting.writes, ...notes }, status: { ...status, problems: status.problems.slice(waiting.graphics.length) } };
   assert.deepEqual(await w.read({ District: NA, Counted: '90', Candidates: 'Ola Berg, 990' }, { blind: true }), { Counted: '90' });
   assert.deepEqual(w.says(), []);
-  assert.match(readFileSync(new URL('../supabase/migrations/0208_source_waiting.sql', import.meta.url), 'utf8'), /snapshot = v_read\.snapshot \|\| \(v_waiting->'writes'\) \|\| v_notes/);
+  assert.match(readFileSync(new URL('../supabase/migrations/0208_source_waiting.sql', import.meta.url), 'utf8'), /snapshot = v_read\.snapshot \|\| v_writes \|\| v_notes/);
 });

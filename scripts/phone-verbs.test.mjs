@@ -289,6 +289,8 @@ test('a press for the new values goes once, unlocked and with air heard, and lea
   r.phone.out('Bug');
   assert.equal(goal.limit.aborted, true);
   assert.equal(first.limit.aborted, false, 'an Out of the graphic is no answer to it');
+  r.phone.allOut();
+  assert.equal(first.limit.aborted, false, 'nor is an All out');
   await first.done({ sure: true });
   assert.ok(!r.marks().includes('source s1 sending'));
   assert.equal(r.line.shown, null);

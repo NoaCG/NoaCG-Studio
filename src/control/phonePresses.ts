@@ -162,7 +162,7 @@ export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHON
 
   const press = (o: Out, run: () => Promise<PhoneResult>) => {
     // A new press on the graphic replaces what an older one left unsaid; one on All out replaces all.
-    unsure = o.mark.kind === 'all' ? [] : unsure.flatMap((m) => (m.graphic === o.mark.graphic ? [] : m.kind === 'all' ? (narrowed(m, (g) => g !== o.mark.graphic) ?? []) : m));
+    unsure = o.mark.kind === 'all' ? unsure.filter((m) => m.kind === 'values') : unsure.flatMap((m) => (m.graphic === o.mark.graphic ? [] : m.kind === 'all' ? (narrowed(m, (g) => g !== o.mark.graphic) ?? []) : m));
     if (out.length === 0) lastBeat = io.now();
     out = [...out, o];
     say();
@@ -215,7 +215,7 @@ export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHON
       if (part.get().locked) return false;
       if (mark.kind === 'out' && out.some((o) => o.mark.kind === 'out' && o.mark.graphic === mark.graphic)) return false;
       // The presses this one replaces have nothing more to say: the sender drops them (graphicVerbs.ts).
-      const replaced = out.filter((o) => o.limit && (mark.kind === 'all' || o.mark.graphic === mark.graphic));
+      const replaced = out.filter((o) => o.limit && o.mark.kind !== 'values' && (mark.kind === 'all' || o.mark.graphic === mark.graphic));
       out = out.filter((o) => !replaced.includes(o));
       for (const o of replaced) o.limit!.abort();
       const o: Out = { mark: { ...mark, state: 'sending' }, at: io.now(), limit: null };
