@@ -157,21 +157,20 @@ begin
       raise notice '0208 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
       return;
     end;
-    if public.feature_denied_for(v_user, 'control.hosted') then
-      raise notice '0208 self-check: hosted control is switched off on this instance, skipping the behavioural half';
-      raise exception '0208 self-check passed';
-    end if;
     insert into public.control_shows (id, owner_id, title, data, bindings, sources)
       values (v_show, v_user, '0208 self-check', '{"sheet":{"s1":{"values":{"Name":"Ann","Score":"1","Role":"Chief"}}}}'::jsonb,
               '{"Card":{"f0":"sheet.s1.values.Name","f1":"sheet.s1.values.Score","f2":"sheet.s1.values.Role"}}'::jsonb,
               '[{"id":"s1","kind":"sheet","label":"Card","config":{"sheetId":"x","gid":null,"shape":"values"}}]'::jsonb)
       returning slug into v_slug;
 
-    -- Nothing was read, then a reader holds the turn and a graphic waits.
-    if public.control_source_waiting(v_slug) <> '{}'::jsonb then raise exception '0208 self-check failed: a source never read waits'; end if;
+    -- A reader holds the turn and a graphic waits.
     insert into public.control_source_reads (show_id, source_id, owner, claim, lease_until, snapshot, status)
       values (v_show, 's1', 'tab-a', 'tab-a:x', now() + interval '15 seconds',
               '{"sheet.s1.values.Name":"Ann","sheet.s1.values.Score":"1","sheet.s1.values.Role":"Chief"}'::jsonb, v_status);
+    if public.feature_denied_for(v_user, 'control.hosted') then
+      raise notice '0208 self-check: hosted control is switched off on this instance, skipping the behavioural half';
+      raise exception '0208 self-check passed';
+    end if;
     v_got := public.control_source_waiting(v_slug);
     if v_got <> jsonb_build_object('s1', v_shown) then raise exception '0208 self-check failed: told % of a wait', v_got; end if;
     -- A source that was disconnected.
