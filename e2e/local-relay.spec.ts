@@ -3274,10 +3274,11 @@ test.describe('an exported overlay, hidden and shown again', () => {
     expect(left[left.length - 1]).toBe(0);
     expect(part(left), 'a missed Stop behind it leaves').toBeGreaterThan(10);
     expect([...new Set(await away([['play', 6_500], ['event', 6_000, goal], ['stop', 5_500]]))], 'taken, scored and out again').toEqual([0]);
-    // On air by NoaCG Bridge, which this log knows nothing of: it leaves with its exit too.
-    await out.view.evaluate(() => { const w = window as unknown as W & { noacgRelay: { took(m: object): void } }; w.noacgRelay.took({ t: 'play' }); w.play(); });
+    // Put up by something else than the relay (NoaCG Bridge, a panel, a playout server, autoplay): it
+    // leaves with its exit too.
+    await out.view.evaluate(() => (window as unknown as W).play());
     await expect.poll(out.card).toBe(1);
-    expect(part(await away([['event', 6_000, goal], ['stop', 5_500]])), 'taken by the Bridge').toBeGreaterThan(10);
+    expect(part(await away([['event', 6_000, goal], ['stop', 5_500]])), 'put up by something else').toBeGreaterThan(10);
     const back = await away([['play', 6_000]]);
     expect(back[back.length - 1]).toBe(1);
     expect(part(back), 'a missed Play enters').toBeGreaterThan(10);

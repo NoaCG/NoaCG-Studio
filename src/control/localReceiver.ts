@@ -125,8 +125,7 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
     },
     // A Bridge message about to be applied: what it writes is part of the picture a refit sends.
     took: function (m) {
-      if (!gate.answered) gate.early = true;
-      noted(m);${looks ? `
+      if (!gate.answered) gate.early = true;${looks ? `
       if (m && m.t === 'update') given(m.data);
       else if (m && m.t === 'event') keepPayloads();` : ''}
     }
@@ -143,11 +142,6 @@ ${looks ? `
   }
 ` : ''}
 ${applyMessageJs(looks)}
-  // Is this graphic up, whoever put it there: this log, the one before it, or NoaCG Bridge.
-  var up = false;
-  function noted(m) { if (m && (m.t === 'play' || m.t === 'snap')) up = true; else if (m && m.t === 'stop') up = false; }
-  var applied = apply;
-  apply = function (m) { noted(m); applied(m); };
 
   var cursor = null;
   var polling = false;
@@ -230,7 +224,7 @@ ${applyMessageJs(looks)}
     if (!n) return 0;
     while (n < items.length && items[n].cmd.cmd === 'update') n++;
     // Off air before and after: it is not drawn, so its Stop keeps its time too.
-    for (var i = items.length - 1; i >= 0 && !up; i--) {
+    for (var i = items.length - 1; i >= 0 && !window.noacgHiddenPage.up(); i--) {
       if (items[i].cmd.cmd === 'stop') return items.length;
       if (items[i].cmd.cmd === 'play' || items[i].cmd.cmd === 'snap') break;
     }

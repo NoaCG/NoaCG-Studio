@@ -977,7 +977,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // and for a value the template throws on, which costs only itself after a reload (issue #4647), and for an
     // old goal, which a page that could not reach its relay does not play (issue #5017).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '7087474d3891cde73ed9fe5be75320ee5c16959111f1c7d01dba7271d1e2f466');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '17ab86a672d7d01a29037d581ffc36a9f1b870de694fd7b4142ad193dad5f783');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
