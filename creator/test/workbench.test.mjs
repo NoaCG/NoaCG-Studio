@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cutShort, lastOn } from '../app/ui/ends.mjs';
 import { AgentSession, modelsIn, firstModel } from '../src/session.mjs';
 import { Stage } from '../src/stage.mjs';
 import { foundIn, Workbench } from '../src/workbench.mjs';
@@ -479,7 +480,8 @@ test('a message written while the agent works goes out afterwards, unless it is 
   await bench.send('Four');
   await third;
   const said = (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
-  assert.deepEqual(said, ['Explain in about', 'Three', 'Two', 'Four']);
+  assert.deepEqual(said, ['Explain in about', 'Three', 'Four'], 'and neither is a later message that went well');
+  assert.deepEqual((await bench.view()).later.map(({ text, held }) => [text, held]), [['Two', true]]);
 });
 
 test('two messages sent one after the other stay in their order, however long the first takes to get ready', async () => {
@@ -492,18 +494,67 @@ test('two messages sent one after the other stay in their order, however long th
   assert.deepEqual((await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['First', 'Second']);
 });
 
-test('a message written after a stop goes out by itself, before what waited', async () => {
+test('a message written after a stop goes out by itself, and what waited goes only when the person sends it', async () => {
   await open();
   const first = bench.send('Explain in about');
   await until(async () => (await bench.view()).state === 'working');
-  await bench.send('Before');
+  for (const text of ['Before', 'And', 'Last']) await bench.send(text);
+  assert.deepEqual((await bench.view()).later.map(({ held }) => held), [false, false, false]);
   const stopped = bench.stop();
   await bench.send('Instead');
   await stopped;
   await first;
-  const { entries, later } = await bench.view();
-  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['Explain in about', 'Instead', 'Before']);
-  assert.deepEqual(later, []);
+  const said = async () => (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  assert.deepEqual(await said(), ['Explain in about', 'Instead']);
+  const { later, runs } = await bench.view();
+  assert.deepEqual([later.map(({ text, held }) => [text, held]), runs[0].later], [[['Before', true], ['And', true], ['Last', true]], 0]);
+  // One that is sent while the agent works goes when its turn comes. The others stay.
+  const again = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.sendWaiting(later[1].id);
+  assert.deepEqual((await bench.view()).later.map(({ held }) => held), [true, false, true]);
+  const stops = bench.stop();
+  assert.deepEqual((await bench.view()).later.map(({ held }) => held), [true, true, true], 'a second stop holds it again');
+  await Promise.all([stops, again]);
+  await bench.sendWaiting(later[1].id);
+  assert.deepEqual([(await said()).at(-1), (await bench.view()).later.map(({ text }) => text)], ['And', ['Before', 'Last']]);
+});
+
+test('what waits stays after a fault and after a new start, and a stop does not wait for the disk', async () => {
+  const id = await open();
+  const said = async () => (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  const waits = async () => (await bench.view()).later.map(({ text, held }) => [text, held]);
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('Red');
+  const back = fullDisk();
+  try { await bench.stop(); } finally { back(); }
+  await first;
+  assert.deepEqual(await waits(), [['Red', true]]);
+  await bench.end();
+  bench = make();
+  let session;
+  const { connect } = bench;
+  bench.connect = async (request) => { session = await connect(request); return session; };
+  await bench.findAgents();
+  await bench.open(id);
+  await bench.send('Hello');
+  assert.deepEqual([await said(), await waits()], [['Explain in about', 'Hello'], [['Red', true]]]);
+  // The program of the agent ends in the middle.
+  const lost = bench.send('Explain in about 1500 words');
+  await until(async () => (await bench.view()).entries.at(-1).type === 'agent');
+  await bench.send('Green');
+  await session.kill();
+  await lost;
+  await bench.send('Hello');
+  assert.deepEqual([await said(), await waits()], [['Explain in about', 'Hello', 'Explain in about 1500 words', 'Hello'], [['Red', true], ['Green', true]]]);
+  // A project that nobody looks at goes on with its own.
+  const works = bench.send('Hello');
+  await bench.send('Blue');
+  await bench.close();
+  await works;
+  await bench.open(id);
+  assert.deepEqual([(await said()).slice(-2), (await waits()).length], [['Hello', 'Blue'], 2]);
 });
 
 test('a message is not lost when Creator is closed just then, and a waiting one is sent by hand', async () => {
@@ -870,6 +921,66 @@ test('a version that takes the place of the original takes its cues along', asyn
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...was, cues: [{ ...was.cues[0], graphic: 'Strap calm' }] });
   await bench.undo();
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), was);
+});
+
+test('a stop holds what was sent right before it, and one of long ago holds nothing', async () => {
+  const id = await open();
+  const said = async () => (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  const waits = async () => (await bench.view()).later.map(({ text, held }) => [text, held]);
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  // Still on its way, as with a large picture beside it.
+  const { take } = bench.own;
+  let read;
+  bench.own.take = async (...of) => { await new Promise((resolve) => { read = resolve; }); return take.apply(bench.own, of); };
+  const second = bench.send('Second');
+  await until(() => read);
+  await bench.stop();
+  bench.own.take = take;
+  read();
+  await Promise.all([first, second]);
+  assert.deepEqual([await said(), await waits()], [['Explain in about'], [['Second', true]]]);
+  // The models of an agent are asked for: that is no answer, and what is written meanwhile goes.
+  await bench.close();
+  await bench.open(id);
+  const third = bench.send('Third');
+  await bench.send('Fourth');
+  await third;
+  assert.deepEqual([(await said()).slice(1), await waits()], [['Third', 'Fourth'], [['Second', true]]]);
+});
+
+test('a graphic that was left on a full disk counts as unfinished until a message changes it', async () => {
+  const entries = [{ type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap'], kept: 'a' }, { type: 'done', agent: 'codex', end: 'stopped' }, { type: 'trouble' }];
+  const why = (name) => { const last = lastOn({ entries, steps: ['a', 'b'] }, name); return last && cutShort(last, 'Codex'); };
+  assert.equal(why('strap'), 'It was stopped');
+  entries.push({ type: 'done', agent: 'codex', end: 'end_turn', changed: [] });
+  assert.equal(why('strap'), 'It was stopped');
+  entries.push({ type: 'done', agent: 'codex', end: 'end_turn', changed: ['strap'], kept: 'b' });
+  assert.deepEqual([why('strap'), why('clock')], [null, 'It was stopped']);
+});
+
+test('how the work on a version ended goes with it when it is chosen, and back with its undo', async () => {
+  const id = await open();
+  for (const n of [1, 2]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  await answerAll(bench.send('Write strap-version-1/index.html: <b>one</b>'));
+  await answerAll(bench.send('Write strap-version-2/index.html: <b>two</b>'));
+  const ends = async (...names) => { const view = await bench.view(); return names.map((name) => { const last = lastOn(view, name); return last && cutShort(last, 'Codex'); }); };
+  const stopped = (await bench.view()).entries.findLast(({ type }) => type === 'done');
+  stopped.end = 'stopped';
+  assert.deepEqual(await ends('strap', 'strap-version-1', 'strap-version-2'), [null, null, 'It was stopped']);
+  await bench.keepVersion('strap-version-2');
+  assert.deepEqual(await ends('strap'), ['It was stopped']);
+  await bench.undo();
+  assert.deepEqual(await ends('strap', 'strap-version-1', 'strap-version-2'), [null, null, 'It was stopped']);
+  await bench.redo();
+  // It is kept with the conversation.
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual(await ends('strap'), ['It was stopped']);
+  await answerAll(bench.send('Write strap/index.html: <b>whole</b>'));
+  assert.deepEqual(await ends('strap'), [null]);
+  await bench.undo();
+  assert.deepEqual(await ends('strap'), ['It was stopped'], 'the message that finished it was taken back');
 });
 
 test('one of three versions is kept under the name they share, as one step of undo', async () => {

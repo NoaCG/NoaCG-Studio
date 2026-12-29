@@ -807,6 +807,16 @@ export function ografHost(opts: OgrafHostOptions): string {
   return ografHostDocument(opts);
 }
 
+// ── A Photoshop file as a layered SVG (`noacg psd`) ─────────────────────────
+// Loaded when asked for: the package that reads the file lives in a worker of its own.
+
+const loadPsd = () => import('../assets/psd');
+export const psdInput = async (): Promise<void> => (await loadPsd()).openInput();
+export const psdStructure = async (timeoutMs: number) => (await loadPsd()).structure(timeoutMs);
+export const psdConvert = async (artboard: string | null, timeoutMs: number) => (await loadPsd()).convert(artboard ?? undefined, timeoutMs);
+export const psdPicturePart = async (from: number, to: number): Promise<string> => (await loadPsd()).picturePart(from, to);
+export const psdCompare = async (shots: Parameters<typeof import('../assets/psd').compare>[0]) => (await loadPsd()).compare(shots);
+
 /** Everything the page installs on `window.noacgBridge`. */
 export const bridgeApi = {
   BRIDGE_CHANNEL,
@@ -835,6 +845,11 @@ export const bridgeApi = {
   rundownTakes,
   sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),
   communityCheck,
+  psdInput,
+  psdStructure,
+  psdConvert,
+  psdPicturePart,
+  psdCompare,
   ografHost,
   hostTagFor,
 };

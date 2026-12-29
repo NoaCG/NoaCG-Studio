@@ -77,7 +77,7 @@ function drawHeld({ list: those, key, goes, repair, make: rest, torn = [], later
 
 /** The answer to an adding was lost. Until it is known, this project adds nothing else. */
 function drawUnconfirmed({ production, library, asks, error }) {
-  by('studiowhere').hidden = true;
+  by('account').hidden = by('studiowhere').hidden = true;
   const settled = async (...what) => {
     const mine = asked += 1;
     say(line('One moment…', { class: 'now' }));
@@ -92,10 +92,13 @@ function drawUnconfirmed({ production, library, asks, error }) {
     line(`Studio has not confirmed the last adding, to ${library ? 'your graphics' : `“${production}”`}.`, { class: 'bad' }),
     error && line(error, { class: 'dim' }),
     asks && line('Creator cannot find out. Look in Studio whether the graphics are there.'),
-    asks ? row(action('Open Studio', () => act('lookinstudio')), action('It is there', () => settled('looked', true), false), action('It is not there', () => settled('looked', false), false))
+    asks ? row(action('Open Studio', () => act('lookinstudio')), action('It is there', () => settled('looked', true), false), action('It is not there', () => settled('looked', false), false), error && action('Check again', () => settled('settle'), false), error && action('Sign in again', signIn, false))
       : row(action('Check again', () => settled('settle')), error && action('Sign in again', signIn, false)),
   );
 }
+
+/** What an agent left in the middle can be added, but nobody may take it for finished. */
+const drawShort = (short = []) => short.map(({ title, why }) => line(`“${title}” is not finished. ${why}`, { class: 'bad' }));
 
 const PART = { pins: 'the pinned cues', data: 'the shared values', order: 'the order' };
 /** What a production that is there has of the running order, and what it does not get from here. */
@@ -157,8 +160,9 @@ async function drawBefore() {
   if (!told) return say();
   if (!told.show) return drawPlan(told);
   const known = asks.where.kind !== 'new';
-  const { show, key, without: gone = [] } = told;
+  const { show, key, short, without: gone = [] } = told;
   say(
+    drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     bothShapes(),
     madeElsewhere(),
@@ -171,10 +175,11 @@ async function drawBefore() {
 
 const day = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 /** What goes to the person's own graphics. Nobody has to be asked before the press: this is all of it. */
-function drawLibrary({ id, library, typed = [], without: gone = [] }, changed) {
+function drawLibrary({ id, library, typed = [], short, without: gone = [] }, changed) {
   const more = library.filter(({ goes }) => goes).length > 1;
   say(
     changed && line(changed, { class: 'bad' }),
+    drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     madeElsewhere(),
     make('ul', {}, library.map(({ name, title, state, at, goes }) => make('li', { class: goes ? '' : 'dim' }, make('span', { title }, title), state === 'there' && make('small', {}, `Added on ${day(at)}`),
@@ -210,7 +215,7 @@ const isPlain = ({ id, plan, ask, error, asSeen, leftOut, lost = [], typed = [],
 
 /** What Studio says to it, before anything there changes. */
 function drawPlan(told, changed = told.changed) {
-  const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [], still = [] } = told;
+  const { id, plan, ask, error, reason, repair, leftOut, held, unconfirmed, there: taken, several, library, show, renamed = [], without: gone = [], lost = [], typed = [], follow = [], still = [], short, meant = [] } = told;
   if (unconfirmed) return drawUnconfirmed(unconfirmed);
   if (taken) return drawThere(taken);
   if (several) return drawSeveral(several);
@@ -232,6 +237,7 @@ function drawPlan(told, changed = told.changed) {
   const again = action('Add again', () => look('add'), false);
   say(
     changed && line(changed, { class: 'bad' }),
+    drawShort(short),
     gone.length > 0 && line(`Without ${named(gone)}`, { class: 'bad' }),
     bothShapes(),
     madeElsewhere(),
@@ -242,6 +248,7 @@ function drawPlan(told, changed = told.changed) {
     place && line(`${place} in the rundown`, { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
     lost.map((one) => line(`“${one.graphic}” loses ${list(one.fields)}, and what the cues say in ${one.fields.length > 1 ? 'them' : 'it'} no longer shows`, { class: 'bad' })),
+    meant.map(({ text }) => line(text, { class: 'bad' })),
     plan.cuesLeftOut > 0 && !known && line(`${plan.cuesLeftOut === 1 ? 'One cue is' : `${plan.cuesLeftOut} cues are`} not added, because ${plan.cuesLeftOut === 1 ? 'its graphic is' : 'their graphics are'} there already`),
     graphics.filter((one) => one.askedLayer !== undefined).map((one) => line(`“${one.poolName}” stays on layer ${one.layer}`, { class: 'dim' })),
     left.length > 0 && line(`Not added, since the rundown is there already: ${left.join(', ').toLowerCase()}`),
@@ -289,10 +296,11 @@ async function look(repeat, changed, seen, only) {
 /** @param {string} id of the plan that is shown */
 async function add(id, isNew) {
   const mine = asked += 1;
-  by('studiowhere').disabled = true;
+  const other = [by('studiowhere'), ...by('account').querySelectorAll('button')];
+  for (const one of other) one.disabled = true;
   say(line('Adding…', { class: 'now' }));
   const result = await act('addtostudio', id);
-  by('studiowhere').disabled = false;
+  for (const one of other) one.disabled = false;
   if (mine !== asked) return;
   if (result?.again) return look(undefined, result.error);
   drawResult(result, isNew);
@@ -300,7 +308,7 @@ async function add(id, isNew) {
 
 function drawResult(result, isNew) {
   if (typeof result?.unconfirmed === 'object') return drawUnconfirmed(result.unconfirmed);
-  if (result?.done) return say(line(`Updated: ${list(result.done)}`), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
+  if (result?.done) return say(line(`Updated: ${list(result.done)}`), (result.notes ?? []).map((note) => line(note)), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => (where ? look() : opened()), false));
   say(line(result.message), ...(result.notes ?? []).map((note) => line(note)),
     result.leftToDo?.length > 0 && line('Left to do in Studio:'),
@@ -317,17 +325,29 @@ async function finish(left) {
   const plan = await act('plan', question('update'));
   if (mine !== asked) return;
   if (!plan) return say();
-  if (plan.id && !plan.error && !plan.lost?.length && !plan.renamed && plan.plan.graphics.every((one) => one.action === 'keep' || left.includes(one.poolName))) return add(plan.id, false);
+  if (plan.id && !plan.error && !plan.lost?.length && !plan.meant && !plan.renamed && plan.plan.graphics.every((one) => one.action === 'keep' || left.includes(one.poolName))) return add(plan.id, false);
   drawPlan(plan);
 }
 
-async function signIn() {
+/** @param {boolean} [change] to another account, while one is signed in */
+async function signIn(change = false) {
   const mine = asked += 1;
   by('signed').textContent = '';
-  say(line('Go on in your browser…', { class: 'now' }), make('div', { class: 'row' }, action('Open the page again', () => act('signinpage'), false)));
-  const result = await act('signinstudio');
+  forget();
+  say(line('Go on in your browser…', { class: 'now' }), change === true && line('To use another account, sign out of NoaCG Studio in your browser first.'), make('div', { class: 'row' }, action('Open the page again', () => act('signinpage'), false)));
+  const result = await act('signinstudio', change === true);
   if (mine !== asked) return;
-  by('signed').textContent = result?.signedIn ? 'Signed in' : 'The sign-in was not finished.';
+  by('signed').textContent = result?.signedIn ? '' : 'The sign-in was not finished.';
+  await opened();
+}
+
+async function signOut() {
+  const mine = asked += 1;
+  forget();
+  say(line('One moment…', { class: 'now' }));
+  const result = await act('signoutstudio');
+  if (mine !== asked) return;
+  by('signed').textContent = !result ? '' : !result.ok ? 'You could not be signed out.' : result.confirmed ? 'Signed out' : 'Signed out here. NoaCG Studio did not confirm it, so look there in Settings, Account, Agent access.';
   await opened();
 }
 
@@ -341,14 +361,17 @@ async function opened() {
   if (mine !== asked) return;
   // What waits is known on this computer, and it comes before everything else.
   if (went?.unconfirmed) return drawUnconfirmed(went.unconfirmed);
-  await drawWhere(await account, went?.last ?? null, mine);
+  const who = await account;
+  if (mine !== asked) return;
+  // Where they went last is said only for the account that they went to.
+  await drawWhere(who, (await act('wentlast', upright))?.last ?? null, mine);
 }
 
 /** What a person chose, the list and the plan do not outlive the project, the shape or the account. */
 function forget() {
   [where, last, without, here] = [null, null, null, false];
   listing += 1;
-  by('studiowhere').hidden = by('studioname').hidden = by('rundowns').hidden = true;
+  by('account').hidden = by('studiowhere').hidden = by('studioname').hidden = by('rundowns').hidden = true;
   by('rundowns').replaceChildren();
 }
 
@@ -356,6 +379,12 @@ async function drawWhere(account, went, mine) {
   if (mine !== asked) return;
   if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
   if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them.'), make('div', { class: 'row' }, action('Sign in', signIn)));
+  const whose = by('account');
+  whose.hidden = false;
+  whose.querySelector('span').textContent = account.address ? `Signed in as ${account.address}` : 'Signed in';
+  whose.querySelector('span').title = account.address ?? '';
+  for (const button of whose.querySelectorAll('button')) button.disabled = Boolean(account.waits);
+  whose.querySelector('small').textContent = account.waits ? `Studio has not confirmed an adding from “${account.waits}” yet` : '';
   last = went;
   by('studiowhere').hidden = false;
   by('wentlast').hidden = !last;
@@ -531,6 +560,8 @@ export function startStudio(ask) {
   for (const input of by('studiowhere').querySelectorAll('input[type=radio]')) input.addEventListener('click', () => {
     if (input.value === 'another') { if (where?.kind !== 'another' || by('rundowns').hidden) { choose('another'); void fetchRundowns(); } } else if (where?.kind !== input.value) choose(input.value);
   });
+  by('otheraccount').addEventListener('click', () => signIn(true));
+  by('signout').addEventListener('click', signOut);
   by('production').addEventListener('input', () => { asked += 1; say(); });
   const typed = () => { if (!by('studioplan').childElementCount) void drawBefore(); };
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });

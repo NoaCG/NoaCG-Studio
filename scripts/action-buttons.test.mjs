@@ -1,4 +1,4 @@
-// guards: src/control/actionButtons.ts, src/components/home/CueActions.tsx, src/control/productionControllerHtml.ts, src/control/controlWords.ts
+// guards: src/control/actionButtons.ts, src/control/controlModel.ts, src/components/home/CueActions.tsx, src/control/productionControllerHtml.ts, src/control/controlWords.ts
 //
 // ONE ⚡ BUTTON MODEL (#1727 item 1): the production page (home/CueActions.tsx `actionButtonFor`)
 // and the exported controller (productionControllerHtml.ts) draw a graphic's ⚡ buttons and pick
@@ -18,8 +18,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import './lib/tsResolve.mjs';
 
 const mod = await import('../src/control/actionButtons.ts');
+const { eventOpeners, openerOf } = await import('../src/control/controlModel.ts');
 
 /** The page script as the controller declares it: the made model, read out of a bare context. */
 const fromPageJs = (js) => {
@@ -50,6 +52,24 @@ const builds = [
   ['the page script', fromPageJs(mod.ACTION_BUTTONS_PAGE_JS)],
   ['the built page script', fromPageJs(emitted.ACTION_BUTTONS_PAGE_JS)],
 ];
+
+test('the press a greyed button waits for is read off the graphic, and only when it is one press', () => {
+  const pack = (name) => JSON.parse(readFileSync(new URL(`../public/packs/${name}.noacgpack.json`, import.meta.url), 'utf8')).graphics.find((g) => g.name === 'Score and clock').js;
+  const soccer = eventOpeners(pack('home-ground'));
+  const waits = (event, clock) => openerOf(soccer, event, { groups: { main: 'onair', clock } });
+  for (const event of ['halfTime', 'secondHalf', 'fullTime', 'extraTime', 'extraSecond']) assert.equal(waits(event, 'running'), 'clockStop', event);
+  // Two presses away, already open, its own opposite, or nothing known yet: none is named.
+  assert.equal(waits('halfTime', 'armed'), undefined);
+  assert.equal(waits('halfTime', 'stopped'), undefined);
+  assert.equal(waits('clockStop', 'stopped'), undefined);
+  assert.equal(waits('goal1', 'running'), undefined);
+  assert.equal(openerOf(soccer, 'halfTime', null), undefined);
+  const basketball = eventOpeners(pack('full-court'));
+  assert.equal(openerOf(basketball, 'halfTime', { groups: { clock: 'running' } }), 'clockStop');
+  // At the break only Undo break leads on, and it would take HT off the air.
+  assert.deepEqual(Object.values(basketball).filter((groups) => 'break' in groups.clock), []);
+  assert.deepEqual(eventOpeners(''), {});
+});
 
 test('the built module carries the same page script, minified', () => {
   assert.match(emitted.ACTION_BUTTONS_PAGE_JS, /^var actionButtons = \(/);
@@ -94,6 +114,12 @@ for (const [name, model] of builds) {
       [at(goal, { legal: () => false }).title, at(goal, { legal: () => false }).disabled],
       ['Goal A does nothing from where the graphic is now, so it is greyed out', true],
     );
+    // The one press that opens the way is named (#5023), never on a button that can be pressed.
+    const waits = { first: (e) => (e === 'goalA' ? 'Stop clock' : undefined) };
+    assert.equal(at(goal, { legal: () => false, ...waits }).title, 'Press Stop clock first. Goal A waits for it.');
+    assert.equal(at(select, { legal: () => false, ...waits }).title, 'Select does nothing from where the graphic is now, so it is greyed out');
+    assert.equal(at(goal, waits).title, at(goal).title);
+    assert.equal(at(goal, { live: false, legal: () => false, ...waits }).title, 'The graphic is not on air. Take the cue first.');
     // Off air but pressable (the controller's editor, #2117): enabled, worded as a press.
     assert.deepEqual([at(goal, { live: false, offAir: true }).disabled, at(goal, { live: false, offAir: true }).title], [false, at(goal).title]);
     const shown = at(select, { showing: (e) => e === 'select' });
