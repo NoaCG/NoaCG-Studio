@@ -310,13 +310,13 @@ async function add(id, isNew) {
   say(line('Adding…', { class: 'now' }));
   const result = await act('addtostudio', id);
   for (const one of other) one.disabled = false;
+  if (result?.ok) used('studio');
   if (mine !== asked) return;
   if (result?.again) return look(undefined, result.error);
   drawResult(result, isNew);
 }
 
 function drawResult(result, isNew) {
-  if (result?.ok) used('studio');
   if (typeof result?.unconfirmed === 'object') return drawUnconfirmed(result.unconfirmed);
   if (result?.done) return say(line(`Updated: ${list(result.done)}`), (result.notes ?? []).map((note) => line(note)), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => (where ? look() : opened()), false));
@@ -461,7 +461,7 @@ let told = null; // what came of the last one, and of which graphic
 let drew = null; // what was being drawn when the page was drawn last
 const chosen = () => graphic ?? ours()[0];
 const which = () => `${view.project?.id} ${chosen()?.name}`;
-const isDrawn = () => view.drawing?.graphic === chosen()?.name;
+const isDrawn = () => Boolean(view.drawing) && `${view.drawing.project} ${view.drawing.graphic}` === which();
 
 /** Draws one part of the form again, with the keyboard where it was: on the button with this id. */
 function redraw(place, children) {
@@ -517,7 +517,8 @@ const can = (place) => {
 function first() {
   if (view.unsettled) return 'studio';
   if (can('stinger') && hasNews()) return 'stinger';
-  if (can(view.place) && (view.place !== 'studio' || ours().length)) return view.place;
+  const place = can(view.place) ? view.place : 'studio';
+  if (place !== 'studio' || ours().length) return place;
   return graphic?.elsewhere ? 'asitcame' : 'studio';
 }
 
@@ -528,9 +529,12 @@ async function openFirst() {
   // Whether this graphic can be a stinger is asked anew, and only one that wants its place waits for the answer.
   const about = stings();
   if (view.place === 'stinger' || hasNews()) await about;
-  if (!by('studio').matches(':popover-open')) return;
+  // The person can have chosen one in the meantime, or closed the panel.
+  if (!by('studio').matches(':popover-open') || opens()) return;
   openPlace(first());
-  if (told) delete told.short;
+  // What went well needs no reading. What did not waits until its place was open.
+  if (told?.saved) delete told.short;
+  drawProgress();
 }
 
 function drawSide() {
@@ -544,8 +548,9 @@ function drawProgress() {
   const place = by('drawing');
   const [text, stop] = place.children;
   const open = by('studio').matches(':popover-open');
-  // What came of it belongs to its project, and waits there.
-  const said = told?.project === view.project?.id ? told?.short : null;
+  if (open && opens() === 'stinger' && told?.of === which()) delete told.short;
+  // What came of it belongs to its project, and waits there as long as its graphic is there.
+  const said = told?.project === view.project?.id && view.graphics.some(({ name }) => told.of === `${told.project} ${name}`) ? told.short : null;
   place.hidden = !view.drawing && (open || !said);
   stop.hidden = !view.drawing;
   const words = view.drawing ? drawingNow() : said ?? '';
@@ -586,9 +591,10 @@ async function stings() {
   const got = chosen() ? await act('stings', chosen().name) : null;
   if (of !== which()) return;
   sting = got && { ...got, of };
-  // What was wrong is said only until the graphic is another one.
-  if (told?.of === of && told.errors && told.changes !== chosen().changes) told = null;
+  // What was wrong is said only until the graphic is another one, or no transition any more.
+  if (told?.of === of && (!got || (told.errors && told.changes !== chosen().changes))) told = null;
   drawSting();
+  drawProgress();
 }
 
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
@@ -597,17 +603,17 @@ export function startStudio(ask) {
   const list = by('studio');
   startPlaces((place) => {
     by('saved').textContent = '';
+    drawProgress();
     // Nobody who only wants a file is told to sign in, and Studio is not asked for them either.
     if (place !== 'studio' || asking) return;
     asking = true;
     void opened();
   });
   // The choice is not there from the first moment, only once it is known who is signed in.
-  list.addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') forget(); });
+  list.addEventListener('beforetoggle', ({ newState }) => { if (newState !== 'open') return; forget(); asking = false; openPlace(null); });
   list.addEventListener('toggle', ({ newState }) => {
     by('signed').textContent = '';
-    asking = false;
-    if (newState !== 'open') { asked += 1; return; }
+    if (newState !== 'open') { asked += 1; drawProgress(); return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
     void drawWayOut(graphic);

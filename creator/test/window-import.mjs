@@ -53,8 +53,8 @@ async function goesOut(button, how, name = 'out.zip') {
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, file);
   await window.click('#tostudio');
   await window.click('#to-asitcame');
-  await until(() => window.innerText('#asitcame'), `${button}\n${how}`);
-  assert.deepEqual(await Promise.all(['#to-still', '#to-ograf', '#to-casparcg', '#to-spx'].map((one) => window.isVisible(one))), [false, false, false]);
+  await until(async () => [await window.innerText('[data-place=asitcame] h3'), await window.innerText('#asitwas')].join('\n'), `${button}\n${how}`);
+  assert.deepEqual(await Promise.all(['#to-still', '#to-ograf', '#to-casparcg', '#to-spx'].map((one) => window.isVisible(one))), [false, false, false, false]);
   await see(`out ${button}, ${how.slice(0, 7)}`);
   await window.click('#asitcame');
   await window.waitForSelector(`#saved:has-text("Saved as ${name}")`);
@@ -147,7 +147,7 @@ async function straps() {
   await window.evaluate(() => document.activeElement.blur());
   await window.keyboard.press('Space');
   await until(() => onPicture('#strap').evaluate((one) => one.classList.contains('on')), true);
-  assert.deepEqual(await goesOut('Export this SPX template', 'As it came'), bytes, 'byte for byte');
+  assert.deepEqual(await goesOut('SPX template', 'As it came'), bytes, 'byte for byte');
 
   // An agent's change loads it again, with what was typed.
   const [name] = fs.readdirSync(project).filter((one) => one.startsWith('harbour'));
@@ -157,7 +157,7 @@ async function straps() {
   await until(() => onPicture('#strap').evaluate((one) => [...one.classList].sort().join(' ')), 'on right');
   await see('3 SPX changed');
   assert.equal(await window.isDisabled('#auto'), true);
-  const { files } = await JSZip.loadAsync(await goesOut('Export this SPX template', 'Changed: harbour/css/strap.css'));
+  const { files } = await JSZip.loadAsync(await goesOut('SPX template', 'Changed: harbour/css/strap.css'));
   assert.deepEqual(Object.keys(files).sort(), Object.keys(STRAP).sort());
 }
 
@@ -179,7 +179,7 @@ async function tides() {
   // An action can be called like a button of Creator's.
   await press('Alarm');
   await until(() => onPicture('b').innerText(), 'Action Play');
-  await goesOut('Export this OGraf graphic', 'As it came');
+  await goesOut('OGraf graphic', 'As it came');
   // What was typed for the other one still stands in its field.
   await window.click('#strip button:has-text("Harbour")');
   await until(() => window.inputValue('#outsidefields label:has-text("Name") input'), 'Eero <Salo>');
@@ -229,13 +229,13 @@ async function pages() {
   await on(true);
   assert.equal(await onPicture('#f0').innerText(), 'Eero & "Aino"');
   await see('5 page');
-  assert.deepEqual(await goesOut('Export this HTML template', 'As it came', 'out.html'), bytes, 'byte for byte');
+  assert.deepEqual(await goesOut('HTML template', 'As it came', 'out.html'), bytes, 'byte for byte');
   const [name] = fs.readdirSync(project).filter((one) => one.startsWith('bug'));
   await say(`Write ${name}/bug.html: ${page.replace('#036', '#630').replaceAll(/\n\s*/g, ' ')}`);
   await idle();
   await until(() => onPicture('#box').evaluate((one) => getComputedStyle(one).backgroundColor), 'rgb(102, 51, 0)');
   await until(() => onPicture('#f0').innerText(), 'Eero & "Aino"');
-  assert.match(String(await goesOut('Export this HTML template', 'Changed: bug.html', 'out.html')), /^<!doctype html>[^]*#630[^]*<\/html>\s*$/);
+  assert.match(String(await goesOut('HTML template', 'Changed: bug.html', 'out.html')), /^<!doctype html>[^]*#630[^]*<\/html>\s*$/);
   await window.click('#undo');
   await goes();
 
@@ -463,6 +463,7 @@ async function mixed() {
   await until(() => window.isVisible('#side'), true);
   assert.equal(await window.isVisible('#outside'), false);
   await window.click('#tostudio');
+  await window.click('#to-studio');
   await window.click('#studioplan button:has-text("Sign in")');
   await window.waitForSelector('#studioplan:has-text("Not added, because they were made elsewhere: “Harbour strap” and “Tide board”")');
   await see('8 Add to Studio');

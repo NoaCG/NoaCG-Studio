@@ -81,9 +81,11 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
   const pendingOf = (project) => project?.[REMEMBERED.pending] ?? null;
+  /** An adding waits for its end, or none does any more. The page hears of it: "Export" opens there. */
+  const waits = async (id, sending) => { await bench.rememberFor(id, { [REMEMBERED.pending]: sending }); onChange(); };
   /** Keeps what is being sent with its project. `last` stays right when that project is closed in the meantime. */
   const keeper = (id, last = null) => {
-    const kept = { last, keep: (sending) => { kept.last = sending; return bench.rememberFor(id, { [REMEMBERED.pending]: sending }); } };
+    const kept = { last, keep: (sending) => { kept.last = sending; return waits(id, sending); } };
     return kept;
   };
 
@@ -443,7 +445,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     /** Before the window closes. */
     end: () => drawing?.stop.abort(),
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, unsettled: Boolean(bench.project && pendingOf(bench.project)), spx, drawing: drawing && { graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
+    also: () => ({ studio: able, unsettled: Boolean(bench.project && pendingOf(bench.project)), spx, drawing: drawing && { project: drawing.project, graphic: drawing.graphic, title: drawing.title, frames: drawing.frames }, inStudio: inStudio(bench.project, false, whose), uprightInStudio: inStudio(bench.project, true, whose) }),
     actions: {
       /** Who is signed in. The address goes to the panel of “Export” and nowhere else. `waits`: the project whose
        *  adding has no answer yet, so the account stays until it has one. */
@@ -551,7 +553,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
           const sending = pendingOf(project);
           if (!sending) return { ok: false, none: true };
           if (there === true) return ended(project.id, project, sending.what.upright === true, await studio.found(sending), { last: sending });
-          await bench.rememberFor(project.id, { [REMEMBERED.pending]: null });
+          await waits(project.id, null);
           await studio.forget(sending);
           return { ok: false, none: true };
         });
@@ -619,7 +621,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const from = path.relative(home, there);
         if (from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from)) throw new Error('Save the movie outside the project’s folder.');
         const [heardNow, own] = [soundOf(graphic), await bench.valuesOf(String(graphic)).catch(() => null)];
-        const mine = { graphic: String(graphic), title, frames: 0, stop: new AbortController() };
+        const mine = { project: id, graphic: String(graphic), title, frames: 0, stop: new AbortController() };
         drawing = mine;
         onChange();
         try {

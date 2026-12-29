@@ -17,6 +17,7 @@ let goes; // what studio.mjs does when another place opens
 
 export const opens = () => place;
 
+/** @param {string|null} name null for none: the panel does not open with what it showed the last time */
 export function openPlace(name) {
   place = name;
   for (const tab of by('places').children) {
@@ -26,7 +27,7 @@ export function openPlace(name) {
     tab.tabIndex = now ? 0 : -1;
   }
   for (const section of by('place').querySelectorAll('section')) section.hidden = section.dataset.place !== name;
-  by('place').setAttribute('aria-labelledby', `to-${name}`);
+  if (name) by('place').setAttribute('aria-labelledby', `to-${name}`);
   by('place').scrollTop = 0;
   goes(name);
 }

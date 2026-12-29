@@ -62,7 +62,7 @@ async function ranking() {
   assert.deepEqual([await box(0, 0).inputValue(), await itself.isChecked()], ['Ash', true]);
   await see('6d a ranking on air');
   // The scores that were typed are in the cue that goes to Studio.
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.fill('#production', 'Points night');
   await window.press('#production', 'Enter');
   await window.click('#studioplan button:has-text("Add to Studio")');
@@ -187,7 +187,7 @@ async function versions() {
   await window.waitForSelector('#strip .all:has-text("Both together")');
   await see('6a versions');
   // They are not put in a production before one is chosen.
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.waitForSelector('#studioplan:has-text("Choose one of the versions first")');
   await window.keyboard.press('Escape');
   await choose.click();
@@ -310,19 +310,19 @@ async function upright() {
   assert.equal(await window.locator('#strip .all').count(), 0);
   await window.waitForTimeout(3000);
   await see('7a upright');
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   assert.match(await window.inputValue('#production'), / upright$/);
   // An empty canvas is of no shape, so the shape of before stays, and what was typed with it.
   await window.fill('#production', 'My upright show');
   await window.keyboard.press('Escape');
   await window.click('#another');
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   assert.equal(await window.inputValue('#production'), 'My upright show');
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Reporter upright")');
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   await see('7b upright to studio');
   // Somebody new learns how it gets on air.
@@ -332,7 +332,7 @@ async function upright() {
   // The wide ones cannot go to the same rundown.
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Reporter"):not(:has-text("upright"))');
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.waitForSelector('#studioplan :text("Only the wide graphics")');
   await window.click('#studiowhere label:has-text("Another rundown")');
   await window.waitForSelector('#rundowns button:disabled:has-text("My upright show"):has-text("Has the upright graphics")');
@@ -353,7 +353,10 @@ async function exportTo(place) {
   await window.waitForSelector(`#place [data-place="${place}"]:visible`);
 }
 /** Where "Export" is open now. */
-const placed = () => window.getAttribute('#places [aria-selected=true]', 'data-to');
+const placed = () => window.evaluate(() => document.querySelector('#places [aria-selected=true]')?.dataset.to);
+/** Studio is asked only together with a word about it in its place. */
+const emptyPlan = () => window.evaluate(() => document.getElementById('studioplan').replaceChildren());
+const untouched = () => window.evaluate(() => !document.getElementById('studioplan').childElementCount && document.getElementById('account').hidden);
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
@@ -612,12 +615,21 @@ async function studio() {
   // The panel opens where something went last, and nobody is asked for Studio then. The keyboard goes through the places.
   await until(async () => (await view()).place, 'casparcg');
   await window.keyboard.press('Escape');
+  await emptyPlan();
   await window.click('#tostudio');
-  assert.equal(await placed(), 'casparcg');
+  await until(placed, 'casparcg');
   assert.equal(await window.innerText('#saved'), '');
-  assert.equal(await window.locator('#studioplan').innerText(), '');
-  assert.equal(await window.isVisible('#account'), false);
+  assert.equal(await untouched(), true, 'Studio was asked');
   await see('5e2 last place');
+  // An adding that Studio has not confirmed comes before the last place.
+  await window.keyboard.press('Escape');
+  await draw({ ...await view(), unsettled: true });
+  await window.click('#tostudio');
+  await until(placed, 'studio');
+  await window.keyboard.press('Escape');
+  await drawReal();
+  await window.click('#tostudio');
+  await until(placed, 'casparcg');
   await window.focus('#to-casparcg');
   await window.keyboard.press('ArrowUp');
   assert.equal(await placed(), 'spx');
@@ -754,6 +766,17 @@ async function stinger() {
   assert.ok(fs.statSync(movie).size > 100_000);
   await window.locator('#sting button:has-text("Copied")').scrollIntoViewIfNeeded();
   await see('8d stinger saved');
+  // The next one opens there too, and Studio is not asked on the way.
+  const second = path.join(root, 'Stings', 'sweep');
+  await window.keyboard.press('Escape');
+  fs.cpSync(wipe, second, { recursive: true });
+  await until(async () => (await view()).graphics.length, 2, 60);
+  await window.click('#strip button >> nth=1');
+  await emptyPlan();
+  await window.click('#tostudio');
+  await until(placed, 'stinger');
+  await window.waitForSelector('#stingsave:visible');
+  assert.equal(await untouched(), true, 'Studio was asked');
   assert.ok(await window.locator('#studio').evaluate((list) => list.scrollWidth <= list.clientWidth), 'the list of Studio is cut at the side');
   await window.keyboard.press('Escape');
 }
@@ -908,7 +931,7 @@ async function own() {
   await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
   await window.fill('#message', '');
-  await window.click('#tostudio');
+  await exportTo('studio');
   await window.waitForSelector('#openstudio:has-text("Quiz three")');
   await window.keyboard.press('Escape');
   assert.equal((await view()).project?.name, 'Evening news');
