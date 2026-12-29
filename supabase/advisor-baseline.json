@@ -1303,6 +1303,11 @@
       "level": "INFO",
       "detail": "Table \\`public.production_typed_follows\\` has RLS enabled, but no policies exist"
     },
+    "rls_enabled_no_policy_public_release_downloads": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.release_downloads\\` has RLS enabled, but no policies exist"
+    },
     "rls_enabled_no_policy_public_storage_quotas": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",
