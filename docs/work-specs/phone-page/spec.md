@@ -165,3 +165,6 @@ Phase 1, 28 December 2026. Tested in Chromium imitating an iPhone 13, against a 
   it or a reload.
 - The production record keeps the figure a press leaves on air, from the phone as from any other page.
 - Pinned graphics without live controls and without a pinned cue are not drawn.
+- Opening the page sends nothing to air. Like every page, it may save upkeep to the record, such as noting a publication
+  its record does not show yet. An unsaved edit elsewhere is merged with that, or kept as a conflicted copy when that
+  browser has no merge base.

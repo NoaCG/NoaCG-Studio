@@ -164,6 +164,18 @@ interface Held { text: DurableValue; value: unknown }
  *  undo waiting for its transaction) stands before the text still being read. */
 const held = new Map<string, Held[]>();
 
+/** Run `work` on another list under `key`, and hold what was held before it again afterwards: the
+ *  list itself is then not parsed a second time (./durableStore.ts `buildApart`). */
+export function heldAside<T>(key: string, work: () => T): T {
+  const before = held.get(key);
+  held.delete(key);
+  try { return work(); }
+  finally {
+    if (before) held.set(key, before);
+    else held.delete(key);
+  }
+}
+
 function matching(entries: readonly Held[], text: DurableValue): Held | undefined {
   const entry = entries.find((e) => e.text === text);
   // The same text in another string: name this one, so the next comparison is of one string with itself.
