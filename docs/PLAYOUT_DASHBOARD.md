@@ -576,7 +576,9 @@ contract in `e2e/hosted-control.spec.ts`.
 timed step or a graphic that clears itself can turn TAKE into TAKE OFF, or back, under an operator's
 finger. A click or SPACE made before that, or within 0.7 s after the page drew it, does nothing, and the
 note says why. What the operator's own press asked for never holds the next one, also a Clear or Next
-that ends a card. A panel's key is never held, and Out and All out always go.
+that ends a card, or an edit or Undo that moves a One by one folder's step. A panel's key is never held,
+and Out and All out always go. The exported controller carries the same rule and the same double click
+rule as source (#4915), and SPACE held down there is one press, as here.
 
 ### 2g. The clip clock and the server's word (built 2026-09-28)
 
