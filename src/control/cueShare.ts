@@ -30,8 +30,9 @@
  * cues count as announced only once they were sent: the page that publishes announces what it holds
  * when the save of the publication confirms. A page that followed all along, having never noticed the
  * stop, may miss a save made in between. When it learns that its log is a new one it waits for that
- * announcement, and reads by itself if none comes (the publisher may be closed) or a press needs it.
- * Not at once: the record names no address until that save, and would read as not published.
+ * announcement, a press with it, and reads by itself if none comes (the publisher may be closed).
+ * Not before: the record names no address until that save, so the page would take itself for not
+ * published, and lose the press.
  *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
@@ -134,7 +135,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     hash: string | null;
     /** When it was announced, by this page's clock. */
     at: number;
-    /** The last read of it failed. */
+    /** The last read of it failed, or none was made: one that anybody makes after it settles it. */
     failed: boolean;
     /** A read brought this production in after it: a press waits for it no more, and says nothing. */
     read: boolean;
@@ -142,7 +143,11 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     lookedAgain: boolean;
     /** A press has waited in full for it. */
     waited: boolean;
+    /** Nothing was announced yet: the log is new, and what was saved before it is not known. */
+    unheard: boolean;
   }
+  const owing = (hash: string | null, unheard = false): Owed =>
+    ({ hash, at: now(), failed: unheard, read: false, tries: 0, lookedAgain: false, waited: false, unheard });
   let owed: Owed | null = null;
   let tryTimer: unknown = null;
   const dropTry = () => {
@@ -161,6 +166,11 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
 
   /** The read that is out, then the render of what it brought; null when none is. */
   let pulling: Promise<void> | null = null;
+  /** Presses waiting for a read to end, or for the announcement on a new log. */
+  let presses: (() => void)[] = [];
+  const answerPresses = () => {
+    for (const answer of presses.splice(0)) answer();
+  };
   let pullAgain = false;
   let reads = 0;
 
@@ -174,6 +184,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   /** What the last read came to, for the save still owed. */
   const conclude = (outcome: PullOutcome) => {
     if (holds() || !owed) return;
+    owed.unheard = false;
     owed.failed = outcome !== 'read';
     owed.read ||= outcome === 'read';
     if (outcome === 'refused' && owed.tries < TRY_MS.length) tryLater(TRY_MS[owed.tries++]);
@@ -215,6 +226,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     };
     pulling = run().finally(() => {
       pulling = null;
+      answerPresses();
     });
   };
 
@@ -275,8 +287,7 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     logEnded: forget,
     logReplaced: () => {
       forget();
-      // `failed`: no read has brought it, so one that anybody makes from now on settles it.
-      owed = { hash: null, at: now(), failed: true, read: false, tries: 0, lookedAgain: false, waited: false };
+      owed = owing(null, true);
       // One that is out may have started too early.
       if (pulling) pull();
       else tryLater(LOOK_AGAIN_MS);
@@ -309,14 +320,15 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
       dropTry();
-      owed = { hash, at: now(), failed: false, read: false, tries: 0, lookedAgain: false, waited: false };
+      owed = owing(hash);
       // Already what this page holds: nothing to pull.
       if (!holds()) pull();
+      else if (!pulling) answerPresses();
     },
     settled: () => {
       if (holds() || !owed || owed.read) return Promise.resolve(true);
       if (owed.failed && owed.waited) return Promise.resolve(false);
-      if (!pulling) {
+      if (!pulling && !owed.unheard) {
         if (tryTimer === null) return Promise.resolve(false);
         dropTry();
         pull();
@@ -325,9 +337,9 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       return new Promise<boolean>((resolve) => {
         const timer = io.setTimeout(() => {
           waitingFor.waited = true;
-          resolve(false);
+          resolve(holds());
         }, PRESS_WAIT_MS);
-        void pulling!.then(() => {
+        presses.push(() => {
           io.clearTimeout(timer);
           resolve(!owed?.failed || holds());
         });

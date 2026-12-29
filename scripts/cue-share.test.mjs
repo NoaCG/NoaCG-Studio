@@ -709,15 +709,39 @@ test('a page whose log was replaced waits for the announcement, then reads once 
   assert.equal(r.pulls.length, 2, 'no second look: what was saved meanwhile is not known');
 });
 
-test('a press on a replaced log starts the read and waits for it', async () => {
+test('a press on a replaced log waits for the announcement and what it brings, and starts no read of its own', async () => {
   const r = rig();
   r.share.logReplaced();
   const first = await press(r);
-  assert.deepEqual([first.now, r.pulls.length], ['waits', 1]);
+  assert.deepEqual([first.now, r.pulls.length], ['waits', 0]);
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  await settle();
+  assert.equal(first.now, 'waits', 'now for the read');
+  r.cues.hash = 'h1';
   await answer(r, 0);
   assert.equal(first.now, true);
-  r.advance(60_000);
-  assert.equal(r.pulls.length, 1);
+
+  const same = rig();
+  same.share.logReplaced();
+  const held = await press(same);
+  same.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h0'));
+  await settle();
+  assert.equal(held.now, true, 'the cues it holds: at once');
+
+  // Nobody announces: it goes after the usual wait and says so, the next one at once.
+  const alone = rig();
+  alone.share.logReplaced();
+  const late = await press(alone);
+  alone.advance(PRESS_WAIT_MS);
+  await settle();
+  assert.equal(late.now, false);
+  assert.equal((await press(alone)).now, false);
+  alone.advance(LOOK_AGAIN_MS);
+  assert.equal(alone.pulls.length, 1, 'and the page reads by itself');
+  await answer(alone, 0, 'refused');
+  alone.advance(TRY_MS[0]);
+  await answer(alone, 1);
+  assert.equal((await press(alone)).now, true);
 });
 
 test('the announcement on a replaced log decides: a read at once, or none for cues this page holds; a read made by anybody else does too', async () => {
