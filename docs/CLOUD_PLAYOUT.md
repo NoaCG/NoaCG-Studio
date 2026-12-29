@@ -1149,11 +1149,11 @@ against it for now, because it would cost more in broken presets than it saves i
   animates, because it brings the picture to what is on air now. So an output without its live
   channel, which reads every 30 seconds, shows most scores without the goal's animation. Left as
   they are: value changes without an event, OGraf packages, a graphic that animates with CSS or its
-  own timers and productions without the numbered log. An exported HTML page that could not reach its
-  relay does the same (`src/control/localReceiver.ts`); a file exported before this needs a new export. With a clock more than five
-  seconds wrong and no live row seen yet, or none since the clock was set or the computer slept, an
-  event can be judged wrongly; what is up at the end is
-  right either way.
+  own timers and productions without the numbered log. With a
+  clock more than five seconds wrong and no live row seen yet, or none since the clock was set or
+  the computer slept, an event can be judged wrongly; what is up at the end is right either way. An
+  exported HTML page that could not reach its relay does the same (`src/control/localReceiver.ts`);
+  a file exported before 30 December 2026 needs a new export.
 - **The command log is not publicly readable** since migration 0066 (2026-09-24). Until then
   `0008`'s `using (true)` read let any holder of the anon key page through every production's
   log via PostgREST. Followers now receive rows as `row` broadcasts on the private

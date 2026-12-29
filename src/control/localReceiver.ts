@@ -125,7 +125,8 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
     },
     // A Bridge message about to be applied: what it writes is part of the picture a refit sends.
     took: function (m) {
-      if (!gate.answered) gate.early = true;${looks ? `
+      if (!gate.answered) gate.early = true;
+      noted(m);${looks ? `
       if (m && m.t === 'update') given(m.data);
       else if (m && m.t === 'event') keepPayloads();` : ''}
     }
@@ -142,6 +143,11 @@ ${looks ? `
   }
 ` : ''}
 ${applyMessageJs(looks)}
+  // Is this graphic up, whoever put it there: this log, the one before it, or NoaCG Bridge.
+  var up = false;
+  function noted(m) { if (m && (m.t === 'play' || m.t === 'snap')) up = true; else if (m && m.t === 'stop') up = false; }
+  var applied = apply;
+  apply = function (m) { noted(m); applied(m); };
 
   var cursor = null;
   var polling = false;
@@ -216,12 +222,15 @@ ${applyMessageJs(looks)}
   }
   // How many of these items (all of this graphic) run at their own time because of an event that is over.
   function overUpTo(items, now) {
+    function over(item) {
+      return item.cmd.cmd === 'event' && item.at === null && item.row.at && !refusedRow(item.row) && now - sent(item.row) > ${OVER_MS};
+    }
     var n = items.length;
-    while (n && !(items[n - 1].cmd.cmd === 'event' && items[n - 1].at === null && items[n - 1].row.at && now - sent(items[n - 1].row) > ${OVER_MS})) n--;
+    while (n && !over(items[n - 1])) n--;
     if (!n) return 0;
     while (n < items.length && items[n].cmd.cmd === 'update') n++;
     // Off air before and after: it is not drawn, so its Stop keeps its time too.
-    for (var i = items.length - 1; i >= 0 && !airFrom; i--) {
+    for (var i = items.length - 1; i >= 0 && !up; i--) {
       if (items[i].cmd.cmd === 'stop') return items.length;
       if (items[i].cmd.cmd === 'play' || items[i].cmd.cmd === 'snap') break;
     }
