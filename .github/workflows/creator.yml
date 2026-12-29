@@ -63,6 +63,7 @@ on:
       - 'src/control/externalSource.ts'
       - 'src/control/fieldTable.ts'
       - 'src/control/fileSource.ts'
+      - 'src/control/liveCue.ts'
       - 'src/control/numberText.ts'
       - 'src/control/quizSheet.ts'
       - 'src/control/serverState.ts'
@@ -263,6 +264,8 @@ jobs:
         part: [window, rest]
         exclude:
           - { os: macos-latest, part: rest }
+        # No window: whole shows on every way out, for which one system is enough.
+        include: ${{ fromJSON((github.workflow == 'CI' || needs.pull-request.outputs.covered != 'true') && '[{"os":"ubuntu-latest","part":"shows"}]' || '[]') }}
     outputs:
       Linux-window: ${{ steps.walk.outputs.Linux-window }}
       Linux-rest: ${{ steps.walk.outputs.Linux-rest }}
@@ -300,6 +303,7 @@ jobs:
         run: node scripts/build-shared.mjs
       - name: Walk through the window
         id: walk
+        if: ${{ matrix.part != 'shows' }}
         env:
           PART: ${{ matrix.part }}
           WALKS: ${{ matrix.part == 'window' && 'window' || runner.os == 'Linux' && 'window-show window-import window-speak window-building' || 'window-speak' }}
@@ -310,6 +314,9 @@ jobs:
       - name: What reaches NoaCG Studio, with the real command and Studio's own doors
         if: ${{ runner.os == 'Linux' && matrix.part == 'rest' }}
         run: node test/delivery.mjs
+      - name: Whole shows on every way out, compared and played from the first cue to the last
+        if: ${{ matrix.part == 'shows' }}
+        run: node test/whole-shows.mjs "$RUNNER_TEMP/pictures/whole-shows"
       - name: The folder for Windows opens
         if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'rest' }}
         run: |

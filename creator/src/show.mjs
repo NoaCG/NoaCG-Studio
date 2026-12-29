@@ -243,7 +243,7 @@ export function doubles(graphics) {
 // ── Whether it can be used ─────────────────────────────────────────────────────────────────────
 
 /** What the file may hold. Another key would be lost without a word. */
-const KEYS = ['cues', 'folders', 'pins', 'data', 'bindings', 'devices', 'sheets', 'stays'];
+export const KEYS = ['cues', 'folders', 'pins', 'data', 'bindings', 'devices', 'sheets', 'stays'];
 /** What `stays` says of a graphic: it stays up over the others, stays up behind them, or gives way to the next one. */
 export const STAYS = [true, 'behind', false];
 /** Studio's own limits for a cue. */
@@ -383,11 +383,12 @@ export function partFor(rundown, { titles, all, equipment = false, existing = fa
 }
 
 /** What a package of these graphics leaves behind of the running order, in the person's words: it takes only their cues.
- *  @param {{ titles: string[], all: string[] }} which as for `partFor` */
-export function behind(rundown, which) {
+ *  @param {{ titles: string[], all: string[], spx?: boolean }} which as for `partFor`. An SPX rundown has no place for a
+ *    note, and a cue stays there until it is taken out */
+export function behind(rundown, { spx, ...which }) {
   const { cues, folders, pins, bindings, data } = partFor(rundown, { ...which, equipment: true }).rundown;
   const [clips, devices] = [cues.some((one) => kindOf(one) === 'clip'), cues.some((one) => kindOf(one) && kindOf(one) !== 'clip')];
-  return [folders && 'folders', pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values'].filter(Boolean);
+  return [folders && 'folders', pins && 'pins', devices && 'device cues', clips && 'clips', (bindings || data) && 'shared values', spx && cues.some(({ note }) => note) && 'notes', spx && cues.some(({ duration }) => duration) && 'how long cues stay'].filter(Boolean);
 }
 
 /** The graphics that come into a production as new ones, by the command's plan. */

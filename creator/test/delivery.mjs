@@ -9,53 +9,24 @@ import { marked } from '../src/layers.mjs';
 import { readBasics } from '../src/starts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leftToDo } from '@noacg/cli/dist/showRows.js';
 import { studioActions } from '../app/studio.mjs';
-import { keepSignInIn } from '../src/agents.mjs';
 import { partFor, readRundown, rowsInStudio, writeRundown } from '../src/show.mjs';
 import { answerOf, Studio } from '../src/studio.mjs';
 import { lastOf } from '../src/where.mjs';
 import { SHOWS } from './shows/shows.mjs';
-import { mustBeListed, readBy } from '../scripts/listed.mjs';
+import { made, studioDoors } from './studio-doors.mjs';
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-delivery-')));
-const repository = fileURLToPath(new URL('../..', import.meta.url));
-const { build } = createRequire(path.join(repository, 'cli', 'package.json'))('esbuild');
 const require = createRequire(import.meta.url);
-/** Studio's own source as one file. What it takes from the internet or an account is not a part of this. */
-const made = async (contents, name, more) => {
-  const outfile = path.join(root, name);
-  const { metafile } = await build({
-    stdin: { contents, resolveDir: repository, loader: 'ts' }, bundle: true, outfile, logLevel: 'error', metafile: true, absWorkingDir: repository, ...more,
-    plugins: [{ name: 'no-packages', setup(it) {
-      it.onResolve({ filter: /^[^./]/ }, ({ path: name, kind }) => (kind === 'entry-point' || name.startsWith('node:') || name.startsWith('src/') ? undefined : { path: name, namespace: 'none' }));
-      it.onLoad({ filter: /.*/, namespace: 'none' }, () => ({ contents: 'module.exports = {};' }));
-    } }],
-  });
-  mustBeListed(readBy(metafile, repository).filter((one) => /^(src|api)\//.test(one)), repository);
-  return outfile;
-};
-
-const api = await import(pathToFileURL(await made(`
-  export { createGraphicSetsHandler as sets } from './api/_lib/me/graphicSets';
-  export { createDeliveryPlanHandler as plan } from './api/_lib/me/deliveryPlan';
-  export { createDeliveriesHandler as deliveries } from './api/_lib/me/deliveries';
-  export { createAgentKeysHandler as keys } from './api/_lib/me/agentKeys';
-  export { memoryAgentAccessStore as memory } from './api/_lib/agentAccessStore';
-  export { memoryMediaStore as media } from './api/_lib/me/mediaStore';
-  export { sha256 } from './api/_lib/http';
-  export { AGENT_KEY_PREFIX as prefix } from './src/entitlements/permissions';
-`, 'api.mjs', { format: 'esm', platform: 'node' })));
 const inPage = fs.readFileSync(await made(`
   export { newGraphicDoc } from './src/model/graphicDoc';
   export { SHOW_ROW_KINDS } from './src/model/deliveredCues';
   export { sheetFields } from './src/control/deliveredSheets';
-`, 'page.js', { format: 'iife', globalName: 'studio', platform: 'browser' }), 'utf8');
+`, path.join(root, 'page.js'), { format: 'iife', globalName: 'studio', platform: 'browser' }), 'utf8');
 const unzip = fs.readFileSync(path.join(path.dirname(require.resolve('jszip/package.json')), 'dist', 'jszip.min.js'), 'utf8');
 const PAGE = `<!doctype html><script src="/jszip.js"></script><script src="/studio.js"></script><script>
   const good = { ok: true, errors: [], warnings: [] };
@@ -82,36 +53,9 @@ const PAGE = `<!doctype html><script src="/jszip.js"></script><script src="/stud
   window.__noacgBridgeReady = true;
 </script>`;
 
-// ── The stand-in site ──────────────────────────────────────────────────────────────────────────
-Object.assign(process.env, { AGENT_SAVE_RATE_MAX: '1000', AGENT_SAVE_USER_RATE_MAX: '1000', AGENT_DELIVERIES_RATE_MAX: '1000' });
-const USER = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
-const KEY = `${api.prefix}${'ab'.repeat(32)}`;
-const store = api.memory();
-await store.createKey({ userId: USER, name: 'Creator', keyHash: api.sha256(KEY), prefix: 'a', scopes: ['graphics:create', 'productions:create', 'productions:edit', 'graphics:update'] });
-store.emails.set(USER, 'maker@example.test');
-const deps = { store, configured: () => true, ...(api.media && { media: api.media() }) };
-const doors = { 'graphic-sets': api.sets(deps), 'delivery-plan': api.plan(deps), deliveries: api.deliveries(deps), 'agent-keys': api.keys(deps) };
-/** What comes in by its door. While `away`, what is sent arrives and every answer is lost. */
-const came = [];
-let away = false;
-const site = http.createServer(async (request, response) => {
-  const { pathname } = new URL(request.url, 'http://site');
-  const page = { '/bridge': ['text/html', PAGE], '/jszip.js': ['text/javascript', unzip], '/studio.js': ['text/javascript', inPage] }[pathname];
-  if (page) { response.writeHead(200, { 'content-type': page[0] }).end(page[1]); return; }
-  const name = /^\/api\/me\/([^/]+)$/.exec(pathname)?.[1];
-  if (!doors[name]) { response.writeHead(404, { 'content-type': 'application/json' }).end('{}'); return; }
-  const body = [];
-  for await (const part of request) body.push(part);
-  came.push(name);
-  const answer = await doors[name].fetch(new Request(`${process.env.NOACG_URL}${request.url}`, { method: request.method, headers: { ...request.headers }, ...(body.length && { body: Buffer.concat(body) }) }));
-  if (away && !['delivery-plan', 'agent-keys'].includes(name)) { response.destroy(); return; }
-  response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
-});
-await new Promise((resolve) => { site.listen(0, '127.0.0.1', resolve); });
-process.env.NOACG_URL = `http://127.0.0.1:${site.address().port}`;
-fs.mkdirSync(path.join(root, 'signin'));
-fs.writeFileSync(path.join(root, 'signin', 'credentials.json'), JSON.stringify({ version: 1, deployments: { [process.env.NOACG_URL]: { key: KEY, prefix: 'a', name: 'Creator', savedAt: new Date().toISOString() } } }), { mode: 0o600 });
-keepSignInIn(path.join(root, 'signin'));
+const pages = { '/bridge': ['text/html', PAGE], '/jszip.js': ['text/javascript', unzip], '/studio.js': ['text/javascript', inPage] };
+const studio = await studioDoors(root, (pathname) => pages[pathname]);
+const { store, came } = studio;
 
 // ── Creator's side ─────────────────────────────────────────────────────────────────────────────
 const words = (title, broken) => [
@@ -248,10 +192,10 @@ try {
   // it is found, and it is there once.
   const lost = creator(SHOW, ['Strap', 'Goal', 'Clock']);
   const plan = await lost.plan('Lost show');
-  away = true;
+  studio.away = true;
   assert.equal((await lost.actions.addtostudio(plan.id)).unconfirmed?.production, 'Lost show');
   assert.equal((await lost.actions.settle()).unconfirmed?.production, 'Lost show');
-  away = false;
+  studio.away = false;
   const sends = came.filter((name) => name === 'graphic-sets').length;
   const told = await lost.actions.settle();
   assert.equal(came.filter((name) => name === 'graphic-sets').length, sends, 'found, not sent again');
@@ -279,7 +223,6 @@ try {
   said('a row with a wrong address is named by its place');
   console.log('Every delivery went through.');
 } finally {
-  site.close();
-  site.closeAllConnections();
+  studio.close();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
