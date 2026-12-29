@@ -67,7 +67,7 @@ export function oneEach(names: readonly string[], taken: readonly string[], cut:
 /** Names for tabs, by Excel's rules: 31 characters, none of []:*?/\, and no apostrophe at an end.
  *  @param taken names that other tabs have */
 export function tabNamesOf(names: readonly string[], taken: readonly string[]): string[] {
-  const clean = names.map((name) => asCell(name).replace(/[[\]:*?/\\]+/g, ' ').replace(/\s+/g, ' ').replace(/^[' ]+|[' ]+$/g, '').slice(0, 31).replace(/[' ]+$/, '') || 'Graphic');
+  const clean = names.map((name) => asCell(asCell(name).replace(/[[\]:*?/\\]+/g, ' ').replace(/\s+/g, ' ').replace(/^[' ]+|[' ]+$/g, '').slice(0, 31)).replace(/[' ]+$/, '') || 'Graphic');
   return oneEach(clean, taken, (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
 }
 

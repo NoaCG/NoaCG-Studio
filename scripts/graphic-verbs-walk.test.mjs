@@ -325,6 +325,7 @@ async function walk(seed, road, steps) {
         .map(([graphic]) => ({ graphic }));
     },
     livePlayoutLayers: [],
+    newRun: () => false,
     graphicOf: (cue) => cue.graphic ?? null,
     cueView: (cue) => ({ values: { ...cueById.get(cue.id)?.values, ...(draft[cue.id] ?? {}) } }),
     resolvedOf: () => ({}),

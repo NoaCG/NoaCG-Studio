@@ -465,6 +465,18 @@ The page:
   10 seconds past the zero), and Start pressed there starts none of
   them. A typed time that ends the match clock, 0:00 in a countdown (#4743) or one at or past the stop,
   is a Stop at that Update's instant: the graphic gets `clockStop`, and so does every clock that names it. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
+- **A CLOCK FOR ONE COMPETITOR AFTER ANOTHER STARTS OVER WITH ANOTHER CUE (#4861).** Two cues of one
+  score bug and two competitors on one run clock are the same rows, so the graphic says which it is:
+  `data-new-run` on the clock's element (match clock or declared, never imported). A Take of such a graphic names its cue
+  (`run`) on its update, always, so the page remembers nothing, and the clock's value keeps the cue
+  beside what it was last sent, `0:11@/0:00/0:00~<cue>`, through a reload, a report and a replay. For another cue
+  a held clock takes the time as typed (`clockValueAfterUpdate`). A running clock runs on. One that
+  ended by itself holds an origin and counts as running: Reset. A run stopped before its own cue is
+  taken is lost, and so is a stopped time from before the attribute was published. Only the cue taken last is remembered:
+  going back to an earlier one starts that one over too. The page reads the attribute from the library copy, so a
+  change of it needs publishing again. A Take that never lands leaves this page's monitor on the next cue's time
+  until a Reset, a Take of another cue that lands, or a reload; air is right. Exported pages take a
+  cue's own time as typed already (#4406) and send no `run`.
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from

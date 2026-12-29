@@ -35,6 +35,9 @@
 //                          graphics with their Out, and the shown scene's cues beside PREVIEW
 //   #/phone/<id>           the production page drawn for a phone: the pinned controls and nothing else
 //                          (docs/work-specs/phone-page/spec.md). Linked from nowhere yet
+//   #/draw                 draw on a frozen picture (docs/work-specs/draw-on-picture/spec.md). Linked
+//                          from nowhere yet
+//   #/draw/picture         the finished picture alone, in a window a video mixer takes as a source
 //   #/join-team/<code>     join a team by its code (docs/TEAMS_PLAN.md §6) — the link a teacher
 //                          pastes in the class chat. The surface under it is Home, and the code
 //                          rides the FRAGMENT, so it is never sent to a server in a request line.
@@ -78,6 +81,7 @@ export type Route =
   | { view: 'multiview'; id: string }
   | { view: 'operate'; id: string }
   | { view: 'phone'; id: string }
+  | { view: 'draw'; picture: boolean }
   | { view: 'join-team'; code: string }
   | { view: 'video' }
   | { view: 'new'; design?: string | null; step?: string | null };
@@ -110,6 +114,8 @@ export function parseRoute(hash: string): Route {
       return parts[1] ? { view: 'operate', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'phone':
       return parts[1] ? { view: 'phone', id: parts[1] } : { view: 'home', section: 'productions' };
+    case 'draw':
+      return { view: 'draw', picture: parts[1] === 'picture' };
     case 'multiview':
       return parts[1] ? { view: 'multiview', id: parts[1] } : { view: 'home', section: 'productions' };
     case 'join-team':
@@ -154,6 +160,8 @@ export function routeHash(route: Route): string {
       return `#/operate/${encodeURIComponent(route.id)}`;
     case 'phone':
       return `#/phone/${encodeURIComponent(route.id)}`;
+    case 'draw':
+      return route.picture ? '#/draw/picture' : '#/draw';
     case 'multiview':
       return `#/multiview/${encodeURIComponent(route.id)}`;
     case 'join-team':

@@ -515,6 +515,14 @@ export function askedPlace(a: AppliedAppearance | null | undefined): string {
   return JSON.stringify([r2(f.dx), r2(f.dy), f.s, ...(f.s === 1 ? [] : [r2(f.ox), r2(f.oy)])]);
 }
 
+/** Whether a look asks for another place, size or style than `applied`: more than the same preset
+ *  fitted again to a longer text. One that comes out where the graphic stands asks for nothing, also a
+ *  preset that moves nothing, which air holds as no look at all (`lookAfter`). */
+export function asksOtherwise(own: AppliedAppearance, applied: AppliedAppearance | null | undefined): boolean {
+  if (styleKey(own) !== styleKey(applied)) return true;
+  return askedPlace(own) !== askedPlace(applied) && !appearanceEquals({ v: 1, frame: own.frame }, { v: 1, frame: applied?.frame });
+}
+
 /** Whether two appearances put a graphic at the same place and size, resolved from the same thing. */
 export function samePlace(a: AppliedAppearance | null | undefined, b: AppliedAppearance | null | undefined): boolean {
   return appearanceEquals({ v: 1, frame: a?.frame }, { v: 1, frame: b?.frame }) && JSON.stringify(a?.from) === JSON.stringify(b?.from);

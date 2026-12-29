@@ -32,6 +32,7 @@
 // covers: src/control/cueDraft.ts, src/control/selfClear.ts
 
 import { publishProduction } from '../_publish';
+import { takeSettled } from '../_takeSettled';
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { haveCreds, openSecondProductionPage, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
@@ -271,6 +272,7 @@ test('one press is one entrance on the sender, on another operator, and on air',
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+  await takeSettled(op); // the card's own timer turned the button, and the reload can take under a second
   await op.getByTestId('verb-take').click();
   await expect.poll(airPlays, { timeout: 30_000 }).toBe('5');
   await expect(op.getByTestId('live-cue-chip')).toContainText('on air:');

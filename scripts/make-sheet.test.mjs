@@ -33,7 +33,17 @@ const planOf = async (show, kit = kitSheetFor(show)) => planSheet(sheetView(show
 const cueOf = (show, graphic) => show.cues.find((c) => c.sourceId === `id ${graphic}`);
 const why = (plan, graphic) => plan.left.find((l) => l.graphic === graphic)?.why;
 
-const PACKS = [['home-ice', 'Home Ice'], ['home-ground', 'Home Ground'], ['squad-cup', 'Squad Cup'], ['duel-cup', 'Duel Cup'], ['toon-cup', 'Duel Cup']];
+// Each pack, its workbook, and its graphics that are filled in only while the show runs, so that no row has them.
+const PACKS = [
+  ['home-ice', 'Home Ice'],
+  ['boundary', 'Boundary', ['Four or six']],
+  ['home-ground', 'Home Ground'],
+  ['full-court', 'Full Court', ['Big play']],
+  ['squad-cup', 'Squad Cup'],
+  ['election-night', 'Election Night'],
+  ['duel-cup', 'Duel Cup'],
+  ['toon-cup', 'Duel Cup'],
+];
 
 test('the listed names are the rows of each workbook, and both of its files have them', async () => {
   for (const kit of KIT_SHEETS) {
@@ -49,16 +59,16 @@ test('each kit finds its own workbook, which fills every graphic and changes onl
     'home-ice': [], 'home-ground': [],
     'squad-cup': ['Champion: Champion', 'Champion: Champion colour', 'Champion: Champion players', 'Champion: Champion result'],
   };
-  for (const [id, name] of PACKS) {
+  for (const [id, name, live = []] of PACKS) {
     const show = production(id);
     assert.equal(kitSheetFor(show)?.name, name, id);
     const plan = await planOf(show);
-    assert.deepEqual(plan.left, [], id);
-    assert.equal(plan.fills.length, show.graphics.length, id);
+    assert.deepEqual(plan.left.map((l) => l.graphic), live, id);
+    assert.equal(plan.fills.length, show.graphics.length - live.length, id);
     const label = (c) => `${c.graphic}: ${fieldDescriptors(show.graphics.find((g) => g.name === c.graphic).template.fields).find((d) => d.key === c.fieldId).label}`;
     const changed = plan.changes.map(label).sort();
-    if (known[id]) assert.deepEqual(changed, known[id], id);
-    else assert.deepEqual([...new Set(changed.map((c) => c.split(':')[0]))], ['Champion', 'Groups', 'Match'], id);
+    if (id === 'duel-cup' || id === 'toon-cup') assert.deepEqual([...new Set(changed.map((c) => c.split(':')[0]))], ['Champion', 'Groups', 'Match'], id);
+    else assert.deepEqual(changed, known[id] ?? [], id);
   }
 });
 
@@ -85,6 +95,9 @@ test('part of a kit still finds its own sport', () => {
 
 test('no workbook for one graphic, for another set, or where a file or a sheet fills something', () => {
   assert.equal(kitSheetFor(production('home-ice', (n) => n === 'Goal')), null);
+  // Two graphics with a name and a title are no election.
+  const straps = ['Guest', 'Host'].map((name) => ({ id: name, name, type: 'custom', template: { name, js: '', fields: ['Name', 'Title'].map((title, i) => ({ field: `f${i}`, ftype: 'textfield', title, value: '' })) } }));
+  assert.equal(kitSheetFor({ id: 's', name: 'Talk', graphics: straps, cues: [] }), null);
   assert.equal(kitSheetFor(production('baseline-basketball')), null);
   assert.equal(kitSheetFor(production('fight-night')), null);
   assert.equal(kitSheetFor({ graphics: [], cues: [] }), null);
@@ -259,8 +272,9 @@ function onDisk(name, text, more = {}) {
 async function save(pick, taken = []) {
   let offeredName = '';
   globalThis.showSaveFilePicker = async ({ suggestedName }) => { offeredName = suggestedName; pick.text = ''; return pick; };
-  return { ...(await saveNewWorkbook(Buffer.from('new'), 'Home Ice', new Set(taken))), offeredName };
+  return { ...(await saveNewWorkbook(Buffer.from('new'), 'Home Ice', taken)), offeredName };
 }
+const fed = (id, name) => ({ production: 'p', id, config: { ...SOURCE.config, name, file: name } });
 const link = (id, file) => saveFileHandle({ production: 'p', id, config: SOURCE.config }, file);
 
 test('a linked file gets its content back, also when nothing uses it now or another linked file does not answer', async () => {
@@ -280,7 +294,7 @@ test('a read that ends after the file was emptied is not taken for its content',
   late.getFile = () => new Promise((resolve) => { setTimeout(() => resolve(new Blob([late.text])), 1_700); });
   await link('d', late);
   globalThis.showSaveFilePicker = async () => { late.text = ''; await new Promise((resolve) => { setTimeout(resolve, 500); }); return late; };
-  const { error } = await saveNewWorkbook(Buffer.from('new'), 'Home Ice', new Set());
+  const { error } = await saveNewWorkbook(Buffer.from('new'), 'Home Ice', []);
   assert.match(error, /is linked to NoaCG already.*may now be empty/);
 });
 
@@ -288,10 +302,32 @@ test('a file that cannot be given back is not written over, and the page says so
   // Linked, but the browser asks before it may be read; and one that NoaCG Bridge reads, known by its name.
   const asks = onDisk('Asks.xlsx', 'typed', { queryPermission: async () => 'prompt' });
   await link('c', asks);
-  for (const [file, taken] of [[asks, []], [onDisk('Bridge.xlsx', 'typed'), ['bridge.xlsx']]]) {
+  for (const [file, taken] of [[asks, []], [onDisk('Bridge.xlsx', 'typed'), [fed('gone', 'bridge.xlsx')]]]) {
     const { error } = await save(file, taken);
     assert.match(error, /is linked to NoaCG already.*may now be empty/);
     assert.equal(file.text, '');
+  }
+});
+
+test('a new file with the name of one in another folder is written, and the other one is left alone', async () => {
+  const old = onDisk('Night soccer.xlsx', 'typed');
+  await link('night', old);
+  const now = onDisk('Night soccer.xlsx', '');
+  assert.equal((await save(now, [fed('night', 'Night soccer.xlsx')])).handle, now);
+  assert.deepEqual([now.text, old.text], ['new', 'typed']);
+  // The file itself, one that cannot be compared, and one more source of that name on another computer.
+  assert.match((await save(old, [fed('night', 'Night soccer.xlsx')])).error, /linked to NoaCG already/);
+  assert.equal(old.text, 'typed');
+  const unsure = onDisk('Night soccer.xlsx', '', { isSameEntry: async () => { throw new Error('no'); } });
+  assert.match((await save(unsure, [fed('night', 'Night soccer.xlsx')])).error, /linked to NoaCG already/);
+  assert.match((await save(onDisk('Night soccer.xlsx', ''), [fed('night', 'Night soccer.xlsx'), fed('far', 'night soccer.xlsx')])).error, /linked to NoaCG already/);
+  // The file that feeds was moved to where the picked one is, or is the picked one by another path, or may not be read now.
+  const gone = () => { throw new Error('NotFoundError'); };
+  for (const more of [{ getFile: async () => gone() }, { getFile: async () => new Blob([]) }, { getFile: () => new Promise(() => {}) }, { queryPermission: async () => 'prompt' }]) {
+    await link('night', onDisk('Night soccer.xlsx', 'typed', more));
+    const pick = onDisk('Night soccer.xlsx', '');
+    assert.match((await save(pick, [fed('night', 'Night soccer.xlsx')])).error, /linked to NoaCG already.*may now be empty/);
+    assert.equal(pick.text, '');
   }
 });
 

@@ -916,6 +916,17 @@ async function own() {
   // Nobody wrote a message here, and the check of that edit still has a word.
   await window.waitForSelector('#state.good:has-text("Checked, no problem found")');
   await see('11 standings');
+  // A table has no states, so it cannot say that it is off air. Its last press does, and Refresh leaves it on.
+  const onAir = () => graphicFrame().locator('body').evaluate((body) => [...body.querySelectorAll('*')].some((one) => !one.children.length && /home united/i.test(one.textContent) && one.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  const its = window.frameLocator('#panels iframe');
+  const off = () => window.frames().find((one) => one.url().includes('controlpanel.html')).evaluate(() => document.body.classList.contains('creator-off'));
+  await until(onAir, true);
+  await its.locator('.actions button:has-text("Stop")').click();
+  await until(off, true);
+  await until(onAir, false);
+  await its.locator('.actions button:has-text("Play")').click();
+  await until(off, false);
+  await until(onAir, true);
 
   await window.click('#home');
   await window.click('#earlier button:has-text("Old show")');
@@ -1131,6 +1142,12 @@ try {
   assert.deepEqual(await window.locator('#talk .agent').last().locator('a').evaluateAll((all) => all.map((one) => one.href)), ['https://example.org/a_(b)', 'https://example.org/c']);
   await until(async () => (await view()).state, 'idle');
 
+  // A file that is written again with the same words is no change, so nobody has to look at it.
+  await say('Save the same again');
+  await window.waitForSelector('text=It is as it was.');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.locator('#talk .done').last().innerText().then((said) => said.trim()), 'Done');
+
   await say('Show a table');
   await until(() => window.locator('#talk .agent table').last().evaluate((table) => [...table.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join('/')).join(' ')), 'Name/Role Aino/Host | Guest Lee/');
   // Between two lines of ``` everything stays as it is.
@@ -1147,7 +1164,7 @@ try {
   await window.click('#style');
   await window.click('#styles label:has-text("Bold")');
   await window.click('#styles label:has-text("Alive")');
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
   await see('1b style');
   await window.keyboard.press('Escape');
 
@@ -1308,7 +1325,7 @@ try {
   await window.waitForSelector('text=Not allowed');
   assert.equal(await window.inputValue('#message'), 'Not sent yet');
   await window.fill('#message', '');
-  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look, motion and house rules: Bold · Alive');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);
     const { redo } = await view();

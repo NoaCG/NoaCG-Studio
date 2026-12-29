@@ -1,0 +1,7 @@
+/* ── The headline ── */
+.@-box { position: absolute; left: 96px; bottom: 190px; width: 1728px; }
+.@-top { padding: S(12) S(38) S(13) S(36); border-radius: 0 S(32) 0 0; }
+.@-low { padding: S(24) S(72) S(30) S(36); border-radius: 0 S(60) S(60) 0; }
+.@-mask { max-width: 1500px; }
+.@-small { font-size: Z(32); font-weight: 800; line-height: 1.24; }
+.@-text { font-size: Z(66); font-weight: 800; line-height: 1.12; letter-spacing: -0.03em; }

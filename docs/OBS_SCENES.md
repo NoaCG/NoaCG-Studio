@@ -35,14 +35,54 @@ old picture at 9 of 9 returns without it, at 0 of 9 with it, and right from the 
 minutes too. It cost about 3 to 4 % more of one processor core while away, with light graphics;
 heavier graphics can cost more, because OBS goes on drawing them.
 
-For Take and Out inside OBS, add the **Live dock** (below) with the address the row's **Live dock**
-line copies. Without scenes the dock shows the rundown's graphic cues as one **Overlay** block, each
-with its own Take and Out. The full production page also works as an OBS dock.
-
 The row's **Template file** is the same output as an HTML file, for a playout system that loads
 files instead of links.
 
-**Choose OBS scenes instead** when a graphic must appear and disappear with the OBS scene it belongs
+### Take and Out inside OBS
+
+OBS can show NoaCG's buttons in a panel of its own window, which OBS calls a dock. You add it once
+and use it for all your productions.
+
+1. Publish the production.
+2. In OBS, choose **Docks**, **Custom Browser Docks**. Type a name, such as NoaCG, paste
+   `https://noacg.studio/app#/dock` as the URL and click **Apply**, then **Close**. The Playout
+   panel's **Live dock** line copies the same address.
+3. The dock opens as a small window. Sign in with your NoaCG email and password and pick the
+   production.
+4. Drag the dock by its title to the left or right edge of the OBS window and let go when OBS marks
+   the place. OBS can make it very narrow. Drag its inner edge until each cue is one line, about 300
+   pixels.
+5. **Take** puts a graphic on air and **Out** takes it off.
+6. Close OBS once the normal way before the show, because OBS saves a new dock only then. After that
+   the dock comes back in its place, signed in and on the same production, each time OBS starts.
+
+![The Custom Browser Docks window in OBS, with the name NoaCG and the Live dock address](../public/docs/obs-dock-add.png)
+
+![OBS with the Live dock at its right edge: Scoreboard and Host on air, Guest ready to take](../public/docs/obs-dock.png)
+
+If you close the dock, its name in OBS's **Docks** menu opens it again. Without OBS scenes it shows
+the rundown's graphic cues as one **Overlay** block. What else it does is under
+[The Live dock](#the-live-dock).
+
+**For another production**, first put its link in the browser source in place of the old one. Then
+press **Switch production** in the dock. The overlay's link never reports where OBS has it, so while
+the old one is loaded the dock refuses to switch and says why.
+
+**To change the score inside OBS**, pin the scoreboard's live controls on the production page. Its
+buttons then stand in the dock too, above the cues. **To send a changed text**, type it on the
+production page, on any computer. While its graphic is on air, **Update** in the dock names the text
+and sends it.
+
+**To type inside OBS as well**, add the production page as a second dock. Open the
+production in your browser, copy the address from the address bar and add it in the same window under
+another name. It uses the same sign-in and has everything the page has, **Update** and a graphic's own
+buttons included. From about 1000 pixels wide it looks as it does in your browser, so leave it as a
+window of its own, on a second screen for example. In a narrow dock it becomes one column that you
+scroll.
+
+### When to choose OBS scenes instead
+
+Choose OBS scenes when a graphic must appear and disappear with the OBS scene it belongs
 to, without anyone pressing Take or Out on a cut. The rest of this guide is that mode.
 
 ## OBS scenes
@@ -114,7 +154,8 @@ you can build the OBS scenes first and publish afterwards.
 
 The Live dock is the production in a narrow column for OBS: **Docks**, **Custom Browser Docks**,
 with the address from the panel's Live dock row. That address ends in `#/dock` and is the same for
-every production, so OBS needs one dock, set up once.
+every production, so OBS needs one dock, set up once: [the steps, with
+pictures](#take-and-out-inside-obs).
 
 - **Which production it controls.** Signed out, the dock asks you to sign in. Signed in, it lists
   the account's published productions, your own and your teams'; pick one. A production that is not
@@ -161,6 +202,16 @@ every production, so OBS needs one dock, set up once.
   line. **Not confirmed** means no answer came: the cue offers nothing until the command is heard in
   the log or 30 seconds pass, and then says to check the output before you press again.
 - Unpublished, a press completes on this computer at once.
+- **Live controls**, above the cues, are the controls pinned on the production page: the score with its
+  minus and plus, and the graphic's buttons. They work while the graphic is on air. Click the heading
+  to fold them; this dock remembers it. A double click counts
+  once. A button marked **Hold** throws something away and needs a hold of one second.
+- **Update** sends the text saved on the production page to the cue on air. The line beside it names the
+  cue and the text, once nobody has changed it for three seconds. It sends that text and nothing else.
+  When only a figure differs, or the graphic has got another place, size or style, it says so: send that
+  on the production page.
+- With no answer in ten seconds, a live control or Update says **Not confirmed**. Look at the output
+  before you press again. The dock does not send it later. With no connection, nothing can be pressed there.
 - A scene whose graphics are not in their ready look says **Not ready** and has a **Ready** button
   that says what it will do, for example "Ready: Take 2, Out 1": a Take for each base graphic that
   is off, an Out for each on-demand graphic that is on. A scene already in its ready look says

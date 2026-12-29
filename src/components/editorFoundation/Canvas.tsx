@@ -104,7 +104,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
   const tool = pathTarget ? 'pen' : gesture.tool;
   const pen = usePenGesture(template, session, drawingSpace, pathTarget, scale, () => { gesture.setTool('select'); onPathEditing(null); });
   const getPreview = useCallback(() => controller.current, []);
-  const keyboard = useArtworkKeyboard(template, session, parts, selection, time, getPreview, pause);
+  const keyboard = useArtworkKeyboard(template, session, parts, selection, time, getPreview, pause, !!status.error);
   const [alignReference, setAlignReference] = useState<{ selection: string; value: 'selection' | 'canvas' } | null>(null);
   const selectionKey = JSON.stringify(selection);
   const reference = alignReference?.selection === selectionKey ? alignReference.value : selection.length === 1 ? 'canvas' : 'selection';
@@ -300,13 +300,17 @@ export default function Canvas({ template, sampleData, session, time, selection,
         space.current = false; spaceTap.current = false;
         if (tapped && editorShortcutsLive(event.target)) { event.preventDefault(); event.stopPropagation(); togglePlayback(); }
       }}
-      onBlur={() => { keyboard.cancel(); space.current = false; spaceTap.current = false; }}
+      onBlur={() => { keyboard.blur(); space.current = false; spaceTap.current = false; }}
       onPointerDown={event => {
         if (gesture.active() || (event.target as HTMLElement).closest('.ef-inline-text, .ef-stage-error')) return;
         keyboard.cancel(); event.preventDefault(); pause();
         setEditing(null);
         clickSelection.current = null;
+        // Taking the focus can finish an edit in a panel. The preview still shows the graphic without
+        // it, so this press selects but moves nothing.
+        const { source } = session.version();
         event.currentTarget.focus();
+        const finished = session.version().source !== source;
         if (event.button === 1 || space.current) {
           spaceTap.current = false;
           event.preventDefault();
@@ -329,16 +333,20 @@ export default function Canvas({ template, sampleData, session, time, selection,
           // The Anchor tool drags the selected layer's anchor from on or near it, or from inside the
           // layer; elsewhere it selects the layer under the pointer without moving it.
           const onAnchor = single?.anchor && Math.hypot(single.anchor.x - x, single.anchor.y - y) * scale <= 10;
-          if (single && (onAnchor || hits[0]?.selector === single.selector)) { gesture.begin({ x, y }, single, { kind: 'anchor' }); return; }
+          if (single && (onAnchor || hits[0]?.selector === single.selector)) { if (!finished) gesture.begin({ x, y }, single, { kind: 'anchor' }); return; }
           select(hits[0]?.selector ?? null, false);
           return;
         }
+        // What a click here picks. A selected layer comes first only for a drag, so a large one never
+        // keeps the layers over it out of reach, and a full-frame box that paints nothing is empty space.
+        const clicked = hits.filter(p => !p.empty).sort((a, b) => a.width * a.height - b.width * b.height || parts.indexOf(b) - parts.indexOf(a))[0]?.selector;
         const handle = handleAt({ x, y });
-        if (handle) { gesture.begin({ x, y }, single!, handle); return; }
+        if (handle) { if (!finished) gesture.begin({ x, y }, single!, handle); return; }
         const index = event.altKey ? (hits.findIndex(p => p.selector === selection[0]) + 1) % Math.max(1, hits.length) : 0;
-        const hit = hits[0], additive = !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey);
-        if (!hit || (containers.has(hit.selector) && !selection.includes(hit.selector) && !event.altKey)) {
-          marqueeStart.current = { instance: session.instanceId, x, y, selection: [...selection], additive, revision: session.version(), hit: hit?.selector, moved: false };
+        const additive = !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey);
+        const hit = additive && hits.find(p => p.selector === clicked) || hits[0];
+        if (!hit || ((containers.has(hit.selector) || hit.empty) && !selection.includes(hit.selector) && !event.altKey)) {
+          marqueeStart.current = { instance: session.instanceId, x, y, selection: [...selection], additive, revision: session.version(), hit: clicked, moved: false };
           if (!additive) setSelection([]);
           return;
         }
@@ -346,8 +354,12 @@ export default function Canvas({ template, sampleData, session, time, selection,
         // Delay cycling until release so a cancelled copy gesture retains the original selection.
         if (event.altKey) clickSelection.current = hits[index]?.selector ?? null;
         if (additive || !selection.includes(hit.selector)) select(hit.selector, additive);
-        if (!additive && !event.altKey && selection.length > 1 && selection.includes(hit.selector)) clickSelection.current = hit.selector;
+        // An empty name clears the selection.
+        if (!additive && !event.altKey && selection.includes(hit.selector) && (selection.length > 1 || clicked !== hit.selector)) clickSelection.current = clicked ?? '';
+        if (finished) { if (clickSelection.current !== null) select(clickSelection.current || null, false); return; }
         if (!additive) gesture.begin({ x, y }, hit, undefined, selection.includes(hit.selector) ? selected : [hit], event.altKey);
+        // A layer that cannot be dragged still gives way to what was clicked.
+        if (!gesture.active() && !event.altKey && clickSelection.current !== null) { select(clickSelection.current || null, false); clickSelection.current = null; }
       }}
       onDoubleClick={event => {
         // The first click may have closed the panel it was on, which leaves the second on the canvas.
@@ -380,7 +392,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
         if (start?.instance === session.instanceId && start.hit && !start.moved && sameRevision(start.revision, session.version())) select(start.hit, start.additive);
         marqueeStart.current = null; setMarquee(null); drag.current = null;
         const moved = gesture.end(pointerPoint(event, size, pan, scale, width, height), event);
-        if (moved === false && clickSelection.current) select(clickSelection.current, false);
+        if (moved === false && clickSelection.current !== null) select(clickSelection.current || null, false);
         clickSelection.current = null;
       }}
       onLostPointerCapture={() => { if (pen.pressed()) pen.cancel(); clickSelection.current = null; if (drag.current) setPan(drag.current.pan); drag.current = null; if (gesture.captured()) gesture.cancel(); if (marqueeStart.current) { setSelection(marqueeStart.current.selection); marqueeStart.current = null; setMarquee(null); } }}

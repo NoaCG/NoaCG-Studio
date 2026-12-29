@@ -29,11 +29,12 @@ export async function findFfmpeg(format: keyof typeof ENCODERS, given: string | 
   return program;
 }
 
-/** `movie` is the PNG movie of ./movie.ts, sound included. */
-export async function encode(ffmpeg: string, format: keyof typeof ENCODERS, movie: Buffer, out: string): Promise<void> {
+/** `movie` is the PNG movie of ./movie.ts, sound included. `use` gets the file, which goes away after it. */
+export async function encode(ffmpeg: string, format: keyof typeof ENCODERS, movie: Buffer, use: (made: string) => void): Promise<void> {
   const own = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-stinger-'));
   try {
     const source = path.join(own, 'stinger.mov');
+    const made = path.join(own, format === 'webm' ? 'made.webm' : 'made.mov');
     await fs.writeFile(source, movie);
     const [encoder, how] = ENCODERS[format];
     await run(ffmpeg, [
@@ -41,8 +42,9 @@ export async function encode(ffmpeg: string, format: keyof typeof ENCODERS, movi
       '-vf', 'scale=out_color_matrix=bt709:out_range=tv',
       '-c:v', encoder, ...how,
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-      out,
+      made,
     ], { maxBuffer: 4e6 });
+    use(made);
   } finally {
     await fs.rm(own, { recursive: true, force: true });
   }

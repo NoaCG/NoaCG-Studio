@@ -1,0 +1,17 @@
+.P { left: 120px; bottom: 262px; }
+.P-box { display: flex; align-items: center; }
+.P-circle { flex: none; position: relative; z-index: 2; min-width: S(196); height: S(196); border-radius: S(98); display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 S(14); }
+.P-number { font-family: var(--font-numeric); font-size: Z(128); font-weight: 900; line-height: 1; }
+.P-circle .P-mask { max-width: S(320); }
+.P-words { flex: none; margin-left: S(-70); }
+.P-side { border-radius: 0 S(60) S(60) 0; }
+.P-top, .P-low { width: -moz-fit-content; width: fit-content; }
+.P-top { padding: S(10) S(64) S(12) S(100); }
+.P-low { padding: S(8) S(48) S(10) S(100); border-radius: 0 0 S(40) 0; }
+.P-words .P-mask { max-width: 1140px; }
+.P-name { font-size: Z(84); font-weight: 900; line-height: 1.1; }
+.P-line { font-size: Z(42); font-weight: 700; line-height: 1.2; }
+.P-circle:not(.has-number) { display: none; }
+.P-circle:not(.has-number) + .P-words { margin-left: 0; }
+.P-circle:not(.has-number) + .P-words .P-top, .P-circle:not(.has-number) + .P-words .P-low { padding-left: S(48); }
+.P-circle:not(.has-number) + .P-words .P-top { border-radius: S(60) S(60) S(60) 0; }

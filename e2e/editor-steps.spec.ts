@@ -486,7 +486,7 @@ test('ordinary anchor keys refuse competing CSS variables and source style rules
   expect((await operate(page, original, [key])).js).not.toBe(original.js);
   const rawData = fixture();
   rawData.steps[0].layers['#box']['--base-anchor-x'] = [{ time: 0, value: '40px' }];
-  await expect(operate(page, await template(page, rawData), [key])).rejects.toThrow('already has a raw pivot track');
+  await expect(operate(page, await template(page, rawData), [key])).rejects.toThrow('anchor point is already animated in code');
   const foreignName = fixture();
   foreignName.steps[0].layers['#title'].noacgAnchorX = [{ time: .4, value: '40px' }];
   const foreign = await template(page, foreignName);

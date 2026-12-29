@@ -1,4 +1,4 @@
-import { IconLayers } from '../icons';
+import { IconLayers, IconPin } from '../icons';
 import type { CSSProperties, DragEvent } from 'react';
 import type { FolderAir } from '../../control/folderAir';
 import { folderAirWords } from '../../control/folderAir';
@@ -150,6 +150,11 @@ export default function FolderRow({
         {loops && (
           <span className="pd-cue-mark" role="img" aria-label="Loops the folder until Out" title="Loops the folder until Out" data-testid="folder-loop">
             ⟲
+          </span>
+        )}
+        {pin.pinned && (
+          <span className="pd-cue-mark pd-cue-pinned" role="img" aria-label="Pinned" title="Pinned" data-testid="folder-pinned-mark">
+            <IconPin size={11} />
           </span>
         )}
         <span className="pd-cue-sum">{MODE_WORDS[mode]}</span>

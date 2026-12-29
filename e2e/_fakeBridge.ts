@@ -355,6 +355,8 @@ export interface Fake {
   lengths: Record<string, number>;
   /** The server refuses this action: its sentence, else null. Checked once the action is recorded. */
   refuse: (action: FakeAction) => string | null;
+  /** What `refuse` says is no refusal: the server did not answer in time and may still do it. */
+  unanswered: boolean;
   /** Awaited before the action is answered, so a spec can hold one in flight. */
   gate: (action: FakeAction) => Promise<void> | void;
   /** The server refuses `INFO` for the channel, as for a channel it does not have. */
@@ -400,6 +402,7 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
     capabilities: ['state', 'end', 'fade', 'trim', 'level', 'sequence'],
     lengths: {},
     refuse: () => null,
+    unanswered: false,
     gate: () => {},
     refuseState: false,
     ...init,
@@ -572,7 +575,7 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       const refused = fake.refuse(a);
       // The real Bridge hands on CasparCG's status line with its sentence, as `raw`.
       const raw = /\b\d{3} [A-Z]+(?: [A-Z]+)*/.exec(refused ?? '')?.[0];
-      if (refused) return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: refused, ...(raw ? { raw } : {}) } });
+      if (refused) return json(route, { ok: false, v: 2, error: { hop: 'target', code: fake.unanswered ? 'uncertain' : 'refused', detail: refused, ...(raw ? { raw } : {}) } });
       if (a.verb === 'pause' || a.verb === 'resume') {
         const run = fake.runs[addr];
         if (run && a.verb === 'pause' && run.pausedAt === undefined) run.pausedAt = now();

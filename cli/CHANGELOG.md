@@ -12,6 +12,30 @@ internal names.
 
 ## Unreleased
 
+- **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
+  html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
+  write over it, and says how to go back to working on the html, css and js files.
+- **A new stinger replaces an earlier one only when it is whole.** `noacg stinger` deleted the earlier pictures
+  before it wrote the new ones, so a full disk or a stop halfway left half a stinger. It now writes the new one beside
+  the earlier one, a movie too, and changes them at the end. While a mixer on Windows has the earlier one open, that
+  one stays as it is, and the command says which file to close.
+- **`noacg stinger` says when nobody has tried its files on that mixer.** That is so for vMix and every ATEM: the
+  files and the steps follow the makers' manuals. OBS and CasparCG are tried.
+
+## 0.25.0 - 2026-12-28
+
+This version puts large pictures into a graphic, tells your agent about clocks that stop by themselves and buttons
+that fail in a live match, puts your own values into a practice, and ends commands that hung. Update, and nothing else
+changes by itself. The two notes about clocks say what a graphic you already have needs.
+
+- **Your agent can give a value in a practice.** An agent that rehearsed a show could press the buttons but not type a
+  result, so it added buttons to your graphics or saved a second show. Ask it to rehearse, press Setup, Practice on the
+  production page, and it now uses `noacg operate update "<cue>" --set f3=38.42` (also with take and retake). The practice
+  forgets the value when it ends. Outside a practice, and on air, it is refused.
+- **The next competitor no longer starts with the last one's time.** On a run clock with a cue for each competitor, taking
+  the next cue showed the time the last run stopped at. The guide now tells agents to write `data-new-run` on such a
+  clock: another cue then starts at its own time, and the same cue keeps its result until another is taken. A match
+  clock is as before. A graphic you already have needs it added, and its production published again.
 - **`validate` says when an entrance looks cheap.** If everything only fades in at the same moment, arrives as one
   block or moves at one even speed, the report has one more line, `Motion:`, with a suggestion (`motionHint` in
   `--json`, and in the MCP server's answer). It is a hint for the agent that makes the graphic: no error, no warning,
@@ -34,6 +58,9 @@ internal names.
   a few of those filled the 9 MB that one graphic may hold. `noacg picture` now writes a PNG or JPEG over 500 kB as
   WebP, usually a tenth of the size, with its transparency, and at most 2160 pixels on its shorter side. A photo that
   was refused as too large now goes in too. A smaller picture, a GIF and a WebP go in as they are.
+- **`validate` names two button faults that a live match shows.** A second penalty for the same player did not appear,
+  because only typing started it and the same number typed again changes nothing. And one team had three names on the
+  buttons, such as "Goal A", "-1 Home" and "Clear KET 1". Both are warnings, and the guide tells your agent what to do.
 - **Your agent thinks of a table that orders itself for a small ranking too,** and for our ready standings designs. A
   team that is lit stays lit when the rows move.
 

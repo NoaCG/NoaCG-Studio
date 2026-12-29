@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setValues, valuesOf } from '../src/handedit.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isTable, isUnknown, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, stillThere, toCsv, valueRows, valuesFrom } from '../src/tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isTable, isUnknown, placeOf, readLinks, readTable, readTables, replacedValues, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueRows, valuesFrom } from '../src/tables.mjs';
 import { workbook } from './workbook.mjs';
 
 const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
@@ -276,4 +276,12 @@ test('a name that a graphic looks for can be under the error', async () => {
   // Aino's row was taken out long ago, or is there: the error is somewhere else.
   assert.equal(await unknown([['Name', 'Score', 'Average'], ['Lee', '9', '']], [[1, 2]]), false);
   assert.equal(await unknown([['Name', 'Score', 'Average'], ['Aino', '9', '1'], ['', '10', '2']], [[2, 0]]), false);
+});
+
+test('a value of an older sheet is known by its name, and found in a text only where it cannot be chance', () => {
+  const before = [['Situation'], ['', 'Counted %', '38.4'], ['Status', 'Open'], ['Votes', '100'], ['Same', 'yes']];
+  const after = [['Situation'], ['', 'Counted %', '97.9'], ['Status', 'Closed'], ['Votes', '250'], ['Same', 'yes']];
+  assert.deepEqual(replacedValues(before, after).map(({ old }) => old), ['38.4', 'Open', '100']);
+  assert.deepEqual([['38.4 %', '38.4'], ['Counted 38.4 %', '38.4'], ['Updated 20:15', '20:15'], ['Open', 'Open'], ['100 %', '100']].map(([text, value]) => showsValue(text, value)), [true, true, true, true, true]);
+  assert.deepEqual([['Open Championship', 'Open'], ['1.100 km', '100'], ['138.4', '38.4']].map(([text, value]) => showsValue(text, value)), [false, false, false]);
 });

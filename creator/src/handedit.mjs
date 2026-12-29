@@ -66,7 +66,7 @@ export function withText(html, selector, text) {
 }
 
 /** A field's text is also its value in the list of fields, which every control panel starts from. */
-function withDefault(html, field, text) {
+export function withDefault(html, field, text) {
   const list = LIST.exec(html);
   if (!list) return html;
   let fields;

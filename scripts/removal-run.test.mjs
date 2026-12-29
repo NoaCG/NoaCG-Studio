@@ -1,0 +1,155 @@
+// guards: src/control/removalRun.ts
+//
+// THE COURSE OF A DELETE: its Outs, its question and its write, in order, while the show moves on under it
+// (issue #4924). What goes off air and the words are scripts/removal-air.test.mjs.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const { removalRun, LAST_OUT_MS } = await import('../src/control/removalRun.ts');
+
+const cue = (id, sourceId, label, extra = {}) => ({ id, sourceId, label, values: {}, ...extra });
+const casparSlot = { adapter: 'casparcg', channel: 1, layer: 10 };
+const obsSlot = { adapter: 'obs', scene: 'Break', source: 'Logo' };
+
+/** A published show: a strap, a bug, a CasparCG clip on air and an OBS source on in a scene that is not on
+ *  program. `log` holds what the delete did. `during` runs while an Out or a wait is under way. */
+function show({ during = {}, fails = [], hang = false } = {}) {
+  const log = [];
+  const state = {
+    cues: [cue('strap-1', 'strap', 'Anna'), cue('bug-1', 'bug', 'Bug'), cue('clip-1', 'clip', 'Intro', { source: 'playout' }), cue('obs-1', 'obs', 'Break logo', { source: 'playout' })],
+    items: [
+      { id: 'clip', adapter: 'casparcg', kind: 'media', name: 'INTRO', layer: 10 },
+      { id: 'obs', adapter: 'obs', kind: 'source', name: 'LOGO' },
+    ],
+    graphicNames: new Map([['strap', 'Strap'], ['bug', 'Bug']]),
+    liveCue: {},
+    onAir: { clip: { cueId: 'clip-1', slot: casparSlot }, obs: { cueId: 'obs-1', slot: obsSlot, offProgram: true } },
+    takingGraphic: () => undefined,
+    takingCue: () => false,
+    known: true,
+    published: true,
+    practice: false,
+  };
+  let standing = null;
+  const step = async (key) => { await null; during[key]?.(state); };
+  const run = removalRun({
+    showId: 's',
+    air: () => ({ ...state }),
+    out: async (l) => {
+      const key = l.graphic ?? l.cue.id;
+      log.push(`out ${key}`);
+      if (hang) return new Promise(() => {});
+      await step(key);
+      if (fails.includes(key)) return false;
+      if (l.graphic) state.liveCue = { ...state.liveCue, [l.graphic]: undefined };
+      else state.onAir = { ...state.onAir, [l.cue.sourceId]: undefined };
+      return true;
+    },
+    wait: async (ms) => { log.push(`wait ${ms}`); await step('wait'); },
+    ask: (next) => { standing = next; if (next) log.push(`ask ${next.leaves.map((l) => l.name)}`); },
+    askLater: (next) => { if (standing) return; standing = next; log.push(`ask ${next.leaves.map((l) => l.name)}${next.missed ? ' missed' : ''}`); },
+    write: async (removal, may) => {
+      await step('write');
+      if (!may()) return void log.push('held');
+      log.push(`write ${removal.cueIds}`);
+      state.cues = state.cues.filter((c) => !removal.cueIds.includes(c.id));
+    },
+  });
+  return { log, state, run, standing: () => standing, stand: (ask) => { standing = ask; }, yes: () => run.confirm(standing) };
+}
+const both = { cueIds: ['clip-1', 'obs-1'] };
+
+test('nothing on air: the write, and no question', async () => {
+  const s = show();
+  await s.run.remove({ cueIds: ['bug-1'] });
+  assert.deepEqual(s.log, ['write bug-1']);
+});
+
+test('asked, answered, off air, then written', async () => {
+  const s = show();
+  await s.run.remove(both);
+  assert.deepEqual(s.log, ['ask Intro'], 'the source no viewer sees is not named');
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Intro', 'out clip-1', 'out obs-1', 'write clip-1,obs-1']);
+  assert.equal(s.standing(), null);
+});
+
+test('an OBS scene that comes on program while the first Out is on its way is asked about, not taken off', async () => {
+  const s = show({ during: { 'clip-1': (state) => { state.onAir = { ...state.onAir, obs: { cueId: 'obs-1', slot: obsSlot } }; } } });
+  await s.run.remove(both);
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Intro', 'out clip-1', 'wait 100', 'ask Break logo']);
+  assert.equal(s.state.cues.length, 4, 'every cue stays until it is answered');
+  await s.yes();
+  assert.deepEqual(s.log.slice(4), ['out obs-1', 'write clip-1,obs-1']);
+});
+
+test('on program and off again before it was asked about: its Out still goes before the write', async () => {
+  const s = show({ during: {
+    'clip-1': (state) => { state.onAir = { ...state.onAir, obs: { cueId: 'obs-1', slot: obsSlot } }; },
+    wait: (state) => { state.onAir = { ...state.onAir, obs: { cueId: 'obs-1', slot: obsSlot, offProgram: true } }; },
+  } });
+  await s.run.remove(both);
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Intro', 'out clip-1', 'wait 100', 'out obs-1', 'write clip-1,obs-1']);
+});
+
+test('an Out that did not go through keeps the cue; "remove anyway" sends it once more and has a bound', async () => {
+  const s = show({ fails: ['clip-1'] });
+  await s.run.remove({ cueIds: ['clip-1'] });
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Intro', 'out clip-1', 'ask Intro missed']);
+  await s.yes();
+  assert.deepEqual(s.log.slice(3, 4), ['out clip-1']);
+  assert.equal(s.log.at(-1), 'write clip-1');
+
+  const stuck = show({ hang: true });
+  stuck.stand({ cueIds: ['clip-1'], showId: 's', leaves: [{ how: 'air', name: 'Intro', cue: stuck.state.cues[2] }], missed: true });
+  await stuck.yes();
+  assert.deepEqual(stuck.log, ['out clip-1', `wait ${LAST_OUT_MS}`, 'write clip-1']);
+});
+
+test('a Take while the write waited is asked about before anything is removed', async () => {
+  let once = true;
+  const s = show({ during: { write: (state) => { if (once) state.liveCue = { Bug: 'bug-1' }; once = false; } } });
+  await s.run.remove({ cueIds: ['bug-1'] });
+  assert.deepEqual(s.log, ['held', 'ask Bug']);
+  await s.yes();
+  assert.deepEqual(s.log.slice(2), ['out Bug', 'write bug-1']);
+});
+
+test('a question that comes after a wait never replaces another delete\'s', async () => {
+  const other = { cueIds: ['strap-1'], showId: 's', leaves: [{ how: 'air', name: 'Anna', graphic: 'Strap' }] };
+  const s = show({ during: { 'clip-1': () => s.stand(other) }, fails: ['clip-1'] });
+  await s.run.remove({ cueIds: ['clip-1'] });
+  await s.yes();
+  assert.equal(s.standing(), other);
+  assert.ok(s.state.cues.some((c) => c.id === 'clip-1'));
+});
+
+test('a cue added to a graphic while its delete waits is not taken with it unasked', async () => {
+  const added = cue('strap-2', 'strap', 'Ben');
+  const whole = { cueIds: [], sourceId: 'strap' };
+  const add = (state) => { if (!state.cues.includes(added)) state.cues = [...state.cues, added]; };
+  // During the Out the question was answered for, and while the write waits with nothing on air at all.
+  for (const [during, before] of [[{ Strap: add }, ['ask Anna', 'out Strap']], [{ write: add }, []]]) {
+    const s = show({ during });
+    if (before.length) s.state.liveCue = { Strap: 'strap-1' };
+    await s.run.remove(whole);
+    if (before.length) await s.yes();
+    assert.deepEqual(s.log, [...before, 'held', 'ask ']);
+    assert.deepEqual(s.standing().cueIds, ['strap-1', 'strap-2']);
+    await s.yes();
+    assert.equal(s.log.at(-1), 'write strap-1,strap-2');
+  }
+  // While the question stands, with the graphic gone off by itself.
+  const s = show();
+  s.state.liveCue = { Strap: 'strap-1' };
+  await s.run.remove(whole);
+  add(s.state);
+  s.state.liveCue = {};
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Anna', 'ask ']);
+});

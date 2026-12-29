@@ -149,7 +149,7 @@
       "em-dash": 8
     },
     "src/templates/competition/esports/mr03.ts": {
-      "em-dash": 8
+      "em-dash": 7
     },
     "src/templates/competition/esports/shared.ts": {
       "em-dash": 31
@@ -910,7 +910,7 @@
       "em-dash": 6
     },
     "src/templates/lowerThirds/specialist/ls04.ts": {
-      "em-dash": 11
+      "em-dash": 9
     },
     "src/templates/lowerThirds/specialist/ls05.ts": {
       "em-dash": 12

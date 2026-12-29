@@ -39,22 +39,22 @@ const talk = () => window.locator('#talk .done').last().innerText();
 const answers = (...words) => until(async () => { const all = await talk(); return words.every((one) => (one instanceof RegExp ? one.test(all) : all.includes(one))) || all; }, true);
 const inOrder = ({ cues }) => [...new Set(cues.map(({ graphic }) => graphic).filter(Boolean))];
 
-async function open(name, way) {
+async function open(name, way, more = {}) {
   root = path.join(top, name);
   fs.mkdirSync(root, { recursive: true });
   fs.writeFileSync(path.join(root, 'signed.txt'), 'yes');
   app = await _electron.launch({
     executablePath: electron,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
-    env: { ...process.env, CREATOR_TEST: root, STAND_IN_SHOW: path.join(built, name), STAND_IN_WAY: way, STAND_IN_PAUSE: '1200' },
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_SHOW: path.join(built, name), STAND_IN_WAY: way, STAND_IN_PAUSE: '1200', ...more },
   });
   window = await app.firstWindow();
   window.setDefaultTimeout(20_000);
   // A graphic can load while its files are still being written, and it loads again after that. One has a fault on purpose.
   window.on('pageerror', (error) => { if (!['Unexpected end of input', 'broken on purpose'].includes(error.message)) throw error; });
 }
-async function begin(name, way = '') {
-  await open(name, way);
+async function begin(name, way = '', more = {}) {
+  await open(name, way, more);
   await window.click('#newproject');
   await window.fill('#name', name);
   await window.press('#name', 'Enter');
@@ -138,9 +138,29 @@ async function talkShow() {
 async function election() {
   const { request, graphics } = SHOWS.election;
   const { name } = graphics.at(-1);
-  await begin('election', 'bare');
+  await begin('election', 'bare', { STAND_IN_LIST: 'yes' });
+  // A house rule typed by hand, and one after it.
+  await window.click('#style');
+  await window.fill('#house input', 'Party names always in capitals');
+  await window.press('#house input', 'Enter');
+  await window.waitForSelector('#house [aria-label^="Remove the rule"]');
+  await window.keyboard.type('Never red and green side by side');
+  await window.keyboard.press('Enter');
+  await until(async () => (await view()).house.rules.length, 2);
+  await see('8a house rules');
+  await window.click('#house [aria-label="Remove the rule: Never red and green side by side"]');
+  await until(async () => (await view()).house.rules.join(), 'Party names always in capitals');
+  await window.keyboard.press('Escape');
+  await until(() => window.textContent('#style'), '1 rule');
+  // The list of the show comes first, and one press starts the work.
   await say(request);
+  await window.waitForSelector('#talk .question.open li');
+  assert.deepEqual(await window.locator('#talk .question.open li').allInnerTexts(), inOrder(SHOWS.election.rundown));
+  assert.equal(await window.getAttribute('#message', 'placeholder'), 'What should change in the list?');
+  await see('8b the list');
+  await window.click('#talk button:has-text("Make them all")');
   await idle();
+  assert.equal(await window.locator('#talk .question.open').count(), 0);
   await answers(/^Not finished/);
   await window.click(`#strip button:has-text("${name}")`);
   await until(() => window.textContent('#state'), 'Not finished');

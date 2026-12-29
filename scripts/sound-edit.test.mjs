@@ -48,5 +48,5 @@ test('invalid loop targets, bad levels, duplicate ids and future data are refuse
   const attached = applySound(template, op);
   assert.throws(() => applySound(attached, { ...op, target: targets[1].key }), /already used/);
   const future = { ...template, js: template.js.replace('"version": 2', '"version": 2, "future": true') };
-  assert.deepEqual(soundTargets(future), []); assert.throws(() => applySound(future, op), /preserved/);
+  assert.deepEqual(soundTargets(future), []); assert.throws(() => applySound(future, op), /Sounds cannot be added here/);
 });

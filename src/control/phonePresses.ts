@@ -6,6 +6,9 @@
 // answered, as on a computer, unless the phone stopped the page in between: an Out that leaves
 // minutes later could take off what somebody else has put up since.
 //
+// The Live dock runs its cards' presses here too (docs/work-specs/obs-scene-operations/spec.md AC-11):
+// never locked, and never taken for asleep (`DOCK_CARDS`).
+//
 // Plain functions and timers through `io`: scripts/phone-presses.test.mjs runs it in Node.
 
 import { storePart } from './storePart.ts';
@@ -16,6 +19,10 @@ export const PHONE_PRESS_MS = 10_000;
 export const PHONE_TAP_MS = 400;
 /** How long a hold takes. */
 export const HOLD_MS = 1_000;
+/** Which of a card's buttons take a hold (D8): each its graphic declares destructive, and the built-in match
+ *  clock's reset. That one is not declared so, and looks like any other on the computer; shows saved long
+ *  ago carry it that way, so it is told by its event. */
+export const takesHold = (button: { event: string; destructive?: boolean }): boolean => !!button.destructive || button.event === 'clockReset';
 /** The page looks at the clock this often while a press is out… */
 const BEAT_MS = 1_000;
 /** …and a gap this long means that the phone had stopped it. */
@@ -75,6 +82,18 @@ export interface PhonePressIo {
   stopSending: () => void;
 }
 
+/** Where the presses run. */
+export interface PressPlace {
+  /** The page opens locked. */
+  locked: boolean;
+  /** A long gap between two looks at the clock means that the page was stopped, and ends every press. */
+  sleeps: boolean;
+}
+export const ON_PHONE: PressPlace = { locked: true, sleeps: true };
+/** OBS slows a dock's timers while it is hidden, and a computer does not suspend it: a late look ends
+ *  only what is over its own time, and never the dock's Takes and Outs. */
+export const DOCK_CARDS: PressPlace = { locked: false, sleeps: false };
+
 interface Out {
   mark: PhoneMark;
   at: number;
@@ -91,8 +110,8 @@ function narrowed(mark: PhoneMark, keep: (graphic: string, cueId: string) => boo
   return left.length === 0 ? null : left.length === all.length ? mark : { ...mark, up: Object.fromEntries(left) };
 }
 
-export function createPhonePresses(io: PhonePressIo): PhonePresses {
-  const part = storePart<PhoneState>({ locked: true, marks: [] });
+export function createPhonePresses(io: PhonePressIo, place: PressPlace = ON_PHONE): PhonePresses {
+  const part = storePart<PhoneState>({ locked: place.locked, marks: [] });
   /** Presses whose answer is not back, and those that ended without one. */
   let out: Out[] = [];
   let unsure: PhoneMark[] = [];
@@ -115,7 +134,7 @@ export function createPhonePresses(io: PhonePressIo): PhonePresses {
 
   const check = () => {
     const now = io.now();
-    const asleep = out.length > 0 && now - lastBeat > ASLEEP_MS;
+    const asleep = place.sleeps && out.length > 0 && now - lastBeat > ASLEEP_MS;
     lastBeat = now;
     if (asleep) {
       for (const o of out) o.slept = true;
@@ -222,13 +241,15 @@ export function phoneStopOf(marks: readonly PhoneMark[], graphics: readonly stri
   return marks.find((m) => graphics.some((graphic) => m.up?.[graphic] !== undefined));
 }
 
-/** What the page's one line says about its presses, or null. The newest one not confirmed is named. */
-export function phonePressLine(marks: readonly PhoneMark[]): string | null {
+/** What the page's one line says about its presses, or null. The newest one not confirmed is named.
+ *  `waits`: a Play of the graphic is held, because the one before may still land (takesOut.ts). */
+export function phonePressLine(marks: readonly PhoneMark[], waits: (graphic: string) => boolean = () => false): string | null {
   const unsure = marks.filter((m) => m.state === 'unconfirmed');
   const last = unsure[unsure.length - 1];
   if (!last) return null;
   const what = last.kind === 'all' ? 'All out' : last.kind === 'out' ? `Out, ${last.label}` : last.label;
-  return `Not confirmed: ${what}. Look at the output.`;
+  const held = last.kind === 'play' && waits(last.graphic!) ? ' Play is back within 30 seconds.' : '';
+  return `Not confirmed: ${what}. Look at the output.${held}`;
 }
 
 export interface Hold {

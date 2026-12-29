@@ -13,6 +13,8 @@ const wordsKey = (production: string, file: string) => `cue-words:${production}:
 
 const linked = (production: string): LinkedFile => ({ production, id: handleId(production), config: { name: '', format: 'xlsx' } });
 
+/** The remembered file as one that must not be written over. */
+export const bookFed = (production: string, name: string): LinkedFile => ({ ...linked(production), config: { name, format: 'xlsx' } });
 export const loadBookHandle = (production: string): Promise<FileHandleLike | null> => loadFileHandle(linked(production));
 export const saveBookHandle = (production: string, handle: FileHandleLike): Promise<boolean> => saveFileHandle(linked(production), handle);
 
