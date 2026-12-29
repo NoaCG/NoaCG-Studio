@@ -16,7 +16,7 @@ import { follow, readRundown, REMEMBERED, rewritten, stillSaying, writeRundown }
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, gave, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, meantBy, nameIn, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { aboutPart, bytesOf, changedValues, fill, followedRow, fromCsv, gave, graphicAbout, hasNames, isSetSheet, isUnknown, isValueSheet, manyValues, meantBy, nameIn, namesIn, partsOf, placeOf, readLinks, readTable, readTables, replacedValues, sameColumns, sheetLink, sheetValues, showsValue, stillThere, toCsv, valueFile, valueRows, valuesFrom, withoutColumn, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -48,6 +48,13 @@ function byHandStill(hand, now, cells) {
   return { kept, named: kept.filter(([field]) => cells[field] !== undefined) };
 }
 const same = (one, two) => String(one ?? '').trim().toLowerCase() === String(two ?? '').trim().toLowerCase();
+/** The texts that a table was just connected to and does not fill. */
+function unfilled(fields, label) {
+  if (!fields.length) return [];
+  const names = fields.map(({ field, title }) => title || field);
+  const one = names.length === 1;
+  return [`${list(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} ${one ? 'has' : 'have'} no column in ${label}, so ${one ? 'it keeps its text' : 'they keep their texts'}. ${one ? `Name a column “${names[0]}”` : 'Name columns after them'}, or ask the agent to connect ${one ? 'another one' : 'others'}.`];
+}
 /** Names the fields that keep a value from the table before, because the new one has nothing for them: they would
  *  be old beside new ones. When nobody knows what that table gave, it names every field that is left. */
 function stays(about, had, values, held) {
@@ -363,6 +370,8 @@ export class Own {
       links[graphic] = { ...link, ...(first && { row: first.mark }) };
       const values = { ...filled.values, ...first?.values };
       if (before) said.push(...stays(about, gave(before, about, was), values, await valuesOf(folder, entry)));
+      // Said once: a design's sample text would stand on air beside the words of the table.
+      else if (!was) said.push(...unfilled(withoutColumn(rows, about, link, filled).filter(({ field }) => !Object.hasOwn(this.bench.typedIn(graphic).fields, field)), project.sources?.[table]?.label ?? table));
       await this.#put(graphic, values);
       if (before) await this.#besideToo(project, graphic, links[graphic], said);
       await this.#keepLinks(project, links);

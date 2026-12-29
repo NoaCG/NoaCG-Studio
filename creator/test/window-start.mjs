@@ -15,6 +15,21 @@ const root = process.env.CREATOR_TEST;
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 // Or one that plays a recording.
 if (process.env.SPEECH_VOICE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.SPEECH_VOICE);
+// What is no text must not be written as one: “[object HTMLParagraphElement]” stood in place of a warning once. Such a line is a fault of
+// the page in every journey, wherever it stands.
+const onlyWords = () => {
+  const NOT = /\[object [A-Z]/;
+  const look = (node) => {
+    const all = node.nodeType === Node.ELEMENT_NODE ? [node, ...node.querySelectorAll('*')] : [];
+    const said = [node.textContent, ...all.flatMap((one) => [...one.attributes].map(({ value }) => value))].find((text) => NOT.test(text ?? ''));
+    if (said) reportError(new Error(`The window shows ${said.slice(Math.max(0, said.search(NOT) - 80)).slice(0, 200)}`));
+  };
+  new MutationObserver((all) => { for (const { type, target, addedNodes } of all) { if (type === 'childList') addedNodes.forEach(look); else look(target); } })
+    .observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder'] });
+};
+app.on('web-contents-created', (_event, contents) => contents.on('dom-ready', () => {
+  if (contents.getURL().startsWith('noacg-creator:')) contents.executeJavaScript(`(${onlyWords})()`).catch(() => { /* it closed */ });
+}));
 void start({
   data: path.join(root, 'data'),
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },

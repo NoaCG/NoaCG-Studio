@@ -60,6 +60,10 @@ Everything below is a derived choice.
   Take, Re-take or Update carries the revision of the cue the agent read: a hash the page makes of what
   the cue holds. A cue edited since is refused `stale`. A control carries the cue it was offered for and
   its declared arguments, and is refused as the Stream Deck protocol refuses one (`judgeAction`).
+  The command reads by itself in one case only, never on air: the first `action` on a graphic after this agent's own take
+  or retake of it ran. The controls it knew are of an earlier cue, or of none (#5095). It keeps the controls of that one
+  graphic and nothing else, so a cue edited since the agent read it is still refused, and it presses only
+  while the cue it took is the one that is up.
   What the agent reads (`noacg operate`) therefore holds each cue's texts, and what each graphic that is up
   was last sent, short and at most 60 KB in all; typed data is named, not shown. Its key may read the cues'
   texts anyway (`productions:read`). What is up can also hold texts from the production's data, which that

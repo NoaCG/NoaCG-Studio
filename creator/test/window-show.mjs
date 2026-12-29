@@ -114,6 +114,10 @@ async function hockey() {
   await window.click('#undo');
   await until(async () => fs.readFileSync(file, 'utf8') === before, true);
   await until(tiles, titles.join(' | '));
+  // A folder that is taken all together waits for its equipment cue, and the person is told so before it is added.
+  await studio('Final');
+  await until(async () => (await window.locator('#studioplan p').allInnerTexts()).filter((one) => one.includes('all together')).join(), '“Goal” can go on air after you settled “Goal light”, since “Goal moment” is taken all together');
+  await see('5a a folder that waits');
   await app.close();
 }
 
