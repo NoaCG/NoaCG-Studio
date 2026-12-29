@@ -158,5 +158,11 @@ test('the example plays, updates and clears with the typed words, and downloads 
   };
   expect(manifest.schema.properties.f0.default).toBe(name);
   expect(manifest.schema.properties.f1.default).toBe('Head chef');
+  // A field left empty downloads empty, not with the example's words.
+  await example.locator('input[name="f1"]').fill('');
+  const emptyP = page.waitForEvent('download');
+  await example.locator('[data-example-download]').click();
+  const empty = await JSZip.loadAsync(await readFile((await (await emptyP).path())!));
+  expect(JSON.parse(await empty.file('hairline/hairline.ograf.json')!.async('string')).schema.properties.f1.default).toBe('');
   await expect(example.locator('[data-example-note]')).toContainText('EBU OGraf v1 schema');
 });

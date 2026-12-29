@@ -74,18 +74,17 @@ function mountFrame(host: HTMLElement, template: SpxTemplate, srcdoc: string): H
 /** The exporter, fetched when a visitor reaches for a download rather than with the page. */
 const loadExporter = () => import('../export/targets/ograf');
 
-/** `values`: the words the visitor typed, written in as the fields' defaults. */
-async function downloadStarter(variant: TemplateVariant, note: HTMLElement, values: Record<string, string> = {}): Promise<void> {
+async function downloadStarter(variant: TemplateVariant, note: HTMLElement, create = () => variant.create()): Promise<void> {
   note.textContent = 'Building and validating the package…';
-  const loaded = await Promise.all([loadExporter(), import('../blocks/edit')]).catch(() => null);
-  if (!loaded) {
+  const exporter = await loadExporter().catch(() => null);
+  if (!exporter) {
     // After a deploy the chunk this page was built with is gone.
     note.textContent = 'This page is out of date. Reload it to download.';
     return;
   }
-  const [{ ografTarget }, { setFieldDefault }] = loaded;
+  const { ografTarget } = exporter;
   try {
-    const template = Object.entries(values).reduce((t, [field, value]) => setFieldDefault(t, field, value), variant.create());
+    const template = create();
     // Live intent: every starter must download, and the post-production gate rightly refuses
     // content-driven motion (the ticker). A user who wants the non-real-time flavour exports
     // from the studio, where the intent is a choice.
@@ -182,7 +181,12 @@ function enhanceExample(root: HTMLElement): void {
     send({ cmd: 'stop' });
     refresh();
   });
-  armDownload(download, () => downloadStarter(variant, note, values()));
+  // The typed words go in the way the wizard's do, as the design's own lines.
+  armDownload(download, () => {
+    const typed = values();
+    const lines = variant.suggestedLines.map((line, i) => ({ ...line, sample: typed[`f${i}`] ?? line.sample }));
+    return downloadStarter(variant, note, () => variant.create({ lines }));
+  });
 }
 
 function armDownload(button: HTMLButtonElement, run: () => Promise<void>): void {
