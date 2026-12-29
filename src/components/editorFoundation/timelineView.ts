@@ -4,6 +4,7 @@ import { stepSeconds } from '../../blocks/animEval';
 import { hasLoopRuntime } from '../../templates/shared/animRuntime';
 import { trackOwners } from '../../blocks/editorAnimation';
 import { getTemplateParts, type TemplatePart } from '../../model/structure';
+import { unusedBlankArtwork } from '../../templates/blank';
 import type { SpxTemplate } from '../../model/types';
 
 export interface Segment { index: number; name: string; start: number; duration: number; out: boolean }
@@ -25,7 +26,8 @@ export function readTimeline(template: SpxTemplate): TimelineView {
   if (cached) return cached;
   const data = parseAnimData(template.js);
   const loopRuntime = hasLoopRuntime(template.js);
-  const parts = getTemplateParts(template.html, template.fields, true);
+  const unused = unusedBlankArtwork(template);
+  const parts = getTemplateParts(template.html, template.fields, true).filter(part => part.selector !== unused);
   let cursor = 0;
   const segments = (data?.steps ?? []).map((step, index) => {
     const segment = { index, name: index === 0 ? 'In' : index === data!.steps.length - 1 ? 'Out' : step.name,
@@ -49,8 +51,8 @@ export function readTimeline(template: SpxTemplate): TimelineView {
       return [{ selector: part.selector, step: segment.index, interval: 0, cueStart: segment.start, start: segment.start, end: segment.start + duration }];
     });
   });
-  const reason = !data ? 'This source has no supported timeline. Its artwork and code are preserved.'
-    : data.steps.some(s => s.dynamics?.length) ? 'Measured motion is source controlled. Scrubbing is unavailable.'
+  const reason = !data ? 'This graphic moves with its own code, so there is no timeline to show. Its artwork and code stay as they are.'
+    : data.steps.some(s => s.dynamics?.length) ? 'Some motion here depends on the length of the text, so the time marker cannot be dragged. Play still shows it.'
     : data.steps.some(s => Object.keys(s.loops ?? {}).length) && !loopRuntime
       ? 'This source uses the earlier loop runtime. Apply an Edit Loop change to enable scrubbing.'
       : null;
