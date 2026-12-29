@@ -12,6 +12,7 @@ import { HIDEABLE } from './_hidden';
 import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { installDoor } from './_door';
+import { holdKeyRepeats } from './_keys';
 import { takeSettled } from './_takeSettled';
 import { SHOT_FIELD, boardWithShotClock } from './_shotClock';
 
@@ -456,11 +457,17 @@ test('the exported controller: a press just after something else turned TAKE doe
   await take.click();
   await expect(take).toContainText('TAKE OFF');
 
-  // A key held down is one press.
+  // SPACE held down on the focused button is one press: one Take off, and no Take after it.
+  await expect(take).toBeFocused();
+  await ctl.waitForTimeout(500);
   const took = program();
-  await ctl.evaluate(() => { for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, repeat: true })); });
+  await ctl.keyboard.down(' ');
+  await holdKeyRepeats(ctl, 8);
+  await ctl.keyboard.up(' ');
   await ctl.waitForTimeout(300);
-  expect(program()).toBe(took);
+  expect(rows.filter((r) => r.stream === 'program').slice(took).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
+  await take.click();
+  await expect(take).toContainText('TAKE OFF');
 
   // A graphic that clears itself on PROGRAM turns the button too. This page's own Next that ends it does
   // not hold the next Take, though it goes off long after the press.
