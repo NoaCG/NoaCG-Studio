@@ -21,7 +21,7 @@ import { EVERY_FILE, PICTURE_EXTENSIONS, timedOutMs } from '../../model/spxDefin
 import lottieSource from '../../assets/lottie.min.js?raw';
 import { inlineAssetRefs, isLottieAsset, parseDataUrl } from '../../assets/assetUtils';
 import { templateUsesLottie } from '../../assets/lottieSupport';
-import { ANIM_CALL_NAME_RE, animSounds, hasMeasuredMotion, parseAnimData, TRANSITION_STYLES, type AnimData, type AnimStep } from '../../blocks/animData';
+import { ANIM_CALL_NAME_RE, animSounds, hasMeasuredMotion, parseAnimData, TRANSITION_STYLES, type AnimData, type AnimStep, type AnimTransition } from '../../blocks/animData';
 import { SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
 import { hasProductionSound, upgradeSoundRuntime } from '../../assets/productionSounds';
 import { eventButtons, kindForField, type ControlButton } from '../../control/controlModel';
@@ -341,26 +341,29 @@ function actionDurations(template: SpxTemplate, stepCount: number, actionIds: st
  *  never without this much time to read it between the entrance and the exit. */
 const CLIP_SECONDS = 6;
 const CLIP_READ_SECONDS = 3;
-/** The same for credits that roll or crawl. That takes as long as its text, which only the page can measure,
- *  so this is a guess on the long side: a clip too short would drop the last names in silence. */
+/** The same for credits that roll or crawl. That takes as long as its text, which only the page
+ *  can measure, so this is a guess on the long side: too short would drop the last names in silence. */
 const CLIP_CREDITS_SECONDS = 60;
 
 /**
  * How long a graphic whose own timers take it off air again is up, in ms, or null when it waits
  * for Stop: the entrance, then each timer's wait and the step it leads to, the exit last. A timer
- * starts once its state's own motion has landed. Only the default path is followed.
+ * starts once its state's own motion has landed, so a finite loop or a longer transition style
+ * counts in full. Only the default path is followed.
  */
 function timedLifeMs(data: AnimData): number | null {
   const group = data.machine?.groups[0];
   const path = group?.defaultPath;
   if (!group || !path || path.length < 2) return null;
+  const motion = (index: number, arrow?: AnimTransition) =>
+    Math.max(authoredCueEnd(data.steps[index], true, data.speed || 1), arrow?.style ? arrow.duration || 0.6 : 0);
   let at = 0;
-  let seconds = data.steps[0].duration;
+  let seconds = motion(0, group.transitions.find((t) => t.trigger === 'lifecycle' && t.event === 'play'));
   while (at < path.length - 1) {
     const timer = timerTransition(group, path[at]);
     const next = timer ? path.indexOf(timer.to) : -1;
-    if (next <= at) return null;
-    seconds += (timer?.after ?? 0) + data.steps[next].duration;
+    if (!timer || next <= at) return null;
+    seconds += (timer.after ?? 0) + motion(next, timer);
     at = next;
   }
   return wallMs(data, seconds);
@@ -377,8 +380,9 @@ function clipSeconds(template: SpxTemplate): number {
   if (!data || data.steps.length < 2) return CLIP_SECONDS;
   const [play, stop] = actionDurations(template, 1, []).map((action) => Number(action.duration));
   const life = timedOutMs(template) !== null ? play : timedLifeMs(data);
-  if (life !== null) return Math.max(1, Math.ceil(life / 1000));
-  if (template.type === 'end-credits' && hasMeasuredMotion(data)) return CLIP_CREDITS_SECONDS;
+  const least = template.type === 'end-credits' && hasMeasuredMotion(data) ? CLIP_CREDITS_SECONDS : 1;
+  if (life !== null) return Math.max(least, Math.ceil(life / 1000));
+  if (least > 1) return least;
   return Math.max(CLIP_SECONDS, Math.ceil((play + stop) / 1000 + CLIP_READ_SECONDS));
 }
 

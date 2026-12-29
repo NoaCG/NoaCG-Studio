@@ -103,21 +103,27 @@ test('a post-production export says how long a clip DaVinci Resolve should start
   assert.equal(clip({}, ANIM, 'live'), undefined, 'the live manifest is as it was');
 
   // Its own timer takes it off: 0.5 s in, 14 s at speed 2, 0.25 s out. One that leads elsewhere does not.
-  const timed = (to) => {
+  const timed = (to, change = () => {}) => {
     const data = structuredClone(parseAnimData(ANIM));
     data.machine = structuredClone(deriveMachine(data));
     const main = data.machine.groups[0];
     main.transitions.push({ from: main.defaultPath[0], to: to ?? main.defaultPath[1], trigger: 'timer', after: 14 });
+    change(data, main);
     return emitAnimRegion(data);
   };
   assert.equal(clip({}, timed()), 8);
   assert.equal(clip({}, timed(parseAnimData(timed()).machine.groups[0].defaultPath[0])), 6, 'a card that replays waits for Stop');
+  assert.equal(clip({}, timed(undefined, (data, main) => Object.assign(main.transitions.at(-1), { style: 'fade', duration: 8 }))), 12, 'a slow styled exit');
+  const repeats = { layers: { '#part': { x: [{ time: 0.1, value: 0 }, { time: 0.9, value: 20 }] } }, loops: { '#part': { x: { repeat: 9, range: [0.1, 0.9] } } } };
+  assert.equal(clip({}, timed(undefined, (data) => Object.assign(data.steps[0], repeats))), 12, 'an entrance that repeats for 8.1 s');
 
   // A roll takes as long as its text, which no manifest can know.
   const roll = structuredClone(parseAnimData(ANIM));
   roll.steps[0].dynamics = [{ target: '#box', build: 'buildRoll', time: 0 }];
   const credits = (type) => buildOgrafManifest({ ...template({}), type, js: emitAnimRegion(roll) }, 'post-production').v_bmd.duration;
   assert.equal(credits('end-credits'), 60);
+  const timedRoll = parseAnimData(timed(undefined, (data) => { data.steps[0].dynamics = roll.steps[0].dynamics; }));
+  assert.equal(buildOgrafManifest({ ...template({}), type: 'end-credits', js: emitAnimRegion(timedRoll) }, 'post-production').v_bmd.duration, 60, 'a timer does not shorten a roll');
   assert.equal(credits('poll'), 6, 'measured motion elsewhere is short');
 });
 
