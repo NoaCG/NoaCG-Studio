@@ -350,9 +350,9 @@ export function saveProject(
  *  cloud's; the reservation is not (#1443). A slot holding this device's own reservation keeps
  *  it, and no pull brings a mint mark, which speaks only for the draft this device was minting.
  *  Another device's reservation can arrive with the draft as data; nothing here honours it. */
-export function upsertProject(project: SavedProject): void {
+export function upsertProject(project: SavedProject): string | null {
   const workspace = loadProject()?.workspace;
-  if (workspace !== undefined && !readableWorkspace(workspace)) return;
+  if (workspace !== undefined && !readableWorkspace(workspace)) return null;
   try {
     const { mintingReserved: _mark, ...pulled } = project;
     // A pull brings no trusted mint mark, including marks nested in dormant documents.
@@ -364,8 +364,9 @@ export function upsertProject(project: SavedProject): void {
     const selected = workspaceDocument(effective);
     durable.setItem(STORAGE_KEY, JSON.stringify(selected ? projectFromDocument(next, selected) : next));
     notifyDataChanged();
+    return null;
   } catch {
-    // Non-fatal.
+    return 'This browser could not store the draft.';
   }
 }
 

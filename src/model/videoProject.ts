@@ -197,11 +197,13 @@ export function loadAllSavedVideoRecords(): SavedVideoRecord[] {
   return readSaved();
 }
 
-/** Insert or replace a whole record by id (the storage seam's put('video'), incl. a pulled
- *  tombstone). Preserves the given updatedAt and deleted flag — never restamps. */
-export function upsertSavedVideoRecord(record: SavedVideoRecord): void {
-  const rest = readSaved().filter((r) => r.id !== record.id);
-  writeSaved([record, ...rest]);
+/** Insert or replace whole records by id, in one write (the storage seam's put('video') and its
+ *  bulk pull, incl. pulled tombstones). Preserves the given updatedAt and deleted flag — never
+ *  restamps. Answers why the browser refused it, or null. */
+export function upsertSavedVideoRecords(records: SavedVideoRecord[]): string | null {
+  const ids = new Set(records.map((r) => r.id));
+  const rest = readSaved().filter((r) => !ids.has(r.id));
+  return writeSaved([...records, ...rest]) ? null : 'This browser could not store the videos.';
 }
 
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). */
