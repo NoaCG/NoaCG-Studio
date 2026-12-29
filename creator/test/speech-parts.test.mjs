@@ -41,7 +41,16 @@ async function made(t) {
     engine: { here: { url: `${at}engine.tgz`, packed: packed['/engine.tgz'].length, sum: sum(packed['/engine.tgz']), bytes: 9, files: Object.fromEntries(Object.entries(parts).map(([name, bytes]) => [name, sum(bytes)])) } },
   };
   const folder = path.join(root, 'speech');
-  return Object.assign(it, { root, folder, files, packed, asked, list, make: (more) => new SpeechParts({ folder, list, platform: 'here', free: () => 1e12, stall: 300, pause: 1, ...more }) });
+  /** Until so much of the weights is on the disk: what is only in memory goes with its connection. */
+  it.onDisk = async (bytes) => {
+    const part = path.join(folder, 'one.new', 'model', 'weights.onnx.part');
+    for (const end = Date.now() + 10_000; (fs.statSync(part, { throwIfNoEntry: false })?.size ?? 0) < bytes;) {
+      assert.ok(Date.now() < end, `${bytes} bytes never came to the disk`);
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+    }
+  };
+  // The silence is long enough for a slow disk to take what came before it.
+  return Object.assign(it, { root, folder, files, packed, asked, list, make: (more) => new SpeechParts({ folder, list, platform: 'here', free: () => 1e12, stall: 1500, pause: 1, ...more }) });
 }
 
 test('everything comes once, is checked and gets its name at the end', async (t) => {
@@ -76,7 +85,8 @@ test('a lost connection, a silent one and a press on Stop lose nothing that came
     const from = Number(/\d+/.exec(headers.range ?? '0')[0]);
     answer.writeHead(from ? 206 : 200, { 'content-length': bytes.length - from });
     // Once it breaks off, once nothing more comes.
-    answer.write(bytes.subarray(from, from + half), () => { if (times === 1) setTimeout(() => answer.destroy(), 50); });
+    answer.write(bytes.subarray(from, from + half));
+    if (times === 1) it.onDisk(half).then(() => answer.destroy());
     return true;
   };
   await it.make().get();
@@ -86,8 +96,10 @@ test('a lost connection, a silent one and a press on Stop lose nothing that came
   times = 0;
   it.serve = (_request, answer, bytes) => { answer.writeHead(200); answer.write(bytes.subarray(0, half)); return true; };
   const parts = it.make({ stall: 10_000 });
-  const stopped = parts.get((done) => { if (done >= half) setTimeout(() => parts.stop(), 50); });
-  await assert.rejects(stopped, { name: 'AbortError' });
+  const stopped = assert.rejects(parts.get(), { name: 'AbortError' });
+  await it.onDisk(half);
+  parts.stop();
+  await stopped;
   assert.deepEqual([parts.has, parts.getting], [false, false]);
   it.serve = null;
   it.asked.length = 0;
@@ -132,7 +144,10 @@ test('such a page does not take away what came already', async (t) => {
   const it = await made(t);
   it.serve = (_request, answer, bytes) => { answer.writeHead(200); answer.write(bytes.subarray(0, 100_000)); return true; };
   const parts = it.make({ stall: 10_000 });
-  await assert.rejects(parts.get((done) => { if (done >= 100_000) setTimeout(() => parts.stop(), 50); }), { name: 'AbortError' });
+  const stopped = assert.rejects(parts.get(), { name: 'AbortError' });
+  await it.onDisk(100_000);
+  parts.stop();
+  await stopped;
   it.serve = (_request, answer) => { answer.writeHead(200, { 'content-length': 7 }).end('Sign in'); return true; };
   await assert.rejects(parts.get(), /The download stopped/);
   it.serve = null;

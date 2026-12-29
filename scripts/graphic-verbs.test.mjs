@@ -251,6 +251,20 @@ test('unpublished, a send moves PROGRAM batch by batch and logs what went, and n
   assert.equal(r.sends.length, 0);
 });
 
+test('a press made as not published stays on no page that knows better: nothing plays, and it says why (#4989)', async () => {
+  const r = rig({ published: null, liveCue: { Strap: 'c1' } });
+  let why = 'Still checking.';
+  r.sender.notHere = () => why;
+  const take = await r.verbs.send([[{ graphic: 'Clock', msg: { t: 'play' } }]], 'Take');
+  assert.deepEqual([take.ok, take.note], [false, 'Still checking.']);
+  assert.deepEqual(r.log, []);
+  // What takes a graphic off is never held back, and All out neither.
+  assert.equal((await r.verbs.send([[{ graphic: 'Strap', msg: { t: 'stop' } }, { graphic: 'Strap', msg: { t: 'cue', cue: null } }]], 'Out')).ok, true);
+  why = null;
+  assert.equal((await r.verbs.send([[{ graphic: 'Clock', msg: { t: 'play' } }]], 'Take')).ok, true);
+  assert.equal(r.sends.length, 0);
+});
+
 test('published, a send counts itself in flight until the answer, then settles its debts and says when the log took it', async () => {
   const r = rig();
   const sending = r.verbs.send([[{ graphic: 'Strap', msg: { t: 'play' } }]], 'Take');

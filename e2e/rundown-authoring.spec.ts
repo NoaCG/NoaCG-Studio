@@ -51,7 +51,7 @@ function refresh(page: Page, to: Switch) {
       refreshingId: { current: null as string | null }, pageOwner: { current: { id: 'p1', userId: owner as string | undefined } },
     };
     const io = {
-      id: 'p1', show: { id: 'p1', name: 'P1', graphics: [], cues: [] }, setShows: () => { wrote.rundowns++; }, setNote: none, setDraft: none,
+      id: 'p1', show: { id: 'p1', name: 'P1', graphics: [], cues: [] }, setShows: () => { wrote.rundowns++; }, setOwnShows: none, setNote: none, setDraft: none,
       history: { settle: () => held, write: () => Promise.resolve(true) }, flush: () => Promise.resolve(true), draftOwner: { current: 'p1' },
       backendConfigured: true, user: { id: owner }, openSignIn: none,
     };
@@ -93,7 +93,7 @@ test('an authoring write lands the cue being typed before its history entry, and
         setRundownNote: none, refreshingId: { current: null }, pageOwner: { current: { id: 'p1', userId: undefined } },
       };
       const io = {
-        id: 'p1', show: { id: 'p1', name: 'P1', graphics: [], cues: [] }, setShows: none, setNote: none, setDraft: none, draftOwner: { current: 'p1' },
+        id: 'p1', show: { id: 'p1', name: 'P1', graphics: [], cues: [] }, setShows: none, setOwnShows: none, setNote: none, setDraft: none, draftOwner: { current: 'p1' },
         flush: () => { steps.push('flush'); return typed.then(ok => { steps.push(ok ? 'typed cue landed' : 'typed cue refused'); return ok; }); },
         history: { settle: () => Promise.resolve(), write: () => { steps.push('history.write'); return Promise.resolve(true); } },
       };

@@ -78,7 +78,11 @@ export function graphicPackageReadme(template: SpxTemplate): string {
   return (
     spxReadme(template) +
     `
-## Also an OGraf v1 Graphic
+${template.fields.some((f) => f.ftype === 'number') ? `## Numbers in SPX
+SPX saves 52,3 typed in a number field of this package as 523 when the browser is in English. Type
+52.3, or take NoaCG Studio's SPX export, which reads both.
+
+` : ''}## Also an OGraf v1 Graphic
 This folder is a complete EBU OGraf v1 package as well: load \`${s}.ograf.json\` in any OGraf
 v1 compatible renderer. \`graphic.mjs\` wraps the same template runtime (load/updateAction ->
 update(), playAction -> play()/next(), stopAction -> stop(); the state machine's operator events

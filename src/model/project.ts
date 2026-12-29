@@ -402,9 +402,9 @@ export function isConflictCopy(id: string): boolean {
 }
 /** The links that stand for the record `graphicId` that lost: itself, and the copy an earlier
  *  loss of it went to. A Save written after a pass listed the library is copied only by the next
- *  pass, and the draft already moved to the first copy then. */
-function lostLinks(graphicId: string): string[] {
-  const earlier = conflictCopies.get(graphicId);
+ *  pass, and the draft already moved to the first copy then. `only`: the record alone. */
+function lostLinks(graphicId: string, only: boolean): string[] {
+  const earlier = only ? undefined : conflictCopies.get(graphicId);
   return earlier ? [graphicId, earlier.id] : [graphicId];
 }
 
@@ -414,8 +414,33 @@ const supersededListeners = new Set<(lost: string[], copy: ConflictCopy | null) 
 export function onGraphicSuperseded(listener: (lost: string[], copy: ConflictCopy | null) => void): void {
   supersededListeners.add(listener);
 }
-function forgetSuperseded(graphicId: string, copy: ConflictCopy | null): void {
-  const lost = lostLinks(graphicId);
+/** The retained documents with every one linked to the record taken off it; the same value when none is. */
+function detachDocuments(workspace: AuthoringWorkspace, graphicId: string, copy: ConflictCopy | null, only: boolean): AuthoringWorkspace {
+  let changed = false;
+  const documents = workspace.documents.map(d => {
+    const linked = !!d.saved.graphicId && lostLinks(graphicId, only).includes(d.saved.graphicId);
+    if (!linked && d.reservedGraphicId !== graphicId) return d;
+    changed = true;
+    const next = { ...d, saved: linked ? linkAfterLoss(d, copy) : d.saved };
+    if (!linked && copy && !d.saved.graphicId && (!linkAfterLoss(d, copy).dirty || d.mintingReserved)) next.saved = linkAfterLoss(d, copy);
+    if (d.reservedGraphicId === graphicId) { delete next.reservedGraphicId; delete next.mintingReserved; }
+    return next;
+  });
+  return changed ? { ...workspace, documents } : workspace;
+}
+/** Another tab took its documents off the record, and storage kept the slot it wrote. This tab's
+ *  own view of them takes the same step, or that write reads as somebody else's change to the document open here,
+ *  and every autosave after it is refused. */
+function supersededElsewhere(graphicId: string, copy: ConflictCopy | null, only = false): void {
+  const stage = workspaceStage();
+  const detach = (w: AuthoringWorkspace | undefined) => (readableWorkspace(w) ? detachDocuments(w, graphicId, copy, only) : w);
+  const base = detach(stage.base), value = detach(stage.value);
+  if (base !== stage.base || value !== stage.value) {
+    stage.base = base; stage.value = value; stage.generation++;
+  }
+}
+function forgetSuperseded(graphicId: string, copy: ConflictCopy | null, only = false): void {
+  const lost = lostLinks(graphicId, only);
   if (copy) conflictCopies.set(graphicId, copy);
   if (reservation?.id === graphicId) reservation = null;
   supersededListeners.forEach((listener) => listener(lost, copy));
@@ -426,8 +451,9 @@ function forgetSuperseded(graphicId: string, copy: ConflictCopy | null): void {
 const supersededChannel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
   ? new BroadcastChannel('noacg-graphic-superseded') : null;
 if (supersededChannel) {
-  supersededChannel.onmessage = (event: MessageEvent<{ graphicId?: unknown; copy?: ConflictCopy | null }>) => {
-    if (typeof event.data?.graphicId === 'string') forgetSuperseded(event.data.graphicId, event.data.copy ?? null);
+  supersededChannel.onmessage = (event: MessageEvent<{ graphicId?: unknown; copy?: ConflictCopy | null; only?: boolean; written?: boolean }>) => {
+    if (typeof event.data?.graphicId !== 'string') return;
+    (event.data.written ? supersededElsewhere : forgetSuperseded)(event.data.graphicId, event.data.copy ?? null, event.data.only);
   };
 }
 // A tab of an older build (open across a deploy) tells only through the list, with no copy: the
@@ -444,6 +470,11 @@ if (typeof window !== 'undefined') {
 export function isGraphicSuperseded(graphicId: string): boolean {
   return deviceIds(SUPERSEDED_KEY).includes(graphicId);
 }
+/** Does the working slot hold a draft linked to `graphicId`, the active one or a retained one? */
+export function slotLinksTo(graphicId: string): boolean {
+  const w = authoringWorkspace();
+  return loadProject()?.graphicId === graphicId || (readableWorkspace(w) && w.documents.some((d) => d.saved.graphicId === graphicId));
+}
 /** A library record lost a sync conflict (backend/sync.ts): another device's version now holds
  *  its id, and this device's own lives on as a "(conflicted copy)", `copy`. The draft linked to
  *  the record links to the copy instead (`linkAfterLoss`), the record that holds its saved work,
@@ -451,26 +482,32 @@ export function isGraphicSuperseded(graphicId: string): boolean {
  *  work (#1466). A draft that named the record only as its reservation (a first Save whose link
  *  write was refused) links there when it is that save's draft; the reservation is dropped either
  *  way. The slot's time moves, so the next pass shares the rewritten draft. Answers whether the
- *  slot was rewritten. */
-export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null = null): boolean {
+ *  slot was rewritten. A restored version (store/saveActions.ts) detaches the same way, with `only`:
+ *  the copy of an earlier conflict is another graphic, and its drafts keep their link. */
+export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null = null, only = false): boolean {
   rememberDeviceId(SUPERSEDED_KEY, graphicId);
-  if (workspaceRefusal()) return false;
+  const tell = (written: boolean) => {
+    try {
+      supersededChannel?.postMessage({ graphicId, copy, only, written });
+    } catch {
+      // A copy that cannot be cloned: the other tabs hear the list, and unlink.
+    }
+  };
+  if (workspaceRefusal()) {
+    // The restore is written already, so the live drafts let go of it even where the slot cannot say so.
+    if (only) { forgetSuperseded(graphicId, copy, only); tell(false); }
+    return false;
+  }
   const p = loadProject();
   const workspace = authoringWorkspace();
+  const earlier = lastDurableWrite(STORAGE_KEY);
   let workspaceChanged = false;
   if (workspace && readableWorkspace(workspace)) {
-    const documents = workspace.documents.map(d => {
-      const linked = !!d.saved.graphicId && lostLinks(graphicId).includes(d.saved.graphicId);
-      if (!linked && d.reservedGraphicId !== graphicId) return d;
-      workspaceChanged = true;
-      const next = { ...d, saved: linked ? linkAfterLoss(d, copy) : d.saved };
-      if (!linked && copy && !d.saved.graphicId && (!linkAfterLoss(d, copy).dirty || d.mintingReserved)) next.saved = linkAfterLoss(d, copy);
-      if (d.reservedGraphicId === graphicId) { delete next.reservedGraphicId; delete next.mintingReserved; }
-      return next;
-    });
-    if (workspaceChanged) stageAuthoringWorkspace({ ...workspace, documents });
+    const detached = detachDocuments(workspace, graphicId, copy, only);
+    workspaceChanged = detached !== workspace;
+    if (workspaceChanged) stageAuthoringWorkspace(detached);
   }
-  const linked = !!p?.graphicId && lostLinks(graphicId).includes(p.graphicId);
+  const linked = !!p?.graphicId && lostLinks(graphicId, only).includes(p.graphicId);
   let rewritten = false;
   if (p && (linked || p.reservedGraphicId === graphicId)) {
     const rec: SavedProject = { ...p, ...(authoringWorkspace() ? { workspace: authoringWorkspace() } : {}), updatedAt: new Date().toISOString() };
@@ -492,11 +529,13 @@ export function graphicSuperseded(graphicId: string, copy: ConflictCopy | null =
   if (!rewritten && workspaceChanged && authoringWorkspace() && p) {
     try { writeAuthoringWorkspace(authoringWorkspace()!); rewritten = true; } catch { /* next autosave retains the repair */ }
   }
-  forgetSuperseded(graphicId, copy);
-  try {
-    supersededChannel?.postMessage({ graphicId, copy });
-  } catch {
-    // A copy that cannot be cloned: the other tabs hear the list, and unlink.
+  forgetSuperseded(graphicId, copy, only);
+  tell(false);
+  if (rewritten) {
+    // Told a second time once the slot is kept: a refused write rolls back, and a tab that had
+    // stepped beside it would then stand apart from the slot it adopted.
+    const receipt = lastDurableWrite(STORAGE_KEY);
+    void (receipt && receipt !== earlier ? receipt.settled : Promise.resolve(null)).then((error) => { if (!error) tell(true); });
   }
   return rewritten;
 }

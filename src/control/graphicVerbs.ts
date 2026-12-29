@@ -143,6 +143,9 @@ export interface VerbSelection {
 export interface VerbSender {
   /** The published slug, or null before the first publish. */
   published: string | null;
+  /** Not published, as this page has it: why a press may not stay on this page now, or null. Read as it
+   *  goes: the page may have found the publication since the press (#4989). */
+  notHere?: () => string | null;
   showId: Parameters<GraphicVerbIo['sendControlVerbs']>[0]['showId'];
   /** Unpublished: move PROGRAM and this page's countdowns for one batch, and log what was sent. */
   here: (batch: ControlSendItem[]) => void;
@@ -960,6 +963,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     late?: (graphic: string) => void,
     first?: { batches: number; landed: (sent: VerbSent) => void },
   ): Promise<Sent> => {
+    // Never what takes something off, which a folder's Out and All out also do through the Bridge.
+    const notHere = !p.published && !allOut && !batches.flat().every(({ msg }) => msg.t === 'stop' || (msg.t === 'cue' && !msg.cue)) ? p.notHere?.() : null;
+    if (notHere) return { ok: false, note: notHere };
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
     for (const graphic of new Set(batches.flat().map((item) => item.graphic))) sendsOf.set(graphic, (sendsOf.get(graphic) ?? 0) + 1);

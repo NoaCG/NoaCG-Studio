@@ -457,6 +457,7 @@ test('a production whose publishing page was closed before its save opens as pub
   answer();
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   await expect(second.locator('.pd-cue.up-here, .pd-cue.on-air')).toHaveCount(0);
+  await expect(second.getByTestId('production-note'), 'and it says that it never went on air').toContainText('only on this page');
   const adopted = await second.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     const { recordChangedSincePublish } = await __noacgImport('/src/model/publishedRecord.ts');

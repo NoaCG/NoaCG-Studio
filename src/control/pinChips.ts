@@ -10,6 +10,7 @@
 import type { PinnedItem } from '../model/profile.ts';
 import type { ShowCue, ShowFolder } from '../model/shows';
 import { folderMode } from '../model/showFolders.ts';
+import { PLAY_UP, TAKE_STILL_OUT } from './cardWords.ts';
 import type { TakeOut } from './takesOut.ts';
 
 export interface PinChip {
@@ -89,8 +90,8 @@ export function pinState(chip: PinChip, members: readonly PinMember[]): PinState
   return { kind: 'off', short: 'Off air', words: 'Off air' };
 }
 
+export { PLAY_UP, TAKE_STILL_OUT };
 export const CUE_GONE = 'This cue was deleted';
-export const TAKE_STILL_OUT = 'Its Take is still being sent.';
 export const FOLDER_UP = 'On air. Out takes it off.';
 export const FOLDER_GONE = 'This folder was removed';
 
@@ -123,7 +124,6 @@ export function folderPlayRefusal(f: { up: boolean; members: number; takeBlocked
 
 // ── The live card's Play and the one Pin (#4685) ────────────────────────────────────────────────
 
-export const PLAY_UP = 'On air. Out takes it off.';
 export const TAKE_NOT_ANSWERED = 'Its Take was not answered yet. Check the output.';
 
 /** One cue's Play on its graphic's card. */

@@ -63,6 +63,9 @@ export async function openOutput(browser: Browser, slug: string): Promise<Page> 
   return air;
 }
 
+/** The page has read the production's data: until then it refuses a press on a connected figure, and says so. */
+export const dataRead = (page: Page) => page.waitForResponse((r) => r.ok() && r.url().includes('/api/data/state'), { timeout: 90_000 });
+
 /** Hold a button for `ms`. */
 export async function hold(phone: Page, testId: string, ms = 1_300) {
   const box = (await phone.getByTestId(testId).boundingBox())!;

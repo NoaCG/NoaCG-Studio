@@ -275,6 +275,29 @@ test('a clip taken again while its Out is on the way is asked about again', asyn
   expect(fake.runs['2-10']).toBeUndefined();
 });
 
+test('a clip taken again is asked about again when the answer to its Out comes after the one to the new Take (#4996)', async ({ page }) => {
+  const fake = await production(page, ['ALPHA']);
+  await take(page, 'ALPHA');
+  // No reading from here on: only the answers say what is up.
+  const readings = Promise.withResolvers<void>();
+  fake.stateGate = () => readings.promise;
+  const answer = Promise.withResolvers<void>();
+  fake.answer = (a) => (a.verb === 'out' ? answer.promise : undefined);
+  await page.keyboard.press('Delete');
+  await page.getByTestId('removal-yes').click();
+  await expect.poll(() => verbs(fake)).toEqual(['take', 'out']);
+  await parkFocusOffControls(page);
+  await expect(async () => {
+    if (verbs(fake).length < 3) await page.keyboard.press('r');
+    await expect.poll(() => verbs(fake), { timeout: 500 }).toEqual(['take', 'out', 'take']);
+  }).toPass();
+  await expect(page.getByTestId('production-note')).toContainText(/Take: ALPHA on 2-10/);
+  answer.resolve();
+  await expect(ask(page)).toContainText('“ALPHA” is on air. Take it off air and remove it?');
+  await expect(row(page, 'ALPHA')).toContainText('ON AIR');
+  readings.resolve();
+});
+
 test('a graphic up on a production that is not published goes without a question', async ({ page }) => {
   await production(page, ['ALPHA']);
   await select(page, 'Hairline');
