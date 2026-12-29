@@ -327,6 +327,12 @@ test('a scene joins with nothing asked, and its Ready names our sample in the co
   await expect(dock.getByTestId('dock-ready-sample')).toContainText(`Still has our sample name, “${OURS}”`);
   await dock.screenshot({ path: test.info().outputPath('ready.png') });
   await read(dock);
+  // Nor does a held Enter: down before the button has the focus, it only repeats on it.
+  await parkFocusOffControls(dock);
+  await dock.keyboard.down('Enter');
+  await dock.getByTestId('dock-ready-press').focus();
+  for (let n = 0; n < 3; n++) await dock.keyboard.down('Enter');
+  await dock.keyboard.up('Enter');
   expect(await airLog(page, slug)).toBe(before);
   await dock.getByTestId('dock-ready-press').click();
   await expect(cue).toHaveAttribute('data-on', 'true');
