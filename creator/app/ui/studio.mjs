@@ -1,6 +1,6 @@
 // "Export": a panel below its button, with a place for everything that a graphic or the show can go to. For NoaCG Studio
 // it says what will be added and where, and then does it. Studio hears of the graphics only after the press.
-import { by, draft, make } from './dom.mjs';
+import { by, draft, make, parts } from './dom.mjs';
 import { drawWayOut, kindOf } from './elsewhere.mjs';
 import { drawPlaces, isOpen, openPlace, startPlaces } from './places.mjs';
 
@@ -31,7 +31,7 @@ const say = (...lines) => {
   // What stands below it does not jump away under the mouse while the answer is on its way.
   place.style.minHeight = lines[0]?.className === 'now' ? `${place.offsetHeight}px` : '';
   rolled = place.querySelector('ol')?.scrollTop ?? rolled;
-  place.replaceChildren(...lines.flat().filter(Boolean));
+  place.replaceChildren(...parts(lines).filter(Boolean));
   const cues = place.querySelector('ol');
   if (cues) cues.scrollTop = rolled;
 };
@@ -467,7 +467,7 @@ const isDrawn = () => view.drawing?.graphic === chosen()?.name;
 function redraw(place, children) {
   const { activeElement } = document;
   const held = place.contains(activeElement) ? activeElement.id : null;
-  place.replaceChildren(...children.flat().filter(Boolean));
+  place.replaceChildren(...parts(children).filter(Boolean));
   if (held !== null) (by(held) ?? by('sting').querySelector('button'))?.focus();
 }
 const button = (id, ...rest) => Object.assign(action(...rest), { id });
