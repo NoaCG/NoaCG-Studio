@@ -24,6 +24,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { awaitDurableReady } from './_durable';
 import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
+import { quietRpcBody } from './_quietLog';
 
 const A='11111111-1111-4111-8111-111111111111';
 const KEY='noacg_output_default_v1';
@@ -487,7 +488,9 @@ test('cue highlight survives copy and reorder while a fresh reference uses its r
 
 // AC-7: before the first publish a graphic's Take plays on this page only, and every word says so.
 test('before the first publish a graphic Take is rehearsal, and the first publish clears it',async({page})=>{
-  const b=backend();await account(page,b);await seed(page);
+  const b=backend();await account(page,b);const id=await seed(page);
+  // The published page says what is on air once it has read it, so the row must be there to read (#5010).
+  await page.route('**/rest/v1/rpc/{control_show_resolve,control_log_read,control_tail_seq}',r=>{const path=new URL(r.request().url()).pathname;const row=b.published[id]??null;return r.fulfill({status:200,contentType:'application/json',body:path.endsWith('_resolve')?JSON.stringify(row):quietRpcBody(path)});});
   const row=page.locator('.pd-cue').first();const take=page.getByTestId('verb-take');
   await row.getByTestId('select-cue').click();
   await expect(take).toHaveClass(/pd-verb-rehearsal/);
