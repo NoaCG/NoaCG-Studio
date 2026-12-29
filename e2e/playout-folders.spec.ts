@@ -1481,6 +1481,7 @@ test('the held row removed elsewhere while its graphic is up: another cue of it 
 
   // With nothing of it up the first cue is held, as before. SPACE meant for the row that is gone does not
   // take that one: pressed in the page as soon as it is drawn, and again after the hold.
+  await parkFocusOffControls(page);
   await evaluateInPage(page, async (id) => {
     const m = await __noacgImport('/src/model/shows.ts');
     m.removeShowCues(id, [m.loadShows().find((s) => s.id === id)!.cues![1].id]);
