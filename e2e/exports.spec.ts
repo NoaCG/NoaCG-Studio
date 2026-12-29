@@ -1012,13 +1012,13 @@ test('ograf: non-real-time schedule seeks are deterministic in shuffled order', 
     const template = useTemplateStore.getState().template;
     return (['live', 'post-production', 'both'] as const).map((usage) => {
       const manifest = buildOgrafManifest(template, usage);
-      return [manifest.supportsRealTime, manifest.supportsNonRealTime];
+      return [manifest.supportsRealTime, manifest.supportsNonRealTime, manifest.v_bmd];
     });
   });
   expect(capabilities).toEqual([
-    [true, false],
-    [false, true],
-    [true, true],
+    [true, false, undefined],
+    [false, true, { duration: 6 }],
+    [true, true, { duration: 6 }],
   ]);
 
   const zip = await downloadOgraf(page, 'Both');

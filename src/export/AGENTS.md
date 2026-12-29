@@ -358,7 +358,8 @@ export-time reflow, stretching, or cropping.
   {html,css,js}, sourceHash, generator, playout?}` when the package ships sources. `thumbnails` is written
   only when the caller supplies a raster (the CLI's settled on-air shot; the in-app export
   ships none). Beside it sits `v_spx`, SPX's own vendor keys (root layer and out mode, each
-  property's SPX field type), and the `ograf` target adds `spx-custom-actions.js` to a graphic
+  property's SPX field type), in a post-production export `v_bmd`, DaVinci Resolve's clip length
+  (`clipSeconds`), and the `ograf` target adds `spx-custom-actions.js` to a graphic
   with custom actions, the controller function SPX 1.4.1 lacks. The Graphic also hands its
   template a `gsap` that resolves selector strings inside itself, in array targets and in the
   timelines it makes too (`scopedGsap`), a `window` whose `document` is the scoped one
