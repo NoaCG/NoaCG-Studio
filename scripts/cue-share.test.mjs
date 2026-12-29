@@ -796,6 +796,18 @@ test('a read begun before the log was replaced settles nothing, however late it 
   }
 });
 
+test('a read queued before the log was replaced is dropped with the one before it', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  r.share.heard(SHARE_GRAPHIC, from('phone', 2, 'h2'));
+  r.advance(1);
+  r.share.logReplaced();
+  await answer(r, 0);
+  assert.equal(r.pulls.length, 1);
+  r.advance(NEW_LOG_WAIT_MS);
+  assert.equal(r.pulls.length, 2, 'the page still reads by itself');
+});
+
 test('a page whose log was replaced announces its next save there, the cues the old log had seen too', () => {
   const r = rig();
   r.cues.hash = 'h1';

@@ -292,8 +292,9 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     logReplaced: () => {
       forget();
       owed = owing(null, true);
-      // One that is out started too early to count.
+      // One that is out started too early to count, and one queued behind it would.
       reads += 1;
+      pullAgain = false;
       tryLater(NEW_LOG_WAIT_MS);
     },
     saved: () => {
