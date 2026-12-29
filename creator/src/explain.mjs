@@ -31,10 +31,16 @@ export function explain(name, request, call) {
   if (args?.command === 'save') return say('save a graphic to your NoaCG library');
   if (args?.command === 'pack') return say('pack the graphics together. This can also send them to your NoaCG library');
   if (args) return say('use the NoaCG tools on a place outside this project');
+  // Codex names the server and the tool, but not when it asks while several such steps wait.
+  if (call.title === 'MCP tool call approval' && typeof raw.serverName === 'string') {
+    return raw.serverName === 'noacg' ? say('use the NoaCG tools, and does not say for which step') : { ...say('use a tool that is not part of Creator'), command: plain(raw.description ?? raw.serverName) };
+  }
+  if (typeof raw.server === 'string' && !call._meta?.claudeCode) return { ...say('use a tool that is not part of Creator'), command: plain([raw.server, raw.tool].filter(Boolean).join(': ')) };
   if (request.what === 'edit') return say(places.length ? 'change a file outside this project' : 'change a file, and does not say which one');
   if (request.what === 'read') return say(places.length ? 'read a file outside this project' : 'read a file, and does not say which one');
   if (request.what === 'command') {
     const command = commandOf(raw) || call.title || '';
+    if (!command) return say('take a step that it does not describe');
     return {
       ...say('run a command on this computer', EFFECTS.filter(([sign]) => sign.test(command)).map(([, effect]) => effect)),
       command: command.split(/\r?\n/).map((line) => plain(line).replace(/\\(["\\])/g, '$1')).join('\n'),

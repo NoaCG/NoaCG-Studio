@@ -198,6 +198,19 @@ test('typing in a practice, by the cue draft itself: queued saves and a page tha
   assert.deepEqual(saves.pop(), ['B', { name: 'Bill' }]);
   draft.cancel();
 
+  // A graphic can have a field that its older cues lack: one a press gave is in no save that the person did not type it into.
+  draft.edit(drawn('B'), { values: { name: 'Bob' } });
+  draft.cancel();
+  layer.pressed('B', { name: 'Bob', time: '38.42' });
+  draft.edit(drawn('B'), { label: 'Bella' });
+  assert.equal(draft.view(store.B).values.time, '38.42');
+  hide(true);
+  assert.deepEqual([owed.fields, owed.bases], [{ label: 'Bella', note: null, values: { name: 'Bob' } }, [{ label: 'B', note: null, values: { name: 'Bob' } }]]);
+  draft.edit(drawn('B'), { values: { time: '40' } });
+  void draft.flush();
+  assert.deepEqual(saves.pop(), ['B', { name: 'Bob', time: '40' }]);
+  draft.cancel();
+
   // A's save waits in the history's queue while B is typed in.
   draft.edit(drawn('A'), { values: { name: 'Annika' } });
   void draft.flush();
@@ -320,7 +333,6 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/generationSpec.ts': ACCOUNT,
     'src/model/owedCueEdit.ts': 'typed text not saved yet, which is an edit of the show',
     'src/model/ownReaderHolds.ts': PUBLISHED,
-    'src/model/liveCardTrial.ts': LOOKS,
     'src/model/pictureTrial.ts': LOOKS,
     'src/model/practicePage.ts': 'the module that chooses',
     'src/model/prefs.ts': LOOKS,

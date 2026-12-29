@@ -106,7 +106,30 @@ test('a list is a grid: rows added, removed, left open, and the "|" a person typ
   assert.equal((await shows(whole, { 'Card!A7': 'East', 'Card!A5': 'Nord' })).f0, null);
   const told = await parseWorkbook(await typeAndSave((await made(whole)).bytes, { 'Card!A7': 'East' }));
   const row = (n) => told.sheets.find((s) => s.name === 'Card').rows[n - 1][4];
-  assert.deepEqual([row(5), row(7)], ['', 'Fill every column, or type -']);
+  assert.deepEqual([row(5), row(7)], ['', 'Fill Column 2, or type -']);
+
+  // Where some part may stay empty, a line needs what it starts with, and what the design's own lines all have.
+  const note = async (show, typed, n) => (await parseWorkbook(await typeAndSave((await made(show)).bytes, typed))).sheets.find((t) => t.name === 'Card').rows[n - 1][4];
+  const table = list('North|3|\nSouth|2|x', 'Table: Team | Played | Playing now');
+  assert.equal((await shows(table, { 'Card!A7': 'East', 'Card!B7': '1' })).f0, 'North|3|\nSouth|2|x\nEast|1|');
+  const moved = { 'Card!A5': null, 'Card!A8': 'North' };
+  assert.equal((await shows(table, moved)).f0, null);
+  assert.equal(await note(table, moved, 5), 'Fill Team, or type -');
+  assert.equal((await shows(list('North|3\nSouth|2|x'), moved)).f0, null);
+  // The first goal had an assist; the design shows one without.
+  const goals = showOf([graphic('Card', [field('f0', 'textarea', 'Rows', '16:20|Aho||\n18:02|Virtanen|Koivu|')])], [['Card', { f0: '04:12|Virtanen|Koivu|' }]]);
+  assert.equal((await shows(goals, { 'Card!A6': '05:00', 'Card!B6': 'Aho' })).f0, '04:12|Virtanen|Koivu|\n05:00|Aho||');
+  // A bracket whose final names one player only, and credits with a second name under a role.
+  const { neededParts } = await import('../src/control/liveBook.ts');
+  const lines = (text) => text.split('\n').map((l) => l.split('|'));
+  assert.deepEqual(neededParts(4, lines('SF|1|Kessa|Aho\nF|Final|Kessa|'), []), [0]);
+  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('16:00|A|2\n18:00|B|')), [0]);
+  assert.deepEqual(neededParts(3, lines('16:00|A|2'), lines('x|y')), [0, 1, 2]);
+  assert.deepEqual(neededParts(2, lines('# Crew\nCamera|Anna'), []), []);
+  assert.deepEqual(neededParts(2, lines('Camera|Anna\n|Ben'), []), []);
+  // An error is said in its own row only, and one that is not finished in its own.
+  const wrong = { 'Card!C5': BROKEN };
+  assert.deepEqual([await note(table, wrong, 5), await note(table, wrong, 6)], ['This row has an error', '']);
 
   // Lines with as many "|", some parts open: a new one gets them all. Others end at their last filled part.
   assert.equal((await shows(list('a | b |\nc |  | d'), { 'Card!A7': 'e' })).f0, 'a|b|\nc||d\ne||');
@@ -203,6 +226,9 @@ test('more than one write can carry is said before the save', async () => {
   const over = async (show, typed = false) => { const book = await made(show); return tooMuch(book, book.read, 's1234567890', typed); };
   assert.equal(await over(many(40, 10)), false);
   assert.equal(await over(many(41, 10)), true);
+  // What has to be escaped is escaped twice in what the reader keeps.
+  const slashes = async (size) => over(showOf(['One', 'Two'].map((name) => graphic(name, [field('f0', 'textfield', 'Name', '\\'.repeat(size))]))), true);
+  assert.deepEqual([await slashes(14_000), await slashes(17_000)], [false, true]);
   assert.equal(await over(many(2, 12_000)), false);
   assert.equal(await over(many(2, 13_000)), true);
   // Many short values: each goes with its path.

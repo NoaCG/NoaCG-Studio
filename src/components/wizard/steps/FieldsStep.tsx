@@ -1,6 +1,8 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { uniqueAssetPath } from '../../../assets/assetUtils';
 import { importImageFile } from '../../../assets/imageImport';
+import { headedColumns, listShapeOf } from '../../../control/listShapes';
+import { listColumns, listLabel } from '../../../control/listTable';
 import { fieldPlanOf, type FieldPlan, type TemplateVariant } from '../../../model/wizard';
 import { offeredTypeOptions, setupDefaults, setupFields } from '../../../templates/types/graphicType';
 import { typeById } from '../../../templates/types/registry';
@@ -28,8 +30,21 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
   // event carries as payload is live state, and nobody has picked one yet). Only a
   // type-compiled design has any; everything else renders exactly what it rendered before.
   const type = variant.typeId ? typeById(variant.typeId) : undefined;
-  const setup = type ? setupFields(type) : [];
+  // A list is a table here as it is in the cue editor, read from the graphic the design builds.
+  const setupFieldsHere = useMemo(() => {
+    const fields = type ? setupFields(type) : [];
+    const built = type && fields.some((f) => f.kind === 'lines') ? variant.create({}) : null;
+    return fields.map((f) => {
+      const id = built?.fields[type!.fields.indexOf(f)]?.field;
+      return { ...f, id, list: (f.kind === 'lines' && built && id && listShapeOf(built, id)) || undefined };
+    });
+  }, [type, variant]);
   const setupDefault = type ? setupDefaults(type, variant) : {};
+  const setupValue = (key: string) => draft.content[key] ?? setupDefault[key];
+  const setup = setupFieldsHere.map(({ id: _id, ...f }) => {
+    const names = f.list?.headings && setupFieldsHere.find((other) => other.id === f.list!.headings);
+    return names ? { ...f, list: { ...f.list!, columns: headedColumns(setupValue(names.key)) } } : f;
+  });
   const typeOptions = offeredTypeOptions(type);
   /** Keep only a choice that differs from its default, so off-then-on leaves the draft untouched. */
   const setTypeOption = (key: string, value: boolean, byDefault: boolean) => {
@@ -188,16 +203,17 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
           <h3>Setup</h3>
           {setup.map((field) => (
             <div className="wz-setup-row" key={field.key}>
-              <span className="wz-setup-label">{field.label}</span>
+              <span className="wz-setup-label">{listColumns(field) ? listLabel(field) : field.label}</span>
               <FieldControl
                 descriptor={{
                   key: field.key,
                   label: field.label,
                   kind: field.kind,
+                  ...(field.list ? { list: field.list } : {}),
                   defaultValue: setupDefault[field.key],
                   ...(field.options ? { options: field.options } : {}),
                 }}
-                value={draft.content[field.key] ?? setupDefault[field.key]}
+                value={setupValue(field.key)}
                 testId={`wz-setup-${field.key}`}
                 onChange={(value) =>
                   onDraft({ content: { ...draft.content, [field.key]: String(value) } })

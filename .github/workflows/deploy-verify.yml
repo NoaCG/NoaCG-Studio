@@ -40,6 +40,9 @@ permissions:
   checks: read # and that run's annotations, which say whether a newer landing replaced it
 
 env:
+  # Give up on a code download that has stopped, so that actions/checkout tries again (reviewed.yml has why).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
   PRODUCTION_URL: https://noacg.studio
   ISSUE_TITLE: Production is not running the latest main commit
 

@@ -11,7 +11,7 @@ export function validatePath(path: PathGeometry, draft = false) {
 }
 export function parsePath(source: string): PathGeometry {
   const tokens = source.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) ?? [];
-  if (!source.trim() || source.replace(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g, '').replace(/[\s,]/g, '')) throw new Error('This path has unsupported SVG syntax. Its source is preserved.');
+  if (!source.trim() || source.replace(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g, '').replace(/[\s,]/g, '')) throw new Error('This path has unsupported SVG syntax. The graphic stays as it is.');
   const path: PathGeometry = { points: [], closed: false };
   let index = 0, command = '', cursor: PathPosition = { x: 0, y: 0 };
   const position = (relative: boolean) => {
@@ -68,7 +68,7 @@ export function movePathPoint(path: PathGeometry, index: number, kind: 'point' |
 export function mapPoint(matrix: readonly number[], point: PathPosition, inverse = false): PathPosition {
   if (matrix.length !== 6 || matrix.some(n => !Number.isFinite(n))) throw new Error('The path coordinate mapping is unavailable.');
   const [a, b, c, d, e, f] = matrix, determinant = a * d - b * c;
-  if (inverse && Math.abs(determinant) < 1e-8) throw new Error('This path transform is singular. Restore a nonzero scale first.');
+  if (inverse && Math.abs(determinant) < 1e-8) throw new Error('This path is scaled to nothing. Give it a scale above 0 first.');
   return inverse ? { x: (d * (point.x - e) - c * (point.y - f)) / determinant, y: (-b * (point.x - e) + a * (point.y - f)) / determinant }
     : { x: a * point.x + c * point.y + e, y: b * point.x + d * point.y + f };
 }

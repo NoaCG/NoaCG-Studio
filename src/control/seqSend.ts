@@ -111,6 +111,11 @@ export function heldPress(items: readonly PressItem[], epoch: string | null, all
   return items.every((item) => revised.has(item.graphic));
 }
 
+/** Whether a press is made only of Outs: a late press that is dropped never ends one (#4830 L7). */
+export function onlyOuts(items: readonly PressItem[]): boolean {
+  return items.some((item) => item.msg.t === 'stop') && items.every(({ msg }) => msg.t === 'stop' || (msg.t === 'cue' && !(msg as { cue?: unknown }).cue));
+}
+
 /** Whether this press replaces `graphic` (a `play` or a `stop` for it), rather than modifying it. */
 export function replacesGraphic(items: readonly PressItem[], graphic: string): boolean {
   return items.some((item) => item.graphic === graphic && REPLACING.has(item.msg.t));
@@ -307,8 +312,11 @@ export function createPressBook() {
  * graphic waits there until the held press has ended, however long, so a Take and the Update
  * after it air in that order. A press that REPLACES the graphic (`replaces`) still waits at most
  * `releaseAfterMs`: newest wins, and the caller ends the earlier press (hostedControl.ts). The
- * wait is transitive: a press waiting behind a held one is waited for whole. A payload touching
- * several graphics waits for all of them. `stop` ends a wait at once, rejecting with its reason.
+ * wait is transitive: a press waiting behind a held one is waited for whole. A press that KEEPS the
+ * Outs before it (`keepsOuts`, #4830 L7) ends none of them, so when it did not land, a modifying
+ * press after it waits for those Outs too: over them it would make the server skip them. A payload touching
+ * several graphics waits for all of them. One that takes over a graphic from a press that goes on for its
+ * others (`passes`, #4878) does not wait behind it there: the server skips the older one on that graphic. `stop` ends a wait at once, rejecting with its reason.
  * All out does not queue (it is the panic control, and the server never lets it undo this page's
  * later press). The keys are the caller's: per production and graphic.
  */
@@ -316,18 +324,22 @@ export function createGraphicFifo(releaseAfterMs: number) {
   interface Entry {
     /** The send has ended, whichever way. */
     done: Promise<void>;
-    /** `releaseAfterMs` after the send left the lane (or as it ended without leaving). */
+    /** `releaseAfterMs` after the send left the lane, or as it failed: what replaces a failed press
+     *  waits for nothing that press stood for. */
     released: Promise<void>;
     /** Held, or itself waited behind a held press: a modifying press waits for it whole. */
     slow: boolean;
+    /** It is made only of Outs. */
+    outs: boolean;
+    /** The Outs still out before it have ended too. */
+    outsBefore: Promise<unknown> | null;
   }
   const tails = new Map<string, Entry>();
-  const settle = (p: Promise<unknown>) => p.then(() => {}, () => {});
   return {
     run<T>(
       keys: readonly string[],
       send: (lane: { waitedBehindHeld: boolean }) => Promise<T>,
-      opts: { held?: boolean; replaces?: (key: string) => boolean; stop?: AbortSignal } = {},
+      opts: { held?: boolean; replaces?: (key: string) => boolean; passes?: (key: string) => boolean; stop?: AbortSignal; outs?: boolean; keepsOuts?: boolean } = {},
     ): Promise<T> {
       const before = keys.flatMap((k) => {
         const entry = tails.get(k);
@@ -339,15 +351,19 @@ export function createGraphicFifo(releaseAfterMs: number) {
       const started = new Promise<void>((resolve) => (start = resolve));
       let finish!: () => void;
       const done = new Promise<void>((resolve) => (finish = resolve));
-      const released = started.then(() => new Promise<void>((resolve) => setTimeout(resolve, releaseAfterMs)));
-      const entry: Entry = { done, released, slow: !!opts.held || waitedBehindHeld };
+      let fail!: () => void;
+      const failed = new Promise<void>((resolve) => (fail = resolve));
+      const released = Promise.race([started.then(() => new Promise<void>((resolve) => setTimeout(resolve, releaseAfterMs))), failed]);
+      const under = before.flatMap(({ entry: e }) => [...(e.outs ? [e.done] : []), ...(e.outsBefore ? [e.outsBefore] : [])]);
+      const outsBefore = under.length > 0 ? Promise.all(under) : null;
+      const entry: Entry = { done, released, slow: !!opts.held || waitedBehindHeld, outs: !!opts.outs, outsBefore };
       for (const k of keys) tails.set(k, entry);
       void done.then(() => {
         for (const k of keys) if (tails.get(k) === entry) tails.delete(k);
       });
       const gate = ({ key, entry: e }: { key: string; entry: Entry }) =>
         e.slow && !opts.replaces?.(key) ? e.done : Promise.race([e.done, e.released]);
-      const waited = Promise.all(before.map(gate)).then(() => {});
+      const waited = Promise.all(before.filter(({ key }) => !opts.passes?.(key)).map(gate)).then(() => {});
       const stop = opts.stop;
       const ready = !stop
         ? waited
@@ -364,9 +380,15 @@ export function createGraphicFifo(releaseAfterMs: number) {
         start();
         return send({ waitedBehindHeld });
       });
-      void settle(ran).then(() => {
+      const ended = () => {
         start();
         finish();
+      };
+      void ran.then(ended, () => {
+        // Ended before it left (Stop sending, a press that replaces it), it still stands for what it
+        // waited for: a modifying press behind it must not overtake that.
+        void Promise.all([waited, opts.keepsOuts ? outsBefore : null]).then(ended);
+        fail();
       });
       return ran;
     },

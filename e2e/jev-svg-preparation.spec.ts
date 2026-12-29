@@ -213,7 +213,7 @@ test('a scoreboard asks nothing: its figures arrive as steppers', async ({ page 
   await expect(page.getByTestId('map-svg-behaviour-missing')).toHaveCount(0);
   await expect(page.getByTestId('map-svg-clock-mode')).toHaveCount(0);
   await finishInto(page, 'Scores');
-  await expect(page.getByTestId('live-numbers')).toBeVisible();
+  await expect(page.getByTestId('live-block')).toBeVisible();
 });
 
 // A QUESTION IS ALSO A LOWER THIRD (owner, 2026-11-23): the same quiz artwork, typed as a Lower
@@ -297,7 +297,7 @@ test('score and clock: the figures need nothing, the clock is the one question',
   await page.getByTestId('map-svg-clock-mode').selectOption('count-up');
   await expect(summary(page)).toContainText('a clock counting up · a score');
   await finishInto(page, 'Match');
-  await expect(page.getByTestId('live-numbers')).toBeVisible();
+  await expect(page.getByTestId('live-block')).toBeVisible();
   await expect(page.getByTestId('cue-action-clock_start')).toBeVisible();
 });
 
@@ -844,7 +844,7 @@ test('row 38: unfamiliar artwork is imported, corrected once, taken, updated, ta
   await expect(air.locator('#f2')).toHaveText('Mech United');
   await expect(unsent).not.toContainText('not on PROGRAM yet');
   // A live stepper is its own explicit apply: it moves air on its press, without replaying the entrance.
-  await page.getByTestId('live-numbers').getByTestId('live-number-f3-up').click();
+  await page.getByTestId('live-block').getByTestId('live-number-f3-up').click();
   await expect(page.getByTestId('cue-field-f3')).toHaveValue('1');
   await expect(air.locator('#f3')).toHaveText('1');
   await expect(log.filter({ hasText: 'Played in' })).toHaveCount(1);

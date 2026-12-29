@@ -16,6 +16,7 @@ import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult } from './playoutLink';
 import type { OgrafLive } from './ografCues';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
+import { RESEND_WINDOW_MS } from './failedSends.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
 import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughPlayer, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
@@ -689,6 +690,8 @@ export interface MemberTake {
   /** Sent, and only its output can say whether it is on air: an imported OGraf package, whose
    *  Graphic answers on the output alone (control/ografOutcome.ts). */
   unconfirmed?: true;
+  /** A later press took its place, so there is nothing to say of it (#4878). */
+  replaced?: true;
   /** Sent and not confirmed, so it may still happen: an OSC message whose send may have left this
    *  computer (its On Out is owed all the same), or a server Take not answered in time. */
   uncertain?: true;
@@ -716,11 +719,13 @@ export interface TogetherSend {
   off: (m: SequenceMember | GraphicMember, at?: Slot) => Promise<void>;
   /** Out or All out has been pressed since the run began. */
   stopped: () => boolean;
-  /** Wait this long before a delayed member (`togetherDelayMs`). Absent: a real timer that ends
-   *  early once `stopped()`, so an Out frees the folder for a new Take at once. */
+  /** Wait this long before a delayed member (`togetherDelayMs`), ending early once the run is
+   *  stopped, so an Out frees the folder for a new Take at once. Absent: a page timer. */
   wait?: (ms: number) => Promise<void>;
   /** The clock delays count on, in ms. Absent: `performance.now()`. */
   now?: () => number;
+  /** The wall clock (ms), which goes on while the computer sleeps. Absent: `Date.now()`. */
+  wall?: () => number;
 }
 
 /**
@@ -754,12 +759,20 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
   // earlier send is not waited again. A member still waiting when Out or All out comes is skipped
   // (`one` and the loop below ask after the wait).
   const start = now();
-  const untilDue = async (cue: ShowCue) => {
+  // A computer that slept through a member's turn wakes long after it was due: the show has moved
+  // on, so the member is not sent (#4862 F7). Only the wait counts, never a slow send before it.
+  const wall = send.wall ?? Date.now;
+  /** Wait for the member's turn; false when that ended too late to send it. */
+  const untilDue = async (cue: ShowCue): Promise<boolean> => {
     const left = togetherDelayMs(cue) - (now() - start);
-    if (left > 0) await wait(left);
+    if (left <= 0) return true;
+    const from = wall();
+    await wait(left);
+    return wall() - from - left <= RESEND_WINDOW_MS;
   };
+  const slept = (cue: ShowCue) => ({ cueId: cue.id, label: cue.label, ok: false, sent: false, note: `${cue.label} was not sent: its time passed while this computer slept.` });
   const graphic = async (g: GraphicMember): Promise<MemberResult> => {
-    await untilDue(g.cue);
+    if (!(await untilDue(g.cue)) && !send.stopped()) return slept(g.cue);
     return one(g, () => send.graphic(g));
   };
   // OSC goes in the same phase as the graphics, without waiting for the cloud's answer to them, so
@@ -770,8 +783,9 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
     const out: MemberResult[] = [];
     for (const c of plan.controls) {
       const { cue } = c;
-      await untilDue(cue);
-      if (send.stopped()) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: `${cue.label} was not sent: the folder was taken off first.` });
+      const due = await untilDue(cue);
+      if (!due && !send.stopped()) out.push({ ...slept(cue), control: true });
+      else if (send.stopped()) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: `${cue.label} was not sent: the folder was taken off first.` });
       else if (!send.control) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: OSC_NOT_YET(cue.label) });
       else out.push({ ...(await send.control(c)), cueId: cue.id, label: cue.label, sent: true, control: true });
     }
@@ -881,6 +895,9 @@ export interface ServerVerbOutcome {
   /** Not sent, because this page no longer holds the playback it was pressed on. It says nothing of
    *  what is on air: an answer that was lost ends the hold too. */
   unheld?: true;
+  /** The clip the page meant on CasparCG is no longer there, so its mark goes, and whatever this Out
+   *  makes way for goes on. */
+  gone?: true;
 }
 
 /**
@@ -913,6 +930,7 @@ export async function runServerVerb({
   sequence,
   loop,
   cut,
+  whatever,
 }: {
   verb: ServerVerb;
   cue: ShowCue;
@@ -929,9 +947,17 @@ export async function runServerVerb({
   loop?: boolean;
   /** Out as a cut whatever the cue's fade out says: All out, the panic control. */
   cut?: boolean;
+  /** All out: whatever is on the slot goes, whoever took it. */
+  whatever?: boolean;
 }): Promise<ServerVerbOutcome> {
   const slot = verb !== 'take' && live ? live.slot : slotNow;
   const accepted: AcceptedVerb[] = [];
+  /** The playback an Out on CasparCG means, so that it never stops one another person took there since. */
+  const named = (out: PlayoutAction): PlayoutAction =>
+    out.verb === 'out' && out.slot.adapter === 'casparcg' && !whatever
+      ? { ...out, ...(live?.instance ? { expectedInstance: live.instance } : {}), expectedCue: live?.cueId ?? cue.id }
+      : out;
+  let gone = false;
   const took = (v: ServerVerb, at: Slot, r: PlayoutResult) =>
     accepted.push({
       verb: v,
@@ -944,8 +970,9 @@ export async function runServerVerb({
   // where it went, and nothing else knows it is there. Take that one off first, so the move is a
   // move and not a second copy stranded on the old slot.
   if (verb === 'take' && live && slotAddress(live.slot) !== slotAddress(slot)) {
-    const off = await act(serverAction('out', item, live.slot, {}));
-    if (off.state !== 'ok') {
+    const off = await act(named(serverAction('out', item, live.slot, {})));
+    gone = !!off.replaced;
+    if (off.state !== 'ok' && !gone) {
       return {
         ok: false,
         note: notConfirmed(label, off, `${item.name} ${off.uncertain ? 'may still be' : 'is still'} on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot)}`),
@@ -954,13 +981,14 @@ export async function runServerVerb({
     }
     // Accepted: nothing of this item is up anywhere now, whatever the take below comes to - a row
     // still saying ON AIR after a refused take would be the one thing on the page that is not true.
-    took('out', live.slot, off);
+    if (!gone) took('out', live.slot, off);
   }
   const action =
     verb === 'take' && sequence && sequence.length > 1
       ? sequenceAction(sequence, slot, loop)
-      : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
+      : named(serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue));
   const result = await act(action);
+  if (result.replaced) return { ok: false, note: `${label} was not sent. ${result.detail}`, accepted, unheld: true, gone: true };
   // A Take OBS may have done is held as up, so Out and All out still reach its source until a
   // reading says OBS does not show it (./obsTally.ts).
   if (result.state !== 'ok' && result.uncertain && verb === 'take' && slot.adapter === 'obs') took(verb, slot, result);
@@ -971,12 +999,13 @@ export async function runServerVerb({
       ok: false,
       note: notConfirmed(label, result, playoutTrouble(result, slot, opened)),
       accepted,
+      ...(gone ? { gone } : {}),
       ...(result.uncertain && (slot.adapter === 'casparcg' || slot.adapter === 'obs') ? { uncertain: true as const, sentTo: slot } : {}),
     };
   }
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the
   // one untrue thing a tick would otherwise hide.
-  if (result.warning) return { ok: true, note: `${namedOnce(label, item.name)} is on ${slotAddress(slot)}, but ${result.warning}`, accepted };
-  return { ok: true, note: `✓ ${namedOnce(label, item.name)} on ${slotAddress(slot)}`, accepted };
+  if (result.warning) return { ok: true, note: `${namedOnce(label, item.name)} is on ${slotAddress(slot)}, but ${result.warning}`, accepted, ...(gone ? { gone } : {}) };
+  return { ok: true, note: `✓ ${namedOnce(label, item.name)} on ${slotAddress(slot)}`, accepted, ...(gone ? { gone } : {}) };
 }

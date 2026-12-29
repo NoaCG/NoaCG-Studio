@@ -4,8 +4,9 @@
 // person's own Drive (control/googleSheet.ts).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { canSaveFiles, saveFileHandle, saveNewWorkbook } from '../../control/fileHandles';
-import { fileChoice, fileNameOf, fileRead, parseXlsx, type FileHandleLike } from '../../control/fileSource';
+import { bookFed, loadBookHandle } from '../../control/cueBookMemory';
+import { canSaveFiles, saveFileHandle, saveNewWorkbook, type LinkedFile } from '../../control/fileHandles';
+import { fileChoice, fileRead, parseXlsx, type FileHandleLike } from '../../control/fileSource';
 import { forGoogle } from '../../control/googleBook';
 import { askGoogle, canMakeGoogleSheets, GOOGLE_CLIENT_ID, linkOf, loadGoogle, makeGoogleSheet, readWhenReady, sheetAddress, type GoogleOauth, type MadeSheet } from '../../control/googleSheet';
 import { hasOwnWords, liveBook, liveFileFor, liveView, MAX_GRAPHICS, planLive, tooMuch, type LiveBook, type SheetKind } from '../../control/liveBook';
@@ -31,8 +32,15 @@ const sameCells = (a: Rows, b: Rows) => JSON.stringify([a.rows, a.noValue, a.bla
 const readBack = (handle: FileHandleLike): Promise<SourceRead> =>
   fileRead({ handle: async () => handle, format: 'xlsx', sheet: TAB, shape: 'values', once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS));
 
-/** The names of every file a production here reads, in lower case. */
-export const takenNames = () => new Set(loadShows().flatMap((s) => (s.sources ?? []).flatMap((o) => (o.kind === 'file' ? [fileNameOf(o.config).toLowerCase()] : []))));
+/** Every file a production here reads, and each one's cues in a spreadsheet that this browser remembers. */
+export async function fedFiles(): Promise<LinkedFile[]> {
+  const of = loadShows().map(async (s) => {
+    const cues = await loadBookHandle(s.id);
+    const sources = (s.sources ?? []).flatMap((o) => (o.kind === 'file' ? [{ production: s.id, id: o.id, config: o.config }] : []));
+    return cues ? [...sources, bookFed(s.id, cues.name)] : sources;
+  });
+  return (await Promise.all(of)).flat();
+}
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -247,7 +255,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     try {
       let { handle } = book;
       if (!handle) {
-        const saved = await saveNewWorkbook(book.bytes, nameOf(book), takenNames());
+        const saved = await saveNewWorkbook(book.bytes, nameOf(book), await fedFiles());
         if ('error' in saved) return say(saved.error);
         handle = saved.handle;
       }

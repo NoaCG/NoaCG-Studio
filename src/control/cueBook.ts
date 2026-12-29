@@ -15,7 +15,8 @@ import { cueKind } from '../model/controlCue';
 import { folderMode, type Place } from '../model/showFolders';
 import { ownSheetGraphics, type CueBookEdit, type Show } from '../model/shows';
 import type { BookColumn, BookSheet } from './bookFile';
-import { cellValue, sheetFields } from './cueSheet';
+import { asCell, NAME, oneEach, same, tabNamesOf, valueOf, wordOf } from './cellWords';
+import { sheetFields } from './cueSheet';
 import { cueOff, cueWhy, graphicTyping, LOOK_AGAIN, quizBoard } from './cueTyping';
 import { norm } from './quizSheet';
 import { cellName, CUES_MARK, type NoValueCell } from './sheetSource';
@@ -25,8 +26,6 @@ export const EMPTY_ROWS = 20;
 const MAX_CUES = 200;
 const MAX_CELL = 32_767;
 const VERSION = 1;
-/** The cue's own name among a row's words; no field has an empty id. */
-export const NAME = '';
 const HIDDEN = 'NoaCG';
 const READ_ME = 'Read me';
 const NAME_HEADING = 'Cue';
@@ -66,43 +65,6 @@ export interface BookView {
 }
 
 const nameField: FieldDescriptor = { key: NAME, label: NAME_HEADING, kind: 'text', defaultValue: '' };
-
-/** A text as it comes back from a cell. */
-export function asCell(text: string): string {
-  const kept = text
-    .replace(/\r\n?/g, '\n')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
-    // Half an emoji has no form in a file.
-    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
-  return kept.trim() === '' ? '' : kept;
-}
-
-/** A value as its cell shows it: a menu's label where only one choice has it, a switch as yes or no. */
-function wordOf(d: FieldDescriptor, value: string): string {
-  if (d.kind === 'toggle') return value === '1' || value === 'true' ? 'yes' : value === '0' || value === 'false' || value === '' ? 'no' : asCell(value);
-  if (d.kind === 'select') {
-    const option = d.options?.find((o) => o.value === value);
-    const label = option ? asCell(option.label) : '';
-    if (label && d.options!.every((o) => o === option || (norm(o.label) !== norm(label) && norm(o.value) !== norm(label)))) return label;
-  }
-  return asCell(value);
-}
-
-/** A cell as its field holds it. Undefined leaves what the cue has: an empty choice, colour, switch or name.
- *  Null is a value the field cannot hold. */
-function valueOf(d: FieldDescriptor, word: string): string | null | undefined {
-  if (d.key === NAME) return word.replace(/\s*\n\s*/g, ' ').trim() || undefined;
-  if (d.kind === 'toggle' && /^(yes|no)$/i.test(word.trim())) return /^y/i.test(word.trim()) ? '1' : '0';
-  return cellValue(d, d.kind === 'text' || d.kind === 'lines' ? word : word.trim(), []);
-}
-
-/** Whether two cells say the same to their field ("yes" and TRUE, a menu's label and its value). */
-function same(d: FieldDescriptor, a: string, b: string): boolean {
-  if (a === b) return true;
-  const value = valueOf(d, a);
-  return value !== null && value !== undefined && value === valueOf(d, b);
-}
 
 /** `making` a file: no more cues of a graphic than a tab takes with its empty rows under them. */
 export function bookView(show: Show, making = false): BookView {
@@ -158,31 +120,10 @@ export function bookView(show: Show, making = false): BookView {
 
 // ── Making the file ───────────────────────────────────────────────────────────
 
-/** Names that are one each, whatever their capitals: "Name 1", "Name 2" for two of a kind. */
-export function oneEach(names: readonly string[], taken: readonly string[], cut: (name: string, end: string) => string): string[] {
-  const used = new Set(taken.map((t) => t.toLowerCase()));
-  const often = (name: string) => names.filter((n) => n.toLowerCase() === name.toLowerCase()).length > 1 || used.has(name.toLowerCase());
-  const plain = names.map((name) => !often(name));
-  names.forEach((name, i) => plain[i] && used.add(name.toLowerCase()));
-  return names.map((name, i) => {
-    if (plain[i]) return name;
-    for (let n = 1; ; n += 1) {
-      const numbered = cut(name, ` ${n}`);
-      if (used.has(numbered.toLowerCase())) continue;
-      used.add(numbered.toLowerCase());
-      return numbered;
-    }
-  });
-}
-
 export const headingOf = (d: FieldDescriptor) => asCell(d.label).replace(/\s+/g, ' ').trim().slice(0, 200) || d.key;
 const headingsOf = (fields: readonly FieldDescriptor[]) => [NAME_HEADING, ...oneEach(fields.slice(1).map(headingOf), [NAME_HEADING, NUMBER_HEADING], (name, end) => name + end), NUMBER_HEADING];
 
-/** Excel's rules for a tab's name: 31 characters, none of []:*?/\, no apostrophe at an end, and not a name in `taken`. */
-export function tabNames(graphics: readonly { name: string }[], taken: readonly string[]): string[] {
-  const clean = graphics.map((g) => asCell(asCell(g.name).replace(/[[\]:*?/\\]+/g, ' ').replace(/\s+/g, ' ').replace(/^[' ]+|[' ]+$/g, '').slice(0, 31)).replace(/[' ]+$/, '') || 'Graphic');
-  return oneEach(clean, [...taken, 'History'], (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
-}
+const tabNames = (graphics: readonly BookGraphic[]) => tabNamesOf(graphics.map((g) => g.name), [HIDDEN, READ_ME, 'History']);
 
 const README = [
   'If Excel shows a yellow bar over the cells, press Enable Editing in it first.',
@@ -204,7 +145,7 @@ export function makeBook(view: BookView, newId: () => string): MadeBook {
   const file = newId();
   const meta: string[][] = [[CUES_MARK, String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
   const words: MadeBook['words'] = {};
-  const tabs = tabNames(view.graphics, [HIDDEN, READ_ME]);
+  const tabs = tabNames(view.graphics);
   const sheets = view.graphics.map((g, i): BookSheet => {
     const headings = headingsOf(g.fields);
     meta.push(['graphic', g.id, tabs[i], asCell(g.name)]);
@@ -236,7 +177,7 @@ export function makeBook(view: BookView, newId: () => string): MadeBook {
         ...(d.kind === 'lines' ? { wrap: true } : {}),
         ...(d.kind === 'toggle' ? { menu: ['yes', 'no'] } : d.kind === 'select' ? { menu: d.options?.map((o) => wordOf(d, o.value)) } : {}),
       })),
-      { heading: NUMBER_HEADING, width: 16, grey: true },
+      { heading: NUMBER_HEADING, width: 20, grey: true },
     ];
     return { kind: 'table', name: tabs[i], columns, rows, off };
   });

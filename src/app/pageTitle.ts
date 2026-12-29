@@ -22,6 +22,8 @@ function routeTitle(route: Route): string | null {
       return route.id ? null : 'Live dock';
     case 'production':
     case 'operate':
+    case 'phone':
+    case 'draw':
     case 'multiview':
     case 'control':
     case 'graphic':

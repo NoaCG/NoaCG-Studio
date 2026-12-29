@@ -121,15 +121,13 @@ names in `code` are the contract the walkthrough script and the later steps rely
 
 ### AC-1: A pinned cue airs and clears with one press, and the selection stays
 
-A cue's ⋯ menu offers **Pin cue** or **Unpin cue** (role `menuitem`, those exact names). A pinned
+A cue's ⋯ menu offers **Pin** or **Unpin** (role `menuitem`, those exact names). A pinned
 cue appears as a compact chip (`pin-chip`, `data-kind="cue"`, `data-id`) in one wrapping strip
 (`pin-strip`) at the top of the LIVE region, in pin order, with the cue's current name, a visible
 on-air state, **Play** (`pin-play`) and, for a graphic cue, **Out** (`pin-out`), pressing through
-D2's paths. Revised 2026-12-27 (#4685), on trial behind `/app?livecard`: the menu says **Pin** or
-**Unpin**, which pins the graphic's live controls with the cue where it has them, and that cue's Play
+D2's paths. Revised 2026-12-27 (#4685), the normal look since 2026-12-28: **Pin** pins the graphic's live controls with the cue where it has them, and that cue's Play
 and Out are then on the graphic's live card instead of a chip. A deleted cue greys its chip with "This cue was deleted" and Play and Out send nothing
-(D3). "Pin live controls" in the menu is offered only when the cue's graphic has live controls.
-Pins survive reload, duplicate and team save; with nothing pinned the page is exactly as today
+(D3). Pins survive reload, duplicate and team save; with nothing pinned the page is exactly as today
 (D4). All out keeps its current rules.
 
 Scenarios: with a strap selected and a title edit typed, Play on a pinned sponsor airs it, Out takes

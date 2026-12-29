@@ -904,7 +904,7 @@ test('canAdvance greys past the last waypoint, and movedStateNames names only a 
   await page.keyboard.press('Escape');
 
   const measured = await page.evaluate(async () => {
-    const { canAdvance, movedStateNames, machineStateNames } = await __noacgImport('/src/control/controlModel.ts');
+    const { canAdvance, movedStateNames, machineStateNames, pressEnds } = await __noacgImport('/src/control/controlModel.ts');
 
     // A four-waypoint main group standing in for a quiz's walk - Question, Locked in, Reveal,
     // then the authored Out step (Exit). `ensureLifecycleEdges` fills a lifecycle `stop` edge
@@ -943,6 +943,7 @@ test('canAdvance greys past the last waypoint, and movedStateNames names only a 
       },
     })};`;
 
+    const card = js.replace('"transitions":[', '"transitions":[{"trigger":"operator","event":"dismiss","from":"reveal","to":"exit"},');
     const names = machineStateNames(js);
     const at = (id: string) => ({ groups: { main: id } });
     return {
@@ -952,6 +953,17 @@ test('canAdvance greys past the last waypoint, and movedStateNames names only a 
       revealKeeps: movedStateNames(js, names, at('reveal')),
       questionKeeps: movedStateNames(js, names, at('question')),
       nothingReportedAdvances: canAdvance(js, null),
+      // Lock moves this one on, and only a card with an arrow into its exit is ended by a press (#4835).
+      ends: {
+        lock: pressEnds(js, at('question'), 'lock'),
+        nextOnQuestion: pressEnds(js, at('question'), null),
+        nextOnReveal: pressEnds(js, at('reveal'), null),
+        cardNext: pressEnds(card, at('reveal'), null),
+        cardClear: pressEnds(card, at('reveal'), 'dismiss'),
+        cardOther: pressEnds(card, at('reveal'), 'lock'),
+        cardEarlier: pressEnds(card, at('question'), 'dismiss'),
+        cardSilent: pressEnds(card, null, 'dismiss'),
+      },
     };
   });
 
@@ -966,6 +978,10 @@ test('canAdvance greys past the last waypoint, and movedStateNames names only a 
   // undo, so the note has nothing to say.
   expect(measured.questionKeeps).toEqual([]);
   expect(measured.nothingReportedAdvances).toBe(true);
+  expect(measured.ends).toEqual({
+    lock: false, nextOnQuestion: false, nextOnReveal: false,
+    cardNext: true, cardClear: true, cardOther: false, cardEarlier: false, cardSilent: false,
+  });
 });
 
 // ── SERVER CUES IN THE PUBLISHED PAYLOAD (docs/CLIP_PLAYBACK_PLAN.md §8) ──

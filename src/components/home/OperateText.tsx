@@ -3,17 +3,19 @@ import type { ShowCue } from '../../model/shows';
 import type { OrderRule } from '../../control/listOrder';
 import type { CueDraft } from '../../control/cueDraft';
 import type { SharedOrder } from '../fields/handOrder';
+import { linkedFields } from '../../control/listShapes';
+import { listColumns } from '../../control/listTable';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
 import { useCueView } from './CueEditor';
 
-/** A field of the cue on PREVIEW. `source`: its value comes from live data, so it is not typed here. */
+/** A field of the cue on PREVIEW. `source`: what live data gives it, so it is not typed here, or null. */
 export interface OperateField {
   descriptor: FieldDescriptor;
-  source: boolean;
+  source: string | null;
   /** It sets a clock: its box takes its old value back when it is emptied. */
   setsClock: boolean;
   /** The rule of a list that ranks itself (control/listOrder.ts). */
-  order: OrderRule | null;
+  order: (columns: string[]) => OrderRule | null;
 }
 
 /**
@@ -42,6 +44,8 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
   onNext: () => void;
 }) {
   const view = useCueView(draft, cue);
+  const valueOf = ({ descriptor: d, source }: OperateField) => source ?? String(view?.values[d.key] ?? d.defaultValue ?? '');
+  const descriptors = linkedFields(fields.map((f) => f.descriptor), (key) => fields.filter((f) => f.descriptor.key === key).map(valueOf)[0]);
   return (
     <section className="operate-text" data-testid="operate-text" data-live={live ? 'true' : 'false'}>
       <div className="operate-text-head">
@@ -58,26 +62,29 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
           <p className="hint" data-testid="operate-text-locked">{locked}</p>
         ) : (
           view &&
-          fields.map(({ descriptor, source, setsClock, order }) =>
-            source ? (
+          fields.map((field, i) => {
+            const { source, setsClock, order } = field;
+            const descriptor = descriptors[i];
+            const columns = listColumns(descriptor);
+            return source !== null ? (
               <p key={descriptor.key} className="hint" data-testid={`operate-source-${descriptor.key}`}>{descriptor.label}: live data</p>
             ) : (
               <FieldRow
                 key={`${cue!.id}:${descriptor.key}`}
                 descriptor={descriptor}
-                value={String(view.values[descriptor.key] ?? descriptor.defaultValue ?? '')}
+                value={valueOf(field)}
                 onChange={(v) => onEdit({ [descriptor.key]: String(v) })}
                 onEmpty={() => onEdit({ [descriptor.key]: '' })}
                 setsClock={setsClock}
-                order={order}
+                order={columns && order(columns)}
                 orderKey={`${cue!.id}:${descriptor.key}`}
                 sharedOrder={orderFor(cue!, descriptor.key)}
                 testIdPrefix="operate-field"
                 images={images}
                 imageHint="Add pictures on the production page."
               />
-            ),
-          )
+            );
+          })
         )}
       </div>
     </section>

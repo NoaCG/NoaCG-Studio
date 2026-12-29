@@ -121,7 +121,7 @@ export function folderPlayRefusal(f: { up: boolean; members: number; takeBlocked
   return f.takeBlocked ?? (f.serverMembers && f.serverDown ? 'NoaCG Bridge is not connected.' : null);
 }
 
-// ── The live card's Play and the one Pin (#4685, on trial) ──────────────────────────────────────
+// ── The live card's Play and the one Pin (#4685) ────────────────────────────────────────────────
 
 export const PLAY_UP = 'On air. Out takes it off.';
 export const TAKE_NOT_ANSWERED = 'Its Take was not answered yet. Check the output.';
@@ -133,6 +133,8 @@ export interface CardPlay {
   name: string | null;
   /** Why it would not go now, said on the greyed button. */
   refused: string | null;
+  /** Said in the button's place where this page never plays the cue (the phone page). */
+  elsewhere?: string;
 }
 
 /** The cues a graphic's card plays: its pinned ones in pin order, else its only one. With several and
@@ -153,9 +155,19 @@ export function cardPlays(cues: readonly ShowCue[], now: { several: boolean; up:
   }));
 }
 
-/** Whether the one Pin reads "Unpin" on a cue's row: the cue is pinned, or its graphic is and no cue of
- *  it is. `own`: the graphic's cues as the rundown has them, so a deleted one's pin says nothing. */
-export function onePinned(cueId: string, own: readonly string[], pins: readonly PinnedItem[], graphicPinned: boolean): boolean {
-  const pinned = (id: string) => pins.some((p) => p.kind === 'cue' && p.id === id);
-  return pinned(cueId) || (graphicPinned && !own.some(pinned));
+/** The cues that are pinned, as a row's mark and the one Pin read it: each pinned cue, and every cue of a
+ *  graphic whose live controls are pinned and which has no pinned cue of its own. A deleted cue's pin says
+ *  nothing. One pass, for a rundown of any length. */
+export function pinnedCues(cues: readonly ShowCue[], pins: readonly PinnedItem[], pinnedGraphics: readonly string[], graphicOf: (cue: ShowCue) => string | null): ReadonlySet<string> {
+  const own = new Set(pins.flatMap((p) => (p.kind === 'cue' ? [p.id] : [])));
+  const pinned = new Set<string>();
+  const named = new Set<string | null>();
+  for (const cue of cues) {
+    if (!own.has(cue.id)) continue;
+    pinned.add(cue.id);
+    named.add(graphicOf(cue));
+  }
+  const whole = new Set(pinnedGraphics.filter((graphic) => !named.has(graphic)));
+  if (whole.size > 0) for (const cue of cues) if (whole.has(graphicOf(cue) ?? '')) pinned.add(cue.id);
+  return pinned;
 }

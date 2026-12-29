@@ -16,7 +16,8 @@ import { sourcePrefix, type OfferedValue } from '../model/productionData';
 import { mappedCueIds } from '../model/resultCues';
 import type { Show } from '../model/shows';
 import { bookFile, type BookSheet, type GridCell } from './bookFile';
-import { asCell, headingOf, oneEach, tabNames } from './cueBook';
+import { asCell, oneEach, tabNamesOf } from './cellWords';
+import { headingOf } from './cueBook';
 import { quizBoard } from './cueTyping';
 import { fieldTable } from './fieldTable';
 import { FILE_MAX_BYTES, parseXlsx } from './fileSource';
@@ -139,8 +140,18 @@ interface List {
   separator: string;
   /** Every line has as many "|", so a new one gets them all, also after its last filled part. */
   even: boolean;
-  /** Every line has all its parts filled, so one that lacks some is not finished. */
-  whole: boolean;
+  /** The parts a line must have: one that lacks some of them is not finished. */
+  needed: number[];
+}
+
+/** Which parts a line must have: all of them, where no line now and none of the design's own leaves one empty.
+ *  Otherwise some may stay empty, as an assist or a player who is not known yet, and it is only what a line starts
+ *  with, if they all start with something. Lines of a single part ("# Crew") are no rows of a table. */
+export function neededParts(parts: number, now: string[][], own: string[][]): number[] {
+  const like = own.length > 0 && Math.max(...own.map((l) => l.length)) === parts ? [...now, ...own] : now;
+  if (parts === 1 || now.length === 0 || like.some((l) => l.length === 1 || l[0] === '')) return [];
+  const full = like.every((l) => l.length === parts && l.every((c) => c !== ''));
+  return Array.from({ length: full ? parts : 1 }, (_, c) => c);
 }
 
 function listOf(d: FieldDescriptor, value: string): List | string {
@@ -159,7 +170,7 @@ function listOf(d: FieldDescriptor, value: string): List | string {
   const between = new Set(source.match(/ *\| */g));
   const filled = like.filter((l) => l.some((c) => c !== ''));
   const even = parts > 1 && filled.every((l) => l.length === parts);
-  return { lines, parts, separator: between.size === 1 ? [...between][0] : '|', even, whole: even && filled.every((l) => l.every((c) => c !== '')) };
+  return { lines, parts, separator: between.size === 1 ? [...between][0] : '|', even, needed: neededParts(parts, filled, read(String(d.defaultValue ?? '')).filter((l) => l.some((c) => c !== ''))) };
 }
 
 /** What stands over a list: its title and its columns' names. A title like "Table: Team | Played | Points" names them. */
@@ -172,7 +183,7 @@ function headsOf(d: FieldDescriptor, title: string, parts: number): { title: str
 
 /** Put a list on a tab from `row` on. Answers its text and the row after it. */
 function putList(put: (row: number, col: number, cell: GridCell) => void, heads: { title: string; columns: string[] }, list: List, row: number, aside: number): { value: Typed[]; next: number } {
-  const { lines, parts, separator, even, whole } = list;
+  const { lines, parts, separator, even, needed } = list;
   const many = Math.min(MAX_ROWS, Math.max(lines.length + 10, 12));
   const head = row + 1;
   const end = head + many + 1;
@@ -205,10 +216,16 @@ function putList(put: (row: number, col: number, cell: GridCell) => void, heads:
     }
     // An empty row between two filled ones is an empty line.
     if (even) line = { formula: `IF(${any},${line.formula},"")`, text: made.some((m) => m.text !== '') ? line.text : '' };
-    if (whole) line.formula = `IF(AND(${any},OR(${names.map((n) => `${n}=""`).join(',')})),NA(),${line.formula})`;
+    const unfinished = `AND(${any},OR(${needed.map((c) => `${names[c]}=""`).join(',')}))`;
+    if (needed.length > 0) line.formula = `IF(${unfinished},NA(),${line.formula})`;
     const text = i > lines.length ? '' : (i > 1 ? '\n' : '') + line.text;
     put(at, lineAt, { text, formula: `IF(${i}>${ref(filledAt, head)},"",${i > 1 ? 'CHAR(10)&' : ''}${line.formula})`, look: 'worked' });
-    if (whole) put(at, parts + 1, { text: '', formula: `IF(ISERROR(${ref(lineAt, at)}),"Fill every column, or type -","")`, look: 'wrong' });
+    if (needed.length > 0) {
+      // The first one that is missing, short enough for its column.
+      const lacks = needed.map((c) => ({ name: names[c], said: quoted([...heads.columns[c]].length > 14 ? `${[...heads.columns[c]].slice(0, 13).join('')}…` : heads.columns[c]) }));
+      const which = lacks.slice(0, -1).reduceRight((rest, l) => `IF(${l.name}="",${l.said},${rest})`, lacks[lacks.length - 1].said);
+      put(at, parts + 1, { text: '', formula: `IF(ISERROR(${names.join('&')}),"This row has an error",IF(${unfinished},"Fill "&${which}&", or type -",""))`, look: 'wrong' });
+    }
     texts.push(text);
   }
   const value: Typed[] = [];
@@ -344,7 +361,7 @@ function layOut(g: LiveGraphic, tab: string, choices: Choices): Laid | string {
   };
   const widths = Array.from({ length: shown }, (_, c) => width(c));
   if (lists.size > 0) widths.push(4, 32, ...Array.from({ length: MAX_PARTS + 3 }, () => 0));
-  return { sheet: { kind: 'grid', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), menus }, values };
+  return { sheet: { kind: 'form', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), menus }, values };
 }
 
 /** What the first tab says, for each program the workbook is made for. */
@@ -386,7 +403,7 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
   const left: LiveBook['left'] = [];
   for (let graphics = view.can.filter((g) => chosen(g.name)); ; ) {
     const choices = new Choices();
-    const tabs = tabNames(graphics, [LIVE_TAB, START, CHOICES]);
+    const tabs = tabNamesOf(graphics.map((g) => g.name), [LIVE_TAB, START, CHOICES, 'History']);
     const laid = graphics.flatMap((g, i) => {
       const made = layOut(g, tabs[i], choices);
       if (typeof made !== 'string') return [{ g, ...made }];
@@ -399,7 +416,7 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
     const all = [...every.filter(({ d }) => d.kind !== 'lines'), ...every.filter(({ d }) => d.kind === 'lines')];
     const names = oneEach(all.map(({ g, d }) => asCell(`${g.name}: ${g.titles[d.key]}`).replace(/[.\s]+/g, ' ').trim()), [], (at, end) => at + end);
     const rows = all.map(({ g, d }, i): LiveRow => ({ graphic: g.name, field: d.key, kind: d.kind, name: names[i] }));
-    const grid = (tab: string, widths: number[], cells: GridCell[][], hidden = false): BookSheet => ({ kind: 'grid', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), hidden });
+    const grid = (tab: string, widths: number[], cells: GridCell[][], hidden = false): BookSheet => ({ kind: 'form', name: tab, widths, cells: Array.from(cells, (r) => r ?? []), hidden });
     const bytes = await bookFile([
       grid(START, [100], [[{ text: asCell(name) || (kind === 'file' ? 'Live file' : 'Live sheet'), look: 'title' }], ...README[kind].map((text): GridCell[] => [{ text, look: 'words' }])]),
       ...laid.map((l) => l.sheet),
@@ -422,9 +439,9 @@ export async function liveBook(view: LiveView, name: string, chosen: (graphic: s
 
 /** Whether a file is more than one write to a published production, or one read of a file, can carry. */
 export function tooMuch(book: LiveBook, read: Rows, id: string, typed: boolean): boolean {
-  // A row goes as a write, in the snapshot and in the content the reader keeps.
+  // A row goes as a write, in the snapshot and in the content the reader keeps, which is text in the text.
   const row = [...liveValues(read, id, book.rows).values()];
-  const bytes = new TextEncoder().encode(JSON.stringify([row, row, row])).length;
+  const bytes = new TextEncoder().encode(JSON.stringify([row, row, JSON.stringify(row)])).length;
   return new Set(book.rows.map((r) => r.graphic)).size > MAX_GRAPHICS || bytes > (typed ? MAX_WRITE : ROOM_TO_TYPE) || book.bytes.byteLength > FILE_MAX_BYTES;
 }
 

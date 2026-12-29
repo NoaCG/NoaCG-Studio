@@ -1,0 +1,15 @@
+.P { left: 120px; bottom: 262px; width: 1680px; }
+.P-box { width: 1680px; display: flex; align-items: flex-end; justify-content: space-between; }
+.P-unit { max-width: 820px; }
+.P-other { margin-left: auto; }
+.P-top, .P-low { width: -moz-fit-content; width: fit-content; }
+.P-other .P-top, .P-other .P-low { margin-left: auto; text-align: right; }
+.P-top { padding: S(10) S(56) S(12); border-radius: S(60) S(60) S(60) 0; }
+.P-other .P-top { border-radius: S(60) S(60) 0 S(60); }
+.P-low { padding: S(8) S(44) S(10) S(56); border-radius: 0 0 S(36) S(36); }
+.P-other .P-low { padding: S(8) S(56) S(10) S(44); }
+/* A line without a name above it is a plate of its own. */
+.P-top.is-empty + .P-low { border-radius: S(36); }
+.P-mask { max-width: 700px; }
+.P-who { font-size: Z(80); font-weight: 900; line-height: 1.1; }
+.P-what { font-size: Z(40); font-weight: 700; line-height: 1.2; }

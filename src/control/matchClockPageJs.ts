@@ -125,7 +125,8 @@ function clockSlots(raw) {
   if (at === -1) return null;
   var parts = t.slice(at + 1).split('/');
   if (parts.length < 2 || parts.length > 3) return null;
-  return { time: t.slice(0, at).trim(), slot: parts[0], length: parts[1], sent: parts.length > 2 ? parts[2] : parts[1] };
+  // A hosted Take may leave the cue it was for beside what it sent (#4861), which is no part of a time.
+  return { time: t.slice(0, at).trim(), slot: parts[0], length: parts[1], sent: (parts.length > 2 ? parts[2] : parts[1]).split('~')[0] };
 }
 
 function clockSlotValue(time, origin, length, sent) {

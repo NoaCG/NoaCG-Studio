@@ -34,6 +34,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
+import { takeSettled } from '../_takeSettled';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -115,6 +116,13 @@ test('a Take that commits after its page gave up takes the "on this monitor only
   const airPlays = () => air.evaluate(() => Number(document.body.getAttribute('data-plays')));
   expect(await airPlays()).toBe(0);
 
+  // The saved production reaches the account a moment after Publish. A second device that asks before
+  // that is told it does not exist (#4840), which is not what this walk is about.
+  await page.evaluate(async () => {
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+  });
+
   // A second operator's production page on the same production.
   // Each held press waits for the page to be level with the log, or its monitor would not move.
   let followerLevel: () => Promise<void> = async () => {};
@@ -170,6 +178,7 @@ test('a Take that commits after its page gave up takes the "on this monitor only
   const pageChip = page.getByTestId('live-cue-chip');
   await expect(pageChip).toContainText('nothing on air');
   const commitLateHere = await holdThenDrop(page);
+  await takeSettled(page); // the other page's Out turned this button
   await page.getByTestId('verb-take').click();
   // Stop sending (R6): the Take ends as the old give-up did, owed, with its plain notice.
   await page.getByTestId('stop-sending').click({ timeout: 15_000 });

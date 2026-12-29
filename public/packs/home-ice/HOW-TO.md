@@ -16,7 +16,7 @@ Graphics for a whole ice hockey game. The score, the clock and the running penal
 | League table | Up to 16 teams |
 | Commentators | One or two names |
 
-There are two versions of Score and clock. One counts down from 20:00, the other counts up from 0:00. Keep the one your league uses and delete the other. If you keep the one that counts up, pin it: press **⋯** on its row, then **Pin live controls**.
+There are two versions of Score and clock. One counts down from 20:00, the other counts up from 0:00. Keep the one your league uses and delete the other. If you keep the one that counts up, pin it: press **⋯** on its row, then **Pin**.
 
 ## Set up once
 
@@ -70,7 +70,7 @@ These stay at the top, under the monitors, whatever you select in the rundown:
 - **Goal! Team 1** and **Goal! Team 2**: the celebration in the team's colours. Press Play the moment it happens, before anyone knows who scored. It goes away by itself.
 - **Goal** and **Penalty**, each with its own Play and Out.
 
-To pin something else, press **⋯** on its row in the rundown, then **Pin cue** or **Pin live controls**. To let one go, unpin it there.
+To pin something else, press **⋯** on its row in the rundown, then **Pin**. To let one go, press **Unpin** there.
 
 **The buttons of Score and clock**
 

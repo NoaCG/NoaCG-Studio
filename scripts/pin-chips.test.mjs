@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { cardPlays, onePinned, pinChips, pinState, playedCues, folderPlayRefusal, CUE_GONE, FOLDER_GONE, FOLDER_UP, PLAY_UP, TAKE_NOT_ANSWERED, TAKE_STILL_OUT } = await import('../src/control/pinChips.ts');
+const { cardPlays, pinnedCues, pinChips, pinState, playedCues, folderPlayRefusal, CUE_GONE, FOLDER_GONE, FOLDER_UP, PLAY_UP, TAKE_NOT_ANSWERED, TAKE_STILL_OUT } = await import('../src/control/pinChips.ts');
 
 const cues = [
   { id: 'sponsor', sourceId: 'g-sponsor', label: 'Sponsor', values: {} },
@@ -123,14 +123,16 @@ test('a Play names its cue whenever the graphic has several, also when only one 
   assert.deepEqual(cardPlays(halves.slice(0, 2), now).map((p) => p.name), ['First half', 'Second half']);
 });
 
-test('the one Pin reads Unpin for a pinned cue, and for a pinned graphic none of whose own cues is pinned', () => {
-  const own = halves.map((c) => c.id);
-  assert.equal(onePinned('h1', own, [], false), false);
-  assert.equal(onePinned('h1', own, [pin('h1')], false), true);
-  assert.equal(onePinned('h1', own, [], true), true);
-  assert.equal(onePinned('h1', own, [pin('h2')], true), false);
-  // A pin of a deleted cue is not one of the graphic's cues.
-  assert.equal(onePinned('h1', own, [pin('deleted')], true), true);
+test('a cue is marked pinned by its own pin, or by its graphic\'s where none of the graphic\'s cues has one', () => {
+  const own = [...halves, { id: 'clip', label: 'Clip', values: {}, source: 'server' }];
+  const marked = (pins, graphics = []) => [...pinnedCues(own, pins, graphics, (c) => (c.source ? null : 'Score'))].sort();
+  assert.deepEqual(marked([]), []);
+  assert.deepEqual(marked([pin('h1'), pin('clip')]), ['clip', 'h1']);
+  assert.deepEqual(marked([], ['Score']), ['h1', 'h2', 'h3']);
+  assert.deepEqual(marked([pin('h2')], ['Score']), ['h2']);
+  assert.deepEqual(marked([pin('clip')], ['Score']), ['clip', 'h1', 'h2', 'h3']);
+  // A pin of a deleted cue, or of a folder, is not one of the graphic's cues.
+  assert.deepEqual(marked([pin('deleted'), pin('h1', 'folder')], ['Score']), ['h1', 'h2', 'h3']);
 });
 
 test('a chip says what is known: on air only for what surely airs, off air only when every cue is heard', () => {

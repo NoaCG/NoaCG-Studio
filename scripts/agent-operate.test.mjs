@@ -41,7 +41,7 @@ function rig(over = {}) {
     aired: {},
     typedAired: () => false, boundNow: () => ({}), unread: () => [],
     fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
-    verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
+    verbs: { allOutPressed: () => { page.pressedAt = calls.length; return 7; }, takeGraphic: ok('take'), outGraphic: (graphic, _say, made) => { (page.made ??= []).push(made); return ok('out')(graphic); }, update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
     ...over,
   };
   const pass = { air: false, limit: new AbortController().signal };
@@ -309,6 +309,26 @@ test('AC-9: All out of many graphics leaves in the page\'s own waves', async (t)
   t.mock.timers.tick(5_000);
   assert.equal((await pressing).outcome, 'ran');
   assert.equal(calls.length, 26);
+});
+
+test('#4862: All out ends the folders of every page in one press with what is up, also with nothing up', async () => {
+  const { page, press, calls, now, giveUp } = onAir();
+  const ending = { graphics: ['Late'], ends: { of: 'all', id: 'p1' }, missed() {} };
+  const asked = [];
+  page.air.endFolders = (up) => (asked.push([...up]), ending);
+  page.verbs.outAll = async (up, made) => (calls.push([[...up], made === ending]), { ok: true, note: '' });
+  assert.deepEqual(await press('all-out').then((r) => [r.outcome, r.note]), ['ran', 'No graphic was up.']);
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual(calls, [[[], true], [['Name'], true]]);
+  assert.deepEqual(asked, [[], ['Name']]);
+  page.verbs.outAll = async () => ({ ok: false, note: 'offline' });
+  assert.equal((await press('all-out')).outcome, 'failed', 'a message that did not go is not a press that ran');
+  page.verbs.outAll = () => new Promise(() => {});
+  const waiting = press('all-out');
+  await new Promise(setImmediate);
+  giveUp();
+  assert.equal((await waiting).outcome, 'unknown', 'it goes on being sent, and the agent is answered');
 });
 
 test('AC-9: a press given up is not known, and one given up before it was judged never leaves', async () => {
@@ -654,4 +674,16 @@ test('the record reads on until every ask and every press is in it, newest first
   assert.deepEqual(await readRecord(page), asks);
   assert.equal(reads, 6, 'three pages of asks, two more of the long one, one that finds the exact 500 ended');
   assert.deepEqual(await readRecord(async () => []), []);
+});
+
+test('#4878: an agent\'s All out counts from its press, with nothing up too, and its Outs, sent in waves, are that press', async () => {
+  const { page, press, calls, now } = onAir();
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.equal(page.pressedAt, 0, 'nothing is up, and a waiting Take ends');
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual([page.made, calls], [[7], [['out', 'Name']]]);
+  assert.equal((await press('out', 'c1')).outcome, 'refused');
+  page.verbs.outGraphic = async () => ({ ok: false, note: 'A later press replaced it.', replaced: true });
+  assert.equal((await press('all-out')).outcome, 'ran', 'taken again since: nothing failed');
 });

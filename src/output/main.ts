@@ -36,6 +36,7 @@ import {
   clockRowEffect,
   clockSpecFromHtml,
   clockValueAfterUpdate,
+  runOf,
   declaredClocksEffect,
   declaredClocksFromHtml,
   pressBeside,
@@ -1284,7 +1285,8 @@ async function boot(): Promise<void> {
         merged[field] = after(prior?.[field], data[field]);
       };
       for (const own of [...(clock ? [clock] : []), ...(declared ?? [])]) {
-        keepOrigin(own.field, (was, incoming) => clockValueAfterUpdate(was, incoming, own.stopsAt));
+        const run = runOf(own, msg);
+        keepOrigin(own.field, (was, incoming) => clockValueAfterUpdate(was, incoming, own.stopsAt, run));
       }
       // Both speaking clocks, for the same reason: the cue stores the plain allowance forever, so
       // every Take mid-debate re-sends "05:00" over a speech that has moved on (#2161).

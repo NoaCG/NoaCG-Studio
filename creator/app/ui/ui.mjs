@@ -5,6 +5,7 @@ import { drawBuilding, leave as leaveBuilding, startBuilding } from './building.
 import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
+import { drawHouse, openHouse, startHouse } from './house.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
 import { busy as speaking, drawSpeaking, keepsUndo, leave as leaveSpeech, sent as spokenSent, startSpeaking, stop as stopListening } from './speak.mjs';
@@ -223,12 +224,16 @@ function done(entry, open, last) {
   if (changed.length) lines.push(did(PEN, `Changed ${named(changed)}.${untouched.length ? ` Untouched: ${named(untouched)}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${named(gone)}.`));
   for (const row of rows) lines.push(did(PEN, row));
+  const { added = [], removed = [] } = entry.house ?? {};
+  for (const rule of added) lines.push(did(PEN, `House rule: ${rule}`));
+  for (const rule of removed) lines.push(did(PEN, `No house rule any more: ${rule}`));
+  if (added.length && newest(entry)) lines.push(make('button', { onclick: openHouse }, 'House rules'));
   if (lost) lines.push(did(WARN, lost === 'deleted' ? 'The running order was deleted.' : 'The running order cannot be read.', true));
   if (missing.length) lines.push(did(WARN, `Not made yet: ${listOf(missing)}.`, true));
   // One line for all when they fare alike, and else one for each kind.
   const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
-  // And those of the message before, looked at in this one.
-  for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name)) looks.push([name, look]);
+  // And those of the message before, looked at in this one. One that was only written again as it was needs no look.
+  for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name) && look === 'after') looks.push([name, look]);
   for (const [kind, text, bad] of LOOKED) {
     const those = looks.filter(([, look]) => look === kind).map(([name]) => titleOf(name));
     if (those.length) lines.push(did(EYE, those.length === changed.length && looks.length === changed.length ? text : `${listOf(those)}: ${text[0].toLowerCase()}${text.slice(1)}`, bad));
@@ -242,8 +247,17 @@ function done(entry, open, last) {
   else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   const fields = !offer && !bad.length && buttonsOf(entry);
   if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => draft(`Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `) }, 'Change them')));
+  // Where the person chose little movement or none, more of it is not what they want.
+  if (fields && !lost && !view.cannot.length && !['Static', 'Essential'].includes(view.style.motion)) lines.push(make('button', { title: 'The agent works on how it comes in and goes out. The look and the texts stay', onclick: ({ target }) => once(target, 'send', betterMovement(fields)) }, 'Better movement'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
+/** A press that starts a whole piece of work counts once: the button is there until the next view comes. */
+async function once(button, ...what) {
+  button.disabled = true;
+  if (await act(...what) === null) button.disabled = false;
+}
+/** Asked as plainly as this, an agent improves the movement as much as with a motion skill. */
+const betterMovement = (those) => `Make the movement of ${listOf(those.map(({ title }) => `“${title}”`))} better: how ${those.length === 1 ? 'it comes in and goes' : 'they come in and go'} out should look as if a motion designer had made it for television. Keep the look, the texts and the places as they are.`;
 /** The graphics that a message made, once somebody can try their buttons: asked about once, after that message.
  *  Of several versions one is chosen first. */
 function buttonsOf(entry) {
@@ -254,9 +268,18 @@ function buttonsOf(entry) {
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
 
+/** The list of a whole show, before the first graphic of it is made. Another answer is written as any message. */
+function listed({ id, list, questions, answer, given }, open) {
+  return make('div', { class: open ? 'question open' : 'question' }, open && make('strong', {}, 'Waiting for your answer'),
+    make('div', {}, `${list.length} graphics to make. ${questions[0].text}`), make('ol', { class: 'list' }, list.map((title) => make('li', {}, title))),
+    open ? make('div', { class: 'row' }, make('button', { class: 'first', onclick: () => act('reply', id, { go: { picks: [0] } }) }, questions[0].choices[0].name), make('button', { onclick: () => by('message').focus() }, 'Change the list'))
+      : make('div', { class: 'did' }, [answer?.[0]?.answer ?? 'Not answered', ...given ?? []].join(', ')));
+}
+
 /** The agent's own question. A click on the only list of choices is the answer. */
 function asked(entry, open) {
   const { questions, answer } = entry;
+  if (entry.list) return listed(entry, open);
   const card = (...parts) => make('div', { class: open ? 'question open' : 'question' }, open && make('strong', {}, 'Waiting for your answer'), make('div', {}, entry.text || `${agentName(entry.agent)} has a question`), ...parts);
   if (!open) {
     const asks = questions.map(({ text }) => text || entry.text);
@@ -427,7 +450,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.style.motion, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -545,7 +568,7 @@ function drawPicture() {
   by('versions').hidden = Boolean(graphic?.elsewhere);
   if (by('versions').hidden && versions) wantVersions(false);
   by('another').ariaPressed = String(blank === 'new');
-  by('message').placeholder = blank === 'new' ? 'Describe the new graphic' : 'Describe a graphic or a change';
+  by('message').placeholder = view.entries.some(({ id, list }) => list && view.waiting.includes(id)) ? 'What should change in the list?' : blank === 'new' ? 'Describe the new graphic' : 'Describe a graphic or a change';
   const { cannot, show } = view;
   const places = show?.tiles ?? [];
   by('strip').hidden = !graphic && !cannot.length && !places.length;
@@ -820,15 +843,16 @@ by('color').addEventListener('change', () => edit('color', by('color').value));
 
 const NAMES = { look: 'Look', motion: 'Motion' };
 function drawStyle() {
-  if (!fresh('style', view.project.id, view.style)) return;
-  const set = Object.values(view.style).filter((value) => value !== 'Auto').join(' · ');
+  const { rules, strange } = view.house;
+  if (!fresh('style', view.project.id, view.style, rules.length, strange === null)) return;
+  const set = [...Object.values(view.style).filter((value) => value !== 'Auto'), strange !== null && 'New rules', rules.length && `${rules.length} rule${rules.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
   by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), make('span', {}, set || 'Style'));
-  by('style').ariaLabel = `Look and motion: ${set || 'Auto'}`;
-  if (by('styles').childElementCount) {
-    for (const input of by('styles').querySelectorAll('input')) input.checked = view.style[input.name] === input.value;
+  by('style').ariaLabel = `Look, motion and house rules: ${set || 'Auto'}`;
+  if (by('styles').childElementCount > 1) {
+    for (const input of by('styles').querySelectorAll('input[type=radio]')) input.checked = view.style[input.name] === input.value;
     return;
   }
-  by('styles').append(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
+  by('styles').prepend(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
     values.map((value) => make('label', {}, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
 }
 above(by('style'), by('styles'));
@@ -905,6 +929,8 @@ function drawProjects() {
 /** 'agents' is the page to sign in on, 'projects' the list. Null until it is known which one this start needs. */
 let first = null;
 let late = false; // the agents' programs took too long to say anything
+let began = false; // the first show was asked for
+let making = false; // and is not there yet
 function goTo(where) {
   first = where;
   draw();
@@ -962,9 +988,11 @@ function draw() {
   const before = first;
   first = chooseFirst(view, first, late);
   const needed = first === 'agents';
-  by('wait').hidden = Boolean(first);
+  // The very first start: a finished show opens by itself.
+  if (first === 'projects' && view.begins && !began) { began = true; making = true; void act('begin').finally(() => { making = false; draw(); }); }
+  by('wait').hidden = Boolean(project) || (Boolean(first) && !making);
   by('needed').hidden = !needed;
-  by('projects').hidden = Boolean(project) || first !== 'projects';
+  by('projects').hidden = Boolean(project) || first !== 'projects' || making;
   by('tosignin').hidden = ready(view) || !view.agents.length || view.agents.some((one) => one.asking);
   by('work').hidden = !project;
   by('title').textContent = project?.name ?? 'NoaCG Creator';
@@ -1017,6 +1045,7 @@ function draw() {
   drawPicture();
   drawState();
   drawStyle();
+  drawHouse(view);
   const graphic = !together && view.graphics.find((one) => one.name === shown);
   by('which').hidden = !graphic;
   by('which').disabled = state !== 'idle';
@@ -1214,6 +1243,7 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('focus', () => { if (view?.agents.length && !signing && (!view.agent || (first === 'agents' && view.agents.some((one) => one.problem)))) void act('agents'); });
 
 startBuilding((name) => frames.get(name));
+startHouse(act);
 startMaterial(act, (files) => told(() => creator.add(files)));
 startSpeaking(act, say);
 startStudio(act);

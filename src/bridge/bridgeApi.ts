@@ -25,6 +25,7 @@ import { publishGate } from '../validation/publishGate';
 import { continueEvents, eventButtons, fieldDescriptors, machineStateGroups, type ControlButton } from '../control/controlModel';
 import { deliveredSheetCues, type GraphicSheet } from '../control/sheetCues';
 import { orderRuleProblems } from '../control/listOrder';
+import { linkedFields, withListShapes } from '../control/listShapes';
 import { listColumns } from '../control/listTable';
 import { livePanel, type LivePanel } from '../control/livePanel';
 import { ografContract } from '../control/ografContract';
@@ -554,7 +555,7 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
   // the contract by design.
   const unpainted = styleContractUnpainted(template);
   // For whoever writes the rule by hand, and validateTemplate is part of every output page.
-  const lists = new Map(fieldDescriptors(template.fields).filter((f) => f.kind === 'lines').map((f) => [f.key, listColumns(f)]));
+  const lists = new Map(linkedFields(withListShapes(fieldDescriptors(template.fields), template), (key) => template.fields.find((f) => f.field === key)?.value).filter((f) => f.kind === 'lines').map((f) => [f.key, listColumns(f)]));
   const orders = orderRuleProblems(template.html, lists).map((message) => ({ rule: 'list-order', message }));
   // Nor this: in the editor the import's own font step says it, and offers the file.
   const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...orders, ...unshippedFontWarnings(template), ...textRoomWarnings(template, textRoom)] };
