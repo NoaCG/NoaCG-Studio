@@ -835,6 +835,9 @@ skill plugin 0.2.0 in Claude Code, but this CLI ships 0.3.3 - an installed plugi
              then: claude plugin update noacg@noacg-studio
 ```
 
+When exactly one agent is recognised (`askingAgent`), a plugin of another agent gets one line that starts with `other agent`
+instead, without the commands: told as its own, an agent in Antigravity passed Claude Code's old plugin on to its user (#5097).
+
 The version is read from the plugin manifest lying beside the skill on disk, and from nowhere else.
 The alternative the backlog names - have the skill's own command lines pass the version they were
 loaded from - was rejected because the skill text would then have to carry its version, so the check

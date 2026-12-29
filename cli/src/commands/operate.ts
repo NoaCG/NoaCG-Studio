@@ -273,8 +273,10 @@ export function pickControl(controls: OperateControl[], graphic: string, wanted:
 /** What was read of a graphic this agent has taken: its controls, or why nothing is pressed. `wait` when
  *  another read may still bring them. Pure. */
 export function controlsOfTaken(held: { name: string; state?: OperateState }, graphic: string, cue: string, now: Standing): { controls: OperateControl[] } | { why: string; wait?: boolean } {
-  if (now.status !== 'allowed' || !now.page || now.air) return { why: standingText(held.name, { ...now, state: undefined }) };
   const look = 'Look with `noacg operate`, then press again if it is still wanted.';
+  if (now.status !== 'allowed') return { why: standingText(held.name, now) };
+  if (now.air) return { why: `This production is on air now, and you read a rehearsal. ${look}` };
+  if (!now.page) return { why: `No open production page answers now. Ask the user to open the production. ${look}` };
   if (!now.state) return { why: `The page has not told how it stands. ${look}`, wait: true };
   if (!now.state.practice !== !held.state?.practice) return { why: `A practice has started or ended since you last looked. ${look}` };
   const up = now.state.onAir.find((on) => on.graphic === graphic)?.cue;
@@ -284,7 +286,7 @@ export function controlsOfTaken(held: { name: string; state?: OperateState }, gr
     return { why: `"${graphic}" shows ${label ? `"${label}"` : 'another cue'} now, not the cue you took. ${look}`, wait: true };
   }
   const controls = now.state.controls.filter((c) => c.graphic === graphic && c.cue === cue);
-  return controls.length ? { controls } : { why: `"${graphic}" has no controls with the cue you took.`, wait: true };
+  return controls.length ? { controls } : { why: `"${graphic}" has no controls with the cue you took. ${look}`, wait: true };
 }
 
 /** The texts of `--set <field>=<text>`, by field id. Pure. */
@@ -402,7 +404,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
           try {
             found = controlsOfTaken(held, graphic, cue, await read(held.id));
           } catch (e) {
-            found = { why: failure(e) };
+            found = { why: `${failure(e)} Look with \`noacg operate\` before you try again.` };
           }
           left -= 1;
           if ('controls' in found || !found.wait || !left) break;

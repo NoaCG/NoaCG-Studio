@@ -29,9 +29,9 @@ changed graphic needs the CLI.
    If it still fails, or you may not ask, tell the user that line and stop. In Codex they can let you
    ask with `approval_policy = "on-request"` and `approvals_reviewer = "user"` at
    the top of `~/.codex/config.toml`, above its first `[...]` line, then a new session. The sandbox stays on.
-   A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
-   one, so these instructions are too. Tell the user at once, and again
-   in one line of the final report: "Your NoaCG plugin is <old>, the newest
+   A `skill plugin` or `mcp plugin` line means the NoaCG plugin in the agent it names is older than the
+   newest one, so these instructions may be too. Tell the user at once, and again
+   in one line of the final report: "Your NoaCG plugin in <agent> is <old>, the newest
    is <new>. Update it with <the commands doctor printed>, then start a new session." In Claude
    Code, add that `/plugin`, **Marketplaces**, `noacg-studio`, **Enable auto-update** keeps it
    current. Run the update yourself only if they ask, and finish this graphic with the version you

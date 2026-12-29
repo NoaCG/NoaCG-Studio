@@ -149,9 +149,9 @@ test('isBehind orders releases and refuses everything it cannot order', () => {
 /** `noacg doctor` against the fake config directories under `home` and the planted `latest` in
  *  `cache`. Its browser cannot exist: doctor reports it as missing and never opens one, so a run
  *  costs no browser launch and no network. */
-function runDoctor(home, cache, cwd = home, agent = {}) {
+function runDoctor(home, cache, cwd = home, agent = {}, flags = []) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(DIST, 'index.js'), 'doctor'], {
+    const child = spawn(process.execPath, [path.join(DIST, 'index.js'), 'doctor', ...flags], {
       cwd,
       env: {
         ...process.env,
@@ -225,6 +225,14 @@ test('an old plugin of another agent is not told as the one this session uses (#
     assert.match(other, new RegExp(`^other agent  the skill plugin in Claude Code is 0\\.2\\.0, this CLI ships .* - this session in ${name} does not use it$`, 'm'));
     assert.doesNotMatch(other, /^skill plugin|claude plugin/m);
   }
+  // The other way round, with the launcher, and nothing left out of --json.
+  const codex = path.join(home, 'no-codex');
+  await plantPlugin(codex, { name: 'noacg-mcp', dir: '0.1.0', manifest: '.codex-plugin', manifestVersion: '0.1.0', skill: false, launcher: true });
+  const both = await run({ CLAUDECODE: '1' });
+  assert.match(both, /^skill plugin 0\.2\.0 in Claude Code/m);
+  assert.match(both, /^other agent  the mcp plugin in Codex is 0\.1\.0, .* - this session in Claude Code does not use it$/m);
+  const json = JSON.parse((await runDoctor(home, cache, home, { CLAUDECODE: '1' }, ['--json'])).stdout);
+  assert.match(json.mcpPlugins[0].update, /codex plugin/);
 });
 
 /** A doctor run against fake config directories, a planted `latest` and no browser. */

@@ -273,6 +273,7 @@ test('a press no page fetched in time says that nothing ran; another answer with
   }
 });
 
+const PRACTICE = { folders: [], rows: [], open: [], untried: [] };
 /** A rehearsal where the agent has read STATE and nothing of Score is up. `state` and `over` give what the page tells at
  *  each read after the first press, counted from 1; `over(-1)` is what it told before. */
 async function rehearsal({ outcome = () => 'ran', before = {}, over = () => ({}), state }) {
@@ -318,11 +319,12 @@ test('a button works by its name right after a take, with one read and one press
 
 test('the buttons of an earlier cue are not used, and a page that is a moment behind is read again (#5095)', slow, async () => {
   // First the earlier cue, then the new one with the old buttons, then all of it.
-  const w = await rehearsal({ before: up('d1'), state: (at) => (at === 1 ? up('d1') : at === 2 ? up('d2', [START('d1')]) : up('d2')) });
+  // In a practice, and with a retake, for good measure.
+  const w = await rehearsal({ before: { ...up('d1'), practice: PRACTICE }, state: (at) => ({ ...(at === 1 ? up('d1') : at === 2 ? up('d2', [START('d1')]) : up('d2')), practice: PRACTICE }) });
   try {
-    await w.run('take', 'Dog 2');
+    await w.run('retake', 'Dog 2');
     assert.equal((await w.run('action', 'Clock', 'Start clock')).code, 0);
-    assert.deepEqual([w.reads(), w.presses().length, w.presses().at(-1).press.cue], [3, 2, 'd2']);
+    assert.deepEqual([w.reads(), w.presses().length, w.presses().at(-1).press.cue, w.presses().at(-1).press.practice], [3, 2, 'd2', true]);
   } finally {
     await w.close();
   }
@@ -330,17 +332,20 @@ test('the buttons of an earlier cue are not used, and a page that is a moment be
 
 test('nothing is pressed when what is up is not what the agent took, however often it tries (#5095)', slow, async () => {
   await Promise.all([
+    [() => up('d1'), (at) => (at < 0 ? {} : { air: true }), /is on air now, and you read a rehearsal/],
+    [() => up('d1'), undefined, /A practice has started or ended/, { practice: PRACTICE }],
+    [() => ({ ...up('d1'), practice: PRACTICE }), (at) => (at < 0 ? {} : { page: false }), /^((?!rehearsal).)*No open production page((?!rehearsal).)*$/, { practice: PRACTICE }],
     [() => up('d2'), undefined, /"Clock" shows "Dog 2" now, not the cue you took/],
     [() => ({}), undefined, /"Clock" is not on/],
     [() => up('d1', []), undefined, /has no controls with the cue you took/],
-    [() => ({ ...up('d1'), practice: { folders: [], rows: [], open: [], untried: [] } }), undefined, /A practice has started or ended/],
+    [() => ({ ...up('d1'), practice: PRACTICE }), undefined, /A practice has started or ended/],
     [() => up('d1'), (at) => (at < 0 ? {} : { status: 'ended', reason: 'stopped' }), /pressed Stop/],
     [() => up('d1'), (at) => (at < 0 ? {} : { status: 'none' }), /have not asked/],
     [() => up('d1'), (at) => (at < 0 ? {} : { page: false }), /No open production page/],
     [() => up('d1'), (at) => (at < 0 ? {} : { state: null }), /has not told how it stands/],
     [() => up('d1'), (at) => (at < 0 ? {} : 'gone'), /Nothing was pressed/],
-  ].map(async ([state, over, says]) => {
-    const w = await rehearsal({ state, ...(over ? { over } : {}) });
+  ].map(async ([state, over, says, before]) => {
+    const w = await rehearsal({ state, before, ...(over ? { over } : {}) });
     try {
       await w.run('take', 'Dog 1');
       for (let twice = 0; twice < 2; twice += 1) {
