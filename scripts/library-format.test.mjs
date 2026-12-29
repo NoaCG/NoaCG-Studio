@@ -925,6 +925,28 @@ for (const form of ['text', 'records']) {
     assert.equal(puts, 0);
   });
 
+  test(`several cues of one graphic are one write, and all of them land or none, stored as ${form} (#5011)`, async () => {
+    put(SHOWS, [oldShow('x'), oldShow('y')]);
+    const [a] = await twoTabs(form, setCode);
+    let puts = 0;
+    faults.refusePut = (key) => { if (key.startsWith(SHOWS)) puts++; return false; };
+    const seeds = ['One', 'Two', 'Three'].map((label) => ({ label, values: { f0: label } }));
+    a.store.shows.addShowCues('x', 'x1', seeds);
+    await settled(a);
+    // By record: the production and the list of records.
+    assert.equal(puts, form === 'text' ? 1 : 2);
+    const cues = async () => ((await rawIn(SHOWS)).x.cues ?? []).map((cue) => [cue.sourceId, cue.label, cue.values.f0]);
+    const landed = ['One', 'Two', 'Three'].map((label) => ['x1', label, label]);
+    assert.deepEqual(await cues(), landed);
+    faults.refusePut = null;
+    assert.match(a.store.shows.addShowCues('x', 'x1', seeds, 'no such folder').error, /folder/i);
+    faults.refuse = true;
+    a.store.shows.addShowCues('x', 'x1', seeds);
+    await settled(a);
+    assert.deepEqual(await cues(), landed);
+    assert.equal(a.store.shows.loadShows().find((show) => show.id === 'x').cues.length, 3);
+  });
+
   test(`a closed page's note for an old production is taken in after another one was saved, stored as ${form}`, async () => {
     put(SHOWS, [oldShow('x'), oldShow('y')]);
     const [a, c] = await twoTabs(form, setCode), d = await tab(setCode);

@@ -1787,6 +1787,9 @@ function seedPlayoutValues(item: PlayoutItem): Record<string, string> {
   return values;
 }
 
+/** What a new cue starts with, over its source's defaults. */
+interface CueSeed { label?: string; values?: Record<string, string>; note?: string; playback?: CuePlayback; auto?: CueAuto; accentColor?: string; stagedFrom?: MessageReceipt }
+
 /** Append a cue for a pool graphic - or for a playout item, which the same id space names.
  *  `seed` prefills label/values (e.g. from a ControlEntry - a starting point only; the cue owns
  *  its values from here on). An append never lands in a folder. `after` puts it right after that
@@ -1795,7 +1798,7 @@ function seedPlayoutValues(item: PlayoutItem): Record<string, string> {
 export function addShowCue(
   showId: string,
   sourceId: string,
-  seed?: { label?: string; values?: Record<string, string>; note?: string; playback?: CuePlayback; auto?: CueAuto; accentColor?: string; stagedFrom?: MessageReceipt },
+  seed?: CueSeed,
   after?: string,
   into?: string,
 ): { shows: Show[]; cueId: string | null; error: string | null } {
@@ -1803,37 +1806,58 @@ export function addShowCue(
   const id = uuid();
   // A prepared message checks the binding rule against the stored record too (rebased).
   const { shows, error } = patchShowChecked(showId, (show) => {
-    // There already: another tab stored it from this page's closing note, with later edits too (#5032).
-    if (show.cues?.some((cue) => cue.id === id)) return false;
-    const source = show.graphics.find((g) => g.id === sourceId);
-    const item = source ? null : (show.playoutItems?.find((i) => i.id === sourceId) ?? null);
-    // A prepare whose graphic went in another tab is refused, so nothing is marked used.
-    if (!source && !item) return seed?.stagedFrom ? 'This graphic was removed.' : false;
-    const refused = source && boundMessageField(show, source, seed?.stagedFrom);
-    if (refused) return refused;
-    const cue: ShowCue = {
-      id,
-      sourceId,
-      ...(item ? { source: cueSourceOf(item) } : {}),
-      label: seed?.label?.trim() || (source ? source.name : item!.name),
-      values: { ...(source ? seedValues(source.template.fields) : seedPlayoutValues(item!)), ...(seed?.values ?? {}) },
-      ...(seed?.note ? { note: seed.note } : {}),
-      ...(accentColor(seed?.accentColor) ? { accentColor: accentColor(seed?.accentColor) } : {}),
-      // A duplicated server cue plays its clip the same way: the copy is of the cue, settings too.
-      ...(item && seed?.playback && Object.keys(seed.playback).length ? { playback: { ...seed.playback } } : {}),
-      // A duplicated timed graphic cue keeps its timing, as a copied one does (model/cueClipboard.ts).
-      ...(!item && seed?.auto ? { auto: { ...seed.auto } } : {}),
-      ...(!item && seed?.stagedFrom ? { stagedFrom: { ...seed.stagedFrom, fields: [...seed.stagedFrom.fields] } } : {}),
-    };
-    const intoRefused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
-    if (intoRefused) return intoRefused;
-    // After `after`, in its folder, so the folder's run goes on through the copy; else at the end.
-    show.cues = after === undefined || into !== undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
-    if (into !== undefined) landNewCueInto(show, [id], into);
-    cueId = cue.id;
-    return true;
+    const added = putNewCue(show, id, sourceId, seed, after, into);
+    if (added === true) cueId = id;
+    return added;
   }, Boolean(seed?.stagedFrom));
   return { shows, cueId, error };
+}
+
+/** addShowCue for several cues of one source, all in one save or none. With a save per cue, a library
+ *  stored as text was held in memory whole once per cue until the last one was made (#5011). */
+export function addShowCues(showId: string, sourceId: string, seeds: Pick<CueSeed, 'label' | 'values'>[], into?: string): { shows: Show[]; error: string | null } {
+  const ids = seeds.map(() => uuid());
+  return patchShowChecked(showId, (show) => {
+    let changed = false;
+    for (const [i, seed] of seeds.entries()) {
+      const added = putNewCue(show, ids[i], sourceId, seed, undefined, into);
+      if (typeof added === 'string') return added;
+      changed ||= added;
+    }
+    return changed;
+  });
+}
+
+/** Put one new cue in `show`: whether it did, or why it may not. */
+function putNewCue(show: Show, id: string, sourceId: string, seed: CueSeed | undefined, after: string | undefined, into: string | undefined): boolean | string {
+  // There already: another tab stored it from this page's closing note, with later edits too (#5032).
+  if (show.cues?.some((cue) => cue.id === id)) return false;
+  const source = show.graphics.find((g) => g.id === sourceId);
+  const item = source ? null : (show.playoutItems?.find((i) => i.id === sourceId) ?? null);
+  // A prepare whose graphic went in another tab is refused, so nothing is marked used.
+  if (!source && !item) return seed?.stagedFrom ? 'This graphic was removed.' : false;
+  const refused = source && boundMessageField(show, source, seed?.stagedFrom);
+  if (refused) return refused;
+  const cue: ShowCue = {
+    id,
+    sourceId,
+    ...(item ? { source: cueSourceOf(item) } : {}),
+    label: seed?.label?.trim() || (source ? source.name : item!.name),
+    values: { ...(source ? seedValues(source.template.fields) : seedPlayoutValues(item!)), ...(seed?.values ?? {}) },
+    ...(seed?.note ? { note: seed.note } : {}),
+    ...(accentColor(seed?.accentColor) ? { accentColor: accentColor(seed?.accentColor) } : {}),
+    // A duplicated server cue plays its clip the same way: the copy is of the cue, settings too.
+    ...(item && seed?.playback && Object.keys(seed.playback).length ? { playback: { ...seed.playback } } : {}),
+    // A duplicated timed graphic cue keeps its timing, as a copied one does (model/cueClipboard.ts).
+    ...(!item && seed?.auto ? { auto: { ...seed.auto } } : {}),
+    ...(!item && seed?.stagedFrom ? { stagedFrom: { ...seed.stagedFrom, fields: [...seed.stagedFrom.fields] } } : {}),
+  };
+  const intoRefused = into === undefined ? null : newCueIntoRefusal(show, cue, into);
+  if (intoRefused) return intoRefused;
+  // After `after`, in its folder, so the folder's run goes on through the copy; else at the end.
+  show.cues = after === undefined || into !== undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
+  if (into !== undefined) landNewCueInto(show, [id], into);
+  return true;
 }
 
 /** Append a control cue holding `control`: no graphic and no server item. `after` puts it right
