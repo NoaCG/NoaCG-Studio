@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { promises as fs, writeFileSync } from 'node:fs';
+import { promises as fs, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -292,14 +292,21 @@ test('an earlier stinger stays whole until the new one is', async () => {
     assert.throws(() => replaceFiles([...arriving, full], old, folder), /is as it was, and the new one is not written: ENOSPC\.$/);
     assert.deepEqual(await tree(dir), before);
     // The last one cannot get to its place, when all the others are there.
-    assert.throws(() => replaceFiles([...arriving, { to: path.join(folder, 'sting_004.png'), put: () => {} }], old, folder), asItWas);
+    const last = path.join(folder, 'sting_004.png');
+    assert.throws(() => replaceFiles([...arriving, { to: last, put: (to) => { writeFileSync(to, 'new'); mkdirSync(last); } }], old, folder), asItWas);
+    await fs.rmdir(last);
     assert.deepEqual(await tree(dir), before);
     assert.throws(() => replaceFiles([{ to: path.join(dir, 'no', 'x.mov'), put: put('new') }], [], 'x.mov'), /x\.mov is not written/);
 
-    // The computer went off while they changed places: what is there under the other name is the earlier one.
+    // The computer went off while they changed places. Nothing is touched, and the person hears which files those are.
     await fs.rename(old[0], `${old[0]}.noacg-old`);
-    await fs.writeFile(old[0], 'half');
-    await fs.rename(sound, `${sound}.noacg-old`);
+    await fs.writeFile(`${old[1]}.noacg-new`, 'new');
+    const cut = await tree(dir);
+    assert.throws(() => replaceFiles(arriving, old, folder), /was cut off, .*sting_001\.png\.noacg-old/);
+    assert.deepEqual(await tree(dir), cut);
+    // It went off after that, or one could not be removed: the one there is whole, and the rest is waste.
+    await fs.rm(`${old[1]}.noacg-new`);
+    await fs.writeFile(old[0], 'old');
     assert.throws(() => replaceFiles([...arriving, full], old, folder), asItWas);
     assert.deepEqual(await tree(dir), before);
     // A folder is nobody's to replace.
@@ -323,6 +330,19 @@ test('a stinger goes through a link, and not over a file that is locked', { skip
     replaceFiles([{ to: link, put: put('new') }], [], link);
     assert.ok((await fs.lstat(link)).isSymbolicLink());
     assert.deepEqual([await fs.readFile(real, 'utf8'), (await fs.stat(real)).mode & 0o777], ['new', 0o664]);
+    // Its file is away under the other name, and the way there goes through two links.
+    const second = path.join(dir, 'second.mov');
+    await fs.symlink(link, second);
+    await fs.rename(real, `${real}.noacg-old`);
+    await fs.writeFile(`${real}.noacg-new`, 'newer');
+    assert.throws(() => replaceFiles([{ to: second, put: put('newer') }], [], second), /was cut off, .*real\.mov\.noacg-old/);
+    assert.throws(() => replaceFiles([{ to: link, put: put('newer') }], [], link), /was cut off, .*real\.mov\.noacg-old/);
+    // Without the new one beside it, it is still the only one there is.
+    await fs.rm(`${real}.noacg-new`);
+    assert.throws(() => replaceFiles([{ to: real, put: put('newer') }], [], real), /was cut off, .*real\.mov\.noacg-old/);
+    await fs.rename(`${real}.noacg-old`, real);
+    await fs.symlink(path.join(dir, 'no', 'x.mov'), path.join(dir, 'away.mov'));
+    assert.throws(() => replaceFiles([{ to: path.join(dir, 'away.mov'), put: put('new') }], [], 'x'), /away\.mov is a link to .*, and that folder is not there/);
     // Pictures in a linked folder: the same ones by two names.
     const folders = ['pictures', 'to-pictures'].map((name) => path.join(dir, name));
     await fs.mkdir(folders[0]);
@@ -454,7 +474,10 @@ test('a see-through cover is refused and writes no movie; the same design made s
     assert.equal(await fs.readFile(path.join(folder, 'atem_900.tga'), 'utf8'), 'old');
     await fs.rename(path.join(folder, 'notes.txt'), path.join(folder, '.DS_Store'));
     // What a computer that went off halfway left there goes too, and a folder in the way is nobody's to delete.
-    for (const left of ['atem_002.tga.noacg-new', 'atem_800.tga.noacg-old']) await fs.writeFile(path.join(folder, left), 'half');
+    await fs.writeFile(path.join(folder, 'atem_002.tga.noacg-new'), 'half');
+    await fs.writeFile(path.join(folder, 'atem_800.tga.noacg-old'), 'old');
+    assert.match((await stinger(pkg, ...atem)).stderr, /was cut off, .*atem_800\.tga\.noacg-old/);
+    await fs.rm(path.join(folder, 'atem_002.tga.noacg-new'));
     await fs.mkdir(`${folder}-sound.wav`);
     assert.match((await stinger(pkg, ...atem)).stderr, /atem-sound\.wav is a folder/);
     await fs.rmdir(`${folder}-sound.wav`);

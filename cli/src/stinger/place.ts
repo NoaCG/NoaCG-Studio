@@ -3,6 +3,8 @@
 //
 // Every step is synchronous, so that Ctrl-C waits for the end instead of leaving half of each. The
 // two names a file has on the way lie in its own folder, which can be on another disk than the one above it.
+// If the computer goes off on the way, those names tell how far it came: the last file to lose
+// `.noacg-new` ends the exchange, and from there on `.noacg-old` is only waste.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,8 +16,6 @@ export interface Arriving {
 }
 
 const [NEW, OLD] = ['.noacg-new', '.noacg-old'];
-/** What a computer that went off on the way left behind: the name it had, and which of the two it is. */
-export const LEFT_BEHIND = /^(.*)\.noacg-(new|old)$/;
 
 const OPEN = ['EBUSY', 'EPERM', 'EACCES'];
 const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -33,12 +33,9 @@ export function replaceFiles(arriving: Arriving[], leaving: string[], place: str
 }
 
 function exchange(arriving: Arriving[], leaving: string[], place: string): void {
-  // Through a link, to the file that the mixer reads.
-  const real = (file: string) => (fs.existsSync(file) ? fs.realpathSync(file) : path.join(realFolder(path.dirname(file)), path.basename(file)));
   const all = arriving.map(({ to, put }) => ({ to: real(to), put }));
-  const names = [...new Set([...leaving.map(real), ...all.map(({ to }) => to)])];
-  // The computer went off between the two moves: those are the earlier stinger.
-  for (const file of names) if (fs.existsSync(file + OLD)) move(file + OLD, file);
+  const names = namesFor([...leaving, ...arriving.map(({ to }) => to)], place);
+  remove(names.flatMap((file) => [file + OLD, file + NEW]));
   const earlier = names.filter((file) => fs.existsSync(file));
   const folder = earlier.find((file) => fs.statSync(file).isDirectory());
   if (folder) throw new Error(`${folder} is a folder, and the stinger needs that name. Give it another one.`);
@@ -50,6 +47,7 @@ function exchange(arriving: Arriving[], leaving: string[], place: string): void 
     for (const { to, put } of all) {
       writing = true;
       put(to + NEW);
+      flush(to + NEW);
       writing = false;
       at = to;
       if (earlier.includes(to)) fs.chmodSync(to + NEW, fs.statSync(to).mode);
@@ -73,33 +71,85 @@ function exchange(arriving: Arriving[], leaving: string[], place: string): void 
         return to.endsWith(OLD);
       }
     });
-    for (const { to } of all) remove(to + NEW);
+    // The new ones stay then, as the sign that this did not come to its end.
     if (stuck.length) throw new Error(`The stinger ${place} could not be replaced: ${why}. These earlier files could not go back to their names. Take "${OLD}" off them: ${stuck.map(({ to }) => to).join(', ')}`);
+    remove(all.map(({ to }) => to + NEW));
     if (!earlier.length) throw new Error(`The stinger ${place} is not written: ${why}.`);
     throw new Error(`The earlier stinger ${place} is as it was, and the new one is not written: ${why}.${open ? ' Close it in the mixer, or take the stinger out there, and try again. Or give the new one another name.' : ''}`);
   }
-  for (const file of earlier) remove(file + OLD);
+  remove(earlier.map((file) => file + OLD));
 }
 
-const realFolder = (folder: string) => (fs.existsSync(folder) ? fs.realpathSync(folder) : folder);
+/** The names of the stinger's files, whichever of the other two they lie under. Refuses when an earlier
+ *  run was cut off while they changed places: which ones to keep, only the person can say. */
+export function namesFor(files: string[], place: string): string[] {
+  const names = files.map((file) => {
+    const name = [NEW, OLD].reduce((one, end) => (one.endsWith(end) ? one.slice(0, -end.length) : one), file);
+    const to = real(name);
+    if (fs.lstatSync(name, { throwIfNoEntry: false })?.isSymbolicLink() && !fs.existsSync(path.dirname(to))) throw new Error(`${name} is a link to ${to}, and that folder is not there.`);
+    return to;
+  });
+  const old = names.find((file) => fs.existsSync(file + OLD));
+  // With none under its own name, the ones of before are all there is.
+  if (old && (names.some((file) => fs.existsSync(file + NEW)) || !names.some((file) => fs.existsSync(file)))) {
+    throw new Error(`An earlier run was cut off, so ${place} is in parts of two stingers. The names that end in "${OLD}", such as ${old + OLD}, are of the one before. Move what you want to keep to another folder, delete the rest, and try again. Or give the new one another name.`);
+  }
+  return [...new Set(names)];
+}
+
+/** Through links, to the file that the mixer reads, also when that is not there. */
+function real(file: string): string {
+  try {
+    return fs.realpathSync(file);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || path.dirname(file) === file) return file;
+    const folder = real(path.dirname(file));
+    const link = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(file) : null;
+    return link ? real(path.resolve(folder, link)) : path.join(folder, path.basename(file));
+  }
+}
+
+/** Onto the disk before the names change, or a power cut leaves a whole name on half a file. */
+function flush(file: string): void {
+  const open = fs.openSync(file, 'r+');
+  try {
+    fs.fsyncSync(open);
+  } catch (e) {
+    // Some network disks have no such thing. Anything else is a disk that did not take it.
+    if (!['EINVAL', 'ENOTSUP', 'ENOSYS'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+  } finally {
+    fs.closeSync(open);
+  }
+}
 
 /** A virus scanner opens a new file for a moment, which Windows refuses in the same words as a mixer. */
+const TRIES = 6;
+const rest = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+
 function move(from: string, to: string): void {
   for (let tries = 1; ; tries++) {
     try {
       return fs.renameSync(from, to);
     } catch (e) {
-      if (tries === 6 || !OPEN.includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      if (tries === TRIES || !OPEN.includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+      rest();
     }
   }
 }
 
-/** One that Windows still holds stays under the name it has on the way, and the next stinger removes it. */
-export function remove(file: string): void {
-  try {
-    fs.rmSync(file, { force: true });
-  } catch {
-    // As said above.
+/** What cannot be removed is no fault of the stinger's, which stands. The next one removes it. */
+function remove(files: string[]): void {
+  let left = files;
+  for (let tries = 1; ; tries++) {
+    left = left.filter((file) => {
+      try {
+        fs.rmSync(file, { force: true });
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    if (!left.length || tries === TRIES) return;
+    rest();
   }
 }

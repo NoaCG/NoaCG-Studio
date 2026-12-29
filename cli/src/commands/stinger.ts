@@ -10,7 +10,7 @@ import { encode, findFfmpeg } from '../stinger/encode.js';
 import { frameMs, frameRate, judge, RATE_NAMES, videoFormat } from '../stinger/judge.js';
 import { MIXERS, type Mixer, type StingerFormat } from '../stinger/mixers.js';
 import { movie, readWav, soundFits, soundMs, writeWav, type Sound } from '../stinger/movie.js';
-import { LEFT_BEHIND, remove, replaceFiles, type Arriving } from '../stinger/place.js';
+import { namesFor, replaceFiles, type Arriving } from '../stinger/place.js';
 import { tga } from '../stinger/tga.js';
 import { readPackageInput } from '../workspace.js';
 import { dataFromFlags } from './screenshot.js';
@@ -60,9 +60,9 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new UsageError('Write the stinger outside the graphic\'s folder, or the next validate packs it as part of the graphic.');
   }
   if (sequence) {
-    await earlierPictures(file, path.basename(file));
+    namesFor([...await earlierPictures(file, path.basename(file)), ...(sound ? [soundBeside(file)] : [])], file);
     if (sound && (await fs.stat(soundBeside(file)).catch(() => null))?.isDirectory()) throw new UsageError(`${soundBeside(file)} is a folder, and the sound goes in a file of that name.`);
-  }
+  } else namesFor([file], file);
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
   try {
@@ -157,10 +157,9 @@ async function writeSequence(folder: string, name: string, pictures: Buffer[], f
       bytes += file.length;
     },
   }));
-  if (sound) arriving.push({ to: sound.file, put: (to) => writeFileSync(to, sound.bytes) });
-  const half = earlier.filter((one) => LEFT_BEHIND.exec(one)?.[2] === 'new');
-  replaceFiles(arriving, earlier.filter((one) => !half.includes(one)).map((one) => LEFT_BEHIND.exec(one)?.[1] ?? one), folder);
-  half.forEach(remove);
+  // First, so that the last one to get its name is a picture, which the next stinger looks at even when silent.
+  if (sound) arriving.unshift({ to: sound.file, put: (to) => writeFileSync(to, sound.bytes) });
+  replaceFiles(arriving, earlier, folder);
   return bytes;
 }
 
