@@ -122,6 +122,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 @keyframes now { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .now::before { animation-duration: 6s; } }
 #now { margin: 0 16px 12px; }
+#far { margin: -10px 16px 12px 42px; color: var(--dim); font-size: 12.5px; }
 #now, #state { display: flex; align-items: center; min-height: 22px; }
 #state { flex: none; gap: 8px; color: var(--mid); font-size: 13px; font-weight: 500; }
 #state.now { gap: 0; color: var(--amber); }

@@ -515,7 +515,10 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   the changed graphics are checked, and "Go on with it" takes the work up. Claude Code finished two graphics so.
 - Claude Code tries again for more than two minutes when the network is gone, and then calls it a server error, which
   the chat told as "too busy". It is told as a lost connection now. Meanwhile the line above the message says
-  that it waits for the internet connection, or that nothing was heard for some minutes.
+  that it waits for the internet connection, or that nothing was heard for some minutes. Below that it says for how
+  long the agent works, without the time in which it waited for an answer, and which graphic changed last. Creator looks
+  at the files every five seconds for this, because Antigravity can write for minutes without a word. A file that
+  changed counts as a sign of life.
 - A Stop pressed in the instant after sending, before the agent had the message, was lost. Found after about
   2,400 jobs.
 - A message sent in the instant before its project or the window was closed could start an agent after everything
