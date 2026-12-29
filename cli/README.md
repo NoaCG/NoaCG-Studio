@@ -182,7 +182,8 @@ read and write packages wherever your account can. These options narrow that:
   path or through a link, is refused, and a relative path starts there. It guards against a path
   that leads out, not against another program on your computer that swaps files while it works.
 - With `--root`, `scaffold` also imports an SVG drawing from that folder (`svg`, `as` and `fill`, the
-  terminal's `--svg`, `--as` and `--fill`). A server without it does not offer that.
+  terminal's `--svg`, `--as` and `--fill`), `psd` converts a Photoshop file there and `fonts` adds a
+  Google font to a package there. A server without it does not offer these.
 - `--pictures-from <dir>`, beside `--root`, names a folder outside it that `picture` may copy from,
   such as the one your agent's image tool saves to. Repeat it for more folders. Nothing else is read
   there and nothing is written there.
