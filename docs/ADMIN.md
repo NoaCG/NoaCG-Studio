@@ -404,7 +404,7 @@ Opted-out/self-hosted users and local preview/export activity are incomplete. Ex
 successful downloads; export failure rates are not tracked. Do not sum Lite and gateway costs
 without reconciling their accounting boundaries. Missing data or a query failure is not zero.
 
-Downloads per version are kept per day in `release_downloads` (migration 0210) by the hourly
+Downloads per version are kept per day in `release_downloads` (migration 0209) by the hourly
 `/api/render/downloads`. They count downloads, not people or use.
 - **NoaCG Creator and NoaCG Bridge:** GitHub's total per file. What one day added is the difference
   between two days; the first day a file is counted holds everything before it, a total lower than
