@@ -305,7 +305,7 @@ function drawResult(result, isNew) {
   say(line(result.message), ...(result.notes ?? []).map((note) => line(note)),
     result.leftToDo?.length > 0 && line('Left to do in Studio:'),
     result.leftToDo?.length > 0 && make('ul', { class: 'todo' }, result.leftToDo.map((one) => make('li', {}, one))),
-    isNew && line('For OBS: open it in Studio, press “Publish”, then click the playout status and copy its “Browser source” link.', { class: 'dim' }));
+    isNew && line('For OBS: open it in Studio and press “Publish”. The link for OBS and the steps stand there.', { class: 'dim' }));
 }
 
 /** Does the rest of an update that stopped half way. The person saw its plan already, so another look is

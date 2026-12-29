@@ -311,7 +311,7 @@ function trouble(entry, _open, last) {
       ['sign-in', 'pays'].includes(entry.kind) && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButtons(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
       // Of several agents the others may have made theirs.
-      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => act('send', again.text, again.points, again.versions, { fresh: again.fresh }) }, 'Try again')));
+      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => act('send', again.text, again.points, again.versions, { fresh: again.fresh, on: again.on }) }, 'Try again')));
 }
 
 /** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
@@ -871,7 +871,7 @@ function drawAgent() {
   by('rules').querySelector('span').textContent = [isBilled(agent) && `${one.name} is billed by use.`, view.asks ? 'It asks, because a graphic here was made elsewhere.' : one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
   by('rules').querySelector('p').textContent = one?.more ?? '';
   by('agent').hidden = !agent;
-  by('nobody').hidden = Boolean(agent);
+  by('noagent').hidden = Boolean(agent) || !agents.length || agents.some(({ starting }) => starting);
   by('agent').disabled = state !== 'idle';
   if (!fresh('agent', agents, agent, models, model, signing) || !one) return;
   const chosen = models?.find(({ value }) => value === model);
@@ -937,7 +937,15 @@ function goTo(where) {
   begin();
 }
 
+let installing = null; // the agent whose steps are open
+/** What to do in the terminal of this computer. Creator installs nothing itself: the line is the makers' own. */
+const stepsOf = (one) => make('div', { class: 'steps' }, make('ol', {},
+  make('li', {}, /Win/.test(navigator.platform) ? 'Press the Windows key, type PowerShell and press Enter.' : /Mac/.test(navigator.platform) ? 'Press Command and the space bar, type Terminal and press Enter.' : 'Open a terminal.'),
+  make('li', {}, 'Paste this line there and press Enter.', make('div', { class: 'line' }, make('code', {}, one.get), make('button', { type: 'button', class: 'copy', onclick: async ({ target }) => { await act('copy', one.get); if (!own) target.textContent = 'Copied'; } }, 'Copy'))),
+  make('li', {}, `When it is done, come back here to sign in.${one.id === 'claude' ? ' Creator then asks to get one more small part, about 1 MB.' : ''}`)),
+make('button', { type: 'button', class: 'quiet', onclick: () => act('help', one.id) }, 'More about installing it'));
 const wayOf = (one) => {
+  if (one.get) return make('button', { ariaExpanded: String(installing === one.id), onclick: () => { installing = installing === one.id ? null : one.id; draw(); by('agents').querySelector('.copy')?.focus(); } }, 'Install');
   if (one.help) return make('button', { onclick: () => act('help', one.id) }, 'Install');
   if (one.part) return make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; if (document.activeElement === document.body) target.focus(); target.closest('.row').querySelector('small').textContent = own; }); } }, 'Get it');
   return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
@@ -961,16 +969,18 @@ function drawAgents(needed) {
   if (held && activeElement.closest('.row')) at = { id: activeElement.closest('.row').dataset.id, text: activeElement.textContent };
   for (const about of document.querySelectorAll('.claude')) about.hidden = view.agents.some(({ id, missing }) => id === 'claude' && missing);
   if (needed !== by('needed').contains(list)) { if (needed) by('tip').before(list); else by('heard').before(list); }
-  const tip = !needed ? '' : !view.agents.length ? 'Looking for them on this computer…' : !navigator.onLine ? 'There is no internet now. Signing in needs it.' : view.agents.some((one) => one.help) ? 'On the page of the agent, take the version for the terminal. Then come back here.' : '';
+  const tip = !needed ? '' : !view.agents.length ? 'Looking for them on this computer…' : !navigator.onLine ? 'There is no internet now. Signing in needs it.' : view.agents.some((one) => one.help && !one.get) ? 'On the page of the agent, take the version for the terminal. Then come back here.' : '';
   if (fresh('tip', tip)) { by('tip').textContent = tip; by('tip').hidden = !tip; }
   // It may turn out that one is signed in after all.
   by('without').textContent = perhaps(view) || !view.agents.length || view.agents.some((one) => one.asking) ? 'Continue' : 'Continue without an agent';
-  if (!fresh('settings', view.agents, needed, signing)) return;
+  by('browser').hidden = view.browser !== false;
+  if (!fresh('settings', view.agents, needed, signing, installing)) return;
   list.replaceChildren(
     ...view.agents.map((one) => {
       const good = !one.problem && one.signedIn;
       const row = make('div', { class: 'row' }, make('b', {}, one.name), make('small', { class: good ? 'good' : '' }, good && icon(CHECK), stateOf(one, needed)), make('div', { class: 'ways' }, wayOf(one)));
       row.dataset.id = one.id;
+      if (one.get && installing === one.id) row.append(stepsOf(one));
       return row;
     }),
     ...(view.agents.some((one) => one.problem) ? [make('button', { class: 'quiet', onclick: () => act('agents') }, 'Look again')] : []),
@@ -1212,6 +1222,7 @@ by('newproject').addEventListener('click', () => askName(true));
 by('notnew').addEventListener('click', () => { askName(false); by('newproject').focus(); });
 by('new').addEventListener('keydown', (event) => { if (event.key !== 'Escape' || event.isComposing) return; event.stopPropagation(); askName(false); by('newproject').focus(); });
 by('new').addEventListener('submit', async (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; await act('create', name); if (own) by('name').value = name; });
+by('getbrowser').addEventListener('click', () => act('link', 'https://www.google.com/chrome/'));
 by('without').addEventListener('click', () => goTo('projects'));
 by('tosignin').addEventListener('click', () => goTo('agents'));
 for (const what of ['online', 'offline']) window.addEventListener(what, () => draw());

@@ -39,7 +39,7 @@ void start({
     // On a slow computer the first answer takes a while.
     look: async () => {
       while (fs.existsSync(path.join(root, 'slow.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); });
-      return fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' };
+      return fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio', get: 'echo "stand-in" | sh' } : { version: '1.2.3', problem: null, help: '' };
     },
     // What the agent's own sign-in would do and say.
     signedIn: async () => ({ yes: true, no: false }[fs.readFileSync(path.join(root, 'signed.txt'), { encoding: 'utf8', flag: 'a+' })] ?? null),
