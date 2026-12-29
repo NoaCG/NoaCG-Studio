@@ -12,6 +12,7 @@ import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { agentEnv, AS_NODE, noacgEntry, ownSignIn, packageVersion } from './agents.mjs';
 import { inWords, SAID } from './check.mjs';
 import { fieldsIn } from './handedit.mjs';
+import { layersFor } from './layers.mjs';
 import { freshPage } from './page.mjs';
 import { isSource } from './conversation.mjs';
 import { addedBy, againstSent, equipmentGoes, fault, inTheFile, kindOf, partFor, readRundown, rowsInStudio, RUNDOWN, samePlan, waiting, withTyped } from './show.mjs';
@@ -229,6 +230,7 @@ export class Studio {
    *  that would do, so the answer has `library`: whose graphics they are, and the version of each
    * @param {Record<string, Record<string, string>>} [what.typed] what the person typed below the pictures, by title and
    *  field. It goes into the cues and not into what `sent` remembers, which is compared with the file
+   * @param {boolean} [what.there] whether it is known that the production is there already
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
    * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], meant?: { graphic: string, text: string }[], error?: string, reason?: string, repair?: string, refused?: string[], show?: object }>}
    *   `id`: names this plan to `add`; null when another one was asked for since, or when it cannot be done.
@@ -247,7 +249,8 @@ export class Studio {
     if (before && !this.#inUse.has(before.copy)) await gone(before.copy);
     const copy = await this.#copy(what.project, what.graphics);
     try {
-      return await this.#show({ what, copy, had: await contents(copy) }, turn);
+      const layers = what.there || what.library ? null : await layersFor(what.graphics.map((name) => path.join(copy, name)), what.graphics, what.titles, await readRundown(copy).catch(() => null));
+      return await this.#show({ what: { ...what, ...(layers && { layers }) }, copy, had: await contents(copy) }, turn);
     } catch (error) {
       await gone(copy);
       throw error;
@@ -277,17 +280,23 @@ export class Studio {
     const wrong = fault(file, what.all);
     if (wrong) return { leftOut: [], ask: false, lost: [], error: wrong.text, reason: 'rundown', repair: wrong.text };
     let part = partOf(file, what);
-    const ask = () => this.#save(what, copy, part?.rundown, ['--plan', '--no-bench']);
-    let result = await ask();
-    // What a production that is there takes of a running order is less.
+    const ask = (layers) => this.#save({ ...what, layers }, copy, part?.rundown, ['--plan', '--no-bench']);
+    let result = await ask(what.layers);
+    // What a production that is there takes of a running order is less, and it gives the layers by itself.
     const leftOut = result.plan?.onlyForNew ?? [];
-    if (leftOut.length) { part = partOf(file, what, true); result = await ask(); }
+    const isThere = result.plan?.production?.isNew === false;
+    if (leftOut.length) part = partOf(file, what, true);
+    if (leftOut.length || (isThere && what.layers)) {
+      result = await ask();
+      if (what.layers && result.plan?.production?.isNew) return { leftOut: [], ask: false, lost: [], error: CHANGED, reason: 'changed' };
+    }
+    const layers = result.plan?.production?.isNew ? what.layers : undefined;
     const { reason } = result;
     const plan = result.plan && { ...result.plan, ...(result.plan.cuesLeftOut && { cuesLeftOut: result.plan.cuesLeftOut - madeFor(result.plan, part, what) }) };
     const refused = refusedBy(result, copy, what.graphics);
     const error = result.error && (part ? inTheFile(result.error, file, part.rows).replace(/--rundown (?:"[^"]*"|\S+)/g, RUNDOWN) : result.error);
     const about = {
-      ...(plan && { plan }), leftOut, ask: reason === 'already-there', lost: [],
+      ...(plan && { plan }), ...(layers && { layers }), leftOut, ask: reason === 'already-there', lost: [],
       ...(part && plan && { show: meaning(file, part, plan, what) }),
       ...(result.leftToDo && { leftToDo: result.leftToDo.map(toYou) }),
     };
@@ -371,7 +380,8 @@ export class Studio {
     const over = () => { if (this.#shown === shown) this.#shown = null; return { ok: false, error: CHANGED, changed: true }; };
     if (!same) return over();
     // From here on by its own id: another one can get the same name.
-    const target = what.library ? what : { ...what, production: told.plan.production.id ?? what.production };
+    const { layers: _, ...rest } = what;
+    const target = what.library ? what : { ...rest, production: told.plan.production.id ?? what.production, ...(told.layers && { layers: told.layers }) };
     const asks = this.#account();
     const [again, { who, account }] = await Promise.all([this.#lookAt({ what: target, copy, had }, asks), asks]);
     if (!account && shown.account) return { ok: false, error: NOT_NOW, reason: 'not-logged-in' };
@@ -398,7 +408,7 @@ export class Studio {
     const comes = addedBy(told.plan);
     const file = await readRundown(copy);
     const part = partOf(file, target, !production.isNew);
-    const { sent: _, ...wants } = target;
+    const { sent: __, ...wants } = target;
     return send({
       ...about(wants, graphics), called: production.name, isNew: production.isNew, ...(production.url && { url: production.url }),
       hasRundown: Boolean(part), planned: graphics.map(({ action, poolName }) => ({ action, poolName })),
@@ -429,6 +439,8 @@ export class Studio {
       await keep(next);
       return this.#send(next, copy, rundown, keep, ended.filter((one) => one !== operation));
     }
+    // One of this name was made since the last look. Studio adds nothing where a layer is taken.
+    if (!result.ok && what.layers && result.reason === 'refused' && /\blayer \d+ is already taken\b/i.test(result.error)) return { ok: false, error: CHANGED, changed: true };
     // The command names the operation before it sends anything, so without one nothing was sent.
     const unconfirmed = !result.ok && (result.reason === 'unverified' || Boolean(result.lost) || (!result.reason && operation !== null));
     return { ...this.#outcome(sending, copy, result), ...(unconfirmed && { unconfirmed: true }) };
@@ -578,9 +590,9 @@ export class Studio {
     }
   }
 
-  async #save({ graphics, titles, production, repeat, typed }, copy, arranged, more, onLine) {
+  async #save({ graphics, titles, production, repeat, typed, layers }, copy, arranged, more, onLine) {
     const rundown = withTyped(arranged, titles, typed);
-    const args = ['save', ...graphics.map((name) => path.join(copy, name)), ...(production === undefined ? [] : ['--production', production]), ...more];
+    const args = ['save', ...graphics.map((name) => path.join(copy, name)), ...(production === undefined ? [] : ['--production', production]), ...(layers ? ['--layer', layers.join(',')] : []), ...more];
     if (repeat) args.push(repeat === 'update' ? '--update' : '--again');
     if (!rundown) return this.answer(args, { onLine });
     // Beside the copy, not in it: this one can be without what the production does not take.

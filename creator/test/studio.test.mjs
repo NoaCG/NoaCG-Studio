@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { keepSignInIn } from '../src/agents.mjs';
+import { marked } from '../src/layers.mjs';
 import { besides, readRundown, renamed, replaced, rewritten, RUNDOWN, withTyped, writeRundown } from '../src/show.mjs';
 import { ADDED, answerOf, CHANGED, Studio } from '../src/studio.mjs';
 
@@ -58,6 +59,69 @@ test('the plan of a new production carries the arrangement, and the project itse
   assert.deepEqual(asked[0].args, ['save', 'strap', 'clock', '--production', 'News', '--plan', '--no-bench']);
   assert.deepEqual([asked[0].rundown, asked[0].hidden], [RUN, []]);
   assert.ok(asked[0].folders.every((folder) => !folder.startsWith(project)));
+});
+
+/** Both graphics as those of a set, on one layer. */
+const ofOneSet = () => { for (const name of ['strap', 'clock']) put(`${name}/index.html`, marked(page('f0'), { set: 'basics', layer: 20, shared: true }, name)); };
+
+test('a new production gets the layers of a template set, in the plan and in what is sent', async () => {
+  ofOneSet();
+  put('own/index.html', page('f0'));
+  answers = [NEW, NEW, SAVED];
+  const one = studio();
+  const { id } = await one.plan({ ...what(), graphics: ['strap', 'own', 'clock'], titles: ['Strap', 'Own', 'Clock'], all: ['Strap', 'Own', 'Clock'] });
+  const kept = [];
+  assert.equal((await one.add(id, async (sending) => { kept.push(sending); })).ok, true);
+  assert.deepEqual(asked.map(({ args }) => args[args.indexOf('--layer') + 1]), ['20,21,20', '20,21,20', '20,21,20']);
+  assert.deepEqual(kept[0].what.layers, [20, 21, 20]);
+});
+
+test('what the running order says of the layers goes along as layers, and never as a word of its own', async () => {
+  ofOneSet();
+  put('own/index.html', page('f0'));
+  const three = { ...what(), graphics: ['strap', 'own', 'clock'], titles: ['Strap', 'Own', 'Clock'], all: ['Strap', 'Own', 'Clock'] };
+  const cues = [...RUN.cues, { graphic: 'Own', label: 'Own' }];
+  const planned = { ...NEW, plan: { ...NEW.plan, cues } };
+  for (const [stays, layers] of [[{}, '20,20,20'], [{ Own: true }, '20,21,20'], [{ Own: 'behind', Clock: true }, '20,10,21']]) {
+    put(RUNDOWN, JSON.stringify({ ...RUN, cues, stays }));
+    asked = []; answers = [planned, planned, SAVED];
+    const one = studio();
+    assert.equal((await one.add((await one.plan(three)).id)).ok, true);
+    assert.deepEqual(asked.map(({ args }) => args[args.indexOf('--layer') + 1]), [layers, layers, layers]);
+    assert.ok(asked.every(({ rundown }) => rundown.cues.length === 3 && !('stays' in rundown)));
+  }
+});
+
+test('a production that is there never gets a layer from here', async () => {
+  ofOneSet();
+  const added = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('add') } };
+  const refused = { ok: false, reason: 'refused', error: 'Layer 20 is already taken', plan: added.plan };
+  // By its name, so that only the answer says that it is there.
+  for (const repeat of [undefined, 'add']) {
+    asked = []; answers = [refused, added, added, SAVED];
+    const one = studio();
+    const plan = await one.plan({ ...what(), ...(repeat && { repeat }) });
+    assert.equal(plan.error, undefined);
+    assert.equal((await one.add(plan.id)).ok, true);
+    assert.deepEqual(asked.map(({ args }) => args.includes('--layer')), [true, false, false, false]);
+  }
+  put(RUNDOWN, JSON.stringify({ ...RUN, stays: { Strap: true } }));
+  // Chosen from the list, it is asked once.
+  asked = []; answers = [added];
+  assert.ok((await studio().plan({ ...what(), there: true })).id);
+  assert.deepEqual(asked.map(({ args }) => args.includes('--layer')), [false]);
+});
+
+test('one that comes or goes between two looks is looked at again, and nothing is sent without its layers', async () => {
+  ofOneSet();
+  answers = [THERE, NEW];
+  const plan = await studio().plan(what());
+  assert.deepEqual([plan.id, plan.error], [null, CHANGED]);
+  // Made after the last look: Studio refuses the taken layer, and the person hears it in our words.
+  answers = [NEW, NEW, { ok: false, reason: 'refused', error: 'Not saved: Layer 20 is already taken in this production by another graphic of this delivery: leave the layer out.' }];
+  const one = studio();
+  const result = await one.add((await one.plan(what())).id);
+  assert.deepEqual([result.ok, result.changed, result.error], [false, true, CHANGED]);
 });
 
 test('what a production that is there cannot take is named, then left out of the plan and of the add', async () => {

@@ -8,6 +8,7 @@ import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { cutShort, lastOn } from '../app/ui/ends.mjs';
 import { AgentSession, modelsIn, firstModel } from '../src/session.mjs';
+import { marked } from '../src/layers.mjs';
 import { Stage } from '../src/stage.mjs';
 import { foundIn, Workbench } from '../src/workbench.mjs';
 import { until as waitUntil } from './until.mjs';
@@ -670,6 +671,118 @@ test('a model is chosen for a project, and the agent keeps its own elsewhere', a
   assert.equal((await bench.view()).model, 'small');
 });
 
+test('an agent that only starts, to tell its models, leaves the project as it stood', async () => {
+  const gate = { start: Promise.withResolvers() };
+  const { connect } = make();
+  const other = { ...agent, id: 'other', name: 'Other' };
+  await open({ agents: [agent, other], connect: async (start) => { await gate.start.promise; return connect(start); } });
+  const look = async () => { const { state, by, checks, undo, runs } = await bench.view(); return { state, by, checks, undo, runs: runs.map((one) => [one.state, one.work]) }; };
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.settled();
+  const before = await look();
+  const asked = bench.askModels();
+  assert.deepEqual(await look(), before);
+  assert.deepEqual([before.state, bench.working], ['idle', false]);
+  // The person goes on as before.
+  await bench.undo();
+  assert.equal(read('strap', 'index.html'), PAGE);
+  // A message that waits for it is work, and Stop is there.
+  const sent = bench.send('Which model');
+  await until(async () => (await bench.view()).state === 'starting');
+  assert.deepEqual([(await bench.view()).agent, bench.working], ['stand-in', true]);
+  gate.start.resolve();
+  await Promise.all([asked, sent]);
+  await until(async () => (await bench.view()).state === 'idle');
+  assert.equal((await bench.view()).entries.findLast(({ type }) => type === 'agent').text, 'large');
+
+  // The next one is named from the first moment, also while the one before it still closes.
+  gate.start = Promise.withResolvers();
+  await bench.pickAgent('other');
+  const names = new Set();
+  bench.onChange = () => { void bench.view().then(({ state, by }) => { if (state !== 'idle') names.add(by); }); };
+  const next = bench.send('Which model');
+  await until(() => names.size > 0);
+  gate.start.resolve();
+  await next;
+  assert.deepEqual([...names].filter(Boolean), ['other']);
+  bench.onChange = () => {};
+});
+
+test('a message after "New conversation" belongs to the new one, also while the agent only starts', async () => {
+  const gate = Promise.withResolvers();
+  const { connect } = make();
+  await open({ connect: async (start) => { await gate.promise; const session = await connect(start); const { close } = session; session.close = async () => { await wait(200); return close.call(session); }; return session; } });
+  const asked = bench.askModels();
+  const fresh = bench.newConversation();
+  const sent = bench.send('Which model');
+  gate.resolve();
+  await Promise.all([asked, fresh, sent]);
+  await until(async () => { const { state, later } = await bench.view(); return state === 'idle' && !later.length; });
+  assert.deepEqual((await bench.view()).entries.map(({ type }) => type), ['fresh', 'person', 'agent', 'done']);
+});
+
+test('Stop and the end of the project count for a message that waits behind "New conversation"', async () => {
+  for (const way of ['stop', 'end']) {
+    const closing = Promise.withResolvers();
+    const { connect } = make();
+    let started = 0;
+    await open({ connect: async (start) => { started += 1; const session = await connect(start); const { close } = session; session.close = async () => { await closing.promise; return close.call(session); }; return session; } });
+    await bench.send('Hello');
+    const fresh = bench.newConversation();
+    const sent = bench.send('Which model');
+    await wait(100);
+    const ends = way === 'stop' ? bench.stop() : bench.end();
+    closing.resolve();
+    await Promise.all([fresh, sent, ends]);
+    assert.equal(started, 1, way);
+    // Stopped, or kept for the next start.
+    const { later = [] } = (await bench.projects.list())[0];
+    assert.deepEqual(later.map(({ text }) => text), way === 'end' ? ['Which model'] : []);
+    await bench.end();
+    fs.rmSync(path.join(root, 'data'), { recursive: true, force: true });
+    fs.rmSync(path.join(root, 'documents'), { recursive: true, force: true });
+  }
+});
+
+test('an agent is not started by itself after a stop, after its message failed, or at the end', async () => {
+  const { connect } = make();
+  const other = { ...agent, id: 'other', name: 'Other' };
+  for (const way of ['failed', 'stopped', 'closed']) {
+    const gate = Promise.withResolvers();
+    const started = [];
+    await open({ agents: [agent, other], connect: async (start) => { started.push(start.agent.id); await gate.promise; if (start.agent.id === 'other') throw new Error('It cannot start'); return connect(start); } });
+    const asked = bench.askModels();
+    await until(() => started.length);
+    await bench.pickAgent('other');
+    const sent = way === 'closed' ? null : bench.send('Hello');
+    if (sent) await until(async () => (await bench.view()).later.length);
+    if (way === 'stopped') await bench.stop();
+    const ends = way === 'closed' ? bench.end() : null;
+    gate.resolve();
+    await Promise.all([asked, sent, ends]);
+    await wait(100);
+    assert.deepEqual(started, way === 'failed' ? ['stand-in', 'other'] : ['stand-in'], way);
+    await bench.end();
+    fs.rmSync(path.join(root, 'data'), { recursive: true, force: true });
+    fs.rmSync(path.join(root, 'documents'), { recursive: true, force: true });
+  }
+});
+
+test('an agent that is chosen while another one starts tells its models too', async () => {
+  const gate = Promise.withResolvers();
+  const { connect } = make();
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], connect: async (start) => { await gate.promise; return connect(start); } });
+  const asked = bench.askModels();
+  await bench.pickAgent('other');
+  await bench.askModels();
+  // A new conversation waits its turn.
+  const fresh = bench.newConversation();
+  gate.resolve();
+  await Promise.all([asked, fresh]);
+  await until(async () => (await bench.view()).models?.length === 2);
+  assert.equal((await bench.view()).agent, 'other');
+});
+
 test('the model of a project never changes by itself, also when the agent begins to take another one', async () => {
   const usual = (now) => fs.writeFileSync(path.join(root, 'memory.json.usual'), JSON.stringify(now));
   const said = async () => { await bench.send('Which model'); const view = await bench.view(); return [view.model, view.entries.findLast(({ type }) => type === 'agent').text]; };
@@ -814,6 +927,9 @@ test('words whose write failed late never come over the newer ones', async () =>
 test('the words typed below versions go with the one that is chosen, and come back with its undo', async () => {
   const id = await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
   for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  // It came from a template set, and the versions were made anew: the chosen one gets its layer.
+  const { entry } = bench.graphics.find(({ name }) => name === 'strap');
+  fs.writeFileSync(path.join(project, 'strap', entry), marked(read('strap', entry), { set: 'basics', layer: 20 }, 'strap'));
   await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
   const said = (value) => ({ f0: { value, was: 'Anna' } });
   const all = () => ['strap', 'strap-version-2', 'strap-version-3'].map((name) => bench.typedIn(name).fields.f0?.value);
@@ -827,6 +943,7 @@ test('the words typed below versions go with the one that is chosen, and come ba
   await bench.keepVersion('strap-version-2');
   anew();
   assert.deepEqual(all(), ['two', undefined, undefined]);
+  assert.match(read('strap', entry), /<meta name="noacg-set" content="basics strap 20" \/>/);
   await bench.undo();
   anew();
   assert.deepEqual(all(), ['one', 'two', 'three']);

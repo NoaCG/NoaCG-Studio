@@ -47,6 +47,70 @@ async function drop(name, files) {
   }, [name, bytes.toString('base64')]);
   return bytes;
 }
+/** The first look at the models starts the agent. Nobody asked it for anything, so the picture stands as it did. */
+async function quietly() {
+  await until(() => window.innerText('#state'), 'Checked, no problem found', 60);
+  await window.evaluate(() => {
+    const works = () => [document.querySelector('#state').className === 'now' && document.querySelector('#state').innerText, ...['now', 'stop'].map((id) => !document.getElementById(id).hidden && id), document.querySelector('#canvas.making') && 'making'].filter(Boolean);
+    globalThis.worked = new Set(works());
+    new MutationObserver(() => { for (const one of works()) globalThis.worked.add(one); }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  assert.equal((await view()).models, null);
+  // A real one takes a second or more to start.
+  fs.writeFileSync(path.join(root, 'starts.txt'), '');
+  await window.click('#agent');
+  await window.waitForSelector('#who:popover-open');
+  await window.waitForTimeout(1500);
+  await see('1 agent starts');
+  fs.rmSync(path.join(root, 'starts.txt'));
+  await window.waitForSelector('#model');
+  assert.deepEqual(await window.evaluate(() => [...globalThis.worked]), []);
+  assert.equal(await window.innerText('#state'), 'Checked, no problem found');
+  await see('1 models');
+  await window.keyboard.press('Escape');
+}
+
+/** The keys bring back what they took away, the last one first: a change to the project, and then the message. */
+async function backAndForth() {
+  const message = () => window.inputValue('#message');
+  const keys = async (press, wanted) => { for (let i = 0; i < 20 && await message() !== wanted; i += 1) await window.keyboard.press(press); assert.equal(await message(), wanted); };
+  const count = async () => (await view()).graphics.length;
+  await window.click('#message');
+  await window.keyboard.type('Make it blue');
+  await keys('ControlOrMeta+z', '');
+  await keys('ControlOrMeta+Shift+z', 'Make it blue');
+  await keys('ControlOrMeta+z', '');
+  assert.equal(await count(), 1);
+  await window.keyboard.press('ControlOrMeta+z');
+  // At once, before the window heard that something was undone.
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(async () => { const { graphics, undo, redo } = await view(); return [graphics.length, Boolean(undo), redo].join(); }, '1,true,');
+  assert.equal(await message(), '');
+  // With the button it is the same.
+  await window.click('#undo');
+  await until(count, 0);
+  await window.click('#message');
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(count, 1);
+  assert.equal(await message(), '');
+  // More presses than there was to undo cost none of the text.
+  for (let i = 0; i < 3; i += 1) await window.keyboard.press('ControlOrMeta+z');
+  await until(count, 0);
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(count, 1);
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(async () => (await message()).length > 0, true);
+  await until(async () => { if (await message() !== 'Make it blue') await window.keyboard.press('ControlOrMeta+Shift+z'); return message(); }, 'Make it blue');
+  // An empty message that nobody typed in gives the keys to the graphics.
+  await window.fill('#message', '');
+  await window.keyboard.press('ControlOrMeta+z');
+  await until(count, 0);
+  await until(() => window.isEnabled('#redo'), true);
+  await window.keyboard.press('ControlOrMeta+Shift+z');
+  await until(count, 1);
+  await until(() => onPicture('#strap').evaluate((one) => one.classList.contains('on')), true);
+}
+
 /** Exports the one on the picture. @returns {Promise<Buffer>} what was written */
 async function goesOut(button, how, name = 'out.zip') {
   const file = path.join(root, name);
@@ -123,6 +187,9 @@ async function straps() {
   await until(async () => Boolean((await view()).graphics[0].thumbnail), true, 60);
   await see('1 SPX');
   assert.deepEqual(await Promise.all(['#rows', '#side', '#data', '#panels', '#versions'].map((one) => window.isVisible(one))), [false, false, false, false, false], 'nothing of NoaCG’s own');
+
+  await quietly();
+  await backAndForth();
 
   // Only the buttons that it has.
   assert.deepEqual(await window.locator('#outsidebuttons button').allInnerTexts(), ['▶ Play', '■ Stop', '✎ Update', '» Continue', 'Flash']);

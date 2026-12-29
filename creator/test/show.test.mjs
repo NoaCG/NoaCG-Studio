@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, behind, besides, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -384,4 +384,35 @@ test('the rows are the ones that the server stores and the command plans', async
       }
     }
   } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); }
+});
+
+test('what a package leaves behind is named, and only what the show really has', () => {
+  const all = ['Strap', 'Clock'];
+  const says = (rundown, titles = all) => behind({ cues: [{ graphic: 'Strap', label: 'Anna' }], ...rundown }, { titles, all });
+  assert.deepEqual(says({}), []);
+  assert.deepEqual(says({ folders: [], pins: [], bindings: {}, data: {} }), []);
+  assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }), ['folders', 'pins', 'shared values']);
+  assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }, ['Clock']), [], 'of graphics that do not go');
+  assert.deepEqual(says({ cues: [{ label: 'Camera', osc: { device: 'Lights', address: '/a' } }] }), ['device cues']);
+  assert.deepEqual(says({ cues: [{ label: 'Film', clip: { name: 'Film' } }] }), ['clips']);
+});
+
+test('which graphics stay up goes with their names, and never to the command', () => {
+  const titles = ['Goal', 'Title'];
+  const rundown = { cues: [row('Goal'), row('Title')], stays: { Goal: true, Title: 'behind' } };
+  assert.equal(fault(rundown, titles), null);
+  assert.equal(fault({ ...rundown, stays: {} }, titles), null);
+  for (const stays of [['Goal'], 'Goal', null, { Goal: 'yes' }, { Goal: 1 }]) assert.match(fault({ ...rundown, stays }, titles).text, /`stays` is \{/);
+  assert.match(fault({ ...rundown, stays: { Gaol: true } }, titles).text, /`stays` names “Gaol”/);
+  assert.equal(fault({ cues: [row('Later')], stays: { Later: true } }, titles), null, 'one that is still to be made');
+  assert.deepEqual(nameless({ ...rundown, stays: { Other: true } }, titles), ['Other']);
+  assert.deepEqual(renamed(rundown, 'Goal', 'Score').stays, { Score: true, Title: 'behind' });
+  assert.deepEqual(besides(rundown, ['Title']).stays, { Goal: true });
+  assert.deepEqual(replaced({ cues: [row('Goal'), row('Goal 2')], stays: { Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  assert.deepEqual(replaced({ cues: [], stays: { Goal: true, 'Goal 2': false } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  // Whichever of the two keeps its cues.
+  assert.deepEqual(replaced({ cues: [row('Goal'), row('Goal 2', 'Now', { duration: 5 })], stays: { Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  assert.deepEqual(replaced({ cues: [row('Goal', 'One'), row('Goal 2', 'Two')], stays: { 'Goal 2': false, Goal: true } }, 'Goal', 'Goal 2').stays, { 'Goal 2': true });
+  assert.equal('stays' in partFor(rundown, { titles, all: titles }).rundown, false);
+  assert.deepEqual(changeWords(changes(rundown, { ...rundown, stays: { Goal: true } })), ['Changed in the running order: which graphics stay up.']);
 });

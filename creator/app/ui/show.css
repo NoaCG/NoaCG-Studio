@@ -41,6 +41,10 @@
 #studioplan li.gear summary { color: var(--dim); font-size: 12.5px; cursor: pointer; }
 #studioplan .todo li { display: list-item; margin-left: 16px; min-height: 0; list-style: disc; }
 #studioplan li button { padding: 1px 8px; min-width: 24px; min-height: 24px; }
+#studioplan .stays { display: flex; flex-wrap: wrap; gap: 6px; }
+#studioplan .stays p { flex-basis: 100%; }
+#studioplan .stays [aria-pressed=true] { border-color: var(--amber); color: var(--text); }
+#studioplan .stays button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #studioplan .bad { color: var(--red); }
 #studioplan .row { margin-top: 4px; }
 #openstudio { width: 100%; margin-top: 12px; }

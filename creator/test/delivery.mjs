@@ -4,6 +4,9 @@
 // "broken" in it faulty, so that a save can refuse what its plan let through.
 //
 //   node test/delivery.mjs      needs Chrome or Edge, and `npm ci` in cli/ for esbuild
+import { BASICS } from '../src/basics.mjs';
+import { marked } from '../src/layers.mjs';
+import { readBasics } from '../src/starts.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -178,6 +181,30 @@ try {
     assert.deepEqual([needs('approval'), needs('file')], [counted(/^(\d+) cues? (?:is|are) locked/), counted(/^(\d+) cues? waits? for/)]);
     said(`${name}: ${show.cues.length} cues, ${told.leftToDo?.length ?? 0} things left to do`);
   }
+
+  // The sample show's graphics keep the layers of their set in a new rundown, and one that an agent made gets its own.
+  // One that is there keeps what it has, and what is added to it gets free ones.
+  const layersIn = (name) => stored(name).graphics.map(({ layer }) => layer);
+  const sample = creator(null, [...BASICS.show, 'Score']);
+  for (const { name, place } of readBasics(BASICS.graphics.map(({ design }) => design))) {
+    const folder = sample.bench.graphics.find(({ title }) => title === name).name;
+    const page = path.join(sample.folder, folder, 'index.html');
+    fs.writeFileSync(page, marked(fs.readFileSync(page, 'utf8'), place, folder));
+  }
+  assert.equal((await sample.actions.addtostudio((await sample.plan('Sample')).id)).ok, true);
+  const given = [20, 20, 30, 20, 20, 20, 18, 20, 21];
+  assert.deepEqual(layersIn('Sample'), given);
+  const update = await sample.plan(last(sample), { repeat: 'update' });
+  assert.deepEqual(update.plan.graphics.map(({ action, askedLayer }) => [action, askedLayer]), given.map(() => ['keep', undefined]));
+  assert.equal((await sample.actions.addtostudio((await sample.plan(last(sample), { repeat: 'add' })).id)).ok, true);
+  assert.deepEqual(layersIn('Sample'), [...given, 22, 23, 24, 25, 26, 27, 28, 29, 31]);
+  said('the layers of a set: in a new rundown, and never in one that is there');
+
+  // Of a show that an agent made, the running order says which graphics stay. The others share a layer in Studio.
+  const evening = creator({ cues: ['Backdrop', 'Bracket', 'Score', 'Winner'].map((title) => ({ graphic: title, label: title })), stays: { Score: true, Backdrop: 'behind' } }, ['Backdrop', 'Bracket', 'Score', 'Winner']);
+  assert.equal((await evening.actions.addtostudio((await evening.plan('Evening')).id)).ok, true);
+  assert.deepEqual(layersIn('Evening'), [10, 20, 21, 20]);
+  said('which graphics stay up: the others replace each other');
 
   // A save that refuses a graphic which its plan let through: nothing is stored. It is held back, the
   // light of its folder still goes, and so do the others, in their order and with their values and pins.

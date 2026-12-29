@@ -478,7 +478,17 @@ async function studio() {
   await see('5a signed in');
   assert.equal(await window.inputValue('#production'), 'Evening news');
   assert.equal(await window.locator('#studioplan ol li').count(), 2);
+  // Which graphics stay up is one press for each, and a step that Undo takes back.
+  const staysUp = () => window.locator('#studioplan .stays button').evaluateAll((all) => all.map((one) => one.ariaPressed));
+  assert.deepEqual(await staysUp(), ['true', 'true']);
+  await window.locator('#studioplan .stays button').first().click();
+  await window.waitForSelector('#studioplan .stays button[aria-pressed=false]');
+  assert.deepEqual(await staysUp(), ['false', 'true']);
   await see('5b to studio');
+  await window.evaluate(() => window.creator.do('undo'));
+  await window.keyboard.press('Escape');
+  await window.click('#tostudio');
+  await until(async () => (await staysUp()).join(), 'true,true');
   // Studio hears nothing of the graphics before the press.
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   await window.keyboard.press('Escape');
@@ -489,9 +499,19 @@ async function studio() {
   assert.equal(await window.evaluate(() => { document.getElementById('tostudio').click(); return document.getElementById('studioname').hidden; }), true);
 
   // A new one with nothing to think about is added with the one press.
-  await window.fill('#production', 'Quiz night');
-  await window.press('#production', 'Enter');
-  await window.click('#studioplan button:has-text("Add to Studio")');
+  // The list and its button stay while the name is typed, and the button takes the name as it stands.
+  await window.waitForSelector('#studioplan .named');
+  await window.evaluate(() => {
+    const plan = document.getElementById('studioplan');
+    globalThis.wasEmpty = false;
+    globalThis.watching = new MutationObserver(() => { globalThis.wasEmpty ||= !plan.childElementCount; });
+    globalThis.watching.observe(plan, { childList: true });
+  });
+  await window.fill('#production', '');
+  assert.equal(await window.isDisabled('#studioplan .named'), true);
+  await window.locator('#production').pressSequentially('Quiz night');
+  assert.equal(await window.evaluate(() => { globalThis.watching.disconnect(); return globalThis.wasEmpty; }), false);
+  await window.click('#studioplan .named');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.equal(JSON.parse(fs.readFileSync(added, 'utf8')).production, 'Quiz night');
   fs.rmSync(added);
