@@ -21,6 +21,12 @@ export const RELAY_POLL_MS = 100;
 /** The same while the page is hidden, from a worker's timer. */
 const HIDDEN_POLL_MS = 250;
 
+/** An event older than this when it is read is over (output/lateness.ts, #5017). */
+const OVER_MS = 5_000;
+/** Rows read this soon after the log was last read to its end came straight away: they show the
+ *  delay. After a longer gap they only waited for the connection. */
+const FRESH_MS = 2_000;
+
 export function hasLocalReceiver(js: string): boolean {
   return js.includes(OPEN);
 }
@@ -192,17 +198,34 @@ ${applyMessageJs(looks)}
   //     has been taken in. A row read while the page is hidden runs at its own time too.
   //   - That time is the relay's, set right by the smallest delay the last polls showed (the relay
   //     may run on another computer), and never before the last read began.
+  //   - A page that was SHOWN all along and could not reach the relay reads old rows too (#5017). A
+  //     goal more than ${OVER_MS / 1000} s old is over: it and what came before it, with the values that follow it,
+  //     run at their own times, and what comes after animates now. A missed Play or Stop without
+  //     one animates as it always did.
   // A row without a time (an older relay) runs as it comes, and so does every row without that block.
   var returnedAt = null;
   var levelAt = 0;
   var delays = [];
   var askAgain = false;
   function pageHidden() { return document.visibilityState === 'hidden'; }
+  function sent(row) { return Math.min(Date.now(), Math.max(levelAt, row.at + (delays.length ? Math.min.apply(null, delays) : 0))); }
   function sentAt(row) {
     if (!row.at || !(pageHidden() || returnedAt !== null)) return null;
-    var now = Date.now();
-    var at = Math.min(now, Math.max(levelAt, row.at + (delays.length ? Math.min.apply(null, delays) : 0)));
+    var at = sent(row);
     return pageHidden() || at < returnedAt ? at : null;
+  }
+  // How many of these items (all of this graphic) run at their own time because of an event that is over.
+  function overUpTo(items, now) {
+    var n = items.length;
+    while (n && !(items[n - 1].cmd.cmd === 'event' && items[n - 1].at === null && items[n - 1].row.at && now - sent(items[n - 1].row) > ${OVER_MS})) n--;
+    if (!n) return 0;
+    while (n < items.length && items[n].cmd.cmd === 'update') n++;
+    // Off air before and after: it is not drawn, so its Stop keeps its time too.
+    for (var i = items.length - 1; i >= 0 && !airFrom; i--) {
+      if (items[i].cmd.cmd === 'stop') return items.length;
+      if (items[i].cmd.cmd === 'play' || items[i].cmd.cmd === 'snap') break;
+    }
+    return n;
   }
   function takeIn(rows) {
     var page = window.noacgHiddenPage;
@@ -217,18 +240,21 @@ ${applyMessageJs(looks)}
     }
     for (var i = 0; i < rows.length; i++) {
       var delay = now - rows[i].at;
-      // Shown all along, every poll brings fresh rows; else only one from the future says anything.
-      if (rows[i].at && ((!pageHidden() && returnedAt === null) || delay < Math.min.apply(null, delays.concat(0)))) {
+      // Shown and level all along, every poll brings fresh rows; else only one from the future says anything.
+      if (rows[i].at && ((!pageHidden() && returnedAt === null && now - levelAt < ${FRESH_MS}) || delay < Math.min.apply(null, delays.concat(0)))) {
         delays.push(delay);
         if (delays.length > 20) delays.shift();
       }
     }
     for (i = 0; i < rows.length; i++) {
       if (!isMine(rows[i])) continue;
-      var at = page ? sentAt(rows[i]) : null;
-      if (at !== null) late = true;
-      items.push({ at: at === null ? now : at, cmd: { cmd: (rows[i].msg || {}).t }, row: rows[i] });
+      items.push({ at: page ? sentAt(rows[i]) : null, cmd: { cmd: (rows[i].msg || {}).t }, row: rows[i] });
     }
+    var over = page ? overUpTo(items, now) : 0;
+    items.forEach(function (item, n) {
+      if (item.at === null && n < over && item.row.at) item.at = sent(item.row);
+      if (item.at !== null) late = true; else item.at = now;
+    });
     if (!late) { for (i = 0; i < rows.length; i++) run(rows[i]); return; }
     // One that throws (a value the template cannot take) costs itself, never the Stop behind it.
     page.late(items, function (item) { try { run(item.row); } catch (e) { console.error(e); } });
