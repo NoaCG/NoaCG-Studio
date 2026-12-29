@@ -217,6 +217,7 @@ test('nothing is connected, and no second Sheet made, when anything is not right
   google.shows = { 'Host: Name': 'Someone else' };
   await save.click();
   await expect(note).toContainText('The Sheet shows other values.', { timeout: 45_000 });
+  await expect(note).toContainText('Anyone who has its link can read it.');
   await expect(plan).toContainText('1 value would change to the Sheet’s, in Host.');
   expect(await sources(data, show)).toEqual(NOTHING);
 

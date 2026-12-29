@@ -246,7 +246,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
       if (!sameValues(back, book.read, book, plan) || !samePlan(planOf(read, show), plan)) {
         if (book.live && tooMuch(book.live, back, book.id, true)) return failed('The Sheet has too much in it to go on air at once. Take some of it out and press again.');
         setBook(read);
-        return say('The Sheet shows other values. Look at what it would do, then press again.', false, made.sheet);
+        return say(`The Sheet shows other values. Look at what it would do, then press again. ${leftInDrive(name, made.sheet)}`, false, made.sheet);
       }
       await connect(read, { id: book.id, kind: 'sheet', label: name, config: { ...link, shape: 'values' } }, plan, no, 'What you type in it goes on air at once.');
     } finally {
