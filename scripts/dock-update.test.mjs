@@ -84,6 +84,17 @@ test('a goal beside a waiting text changes nothing about its offer', () => {
   assert.equal(read(waits('2', 'Anna B')), null);
 });
 
+test('a figure on its own is named once it has stood still', () => {
+  const { read, after } = dock();
+  read([cue('a', { score: '0' })]);
+  after(DOCK_UPDATE_SETTLED_MS - 1_000);
+  read([cue('a', { score: '1' })]);
+  after(DOCK_UPDATE_SETTLED_MS - 1_000);
+  assert.equal(read([cue('a', { score: '1' })]), null);
+  after(1_000);
+  assert.equal(read([cue('a', { score: '1' })]).says, 'Score differs. Use the production page.');
+});
+
 test('a figure that waited long gives a new text beside it no head start, nor takes over from a sent one', () => {
   const { read, after } = dock();
   read([cue('a', { score: '0' })]);

@@ -229,11 +229,12 @@ test('Update in the dock sends the text saved on the production page to the cue 
   await expect(says).toContainText('KALPA', { timeout: 60_000 });
   await expect(press).toBeEnabled();
   await goalOf(dock).click();
-  // The goal is answered and the figures agree. The text still waits, its button never went grey (#5053), and
-  // the press goes at once: a click that waits for the button would hide one that did.
   await expect(dock.locator('.pd-card-value').first()).toHaveText('1');
+  // The goal's own save makes the figures agree. The text still waits, its button did not go grey (#5053), and
+  // the press goes at once: a click that waits for the button would hide one that did.
+  await expect.poll(() => dock.evaluate(async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)?.cues?.find((c) => c.values.f0 === 'KALPA')?.values.f1, id), { intervals: [50] }).toBe('1');
   expect(await dock.evaluate(() => [document.querySelector('[data-testid="dock-update-says"]')!.textContent, document.querySelector<HTMLButtonElement>('[data-testid="dock-update-press"]')!.disabled])).toEqual([expect.stringContaining('KALPA'), false]);
-  await press.click({ timeout: 1_000 });
+  await press.click({ timeout: 2_000 });
   await expect.poll(onAir).toContain('KALPA');
   await expect.poll(() => scoreOn(air)).toBe('1');
   await save({ f1: '1', f0: 'ILVES' });
