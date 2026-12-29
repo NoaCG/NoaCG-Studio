@@ -169,7 +169,11 @@ function stageChanged(drawn) {
 
 function stageRunCalibration(calibrate) {
   stageMeasuring = true;
-  try { calibrate(); } finally { stageMeasuring = false; stageCalibrated = true; }
+  stageDrawn.forEach(function (drawn) { drawn.box.stageFull = null; });
+  try {
+    calibrate();
+    stageKept().forEach(function (el) { el.stageRest = stagePinsOf(el); });
+  } finally { stageMeasuring = false; stageCalibrated = true; }
 }
 
 // The passes a design lays its own rows out with, which the fit then measures.
@@ -215,7 +219,8 @@ function stageMeasureDrawn(calibrate) {
     stageFitBoxes = boxesOf;
     stageMeasuring = false;
     stageCalibrated = true;
-    stageDrawn.forEach(function (drawn) {
+    // The last panel first: two of them can stand under one ancestor, which the second found changed.
+    stageDrawn.slice().reverse().forEach(function (drawn) {
       if (drawn.copy.parentNode) drawn.copy.parentNode.removeChild(drawn.copy);
       drawn.above.forEach(function (up) { if (up.now) stageSetAttrs(up.el, up.now); });
       drawn.box.style.position = drawn.was.position;
@@ -233,6 +238,7 @@ function stageMeasureDrawn(calibrate) {
       var is = pins[drawn.els.indexOf(el)] || null;
       // A row built since has no reserve, as one built after the calibration has none.
       if ((is && is.any) || stagePinsOf(el).any || lines.indexOf(el) >= 0) stagePin(el, is);
+      el.stageRest = is && is.any ? is : null;
     });
     var room = drawn.letGo ? null : pins[0].kept.room;
     if (room === null) drawn.box.removeAttribute('data-stage-room');
@@ -260,23 +266,49 @@ function stageGoOn(moving) {
 // rebuilt row's few pixels it stays so, and otherwise everything keeps the height it had. A line that
 // had to get smaller keeps its room, and the panels in STAGE_STEADY keep their height.
 function stageGiveRowsBack() {
-  if (!stageCalibrated || stageMeasuring) return;
+  if (!stageCalibrated || stageMeasuring || typeof stageLayoutHeight !== 'function') return;
   stageFitBoxes().forEach(function (box) {
     var held = parseFloat(box.style.minHeight);
     if (!held || (box.matches && box.matches(STAGE_STEADY))) return;
     var pinned = [].slice.call(box.querySelectorAll('[data-stage-room], [data-stage-selfh]')).filter(function (el) { return el.style.height; });
-    var free = pinned.filter(function (el) { return !el.style.fontSize || !(el.textContent || '').trim(); });
-    var heights = free.map(function (el) { return el.style.height; });
-    free.forEach(function (el) { el.style.height = ''; });
+    var full = { room: held + 'px', els: pinned, heights: pinned.map(function (el) { return el.style.height; }) };
+    pinned.forEach(function (el) { if (!el.style.fontSize || !(el.textContent || '').trim()) el.style.height = ''; });
     box.style.minHeight = '';
-    if (stageLayoutHeight(box, window.getComputedStyle(box)) > held - STAGE_FIT_FLOOR_PX / 2) {
-      free.forEach(function (el, i) { el.style.height = heights[i]; });
-      box.style.minHeight = held + 'px';
-      return;
-    }
+    box.stageFull = full;
+    if (stageLayoutHeight(box, window.getComputedStyle(box)) > held - STAGE_FIT_FLOOR_PX / 2) return stageTakeRowsBack(box);
     // A tile as tall as the panel was goes down with it.
     pinned.forEach(function (el) { if (el.offsetHeight > box.clientHeight) el.style.height = ''; });
+    box.stageGave = true;
   });
+}
+
+// Puts back what that let go. True when rows had been given back.
+function stageTakeRowsBack(box) {
+  var full = box.stageFull, gave = box.stageGave;
+  if (!full) return false;
+  full.els.forEach(function (el, i) { if (el.hasAttribute('data-stage-room') || el.hasAttribute('data-stage-selfh')) el.style.height = full.heights[i]; });
+  if (box.hasAttribute('data-stage-room')) box.style.minHeight = full.room;
+  box.stageGave = false;
+  return gave;
+}
+
+// A fit starts from the full room every time, so the same words end the same whatever was there
+// before them. The fit itself passes over a line with no words, which would keep what the last ones
+// did to it: that line goes back to what it was with the design's own.
+function stageStartFull() {
+  var gave = stageFitBoxes().filter(stageTakeRowsBack);
+  if (stageCalibrated) stageKept().forEach(function (el) {
+    if (!(el.textContent || '').trim()) stagePin(el, el.stageRest || null);
+  });
+  // The rows of a long board were sized beside a panel that had given rows back.
+  if (gave.length && typeof fitBoardRows === 'function') fitBoardRows();
+}
+
+// The lines with a reserve, in every panel.
+function stageKept() {
+  return stageFitBoxes().reduce(function (all, box) {
+    return all.concat([].slice.call(box.querySelectorAll('[data-stage-room], [data-stage-selfh]')));
+  }, []);
 }
 
 // Runs the calibration once the document is ready and the fonts its text asked for are in.
@@ -320,7 +352,10 @@ function stageStillHeld() {
   // Seen before this fit reserves again, so a quiz that went from four answers to two and back counts.
   stageDrawn.forEach(function (drawn) { if (!drawn.box.hasAttribute('data-stage-room')) drawn.letGo = true; });
   var owed = stageHeld;
-  if (!owed) return false;
+  if (!owed) {
+    stageStartFull();
+    return false;
+  }
   if (!stageOnPage()) return true;
   stageHeld = null;
   stageMeasureDrawn(owed);

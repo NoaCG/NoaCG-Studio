@@ -530,8 +530,8 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
     for (const [id, only] of Object.entries(ids)) {
       const template = all.find((v) => v && v.id === id).create(only.some((words) => words.startsWith('a picture')) ? { logoEnabled: true } : {});
       const saved = { ...template, js: template.js
-        .split(fit.STAGE_FIT_HEAD_V2).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY_V2).join(fit.STAGE_READY_V1) };
-      if (saved.js === template.js) { out.push(id + ': no longer carries the wait'); continue; }
+        .split(fit.STAGE_FIT_HEAD).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY).join(fit.STAGE_READY_V1) };
+      if (saved.js === template.js) { out.push(id + ': no longer carries the two openings'); continue; }
       const own = Object.fromEntries(template.fields.map((f) => [f.field, f.value]));
       const long = Object.fromEntries(template.fields.map((f) =>
         [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? 'Maximilian Oberhausen-Westerholt' : f.value]));
@@ -578,5 +578,5 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
   got.push(...await look({ gt03: ['hidden before its fonts are in'], qz01: ['hidden before its fonts are in'] }));
   expect(got, 'Loaded before it was shown, a staged graphic kept different room for its words (the ' +
     'first number list is the graphic loaded on the page: left, top, width, height, size, words from ' +
-    'the middle). The calibration has to wait for the page: STAGE_HOLD_JS in stageFit.ts.').toEqual([]);
+    'the middle). The calibration has to wait for the page: STAGE_DRAWN_JS in stageFit.ts.').toEqual([]);
 });
