@@ -76,7 +76,7 @@ function operation(template: SpxTemplate, id: CommandId, raw: unknown, defaults:
   if (id === 'step.add' || id === 'out.set') return { kind: id, time: args.time } as EditorOperation;
   const target = args.targetId as string;
   if (id === 'text.set' && !readTimeline(template).parts.some(p => p.selector === '#' + target)) {
-    if (!defaults().get(target)) throw new Refusal('unsupported_target', 'This field has no safely editable public text default. Its source is preserved.');
+    if (!defaults().get(target)) throw new Refusal('unsupported_target', 'The text of this field cannot be edited here. The graphic stays as it is.');
     return { kind: 'field.default', fieldId: target, text: args.text as string };
   }
   const selector = selectorFor(template, target);
