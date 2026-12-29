@@ -1204,3 +1204,36 @@ test('a run clock keeps a competitor\'s time through a restart, and the next one
   bug.write({ t: 'event', event: 'clockStart' }, 5_000);
   await expect(digits(page)).toHaveText(/^0:(0[5-9]|1\d)$/, { timeout: 20_000 });
 });
+
+// The same clock when it ends by itself (#4872): no row says so, and the next cue once aired its end.
+test('a run clock that ended by itself starts over with the next cue, on air, off air and in an output that comes back', async ({ page }) => {
+  const bug = await takeTheScorebug(page, undefined, (html) => html.replace('data-count="up"', 'data-count="up" data-stop-at="0:10" data-new-run'));
+  const take = (run: string) => {
+    bug.write({ t: 'update', data: { ...bug.cue, f0: run }, run });
+    bug.write({ t: 'play' });
+  };
+  const waits = async (run: string) => {
+    await expect.poll(() => bug.report()?.data.f5, { timeout: 30_000 }).toBe(`0:00@/0:00/0:00~${run}`);
+    await expect(digits(page)).toHaveText('0:00');
+    await page.waitForTimeout(2_200);
+    await expect(digits(page), 'it waits for Start').toHaveText('0:00');
+  };
+  take('nalle');
+  bug.write({ t: 'event', event: 'clockStart' }, 60_000);
+  await expect(digits(page)).toHaveText('0:10', { timeout: 20_000 });
+  take('nalle');
+  await page.waitForTimeout(1_000);
+  await expect(digits(page), 'the same cue again').toHaveText('0:10');
+  take('bella');
+  await waits('bella');
+
+  // Every row while the output is away, so it hears the run, its end and the next cue in one go.
+  await page.goto('about:blank');
+  bug.write({ t: 'event', event: 'clockStart' }, 60_000);
+  bug.write({ t: 'stop' });
+  take('cleo');
+  await page.goto('/output?production=debate-probe');
+  await waits('cleo');
+  bug.write({ t: 'event', event: 'clockStart' });
+  await expect(digits(page)).toHaveText(/^0:0[1-9]$/, { timeout: 20_000 });
+});

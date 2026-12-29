@@ -471,7 +471,10 @@ The page:
   (`run`) on its update, always, so the page remembers nothing, and the clock's value keeps the cue
   beside what it was last sent, `0:11@/0:00/0:00~<cue>`, through a reload, a report and a replay. For another cue
   a held clock takes the time as typed (`clockValueAfterUpdate`). A running clock runs on. One that
-  ended by itself holds an origin and counts as running: Reset. A run stopped before its own cue is
+  ended by itself has stopped (#4872): from its end on, the Take is a time typed after the end, so the
+  graphic gets `clockStop` with it (left out, as for a typed time, where a declared clock listens to it), and within 10 seconds of that end it takes the slow road
+  (`clockValueAfterRow`, `needsServerInstant`). The clocks that stop with the match clock are held at its
+  end first. A Take just before the end runs out under the next cue. A run stopped before its own cue is
   taken is lost, and so is a stopped time from before the attribute was published. Only the cue taken last is remembered:
   going back to an earlier one starts that one over too. The page reads the attribute from the library copy, so a
   change of it needs publishing again. A Take that never lands leaves this page's monitor on the next cue's time

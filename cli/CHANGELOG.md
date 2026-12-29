@@ -10,6 +10,13 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **The next competitor also starts at their own time when the last clock ran out by itself.** On a clock with
+  `data-new-run`, the next cue showed the last one's 0:00 until Reset was pressed. NoaCG now starts it over, as it did
+  for a clock somebody stopped. The guide no longer asks for Reset there. A graphic you already have needs no change;
+  reload its open outputs.
+
 ## 0.27.0 - 2026-12-29
 
 - **A button works right after a take in a rehearsal.** `noacg operate action` was refused until the agent had looked
