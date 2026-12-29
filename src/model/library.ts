@@ -266,34 +266,41 @@ export function upsertGraphics(docs: GraphicDoc[]): string | null {
   return saveAll(all);
 }
 
+/** What a new library record holds beside its template. */
+interface NewGraphic {
+  name: string;
+  packageId?: string | null;
+  baseline?: SpxTemplate;
+  entries?: ControlEntry[];
+  activeEntryId?: string | null;
+  aiSpec?: GenerationSpec | null;
+  aiThread?: AiThread | null;
+  legibility?: ProjectLegibility | null;
+  fromPack?: GraphicDoc['fromPack'];
+  /** Provenance: an agent package's graphic keeps its tool and delivered item identity. */
+  origin?: GraphicDoc['origin'];
+  /** An id the caller reserved before minting (store/saveActions.ts `saveGraphicAs`). */
+  id?: string;
+}
+
 /** Create a new library record from the working template. Returns the doc (or an error). */
-export function createGraphic(
-  template: SpxTemplate,
-  opts: {
-    name: string;
-    packageId?: string | null;
-    baseline?: SpxTemplate;
-    entries?: ControlEntry[];
-    activeEntryId?: string | null;
-    aiSpec?: GenerationSpec | null;
-    aiThread?: AiThread | null;
-    legibility?: ProjectLegibility | null;
-    fromPack?: GraphicDoc['fromPack'];
-    /** Provenance: an agent package's graphic keeps its tool and delivered item identity. */
-    origin?: GraphicDoc['origin'];
-    /** An id the caller reserved before minting (store/saveActions.ts `saveGraphicAs`). */
-    id?: string;
-  },
-): { doc: GraphicDoc; error: string | null } {
+export function createGraphic(template: SpxTemplate, opts: NewGraphic): { doc: GraphicDoc; error: string | null } {
+  const { docs, error } = createGraphics([{ template, ...opts }]);
+  return { doc: docs[0], error };
+}
+
+/** The same for a set (a kit, a pack), in ONE write: the library is read and written once however
+ *  many graphics it is, as `upsertGraphics` does it. */
+export function createGraphics(set: ReadonlyArray<{ template: SpxTemplate } & NewGraphic>): { docs: GraphicDoc[]; error: string | null } {
   // ONE shape, minted by the pure builder every other writer uses (the bridge, the save API).
-  const doc: GraphicDoc = newGraphicDoc<GenerationSpec, AiThread, ProjectLegibility>(template, {
+  const docs = set.map(({ template, ...opts }): GraphicDoc => newGraphicDoc<GenerationSpec, AiThread, ProjectLegibility>(template, {
     ...opts,
     id: opts.id ?? uuid(),
     now: nowIso(),
-  });
+  }));
   const all = rawGraphics();
-  all.push(doc);
-  return { doc, error: saveAll(all) };
+  all.push(...docs);
+  return { docs, error: saveAll(all) };
 }
 
 /** Update fields of an existing graphic (the Save path, rename, move, entries…). */

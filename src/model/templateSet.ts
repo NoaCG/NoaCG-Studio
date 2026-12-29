@@ -6,20 +6,19 @@
 // literally the same claimed-write path — two copies would be two chances for one of them to
 // forget the durable-write claim (`components/surface-reports-save-only-once-storage`).
 
-import { captureDurableWrites } from './durableStore';
-import { heldReader } from './heldRecords.ts';
 import { keptWrite } from './keptWrite';
-import { buryGraphic, createGraphic, freeGraphicName, loadGraphics, type GraphicDoc } from './library';
+import { buryGraphic, createGraphics, loadGraphics, type GraphicDoc } from './library';
 import type { GraphicOrigin } from './graphicDoc';
 import { captureLookFromTemplate } from './packets';
 import {
+  addBuiltShow,
   addGraphicToShow,
-  buryShow,
-  createShowNamedChecked,
+  buildShow,
   loadShows,
   setShowLook,
   type Show,
 } from './shows';
+import { freeName } from './poolIdentity.ts';
 import { takeBackNew } from './takeBack';
 import type { SpxTemplate } from './types';
 
@@ -45,14 +44,16 @@ export function setPoolItems(templates: readonly SpxTemplate[]): Array<{ templat
  * outcome is a production of several graphics, and silently opening one of them would pick
  * for the user and leave the other N−1 looking like they had not been made.
  *
- * Graphics are written straight through `createGraphic` rather than the store's save path,
+ * Graphics are written straight through `createGraphics` rather than the store's save path,
  * because that path saves THE OPEN PROJECT and there is exactly one of those. Every write is
  * CLAIMED (`keptWrite`): the durable store accepts a write and confirms it a moment later, so
  * the production waits until every graphic in it has landed.
  *
- * A failure takes back what this call made (`takeBack`), so trying again makes no second copy.
- * The production is built in ONE synchronous go, `finish` included: nobody can edit it before
- * its last write here, so any later edit time is somebody's own change.
+ * TWO WRITES, HOWEVER MANY GRAPHICS (#5006). A library stored as text is written whole by every edit,
+ * so the graphics go in together, and a new production is finished apart from the library, `finish`
+ * included, and stored once. Edits of an existing production, which somebody may be working in, wait
+ * for each other instead. A failure takes back the graphics this call made (`takeBack`), so trying
+ * again makes no second copy.
  */
 export async function saveTemplateSetToProduction(
   templates: SpxTemplate[],
@@ -69,91 +70,93 @@ export async function saveTemplateSetToProduction(
   if (!templates.length) throw new Error('There are no graphics to save.');
 
   // Library records first, so the production is only created once every graphic in it saved.
-  const made = new Map<string, string>();
-  const docs: Array<Pick<GraphicDoc, 'id' | 'template'>> = [];
-  for (const [i, template] of templates.entries()) {
-    const kept = opts.reuse?.[i];
-    if (kept) {
-      // Pooled under the name this set gives it: its rundown addresses the graphic by that name.
-      docs.push({ id: kept.id, template: { ...kept.template, name: template.name } });
-      continue;
-    }
-    // A free name in the library, so saving the same kit or pack twice never makes same-named
-    // twins (issue #779). Pooled under the name this set gives it, as a reused record is.
-    const name = freeGraphicName(template.name) || template.name;
-    const { doc, kept: stored } = keptWrite(() => createGraphic({ ...template, name }, { name, packageId: null, fromPack: fromPacks?.[i], origin: opts.origins?.[i] }), ['spx-gfx-graphics']);
-    made.set(doc.id, doc.updatedAt);
-    const failure = await stored;
-    if (failure) throw new Error(await takeBack(failure, made));
-    docs.push({ id: doc.id, template: { ...doc.template, name: template.name } });
-  }
+  // A free name in the library, so saving the same kit or pack twice never makes same-named twins
+  // (issue #779). Pooled under the name this set gives it, as a reused record is: its rundown addresses
+  // the graphic by that name.
+  const names = loadGraphics().map((g) => g.name);
+  const fresh = templates.flatMap((template, i) => {
+    if (opts.reuse?.[i]) return [];
+    const name = freeName(names, template.name.trim()) || template.name;
+    names.push(name);
+    return [{ template: { ...template, name }, name, packageId: null, fromPack: fromPacks?.[i], origin: opts.origins?.[i] }];
+  });
+  const { docs: saved, kept: stored } = fresh.length
+    ? keptWrite(() => createGraphics(fresh), ['spx-gfx-graphics'])
+    : { docs: [], kept: null };
+  const made = new Map(saved.map((doc) => [doc.id, doc.updatedAt]));
+  const unsaved = await stored;
+  if (unsaved) throw new Error(await takeBack(unsaved, made));
+  const next = saved.values();
+  const docs = templates.map((template, i) => {
+    const doc = opts.reuse?.[i] ?? next.next().value!;
+    return { id: doc.id, template: { ...doc.template, name: template.name } };
+  });
+
+  // Pool each copy with its library back-link — the same construction the production page's
+  // own add uses, cue auto-seeding included. Pool order follows the set's own order, which is
+  // also the layer paint order (index 0 furthest back). One default cue each: a pack writes its
+  // own cues over it, so a reused record's saved entries stay offered in + Add instead.
+  const add = (showId: string, doc: (typeof docs)[number]) => addGraphicToShow(showId, doc.template, { graphicId: doc.id, defaultCue: true });
+  const look = captureLookFromTemplate(docs[0].template);
 
   // A set usually IS a new production, and that stays the default — but the caller can aim it
   // AT one (a production page's "+ New graphic"), and building a second production beside the
   // one the user started from is not what they asked for. An existing pick that has since been
   // deleted (another tab) falls back to a new one rather than dropping the work on the floor.
   const target = dest.kind === 'existing' ? loadShows().find((s) => s.id === dest.id) : undefined;
-  let show = target;
-  const { result: { kept }, receipts } = captureDurableWrites('spx-gfx-shows', () => keptWrite((): { error: string | null } => {
-    try {
-      if (!show) {
-        const created = createShowNamedChecked(dest.kind === 'new' ? dest.name : fallbackName);
-        show = created.show;
-        if (created.error) return created;
-      }
-      // Pool each copy with its library back-link — the same construction the production page's
-      // own add uses, cue auto-seeding included. Pool order follows the set's own order, which is
-      // also the layer paint order (index 0 furthest back). One default cue each: a pack writes its
-      // own cues over it, so a reused record's saved entries stay offered in + Add instead.
-      for (const doc of docs) {
-        const added = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, defaultCue: true });
-        if (added.error) return added;
-      }
-      // The set's look becomes the production's look, so a graphic later made FOR this production
-      // inherits it — but never overwrite a look the production already has, which is the rule the
-      // single-graphic door follows for the same reason.
-      if (!show.look && docs[0]) setShowLook(show.id, captureLookFromTemplate(docs[0].template));
-      opts.finish?.(show.id);
-      return { error: null };
-    } catch (error) {
-      return { error: error instanceof Error ? error.message : String(error) };
+  let failure: string;
+  try {
+    if (!target) {
+      const show = buildShow(dest.kind === 'new' ? dest.name : fallbackName, (id) => {
+        for (const doc of docs) {
+          const { error } = add(id, doc);
+          if (error) throw new Error(error);
+        }
+        // The set's look becomes the production's look, so a graphic later made FOR this production
+        // inherits it.
+        setShowLook(id, look);
+        opts.finish?.(id);
+      });
+      await landed(() => addBuiltShow(show));
+      return show;
     }
-  }));
-  const id = show!.id, shown = loadShows().find((s) => s.id === id)?.updatedAt ?? show!.updatedAt;
-  const failure = await kept;
-  if (failure) {
-    // Behind a refused write, a later one may be stored with a later time than it showed (`editTime`):
-    // a millisecond each at most. Anything later is another tab's edit that one of them was stored on.
-    const read = heldReader('spx-gfx-shows'), most = new Date(Date.parse(shown) + receipts.length).toISOString();
-    const times = receipts.map((r) => r.committedValue?.()).map((value) => (value ? read.find<Show>(value, (s) => s.id === id)?.updatedAt : undefined) ?? shown);
-    const until = times.reduce((last, at) => (at > last && at <= most ? at : last), shown);
-    throw new Error(await takeBack(failure, made, { id, until: target ? null : until }));
+    const { id } = target;
+    for (const doc of docs) await landed(() => add(id, doc));
+    // Never over a look the production already has, which is the rule the single-graphic door follows.
+    if (!loadShows().find((s) => s.id === id)?.look) await landed(() => { setShowLook(id, look); return { error: null }; });
+    if (opts.finish) await landed(() => { opts.finish!(id); return { error: null }; });
+    // Another tab may have deleted it meanwhile.
+    if (!loadShows().some((s) => s.id === id)) throw new Error('That show no longer exists.');
+    return target;
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
   }
-  return show!;
+  throw new Error(await takeBack(failure, made, target?.id));
+}
+
+/** Wait until the storage has taken `write`; throws its refusal. */
+async function landed(write: () => { error: string | null }): Promise<void> {
+  const failure = await keptWrite(write).kept;
+  if (failure) throw new Error(failure);
 }
 
 /**
- * After a failure: remove the production this call made (`until`, its last write here; null for one
- * that was there before), then the graphics it made that no production uses. Answers `failure`, with
- * a sentence on whatever is left. A production that stays keeps its graphics.
+ * After a failure: remove the graphics this call made that no production uses. A new production was
+ * never stored; one that was there before (`into`) keeps those it already took. Answers `failure`,
+ * with a sentence on whatever is left.
  */
-async function takeBack(failure: string, made: ReadonlyMap<string, string>, show?: { id: string; until: string | null }): Promise<string> {
-  if (show?.until) {
-    const own = new Map([[show.id, show.until]]);
-    await keptWrite(() => takeBackNew<Show>('spx-gfx-shows', own, buryShow)).kept;
-  }
+async function takeBack(failure: string, made: ReadonlyMap<string, string>, into?: string): Promise<string> {
   const shows = loadShows();
   const used = new Set(shows.flatMap((s) => s.graphics.map((g) => g.graphicId)));
   const loose = new Map([...made].filter(([id]) => !used.has(id)));
   if (loose.size) await keptWrite(() => takeBackNew<GraphicDoc>('spx-gfx-graphics', loose, buryGraphic), ['spx-gfx-graphics']).kept;
 
-  const left = shows.find((s) => s.id === show?.id);
-  const pooled = left?.graphics.filter((g) => g.graphicId && made.has(g.graphicId)).length ?? 0;
+  const target = shows.find((s) => s.id === into);
+  const pooled = target?.graphics.filter((g) => g.graphicId && made.has(g.graphicId)).length ?? 0;
   const stray = loadGraphics().filter((g) => loose.has(g.id)).length;
   return [
     failure,
-    left && show?.until ? `The unfinished production “${left.name}” is still on Home.` : '',
-    left && !show?.until && pooled ? `“${left.name}” already has ${pooled} of the new graphics.` : '',
+    target && pooled ? `“${target.name}” already has ${pooled} of the new graphics.` : '',
     stray ? `New graphics still in the library: ${stray}.` : '',
   ].filter(Boolean).join(' ');
 }

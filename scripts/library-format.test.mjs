@@ -1,4 +1,4 @@
-// guards: src/model/durableStore.ts, src/model/recordStore.ts
+// guards: src/model/durableStore.ts, src/model/recordStore.ts, src/model/templateSet.ts
 //
 // Orders of events between tabs that a browser test cannot hold still: a write refused while the next
 // one reads, a tab that writes before it has read another tab's edit, a page that closes. Several
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
 
 const SHOWS = 'spx-gfx-shows';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -131,16 +132,23 @@ Object.defineProperty(globalThis, 'navigator', {
 const folder = mkdtempSync(join(tmpdir(), 'library-format-'));
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const model = fileURLToPath(new URL('../src/model/', import.meta.url));
-writeFileSync(join(folder, 'entry.ts'), `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n`);
-const bundle = await rolldown({ input: join(folder, 'entry.ts'), platform: 'node', logLevel: 'silent' });
-const code = (await bundle.generate({ format: 'esm', codeSplitting: false })).output[0].code;
-await bundle.close();
+async function bundled(name, more = '') {
+  const input = join(folder, name);
+  writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n${more}`);
+  const bundle = await rolldown({ input, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  return output[0].code;
+}
+const code = await bundled('entry.ts');
+/** The same with the functions that save a set of graphics as a production. */
+const setCode = await bundled('set-entry.ts', ['shows', 'library', 'templateSet'].map((name) => `export * as ${name} from ${JSON.stringify(join(model, `${name}.ts`))};\n`).join(''));
 
 let opened = 0;
 /** A tab: its own copy of the store, which has read the library. */
-async function tab() {
+async function tab(source = code) {
   const file = join(folder, `tab-${opened++}.mjs`);
-  writeFileSync(file, code);
+  writeFileSync(file, source);
   const own = globalThis.window = new EventTarget();
   const store = await import(pathToFileURL(file).href);
   await store.hydrateDurableStore();
@@ -421,4 +429,69 @@ test('a conversion stops between two lists once something may be on air', async 
   assert.equal(data.has(`${SHOWS}//index`), false);
   assert.deepEqual(await stored(), { x: 'X', y: 'Y' });
   assert.deepEqual(['spx-gfx-graphics', SHOWS].map(a.store.libraryStoredByRecord), [true, false], 'the productions are still one text');
+});
+
+// ── A set of graphics saved as one production (#5006) ─────────────────────────
+const template = (name) => ({ name, type: 'lower-third', html: '', css: '', js: '', assets: [], fields: [], resolution: { width: 1920, height: 1080 }, fps: 50 });
+const kit = (tab, name, opts) => tab.store.templateSet.saveTemplateSetToProduction(['One', 'Two', 'Three'].map(template), 'Set', { kind: 'new', name }, undefined, opts);
+const names = (tab) => tab.store.shows.loadShows().map((show) => [show.name, show.graphics.length]);
+const graphics = (tab) => tab.store.library.loadGraphics().length;
+
+for (const form of ['text', 'records']) {
+  const start = async () => {
+    const a = await tab(setCode);
+    if (form === 'records') await a.store.storeLibraryByRecord();
+    return a;
+  };
+
+  test(`a kit is stored whole beside what another tab saved unheard, stored as ${form}`, async () => {
+    const a = await start(), b = await tab(setCode);
+    a.deafen();
+    b.edit('x', to('From B'));
+    await settled(b);
+    const [first, second] = await Promise.all([kit(a, 'Evening'), kit(b, 'Morning')]);
+    await settled(a, b);
+    const next = await tab(setCode);
+    assert.deepEqual(names(next).sort(), [['Evening', 3], ['From B', 0], ['Morning', 3], ['Y', 0]]);
+    for (const show of [first, second]) assert.deepEqual(next.store.shows.loadShows().find((s) => s.id === show.id), JSON.parse(JSON.stringify(show)));
+  });
+
+  test(`a refused kit leaves the page and the storage as they were, stored as ${form}`, async () => {
+    const a = await start();
+    const going = kit(a, 'Evening', { finish: () => { faults.refuse = true; } });
+    // The production's own write is the only one refused: the graphics can be taken back.
+    const seen = assert.rejects(going, /storage is full[^.]*\.$/);
+    while (!faults.refuse) await tick();
+    for (let i = 0; i < 6; i++) await tick();
+    faults.refuse = false;
+    await seen;
+    await settled(a);
+    const next = await tab(setCode);
+    for (const each of [a, next]) assert.deepEqual([names(each), graphics(each)], [[['X', 0], ['Y', 0]], 0]);
+  });
+
+  test(`a production edited in the same page while a kit lands is not lost unsaid, stored as ${form}`, async () => {
+    const a = await start();
+    const errors = [];
+    window.addEventListener('spx-storage-error', (event) => errors.push(event.detail.message));
+    const going = kit(a, 'Evening');
+    while (!a.store.hasPendingShowsRebase()) await tick();
+    const [refused] = await Promise.all([a.store.captureDurableWrites(SHOWS, () => a.edit('x', to('Mine'))).receipts[0].settled, going]);
+    await settled(a);
+    const next = await tab(setCode);
+    assert.deepEqual(names(next), names(a));
+    assert.deepEqual(names(next), [[refused ? 'X' : 'Mine', 0], ['Y', 0], ['Evening', 3]]);
+    assert.equal(errors.length, refused ? 1 : 0);
+  });
+}
+
+test('editing paused between the two writes of a kit stores no production, and says what is left', async () => {
+  settings.set('spx-gfx-account', 'u1');
+  const a = await tab(setCode);
+  const going = kit(a, 'Evening');
+  a.store.setAccountAuthoringEnabled(false);
+  await assert.rejects(going, /^Error: Account editing is paused.* New graphics still in the library: 3\.$/);
+  await settled(a);
+  const next = await tab(setCode);
+  assert.deepEqual([names(next), graphics(next)], [[], 3]);
 });
