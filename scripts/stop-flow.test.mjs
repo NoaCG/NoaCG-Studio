@@ -226,6 +226,10 @@ test('published again while the Outs leave: none reaches the new publication', a
   }
   // Stopped by somebody else before the first Out: that is what was asked for.
   assert.deepEqual(await server({ on, over: { row: async () => 'gone' } }).yes(), { kind: 'stopped' });
+  // Or while they were tried, or after an Out that no output confirmed.
+  assert.deepEqual(await server({ on, over: { send: async (w) => { w.published = false; return { kind: 'again' }; } } }).yes(), { kind: 'stopped' });
+  const back = server({ on: ['Bug'], output: null, over: { stop: async (w) => { w.take('Bug'); w.published = false; return { outcome: 'on', on: ['Bug'] }; } } });
+  assert.match((await back.yes()).note, /No output confirmed that "Bug" went off air/);
 });
 
 test('a server without 0207: what is on air is read again, and a report in between is tried past', async () => {

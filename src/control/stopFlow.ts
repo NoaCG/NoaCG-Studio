@@ -74,6 +74,7 @@ export async function runStop(io: StopIo, { agreed, before, onStep }: { agreed: 
   before?.();
   const force = !!agreed.force;
   const unconfirmed = new Set<string>();
+  const stopped = (): StopOutcome => ({ kind: 'stopped', ...(unconfirmed.size ? { note: unconfirmedNote([...unconfirmed]) } : {}) });
   let off = false;
   /** Rises over every batch of this yes: a number used twice would be answered and not applied. */
   let press = 0;
@@ -87,11 +88,12 @@ export async function runStop(io: StopIo, { agreed, before, onStep }: { agreed: 
       const row = await io.row();
       if (row === null) return failed(UNREACHED);
       if (row === 'other') return failed(AGAIN);
-      if (row === 'gone') return { kind: 'stopped' };
+      if (row === 'gone') return stopped();
       onStep?.('off');
       const sent = await sendOuts(io, up, at.epoch, () => (press += 1));
       if (sent === 'other') return failed(AGAIN);
-      if (!sent) return asks(stuckQuestion(up, agreed, false));
+      // Somebody else may have stopped it while they were tried.
+      if (!sent) return (await io.row()) === 'gone' ? stopped() : asks(stuckQuestion(up, agreed, false));
       off = true;
       if (outputOpen(at.facts) !== false) {
         onStep?.('waiting');
@@ -102,7 +104,7 @@ export async function runStop(io: StopIo, { agreed, before, onStep }: { agreed: 
     onStep?.('stopping');
     const ended = await endPublication(io, force);
     switch (ended.kind) {
-      case 'stopped': case 'gone': return { kind: 'stopped', ...(unconfirmed.size ? { note: unconfirmedNote([...unconfirmed]) } : {}) };
+      case 'stopped': case 'gone': return stopped();
       case 'denied': return failed(NOT_THE_OWNER);
       case 'other': return failed(AGAIN);
       case 'failed': return failed(`Could not stop publishing.${off ? ' Its graphics are off air, and it is still published.' : ''} Try again.`);
