@@ -883,14 +883,17 @@ export function readStatus(
 
 /**
  * What waited is all on screen (the operator pressed "Show the new values"): it counts as written, so a
- * value the operator changes afterwards holds until its cell changes, through a pause as well.
+ * value the operator changes afterwards holds until its cell changes, through a pause as well. A reader that did not know
+ * the screen may have held what was there already: that is no press, and nothing is remembered of it.
  */
 function letThrough(held: SheetReadState, shown: ((path: string) => string | undefined) | undefined): SheetReadState {
   const { waiting, ...status } = held.status;
   if (!waiting || !shown || Object.keys(waiting.writes).length === 0 || Object.entries(waiting.writes).some(([path, text]) => shown(path) !== text)) return held;
   const said = new Set(waitingWords(waiting));
+  const quiet = { ...status, problems: status.problems.filter((p) => !said.has(p)) };
+  if (waiting.blind) return { ...held, status: quiet };
   const notes = Object.fromEntries(waiting.graphics.filter((w) => w.lost).map((w) => [shownKey(w.graphic), namesNote(w)]));
-  return { ...held, snapshot: { ...held.snapshot, ...waiting.writes, ...notes }, status: { ...status, problems: status.problems.filter((p) => !said.has(p)) } };
+  return { ...held, snapshot: { ...held.snapshot, ...waiting.writes, ...notes }, status: quiet };
 }
 
 /**

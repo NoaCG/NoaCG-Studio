@@ -316,6 +316,24 @@ test('after a press and a failed read the server knows the name that was let thr
   assert.deepEqual(await back.read({ ...HARBOUR, Candidates: NA }, { blind: true }), {});
 });
 
+test('what the server held without knowing the screen is no press when it was on screen already', async () => {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  await w.read({ ...HARBOUR, Candidates: NA }, { blind: true });
+  assert.ok(w.state.status.waiting);
+  await w.read(null);
+  assert.equal(w.state.status.waiting, undefined);
+  assert.deepEqual(await w.read({ ...MILL, Candidates: NA }, { blind: true }), {});
+});
+
+test('after Publish a graphic with only numbers goes on, all but the value it shares', async () => {
+  const w = world({ Card: [['Player', 'text'], ['Photo', 'image'], ['Score A', 'number']], Board: [['Score A', 'number'], ['Score B', 'number']] });
+  await w.read({ Player: 'Ida', Photo: 'ida.png', 'Score A': '100', 'Score B': '90' });
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  assert.deepEqual(await w.read({ Player: 'Ola', Photo: NA, 'Score A': '0', 'Score B': '91' }, { blind: true }), { 'Score B': '91' });
+});
+
 test('random reads by pages and the server, and Publish: one name never stands above another’s figures', async () => {
   let seed = 7;
   const pick = (n) => (seed = (seed * 48271) % 2147483647) % n;

@@ -34,6 +34,8 @@ export interface Waiting {
   writes: Record<string, string>;
   /** Those of them that made it wait: the new names, or the other words above a lost one. */
   by: string[];
+  /** Read without knowing what is on screen, so that it may all be there already without a press. */
+  blind?: true;
 }
 
 /** The published record holds a read's writes and state up to a size in bytes: more than this never waits. */
@@ -197,7 +199,8 @@ export function waitingGraphics(o: {
     const above = strange.filter((p) => writes[p] !== undefined);
     if (entry && above.length > 0) entry.lost = { names: lostNames, by: above };
   }
-  return { waiting: { graphics: [...waits.values()], writes, by }, keep: new Set(keep.keys()), memory };
+  const blind = facts.some((f) => waits.has(f.g.graphic) && (f.unknown.length > 0 || f.unread));
+  return { waiting: { graphics: [...waits.values()], writes, by, ...(blind ? { blind } : {}) }, keep: new Set(keep.keys()), memory };
 }
 
 const listed = (words: readonly string[]): string => {
