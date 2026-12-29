@@ -744,6 +744,15 @@ test('a press on a replaced log waits for the announcement and what it brings, a
   assert.equal((await press(alone)).now, true);
 });
 
+test('a press after the first read on a replaced log failed starts its next try', async () => {
+  const r = rig();
+  r.share.logReplaced();
+  r.advance(LOOK_AGAIN_MS);
+  await answer(r, 0, 'refused');
+  assert.equal((await press(r)).now, 'waits');
+  assert.equal(r.pulls.length, 2);
+});
+
 test('the announcement on a replaced log decides: a read at once, or none for cues this page holds; a read made by anybody else does too', async () => {
   for (const [hash, reads] of [['h0', 0], ['h1', 1]]) {
     const r = rig();
