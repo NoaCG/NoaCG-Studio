@@ -215,6 +215,17 @@ test('unpublishing and publishing again keeps every capability URL, each publish
   await expect.poll(() => poseOn(cutOff), { timeout: 30_000 }).not.toMatch(/^(off|none)$/);
   await cutOff.waitForTimeout(1_000); // the entrance is over
   const airPose = await poseOn(cutOff);
+  /** What the outputs last reported of the graphic, as the server keeps it. */
+  const reported = () => page.evaluate(async ([slug, id]) => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { data } = await (await getSupabase())!.rpc('control_show_resolve', { p_slug: slug });
+    const name = loadShows().find((x) => x.id === id)!.graphics[0].name;
+    return (data as { live?: Record<string, { state?: { groups?: Record<string, string>; run?: unknown } | null }> }).live?.[name]?.state ?? null;
+  }, [first.control!, showId] as const);
+  // Its report of that has landed: one still waiting could leave after the republish, before the page
+  // hears of the new log. An output that starts reads such a report by its log (monitor-replay.test.mjs).
+  await expect.poll(async () => (await reported())?.groups?.main, { timeout: 30_000 }).toBe(airPose);
   connected = false;
   await cutOff.context().setOffline(true);
   for (const socket of sockets) await socket.close();
@@ -265,12 +276,6 @@ test('unpublishing and publishing again keeps every capability URL, each publish
 
   // THE CUT-OFF OUTPUT COMES BACK (#4859): it keeps its picture, says what it holds in the new log, and
   // never that it is on air, so no other output puts the old graphic up when it starts again.
-  /** What the outputs last reported of the graphic, as the server keeps it. */
-  const reported = () => page.evaluate(async ([slug, name]) => {
-    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
-    const { data } = await (await getSupabase())!.rpc('control_show_resolve', { p_slug: slug });
-    return (data as { live?: Record<string, { state?: { groups?: Record<string, string>; run?: unknown } | null }> }).live?.[name]?.state ?? null;
-  }, [first.control!, graphicName] as const);
   expect(await poseOn(cutOff), 'it heard no Out').toBe(airPose);
   connected = true;
   await cutOff.context().setOffline(false);
