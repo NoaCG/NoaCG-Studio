@@ -343,7 +343,7 @@ test('a photo cut to a curved shape is whole in it, and a base keeps its own see
     'Leaf: editable: ', 'Photo: picture: ', 'Sheet: editable: ', 'Faint: picture: ', 'Strong: picture: ', 'Word: editable: a longer text is cut at its drawn mask', 'In the word: picture: it does not get wider with the layer it is cut to',
     'Glass: picture: ', 'On glass: picture: ', 'Over that: picture: ',
   ]);
-  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [], unchecked: ['On glass'] });
+  expect(await compare(page, made)).toMatchObject({ result: 'agrees', layers: [], unchecked: [] });
 });
 
 test('more pictures and masks than a graphic takes are joined or named, not refused, and compared in time', async ({ page }) => {
@@ -354,7 +354,7 @@ test('more pictures and masks than a graphic takes are joined or named, not refu
   for (let i = 0; i < 11; i++) {
     const [x, y] = at(i), round: Ink = { d: `M${x} ${y + 30}A30 30 0 1 0 ${x + 60} ${y + 30}A30 30 0 1 0 ${x} ${y + 30}Z`, fill: '#1971c2' }, half: Ink = { d: outlineOf(box(x, y, 60, 30)), fill: '#fab005' }, chin: Ink = { d: outlineOf(box(x + 20, y + 36, 16, 16)), fill: '#12b886' };
     photos.push({ name: `Round ${i}`, ...await paint(page, [round]) }, { name: `Face ${i}`, ...await paint(page, [half]), clipping: true }, { name: `Chin ${i}`, ...await paint(page, [chin]), clipping: true });
-    ink.push(round, { ...half, within: round } as Ink, chin);
+    ink.push(round, { ...half, on: true } as Ink, chin);
   }
   const people = await convert(page, psd(photos, await paint(page, ink, { whole: true })));
   expect(people.refused).toBeUndefined();

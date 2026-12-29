@@ -14,7 +14,7 @@ initializeCanvas(
 
 /** One thing on the canvas: an outline (`out` cuts it), or a line of text in Inter. */
 export type Ink =
-  | { d: string; fill?: string; rule?: 'nonzero' | 'evenodd'; alpha?: number; out?: boolean; line?: { color: string; width: number }; /** Only what of it is inside this. */ within?: Ink }
+  | { d: string; fill?: string; rule?: 'nonzero' | 'evenodd'; alpha?: number; out?: boolean; line?: { color: string; width: number }; /** Only what of it is inside this. */ within?: Ink; /** Clipped to what is there already, which stays as see-through as it is. */ on?: true }
   | { text: string; x: number; y: number; size: number; weight?: number; fill?: string; align?: 'left' | 'center' | 'right' };
 
 type Placed = { left: number; top: number; right: number; bottom: number; imageData: PixelData };
@@ -44,7 +44,7 @@ export async function paint(page: Page, ink: Ink[], { whole = false, size = PSD_
         return;
       }
       pen.globalAlpha = one.alpha ?? 1;
-      pen.globalCompositeOperation = one.out ? 'destination-out' : 'source-over';
+      pen.globalCompositeOperation = one.out ? 'destination-out' : one.on ? 'source-atop' : 'source-over';
       pen.fill(new Path2D(one.d), one.rule ?? 'nonzero');
       if (one.line) { pen.strokeStyle = one.line.color; pen.lineWidth = one.line.width; pen.stroke(new Path2D(one.d)); }
       pen.globalAlpha = 1;
