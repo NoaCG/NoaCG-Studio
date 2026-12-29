@@ -255,6 +255,22 @@ test('no edit of a table puts the numbers of one person beside the name of anoth
     assert.deepEqual([await values(one), (await bench.view()).notice], [{ f0: 'Kim', f1: '1' }, notice]);
   }
   assert.doesNotMatch(fs.readFileSync(data, 'utf8'), /"(last|of)"/);
+  /** After `tables` stopped it, an agent changes the connection only, and each of `next` is read. */
+  const changed = async (tables, how, change, next) => {
+    await play(tables, how);
+    const [now] = Object.values(linked());
+    fs.writeFileSync(data, JSON.stringify({ [one]: { ...now, ...change } }));
+    const said = [];
+    for (const table of next) {
+      file(now.table, `${table.split('/').join('\n')}\n`);
+      await bench.own.refresh(now.table);
+      said.push(Object.values(await values(one)).join(' '));
+    }
+    return said;
+  };
+  assert.deepEqual(await changed(['#,Name,Role/1,Ana,1/2,Kim,0/3,Lee,0', '#,Name,Role/1,Lee,2/2,Kim,1/3,Bo,0'], {}, { row: { column: 'Name', value: 'Kim' } }, ['#,Name,Role/1,Lee,2/2,Bo,1', '#,Name,Role/1,Lee,2/2,Kim,1/3,Bo,1', '#,Name,Role/1,Lee,2/2,Kim,3/3,Bo,1']), ['Ana 1', 'Kim 1', 'Kim 3']);
+  assert.deepEqual(await changed(['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/2,Ben,10'], leader, { row: { column: 'Rank', value: '2' } }, ['Rank,Name,Role/1,Kim,14/2,Ben,10', 'Rank,Name,Role/1,Kim,14/2,Ben,12']), ['Ben 10', 'Ben 12']);
+  assert.deepEqual(await changed(['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Ana,9'], { ...leader, typed: { '#f0': 'ANA V.' } }, { columns: { f0: 'Name' } }, ['Rank,Name,Role/1,Ben,15/2,Ana,9', 'Rank,Name,Role/1,Ben,16/2,Ana,9']), ['ANA V. 10', 'ANA V. 10']);
   // A place can be written with letters.
   for (const [column, place] of [['Rank', '1st'], ['Lane', 'Lane A'], ['Country', 'FIN']]) {
     const [before, after] = ['Ana,10/2,Ben,8', 'Zoe,14/2,Ben,9'].map((rows) => `${column},Name,Role/${place},${rows}`);

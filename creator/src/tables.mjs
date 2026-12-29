@@ -320,9 +320,10 @@ export const meantBy = ({ row, cells, columns }) => JSON.stringify([row?.column,
  *  @returns {Record<string, string>|undefined} */
 export function gave(rows, about, link) {
   const { last, of } = link;
-  if (last && of === meantBy(link)) return last;
-  // Kept by an earlier Creator, without what it was for.
-  try { return valuesFrom(rows, about, link); } catch { return of ? undefined : last; }
+  // For another row than the one it was taken from, nobody knows: the graphic never took the table before.
+  if (last && of) return of === meantBy(link) ? last : undefined;
+  // Without `of` an earlier Creator kept it.
+  try { return valuesFrom(rows, about, link); } catch { return last; }
 }
 
 /** The name in the row that a connection without one means, by the table or as it was when the graphic last took something. */

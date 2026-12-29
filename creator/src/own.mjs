@@ -1030,13 +1030,14 @@ export class Own {
       const { folder, entry } = this.bench.graphic(graphic);
       const about = aboutPart(await graphicAbout(folder, entry), link, part);
       // Kept for as long as nothing is taken, and with it whom the graphic shows.
+      const showed = part.last;
       const had = gave(before, about, part);
       if (had) Object.assign(part, { last: had, of: meantBy(part) });
       from = nameIn(before, about, part);
       const held = await valuesOf(folder, entry);
       const { row, was, now: is, there } = followedRow(before, after, about, part, other);
       // Another one's numbers beside a name that was typed here would be on air as one.
-      const typed = was && Object.entries(had ?? {}).some(([field, value]) => same(value, was) && part.hand?.[field] === String(held[field] ?? '') && held[field] && held[field] !== value && !same(held[field], is));
+      const typed = was && Object.entries(had ?? showed ?? {}).some(([field, value]) => same(value, was) && part.hand?.[field] === String(held[field] ?? '') && held[field] && held[field] !== value && !same(held[field], is));
       if (typed || (was && Object.values(link.beside?.cells ?? {}).some((name) => same(name, was)))) throw new Error(`Its row shows ${is} now and not ${was}, and ${typed ? 'the name on it was typed by hand' : `another table gives it the values of ${was}`}. Choose a row again.`);
       const next = row ? { ...part, row } : part;
       const now = valuesFrom(after, about, next);
