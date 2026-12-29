@@ -572,7 +572,7 @@ cue is taken: a result to show later is typed into the cue or a results graphic.
 
 The operator takes the competitor's cue first, then starts the clock. Still give it a Reset button: the
 same time typed again moves nothing here either, so a second run on the same cue starts by Reset. One cue
-reused for everybody, an exported control page and another playout server need it too, and so does a clock that
+reused for everybody, the control page of a single graphic and another playout server need it too, and so does a clock that
 counts up and stops by itself without `data-stop-at`. The third part of the
 stamped value then names the cue too, `0:00~<cue>`: your code only keeps it.
 

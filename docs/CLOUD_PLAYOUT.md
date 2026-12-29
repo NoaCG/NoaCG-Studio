@@ -478,8 +478,15 @@ The page:
   taken is lost, and so is a stopped time from before the attribute was published. Only the cue taken last is remembered:
   going back to an earlier one starts that one over too. The page reads the attribute from the library copy, so a
   change of it needs publishing again. A Take that never lands leaves this page's monitor on the next cue's time
-  until a Reset, a Take of another cue that lands, or a reload; air is right. Exported pages take a
-  cue's own time as typed already (#4406) and send no `run`.
+  until a Reset, a Take of another cue that lands, or a reload; air is right. The exported
+  production controller keeps the cue in the value the same way and starts the clock over by the same rule, from
+  its own press's instant (#5123, `clockTakenBy`, `clockOwnTime`): its rows carry no `run`, a value that names no cue moves as it did
+  until the next Take, and while it still reads the log a Take goes as an Update does. A stopped clock there takes any
+  cue's own time as typed (#4406). "Own time" is what the cue's box shows: a clock
+  stopped at 0:18 and started again comes back at 0:18. The single-graphic panel does not follow these clocks: a press
+  there sends a value with no cue, so the controller's next Take moves as before, and Reset puts it right. PREVIEW stops the graphic's
+  match clock before it shows another cue's own time: a declared clock that listens to that Stop can stand still
+  there while it runs on air, and one that carries the attribute beside a match clock without it can count on there.
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from
