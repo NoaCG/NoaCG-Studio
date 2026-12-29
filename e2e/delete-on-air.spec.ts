@@ -309,6 +309,21 @@ test('a graphic up on a production that is not published goes without a question
   await expect(ask(page)).toHaveCount(0);
 });
 
+test('the cue that is up takes its graphic off, though the graphic keeps another cue (#5007)', async ({ page }) => {
+  await production(page, ['ALPHA']);
+  await rows(page).first().getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(rows(page)).toHaveCount(3);
+  await rows(page).first().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(rows(page).first()).toHaveClass(/up-here/);
+  await page.keyboard.press('Delete');
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId('production-page').locator('.pd-cue.up-here')).toHaveCount(0);
+  await expect(page.getByTestId('production-page').getByText('nothing on air')).toBeVisible();
+});
+
 test('the question and both answers are in view with a long name and a note, on a phone too', async ({ page }, info) => {
   await production(page, [LONG]);
   await take(page, 'Closing');

@@ -5,7 +5,7 @@
 // imports (scripts/removal-run.test.mjs).
 
 import { PRESS_DRAW_MS } from './panelFeedback.ts';
-import { answerStands, askedOf, mayWrite, nowSeen, removalCues, removalGrew, removalLeaves, stillUp, type Leaves, type Removal, type RemovalAir, type RemovalAsk } from './removalAir.ts';
+import { answerStands, askedOf, keepsCue, mayWrite, nowSeen, removalCues, removalGrew, removalLeaves, stillUp, whichOf, type Leaves, type Removal, type RemovalAir, type RemovalAsk } from './removalAir.ts';
 
 /** How long the last Outs of a "remove anyway" may take before the cues go regardless. */
 export const LAST_OUT_MS = 3000;
@@ -14,8 +14,9 @@ export interface RemovalIo {
   showId: string;
   /** The page's live state over the rundown as saved. */
   air: () => RemovalAir;
-  /** One Out. False when it did not go through. */
-  out: (l: Leaves) => Promise<boolean>;
+  /** One Out. False when it did not go through. `only`: a graphic's, while this cue holds it; true with
+   *  nothing sent when a cue that stays holds it by now. */
+  out: (l: Leaves, only?: string) => Promise<boolean>;
   wait: (ms: number) => Promise<void>;
   /** Put a question, or take the standing one away. */
   ask: (next: RemovalAsk | null) => void;
@@ -36,6 +37,12 @@ export function removalRun(io: RemovalIo) {
     if (held) await again(removal, true);
   };
 
+  /** One Out, judged as it is sent: the Outs before it took their time (#5007). */
+  const send = async (removal: Removal, l: Leaves): Promise<boolean> => {
+    if (l.graphic === undefined || !keepsCue(removal, l.graphic, io.air())) return io.out(l);
+    return l.row === undefined ? true : io.out(l, l.row);
+  };
+
   /** Off air first, then the write. An Out the question was about that did not go through keeps the
    *  cues: with its row gone, nothing would show what is still up. */
   const offThenWrite = async (removal: Removal, leaves: readonly Leaves[]): Promise<void> => {
@@ -46,7 +53,7 @@ export function removalRun(io: RemovalIo) {
       // It went without a question because no viewer saw it. The Outs before it took their time, and an
       // OBS scene can have come on program meanwhile.
       if (nowSeen(l, removal, io.air())) { turned = true; continue; }
-      const off = await io.out(l);
+      const off = await send(removal, l);
       if (!off && l.how !== 'quiet') missed.push(l);
     }
     // With what could not be seen either, which the answer has to cover too.
@@ -96,9 +103,11 @@ export function removalRun(io: RemovalIo) {
     io.ask(null);
     if (!missed) return offThenWrite(removal, leaves);
     // Removed whatever comes of it: the Outs go once more, before the write, since a vMix clip is only
-    // cut while its cue is saved, and with a bound, since the server may never answer.
+    // cut while its cue is saved, and with a bound, since the server may never answer. Each as it reads now:
+    // another of the removed cues may be the one that is up.
+    const current = new Map(leaves.map((l) => [whichOf(l), l]));
     await Promise.race([
-      Promise.all(named.filter((l) => l.how !== 'unseen').map((l) => io.out(l).catch(() => false))),
+      Promise.all(named.filter((l) => l.how !== 'unseen').map((l) => send(removal, current.get(whichOf(l)) ?? l).catch(() => false))),
       io.wait(LAST_OUT_MS),
     ]);
     const now = io.air();

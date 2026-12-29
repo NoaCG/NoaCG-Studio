@@ -15,10 +15,10 @@ const obsSlot = { adapter: 'obs', scene: 'Break', source: 'Logo' };
 
 /** A published show: a strap, a bug, a CasparCG clip on air and an OBS source on in a scene that is not on
  *  program. `log` holds what the delete did. `during` runs while an Out or a wait is under way. */
-function show({ during = {}, fails = [], hang = false } = {}) {
+function show({ during = {}, fails = [], hang = false, more = [] } = {}) {
   const log = [];
   const state = {
-    cues: [cue('strap-1', 'strap', 'Anna'), cue('bug-1', 'bug', 'Bug'), cue('clip-1', 'clip', 'Intro', { source: 'playout' }), cue('obs-1', 'obs', 'Break logo', { source: 'playout' })],
+    cues: [cue('strap-1', 'strap', 'Anna'), cue('bug-1', 'bug', 'Bug'), cue('clip-1', 'clip', 'Intro', { source: 'playout' }), cue('obs-1', 'obs', 'Break logo', { source: 'playout' }), ...more],
     items: [
       { id: 'clip', adapter: 'casparcg', kind: 'media', name: 'INTRO', layer: 10 },
       { id: 'obs', adapter: 'obs', kind: 'source', name: 'LOGO' },
@@ -37,9 +37,11 @@ function show({ during = {}, fails = [], hang = false } = {}) {
   const run = removalRun({
     showId: 's',
     air: () => ({ ...state }),
-    out: async (l) => {
+    out: async (l, only) => {
       const key = l.graphic ?? l.cue.id;
-      log.push(`out ${key}`);
+      // The page's own judgement: a cue that stays and holds the graphic by now is left on.
+      if (only && state.liveCue[l.graphic] !== only) return log.push(`left on ${state.liveCue[l.graphic]}`) > 0;
+      log.push(`out ${key}${only ? ` for ${only}` : ''}`);
       if (hang) return new Promise(() => {});
       await step(key);
       if (fails.includes(key)) return false;
@@ -152,4 +154,49 @@ test('a cue added to a graphic while its delete waits is not taken with it unask
   s.state.liveCue = {};
   await s.yes();
   assert.deepEqual(s.log, ['ask Anna', 'ask ']);
+});
+
+const ben = cue('strap-2', 'strap', 'Ben');
+const benUp = (state) => { state.liveCue = { ...state.liveCue, Strap: 'strap-2' }; };
+
+test('the cue that is up goes with an Out of its own, though its graphic keeps another (#5007)', async () => {
+  const s = show({ more: [ben] });
+  s.state.liveCue = { Strap: 'strap-1' };
+  await s.run.remove({ cueIds: ['strap-2'] });
+  assert.deepEqual(s.log, ['write strap-2'], 'the other one goes unasked');
+  s.state.cues = [...s.state.cues, ben];
+  await s.run.remove({ cueIds: ['strap-1'] });
+  await s.yes();
+  assert.deepEqual(s.log.slice(1), ['ask Anna', 'out Strap for strap-1', 'write strap-1']);
+  // Both of them: the whole graphic leaves, whichever is up.
+  const all = show({ more: [ben] });
+  all.state.liveCue = { Strap: 'strap-1' };
+  await all.run.remove({ cueIds: ['strap-1', 'strap-2'] });
+  await all.yes();
+  assert.deepEqual(all.log, ['ask Anna', 'out Strap', 'write strap-1,strap-2']);
+});
+
+test('a cue that stays and was taken meanwhile is never taken off (#5007)', async () => {
+  // While the question is open.
+  const s = show({ more: [ben] });
+  s.state.liveCue = { Strap: 'strap-1' };
+  await s.run.remove({ cueIds: ['strap-1'] });
+  benUp(s.state);
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Anna', 'write strap-1']);
+  // While an Out before it is on its way.
+  const later = show({ more: [ben], during: { Bug: benUp } });
+  later.state.cues.sort((a, b) => a.id.localeCompare(b.id));
+  later.state.liveCue = { Bug: 'bug-1', Strap: 'strap-1' };
+  await later.run.remove({ cueIds: ['bug-1', 'strap-1'] });
+  await later.yes();
+  assert.deepEqual(later.log, ['ask Bug,Anna', 'out Bug', 'left on strap-2', 'write bug-1,strap-1']);
+  // Between an Out that did not go through and "remove anyway".
+  const missed = show({ more: [ben], fails: ['Strap'] });
+  missed.state.liveCue = { Strap: 'strap-1' };
+  await missed.run.remove({ cueIds: ['strap-1'] });
+  await missed.yes();
+  benUp(missed.state);
+  await missed.yes();
+  assert.deepEqual(missed.log.filter((l) => l !== `wait ${LAST_OUT_MS}`), ['ask Anna', 'out Strap for strap-1', 'ask Anna missed', 'left on strap-2', 'write strap-1']);
 });
