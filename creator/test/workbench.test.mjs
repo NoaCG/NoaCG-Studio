@@ -926,7 +926,7 @@ test('the agent hears of an empty canvas, and which graphic is on the picture, a
   const count = (words) => heard().split(words).length - 1;
   const first = bench.send('Think longer', [], false, { on: 'strap' });
   await until(async () => (await bench.view()).state === 'working');
-  await bench.send('The results', [], false, { fresh: true });
+  await bench.send('The results', [], false, { fresh: true, on: 'strap' });
   await bench.send('Hello', [], false, { on: 'gone' });
   assert.deepEqual((await bench.view()).later.map(({ fresh }) => fresh), [true, undefined]);
   await answerAll(first);
@@ -936,6 +936,8 @@ test('the agent hears of an empty canvas, and which graphic is on the picture, a
   assert.equal(count('opened an empty canvas'), 1);
   const { entries, graphics } = await bench.view();
   assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ fresh }) => fresh), [undefined, true, undefined]);
+  // "Try again" means the same graphic.
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ on }) => on), [undefined, 'strap', undefined]);
   assert.deepEqual(graphics.map(({ name }) => name), ['reporter', 'results', 'strap']);
   // Parts that somebody points at say it better.
   await answerAll(bench.send('Hello', [{ graphic: 'strap', selector: '#f0', text: 'Maya' }], false, { on: 'strap' }));

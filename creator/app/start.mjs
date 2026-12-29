@@ -75,7 +75,9 @@ export async function start(options = {}) {
   await app.whenReady();
   inStartMenu();
   // A developer starts it in a terminal, which has them already.
-  const ready = app.isPackaged ? findPath().catch(() => {}) : null;
+  let finding = null;
+  const folders = () => (finding ??= app.isPackaged ? findPath().catch(() => {}).finally(() => { finding = null; }) : null);
+  const ready = folders();
 
   // In memory: what a graphic's own pages store is gone when Creator closes.
   const own = session.fromPartition('creator');
@@ -231,7 +233,8 @@ export async function start(options = {}) {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
       if (!canceled) { await bench.projects.moved(String(id), filePaths[0]); await bench.open(String(id)); }
     },
-    agents: () => bench.findAgents(),
+    // An agent that was installed just now can stand in a folder that is new too.
+    agents: async () => { await folders(); await bench.findAgents(); },
     agent: (id) => bench.pickAgent(String(id)),
     models: () => bench.askModels(),
     model: (value) => bench.pickModel(String(value)),

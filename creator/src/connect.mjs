@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { hasPart } from './part.mjs';
-import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary, packageVersion, PAID } from './agents.mjs';
+import { agentEnv, AS_NODE, findAgent, fits, hasKey, launch, noacgEntry, noLibrary, packageVersion, PAID, readVersion } from './agents.mjs';
 import { AgentSession } from './session.mjs';
 
 /** What a person reads before they get it: where it comes from and whose terms it has. */
@@ -72,7 +72,8 @@ export async function signIn(agent, { way = 0, platform = process.platform, file
   if (!['win32', 'darwin'].includes(platform)) throw new Error(agent.signIn);
   const program = file ?? (await look(agent)).file;
   if (!program) throw new Error(`${agent.program ?? agent.name} is not installed. ${agent.install}`);
-  const { args } = agent.ways[way] ?? agent.ways[0];
+  const { args: now, since, before } = agent.ways[way] ?? agent.ways[0];
+  const args = since && fits({ minVersion: since }, await readVersion(program)) === 'older' ? before : now;
   if (platform === 'darwin') return signInOnMac(agent, args, program, open);
   const { env } = agentEnv();
   // By its name, from its own folder: the path to it can hold signs that mean something in a command.

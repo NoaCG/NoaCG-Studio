@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
-import { askShell, findPath } from '../src/shell-path.mjs';
+import { askShell, askWindows, findPath } from '../src/shell-path.mjs';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
 import { hasBrowser, inWords, noacg, wentWrong } from '../src/check.mjs';
@@ -210,6 +210,21 @@ test('the folders of the person\'s own shell are found, also from a desktop star
   const bare = { PATH: '/usr/bin', SHELL: '/bin/false' };
   await findPath(bare, { platform: 'darwin' });
   assert.equal(bare.PATH, '/usr/bin:/opt/homebrew/bin:/usr/local/bin');
+});
+
+test('on Windows the folders that an installer added since the start are found', async () => {
+  const env = { SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\Anna', Path: 'C:\\Windows;C:\\Tools' };
+  const asked = [];
+  const run = (file, [, key], _options, done) => {
+    asked.push(file);
+    done(null, `\r\n${key}\r\n    Path    REG_EXPAND_SZ    ${key.startsWith('HKCU') ? '%userprofile%\\new agent\\bin;relative;;c:\\tools' : '%SystemRoot%;D:\\All'}\r\n\r\n`);
+  };
+  await findPath(env, { platform: 'win32', windows: (now) => askWindows(now, run) });
+  assert.equal(env.Path, 'C:\\Windows;C:\\Tools;D:\\All;C:\\Users\\Anna\\new agent\\bin');
+  assert.deepEqual([...new Set(asked)], ['C:\\Windows\\System32\\reg.exe']);
+  // Without an answer it stays as it was.
+  await findPath(env, { platform: 'win32', windows: (now) => askWindows(now, (_file, _args, _options, done) => done(new Error('no'), '')) });
+  assert.equal(env.Path.split(';').length, 4);
 });
 
 test('a Windows batch file is started through the command shell', () => {

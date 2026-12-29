@@ -30,6 +30,6 @@
 #studio .files { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 #studio .files button { width: 100%; margin-top: 8px; justify-content: flex-start; text-align: left; white-space: normal; }
 #studio .files small { display: block; color: var(--dim); font-weight: 400; }
-#openstudio { width: 100%; margin-bottom: 12px; }
+#openstudio { width: 100%; margin-top: 12px; }
 #signed:not(:empty) { margin-bottom: 10px; }
 #saved:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; }

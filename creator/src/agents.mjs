@@ -63,6 +63,8 @@ export const AGENTS = {
   codex: {
     id: 'codex',
     name: 'Codex',
+    // Its desktop app alone is not enough.
+    program: 'Codex for the terminal',
     command: 'codex',
     minVersion: '0.179.0',
     mode: 'read-only',
@@ -93,6 +95,7 @@ export const AGENTS = {
   antigravity: {
     id: 'antigravity',
     name: 'Antigravity',
+    program: 'Antigravity for the terminal',
     command: 'agy',
     minVersion: '1.5.0',
     mode: 'default',
@@ -106,8 +109,10 @@ export const AGENTS = {
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     get: { win32: 'irm https://antigravity.google/cli/install.ps1 | iex', other: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' },
     update: 'agy update',
-    signIn: 'Open a terminal and run "agy acp --login".',
-    ways: [{ name: 'Sign in', args: ['acp', '--login'], is: true }],
+    signIn: 'Open a terminal and run "agy login".',
+    // It opens the browser by itself, for every kind of Google account. The older one takes a code from the page, and
+    // only personal accounts.
+    ways: [{ name: 'Sign in', args: ['login'], since: '1.5.28', before: ['acp', '--login'], is: true }],
     // It says it with its exit code alone, and an older one could take this for a wish to sign in.
     signedIn: { args: ['login', '--status'], since: '1.5.28' },
     // Each conversation has a folder of its own in it. The others belong to other work of the person.

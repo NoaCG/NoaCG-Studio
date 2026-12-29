@@ -675,11 +675,13 @@ Three versions and upright video worked. The repairs after it:
     it are gone. A graphic that was removed and made again under the same name gets its words back.
 - **Getting an agent (29 December).** "Install" opens the steps for this computer: where to paste, the line that the
   makers publish for their own program, with "Copy", and what comes after it. Creator runs nothing itself. It also looks in
-  the folders where those installers put their programs, because a program that is open already does not hear of a new
-  PATH. Without Google Chrome and Microsoft Edge the first screen says that one of them is needed. In a project without
+  the folders where those installers put their programs, and "Look again" asks the computer for its folders afresh,
+  because a program that is open already does not hear of a new PATH. The rows of Codex and Antigravity ask for the
+  program for the terminal: their desktop apps do not bring it. Antigravity signs in with "agy login", which opens the
+  browser itself and takes work accounts too; a version before 1.5.28 gets the older way with a code. Without Google Chrome and Microsoft Edge the first screen says that one of them is needed. In a project without
   an agent the chat has one sentence and one button.
 - **The way to OBS (29 December).** "Open in Studio" opens the rundown with the playout panel and its OBS steps open, where
-  "Publish" and the link are (`#/production/<id>/obs`). It publishes nothing. A reload shows the page as ever.
+  "Publish" and the link are (`#/production/<id>/obs`). Its button stands right below "Added". It publishes nothing. A reload shows the page as ever.
 - **A plain set to start from (28 December).** Agents still design freely and never build from templates. For a person who
   only needs names and a title there is Basics: eight graphics that lie in Creator itself and need no internet. The very
   first start opens them as a finished show, which is an ordinary project. A color or a typeface is chosen for the whole
