@@ -1066,8 +1066,9 @@ changes close it:
 - **The studio unpublishes on delete** (`ProductionsSection.tsx`): a published production's delete
   confirm reads "Delete and unpublish?", and the publication goes before the tombstone. The delete is
   refused only while an output is open: one that reported in the last 7.5 minutes, by the server's
-  clock, read at the press (`unpublishForDelete`, #4405). Nobody unpublishes first, and a graphic
-  left on with no output open does not hold it, unlike "Stop publishing" below. Deleting a team takes
+  clock, read at the press (`unpublishForDelete`, #4405). The refusal points to "Stop publishing" below,
+  which takes the graphics off first. Nobody unpublishes first, and a graphic left on with no output
+  open does not hold it. Deleting a team takes
   its productions with it, so it is refused while an output of any of them is open; their publications are left to the sweep. In a
   browser that is offline, or signed out, a personal production goes with nothing asked, and its
   publication is left to the sweep too.
@@ -1094,29 +1095,46 @@ so the productions list now helps without taking anything down by itself:
   slug back, so a synced record cannot tell a stop on one device from a republish on another.
 - **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
   reminder, no prompt.
-- **Stop publishing**, in the card's menu wherever Delete is offered, removes the publication and
-  keeps the addresses, so the next publish gets the same four links. In a team, only its owner may
-  (0054). Everything it judges is read from the server at the press (#4387):
+- **Stop publishing**, in the card's menu wherever Delete is offered and in the ⋯ beside Publish on the
+  production page (#5031), removes the publication and keeps the addresses, so the next publish gets the
+  same four links. The audience's questions and votes and the live data go with the row, and the data
+  address changes. In a team, only its owner may (0054).
 
-  | The server says | The press |
-  | --- | --- |
-  | No output has reported for a day, and nothing is on air | Stops at once |
-  | An output reported in the last 7.5 minutes | Refused: possible once every output has been closed for 8 minutes |
-  | The last report is minutes to a day old, and a graphic is on air | Refused: possible once every graphic is off, or a day after the last report |
-  | The last report is minutes to a day old, and the server gives no time | Refused: minutes are never judged by the browser's clock |
-  | Anything else: nothing on air, no way to tell, no report since the publish, or a graphic still on after a day | Asks, with "Stop anyway" |
+  **It always asks, and then does what was chosen** (#5041). No output and no graphic on air refuses it.
+  `src/control/stopFlow.ts` is the order of steps, `publishedUse.ts` the words and rules, and
+  `publishedTidy.ts` the server:
 
-  "On air" is any layer with a cue in `live_cue` or any head with `on`, both from
-  `control_show_resolve`. It cannot be told when that read fails, or when an output's report (`live`)
-  names a graphic the heads say nothing about: a republish starts the heads empty while an output can
-  keep its picture. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record, and
-  stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
-  the last report and says that an output that lost its connection can still show a graphic: it does
-  not report, and nothing here can know. "Stop anyway" reads everything again, and puts the new
-  question if the answer now reads differently. The delete names the heartbeat it was decided on, so an output that reports in
-  between keeps its publication. 7.5 minutes and not 5, because an output with no command for a day
-  reports only every 5 minutes (`src/output/checkin.ts`).
-  (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
+  1. *The question* says what is on air by name, that it leaves the air, whether an output is open and when
+     it last reported, and what stops working. With something on air, "Keep published" stands out. What an
+     output alone reports, with no word of it from the heads (a republish starts them empty), is said as "may
+     still show". The production page also names what keeps playing on a playout server.
+  2. *Off air.* A yes sends an ordinary Out for each graphic, scene graphics included, under a sender of its
+     own, with the message that ends other pages' folders. They are tried for 10 s and never after it, and
+     name the log they belong to (`epoch` with `held`), so the server refuses them on a later publication,
+     which has the same address. Nothing goes to a CasparCG, vMix, OBS or OGraf server. The production page first ends what it may still send.
+  3. *The output's time.* With an output open, at least 3 s, and until one reports that it has run each Out
+     (`state.run`), at most 35 s: one whose live connection is blocked reads the log every 30 s. After that
+     the stop goes on, and the page says that no output confirmed. With several outputs open, the first
+     answers for all: one beside it with its live connection blocked can keep its picture.
+  4. *The stop.* `control_show_stop` (migration 0207) locks the show and its head, and in one step answers
+     that a graphic is on air or removes the publication, so no Take gets in between. It is given the
+     `created_at` that the page read, so it never stops a later publication.
+
+  A yes covers the graphics it named. One of them back on air is taken off once more; any other is a new
+  question. When the Outs do not land, or a graphic keeps coming back, the person may stop without taking
+  it off, so nothing blocks the stop for good. A tab closed between the steps leaves the production off
+  air and still published. An answer that was lost is looked up. On a server without 0207 the page reads
+  the heads again and deletes the row with the heartbeat it read; a Take in that moment is not seen.
+
+  "On air" is any layer with a cue in `live_cue` or any head with `on`, both from `control_show_resolve`.
+  An output that is offline during the stop keeps its picture, and nothing here can know: the question says
+  to publish again and press All out. An output is open when it reported in the last 7.5 minutes by the
+  server's clock (`at` from `control_cue_arms_for`); not 5, because one with no command for a day reports
+  only every 5 minutes (`src/output/checkin.ts`).
+
+  A page clears its marks, PROGRAM and timed cues once it knows: here at once, on another device when that
+  page next looks at the cloud. A publish that was on its way on another page normally does not bring the
+  production back.
 
 **When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic
 DORMANCY rule: unpublish after a long stretch with no renderer heartbeat and no operator command,
