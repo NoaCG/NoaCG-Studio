@@ -394,7 +394,8 @@ interface SendDebts {
   heard(items: readonly { graphic: string; msg?: unknown }[]): ((shown: string | null) => string | null) | null;
   /** How many graphics are still owed: a failed send of theirs that nothing has settled yet. */
   owed(): number;
-  /** The graphics of which a Take is owed: one may be up although no mark says so, so its Out is offered. */
+  /** The graphics of which a Take is owed: PROGRAM shows it and no mark says that it is up, but it may be, so
+   *  its Out is offered. One the server refused counts too: its Out clears this monitor. */
   owedTakes(): string[];
   /** Whether a later press of this page that REPLACES the graphic already landed on every graphic
    *  this failure carries (or its own row came back): then it is paid, and ends quietly (#2655

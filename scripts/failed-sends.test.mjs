@@ -452,6 +452,11 @@ test('a press that left nothing on air and nothing here is not owed; its notice 
   assert.deepEqual(debts.owedTakes(), ['g']);
   debts.landed([{ graphic: 'g', msg: { t: 'stop' } }], 9);
   assert.deepEqual(debts.owedTakes(), []);
+  // Refused by the server: this monitor still shows it, so its Out stays offered until one lands or its row comes.
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'k' } }], 'refused', 10);
+  assert.deepEqual(debts.owedTakes(), ['g']);
+  debts.heard([{ graphic: 'g', msg: { t: 'play', oid: 'k' } }]);
+  assert.deepEqual(debts.owedTakes(), []);
 });
 
 test('R7: a failed Update is paid by a later landed Update of its graphic, as today', () => {

@@ -751,8 +751,10 @@ connection returns, and the status does not say "not confirmed" for it.
   such a press is heard, it has landed, and a later dropped press is taken back as usual.
 - Known limit: a Take whose place on screen is still being measured when another Take of the graphic is
   pressed and dropped goes back to its place before the measurement, on this monitor only.
-- While such a Take is not settled, Out goes on its graphic though no mark says that it is up
-  (`failedSends.ts` `owedTakes`): pressed without a connection, it is sent when the connection returns.
+- While a Take is owed, Out goes on its graphic though no mark says that it is up (`failedSends.ts`
+  `owedTakes`): it may be on air, and pressed without a connection the Out is sent when it returns. That
+  holds for every failed Take PROGRAM still shows, one the server refused too, where Out clears this
+  monitor. It ends with the Take's own row, or a Take or Out of the graphic from this page that lands.
   A held folder's Out does not follow this; All out is always there.
 - A graphic held for typed data this build cannot read is left as it is.
 
