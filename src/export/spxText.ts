@@ -52,7 +52,7 @@
 // graphics that calculate take a comma for a thousand's mark. The graphic's example and the values a
 // production's cues hold air as they stand until somebody types. Only on a page SPX has played an item
 // on: SPX's Update sends no `epochID`, so one item is enough to know the page is SPX's. In every
-// template, for a figure holds no markup.
+// template: a figure holds no markup, and the text around one stays as SPX sent it.
 //
 // Every SPX-layout package carries it, and so does the CasparCG single file, whose guide says how
 // to play it from SPX. It is always its own script tag at the end of the body, never part of the
@@ -89,10 +89,10 @@ export const SPX_TYPED_JS = `var spxTyped = (function () {
   }
   var plainNumber = ${String(numberText)};
   function figure(value, kept) {
-    if (typeof value !== 'string' || kept.indexOf(value) !== -1) return value;
+    if (typeof value !== 'string' || kept.indexOf(asTyped(value)) !== -1) return value;
     var plain = plainNumber(value);
     if (plain !== null) return plain;
-    var figures = value.match(/\\d(?:[\\d.,]|[ \\u00a0\\u202f](?=\\d{3}(?!\\d)))*/g);
+    var figures = value.match(/\\d(?:[.,]?\\d|[ \\u00a0\\u202f]\\d{3}(?!\\d))*/g);
     if (!figures || figures.length !== 1 || !/,\\d+$/.test(figures[0])) return value;
     plain = plainNumber(figures[0]);
     return plain !== null && plain.indexOf('.') !== -1 ? value.replace(figures[0], plain) : value;

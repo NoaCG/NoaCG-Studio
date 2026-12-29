@@ -358,7 +358,7 @@ const FIGURES = [
   // Two readings, no figure, or more than one: as typed.
   ['1,234', '1,234'], ['DNF', 'DNF'], ['3,5 / 4,5', '3,5 / 4,5'], ['1,234 votes', '1,234 votes'], ['2,345,678 votes', '2,345,678 votes'], ['12:30', '12:30'],
   // One figure among other text: a graphic that calculates would read its comma as a thousand's mark.
-  ['52,3 pts', '52.3 pts'], ['€52,3', '€52.3'], ['1 234,5 pts', '1234.5 pts'], ['52.3 pts', '52.3 pts'],
+  ['52,3 pts', '52.3 pts'], ['€52,3', '€52.3'], ['1 234,5 pts', '1234.5 pts'], ['52.3 pts', '52.3 pts'], ['52,3.', '52.3.'], ['52,3, up', '52.3, up'],
 ];
 const FOREIGN = 'var seen; function update(data) { seen = JSON.parse(data); }';
 /** The script of a package over a page of its own, as SPX plays an item on it. */
@@ -400,6 +400,10 @@ test('a template with its own writer gets the figure, and nothing else changes f
   const { context, spxUpdate } = played(SHARE, { templateJs: FOREIGN });
   spxUpdate({ f0: '52,3', f1: 'A & B', epochID: '1' });
   assert.deepEqual({ ...context.seen }, { f0: '52.3', f1: 'A &amp; B', epochID: '1' });
+  // Its example airs as it stands, however SPX escapes the text around the figure.
+  const own = played([{ field: 'f0', ftype: 'number', value: '52,3 & up' }], { templateJs: FOREIGN });
+  own.spxUpdate({ f0: '52,3 & up', epochID: '1' });
+  assert.equal(own.context.seen.f0, '52,3 &amp; up');
   spxUpdate({ f1: 'A', epochID: '1' });
   assert.deepEqual({ ...context.seen }, { f1: 'A', epochID: '1' });
   spxUpdate({ f0: 'undefined', epochID: '1' });

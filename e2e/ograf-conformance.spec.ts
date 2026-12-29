@@ -793,6 +793,30 @@ test('values SPX 1.4.1 escaped reach the graphic as typed, and values from any o
   expect(result.other).toEqual({ caption: loaded.f0, logo: `${mark.origin}/images/Q&amp;A.png` });
 });
 
+test('a figure typed in SPX is read by the OGraf graphic, and one from any other host is as sent', async ({ page }) => {
+  // Issue #4945: SPX draws the number as a text field, so 52,3 arrives as typed.
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const [score] = await serveCatalogPackages(page, ['House Scorebug']);
+  await spxLikeHost(page, score.origin, SPX_RENDERER_RULES);
+  const result = await page.evaluate(async (origin) => {
+    type Driver = HTMLElement & { load(p: unknown): Promise<unknown>; updateAction(p: unknown): Promise<unknown> };
+    const mod = await import(`${origin}/graphic.mjs`);
+    customElements.define('spx-figure-under-test', mod.default);
+    const shown = async (load: Record<string, unknown>) => {
+      const el = document.createElement('spx-figure-under-test') as Driver;
+      document.getElementById('div1')!.appendChild(el);
+      await el.load({ renderType: 'realtime', data: { f1: '52,3' }, ...load });
+      const read = () => graphicBody(el).querySelector('#f1')!.textContent;
+      const first = read();
+      await el.updateAction({ data: { f1: '1 234,5' } });
+      return [first, read()];
+    };
+    return { spx: await shown({ rundownData: { fields: [] } }), other: await shown({}) };
+  }, score.origin);
+  expect(result).toEqual({ spx: ['52.3', '1234.5'], other: ['52,3', '1 234,5'] });
+});
+
 test('an OGraf number whose default is 0 is not taken for emptied, because SPX leaves an untouched 0 out too', async ({ page }) => {
   // SPX reads an OGraf default as `prop.default || ''` (issue #4935). A default that is not a
   // number is written to the manifest as 0.
