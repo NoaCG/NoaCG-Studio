@@ -74,8 +74,11 @@ export interface TakeTurned {
   /** This page's operator edited the held folder's list to this one, or gave that up (null). The change to
    *  exactly this list is theirs, whenever it is drawn: a store's own announcement can draw it first. */
   edited: (list: FolderList) => void;
+  /** The cursor went to `target` by itself, since the row it was on was removed (#5014): a press meant for
+   *  that row is held too, though the button now stands for another. */
+  moved: (target: string) => void;
   /** What a press of `target` made at `at` (an event's timeStamp) would answer wrongly, else null. */
-  held: (target: string, at: number) => 'on' | 'off' | 'step' | null;
+  held: (target: string, at: number) => 'on' | 'off' | 'step' | 'moved' | null;
 }
 
 export function takeTurned(now: () => number, times = TURN_TIMES): TakeTurned {
@@ -83,6 +86,8 @@ export function takeTurned(now: () => number, times = TURN_TIMES): TakeTurned {
   let turnedAt: number | null = null;
   let own: { at: number; to: 'on' | 'off'; ms: number } | null = null;
   let editing: FolderList = null;
+  let jumpTo: string | null = null;
+  let jumped = false;
   /** The same next cue with fewer graphics to take off: one went off meanwhile, and a press does what it did.
    *  No turn of its own, and a hold already running stays. */
   const lessToTakeOff = (was: TakeMeaning, is: TakeMeaning): boolean => {
@@ -100,18 +105,26 @@ export function takeTurned(now: () => number, times = TURN_TIMES): TakeTurned {
       const edit = same && was.list !== list && list !== null && editing === list;
       if (!same || was.list !== list) editing = null;
       if (same && was.meaning === meaning) return;
-      if (!same) own = null;
+      const jump = !same && target !== null && jumpTo === target;
+      if (!same) { own = null; jumpTo = null; }
       if (same && lessToTakeOff(was.meaning, meaning)) return;
       const stepped = meaning !== 'on' && meaning !== 'off';
       const mine = edit || (own !== null && now() - own.at < (stepped ? times.own : own.ms) && (stepped || own.to === meaning));
       if (mine && !stepped) own = null;
-      turnedAt = same && !mine ? now() : null;
+      jumped = jump;
+      turnedAt = jump || (same && !mine) ? now() : null;
     },
     asked: (to) => { own = { at: now(), to, ms: times.own }; },
     ended: () => { own = { at: now(), to: 'off', ms: times.ownEnd }; },
     edited: (list) => { editing = drawn !== null && drawn.list === list ? null : list; },
+    moved: (target) => {
+      if (drawn === null || drawn.target !== target) { jumpTo = target; return; }
+      turnedAt = now();
+      jumped = true;
+    },
     held: (target, at) => {
       if (turnedAt === null || drawn === null || drawn.target !== target || at >= turnedAt + times.hold) return null;
+      if (jumped) return 'moved';
       return drawn.meaning === 'on' || drawn.meaning === 'off' ? drawn.meaning : 'step';
     },
   };
@@ -142,7 +155,8 @@ export function endsCard(main: EndingGroup, cur: string | undefined, event: stri
 }
 
 /** Why the press did nothing, and what to press instead. */
-export function turnedNote(name: string, now: 'on' | 'off' | 'step'): string {
+export function turnedNote(name: string, now: 'on' | 'off' | 'step' | 'moved'): string {
+  if (now === 'moved') return `The row you had selected was just removed, so ${name} is selected now and that press did nothing. Press again to use it.`;
   if (now === 'on') return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
   // Says what the button did, not that it left air: a Take that was dropped turns it back too, and never aired.
   if (now === 'off') return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;

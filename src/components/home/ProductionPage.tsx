@@ -162,6 +162,7 @@ import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
+import { rowAfter, type HeldRow } from '../../control/heldRow';
 import { folderListOf, leadsButton, takeMeaning, takeTurned, type TakeParty } from '../../control/takeTurned';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
@@ -2291,6 +2292,22 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // Take check, SPACE's decision, Re-take, Update, Next, the editor, the ⚡ actions - stands down by
   // the null path the empty rundown already proves.
   const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? cues[0] ?? null);
+  /** The row the cursor is on, or the one behind a held folder: removed by somebody else while its graphic
+   *  is up, the cursor stays on that graphic, so Out still reaches it (control/heldRow.ts). */
+  const heldRow = useRef<{ showId: string; row: HeldRow } | null>(null);
+  useLayoutEffect(() => {
+    if (!show) return;
+    const was = heldRow.current;
+    const at = Math.max(0, cues.findIndex((c) => c.id === selectedCueId));
+    const now = cues[at];
+    heldRow.current = now ? { showId: show.id, row: { id: now.id, sourceId: now.sourceId, at } } : null;
+    if (!was || was.showId !== show.id || cues.some((c) => c.id === was.row.id)) return;
+    const graphic = graphicByPoolId.get(was.row.sourceId)?.name;
+    const next = graphic ? rowAfter(was.row, cues, session.air.get().liveCue[graphic]) : null;
+    if (next && next !== selectedCueId) setSelectedCueId(next);
+    const to = next ?? now?.id;
+    if (to && !selectedFolder) turned.moved(to);
+  }, [show, cues, selectedCueId, selectedFolder, graphicByPoolId, session, turned]);
   /** Only whether the SELECTED cue's Take is out (control/serverTaking.ts): another cue's renders nothing here. */
   const selectedTaking = useSyncExternalStore(serverTakes.part.subscribe, () => !!selectedCue && serverTakes.has(selectedCue.id));
   /** Where the keyboard stands: the held header, or the row showing the selected cue - its folder's

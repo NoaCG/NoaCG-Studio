@@ -1,4 +1,4 @@
-// covers: src/components/home/rowClick.ts, src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
+// covers: src/control/heldRow.ts, src/components/home/rowClick.ts, src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/{OscCueEditor,LockedCuesDialog}.tsx, src/control/oscSend.ts, src/model/controlCue.ts
@@ -1454,6 +1454,35 @@ test('a click on a row beside its buttons selects it, so SPACE acts on the row t
   await page.getByTestId('rundown-find-match').locator('.pd-cue-no').click();
   await expect(page.getByTestId('rundown-find')).toHaveValue('');
   await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
+});
+
+test('the held row removed elsewhere while its graphic is up: another cue of it is held, and Out works (#5014)', async ({ page }) => {
+  const id = await production(page, [], { graphics: [{ name: 'Bug', layer: 5 }] });
+  const cue = (name: string) => page.locator('.pd-cue').filter({ hasText: name });
+  await cue('Bug').getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(cue('Bug')).toHaveCount(2);
+  const elsewhere = (n: number) => evaluateInPage(page, async ({ id, n }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.removeShowCues(id, [m.loadShows().find((s) => s.id === id)!.cues![n].id]);
+  }, { id, n });
+  await cue('Bug').first().getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toBeVisible();
+
+  await elsewhere(1);
+  await expect(cue('Bug')).toHaveCount(1);
+  await expect(cue('Bug').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('up, not live');
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await expect(cue('Bug').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+
+  // With nothing of it up the first cue is held, as before.
+  await elsewhere(1);
+  await expect(cue('Bug')).toHaveCount(0);
+  await expect(cue('Hairline').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
 });
 
 test('rows say their channel when the rundown plays on two, and a folder hangs its cues from a line', async ({ page }) => {
