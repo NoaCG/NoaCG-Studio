@@ -91,6 +91,32 @@ export function replaced(rundown, original, kept) {
 }
 
 const cuesFor = (rundown, title) => (rundown?.cues ?? []).filter((row) => titleOf(row) === text(title));
+/** A value of a cue that is no text for a reader: a color, a file or an address. */
+const isPlainText = (value) => !/^(#[\da-f]{3,8}|data:\S*|https?:\S*|\S+\.(png|jpe?g|svg|gif|webp|avif|mp4|webm|woff2?))$/i.test(value);
+/** The cues of a graphic for the screen, when it has several. The words of an only one stand below the picture.
+ *  @returns {{ label: string, says: string }[]} */
+export function cuesOf(rundown, title) {
+  const own = cuesFor(rundown, title);
+  return own.length < 2 ? [] : own.map((row) => ({
+    label: seen(labelOf(row)),
+    says: seen(Object.values(isRecord(row.values) ? row.values : {}).filter((value) => ['string', 'number'].includes(typeof value)).map((value) => String(value).replace(/\s+/g, ' ').trim()).filter((value) => value && isPlainText(value)).join(' · ').slice(0, 300)),
+  }));
+}
+
+/** What the picture gets for one cue: the values in the graphic's files with those of the cue over them, and over both
+ *  the shared ones, as in a new production.
+ *  @param {number} at its place among the cues of this graphic
+ *  @param {Record<string, unknown>} own the values in the files of the graphic
+ *  @returns {Record<string, unknown> | null} null when there is no such cue */
+export function valuesOfCue(rundown, title, at, own) {
+  const row = cuesFor(rundown, title)[at];
+  if (!row) return null;
+  const paths = Object.entries(isRecord(rundown.bindings) ? rundown.bindings : {}).find(([one]) => one.trim() === text(title))?.[1];
+  const shared = Object.entries(isRecord(paths) ? paths : {}).map(([field, one]) => [field, String(one).trim().split('.').reduce((in_, key) => (Object.hasOwn(Object(in_), key) ? in_[key] : undefined), rundown.data)]);
+  const said = [...Object.entries(isRecord(row.values) ? row.values : {}), ...shared].filter(([field, value]) => Object.hasOwn(own, field) && ['string', 'number', 'boolean'].includes(typeof value));
+  return { ...own, ...Object.fromEntries(said.map(([field, value]) => [field, String(value)])) };
+}
+
 /** Whether a graphic has no more than one cue, so that it is known which one is meant. */
 export const isOnly = (rundown, title) => cuesFor(rundown, title).length < 2;
 

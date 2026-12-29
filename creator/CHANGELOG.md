@@ -13,6 +13,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Stop means stop: a message that was still waiting then goes only when you send it.
+- See the cues of a graphic under its picture, and press one to see it there with its own words.
 - What you type below a picture stays with the project, also after you close it.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
 - While an agent works on a graphic, the canvas shows a drawing that turns into the first version. Settings has a switch for it.

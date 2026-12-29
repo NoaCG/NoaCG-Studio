@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, changes, changeWords, count, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, changes, changeWords, count, cuesOf, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -48,6 +48,21 @@ test('the strip follows the running order, with a place for what is not made', (
   assert.deepEqual(strip(null, there, ['name']).map(({ name, state }) => [name, state]), [['extra', 'made'], ['name', 'bare'], ['title', 'made']]);
   // The order stays when the last one is made.
   assert.deepEqual(strip(rundown, [...there, ...graphics('Table')]).map(({ title }) => title), ['Title', 'Name', 'Table', 'Extra']);
+});
+
+test('the cues of a graphic for the screen, and what each puts on the picture', () => {
+  const rundown = {
+    cues: [row('Name', 'Host', { values: { f0: 'Anna\nVirtanen', f1: '', f2: '#ff0000', f3: 'images/anna.png', f4: 7, f5: ['no'] } }), light('Light'), row('Title'), row(' Name ', '', { values: { f0: 'Lina\u202E', gone: 'x' } }), row('Name', 'Bare')],
+    devices, data: { home: { name: 'Kettula' }, list: {} }, bindings: { ' Name ': { f1: 'home.name', f6: 'list', f7: 'no.where' } },
+  };
+  assert.deepEqual(cuesOf(rundown, 'Name'), [{ label: 'Host', says: 'Anna Virtanen · 7' }, { label: 'Name', says: 'Lina⟨U+202E⟩ · x' }, { label: 'Bare', says: '' }]);
+  // The words of an only cue stand below the picture.
+  assert.deepEqual([cuesOf(rundown, 'Title'), cuesOf(rundown, 'Other'), cuesOf(null, 'Name')], [[], [], []]);
+  const own = { f0: 'Name', f1: 'Team', f4: '1', f6: 'a', f7: 'b' };
+  assert.deepEqual(valuesOfCue(rundown, 'Name', 0, own), { f0: 'Anna\nVirtanen', f1: 'Kettula', f4: '7', f6: 'a', f7: 'b' });
+  assert.deepEqual(valuesOfCue(rundown, 'Name', 2, own), { ...own, f1: 'Kettula' });
+  assert.deepEqual(valuesOfCue({ cues: rundown.cues }, 'Name', 1, own), { ...own, f0: 'Lina\u202E' });
+  assert.deepEqual([valuesOfCue(rundown, 'Name', 3, own), valuesOfCue(null, 'Name', 0, own)], [null, null]);
 });
 
 test('one title for two graphics is told, and versions of one graphic are not two', () => {
