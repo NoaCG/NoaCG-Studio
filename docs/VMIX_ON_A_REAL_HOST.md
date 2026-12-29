@@ -90,8 +90,8 @@ The state XML lists 16 `<overlay>` elements on vMix 29, numbered 1 to 16.
 
 ## 4. What changed because of this walk
 
-- `src/validation/engineSupport.ts` and `docs/PLAYOUT_COMPATIBILITY.md`: vMix 27+ is Chromium 115,
-  measured.
+- `src/validation/engineSupport.ts` and `docs/PLAYOUT_COMPATIBILITY.md`: vMix 27 to 29 is Chromium 115,
+  measured. (vMix 30 has its own row, from its release notes.)
 - `docs/PLAYOUT_INTEGRATION.md` §5 and §8, and the vMix section of the website's guides
   (`docs.html`): keep the output on its overlay, the stacking order, what vMix's own Out does,
   the engine.
@@ -99,6 +99,7 @@ The state XML lists 16 `<overlay>` elements on vMix 29, numbered 1 to 16.
 
 ## 5. Not verified
 
+- vMix 30, whose release notes say Chromium 152.
 - An exported HTML overlay or show package in vMix, and its relay.
 - Typing or clicking inside a Web Browser input, keyboard mode, triggers, enhanced security and
   the Web Controller.
