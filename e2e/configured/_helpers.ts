@@ -151,8 +151,8 @@ export async function signIn(page: Page): Promise<void> {
 /** `signIn` with named credentials - the second account of a two-person walk. */
 export async function signInAs(page: Page, account: string, password: string): Promise<void> {
   refuseForeignBackend();
-  typeNames(page);
   await page.goto('/app');
+  typeNames(page);
   // The startup wizard covers the topbar — close it to reach the Sign in button.
   await dismissWizard(page);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
