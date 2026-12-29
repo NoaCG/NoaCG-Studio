@@ -318,7 +318,7 @@ function stageWhenReady(calibrate) {
   var holdHeight = holdStageHeight;
   holdStageHeight = function () { holdHeight(); stageGiveRowsBack(); };
   var parsed = document.readyState !== 'loading', early = false;
-  function measure() {
+  function stageMeasure() {
     if (!parsed) { early = true; return; }   // no body yet: there is nothing to measure
     if (!stageOnPage()) return stageOwe(calibrate);
     if (!early && !stageDrawn.some(stageChanged)) return stageRunCalibration(calibrate);
@@ -330,10 +330,10 @@ function stageWhenReady(calibrate) {
     document.addEventListener('DOMContentLoaded', function () {
       parsed = true;
       stageKeepDrawn();
-      if (early) document.fonts.ready.then(measure);
+      if (early) document.fonts.ready.then(stageMeasure);
     });
   }
-  document.fonts.ready.then(measure);
+  document.fonts.ready.then(stageMeasure);
 }
 
 function stageOwe(calibrate) {
