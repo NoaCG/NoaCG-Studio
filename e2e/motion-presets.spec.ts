@@ -658,9 +658,9 @@ test('wizard: pointing at a design\'s own card or a simple motion plays it, and 
   await page.locator('.wz-modal').getByRole('button', { name: 'Next' }).click(); // Animation
   const trial = page.getByTestId('motion-trial');
   const stage = page.locator('.wz-stage');
-  await expect(stage).toHaveAttribute('data-doc-shown', /\d/);
+  await expect(stage).toHaveAttribute('data-doc-rev', /\d/);
   await expect(stage).not.toHaveAttribute('data-doc-pending', '1');
-  const shown = await stage.getAttribute('data-doc-shown');
+  const rev = await stage.getAttribute('data-doc-rev');
 
   await page.getByTestId('motion-zoom').hover();
   await expect(trial).toHaveAttribute('data-shown', 'true');
@@ -672,7 +672,8 @@ test('wizard: pointing at a design\'s own card or a simple motion plays it, and 
 
   await expect(page.locator('.motion-card[data-selected]')).toHaveText(/Fade/);
   // The preview was never rebuilt: the same document is still on the stage.
-  expect(await stage.getAttribute('data-doc-shown')).toBe(shown);
+  await expect(stage).not.toHaveAttribute('data-doc-pending', '1');
+  expect(await stage.getAttribute('data-doc-rev')).toBe(rev);
 });
 
 test('wizard: a click that shifts the cards shows no motion the mouse never went to', async ({ page }) => {
