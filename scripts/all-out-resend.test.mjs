@@ -313,3 +313,31 @@ test('an All out refused for a republish after its cut copy answered late that i
   assert.equal(failed.stale, true, `read as the refusal (${failed.message})`);
   assert.notEqual(failed.maybeLanded, true);
 });
+
+test("an All out's later wave still clears what this page's own earlier Take turns out to have put up, and leaves another screen's newer Take (#5089)", async () => {
+  const names = Array.from({ length: 24 }, (_, i) => `G${i}`);
+  const sent = [];
+  let own;
+  globalThis.__allOutBackend = {
+    rpc(name, args) {
+      const answer = async () => {
+        if (name === 'control_show_resolve') return { data: { id: 'p', title: 'P', epoch: EPOCH, seq: 0, graphics: {}, all_out_once: true }, error: null, status: 200 };
+        const graphics = [...new Set(args.p_items.map((i) => i.graphic))];
+        if (!args.p_sender.all_out) return { data: { ok: true, epoch: EPOCH, head: { graphics: {} }, skipped: [], all_out_once: true }, error: null, status: 200 };
+        own ??= args.p_sender;
+        sent.push(...graphics);
+        // Said with the first batch: this page's lost Take of G22 had landed, and another screen took G23.
+        const head = { graphics: { G22: { rev: 1, on: true, by: own.id, press: own.press - 1 }, G23: { rev: 1, on: true, by: 'another-screen', press: 9 } } };
+        return { data: { ok: true, epoch: EPOCH, head, skipped: [], all_out_once: true }, error: null, status: 200 };
+      };
+      return { abortSignal() { return this; }, then: (resolve, reject) => answer().then(resolve, reject) };
+    },
+  };
+  const m = await load();
+  assert.equal((await m.controlShowBySlug(SLUG)).ok, true);
+  await m.sendControlVerb({ slug: SLUG, showId: null, items: [{ graphic: 'Other', msg: { t: 'play' } }] });
+  const batches = Array.from({ length: 6 }, (_, i) => names.slice(i * 4, i * 4 + 4).flatMap((graphic) => [{ graphic, msg: { t: 'stop', sound: false } }, { graphic, msg: { t: 'cue', cue: null } }]));
+  const came = await m.sendControlVerbs({ slug: SLUG, showId: null, batches, allOut: true });
+  assert.deepEqual(sent, names.filter((g) => g !== 'G23'));
+  assert.deepEqual(came.skipped, ['G23']);
+});

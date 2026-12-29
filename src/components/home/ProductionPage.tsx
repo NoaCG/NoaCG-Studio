@@ -6526,6 +6526,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             allOut: () =>
               allOutTargets({
                 local: Object.entries(session.air.get().liveCue).flatMap(([g, cue]) => (cue ? [g] : [])),
+                doubt: verbs.takesUnanswered(),
                 heads: headsSay(hostedSlug),
                 all: show.graphics.map((g) => g.name),
                 published: true,

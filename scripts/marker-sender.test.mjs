@@ -424,3 +424,15 @@ function logWalk(seed, steps) {
 test('4000 seeded walks beside other screens and timed cues: all heard and answered, the marker names what airs (#4565)', () => {
   for (let seed = 1; seed <= 4000; seed += 1) logWalk(seed, 40);
 });
+
+test('a Take not answered yet is named until its own answer, with or without an Out behind it; an Out alone never is (#5089)', () => {
+  const { sender, take } = page({});
+  const taken = take('Bug', 'c1');
+  assert.deepEqual(sender.takesOut(), ['Bug']);
+  const out = sender.stamp([[{ graphic: 'Bug', msg: { t: 'stop' } }, { graphic: 'Bug', msg: { t: 'cue', cue: null } }]]);
+  sender.press(out.pressed);
+  assert.deepEqual(sender.takesOut(), ['Bug']);
+  sender.failed(taken.pressed, 0, [], true);
+  assert.deepEqual(sender.takesOut(), []);
+  assert.deepEqual(sender.out(), ['Bug']);
+});

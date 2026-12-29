@@ -33,10 +33,12 @@ export interface SeqSession {
   /** Per graphic, whether the head at that revision says it is on: what All out clears whatever
    *  this page's own list believes (playout-workflow-simplification D11). */
   on: Map<string, boolean>;
+  /** Per graphic, the page and press the head at that revision names as its last. */
+  last: Map<string, { by?: string; press?: number }>;
 }
 
 export function createSeqSession(epoch: string | null, graphics: Record<string, HeadSummary> | null | undefined): SeqSession {
-  const session: SeqSession = { epoch, revs: new Map(), on: new Map() };
+  const session: SeqSession = { epoch, revs: new Map(), on: new Map(), last: new Map() };
   learnHead(session, epoch, graphics);
   return session;
 }
@@ -56,6 +58,7 @@ export function learnHead(
     if (session.epoch !== null) {
       session.revs.clear();
       session.on.clear();
+      session.last.clear();
     }
     session.epoch = epoch;
   }
@@ -63,10 +66,22 @@ export function learnHead(
     const rev = summary?.rev;
     const known = session.revs.get(graphic) ?? 0;
     const fresh = typeof rev === 'number' && Number.isFinite(rev) && rev > known;
-    if (fresh) session.revs.set(graphic, rev);
+    if (fresh) {
+      session.revs.set(graphic, rev);
+      session.last.set(graphic, { by: summary.by, press: summary.press });
+    }
     // `on` belongs to the revision it came with: an older summary never overwrites a newer one.
     if (typeof summary?.on === 'boolean' && (fresh || rev === known || rev === undefined)) session.on.set(graphic, summary.on);
   }
+}
+
+/** Whether another page changed `graphic` after `press` was made, as the server judges it (0071 step
+ *  6): moved past the revision the press saw, and not by an earlier press of its own page, whose row
+ *  may be heard only now (#5089). */
+export function movedSince(session: SeqSession, graphic: string, press: Pick<SenderBody, 'id' | 'press' | 'base'>): boolean {
+  if ((session.revs.get(graphic) ?? 0) <= (press.base[graphic] ?? 0)) return false;
+  const last = session.last.get(graphic);
+  return !(last?.by === press.id && (last.press ?? 0) < press.press);
 }
 
 /** The `p_sender` body for one payload, read at press time. */
