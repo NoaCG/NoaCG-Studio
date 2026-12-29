@@ -206,6 +206,26 @@ export function readRecords<T extends object>(key: string, text: DurableValue): 
   } catch { return []; }
 }
 
+/**
+ * For a save that rewrites the list `key` holds now from records read with `shape`, which fills in what an
+ * old one lacks: answers the stored record that `record` is the unchanged reading of, or undefined. The save
+ * then stores that one. Stored as it was read it would count as edited, and this tab's copy of it would
+ * replace what another tab has just made of it (#5080). Only for `writeHeld`: a held record.
+ */
+export function storedAsRead<T extends { id: string }>(key: string, text: DurableValue, shape: (stored: T) => T): (record: T) => T | undefined {
+  let list: unknown;
+  try { list = current(key, text); } catch { /* unreadable: every record is stored as given */ }
+  const stored = new Map<string, T>();
+  for (const record of Array.isArray(list) ? list as T[] : []) {
+    const id = idOf(record);
+    if (id !== undefined && !stored.has(id)) stored.set(id, record);
+  }
+  return (record) => {
+    const before = stored.get(record.id);
+    return before && sameStored(record, shape(before)) ? before : undefined;
+  };
+}
+
 /** A copy of the first record `match` accepts in the list `key` holds now, without copying the
  *  others. `match` only looks: it is handed the held record. */
 export function findHeld<T>(key: string, text: DurableValue, match: (record: T) => boolean): T | undefined {

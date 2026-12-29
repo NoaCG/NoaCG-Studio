@@ -36,7 +36,7 @@ import type { AssetFile, SpxTemplate, TemplateType } from './types';
 export { brandSlotField } from './brandSlot.ts';
 import { extOf, isFontAsset } from '../assets/assetUtils';
 import { durable } from './durableStore';
-import { readHeld, writeHeld } from './heldRecords.ts';
+import { readHeld, storedAsRead, writeHeld } from './heldRecords.ts';
 import { uuid } from './id';
 
 // ── Packets (graphics collections) ───────────────────────────────────────────
@@ -157,9 +157,10 @@ function loadList<T>(key: string): T[] {
 }
 
 /** Persist; returns an error message when the browser storage quota is hit. */
-function saveList(key: string, list: unknown): string | null {
+function saveList<T extends Packet | SavedLook>(key: string, list: T[]): string | null {
   try {
-    durable.setItem(key, writeHeld(key, list));
+    const stored = storedAsRead<T>(key, durable.getItem(key) ?? '[]', dated);
+    durable.setItem(key, writeHeld(key, list.map((record) => stored(record) ?? record)));
     notifyDataChanged();
     return null;
   } catch {
@@ -177,9 +178,12 @@ export function firstIndexById(list: readonly { id: string }[]): Map<string, num
   return at;
 }
 
+/** The read shape of a stored packet or look: a stable sync timestamp where it has none. */
+const dated = <T extends { updatedAt: string }>(record: T): T => (record.updatedAt ? record : { ...record, updatedAt: BACKFILL_TS });
+
 /** All packets INCLUDING tombstones — for the sync engine. Back-fills a stable sync timestamp. */
 export function loadAllPackets(): Packet[] {
-  return loadList<Packet>(PACKETS_KEY).map((p) => (p.updatedAt ? p : { ...p, updatedAt: BACKFILL_TS }));
+  return loadList<Packet>(PACKETS_KEY).map(dated);
 }
 
 /**
@@ -209,7 +213,7 @@ export interface SavedLook {
 
 /** All looks INCLUDING tombstones — for the sync engine. Back-fills a stable sync timestamp. */
 export function loadAllLooks(): SavedLook[] {
-  return loadList<SavedLook>(LOOKS_KEY).map((l) => (l.updatedAt ? l : { ...l, updatedAt: BACKFILL_TS }));
+  return loadList<SavedLook>(LOOKS_KEY).map(dated);
 }
 
 /** Live looks for the UI (tombstones hidden). */

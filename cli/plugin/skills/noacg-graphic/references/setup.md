@@ -15,9 +15,9 @@ changed graphic needs the CLI.
 
 1. Check `node --version`: the CLI requires Node 20 or newer. Install a supported Node release
    with npm if the command is missing. Building the distribution itself requires Node 24.
-2. Install the reviewed CLI: `npm i -g @noacg/cli@0.26.0`. Check `noacg --version` before using
-   an existing installation. It must match 0.26.0 for this package. Otherwise install that exact
-   version or use `npx -y @noacg/cli@0.26.0 <command>` for each call. A newer CLI or plugin is
+2. Install the reviewed CLI: `npm i -g @noacg/cli@0.27.0`. Check `noacg --version` before using
+   an existing installation. It must match 0.27.0 for this package. Otherwise install that exact
+   version or use `npx -y @noacg/cli@0.27.0 <command>` for each call. A newer CLI or plugin is
    a separate reviewed version; do not silently switch to npm's latest.
 3. Run `noacg doctor`. It exits 0 when ready. A non-zero exit ends with a `NOT READY:` line
    naming what failed and the fix; for no browser, install system Chrome or Edge, or name a
@@ -29,13 +29,14 @@ changed graphic needs the CLI.
    If it still fails, or you may not ask, tell the user that line and stop. In Codex they can let you
    ask with `approval_policy = "on-request"` and `approvals_reviewer = "user"` at
    the top of `~/.codex/config.toml`, above its first `[...]` line, then a new session. The sandbox stays on.
-   A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
-   one, so these instructions are too. Tell the user at once, and again
-   in one line of the final report: "Your NoaCG plugin is <old>, the newest
+   A `skill plugin` or `mcp plugin` line means the NoaCG plugin in the agent it names is older than the
+   newest one, so these instructions may be too. Tell the user at once, and again
+   in one line of the final report: "Your NoaCG plugin in <agent> is <old>, the newest
    is <new>. Update it with <the commands doctor printed>, then start a new session." In Claude
    Code, add that `/plugin`, **Marketplaces**, `noacg-studio`, **Enable auto-update** keeps it
    current. Run the update yourself only if they ask, and finish this graphic with the version you
-   have: the new one loads in the next session.
+   have: the new one loads in the next session. An `other agent` line is about the plugin of another
+   agent on this computer. It changes nothing here, so do not pass it on.
 4. Commands use https://noacg.studio by default. For a self-hosted deployment, explicitly set
    `NOACG_URL` to its origin and rerun doctor. Its `/bridge` page must serve the existing CLI
    protocol. Reachability or protocol failures are setup failures, not a validated graphic.
