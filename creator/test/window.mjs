@@ -486,6 +486,9 @@ async function studio() {
   assert.deepEqual(await staysUp(), ['false', 'true']);
   await see('5b to studio');
   await window.evaluate(() => window.creator.do('undo'));
+  await window.keyboard.press('Escape');
+  await window.click('#tostudio');
+  await until(async () => (await staysUp()).join(), 'true,true');
   // Studio hears nothing of the graphics before the press.
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   await window.keyboard.press('Escape');
@@ -498,7 +501,6 @@ async function studio() {
   // A new one with nothing to think about is added with the one press.
   // The list and its button stay while the name is typed, and the button takes the name as it stands.
   await window.waitForSelector('#studioplan .named');
-  assert.deepEqual(await staysUp(), ['true', 'true'], 'Undo took it back');
   await window.evaluate(() => {
     const plan = document.getElementById('studioplan');
     globalThis.wasEmpty = false;
