@@ -471,7 +471,7 @@ export function planLive(view: LiveView, read: Rows, id: string, book: Pick<Live
     if (g.fields.length !== rows.length || !rows.every(field)) { skip('its fields are others now'); continue; }
     const values = rows.map((row) => ({ row, d: field(row)!, at: found.get(row) })).map(({ row, d, at }) => ({ row, d, path: at?.path, to: at ? fieldValue(d, at.text) : null }));
     const wrong = values.find((v) => v.to === null);
-    if (wrong) { skip(`the file has nothing it can show for ${wrong.d.label}`); continue; }
+    if (wrong) { skip(`the ${kind === 'file' ? 'file' : 'Sheet'} has nothing it can show for ${wrong.d.label}`); continue; }
     plan.fills.push(name);
     for (const { row, path } of values) plan.entries.push({ graphic: name, fieldId: row.field, path: path! });
     for (const cue of g.cues.length > 0 ? g.cues : [{ label: g.name, values: g.values }]) {

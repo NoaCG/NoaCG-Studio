@@ -42,7 +42,7 @@ class Google {
       const response = await route.fetch();
       const code = await response.text();
       const origin = new URL(route.request().url()).origin;
-      const now = code.replace(/GOOGLE_CLIENT_ID = null/, 'GOOGLE_CLIENT_ID = "test.apps.googleusercontent.com"').replace(/HOME = "https:\/\/noacg\.studio"/, `HOME = "${origin}"`);
+      const now = code.replace(/GOOGLE_CLIENT_ID = (null|"[^"]*")/, 'GOOGLE_CLIENT_ID = "test.apps.googleusercontent.com"').replace(/HOME = "https:\/\/noacg\.studio"/, `HOME = "${origin}"`);
       expect(now).toContain(`HOME = "${origin}"`);
       expect(now).toContain('test.apps.googleusercontent.com');
       await route.fulfill({ response, body: now });
@@ -291,6 +291,19 @@ test('nothing is connected, and no second Sheet made, when anything is not right
   await save.click();
   await expect(note).toContainText('Not connected: The production has changed.');
   expect(await sources(data, show)).toEqual(NOTHING);
+
+  // Connected by hand from another page: it is not called left over any more, and the other one still is.
+  const count = await left.count();
+  const sheetId = (await left.first().getByRole('link').getAttribute('href'))!.split('/d/')[1].split('/')[0];
+  const other = await page.context().newPage();
+  await other.goto('/app');
+  await awaitDurableReady(other);
+  await other.evaluate(async ([id, sheet]) => {
+    const { addMessageSource } = await __noacgImport('/src/model/shows.ts');
+    addMessageSource(id, { id: 'byhand', kind: 'sheet', label: 'By hand', config: { sheetId: sheet, gid: null, shape: 'values' } });
+  }, [show, sheetId]);
+  await settleDurableWrites(other);
+  await expect(left).toHaveCount(count - 1);
 });
 
 test('a kit’s own workbook goes to Google too, with words for a Sheet', async ({ page }) => {

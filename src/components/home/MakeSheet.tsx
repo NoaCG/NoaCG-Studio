@@ -284,10 +284,12 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   };
 
   const words = ({ text, sheet }: Note) => <>{text}{sheet && <> <a href={sheetAddress(sheet.id, null)} target="_blank" rel="noreferrer">Open the Sheet</a></>}</>;
+  /** A Sheet connected since, by hand too, is not left over. */
+  const isLeft = ({ sheet }: Note) => !show.sources?.some((s) => s.kind === 'sheet' && s.config.sheetId === sheet?.id);
   const said = (
     <>
-      {note && <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">{words(note)}</p>}
-      {leftOf(show.id).filter(({ sheet }) => sheet!.id !== note?.sheet?.id && sheet!.id !== book?.sheet?.id).map((left) => (
+      {note && (note.ok || isLeft(note)) && <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">{words(note)}</p>}
+      {leftOf(show.id).filter(isLeft).filter(({ sheet }) => sheet!.id !== note?.sheet?.id && sheet!.id !== book?.sheet?.id).map((left) => (
         <p key={left.sheet!.id} className="status-warn" data-testid="make-sheet-left">{words(left)}</p>
       ))}
     </>

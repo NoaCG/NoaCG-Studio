@@ -85,3 +85,11 @@ test('the policies say what happens to a request for graphics', async ({ page })
   await expect(page.locator('main')).toContainText('use your answers to decide what to make, to make it and to improve NoaCG');
   await expect(page.locator('main')).toContainText('NoaCG publishes good results in Community packs under the Creative Commons Attribution 4.0 licence (CC BY 4.0)');
 });
+
+test('the policy says what NoaCG may do in Google Drive, and when it forgets the permission', async ({ page }) => {
+  await page.goto('/privacy');
+  const policy = page.locator('main');
+  await expect(policy).toContainText('NoaCG cannot see your other files');
+  await expect(policy).toContainText('NoaCG forgets it when the Sheet is connected, or when you close the card or leave the page.');
+  await expect(policy).toContainText('and Google Drive, when you make a Google Sheet with NoaCG.');
+});
