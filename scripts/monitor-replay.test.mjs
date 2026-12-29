@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { airedAfter, monitorReplay, planOutputRecovery } = await import('../src/control/outputRecovery.ts');
+const { airedAfter, carriedState, monitorReplay, planOutputRecovery, reportedSnap, reportsOfLog } = await import('../src/control/outputRecovery.ts');
 
 /** The resolve a page reads 300 ms after the operator took question 2: the quiz's report still
  *  holds question 1, applied at row 40. */
@@ -77,4 +77,27 @@ test('airedAfter merges updates and event payloads, forgets a graphic taken off'
   assert.deepEqual(aired.Lower, { f0: 'Ada', f1: 'Guest', f2: '1' });
   assert.equal(airedAfter(aired, 'Lower', { t: 'play' }), aired);
   assert.deepEqual(airedAfter(aired, 'Lower', { t: 'stop' }), {});
+});
+
+// ── A republish (#4859) ──
+
+test('a graphic carried from before a republish is reported with what it holds, never as on air', () => {
+  const run = { o: 'A', p: 3, h: {}, e: 'bbbbbbbb' };
+  const appearance = { preset: 'tr' };
+  const whole = { groups: { main: 'onair' }, awards: { a: 'f1' }, showing: ['x'], shown: true, count: { left: 4 }, held: { f1: 'list' }, steps: 2, ograf: { i: 'a1', on: true }, appearance, design: 'd1', run };
+  assert.deepEqual(carriedState(whole), { appearance, design: 'd1', run });
+  assert.equal(reportedSnap({ state: carriedState(whole) }), null, 'nothing for another output to put up');
+  assert.deepEqual(carriedState({ typed: { v: 1 }, steps: 2, on: true, run }), { typed: { v: 1 }, steps: 0, on: false, run });
+  assert.equal(carriedState({ groups: { main: 'onair' } }), null);
+  assert.equal(carriedState(null), null);
+});
+
+test('a report written on the log a republish ended puts nothing on air; every other report is read as it is', () => {
+  const report = (e) => ({ data: { f0: 'x' }, state: { groups: { main: 'onair' }, run: { o: 'A', p: 3, h: {}, e } }, seq: 3 });
+  const live = { Old: report('aaaaaaaa'), New: report('bbbbbbbb'), Unnamed: report(''), Before: { data: {}, state: { groups: { main: 'onair' } } }, Bare: { data: {}, state: null } };
+  const read = reportsOfLog(live, 'bbbbbbbb-1111-4111-8111-111111111111');
+  assert.equal(reportedSnap(read.Old), null);
+  assert.deepEqual(read.Old.data, { f0: 'x' }, 'its values stay');
+  for (const key of ['New', 'Unnamed', 'Before', 'Bare']) assert.equal(read[key], live[key], key);
+  assert.equal(reportsOfLog(live, null), live, 'a log with no epoch yet');
 });

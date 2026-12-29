@@ -158,6 +158,10 @@ export function markMissed(arms: CueArms, graphic: string): CueArms {
   return { ...arms, [graphic]: { cue, then, takenAt, ...(next ? { next } : {}), ...(take !== undefined ? { take } : {}), phase: 'missed', dueAt: due } };
 }
 
+/** Whether a lane still says anything: a missed Out does only while its cue is up, since a card that
+ *  left by itself needs none (#4860). A missed next cue always does. */
+export const armStands = (arm: LaneArm, live: boolean): boolean => arm.phase !== 'missed' || arm.then !== 'out' || live;
+
 /** How long until something here needs looking at again: the next deadline or the next waiting
  *  arm's fallback. Null when nothing is counting. */
 export function nextWake(arms: CueArms, now: number): number | null {

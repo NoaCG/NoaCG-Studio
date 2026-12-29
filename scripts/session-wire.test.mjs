@@ -1626,6 +1626,30 @@ test('a graphic that took itself off: its report on the followed log clears the 
   stop();
 });
 
+test('a card that left with every page closed: the late row of its timed end is not heard as a Take, and a real Take is (#4860)', async () => {
+  const wire = scriptedWire();
+  const session = createPlayoutSession('prod-1');
+  const heard = [];
+  const { stop } = start(wire, fakePage({ hear: (items) => heard.push(...items.map((i) => i.msg.arm ?? i.msg.t)) }), session);
+  await boot(wire, {
+    ...RESOLVED,
+    liveCue: { goal: 'c1' },
+    live: { goal: { data: {}, seq: 5, state: { shown: false, steps: 0, run: { o: 'A', p: 5, h: {}, e: 'e1' } } } },
+    seq: { epoch: 'e1', from: 7 },
+  });
+  assert.equal(session.air.get().liveCue.goal, undefined, 'its last report says it has left');
+  wire.follows[0].answer.resolve(() => {});
+  await flush();
+  const { onRow } = wire.follows[0].opts;
+  onRow({ id: 1001, seq: 8, graphic: 'goal', msg: { t: 'cue', cue: 'c1', arm: 'late', then: 'out' } });
+  assert.deepEqual(heard, []);
+  assert.equal(session.air.get().liveCue.goal, undefined);
+  assert.equal(wire.arms[0].rows.length, 1, 'the countdown hears it');
+  onRow({ id: 1002, seq: 9, graphic: 'goal', msg: { t: 'cue', cue: 'c1' } });
+  assert.deepEqual(heard, ['cue']);
+  stop();
+});
+
 test('since when a graphic is on air: the history, one read for an older one, the follow, and nothing after a republish (#4925)', async () => {
   const stamp = (at) => new Date(1_800_000_000_000 + at * 1000).toISOString();
   const cue = (id, graphic, name, extra = {}) => ({ id, graphic, msg: { t: 'cue', cue: name, ...extra }, created_at: stamp(id) });

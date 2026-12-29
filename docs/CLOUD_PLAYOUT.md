@@ -628,6 +628,9 @@ The production page presents:
     so. Each page then clears its marker from the outputs' reports, only once an output that has
     run the newest Take says off and none says on, and sends nothing. The rules, and where the
     PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
+    A hand-written graphic with no state machine that leaves by itself says so with its own
+    `noacgMachineState()`, answering `{ shown: true | false }` (#4860), for a graphic with one step; one that says nothing is moved
+    by Takes and Outs alone.
     An output on the older row-id road says nothing of what it has run, so there the marker stays.
     With several screens (or a timed cue) on one graphic, the last cue row in the log is what each
     page marks, its own rows included: an answer that comes later never marks over it. The rules
@@ -1128,7 +1131,9 @@ so the productions list now helps without taking anything down by itself:
 
   "On air" is any layer with a cue in `live_cue` or any head with `on`, both from `control_show_resolve`.
   An output that is offline during the stop keeps its picture, and nothing here can know: the question says
-  to publish again and press All out. An output is open when it reported in the last 7.5 minutes by the
+  to publish again and press All out. Back after a publish, such an output reports what it holds and
+  never that it is on air, until the new log takes the graphic on or off, so no other output puts it up
+  (#4859, `carriedState` in `control/outputRecovery.ts`); a reload empties it. An output is open when it reported in the last 7.5 minutes by the
   server's clock (`at` from `control_cue_arms_for`); not 5, because one with no command for a day reports
   only every 5 minutes (`src/output/checkin.ts`).
 
