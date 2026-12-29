@@ -52,11 +52,12 @@ export function useHeldPublication(show: Show | null, io: {
   }, [id, waits]);
   // An answer is for one spell without addresses: a show unpublished elsewhere later is asked for anew.
   useEffect(() => () => {
+    if (!waits) return;
     asked.current = null;
     setHeard(null);
     setLate(null);
     setOpeningLate(null);
-  }, [id]);
+  }, [id, waits]);
   const opening = heard === 'held';
   useEffect(() => {
     if (!id || !opening) return;

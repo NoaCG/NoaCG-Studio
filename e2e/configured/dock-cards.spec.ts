@@ -339,6 +339,23 @@ test('a dock whose copy is from before the publish takes nothing until it knows,
   await expect(cut.getByTestId('dock-checking')).toHaveCount(0);
   await scoreRow(cut).getByTestId('dock-take').click();
   await expect(cut.getByTestId('live-card-state').first()).toHaveText('Up, not live');
+
+  // The same record on the device as the dock opens again, still signing in: nothing is taken until then.
+  await cut.evaluate(async () => {
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!;
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), expires_at: 1 }));
+  });
+  let signNow = () => {};
+  const signing = new Promise<void>((resolve) => { signNow = resolve; });
+  await cut.route(/\/auth\/v1\/token/, async (route) => { await signing; await route.continue(); });
+  await cut.reload();
+  await expect(cut.getByTestId('dock-checking')).toHaveText('Checking show', { timeout: 60_000 });
+  await expect(cut.getByTestId('dock-unpublished')).toHaveCount(0);
+  await expect(scoreRow(cut).getByTestId('dock-take')).toBeDisabled();
+  signNow();
+  await expect(cut.getByTestId('dock-unpublished')).toBeVisible({ timeout: 30_000 });
+  await expect(scoreRow(cut).getByTestId('dock-take')).toBeEnabled();
   await cut.context().close();
   await air.context().close();
 });

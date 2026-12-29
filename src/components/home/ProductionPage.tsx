@@ -1627,7 +1627,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // closed before its save went out (home/useHeldPublication.ts).
   const publicationFound = useRef<(shows: Show[]) => void>(setShows);
   const publication = publicationWords(
-    useHeldPublication(show, { canWrite: authoringAllowed && authStatus === 'signed-in', publishing: publishState.publishing, found: publicationFound, waits: dock && backendConfigured && authoringAllowed && authStatus !== 'signed-out', online: !offline }),
+    useHeldPublication(show, { canWrite: authoringAllowed && authStatus === 'signed-in', publishing: publishState.publishing, found: publicationFound, waits: dock && backendConfigured && authStatus !== 'signed-out', online: !offline }),
   );
   /** Why the Live dock starts nothing yet, or null (#4989). */
   const dockShut = useRef<string | null>(null);
