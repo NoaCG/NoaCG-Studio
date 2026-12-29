@@ -392,7 +392,7 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { cardPlays, folderPlayRefusal, pinChips, pinState, playedCues, TAKE_STILL_OUT, type PinChip, type PinMember } from '../../control/pinChips';
-import { createDockUpdates, type WaitingCue } from '../../control/dockUpdate';
+import { createDockUpdates, noOfferWords, type WaitingCue } from '../../control/dockUpdate';
 import { createPhonePresses, DOCK_CARDS, ON_PHONE, phonePressLine, phoneStopOf } from '../../control/phonePresses';
 import { createPhoneVerbs, phoneHeld, phoneOuting, phoneTaking, type PhonePage } from '../../control/phoneVerbs';
 import { onBeforeAttempt } from '../../control/beforeAttempt';
@@ -6999,7 +6999,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     };
     /** The on-air cues whose saved text differs from what air was last sent. A graphic this page has no
      *  record of is not judged, as on the production page. */
-    const waiting: WaitingCue[] = !airKnown.current ? [] : Object.entries(liveCue).flatMap(([graphic, cueId]) => {
+    const waiting: WaitingCue[] | null = !airKnown.current || dockShut.current ? null : Object.entries(liveCue).flatMap(([graphic, cueId]) => {
       const cue = cues.find((c) => c.id === cueId);
       const m = poolMachines.get(graphic);
       const aired = airedData[graphic];
@@ -7010,7 +7010,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       const place = pressAsksOtherwise(adjustStateOf(cue), appliedLooks[graphic]);
       return fields.length === 0 && !place ? [] : [{ graphic, cueId: cue.id, label: cue.label, fields, figures, place }];
     });
-    const offered = dockUpdates(waiting);
+    const offered = dockUpdates(waiting ?? []);
+    /** Nothing lost yet: the live channel has not joined for the first time, or the dock still asks if the show is published. */
+    const opening = !offline && (dockShut.current ? !publication.note : !follow);
     return withTeamEdits(
       <LiveDock
         show={show}
@@ -7031,6 +7033,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
         update={offered && { ...offered, can: offered.can && !compactCard.startOff }}
+        noUpdate={noOfferWords(waiting, airWords ?? (opening ? 'checking what is on air' : null))}
         onUpdate={(offer) =>
           phoneVerbs.bump(
             offer.graphic,

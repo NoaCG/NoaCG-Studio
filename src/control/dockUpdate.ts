@@ -7,6 +7,8 @@
 //
 // Plain functions over a clock: scripts/dock-update.test.mjs runs it in Node.
 
+import type { AirUnread } from './airReading.ts';
+
 /** A saved text is offered once it has stood this long: a pause while typing saves half a name. */
 export const DOCK_UPDATE_SETTLED_MS = 3_000;
 /** A button that has come to mean another cue answers no press for this long. */
@@ -60,7 +62,17 @@ function wordsOf(cue: WaitingCue): { says: string; texts: Record<string, string>
   return { says: !text ? `${label}: empty` : value.trim().includes('\n') || text.length > LONGEST ? `${label} changed` : `${label}: ${text}`, texts, can: true };
 }
 
-/** What stands in the place now, read at every draw. */
+/** What the place says while it offers nothing (#5054). `waiting`: null while air is not known, which
+ *  `unread` says as the rest of the page does. A figure is no text: a goal's own save always comes a moment
+ *  after it. */
+export function noOfferWords(waiting: readonly WaitingCue[] | null, unread: AirUnread | null = null): string {
+  if (!waiting) return unread === 'checking what is on air' ? 'Checking what is on air' : 'Cannot see what is on air';
+  return waiting.some((c) => textsOf(c).length > 0) ? 'A changed text waits' : 'No changed text to send';
+}
+
+/** What stands in the place now, read at every draw. While air is not known nothing waits, and afterwards
+ *  every text waits its three seconds again: the page hears of air before it has read what it missed, and
+ *  its copy of the show may be older still. */
 export function createDockUpdates(now: () => number): (waiting: readonly WaitingCue[]) => DockUpdateOffer | null {
   /** What each cue waits with, and since when. */
   let since = new Map<string, { text: string; at: number }>();
