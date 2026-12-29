@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, ANNOUNCE_GAP_MS, PRESS_WAIT_MS, PULL_GIVE_UP_MS, TRY_MS, LOOK_AGAIN_MS } = await import('../src/control/cueShare.ts');
+const { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, ANNOUNCE_GAP_MS, PRESS_WAIT_MS, PULL_GIVE_UP_MS, TRY_MS, LOOK_AGAIN_MS, NEW_LOG_WAIT_MS } = await import('../src/control/cueShare.ts');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -697,7 +697,7 @@ test('stopped while an announcement waits for its second or for a try: it goes a
 test('a page whose log was replaced waits for the announcement, then reads once by itself, and tries again when that fails', async () => {
   const r = rig();
   r.share.logReplaced();
-  r.advance(LOOK_AGAIN_MS - 1);
+  r.advance(NEW_LOG_WAIT_MS - 1);
   assert.equal(r.pulls.length, 0);
   r.advance(1);
   await answer(r, 0, 'refused');
@@ -736,7 +736,7 @@ test('a press on a replaced log waits for the announcement and what it brings, a
   await settle();
   assert.equal(late.now, false);
   assert.equal((await press(alone)).now, false);
-  alone.advance(LOOK_AGAIN_MS);
+  alone.advance(NEW_LOG_WAIT_MS);
   assert.equal(alone.pulls.length, 1, 'and the page reads by itself');
   await answer(alone, 0, 'refused');
   alone.advance(TRY_MS[0]);
@@ -747,7 +747,7 @@ test('a press on a replaced log waits for the announcement and what it brings, a
 test('a press after the first read on a replaced log failed starts its next try', async () => {
   const r = rig();
   r.share.logReplaced();
-  r.advance(LOOK_AGAIN_MS);
+  r.advance(NEW_LOG_WAIT_MS);
   await answer(r, 0, 'refused');
   assert.equal((await press(r)).now, 'waits');
   assert.equal(r.pulls.length, 2);
@@ -772,12 +772,48 @@ test('the announcement on a replaced log decides: a read at once, or none for cu
   assert.equal((await press(focus)).now, true);
   focus.advance(60_000);
   assert.equal(focus.pulls.length, 0);
-  // Replaced while a read is out: that one may have read too early.
-  const out = rig();
-  out.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
-  out.share.logReplaced();
-  await answer(out, 0);
-  assert.equal(out.pulls.length, 2);
+});
+
+test('a read begun before the log was replaced settles nothing, however late it ends', async () => {
+  for (const givenUp of [false, true]) {
+    const r = rig();
+    r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+    if (givenUp) {
+      r.advance(PULL_GIVE_UP_MS);
+      await settle();
+    }
+    r.advance(1);
+    r.share.logReplaced();
+    const first = await press(r);
+    await answer(r, 0);
+    assert.equal(first.now, 'waits', 'for the announcement');
+    r.advance(PRESS_WAIT_MS);
+    await settle();
+    assert.equal(first.now, false);
+    assert.equal(r.pulls.length, 1);
+    r.advance(NEW_LOG_WAIT_MS);
+    assert.equal(r.pulls.length, 2, 'the page still reads by itself');
+  }
+});
+
+test('a page whose log was replaced announces its next save there, the cues the old log had seen too', () => {
+  const r = rig();
+  r.cues.hash = 'h1';
+  r.share.saved();
+  r.share.logReplaced();
+  r.advance(ANNOUNCE_GAP_MS);
+  r.share.saved();
+  assert.deepEqual(hashes(r), ['h1', 'h1']);
+});
+
+test('a press at the end of its wait says what is true then: the cues came meanwhile', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, from('phone', 1, 'h1'));
+  const first = await press(r);
+  r.cues.hash = 'h1';
+  r.advance(PRESS_WAIT_MS);
+  await settle();
+  assert.equal(first.now, true);
 });
 
 test('a save that a page tried to announce between two logs reaches the new one', async () => {

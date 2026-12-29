@@ -56,9 +56,12 @@ export const PULL_GIVE_UP_MS = 15_000;
  *  failure before it and spread by a quarter either way. */
 export const TRY_MS = [1000, 4000, 15_000] as const;
 
-/** The wait before the one more read after an answered read that did not bring the announced cues,
- *  and before the read for a new log on which nothing was announced. */
+/** The wait before the one more read after an answered read that did not bring the announced cues. */
 export const LOOK_AGAIN_MS = 4000;
+
+/** The wait before a page reads by itself for a new log on which nothing was announced: well over the
+ *  few seconds in which the publisher's record is saved (its answer, the debounce and a sync pass). */
+export const NEW_LOG_WAIT_MS = 10_000;
 
 /** What a read came to: it brought this production in; it failed, and nothing else brings the save;
  *  or it failed or is still out, and something else does (sync's own retry, the team poll). */
@@ -201,9 +204,10 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     }
     const run = async () => {
       let outcome: PullOutcome;
+      let mine: number;
       do {
         pullAgain = false;
-        const mine = ++reads;
+        const read = (mine = ++reads);
         let giveUp: unknown;
         let givenUp = false;
         const answer = io.pull().catch((): PullOutcome => 'refused');
@@ -218,15 +222,15 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
         // Given up, it still ends one day: what it came to then counts, unless a newer read is out.
         if (givenUp) void answer.then(async (late) => {
           await io.rendered();
-          if (mine === reads) conclude(late);
+          if (read === reads) conclude(late);
         });
         await io.rendered();
       } while (pullAgain);
-      conclude(outcome);
+      if (mine === reads) conclude(outcome);
     };
     pulling = run().finally(() => {
       pulling = null;
-      answerPresses();
+      if (!owed?.unheard) answerPresses();
     });
   };
 
@@ -288,9 +292,9 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     logReplaced: () => {
       forget();
       owed = owing(null, true);
-      // One that is out may have started too early.
-      if (pulling) pull();
-      else tryLater(LOOK_AGAIN_MS);
+      // One that is out started too early to count.
+      reads += 1;
+      tryLater(NEW_LOG_WAIT_MS);
     },
     saved: () => {
       if (announceTimer !== null) return;

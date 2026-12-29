@@ -2855,8 +2855,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     };
   }, [cueShare]);
   useEffect(() => {
-    if (!hostedSlug) cueShare.logEnded();
-  }, [cueShare, hostedSlug]);
+    // A record that is away for a moment says nothing about publishing.
+    if (!missing && !hostedSlug) cueShare.logEnded();
+  }, [cueShare, missing, hostedSlug]);
   /** A press on the phone page wrote its figure into the cue. */
   const phoneWrote = useRef(false);
   // What counts as this page's own save landing is control/cueShare.ts `createSaveWatch`.
