@@ -75,3 +75,19 @@ test('a newer Take still being sent is what is said, and a listener hears only c
   takes.dispose();
   assert.deepEqual(now(), {});
 });
+
+test('an Out that landed ends the unanswered Takes pressed before it, and none pressed after it (#4924)', async () => {
+  const { takes, take, now, timers } = bench();
+  const early = take('Score', 'c1');
+  const landed = takes.before('Score');
+  // Answered as lost only while the Out is on its way: the Out is still after it.
+  await early.answer({ ok: false, uncertain: true });
+  const later = take('Score', 'c2');
+  await take('Strap', 'c3').answer({ ok: false, uncertain: true });
+  landed();
+  assert.deepEqual(now(), { Score: 'sending', Strap: 'unanswered' });
+  await later.answer({ ok: false, uncertain: true });
+  landed();
+  assert.deepEqual(now(), { Score: 'unanswered', Strap: 'unanswered' });
+  assert.equal(timers.size, 2, 'the older Take\'s timer is gone');
+});

@@ -748,6 +748,38 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs p { display: block; }
+/* THE QUESTION BEFORE A DELETE THAT TAKES SOMETHING OFF AIR (home/RemovalQuestion.tsx): it takes the whole
+   slot while it stands and moves nothing. With a note of a Take or an Out it leaves that a line. */
+.pd-removal-ask {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  background: var(--bg-2, #14161c);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 16px;
+  pointer-events: auto;
+}
+.pd-status-slot .pd-status-msgs:has(.pd-removal-ask) { inset: 0; max-height: none; margin: 0; padding: 0; }
+@media (min-width: 700px) {
+  .pd-status-msgs:has(> p) .pd-removal-ask { bottom: 16px; padding-right: 2px; }
+  .pd-status-msgs:has(> p) .pd-removal-ask span { max-height: 16px; }
+  .pd-status-msgs:has(> p) .pd-removal-ask button { padding: 0 10px; line-height: 16px; }
+  .pd-status-slot .pd-status-msgs:has(.pd-removal-ask) > p { display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; padding-top: 24px; font-size: 12px; line-height: 16px; }
+}
+.pd-removal-ask span { flex: 1; min-width: 0; max-height: 32px; overflow-y: auto; }
+.pd-removal-ask button { flex: none; padding: 4px 10px; font-size: 12px; }
+/* A phone's column is narrow: the question grows down over the rundown's heading, so all of it is read. */
+@media (max-width: 699px) {
+  .pd-status-slot .pd-status-msgs:has(.pd-removal-ask) { overflow: visible; }
+  .pd-removal-ask { inset: 0 0 auto; min-height: 100%; padding-block: 3px; }
+  .pd-removal-ask span { max-height: 96px; }
+}
 
 /* ── THE VERB COLUMN, and THE CLIP CLOCK under it (docs/CLIP_PLAYBACK_PLAN.md §6.4) ───────────
    The column holds the verbs and, only while a server clip is on air, the clock. The clock takes
@@ -2782,6 +2814,8 @@ span.pd-mv-name { cursor: default; }
   .pd-main,
   .pd-control-area { display: contents; }
   .pd-status-slot { order: 1; margin: 8px 12px 0; }
+  /* The question stays in view however far the page is scrolled. */
+  .pd-status-slot:has(.pd-removal-ask) { position: sticky; top: 8px; z-index: 6; }
   /* The stage head stands down HERE TOO, for the same reason .pd-main does: this breakpoint
      orders the monitors, the rail, the editor and the verb bar as siblings of one scrolling
      column, and a wrapper around two of them would take them out of that ordering - the verbs
