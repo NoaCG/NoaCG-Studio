@@ -216,6 +216,13 @@ module.exports = {
       to: { path: '^src/validation/productionGate\\.ts$' },
     },
     {
+      comment:
+        '§3: export -> the live card\'s stylesheet, that one file only. The exported control page ' +
+        'draws the production page\'s card and carries its look as text, not a copy of it (#4685).',
+      from: { path: '^src/export/showExport\\.ts$' },
+      to: { path: '^src/styles/live-card\\.css$' },
+    },
+    {
       comment: 'OGraf export -> shared deterministic virtual-clock runtime',
       from: { path: '^src/export/targets/ograf\\.ts$' },
       to: { path: '^src/render/runtimeScript\\.ts$' },

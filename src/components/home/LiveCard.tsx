@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { cardFigure, cardNameParts, cardTeamNames, liveCardLayout, type CardNumber, type CardSection } from '../../control/liveCard';
+import { cardWords } from '../../control/cardWords';
+import { cardShape, liveCardLayout, type CardNumber, type CardSection } from '../../control/liveCard';
 import type { ArrangedControls } from '../../control/controlModel';
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { TakeOut } from '../../control/takesOut';
@@ -55,8 +56,8 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
   const layout = liveCardLayout(arranged, card.figures, card.fields);
   const live = a.selectedLayerLive;
   const steppable = new Set(a.liveNumberFields.map((d) => d.key));
-  const names = cardTeamNames(layout.teams, card.values);
-  const parts = cardNameParts(names);
+  const names = cardWords.teamNames(layout.teams, card.values);
+  const parts = cardWords.nameParts(names);
   // A graphic with no buttons has no states worth reading, and nothing to reset.
   const operated = a.events.length > 0;
   // With the log out of hearing, what the page has is what it last heard: another operator may have moved it.
@@ -75,7 +76,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           ? said('Another cue is on air. Select the live cue to bump its numbers.')
           : undefined;
     const name = of ? `${of}, ${field.label}` : field.label;
-    const value = cardFigure(field.key, card.values);
+    const value = cardWords.figure(field.key, card.values);
     const press = (delta: 1 | -1) => (
       <button
         type="button"
@@ -95,7 +96,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       <span key={field.key} className="pd-card-figure" data-testid={`live-number-${field.key}`}>
         {words && <span className="pd-card-caption">{words}</span>}
         {press(-1)}
-        <span className={`pd-card-value${String(field.defaultValue).length > 5 ? ' long' : ''}${value.length > 5 ? ' tiny' : value.length > 3 ? ' small' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
+        <span className={`pd-card-value${cardWords.figureClass(String(field.defaultValue), value)}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
         {press(1)}
       </span>
     );
@@ -113,16 +114,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
     </span>
   );
   const plays = block.plays?.list ?? [];
-  // Only figures: they stand side by side as cells, where rows with buttons need a line each.
-  const cells = layout.teams.length > 0 && layout.teams.every((t) => t.sections.length === 0 && t.numbers.length === 1);
-  // Teams make a band, the state, Play and Out one block at its left. With cues to tell apart, those need a line of their own.
-  const band = layout.teams.length > 0;
-  const shape = out && (plays.some((p) => p.name) || (band && card.cue !== null)) ? 'stack' : band ? 'band' : 'line';
-  // More buttons than stand beside the state in a laptop's window: there they get the line below it, whole.
-  const many = layout.lifted.length + layout.numbers.length * 2 + layout.sections.reduce((n, s) => n + s.controls.reduce((m, c) => m + (c.control.options?.options.length ?? 1), 0), 0) > 6;
-  const columns = cells ? null : layout.columns;
-  // The state has the heading's place over the names and the figures that need no heading.
-  const bare = columns ? [...columns, ''].findIndex((c) => c !== null) : 0;
+  const { shape, many, cells, columns, bare, beside } = cardShape(layout, { namedPlays: !!out && plays.some((p) => p.name), namedCue: !!out && card.cue !== null });
 
   const teams = layout.teams.length > 0 && (
     <div className={`pd-card-teams${cells ? ' cells' : columns ? ' columns' : ''}`} style={columns ? { gridTemplateColumns: `var(--name) repeat(${columns.length}, max-content)` } : undefined}>
@@ -144,9 +136,6 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       ))}
     </div>
   );
-  // One short group (a clock) stands beside the teams, two lines high; more than that has the lines below them.
-  const [only] = layout.sections;
-  const beside = !!columns && layout.sections.length === 1 && only.controls.length <= 4 && !only.controls.some((c) => c.control.options) && layout.lifted.length + layout.numbers.length + layout.more.length === 0;
   const rest = layout.lifted.length + layout.sections.length + layout.numbers.length + layout.more.length > 0 && (
     <div className={`pd-card-rest${beside ? ' beside' : ''}`}>
       {layout.lifted.length > 0 && <span className="pd-card-section" data-testid="cue-actions-pinned"><span className="pd-card-buttons">{layout.lifted.map((c) => a.actionButton(c, undefined, c.label))}</span></span>}
@@ -163,7 +152,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
 
   return (
     <section
-      className={`pd-card ${shape}${shape === 'line' && many ? ' many' : ''}${live ? ' live' : ''}${card.published ? '' : ' local'}${card.airKnown ? '' : ' unheard'}${block.selected ? ' selected' : ''}${a.arranging ? ' arranging' : ''}`}
+      className={`pd-card ${shape}${many ? ' many' : ''}${live ? ' live' : ''}${card.published ? '' : ' local'}${card.airKnown ? '' : ' unheard'}${block.selected ? ' selected' : ''}${a.arranging ? ' arranging' : ''}`}
       aria-label={graphic}
       data-testid="live-block"
       data-graphic={graphic}
@@ -181,7 +170,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           {plays.map((p) => p.elsewhere ? (
             <span key={p.cueId} className="phone-elsewhere">{p.name && `${p.name}: `}{p.elsewhere}</span>
           ) : (
-            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.compact?.startOff} title={p.refused ? said(p.refused) : undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
+            <button key={p.cueId} type="button" className="pd-card-play" disabled={!!p.refused || card.compact?.startOff} title={p.refused ? said(p.refused) : p.name ?? undefined} onClick={() => block.plays!.press(p.cueId)} data-testid="live-block-play" data-cue={p.cueId} data-sends-first>
               Play{p.name && <span> {p.name}</span>}
             </button>
           ))}
