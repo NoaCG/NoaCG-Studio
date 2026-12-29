@@ -278,6 +278,9 @@ test('a clip taken again while its Out is on the way is asked about again', asyn
 test('a clip taken again is asked about again when the answer to its Out comes after the one to the new Take (#4996)', async ({ page }) => {
   const fake = await production(page, ['ALPHA']);
   await take(page, 'ALPHA');
+  // No reading from here on: only the answers say what is up.
+  const readings = Promise.withResolvers<void>();
+  fake.stateGate = () => readings.promise;
   const answer = Promise.withResolvers<void>();
   fake.answer = (a) => (a.verb === 'out' ? answer.promise : undefined);
   await page.keyboard.press('Delete');
@@ -289,9 +292,6 @@ test('a clip taken again is asked about again when the answer to its Out comes a
     await expect.poll(() => verbs(fake), { timeout: 500 }).toEqual(['take', 'out', 'take']);
   }).toPass();
   await expect(page.getByTestId('production-note')).toContainText(/Take: ALPHA on 2-10/);
-  // No reading from here on: only the answers say what is up.
-  const readings = Promise.withResolvers<void>();
-  fake.stateGate = () => readings.promise;
   answer.resolve();
   await expect(ask(page)).toContainText('“ALPHA” is on air. Take it off air and remove it?');
   await expect(row(page, 'ALPHA')).toContainText('ON AIR');
