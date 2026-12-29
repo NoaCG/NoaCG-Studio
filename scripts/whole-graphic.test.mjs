@@ -268,6 +268,58 @@ test('a press for a lost name is remembered although a number moved on meanwhile
   assert.deepEqual(await w.read({ ...MILL, District: NA, Counted: '84', Candidates: 'Ola Berg, 999' }), { Candidates: 'Ola Berg, 999' });
 });
 
+/** Harbour on screen, a Publish (nothing kept), and one read by a page. */
+async function published(values) {
+  const w = world(DISTRICT);
+  await w.read(HARBOUR);
+  w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+  await w.read(values);
+  return w;
+}
+
+test('the name was broken at the first read after Publish: the server knows which one is on screen', async () => {
+  const lost = await published({ ...HARBOUR, District: NA });
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await lost.read({ ...MILL, District: NA }, { blind: true }), {});
+  assert.deepEqual(lost.says(), ['District keeps its old values until B2 (#N/A) is fixed']);
+
+  const back = await published({ ...HARBOUR, District: NA });
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(await back.read({ ...MILL, Candidates: NA }, { blind: true }), {});
+  assert.deepEqual(await back.read(MILL, { blind: true }), MILL);
+});
+
+test('what the server reads and is on screen already is never taken for a press', async () => {
+  const w = await published({ ...HARBOUR, Candidates: NA });
+  await w.read({ ...HARBOUR, District: NA }, { blind: true });
+  assert.equal(w.state.status.waiting, undefined);
+  assert.deepEqual(await w.read({ ...MILL, District: NA }), {});
+  assert.equal(w.state.status.waiting.graphics.length, 1);
+});
+
+test('random reads by pages and the server, and Publish: one name never stands above another’s list', async () => {
+  let seed = 7;
+  const pick = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  let waited = 0;
+  for (let run = 0; run < 400; run += 1) {
+    const w = world(DISTRICT);
+    const said = [];
+    await w.read({ District: 'Ward 0', Counted: '0', Candidates: 'Person 0, 1' });
+    for (let step = 0, ward = 0; step < 8; step += 1) {
+      if (pick(5) === 0) w.state = { snapshot: {}, content: null, status: initialStatus('this') };
+      ward = pick(3) === 0 ? pick(4) : ward;
+      const values = { District: `Ward ${ward}`, Counted: `${pick(9)}`, Candidates: `Person ${ward}, 1` };
+      const broken = pick(4);
+      if (broken < 2) values[['District', 'Candidates'][broken]] = NA;
+      const blind = pick(2) === 0;
+      await w.read(values, { blind });
+      said.push(`${blind ? 'server' : 'page'} ${JSON.stringify(values)}`);
+      if (w.state.status.waiting) waited += 1;
+      const on = (label) => getPath(w.tree, `sheet.s1.values.${label}`).match(/\d/)[0];
+      assert.equal(on('District'), on('Candidates'), said.join('\n'));
+    }
+  }
+  assert.ok(waited > 200, `${waited} reads waited`);
+});
+
 test('a press for a broken list does not let a name through that is lost at the next read', async () => {
   const w = world(DISTRICT);
   await w.read(HARBOUR);
@@ -280,7 +332,7 @@ test('a press for a broken list does not let a name through that is lost at the 
 });
 
 test('what lets one graphic go does not let another go: a name typed by hand, and another lost name', async () => {
-  const w = world({ ...DISTRICT, Player: [['Player', 'text'], ['Bio', 'text'], ['Goals', 'number']] });
+  const w = world({ ...DISTRICT, Player: [['Player', 'text'], ['Goals', 'number'], ['Bio', 'lines']] });
   await w.read({ ...HARBOUR, Player: 'Ann', Bio: 'Ann bio', Goals: '1' });
   const next = { ...MILL, Candidates: NA, Player: NA, Bio: 'Bo bio', Goals: '9' };
   await w.read(next);

@@ -42,7 +42,7 @@ export const WAITING_MAX = 100_000;
 /** The snapshot's note of the lost names that the operator let a graphic through with (a memory key). */
 export const shownKey = (graphic: string): string => `#shown:${graphic}`;
 
-/** The snapshot's note that a path without a value has an old one on screen, for a reader that cannot see it. */
+/** The snapshot's note of the old text on screen for a path that no read has written, for a reader that cannot see it. */
 export const keptKey = (path: string): string => `#kept:${path}`;
 
 /** What `shownKey` holds for a graphic that waited under lost names. */
@@ -118,10 +118,10 @@ export function waitingGraphics(o: {
   before?: Waiting;
 }): { waiting: Waiting | null; keep: ReadonlySet<string>; memory: Record<string, string> } {
   const { graphics, read, snapshot, shown } = o;
-  const last = (p: string) => snapshot[p] ?? shown?.(p);
+  const last = (p: string) => (shown ? snapshot[p] ?? shown(p) : snapshot[keptKey(p)] ?? snapshot[p]);
   /** This read changes what the graphic shows. */
   const moves = (p: string) => read[p] !== undefined && read[p] !== last(p) && read[p] !== shown?.(p);
-  const lost = (p: string) => read[p] === undefined && (!!(shown?.(p) ?? snapshot[p])?.trim() || (!shown && snapshot[keptKey(p)] !== undefined));
+  const lost = (p: string) => read[p] === undefined && !!(shown?.(p) ?? last(p))?.trim();
   const pathsOf = (g: FollowedGraphic) => [...new Set(g.fields.flatMap((f) => (f.path === null ? [] : [f.path])))];
 
   // The button's write (or the operator's own) is on screen, for this graphic. One is enough: another
@@ -131,6 +131,10 @@ export function waitingGraphics(o: {
     if (w.lost?.by.some((p) => shown!(p) === o.before!.writes[p])) letThrough.set(shownKey(w.graphic), namesNote(w));
   }
   const memory: Record<string, string> = {};
+  const remember = (p: string) => {
+    const text = shown?.(p) ?? snapshot[keptKey(p)];
+    if (!snapshot[p]?.trim() && text?.trim()) memory[keptKey(p)] = text;
+  };
   const facts = graphics.map((g) => {
     const paths = pathsOf(g);
     const names = namePaths(g.fields, (p) => [read[p], last(p)]);
@@ -138,7 +142,7 @@ export function waitingGraphics(o: {
     const key = shownKey(g.graphic);
     const past = new Set([snapshot[key], letThrough.get(key)].flatMap((note) => note?.split('\n') ?? []));
     if (lostNames.length > 0 && lostNames.every((p) => past.has(p))) memory[key] = lostNames.join('\n');
-    for (const p of paths) if (lost(p) && !snapshot[p]?.trim()) memory[keptKey(p)] = '1';
+    for (const p of paths) if (lost(p)) remember(p);
     const figures = new Set(g.fields.filter((f) => f.kind === 'lines' || f.kind === 'image').map((f) => f.path));
     return {
       g,
@@ -185,6 +189,7 @@ export function waitingGraphics(o: {
     waits.set(g.graphic, { graphic: g.graphic, cells: root.cells, with: root.with ?? root.graphic, only: only.map(o.nameOf) });
   }
   const by = [...new Set(facts.filter((f) => waits.has(f.g.graphic) && !waits.get(f.g.graphic)!.only).flatMap((f) => [...f.renamed, ...f.strange]))].filter((p) => writes[p] !== undefined);
+  for (const p of keep.keys()) remember(p);
   for (const { g, lostNames, strange } of facts) {
     const entry = waits.get(g.graphic);
     const above = strange.filter((p) => writes[p] !== undefined);
