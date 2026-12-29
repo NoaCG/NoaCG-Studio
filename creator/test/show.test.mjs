@@ -395,6 +395,8 @@ test('what a package leaves behind is named, and only what the show really has',
   assert.deepEqual(says({ folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Anna' }], bindings: { Strap: { f0: 'a' } } }, ['Clock']), [], 'of graphics that do not go');
   assert.deepEqual(says({ cues: [{ label: 'Camera', osc: { device: 'Lights', address: '/a' } }] }), ['device cues']);
   assert.deepEqual(says({ cues: [{ label: 'Film', clip: { name: 'Film' } }] }), ['clips']);
+  const timed = { cues: [{ graphic: 'Strap', label: 'Anna', note: 'After the jingle', duration: 5 }] };
+  assert.deepEqual([says(timed), behind(timed, { titles: all, all, spx: true })], [[], ['notes', 'how long cues stay']]);
 });
 
 test('which graphics stay up goes with their names, and never to the command', () => {

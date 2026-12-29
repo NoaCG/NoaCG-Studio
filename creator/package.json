@@ -21,6 +21,7 @@
     "test:speak": "node test/window-speak.mjs",
     "test:building": "node test/window-building.mjs",
     "test:delivery": "node test/delivery.mjs",
+    "test:whole": "node test/whole-shows.mjs",
     "window": "electron ."
   },
   "dependencies": {
