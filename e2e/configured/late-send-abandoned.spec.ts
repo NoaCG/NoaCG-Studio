@@ -416,7 +416,7 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it; on
   // must not say that it is off: it goes on showing it, says that it cannot know, and Out can be pressed.
   const onOutput = () => air.locator('iframe').first().contentFrame().locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main, undefined, { timeout: 2_000 }).catch(() => 'none');
   await select(0);
-  for (const out of ['pressed when the connection is back', 'pressed without a connection']) {
+  for (const out of ['pressed when the connection is back', 'pressed without a connection', 'pressed without a connection, and another screen takes the graphic again']) {
     const plays = await airPlays();
     await op.waitForTimeout(6000);
     await followerLevel();
@@ -450,7 +450,22 @@ test('a Take dropped without a connection leaves PROGRAM as it was before it; on
       await op.getByTestId('verb-out').click();
       await op.waitForTimeout(6000);
       expect(await onOutput(), 'the Out has not left yet').toBe('enter');
+      if (out.endsWith('again')) {
+        await page.getByTestId('cue-list').locator('.pd-cue').nth(1).getByTestId('select-cue').click();
+        await page.getByTestId('verb-take').click();
+        await expect.poll(airPlays, { timeout: 20_000 }).toBe(plays + 2);
+      }
       await back();
+      if (out.endsWith('again')) {
+        // The waiting Out names the revision it was pressed on, so the server refuses it (fix-2655.md R4).
+        await expect.poll(picture, { timeout: 60_000 }).toBe('enter: Second Guest');
+        await expect(chip).toContainText('on air:');
+        await op.waitForTimeout(8000); // longer than a held press waits between two copies
+        expect(await onOutput(), 'the newer Take stays on air').toBe('enter');
+        expect(await picture()).toBe('enter: Second Guest');
+        expect(await airPlays()).toBe(plays + 2);
+        break;
+      }
     }
     await expect.poll(onOutput, { timeout: 60_000 }).toBe('off');
     await expect.poll(picture, { timeout: 20_000 }).toBe('off');
