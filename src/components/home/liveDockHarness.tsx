@@ -67,6 +67,9 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
   /** Late presses (AC-13), and the scene rows: a tone and state for the first, or no rows at all. */
   let late: { words: string; why: string } | null = null;
   let health: { tone: SceneRow['tone']; state: string } | null = { tone: 'ok', state: 'Ready' };
+  /** Not known yet whether the show is published (#4989), or known and not. */
+  let checking: string | null = null;
+  let isPublished = true;
   let panel = PANEL;
   const switchedTo: string[] = [];
   /** Update's place (AC-12): what it offers, the line over it, and the cues it was pressed for. */
@@ -87,7 +90,8 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           currentMatch={{ get: () => null, pick: () => {} }}
           ownReaders={[]}
           panel={panel}
-          published
+          published={isPublished}
+          checking={checking}
           owner="Personal"
           selected={null}
           note={null}
@@ -95,7 +99,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           rows={health && rows()}
           scenes={scenes}
           cueOnAir={(cue) => onAir.has(cue.id)}
-          takeRefusal={() => null}
+          takeRefusal={() => checking}
           presses={presses}
           onPress={(cueId, action) => {
             void presses.press(cueId, action, { onAir: onAir.has(cueId), takeRefusal: null }, async () => {
@@ -165,6 +169,11 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
     /** Each scene link's instances and history, as Presence would report them. */
     report(next: Record<string, { loaded: number; seen: string[] }>) {
       instances = next;
+      render();
+    },
+    /** What the dock knows of the publication. */
+    publication(next: { published: boolean; checking: string | null }) {
+      ({ published: isPublished, checking } = next);
       render();
     },
     /** Take or put out a cue as another screen would: its air moves. */

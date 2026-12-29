@@ -629,6 +629,31 @@ test('the line about the outputs says that presses are slow unless a scene has s
   expect(await tops()).toEqual(bare);
 });
 
+test('while it is not known whether the show is published, the dock says so in the line, takes nothing, can still be switched, and moves no button (#4989)', async ({ page }) => {
+  await mount(page);
+  await cut(page, { s0: 'program', s1: 'preview' });
+  const dock = page.getByTestId('live-dock');
+  const line = dock.locator('.live-dock-line');
+  const know = (next: { published: boolean; checking: string | null }) => page.evaluate((n) => (window as unknown as { __dock: { publication: (n: unknown) => void } }).__dock.publication(n), next);
+  const tops = () => dock.locator('button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top * 10) / 10));
+  for (const width of [80, 120, 150, 200, 240, 300]) {
+    await page.setViewportSize({ width, height: 800 });
+    await know({ published: false, checking: null });
+    const at = await tops();
+    await expect(dock.getByTestId('dock-unpublished')).toHaveText('Not published');
+    for (const words of ['Checking show', 'Opening show']) {
+      await know({ published: false, checking: words });
+      await expect(line.getByTestId('dock-checking')).toHaveText(words);
+      await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0);
+      await expect(dock.getByTestId('dock-take').first()).toBeDisabled();
+      await expect(dock.getByTestId('dock-switch-open')).toBeEnabled();
+      expect(await tops(), `${words} at ${width} px`).toEqual(at);
+      const cutOff = await line.getByTestId('dock-checking').evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.parentElement!.clientHeight);
+      expect(cutOff, `${words} at ${width} px`).toBe(false);
+    }
+  }
+});
+
 test('obs-overlay-default AC-8: without scenes the dock shows the rundown as one Overlay block, each graphic cue with its own Take and Out, inside 300 px', async ({ page }) => {
   await page.setViewportSize({ width: WIDTH, height: 800 });
   await page.goto('/app#/home');

@@ -441,6 +441,24 @@ figure, a lost connection); `e2e/live-dock-layout.spec.ts` for the place at ever
 Check: `scripts/playout-status.test.mjs`; `e2e/live-dock-layout.spec.ts` at every width;
 `e2e/configured/dock-cards.spec.ts` with an output whose channel never opens, on the dock and the phone page.
 
+### AC-14: The dock starts nothing until it knows whether the show is published (#4989)
+
+- A device whose copy of the show is from before its publish asks the server. Until the answer, Take, Out, the
+  cards, Update, Ready, the break and the current match are off, and the line about the outputs says "Checking
+  show". Switch production stays usable, and nothing is kept to be sent later.
+- Not published: the dock works as before, at once. Published: "Opening show" until the record has its
+  addresses. After 8 seconds the note line says why, and it is tried again every 10 seconds.
+- No answer (a failed read, no network, 8 seconds): the dock opens, says that a Take may stay in it, and asks
+  again. Asking again shuts nothing.
+- Found published with something up that only that page showed, the dock, the production page and Operate take it
+  off and say that it never went on air. A Take, Next or button made before that and sent after it is refused.
+  Outs and All out never are.
+- Known limit: a dock opened before the show is published on another device learns it with the record, about
+  15 seconds later.
+
+Check: `scripts/live-dock.test.mjs`; `scripts/graphic-verbs.test.mjs`; `e2e/live-dock-layout.spec.ts`;
+`e2e/configured/dock-cards.spec.ts` (answer held, answer refused); `e2e/configured/publish-guard.spec.ts`.
+
 ## Compatibility
 
 - New optional fields only: a role on the scene-owned pool graphic and a shared mark on the

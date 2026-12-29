@@ -1,4 +1,4 @@
-// guards: src/control/liveDock.ts, src/model/obsScenes.ts
+// guards: src/control/publicationAsk.ts, src/control/liveDock.ts, src/model/obsScenes.ts
 //
 // THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6, rules K6, K7; obs-scene-operations AC-3):
 // its Program and Preview blocks, its health line, and the break deadline it writes. Pure, in Node.
@@ -284,4 +284,21 @@ test('obs-overlay-default AC-6: a cue in two scenes is in both scene blocks, as 
   assert.equal(map.get('desk')[0], map.get('wide')[0], 'one cue, so one Take and one air state');
   show.cues[0].alsoIn = [];
   assert.deepEqual(sceneCueMap(show).get('wide').map((c) => c.id), ['w']);
+});
+
+test('a show the record does not call published: shut while the server is asked, open again without an answer, never shut for good (#4989)', async () => {
+  const { publicationState, publicationWords } = await import('../src/control/publicationAsk.ts');
+  const at = (over) => publicationState({ asks: true, heard: null, online: true, late: false, openingLate: false, ...over });
+  assert.equal(at({}), 'asking');
+  assert.equal(at({ heard: 'none' }), 'known');
+  assert.equal(at({ asks: false }), 'known');
+  // Eight seconds, a failed read, or no network: open, and said.
+  for (const over of [{ late: true }, { heard: 'failed' }, { online: false }]) assert.equal(at(over), 'unanswered');
+  // The server has said that a press here reaches nobody: shut, with the reason after a while.
+  assert.equal(at({ heard: 'held', late: true, online: false }), 'opening');
+  assert.equal(at({ heard: 'held', openingLate: true }), 'stuck');
+  assert.equal(at({ heard: 'none', late: true, openingLate: true }), 'known');
+  const shut = (state) => !!publicationWords(state).refusal;
+  assert.deepEqual(['known', 'asking', 'opening', 'stuck', 'unanswered'].map(shut), [false, true, true, true, false]);
+  for (const state of ['stuck', 'unanswered']) assert.ok(publicationWords(state).note, `${state} says why`);
 });

@@ -37,6 +37,7 @@ export default function LiveDock({
   ownReaders,
   panel,
   published,
+  checking,
   owner,
   selected,
   note,
@@ -70,6 +71,8 @@ export default function LiveDock({
   panel: PanelAnswerState;
   /** Not published, the production has no panel lease (K1). */
   published: boolean;
+  /** Not known yet whether it is published (#4989): what the line says instead, or null. */
+  checking?: string | null;
   /** Whose production it is (obs-scene-operations AC-1): its team's name, or "Personal". */
   owner: string;
   /** What the page's own selection holds, which Companion's selection keys act on (K2). */
@@ -197,7 +200,7 @@ export default function LiveDock({
           )}
           <span className="live-dock-owner" data-testid="dock-owner" title={owner}>
             {owner}
-            {!published && (
+            {!published && !checking && (
               <>
                 {' · '}
                 <span data-testid="dock-unpublished">Not published</span>
@@ -234,23 +237,25 @@ export default function LiveDock({
         Selected: {selected ?? 'nothing'}
       </div>
       {/* It keeps its room while empty, so no button moves as a line comes and goes (AC-13). */}
-      {published && (
-        <div className="live-dock-line">
-          {late && (noLinks || lateFirst(rows ?? [])) ? (
-            <div className="live-dock-health live-dock-tone--warn" title={late.why} data-testid="dock-late">
-              <span className="live-dock-late-dot" aria-hidden="true">{TONE_DOT.warn}</span> {late.words}
-            </div>
-          ) : noLinks ? (
-            <div className="live-dock-health live-dock-tone--idle" data-testid="dock-no-links">
-              {NO_LINKS}
-            </div>
-          ) : health && (
-            <div className={`live-dock-health live-dock-tone--${health.tone}`} title={health.title} data-testid="dock-health" data-tone={health.tone}>
-              <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
-            </div>
-          )}
-        </div>
-      )}
+      <div className="live-dock-line">
+        {checking ? (
+          <div className="live-dock-health live-dock-tone--idle" data-testid="dock-checking">
+            {checking}
+          </div>
+        ) : !published ? null : late && (noLinks || lateFirst(rows ?? [])) ? (
+          <div className="live-dock-health live-dock-tone--warn" title={late.why} data-testid="dock-late">
+            <span className="live-dock-late-dot" aria-hidden="true">{TONE_DOT.warn}</span> {late.words}
+          </div>
+        ) : noLinks ? (
+          <div className="live-dock-health live-dock-tone--idle" data-testid="dock-no-links">
+            {NO_LINKS}
+          </div>
+        ) : health && (
+          <div className={`live-dock-health live-dock-tone--${health.tone}`} title={health.title} data-testid="dock-health" data-tone={health.tone}>
+            <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
+          </div>
+        )}
+      </div>
       {(paths.length > 0 || countdowns) && <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} />}
       {sources.length + ownReaders.length > 0 && (
         <section className="live-dock-section" data-testid="dock-sources">

@@ -420,6 +420,7 @@ import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessVie
 import { useClientReport } from './useClientReport';
 import { useCopyAdoption } from './useCopyAdoption';
 import { useHeldPublication } from './useHeldPublication';
+import { FOUND_SINCE, publicationWords, WAS_ONLY_HERE } from '../../control/publicationAsk';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
 import { clockWords, sceneScopeBehind, stampWithScenes, unwatchedOutputs, type HeldVersion, type PublishedScenes, type ReadyStamp } from '../../control/readiness';
@@ -1616,7 +1617,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // Published on the server though this record does not say so: another device published it and was
   // closed before its save went out (home/useHeldPublication.ts).
   const publicationFound = useRef<(shows: Show[]) => void>(setShows);
-  useHeldPublication(show, { canWrite: authoringAllowed && authStatus === 'signed-in', publishing: publishState.publishing, found: publicationFound });
+  const publication = publicationWords(
+    useHeldPublication(show, { canWrite: authoringAllowed && authStatus === 'signed-in', publishing: publishState.publishing, found: publicationFound, waits: dock && backendConfigured && authStatus !== 'signed-out', online: !offline }),
+  );
+  /** Why the Live dock starts nothing yet, or null (#4989). */
+  const dockShut = useRef<string | null>(null);
+  dockShut.current = publication.refusal;
   const { unpublished: unpublishedChanges, edited: editedDesigns, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
   // EXPECTED FOR THIS SESSION ONLY (playout-workflow-simplification D4): an output seen since this
   // page opened and then gone is lost, in red; yesterday's OBS is never expected today, so a page
@@ -2154,9 +2160,24 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [applyProgram, setLiveCue]);
   publicationFound.current = (shows) => {
     const rehearsed = Object.keys(liveCueRef.current).filter((graphic) => liveCueRef.current[graphic]);
-    if (rehearsed.length) endRehearsal(rehearsed);
+    if (rehearsed.length) {
+      endRehearsal(rehearsed);
+      setNote(WAS_ONLY_HERE);
+    }
     setShows(shows);
   };
+  // The addresses can also come with the record's own sync.
+  const slugWas = useRef({ id, slug: hostedSlug });
+  useEffect(() => {
+    const was = slugWas.current;
+    slugWas.current = { id, slug: hostedSlug };
+    if (was.id !== id || was.slug || !hostedSlug) return;
+    const { liveCue: up } = session.air.get();
+    const rehearsed = Object.keys(up).filter((graphic) => up[graphic]);
+    if (!rehearsed.length) return;
+    endRehearsal(rehearsed);
+    setNote(WAS_ONLY_HERE);
+  }, [id, hostedSlug, session, endRehearsal]);
 
   /**
    * WHAT THE OPERATOR SEES, from whichever road the command arrived on.
@@ -2636,6 +2657,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const writeTree = useCallback(
     (path: string, value: JsonValue, refused: string): boolean => {
       const data = session.data.get();
+      if (dockShut.current) {
+        setNote(`${refused}: ${dockShut.current}`);
+        return false;
+      }
       if (hostedSlug && !data.dataKey) {
         setNote(`${refused}: this page cannot write the production’s data yet.`);
         return false;
@@ -4050,6 +4075,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const verbSender = useRef<VerbSender | null>(null);
   verbSender.current = {
     published: hostedSlug,
+    notHere: () => dockShut.current ?? (hostedSlugRef.current ? FOUND_SINCE : null),
     showId,
     here: (batch) => {
       applyProgram(batch, true);
@@ -6324,7 +6350,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
   /** Why the phone page can send nothing at all, or null. */
-  const phoneAway = offline ? 'No connection. Nothing can be sent.' : backendConfigured && authStatus !== 'signed-in' ? (authStatus === 'loading' ? 'Checking who is signed in.' : 'Sign in to run this show.') : null;
+  const phoneAway = offline ? 'No connection. Nothing can be sent.' : backendConfigured && authStatus !== 'signed-in' ? (authStatus === 'loading' ? 'Checking who is signed in.' : 'Sign in to run this show.') : publication.refusal;
   /** What the cards of the phone page and the dock grey: everything while it is locked or can send nothing, and what starts something while air is not heard. */
   const compactCard: CompactCard = { startOff: phoneState.locked || !!phoneAway || !airKnown.current, outOff: phoneState.locked || !!phoneAway, heard: liveRecovered };
   const pinnedBlock = (graphic: string): LiveBlockView['actions'] | null => {
@@ -6397,8 +6423,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // While the page cannot tell what is on air it shows none: a prepared figure would read as the one
       // there, and a Take's answer moves the cue before the log says what it carried.
       // Typed data airs beside the fields and leaves them as they were (graphicVerbs.ts `sendData`): unknown.
-      values: !airKnown.current ? null : liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed ? takeValuesOf(meant, meant.values) : null,
-      airKnown: airKnown.current,
+      values: !airKnown.current || dockShut.current ? null : liveId ? (typedAired[b.graphic] ? null : (airedData[b.graphic] ?? null)) : meant && !meant.typed ? takeValuesOf(meant, meant.values) : null,
+      airKnown: airKnown.current && !dockShut.current,
       taking: phone ? (phoneOuting(phoneState.marks, b.graphic) ?? phoneTaking(phoneState.marks, takesNow, b.graphic)) : takesNow.get(b.graphic),
       published: !!hostedSlug,
       ...(compact ? { compact: compactCard } : {}),
@@ -6586,6 +6612,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  The dock's Take and Out buttons and each step of a scene's Ready press through it. */
   const pressDockCue = async (cue: ShowCue, action: DockAction, by: 'button' | 'ready', retake = false, made?: number) => {
     let outcome: DockOutcome | null = null;
+    if (dockShut.current && isGraphicCue(cue)) return { judged: { refused: dockShut.current }, outcome };
     // A Ready's re-Take of a held join is meant: its graphic is on air, but not in its scene's link.
     const view = { onAir: !retake && cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) };
     const judged = await dockPresses.press(cue.id, action, view, async () => {
@@ -6865,7 +6892,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         owner={show.teamId ? (teamList.find((t) => t.id === show.teamId)?.name ?? 'Team') : 'Personal'}
         // What the selection keys act on: the page's own selection, its first cue until one is picked.
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
-        note={note}
+        note={note ?? publication.note}
         stillSending={stillSending}
         onStopSending={stopEverySend}
         now={now}
@@ -6885,9 +6912,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           )
         }
         cards={blockViews}
-        cardLine={phoneAway && (blockViews.length > 0 || offered) ? phoneAway : (phonePressLine(phoneState.marks) ?? cardNote)}
+        cardLine={phoneAway && !publication.refusal && (blockViews.length > 0 || offered) ? phoneAway : (phonePressLine(phoneState.marks) ?? cardNote)}
         cueOnAir={cueOnAirNow}
-        takeRefusal={ownTakeRefusal}
+        takeRefusal={(cue) => (publication.refusal && isGraphicCue(cue) ? publication.refusal : ownTakeRefusal(cue))}
+        checking={publication.line}
         presses={dockPresses}
         ready={readyViews ?? undefined}
         onReady={sendSceneReadyNow}
