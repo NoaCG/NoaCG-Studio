@@ -8,7 +8,7 @@ import { keptWrite } from '../../../model/keptWrite';
 import { raiseStorageAlert } from '../../../store/storageAlert';
 import { outputPageUrl } from '../../../control/hostedControl';
 import { lastCommandAt, publishedRows, stopPublishing, unpublishForDelete, type PublishedRow } from '../../../control/publishedTidy';
-import { isUnused, lastUse, lastUseText } from '../../../control/publishedUse';
+import { isUnused, lastUse, lastUseText, type Agreed, type StopQuestion } from '../../../control/publishedUse';
 import { installOverlap, installPack, parsePack } from '../../../packs/graphicsPack';
 import { trackEvent } from '../../../backend/events';
 import {
@@ -23,6 +23,7 @@ import { useRouter } from '../../../app/router';
 import { useAuthState } from '../../auth/useAuthState';
 import SignInPrompt from '../../auth/SignInPrompt';
 import { copyLink } from '../copyLink';
+import { StopAnswer, STOP_STEPS } from '../StopPublishing';
 import ProductionExportDialog from '../ProductionExportDialog';
 import GraphicThumb from '../GraphicThumb';
 import RowMenu from '../RowMenu';
@@ -247,8 +248,9 @@ export default function ProductionsSection({
   const [commands, setCommands] = useState<Record<string, string | null>>({});
   const [stopError, setStopError] = useState<{ id: string; message: string } | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
-  /** "Stop anyway" (#4387): what the server said at the press, put to the person before it stops. */
-  const [stopAsk, setStopAsk] = useState<{ id: string; message: string } | null>(null);
+  /** What the press found, put to the person before anything stops (#5041). */
+  const [stopAsk, setStopAsk] = useState<({ id: string } & StopQuestion) | null>(null);
+  const [stopStep, setStopStep] = useState<string | null>(null);
   const publishedKey = productions.filter((p) => p.hostedSlug).map((p) => p.id).sort().join(',');
   const productionKey = productions.map((p) => p.id).sort().join(',');
   useEffect(() => {
@@ -267,16 +269,20 @@ export default function ProductionsSection({
     return () => { live = false; };
   }, [backendConfigured, user?.id, productionKey, publishedKey]);
   const isPublished = (r: Show) => (published ? published.has(r.id) : !!r.hostedSlug);
-  const stopPublishingPress = (r: Show, agreed: string | null = null) => {
+  const stopPublishingPress = (r: Show, agreed: Agreed | null = null) => {
     setStopError(null);
-    setStopAsk(null);
+    // A yes keeps its question on screen, with what the stop is doing on its button.
+    if (!agreed) setStopAsk(null);
+    setStopStep(agreed ? 'Checking…' : null);
     setStopping(r.id);
     void (async () => {
-      const outcome = await stopPublishing(r.id, { agreed, slug: r.hostedSlug })
-        .catch(() => ({ kind: 'refused' as const, message: 'Could not reach the server. Try again.' }));
+      const outcome = await stopPublishing(r.id, { agreed, slug: r.hostedSlug, onStep: (at) => setStopStep(STOP_STEPS[at]) })
+        .catch(() => ({ kind: 'failed' as const, message: 'Could not reach the server. Try again.' }));
+      setStopStep(null);
+      if (outcome.kind !== 'ask') setStopAsk(null);
       if (outcome.kind !== 'stopped') {
         setStopping(null);
-        if (outcome.kind === 'ask') setStopAsk({ id: r.id, message: outcome.message });
+        if (outcome.kind === 'ask') setStopAsk({ id: r.id, ...outcome });
         else setStopError({ id: r.id, message: outcome.message });
         return;
       }
@@ -285,7 +291,8 @@ export default function ProductionsSection({
       setPublished((m) => { if (!m) return m; const next = new Map(m); next.delete(r.id); return next; });
       const failure = await kept;
       setStopping(null);
-      if (failure) setStopError({ id: r.id, message: failure });
+      const said = failure ?? outcome.note;
+      if (said) setStopError({ id: r.id, message: said });
       onChanged();
     })();
   };
@@ -696,8 +703,7 @@ export default function ProductionsSection({
       {stopAsk?.id === r.id && (
         <div className="prod-card-stop" role="alert" data-testid="stop-publishing-ask">
           <p>{stopAsk.message}</p>
-          <button className="destructive" onClick={() => stopPublishingPress(r, stopAsk.message)} data-testid="stop-publishing-anyway">Stop anyway</button>
-          <button onClick={() => setStopAsk(null)} data-testid="stop-publishing-cancel">Cancel</button>
+          <StopAnswer ask={stopAsk} step={stopStep} onYes={() => stopPublishingPress(r, stopAsk.agree)} onKeep={() => setStopAsk(null)} testid="stop-publishing" />
         </div>
       )}
 

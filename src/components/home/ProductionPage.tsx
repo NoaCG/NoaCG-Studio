@@ -2224,6 +2224,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   // The addresses can also come with the record's own sync.
   const slugWas = useRef({ id, slug: hostedSlug });
+  /** What a stop on this page has to say beyond that it stopped. */
+  const stopSaid = useRef<string | null>(null);
   const missing = !show;
   useEffect(() => {
     // A record that is away for a moment (the team's list loads again) says nothing about publishing.
@@ -2238,7 +2240,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       // and no timed cue may fire. What plays on a playout server keeps its marks and its Out.
       writeArms(session, {});
       if (rehearsed.length) endRehearsal(rehearsed);
-      setNote('Not published any more. Publish again to use the same links.');
+      setNote(stopSaid.current ?? 'Not published any more. Publish again to use the same links.');
+      stopSaid.current = null;
       return;
     }
     if (!rehearsed.length) return;
@@ -7439,15 +7442,16 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             <StopPublishing
               show={show}
               account={user?.id ?? null}
-              busy={
-                busy || flowBusy || autoPublish.view?.running ? 'A publish is still on its way. Try again when it has finished.'
-                : sendingNow > 0 || sendOwed || pressesUnsent > 0 || clearing || sendingFolders.size > 0 || folders.some((f) => folderPlayout.running(f.id)) ? 'A Take or Out is still on its way. Try again when it has finished.'
-                : null
-              }
+              busy={busy || flowBusy || !!autoPublish.view?.running}
+              before={() => {
+                stopSending({ keepAllOuts: true });
+                folderPlayout.endWaiting('publishing was stopped');
+              }}
               playing={sureServerLayers.map((l) => l.label)}
               onNote={setNote}
-              onStopped={() => {
+              onStopped={(note) => {
                 const { shows, kept } = keptWrite(() => ({ shows: clearShowPublication(show.id), error: null }));
+                stopSaid.current = note ?? null;
                 setShows(shows);
                 void kept.then((failure) => failure && setNote(failure));
               }}

@@ -914,8 +914,8 @@ with Load and Unload. Turning CasparCG on never removes the browser source.
 audience link with its readable name (public), each marked as such.
 
 **Stop publishing is in the ⋯ beside Publish** (#5031, `home/StopPublishing.tsx`), drawn once the
-production is published. It refuses while an output is open or a graphic is on air, and otherwise asks,
-naming what is on air and what stops working (docs/CLOUD_PLAYOUT.md). The question hangs from the
+production is published. It always asks, naming what is on air and what stops working, and a yes takes
+the graphics off air, waits for an open output and stops (#5041, docs/CLOUD_PLAYOUT.md). The question hangs from the
 header, takes no focus and covers neither Take, Out nor All out. The links persist
 (`control_show_identity`, migration 0040), so the next publish has the same ones.
 

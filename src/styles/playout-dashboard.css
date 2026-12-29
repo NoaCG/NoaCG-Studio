@@ -1427,8 +1427,9 @@ span.pd-mv-name { cursor: default; }
 /* Stop publishing's question (home/StopPublishing.tsx). */
 .lib-menu.pd-stop-ask { width: min(380px, calc(100vw - 32px)); padding: 10px 12px; gap: 8px; }
 .pd-stop-ask p { margin: 0; font-size: 13px; line-height: 1.4; white-space: pre-line; }
-.pd-stop-ask .row { display: flex; gap: 8px; }
-.pd-stop-ask .row button { width: auto; border: 1px solid var(--border); }
+.pd-stop-ask .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pd-stop-ask .row button:not(.primary) { border: 1px solid var(--border); }
+.pd-stop-ask .row button { width: auto; }
 .pd-stop-ask .row .destructive { border-color: #5a2224; background: #1e1113; color: var(--rec); }
 /* Connect data… (#2185): room to read the options, the link on its own line with Connect under
    it, so a pasted Sheet address is visible and its one button is never squeezed beside it. */
@@ -1445,8 +1446,8 @@ span.pd-mv-name { cursor: default; }
 .pd-connect-columns { display: flex; flex-wrap: wrap; gap: 4px; }
 .pd-connect-columns select { width: auto; max-width: 100%; }
 /* The menu's verbs are flat (.lib-menu button); its one primary keeps the app's primary fill. */
-.pd-connect-host .lib-menu button.primary { background: var(--accent); border-color: var(--accent); color: var(--void); }
-.pd-connect-host .lib-menu button.primary:disabled { opacity: 0.45; }
+.pd-connect-host .lib-menu button.primary, .lib-menu.pd-stop-ask button.primary { background: var(--accent); border-color: var(--accent); color: var(--void); }
+.pd-connect-host .lib-menu button.primary:disabled, .lib-menu.pd-stop-ask button.primary:disabled { opacity: 0.45; }
 /* The graphic's connected state, read beside Change…: what it follows, when, and Disconnect. */
 .pd-connected-line { margin-right: 8px; font-size: 12px; }
 /* Update, where the line naming it already is. It exists for the PHONE, whose bottom bar

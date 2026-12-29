@@ -1,5 +1,6 @@
 // covers: src/components/home/{ProductionLinks.tsx,StopPublishing.tsx,useProductionPublish.ts}, supabase/migrations/0040_production_url_identity.sql
-// covers: src/components/home/sections/ProductionsSection.tsx, src/control/{publishedTidy.ts,publishedUse.ts}
+// covers: src/components/home/sections/ProductionsSection.tsx, src/control/{publishedTidy.ts,publishedUse.ts,stopFlow.ts}
+// covers: supabase/migrations/0207_control_show_stop.sql
 // covers: src/model/profile.ts, supabase/migrations/0058_control_profile.sql
 
 import { randomUUID } from 'node:crypto';
@@ -7,6 +8,7 @@ import { publishProduction } from '../_publish';
 import { test, expect, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, serviceRoleKey, settleSync, signIn, SUPABASE_URL } from './_helpers';
+import { openOutput } from './_homeIce';
 import { shutStatusPanel } from './_panel';
 
 // A PRODUCTION'S URLS OUTLIVE UNPUBLISHING (docs/CLOUD_PLAYOUT.md §3, migration 0040).
@@ -121,8 +123,7 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   expect(decodeURIComponent(firstShown.presenter)).toContain(first.presenter!);
 
   // STOP PUBLISHING FROM THE PRODUCTIONS LIST (#2304): the card says when it was last used, and
-  // the press is refused while an output reports or a graphic is on air, and asked about when
-  // neither is so (#4387).
+  // the press always asks and then does what was chosen, whatever is open or on air (#5041).
   /** The renderer's heartbeat, set with the service role as a check-in would. */
   const setOutputSeen = async (at: string) => {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}`, {
@@ -147,14 +148,17 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
     await card.getByRole('button', { name: `More actions for ${showName}` }).click();
     await page.getByTestId('stop-publishing').click();
   };
-  const refusal = card.getByTestId('stop-publishing-error');
   const ask = card.getByTestId('stop-publishing-ask');
+  const keep = ask.getByTestId('stop-publishing-no');
+  const yes = ask.getByTestId('stop-publishing-yes');
+  // An output is open and nothing is on air: the question says both, and keeping changes nothing.
   await stop();
-  await expect(refusal).toContainText('You can stop publishing once every output has been closed for 8 minutes.');
+  await expect(ask).toContainText('NoaCG has no graphic on air. An output is open: last report');
+  await expect(yes).toHaveText('Stop publishing');
+  await keep.click();
   await expect(ask).toHaveCount(0);
-  expect(await publishedRowCount(), 'a refused stop leaves the publication').toBe(1);
+  expect(await publishedRowCount(), 'the question alone stops nothing').toBe(1);
 
-  // Closed for an hour with a graphic still up, as the server's heads have it: refused, with the way out.
   const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const sender = randomUUID();
   const send = (t: 'play' | 'stop', press: number) => page.evaluate(async ([slug, id, verb, from, n]) => {
@@ -168,34 +172,35 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
     });
     return error?.message ?? (data as { ok?: boolean }).ok;
   }, [first.control!, showId, t, sender, press] as const);
+  // Closed for an hour with a graphic still up, as the server's heads have it: named, with the way to clear it.
   await setOutputSeen(hourAgo());
   expect(await send('play', 1)).toBe(true);
   await stop();
-  await expect(refusal).toContainText('Take every graphic off in the production, OBS scene graphics included, and then you can stop publishing.');
-  await expect(ask).toHaveCount(0);
+  await expect(ask).toContainText(/^NoaCG has ".+" on air\. If you stop, it leaves the air and the output should stay empty\./);
+  await expect(ask).toContainText('to clear it, publish again and press All out');
+  await expect(yes).toHaveText('Take off air and stop');
+  await expect(keep).toHaveClass(/primary/);
+  await keep.click();
 
-  // Off air again: the question, and Cancel leaves everything up.
+  // Taken while the question stands: a graphic that it did not name is a new question.
   expect(await send('stop', 2)).toBe(true);
   await stop();
   await expect(ask).toContainText('NoaCG has no graphic on air');
-  await expect(ask).toContainText('An output that lost its connection can still show a graphic');
-  await expect(refusal).toHaveCount(0);
-  await ask.getByTestId('stop-publishing-cancel').click();
-  await expect(ask).toHaveCount(0);
-  expect(await publishedRowCount(), 'the question alone stops nothing').toBe(1);
+  expect(await send('play', 3)).toBe(true);
+  await yes.click();
+  await expect(ask).toContainText(/^NoaCG has ".+" on air/);
+  expect(await publishedRowCount(), 'a new question stops nothing').toBe(1);
 
-  // An output that comes back while the question stands refuses the press of "Stop anyway".
-  await stop();
-  await expect(ask).toBeVisible();
-  await setOutputSeen(new Date().toISOString());
-  await ask.getByTestId('stop-publishing-anyway').click();
-  await expect(refusal).toContainText('closed for 8 minutes');
-  expect(await publishedRowCount(), 'a reporting output keeps the publication').toBe(1);
+  // Nobody else may stop it, whatever they know of it: signed out, the function is not theirs to call.
+  const anonKey = process.env.VITE_SUPABASE_ANON_KEY ?? '';
+  const outsider = await fetch(`${SUPABASE_URL}/rest/v1/rpc/control_show_stop`, {
+    method: 'POST',
+    headers: { apikey: anonKey, authorization: `Bearer ${anonKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ p_show: showId, p_created: new Date().toISOString(), p_force: true }),
+  });
+  expect(outsider.status, 'signed out').toBe(401);
 
-  // Silent again: "Stop anyway" goes through.
-  await setOutputSeen(hourAgo());
-  await stop();
-  await ask.getByTestId('stop-publishing-anyway').click();
+  await yes.click();
   await expect(card.getByTestId('production-badge')).toHaveText('Idle');
   await expect(card.getByTestId('stop-publishing-error')).toHaveCount(0);
   await expect(card.getByTestId('production-last-use')).toHaveCount(0);
@@ -248,9 +253,9 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   };
   await setOutputSeen(new Date().toISOString());
   await remove();
-  await expect(card.getByTestId('production-delete-error')).toContainText('Its output may still be open');
+  await expect(card.getByTestId('production-delete-error')).toContainText('or stop publishing first');
   expect(await publishedRowCount(), 'a refused delete leaves the publication').toBe(1);
-  expect(await send('play', 3)).toBe(true);
+  expect(await send('play', 4)).toBe(true);
   await setOutputSeen(hourAgo());
   await remove();
   await expect(card).toHaveCount(0);
@@ -270,7 +275,7 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   });
 });
 
-test('stop publishing on the production page asks first, clears every open page, and the next publish has the same links (#5031)', async ({ page }) => {
+test('stop publishing on the production page takes the graphic off the open output, clears every page, and the next publish has the same links (#5031, #5041)', async ({ page, browser }) => {
   test.setTimeout(240_000);
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -284,13 +289,15 @@ test('stop publishing on the production page asks first, clears every open page,
   const slug = await outputSlug();
   expect(slug).toBeTruthy();
   const other = await openSecondProductionPage(page, id);
-  const seen = async (at: number) => {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${id}`, {
-      method: 'PATCH',
-      headers: { apikey: serviceRoleKey(), authorization: `Bearer ${serviceRoleKey()}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ output_seen_at: new Date(at).toISOString() }),
-    });
-    expect(res.status, 'the service role stamps the heartbeat').toBeLessThan(300);
+  // A real output, as a playout program opens it.
+  const air = await openOutput(browser, slug!);
+  /** Where the graphic stands on the output. */
+  const onOutput = async () => {
+    for (const f of air.frames()) {
+      const main = await f.evaluate(() => (window as unknown as { noacgMachineState?: () => { groups?: Record<string, string> } }).noacgMachineState?.()?.groups?.main ?? null).catch(() => null);
+      if (main) return main;
+    }
+    return null;
   };
   const press = async () => {
     await page.getByTestId('publish-menu').click();
@@ -300,17 +307,16 @@ test('stop publishing on the production page asks first, clears every open page,
   await page.getByTestId('verb-take').click();
   for (const p of [page, other]) await expect(p.getByTestId('live-cue-chip')).toContainText('on air:', { timeout: 30_000 });
 
-  // An output is open: refused, as on Home.
-  await seen(Date.now());
-  await press();
-  await expect(page.getByTestId('page-stop-refused')).toContainText('once every output has been closed for 8 minutes');
-  await page.getByTestId('page-stop-no').click();
+  await expect.poll(onOutput, { timeout: 30_000 }).not.toBe('off');
+  await expect.poll(onOutput).toBeTruthy();
 
-  // Silent for more than a day: the question names what is on air and what goes. Keep changes nothing.
-  await seen(Date.now() - 26 * 60 * 60_000);
+  // The question names what is on air, what a viewer sees and what goes. Keep changes nothing.
   await press();
-  await expect(ask).toContainText('still has "Hairline" on air');
+  await expect(ask).toContainText('NoaCG has "Hairline" on air');
+  await expect(ask).toContainText('An output is open: last report');
   await expect(ask).toContainText('questions and votes and the live data are deleted');
+  // Keeping it published is the button that stands out, filled as the app's primary.
+  await expect(page.getByTestId('page-stop-no')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   // It lies on the screen and over none of the buttons that a show needs, on a narrow window as well.
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 800 });
@@ -329,18 +335,20 @@ test('stop publishing on the production page asks first, clears every open page,
   await expect(ask).toHaveCount(0);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true');
 
-  // The delete lands and its answer is lost: the page looks, and knows that it stopped.
+  // Yes: the output takes it off, says so, and only then the publication goes. The answer is lost, and
+  // the page looks and knows that it stopped.
   const lost = async (route: Route) => {
-    if (route.request().method() !== 'DELETE') return route.fallback();
     await route.fetch();
     await route.abort();
   };
-  await page.route(/\/rest\/v1\/control_shows/, lost);
+  await page.route(/\/rpc\/control_show_stop/, lost);
   await press();
   await page.getByTestId('page-stop-yes').click();
-  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false', { timeout: 30_000 });
-  await page.unroute(/\/rest\/v1\/control_shows/, lost);
-  await expect(page.getByTestId('production-note')).toContainText('Not published any more');
+  await expect(page.getByTestId('page-stop-yes')).toHaveText('Waiting for the output…', { timeout: 15_000 });
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false', { timeout: 60_000 });
+  expect(await onOutput(), 'off air before the publication went').toBe('off');
+  await page.unroute(/\/rpc\/control_show_stop/, lost);
+  await expect(page.getByTestId('production-note')).toContainText('Not published any more. Publish again');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
   await expect(page.getByTestId('publish-menu')).toHaveCount(0);
   // Another device hears of it when its page next looks at the cloud, as with every change of the record.
@@ -361,4 +369,5 @@ test('stop publishing on the production page asks first, clears every open page,
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     expect(await outputSlug(), 'the same output link').toBe(slug);
   }).toPass({ timeout: 60_000 });
+  expect(await onOutput(), 'the output stays empty').toBe('off');
 });
