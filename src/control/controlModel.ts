@@ -582,6 +582,46 @@ export function isEventLegal(
   return Object.entries(perGroup).some(([groupId, froms]) => froms.includes(groups[groupId]));
 }
 
+/** event -> group -> the state the event does nothing in -> the one press that opens the way. */
+export type EventOpeners = Record<string, Record<string, Record<string, string>>>;
+
+/**
+ * WHICH PRESS A GREYED BUTTON WAITS FOR: Half-time does nothing while the clock runs, and Stop clock
+ * is what it waits for. Read off the same arrows as `eventLegality`. Named only when exactly one of
+ * the graphic's own buttons leads there; never a destructive one, and never the waiting button's
+ * opposite, which its press would only offer again (Start clock is no way to Stop clock).
+ */
+export function eventOpeners(js: string): EventOpeners {
+  const out: EventOpeners = {};
+  const buttons = eventButtons(js);
+  for (const group of parseAnimData(js)?.machine?.groups ?? []) {
+    const arrows = group.transitions.filter((t) => t.trigger === 'operator');
+    const fires = (event: string, from: string) => arrows.some((t) => t.event === event && t.from === from);
+    for (const { event } of buttons) {
+      const own = arrows.filter((t) => t.event === event);
+      for (const { id } of own.length > 0 ? group.states : []) {
+        if (fires(event, id)) continue;
+        const ways = buttons.filter((b) => !b.destructive
+          && arrows.some((t) => t.event === b.event && t.from === id && own.some((o) => o.from === t.to && !fires(b.event, o.to))));
+        if (ways.length === 1) ((out[event] ??= {})[group.id] ??= {})[id] = ways[0].event;
+      }
+    }
+  }
+  return out;
+}
+
+/** The press `event` waits for where the graphic is now, or undefined when no one press opens the
+ *  way. (productionControllerHtml.ts restates it, as it does `isEventLegal`.) */
+export function openerOf(openers: EventOpeners, event: string, state: { groups?: Record<string, string> } | null | undefined): string | undefined {
+  const groups = state?.groups;
+  if (!groups) return undefined;
+  const found = new Set(Object.entries(openers[event] ?? {}).flatMap(([id, at]) => at[groups[id]] ?? []));
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/** Every arranged control, wherever it is drawn. */
+export const allControls = (c: ArrangedControls): ArrangedControl[] => [...c.pinned, ...c.sections.flatMap(([, own]) => own), ...c.more];
+
 /**
  * Is this button's option ON AIR? A choice's buttons all stay pressable (data can show an option
  * the machine is not on, #2703), so the machine cannot say which one is up; the graphic's answer
@@ -767,8 +807,7 @@ export function advanceLabel(
 ): string | null {
   const target = advanceTarget(js, state);
   if (!target) return null;
-  const all = [...controls.pinned, ...controls.sections.flatMap(([, c]) => c), ...controls.more];
-  const control = target.event && target.event !== 'next' ? all.find((c) => c.button.event === target.event) : undefined;
+  const control = target.event && target.event !== 'next' ? allControls(controls).find((c) => c.button.event === target.event) : undefined;
   if (control) return control.label;
   const group = machineOf(js)?.groups[0];
   return (group && names[group.id]?.[target.state]) || target.state;

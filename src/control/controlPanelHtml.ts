@@ -26,6 +26,8 @@ import {
   controlChannelName,
   eventButtons,
   eventLegality,
+  eventOpeners,
+  type EventOpeners,
   fieldDescriptors,
   machineStateNames,
   withPressMins,
@@ -85,6 +87,8 @@ export interface EmittedGraphic {
   events: ControlButton[];
   /** event -> group -> the states it fires from (the structural guard, precomputed). */
   legal: Record<string, Record<string, string[]>>;
+  /** The press each refused button waits for (controlModel `eventOpeners`). */
+  openers: EventOpeners;
   /** group -> state id -> the NAME the author gave it, so the chip never prints an id. */
   stateNames: Record<string, Record<string, string>>;
   images: EmittedImage[];
@@ -240,6 +244,7 @@ export function emitGraphic(
     ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, setsClock) } } : {}),
     events,
     legal: eventLegality(template.js),
+    openers: eventOpeners(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
     arranged: emitArrangement(arrangementOf(template, opts?.arrange, opts?.pick)),
     // The state NAMES, baked in: this page ships without React and cannot call

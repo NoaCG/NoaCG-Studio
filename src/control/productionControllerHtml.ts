@@ -1006,6 +1006,22 @@ function legalNow(g, event) {
   return false;
 }
 
+// The word on the button a refused one waits for (controlModel.ts openerOf, restated), as drawn here.
+function waitsFor(g, event) {
+  var groups = airStates[g.name] || {};
+  var ways = has(g.openers, event) ? g.openers[event] : {};
+  var first = null;
+  for (var id in ways) {
+    var way = ways[id][groups[id]];
+    if (way && first && way !== first) return undefined;
+    first = way || first;
+  }
+  var a = g.arranged;
+  var word;
+  if (first) a.sections.reduce(function (all, s) { return all.concat(s[1]); }, a.pinned.concat(a.more)).forEach(function (c) { if (c.event === first) word = c.label; });
+  return word;
+}
+
 // ── State: selection, drafts, and the per-stream tally (graphic -> cue id). ──
 var selectedId = PAYLOAD.cues.length ? PAYLOAD.cues[0].id : null;
 var drafts = {};   // cueId -> edited values overlay
@@ -1569,7 +1585,10 @@ function fireEvent(g, cue, e, offAir) {
     var marked = refusal && { graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: e.event, refused: true } };
     if (marked && payload) marked.msg.payload = payload;
     if (refusal) moved = {};
-    if (refusal && !refusal.press) return { items: [marked], moved: moved, said: '⚡ ' + e.label + ': ' + cue.graphic };
+    if (refusal && !refusal.press) {
+      var first = waitsFor(g, e.event);
+      return { items: [marked], moved: moved, said: e.label + ' changed nothing on ' + cue.graphic + (first ? '. Press ' + first + ' first.' : '.') };
+    }
     var eventRow = refusal ? { graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: refusal.press } } : { graphic: cue.graphic, stream: 'program', msg: payload ? { t: 'event', event: e.event, payload: payload } : { t: 'event', event: e.event } };
     // A CLOCK VERB writes the clock's own value around its event row, in one batch so the
     // relay's order is the order the renderer applies (clockVerbRows, the wire's decision), counted from the cue's values with this
@@ -1613,6 +1632,7 @@ function buttonContext(g, cue) {
     live: !!on,
     offAir: !!cue && !on,
     legal: function (event) { return !on || legalNow(g, event); },
+    first: function (event) { return waitsFor(g, event); },
     labelOf: function (key) { return has(labels, key) ? labels[key] : undefined; },
     aired: on ? (airedVals[g.name] || {}) : null,
     airLabel: air ? air.label : undefined

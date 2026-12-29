@@ -2996,7 +2996,7 @@ for (const surface of ['controller.html', 'controlpanel.html'] as const) {
   test(`${surface}: Second half refused by the graphic changes no time, and is taken once the clock stops`, async ({ page, context, browser }) => {
     test.setTimeout(90_000);
     const other = await browser.newContext();
-    const { air, press, reads, clock, events } = await homeGround(page, context, other, surface);
+    const { air, ctl, press, reads, clock, events } = await homeGround(page, context, other, surface);
     // Before kick-off, then while the first half runs.
     await press('Second half');
     await expect.poll(events).toEqual(['secondHalf, refused']);
@@ -3004,6 +3004,12 @@ for (const surface of ['controller.html', 'controlpanel.html'] as const) {
     await expect.poll(clock).toBe('running');
     await press('Second half');
     await expect.poll(events).toEqual(['secondHalf, refused', 'clockStart', 'secondHalf, refused']);
+    // The page says that nothing changed, and which press comes first (#5023).
+    if (surface === 'controller.html') {
+      await expect(ctl.getByRole('button', { name: /^(⚡ )?Second half$/ })).toHaveAttribute('title', 'Press Stop clock first. Second half waits for it.');
+      const activity = () => ctl.locator('#feed').evaluate((el) => Array.from(el.children).map((row) => (row.lastChild?.textContent ?? '')).filter((text) => text.includes('Second half')));
+      expect(await activity()).toEqual(['Second half changed nothing on Score and clock. Press Stop clock first.', 'Second half changed nothing on Score and clock.']);
+    }
     await expect.poll(reads).toMatch(/^0:0[2-9]$/);
     await press('Stop clock');
     await expect.poll(clock).toBe('stopped');
