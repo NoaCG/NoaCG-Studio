@@ -4,7 +4,7 @@
 // focus
 
 import { test, expect, type Route, type Page, type BrowserContext } from '@playwright/test';
-import { bootstrapGraphic, openExportWindow } from './_create';
+import { bootstrapGraphic, openExportWindow, zipExportButton } from './_create';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { relayServe, routeOrigin } from './_relay';
@@ -33,7 +33,7 @@ test('the overlay package ships the local-control bundle, and panel drives graph
   await page.locator('.issue', { hasText: 'HTML overlay (OBS / vMix)' }).click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: /Validate & download/ }).click(),
+    (await zipExportButton(page)).click(),
   ]);
   const zip = await JSZip.loadAsync(readFileSync(await download.path()));
   const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
