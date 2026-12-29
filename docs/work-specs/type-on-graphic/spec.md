@@ -773,6 +773,65 @@ With Google's answers played by the test (`e2e/google-sheet.spec.ts`), and no re
 
 By hand, once, with a real Google account before anyone gets the button: a kit's workbook and a live file with odd values, in an account set to Finnish, one set to English and one set to German (an unfinished row must hold its graphic: the reader knows Google's error words in English and Finnish only); every value unchanged; "10.5" and "5/1" typed; a row sorted, a cell cut and pasted; a list's row deleted and one inserted; a whole tab sorted; a tab renamed; a second person typing through a link that lets them edit.
 
+### Part 6: A graphic keeps its old values whole when a cell is broken
+
+Issue #4898. The owner said yes on 29 December 2026 to: when the name changes and one of its cells is broken, the whole graphic keeps its old content until the cell is fixed. High risk: it decides what is on air.
+
+#### The rules
+
+1. **What is protected.** A connected Google Sheet, Excel file or text file read as named values (`shape: 'values'`). One read never puts a new name above the old name's figures, or another person's words, list or picture under an old name. The one exception is rule 4's: numbers alone go on under a name that cannot be read.
+2. **A lost value** is a followed value that this read does not give and whose field would go on showing an earlier, non-empty value: a cell with an error, a name that stands twice, a row that is gone, or a value the field cannot hold. A value that was never read, or whose last value was empty, is not lost. So a cell broken from the first read never keeps a graphic empty; its field then shows what the cue holds, as today.
+3. **The names of a graphic** are its first words: its followed text fields, in the graphic's own order, from the first one on, up to the first number or list after it; and each later text that stands directly before a number, a list or a text without a letter ("Team B" before "Score B"). Every field of the graphic counts for the order, followed or not. A text without a letter in any script ("8:00", "2-29") is no name, and neither is a picture, a colour or a choice. A graphic with only numbers has none.
+4. **When a graphic waits.** It has a lost value, and
+   - one of its names changed in this read, or
+   - one of its names is itself lost, and another text with a letter, a list or a picture of it changed. Only numbers moving under a lost name go on, as in a match whose team name has an error for a moment.
+   In every other case the values are written one by one, as today: a broken sponsor line never stops a live score.
+5. **Waiting** means that nothing this graphic follows from that source is written. It is worked out anew at each read from what was last written, so it lasts as long as the read is like that, across reloads, a change of reading page and the server's reads. A name has changed when it differs from what was last written and also from what the production's data shows. When nothing was written yet (the first read after Publish) only the data counts. A reader that has no data (the server, or a page that has not read it yet) and no record of an earlier read does not write a graphic with a broken cell, nor one with a name that shares a value with such a graphic: it waits for a page that knows.
+6. **Release.** When the cell is repaired, or the name goes back, all of it is written in one update.
+7. **A value two graphics follow** is one value in the production's data, so it waits for both. For the second graphic it then counts as a value that is missing, and as a changed name if it is one of its names: rule 4 decides. If its name changed, it waits whole with the first; if not, only that value waits. A graphic that shares no value with the waiting one is never stopped.
+8. **What the operator sees.** In the line under the monitors that never scrolls away, and below the pictures on Operate, as long as it lasts: "District keeps its old values until D5 (#N/A) is fixed", with a button "Show the new values". A graphic that is on air comes first and its sentence begins "On air:". One that waits only because it shares a value is named with that value: "Scorebug keeps its old Score A, waiting with Player card for D5 (#N/A)". A value without a cell is named with its trouble: "Candidates (missing)", "Candidates (twice)", "Counted (“abc”)". The same sentence comes first in the source's line, so it is also in the Data button, on the Data tab and in the Live dock, and the cue rows of the graphic have their warning mark (while the source is paused they show the pause, as today; the line under the monitors stays).
+9. **The operator's Take and Update always work** and are never held up: they put on air what PREVIEW shows, which is the old values, whole. The line of rule 8 is there before the press, and begins "On air:" from the moment after it, whichever page, key or panel pressed. What the operator typed in the cue itself goes out as always.
+10. **"Show the new values"** writes everything that waits for that source, at once, as before this part: the new values, with the broken cell's field keeping its old one. It works while the source is paused or cannot be read, with the values of the last good read. The values that wait travel with the source's status, so any page of the production can press, also one that is not reading; it writes them as the operator's own write. The reading page then sees the name on screen and goes on. After it the values are written one by one again. The next change of name is a new question. After a press for a lost name, that graphic does not wait for that lost name again until the name has been read once; a press for one graphic, for a broken figure or for another name does not count for it; the readers remember that between reads, and also the old text on screen of a value that no read has written yet, for the server, which cannot see it. What the press wrote counts as read: a value the operator corrects afterwards holds until its cell changes. While a graphic waits, the reading page reads the production's data anew before each read, so that it sees a press on another page.
+11. **A value the operator writes** by hand on the Data tab still wins until its cell changes. If the operator writes the new name themselves, the graphic does not wait: the name is on screen already. The server does not see such a write, nor the button's, until a page has read once after it.
+12. A press that cannot be written (no key, no network) says so in the page's note line; the graphic goes on waiting and the button stays.
+
+#### What does not change
+
+JSON addresses and files, news feeds, lists (`lines`, `table`, `schedule`, `standings`, `credits` hold as a whole already), graphics filled by another system, values typed in a cue, Pause and Resume, how often a source is read, the lease, the database. A graphic whose values are all good is written exactly as today.
+
+#### Not in this version
+
+- A graphic that takes its name from one source and its figures from another, or its name from the cue. The read of one source does not know the other.
+- The phone page and exported control pages read no sources and do not show the line. Their PREVIEW shows the old values that a Take puts on air.
+- More than 100,000 bytes waiting: written one by one, as before this part, since the published record has a size limit.
+- A field connected seconds ago that the published show does not know yet is left out of a write, as today, so it can come one read after the others.
+- A choice per graphic. The button is per source, since the graphics that wait share values.
+
+#### Known cost
+
+A graphic whose first words change during play (the batter on a cricket board) waits when a cell of it is broken at that moment and had a value. The same goes for a status in words before the numbers ("Preliminary" to "Final") and for "20 overs" on an innings card. A score that a waiting graphic also follows waits with it (rule 7). Under a team name that cannot be read, a clock that turns to a word ("FT") makes the score wait. A score kept in text fields makes the words before each of them names. The line says so and one press lets it go. A figure that the operator corrects in the few seconds between the press and the reading page's next turn (while paused, seen at Resume) can be written over by the sheet's value. The same goes for a correction made while paused when the wait was started by a server read right after Publish: the first good read then writes every value, as today. While a graphic waits, the reading page asks the server for the data at each turn, about 12 times a minute, also while paused. A name whose cell never had a value on screen is not a name that changes: when it is first read while the list or a figure is broken or held back, it goes above the one that was there. When a page that is one read behind presses and the sheet then goes back to the name before, the pressed name stays until its cell changes again (rule 11), while the other values move on. With nobody at a page it waits until the cell is repaired: old and whole was chosen above new and mixed.
+
+#### A show that is on air when this lands
+
+Nothing changes until a page is loaded anew or the server reads for a show with no page open. A graphic on air keeps its values. From then on a read that changes a name with a broken cell waits instead of mixing. An older page that is still open goes on as before if it is the one that reads; it ignores the new part of the status.
+
+#### Failure cases
+
+Node (`scripts/whole-graphic.test.mjs`), each through `nextReadState`, which the page and the server share:
+
+- The issue's example for a Sheet (CSV text), an Excel file's rows and a text file: nothing written, the line names District and the cell; repaired: three values in one update; name back: nothing waits.
+- The same with a missing row, a name that stands twice, a value the field cannot hold, a broken name cell with other words, a broken name cell with only numbers.
+- A broken sponsor with the score and the clock moving: written. The same after a new name was let through.
+- Broken from the first read; last value empty; a field connected while the graphic waits.
+- Two graphics: nothing shared; a shared name; a shared number only; a chain of three.
+- Only the second team changes. Status words, and the kits' own graphics: which of their fields are names.
+- The name changes twice while broken; the second name's cells are good.
+- Kept across: a failed read, a pause, a reload, another page, the server's read, Publish (nothing kept, the data shows the old name), Publish and the page closed before its first read, through `runDataTick`; a name or a list that was broken already at the first read after Publish, then read by the server; thousands of random reads by pages and the server, where one name must never stand above another's list; a page that has not read the data yet.
+- After the press: values go one by one; a new name asks again; a lost name does not ask again until it was read; a press for a broken list, for another graphic or for another name does not let a lost name through; a press that lands while the sheet is being read; the press seen by a page that is not the one that reads; the write refused.
+- A feed, a JSON address and a list are as before.
+
+Browser (one journey): a file feeds a graphic on air; the lookup breaks with a new name; the output keeps all old values; the line and its button; Take; repair changes all three; again, with the button.
+
 ## Still to prove
 
 Graphics with steps, uploaded designs, two people on one table, hosted outputs, the cost of one more

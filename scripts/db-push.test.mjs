@@ -1,4 +1,4 @@
-// guards: .github/workflows/**, .github/actions/**, scripts/connector-oauth-spike.mjs
+// guards: supabase/migrations/**, .github/workflows/**, .github/actions/**, scripts/connector-oauth-spike.mjs
 // The guard on `npm run db:push` is this classifier, not the prose that describes it.
 //
 // `scripts/db-push.mjs` applies pending migrations to the hosted project unattended. The only thing
@@ -44,6 +44,7 @@ import {
   touching,
   classifyMigration,
   cleanupBuildProblems,
+  heldForProof,
   isCleanup,
   classifyStatement,
   holdAlarms,
@@ -575,25 +576,67 @@ test('every shipped migration from 0164 on leaves its ledger insert room', async
   }
 });
 
-test('the migrations that reshape a live security record are the ones flagged', async () => {
-  const flagged = [];
-  for (const file of files) {
-    const [, version, name] = /^([0-9]+)_(.*)\.sql$/.exec(file);
-    const result = classifyMigration(version, name, await readFile(new URL(file, dir), 'utf8'));
-    if (result.blocked) flagged.push(file);
-  }
-  // Not a fixed list - a newly flagged migration is a real event, not a test to update blindly.
-  // What this asserts is the RATIO: if most of the catalog were flagged, the override would be the
-  // normal path and the guard would mean nothing. Six of fifty-one flag today, and every one is a
-  // change to a live security record or a real row deletion: 0020, 0041 and 0042 revoke EXECUTE on
-  // functions that already existed, 0030 makes the audit log append-only by revoking from
-  // service_role, 0037 deletes funnel rows outright, and 0040's self-check deletes from a table a
-  // trigger - not the block itself - had filled.
-  assert.ok(
-    flagged.length <= files.length / 4,
-    `${flagged.length} of ${files.length} migrations are flagged; the override is supposed to be ` +
-      `rare:\n  ${flagged.join('\n  ')}`,
+/**
+ * The migrations db-push refuses until a person accepts them with `--allow`, each with the kinds of
+ * refusal it was accepted for. Add a file here only when the refusal is the point of it, such as a
+ * removal that somebody is going to apply by name; otherwise change the file. A live-path cleanup
+ * that only removes is not listed: its header says so, and db-push holds it instead of refusing.
+ */
+const REFUSED_ON_PURPOSE = {
+  '0020_self_scoped_predicates.sql': ['revoke'], // execute on functions that were there before
+  '0030_audit_log_append_only.sql': ['revoke'], // service_role may no longer change the audit log
+  '0037_funnel_opt_in_retention.sql': ['delete'], // the funnel rows from before the opt-in
+  '0040_production_url_identity.sql': ['delete'], // its self-check deletes a row a trigger wrote
+  '0041_storage_quota_anon_revoke.sql': ['revoke'],
+  '0042_identity_trigger_grants.sql': ['delete', 'revoke'],
+  '0052_inherited_grants_tightened.sql': ['drop', 'revoke'],
+  '0085_community_gallery_retired.sql': ['drop'], // the gallery's tables and functions
+};
+
+/** Every refusal of `file` that nobody accepted, as the lines a build prints. */
+function unacceptedRefusals(file, text, accepted = REFUSED_ON_PURPOSE[file] ?? []) {
+  const [, version, name] = /^([0-9]+)_(.*)\.sql$/.exec(file);
+  const result = classifyMigration(version, name, text);
+  if (!result.blocked || heldForProof(result)) return [];
+  return result.findings.flatMap((f) => f.reasons.filter((r) => !accepted.includes(r.id))
+    .map((r) => `${file}:${f.line} ${r.id}: ${r.why}\n      ${f.excerpt}`));
+}
+
+// THE PRE-MERGE HALF of every refusal. 0183 first shipped with five revokes that db-push refused
+// after the landing, and each later landing repeated it until 0184 replaced the file (#4778).
+test('no shipped migration is one the production push refuses, unless it is listed as refused on purpose', () => {
+  const refused = files.flatMap((file) => unacceptedRefusals(file, texts.get(file)));
+  assert.deepEqual(
+    refused,
+    [],
+    'db-push would refuse these after the landing, and every migration behind them. Change the file so\n' +
+      'that it removes nothing it did not create; if the removal is the point of it and a person will\n' +
+      'apply it with --allow, add it to REFUSED_ON_PURPOSE in scripts/db-push.test.mjs:\n  ' +
+      refused.join('\n  '),
   );
+});
+
+test('the list of migrations refused on purpose names only what is refused', () => {
+  for (const [file, ids] of Object.entries(REFUSED_ON_PURPOSE)) {
+    assert.ok(texts.has(file), `${file} is not in supabase/migrations`);
+    const { findings } = classifyMigration(file.slice(0, 4), file, texts.get(file));
+    assert.deepEqual([...new Set(findings.flatMap((f) => f.reasons.map((r) => r.id)))].sort(), ids, file);
+  }
+});
+
+test('a file like the first 0183 fails the build with its line and the reason, and a listed one passes', () => {
+  const sql = [
+    "set lock_timeout = '2s';", "set statement_timeout = '30s';",
+    'create or replace function public.team_seat_count(p uuid) returns int language sql as $$ select 1 $$;',
+    'revoke execute on function public.team_seat_count(uuid) from public;',
+    'revoke execute on function public.older_function(uuid) from anon;',
+  ].join('\n');
+  const refused = unacceptedRefusals('0183_fixture.sql', sql);
+  assert.equal(refused.length, 1, refused.join('\n'));
+  assert.match(refused[0], /^0183_fixture\.sql:5 revoke: .*older_function/s);
+  assert.deepEqual(unacceptedRefusals('0183_fixture.sql', sql, ['revoke']), []);
+  // Accepted for its revoke only: another kind of refusal in the same file still fails.
+  assert.equal(unacceptedRefusals('0183_fixture.sql', `${sql}\ntruncate public.t;`, ['revoke']).length, 1);
 });
 
 // ── The live-path class: what renderers and operator pages hold open for hours ───────────────────

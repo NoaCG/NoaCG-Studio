@@ -37,6 +37,7 @@ import {
   type SheetStatus,
   type SourceRead,
 } from '../../src/control/sheetSource.js';
+import { followedGraphics } from '../../src/control/wholeGraphic.js';
 import { feedRead, type FeedRouteAnswer } from '../../src/control/feedSource.js';
 import { collectionReads, projectJson } from '../../src/control/jsonSource.js';
 import { readExternalRegistration } from '../../src/control/externalSource.js';
@@ -232,7 +233,7 @@ async function readOne(io: TickIo, due: DueSource, startedAt: number): Promise<T
     const project = registration
       ? (payload: unknown) => projectJson({ sourceId, payload, bindings: due.bindings, fieldsOf, registration, collections: collectionReads(due.collections ?? undefined, sourceId) })
       : undefined;
-    const { next, writes } = nextReadState(held, result, { sourceId, shape, connected, accept, project }, io.now(), 'server');
+    const { next, writes } = nextReadState(held, result, { sourceId, shape, connected, accept, project, graphics: followedGraphics(due.bindings, sourceId, fieldsOf) }, io.now(), 'server');
     const kept = await io.commit(due.slug, due.source.id, claim, writes, next);
     const ms = io.now() - at;
     if (!kept.ok) return { ...base, outcome: 'moved', ms };
