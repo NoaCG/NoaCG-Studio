@@ -2357,7 +2357,7 @@ async function boot(): Promise<void> {
         };
         if (replayed) for (const row of rows) lateness.read(row.created_at);
         const run = rows.filter((row) => !readPast.has(row));
-        const times = catchUpTimes(run, !replayed, lateness, { onAir: (graphic) => liveGraphics.has(graphic), asBefore: (graphic) => packages.has(graphic) || !hosts(graphic) });
+        const times = catchUpTimes(run, !replayed, lateness, { onAir: (graphic) => liveGraphics.has(graphic), isPackage: (graphic) => packages.has(graphic) });
         const runsAt = new Map(run.map((row, i) => [row, times[i]]));
         if (!replayed) for (const row of rows) lateness.live(row.created_at);
         stage.lateRows((sentAt) => {

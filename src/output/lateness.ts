@@ -129,14 +129,14 @@ const COMMANDS = new Set(['update', 'play', 'stop', 'next', 'step', 'event', 'sn
  * ENTRANCE_MS ago), all its rows go together, so nothing between them is drawn: up to its last such
  * event, with the values that directly follow it (a goal's score), at the time they were sent; what
  * comes after, now, with its animation. A graphic that was off air and is off air again at the end
- * is not drawn at all, so its last Out keeps its time too. `asBefore`: a package, whose clock cannot
- * be moved, and a graphic this output has not read yet, which may be one.
+ * is not drawn at all, so its last Out keeps its time too. A package's clock cannot be moved, so its
+ * rows are left as they were; one this output has not read yet is not known as one, and lands.
  */
 export function catchUpTimes(
   rows: readonly (SeqRowLike & { created_at?: string })[],
   live: boolean,
   lateness: Pick<Lateness, 'sentAt' | 'sent'>,
-  graphics: { onAir: (graphic: string) => boolean; asBefore: (graphic: string) => boolean },
+  graphics: { onAir: (graphic: string) => boolean; isPackage: (graphic: string) => boolean },
   now: () => number = Date.now,
 ): (number | null)[] {
   const times = rows.map((row) => (live ? null : lateness.sentAt(row.created_at)));
@@ -147,7 +147,7 @@ export function catchUpTimes(
   };
   const byGraphic = new Map<string, number[]>();
   rows.forEach((row, i) => {
-    if (!COMMANDS.has(row.msg.t) || graphics.asBefore(row.graphic)) return;
+    if (!COMMANDS.has(row.msg.t) || graphics.isPackage(row.graphic)) return;
     const own = byGraphic.get(row.graphic);
     if (own) own.push(i);
     else byGraphic.set(row.graphic, [i]);

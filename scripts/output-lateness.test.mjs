@@ -131,7 +131,7 @@ test('a clock that is behind shows in the rows a read brings, before any live on
 /** `rows`: [graphic, command, sent this many ms ago]. */
 function timesOf(r, rows, { live = false, onAir = [], packages = [] } = {}) {
   const log = rows.map(([graphic, t, ago], i) => ({ id: 0, seq: i + 1, graphic, msg: { t }, created_at: r.sent(ago) }));
-  const times = catchUpTimes(log, live, r.late, { onAir: (g) => onAir.includes(g), asBefore: (g) => packages.includes(g) }, r.now);
+  const times = catchUpTimes(log, live, r.late, { onAir: (g) => onAir.includes(g), isPackage: (g) => packages.includes(g) }, r.now);
   return times.map((at) => (at === null || at === NOW ? at : r.now() - at));
 }
 /** Level with the log, one live row seen, then the connection gone for `ms`. */
