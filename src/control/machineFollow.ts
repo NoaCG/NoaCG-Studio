@@ -123,7 +123,9 @@ function movesItself(js: string): boolean {
  *  own `stop` hides no use of the graphic's beside it. */
 function withoutOwnWord(js: string, declares: RegExp, word: RegExp): string | null {
   let code = js;
-  for (const at of [...js.matchAll(/\bfunction\b/g)].map((m) => m.index).reverse()) {
+  const starts: number[] = [];
+  js.replace(/\bfunction\b/g, (its, at: number) => (starts.unshift(at), its));
+  for (const at of starts) {
     const end = blockEnd(code, at);
     const body = end < 0 ? '' : code.slice(at, end);
     if (declares.test(body)) code = code.slice(0, at) + body.replace(word, (its) => ' '.repeat(its.length)) + code.slice(end);
