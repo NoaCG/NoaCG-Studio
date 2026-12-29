@@ -19,9 +19,9 @@ internal names.
 - **`noacg doctor` no longer passes off another agent's old plugin as yours.** With Claude Code's plugin out of date, an
   agent in Antigravity told its user to update it. That plugin now has a line of its own, `other agent`.
 - **The guide for a set says to type a result once** and to look at graphics that can be up at the same time together.
-- **More of a Photoshop file is kept.** Clipping, masks, drop shadows, strokes, and colour and gradient overlays now stay
-  as they were in Photoshop. It works in 0.26.0 too, since the command loads this part fresh. The file still stays on
-  your computer.
+- **More of a Photoshop file is kept:** clipping, masks, drop shadows, strokes, and colour and gradient overlays. The
+  report names what is not kept, such as glows and bevels. It works in 0.26.0 too, since the command loads this part
+  fresh. The file still stays on your computer.
 
 ## 0.26.0 - 2026-12-29
 
