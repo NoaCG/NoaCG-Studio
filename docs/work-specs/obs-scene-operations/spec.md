@@ -386,6 +386,46 @@ text of every copy, opens each linked address, and runs the template download wi
 before the first publish, with scenes off, and in a production that also feeds another playout
 system.
 
+### AC-11: The pinned live controls in the dock
+
+- One card per graphic whose controls are pinned on the production page, in pin order, under the lines
+  about links and data and above the cues. Nothing pinned: no cards. One unpinned under the operator is
+  greyed and cannot be pressed. The heading folds them, and the
+  fold is remembered in that browser profile. A pin that arrives or goes waits until the pointer and
+  the keyboard focus have left the dock.
+- The card is the production page's own (`LiveCard`) in the phone page's compact form: no Reset of the
+  graphic, no Edit buttons, no Pin, and no Play or Out, which are in the cue rows. It is unlocked.
+- A second press on the same button within 400 ms is ignored. A button the graphic declares destructive
+  and the built-in Reset clock take a one second hold, as on the phone page.
+- A press starts only with a connection and with the air known. Its age is checked before every attempt,
+  and it ends after ten seconds as "Not confirmed. Look at the output." Nothing sends it again; a copy
+  already on its way may still land. A figure moves only with the server's answer.
+- A press with no answer never stops an Out. A switch of production is refused meanwhile.
+- A dock that OBS hides does not take its slowed timers for sleep.
+
+Check: `scripts/phone-presses.test.mjs`; `e2e/configured/dock-cards.spec.ts` with two screens, a double
+press, a hold and lost connections, for an own and a connected figure.
+
+### AC-12: Update in the dock
+
+- The dock has no text fields. One place of one height, above the cues, names one on-air cue whose saved
+  text differs from what its graphic was last sent, says what would change, and has Update. Others are
+  counted there. It keeps its room while empty, so no row moves.
+- A cue with something to send goes before one that only differs in what the dock never sends.
+- It offers a text once it has not changed for three seconds, since a pause while typing saves. A
+  button that has come to mean another cue answers after one second.
+- The press sends the texts the place showed and nothing else of the cue. A figure that a live button moves
+  is never sent, since that could take back a goal whose save has not arrived. Where only a figure differs, or
+  another place, size or style is asked for, the place points to the production page. A graphic placed by its
+  own box is fitted again to the new text.
+- It waits its turn behind the graphic's earlier presses. As it leaves, the cue must still be on air and the
+  saved texts must still be the ones shown; otherwise nothing is sent and the line says so. Text from connected data goes by itself and is never offered. Typed OGraf data stays
+  on the production page.
+- The limit and the words of AC-11. An Update with no answer never stops an Out.
+
+Check: `scripts/dock-update.test.mjs`; `scripts/graphic-verbs.test.mjs` for the press; `e2e/configured/dock-cards.spec.ts` (saved elsewhere, a changed
+figure, a lost connection); `e2e/live-dock-layout.spec.ts` for the place at every width.
+
 ## Compatibility
 
 - New optional fields only: a role on the scene-owned pool graphic and a shared mark on the

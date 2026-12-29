@@ -1921,6 +1921,103 @@ test('a bound press whose landing never answers does not hold the next, and one 
   assert.equal(calls, 2);
 });
 
+// ── The Live dock's Update (obs-scene-operations AC-12) ───────────────────────────────────────
+
+const dockUpdate = (more = {}) => {
+  const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { name: 'An', home: '0' } }, ...more });
+  const cue = graphicCue('c1', 'Strap', { name: 'Anna Berg', home: '0' });
+  const cues = { c1: cue };
+  r.page.cueById = (id) => cues[id];
+  r.page.cueView = (c) => ({ values: { ...(cues[c.id] ?? c).values } });
+  const view = sel({ editingCue: cue, airCue: cue, selectedGraphic: 'Strap', editingIsLive: true, selectedLayerLive: true });
+  return { ...r, view, save: (values) => { cues.c1 = { ...cues.c1, values: { ...cues.c1.values, ...values } }; }, data: () => r.sends.map((x) => x.batches[0][0].msg.data) };
+};
+
+test('the dock\'s Update right after a goal waits for it and sends only its text, so the goal stands', async () => {
+  const r = dockUpdate();
+  const goal = r.verbs.bump(r.view, 'home', 1);
+  const update = r.verbs.updateText(r.view, { name: 'Anna Berg' });
+  await settle();
+  assert.deepEqual(r.data(), [{ home: '1' }]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal((await goal).outcome, 'accepted');
+  await settle();
+  assert.deepEqual(r.data(), [{ home: '1' }, { name: 'Anna Berg' }]);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.equal((await update).outcome, 'accepted');
+});
+
+test('the dock\'s Update sends nothing when the text was saved again, the cue was replaced or the place changed while it waited', async () => {
+  const meanwhile = {
+    'saved again': (r) => r.save({ name: 'Eri' }),
+    'another cue on air': (r) => r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c2' } } })),
+    'fed by data by now': (r) => { r.resolved.Strap = { name: 'From the sheet' }; },
+    'placed elsewhere': (r) => { r.placed = { v: 1, frame: { dx: 90, dy: 0, s: 1, ox: 0, oy: 0 } }; },
+  };
+  for (const [what, change] of Object.entries(meanwhile)) {
+    const r = dockUpdate();
+    const pulled = held();
+    r.page.shared = () => pulled.promise;
+    r.page.appearanceOf = () => r.placed;
+    const update = r.verbs.updateText(r.view, { name: 'Anna Berg' });
+    await settle();
+    change(r);
+    pulled.resolve(true);
+    for (let i = 0; i < 5; i++) await settle();
+    assert.deepEqual(r.data(), [], what);
+    const done = await update;
+    assert.equal(done.outcome, 'refused', what);
+    assert.ok(done.note, what);
+  }
+});
+
+test('the dock\'s Update that waits behind an unanswered goal sends nothing after this page\'s own Out, All out or Take', async () => {
+  const meanwhile = {
+    Out: (r) => r.verbs.outGraphic('Strap'),
+    'All out': (r) => r.verbs.allOut(),
+    Take: (r) => r.verbs.takeGraphic(graphicCue('c2', 'Strap', { name: 'Eri' }), 'Take'),
+  };
+  for (const [what, press] of Object.entries(meanwhile)) {
+    const r = dockUpdate();
+    void r.verbs.bump(r.view, 'home', 1);
+    await settle();
+    const update = r.verbs.updateText(r.view, { name: 'Anna Berg' });
+    await settle();
+    void press(r);
+    for (let i = 0; i < 5; i++) await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    for (let i = 0; i < 5; i++) await settle();
+    const texts = r.sends.flatMap((x) => x.batches.flat()).filter(({ msg }) => msg.data?.name === 'Anna Berg');
+    assert.deepEqual(texts, [], what);
+    assert.ok(r.sends.length > 1, `${what} was sent`);
+    const done = await update;
+    assert.equal(done.outcome, 'refused', what);
+    assert.ok(done.note, what);
+  }
+});
+
+test('the dock\'s Update sends no text to a field where the layer follows a live candidate (E7.1)', async () => {
+  const r = dockUpdate({ airedFields: { Strap: ['name'] } });
+  const done = await r.verbs.updateText(r.view, { name: 'Anna Berg' });
+  assert.deepEqual([done.outcome, r.data()], ['refused', []]);
+});
+
+test('the dock\'s Update leaves a figure saved elsewhere alone, and fits a graphic placed by its own box again', async () => {
+  const r = dockUpdate();
+  const from = { place: 'br', x: 0, y: 0, scale: 1, frame: { width: 1920, height: 1080 }, stage: { width: 1920, height: 1080 } };
+  const look = (dx) => ({ v: 1, frame: { dx, dy: 0, s: 1, ox: 0, oy: 0 }, from });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, looks: { Strap: look(-40) } } }));
+  r.page.appearanceOf = async () => look(-90);
+  r.save({ home: '4' });
+  const update = r.verbs.updateText(r.view, { name: 'Anna Berg' });
+  await settle();
+  await settle();
+  assert.deepEqual(r.data(), [{ name: 'Anna Berg' }]);
+  assert.equal(r.sends[0].batches[0][0].msg.appearance.frame.dx, -90);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal((await update).outcome, 'accepted');
+});
+
 test('a bump on a cue not on air does nothing', async () => {
   const r = rig({ bound: { Score: { home: 'match.home' } } });
   await r.verbs.bump(sel({ editingCue: graphicCue('s1', 'Score'), selectedGraphic: 'Score', editingIsLive: false }), 'home', 1);
