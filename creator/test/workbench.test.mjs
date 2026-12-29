@@ -937,7 +937,7 @@ test('the agent hears of an empty canvas, and which graphic is on the picture, a
   const { entries, graphics } = await bench.view();
   assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ fresh }) => fresh), [undefined, true, undefined]);
   // "Try again" means the same graphic.
-  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ on }) => on), [undefined, 'strap', undefined]);
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ on }) => on), ['strap', 'strap', 'gone']);
   assert.deepEqual(graphics.map(({ name }) => name), ['reporter', 'results', 'strap']);
   // Parts that somebody points at say it better.
   await answerAll(bench.send('Hello', [{ graphic: 'strap', selector: '#f0', text: 'Maya' }], false, { on: 'strap' }));

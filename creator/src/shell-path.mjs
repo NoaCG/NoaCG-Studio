@@ -24,16 +24,14 @@ export function askShell(shell, env = process.env, patience = 8000) {
   });
 }
 
-/** The folders of a new terminal on Windows, as the settings of the person and of the computer have them now. A
+/** The folders of a new terminal on Windows, as the settings of the computer and of the person have them now. A
  *  program that runs already keeps the ones that it started with. */
 export async function askWindows(env = process.env, run = execFile) {
-  const reg = path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');
-  const read = (key) => new Promise((resolve) => {
-    run(reg, ['query', key, '/v', 'Path'], { timeout: 8000, windowsHide: true }, (_error, stdout) => resolve(/^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/im.exec(stdout ?? '')?.[1] ?? ''));
-  });
-  const all = await Promise.all(['HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', 'HKCU\\Environment'].map(read));
-  const known = new Map(Object.entries(env).map(([name, value]) => [name.toLowerCase(), value]));
-  return all.join(';').split(';').map((folder) => folder.trim().replace(/%([^%]+)%/g, (whole, name) => known.get(name.toLowerCase()) ?? whole)).filter((folder) => path.win32.isAbsolute(folder));
+  const shell = path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  // Without the first part a name such as Jürgen would come in the computer's old signs.
+  const ask = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${['Machine', 'User'].map((whose) => `[Environment]::GetEnvironmentVariable('Path', '${whose}')`).join('; ')}`;
+  const said = await new Promise((resolve) => { run(shell, ['-NoProfile', '-NonInteractive', '-Command', ask], { timeout: 15_000, windowsHide: true }, (_error, stdout) => resolve(stdout ?? '')); });
+  return said.replace(/^\uFEFF/, '').split(/[;\r\n]+/).map((folder) => folder.trim()).filter((folder) => path.win32.isAbsolute(folder));
 }
 
 /** Adds those folders to the PATH of this program, and so of every agent that it starts. */

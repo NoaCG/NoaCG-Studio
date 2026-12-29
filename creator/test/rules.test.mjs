@@ -213,18 +213,18 @@ test('the folders of the person\'s own shell are found, also from a desktop star
 });
 
 test('on Windows the folders that an installer added since the start are found', async () => {
-  const env = { SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\Anna', Path: 'C:\\Windows;C:\\Tools' };
-  const asked = [];
-  const run = (file, [, key], _options, done) => {
-    asked.push(file);
-    done(null, `\r\n${key}\r\n    Path    REG_EXPAND_SZ    ${key.startsWith('HKCU') ? '%userprofile%\\new agent\\bin;relative;;c:\\tools' : '%SystemRoot%;D:\\All'}\r\n\r\n`);
-  };
-  await findPath(env, { platform: 'win32', windows: (now) => askWindows(now, run) });
-  assert.equal(env.Path, 'C:\\Windows;C:\\Tools;D:\\All;C:\\Users\\Anna\\new agent\\bin');
-  assert.deepEqual([...new Set(asked)], ['C:\\Windows\\System32\\reg.exe']);
+  const env = { SystemRoot: 'C:\\Windows', Path: 'C:\\Windows;C:\\Tools' };
+  const answer = (error, said) => (now) => askWindows(now, (file, _args, _options, done) => { assert.equal(file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'); done(error, said); });
+  await findPath(env, { platform: 'win32', windows: answer(null, '\uFEFFC:\\Windows;D:\\All\r\nC:\\Users\\Jürgen\\new agent\\bin;relative;;c:\\tools\r\n') });
+  const found = 'C:\\Windows;C:\\Tools;D:\\All;C:\\Users\\Jürgen\\new agent\\bin';
+  assert.equal(env.Path, found);
   // Without an answer it stays as it was.
-  await findPath(env, { platform: 'win32', windows: (now) => askWindows(now, (_file, _args, _options, done) => done(new Error('no'), '')) });
-  assert.equal(env.Path.split(';').length, 4);
+  for (const said of ['', undefined]) await findPath(env, { platform: 'win32', windows: answer(new Error('no'), said) });
+  assert.equal(env.Path, found);
+});
+
+test('the computer\'s own answer has the folder of Windows in it', { skip: process.platform !== 'win32' }, async () => {
+  assert.ok((await askWindows()).some((folder) => /\\system32/i.test(folder)));
 });
 
 test('a Windows batch file is started through the command shell', () => {

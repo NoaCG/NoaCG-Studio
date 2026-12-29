@@ -77,7 +77,8 @@ export async function start(options = {}) {
   // A developer starts it in a terminal, which has them already.
   let finding = null;
   const folders = () => (finding ??= app.isPackaged ? findPath().catch(() => {}).finally(() => { finding = null; }) : null);
-  const ready = folders();
+  // On Windows it has the newest ones when it starts.
+  const ready = process.platform === 'win32' ? null : folders();
 
   // In memory: what a graphic's own pages store is gone when Creator closes.
   const own = session.fromPartition('creator');
