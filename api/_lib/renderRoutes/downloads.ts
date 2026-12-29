@@ -11,7 +11,8 @@ import { adminConfigured, adminDb } from '../adminAuth.js';
 import { cronAuthorized } from '../dataTick.js';
 import { apiError, json, methodGuard } from '../http.js';
 
-const RELEASES = 'https://api.github.com/repos/NoaCG/NoaCG-Studio/releases?per_page=100';
+const RELEASES = 'https://api.github.com/repos/NoaCG/NoaCG-Studio/releases';
+const PAGE = 100;
 /** The command line tool: every version over the last seven days, and all of them together per day. */
 const NPM_VERSIONS = 'https://api.npmjs.org/versions/@noacg%2Fcli/last-week';
 const NPM_DAYS = 'https://api.npmjs.org/downloads/range/last-month/@noacg/cli';
@@ -78,7 +79,9 @@ async function read<T>(url: string): Promise<T> {
 }
 
 async function fromGitHub(now: Date): Promise<DownloadRow[]> {
-  return downloadRows(await read<GitHubRelease[]>(RELEASES), now);
+  const releases: GitHubRelease[] = [];
+  for (let page = 1; releases.length === (page - 1) * PAGE; page++) releases.push(...(await read<GitHubRelease[]>(`${RELEASES}?per_page=${PAGE}&page=${page}`)));
+  return downloadRows(releases, now);
 }
 
 async function fromNpm(now: Date): Promise<DownloadRow[]> {

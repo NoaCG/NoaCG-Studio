@@ -73,7 +73,11 @@ test('each source is stored by itself, and a failure is reported', async (t) => 
   const stored: { url: string; rows: { file: string; downloads: number }[] }[] = [];
   globalThis.fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url.startsWith('https://api.github.com/')) return Response.json([release('creator-v0.1.0', { 'NoaCG-Creator-0.1.0-Setup.exe': 9 })], { status: github });
+    // A full first page of other releases, so Creator's is on the second.
+    if (url.startsWith('https://api.github.com/')) {
+      const first = new URL(url).searchParams.get('page') === '1';
+      return Response.json(first ? Array.from({ length: 100 }, () => release('companion-v0.5.0', {})) : [release('creator-v0.1.0', { 'NoaCG-Creator-0.1.0-Setup.exe': 9 })], { status: github });
+    }
     if (url.includes('api.npmjs.org/versions/')) return Response.json({ package: '@noacg/cli', downloads: { '0.27.0': 12 } });
     if (url.includes('api.npmjs.org/downloads/')) return Response.json({ package: '@noacg/cli', downloads: [{ day: '2026-12-29', downloads: 40 }] });
     stored.push({ url, rows: JSON.parse(String(init?.body)) });
