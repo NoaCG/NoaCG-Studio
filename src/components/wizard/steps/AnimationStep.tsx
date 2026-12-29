@@ -4,7 +4,15 @@ import type { SpxTemplate } from '../../../model/types';
 import { EASINGS, type EasingId } from '../../../model/easings';
 import { ALL_PRESETS, presetMovesSomething, type AnimPhase } from '../../../blocks/presetRegistry';
 import type { AnimPresetId, AnimSpeed, AssemblerId, TemplateVariant } from '../../../model/wizard';
-import { isWholeUnitPreset, universalPick, usesUniversalMotion, type DraftPatch, type WizardDraft } from '../draft';
+import {
+  buildDraftTemplate,
+  isWholeUnitPreset,
+  mergeDraft,
+  universalPick,
+  usesUniversalMotion,
+  type DraftPatch,
+  type WizardDraft,
+} from '../draft';
 import {
   MOTION_PRESETS,
   easingLegalForMotions,
@@ -13,6 +21,7 @@ import {
   type MotionPresetId,
 } from '../../../blocks/motionPresets';
 import MotionPresetPicker from '../../MotionPresetPicker';
+import { useTrialCards, useTrialWay, useWizardTrial } from '../../motionTrial';
 import SectionHead from '../SectionHead';
 
 interface Props {
@@ -63,6 +72,8 @@ const SLIDE_DIRS: { id: AnimPresetId; arrow: string; hint: string }[] = [
   { id: 'slide-left', arrow: '←', hint: 'Left, enters from the right edge' },
   { id: 'slide-right', arrow: '→', hint: 'Right, enters from the left edge' },
 ];
+
+const endTrial = () => useWizardTrial.setState({ trial: null });
 
 /** Step 5 — motion: direction, preset, speed, easing, and multi-step mode. */
 export default function AnimationStep({ variant, template, draft, onDraft, onReplay }: Props) {
@@ -165,26 +176,32 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
     : direction === 'out' ? isOutSlide
     : isInSlide && isOutSlide && inActive === outActive;
 
-  const pickPreset = (id: AnimPresetId) => {
+  /** What choosing a card writes to the draft; null when the graphic already moves that way. */
+  const presetPatch = (id: AnimPresetId): DraftPatch | null => {
     // A category card picked under the universal bank takes its phases back from it.
     const clearMotion = (phases: MotionPhaseName[]): Partial<WizardDraft['animation']> =>
       universal ? Object.fromEntries(phases.map((ph) => [ph === 'in' ? 'motionIn' : 'motionOut', null])) : {};
     if (direction === 'both') {
-      if (inActive === id && outActive === id && !motion.in && !motion.out) return onReplay();
+      if (inActive === id && outActive === id && !motion.in && !motion.out) return null;
       // One style for both phases (the default): the exit follows the entrance.
-      onDraft({ animation: { presetId: id, outPresetId: null, ...clearMotion(['in', 'out']) } });
-    } else if (direction === 'in') {
-      if (inActive === id && !motion.in) return onReplay();
-      // Pin the exit to its current style so only the entrance changes.
-      onDraft({ animation: { presetId: id, outPresetId: outActive, ...clearMotion(['in']) } });
-    } else {
-      if (outActive === id && !motion.out) return onReplay();
-      onDraft({ animation: { outPresetId: id, ...clearMotion(['out']) } });
+      return { animation: { presetId: id, outPresetId: null, ...clearMotion(['in', 'out']) } };
     }
+    if (direction === 'in') {
+      if (inActive === id && !motion.in) return null;
+      // Pin the exit to its current style so only the entrance changes.
+      return { animation: { presetId: id, outPresetId: outActive, ...clearMotion(['in']) } };
+    }
+    if (outActive === id && !motion.out) return null;
+    return { animation: { outPresetId: id, ...clearMotion(['out']) } };
+  };
+  const pickPreset = (id: AnimPresetId) => {
+    const patch = presetPatch(id);
+    if (patch) onDraft(patch);
+    else onReplay();
   };
 
-  /** A universal card: write the motion on the phases the direction names. */
-  const pickMotion = (id: MotionPresetId, phases: MotionPhaseName[]) => {
+  /** What a universal card writes: the motion, on the phases the direction names. */
+  const motionPatch = (id: MotionPresetId, phases: MotionPhaseName[]): DraftPatch => {
     const patch: Partial<WizardDraft['animation']> = {};
     if (phases.includes('in')) patch.motionIn = id;
     if (phases.includes('out')) patch.motionOut = id;
@@ -196,8 +213,21 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
       (phases.includes('out') ? id : motion.out) ?? null,
     ];
     if (!easingLegalForMotions(next, draft.animation.easing)) patch.easing = 'auto';
-    onDraft({ animation: patch });
+    return { animation: patch };
   };
+  const pickMotion = (id: MotionPresetId, phases: MotionPhaseName[]) => onDraft(motionPatch(id, phases));
+
+  // POINTING AT A CARD SHOWS IT (components/motionTrial.ts): the draft this pick would make, built
+  // and played over the preview. The draft itself is never touched. A graphic whose exit the
+  // preview does not demo (credits, a clock) shows its entrance alone, as the preview does.
+  const showTrial = (patch: DraftPatch | null) => {
+    if (!template) return;
+    const shown = patch ? buildDraftTemplate(variant, mergeDraft(draft, patch)) : template;
+    useWizardTrial.setState({ trial: { of: template, template: shown, phase: phaseApply ? direction : 'in' } });
+  };
+  const trialMotion = (id: MotionPresetId, phases: MotionPhaseName[]) => showTrial(motionPatch(id, phases));
+  const trialCard = useTrialCards(endTrial);
+  const way = useTrialWay();
 
   // WHICH GRAPHICS ACTUALLY REVEAL A LINE PER PRESS — the categories whose create passes the
   // flag through, listed rather than the ones that ignore it.
@@ -234,6 +264,7 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
     hasSlide ? (
       <button
         key="slide"
+        {...trialCard(() => showTrial(presetPatch(slideActive ?? SLIDE_FAMILY[0])))}
         className={`wz-anim ${universalPrimary ? 'motion-card ' : ''}${slideSelected ? 'selected' : ''}`}
         onClick={() => pickPreset(slideActive ?? SLIDE_FAMILY[0])}
       >
@@ -255,6 +286,7 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
       return (
         <button
           key={p.id}
+          {...trialCard(() => showTrial(presetPatch(p.id)))}
           className={`wz-anim ${universalPrimary ? 'motion-card ' : ''}${selected ? 'selected' : ''}`}
           onClick={() => pickPreset(p.id)}
           title={p.description}
@@ -285,6 +317,7 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
           {SLIDE_DIRS.map((d) => (
             <button
               key={d.id}
+              {...trialCard(() => showTrial(presetPatch(d.id)))}
               className={slideActive === d.id ? 'active' : ''}
               onClick={() => pickPreset(d.id)}
               title={d.hint}
@@ -346,7 +379,11 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
       <div className="panel-section">
         <SectionHead
           title="Animation style"
-          summary="click a preset to watch it in the preview"
+          summary={
+            way === 'hold' ? 'hold one to watch it, tap to choose'
+            : way === 'point' ? 'point at one to watch it, click to choose'
+            : 'click one to watch it in the preview'
+          }
           testid="wz-anim-why-style"
         >
           <p>
@@ -365,6 +402,8 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
             direction={direction}
             onDirection={(d) => onDraft({ animation: { direction: d } })}
             onPick={pickMotion}
+            onTrial={trialMotion}
+            onTrialEnd={endTrial}
             onReplay={onReplay}
           >
             {ownCards}
@@ -398,6 +437,8 @@ export default function AnimationStep({ variant, template, draft, onDraft, onRep
                   direction={direction}
                   onDirection={(d) => onDraft({ animation: { direction: d } })}
                   onPick={pickMotion}
+                  onTrial={trialMotion}
+                  onTrialEnd={endTrial}
                   onReplay={onReplay}
                 />
               </details>

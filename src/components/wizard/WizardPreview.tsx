@@ -11,6 +11,9 @@ import {
 } from '../../preview/canvasControlProtocol';
 import type { SpxTemplate } from '../../model/types';
 import { hasMeasuredMotion, parseAnimData } from '../../blocks/animData';
+import { DEMO_HOLD_MS, demoCycle } from '../motionDemo';
+import { useWizardTrial } from '../motionTrial';
+import MotionTrialFrame from '../MotionTrialFrame';
 
 /** Screen px of breathing room between a highlighted layer and its box. */
 const HL_PAD = 4;
@@ -104,29 +107,9 @@ export interface PreviewGrowCap {
   note: string;
 }
 
-/** How long the demo holds the settled graphic before taking it off, and how long it stays off
- *  before coming back. Viewing rhythm rather than motion, so these stay fixed: the MOTION is
- *  what the speed knob has to change, and a hold that scaled with it would cancel that out. */
-const DEMO_HOLD_MS = 900;
-const DEMO_GAP_MS = 350;
 /** The longest a still preview's Replay runs before it goes still whatever is still moving: a
  *  bound for a motion that never reaches an end, long enough for a credit roll to pass. */
 const STILL_PLAY_BOUND_MS = 60_000;
-
-/** When the lifecycle demo should stop and replay, from the template's own animation data.
- *  Falls back to the fixed pair this used to hard-code for a template whose region does not
- *  parse (a legacy or hand-rewritten one), which is the honest answer when the clock is
- *  unreadable. */
-function demoCycle(js: string): { stopAt: number; replayAt: number } {
-  const data = parseAnimData(js);
-  const steps = data?.steps ?? [];
-  if (!data || steps.length < 2) return { stopAt: 1700, replayAt: 2800 };
-  const speed = data.speed || 1;
-  const inMs = ((steps[0].duration || 0) / speed) * 1000;
-  const outMs = ((steps[steps.length - 1].duration || 0) / speed) * 1000;
-  const stopAt = Math.round(inMs + DEMO_HOLD_MS);
-  return { stopAt, replayAt: Math.round(stopAt + outMs + DEMO_GAP_MS) };
-}
 
 interface Props {
   template: SpxTemplate;
@@ -346,6 +329,9 @@ export default function WizardPreview({
   // a speed the wizard has not been told about still gets an honest cycle.
   const demoCycleRef = useRef({ stopAt: 1700, replayAt: 2800 });
   demoCycleRef.current = useMemo(() => demoCycle(template.js), [template.js]);
+
+  // A motion the Animation step's reader is pointing at, played over this preview.
+  const trial = useWizardTrial((s) => s.trial);
 
   const { width, height } = template.resolution;
 
@@ -1043,6 +1029,9 @@ export default function WizardPreview({
           className="wz-stage-afterimage"
           style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
         />
+        {trial?.of === template && (
+          <MotionTrialFrame trial={trial} data={JSON.stringify(pushValues(template))} transform={frameTransform} />
+        )}
         {/* The highlight rides a layer wearing the FRAME's own transform, so a rect in canvas
             px lands where the reader sees that layer at any zoom. The border and the breathing
             room around the layer are the two things corrected back OUT of that scale, because
