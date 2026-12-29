@@ -1,6 +1,6 @@
 // "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
 // NoaCG Studio hears of the graphics only after the press.
-import { by, draft, make } from './dom.mjs';
+import { by, draft, make, parts } from './dom.mjs';
 import { drawWayOut } from './elsewhere.mjs';
 
 const UP = 'Move up';
@@ -27,7 +27,7 @@ const say = (...lines) => {
   const place = by('studioplan');
   // What stands below it does not jump away under the mouse while the answer is on its way.
   place.style.minHeight = lines[0]?.className === 'now' ? `${place.offsetHeight}px` : '';
-  place.replaceChildren(...lines.flat().filter(Boolean));
+  place.replaceChildren(...parts(lines).filter(Boolean));
 };
 const line = (text, props = {}) => make('p', props, text);
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -454,7 +454,7 @@ const isDrawn = () => view.drawing?.graphic === chosen()?.name;
 function redraw(place, children) {
   const { activeElement } = document;
   const held = place.contains(activeElement) ? activeElement.id : null;
-  place.replaceChildren(...children.flat().filter(Boolean));
+  place.replaceChildren(...parts(children).filter(Boolean));
   if (held !== null) (by(held) ?? by('sting').querySelector('button'))?.focus();
 }
 const button = (id, ...rest) => Object.assign(action(...rest), { id });

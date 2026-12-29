@@ -55,7 +55,7 @@ export function toPerson(label, { result, differs, changed, typefaces }) {
     result === 'differs' && `It does not look quite as in Photoshop${differs.first.length ? `: ${list(differs, plain)}` : ''}.`,
     result === 'not compared' && 'It could not be compared with Photoshop’s own picture.',
     changed.first.length > 0 && `Not kept as it was: ${list(changed, ({ name }) => plain(name))}.`,
-    typefaces.first.length > 0 && `${typefaces.first.length + typefaces.more === 1 ? 'A typeface is' : 'Typefaces are'} missing: ${list(typefaces, ({ name }) => plain(name))}. Add the file if you have it.`,
+    typefaces.first.length > 0 && `NoaCG does not have ${typefaces.first.length + typefaces.more === 1 ? 'this typeface' : 'these typefaces'}: ${list(typefaces, ({ name }) => plain(name))}. The agent looks for ${typefaces.first.length + typefaces.more === 1 ? 'it' : 'them'}. If it cannot find ${typefaces.first.length + typefaces.more === 1 ? 'it' : 'one'}, add its file.`,
   ].filter(Boolean);
   return said.length ? `${label} is here. ${said.join(' ')}` : null;
 }
