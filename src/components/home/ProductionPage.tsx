@@ -336,8 +336,8 @@ import {
 } from '../../control/hostedControl';
 import { collectionsRefusal } from '../../control/publishedCollections';
 import { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
-import { onSyncState, syncNow } from '../../backend/syncController';
-import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/teamProductions';
+import { getSyncState, onSyncState, syncNow, syncReadSince } from '../../backend/syncController';
+import { getTeamState, refreshTeams, subscribeTeamState, teamReadSince } from '../../backend/teamProductions';
 import type { ReplayItem } from '../../control/outputRecovery';
 import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
@@ -378,6 +378,7 @@ import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGa
 import ServerDiagnostics from './ServerDiagnostics';
 import { CueEndsRow, ProgramAutoChip } from './CueTiming';
 import {
+  armStands,
   chipLane,
   nextGraphicCue,
   readAuto,
@@ -2828,7 +2829,18 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [cueShare] = useState(() =>
     createCueShare(uuid(), {
       stage: (data) => (hostedSlugRef.current ? announceSaved(hostedSlugRef.current, SHARE_GRAPHIC, data) : null),
-      pull: () => (teamShowRef.current ? refreshTeams() : syncNow()),
+      pull: async () => {
+        const at = Date.now();
+        if (teamShowRef.current) {
+          await refreshTeams();
+          return teamReadSince(id, at) ? 'read' : 'away';
+        }
+        const { retrying } = await syncNow();
+        return syncReadSince(id, at) ? 'read' : retrying ? 'away' : 'refused';
+      },
+      readSince: (at) => (teamShowRef.current ? teamReadSince : syncReadSince)(id, at),
+      mayLookAgain: () => !teamShowRef.current && getSyncState().phase === 'synced',
+      unsaid: () => setNote('Other open pages of this production may not have your last change yet.'),
       hash: () => cuesHash(cuesRef.current, graphicsRef.current),
       // The render of what the pull wrote; a pull that changed nothing renders nothing, so a short
       // wait answers too.
@@ -5775,7 +5787,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const outs = folderPlayout.outsUnderWay();
     const named = [
       ...livePlayoutLayers.map((l) => l.label), ...vmixUnnamed.map((u) => u.file),
-      ...Object.values(cueArms).map((arm) => cueLabel(arm.cue) ?? 'a timed cue'),
+      ...Object.entries(cueArms).filter(([graphic, arm]) => armStands(arm, liveCue[graphic] === arm.cue)).map(([, arm]) => cueLabel(arm.cue) ?? 'a timed cue'),
       ...folders.filter((f) => sendingFolders.has(f.id)).map(folderName),
       ...cues.filter((c) => oscOwed.has(c.id) || outs.has(c.id) || marks[c.id]?.state === 'sending' || serverTakes.has(c.id)).map((c) => c.label),
       // What All out clears: with CasparCG off it clears none, and none holds the start for good.

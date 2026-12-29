@@ -93,7 +93,8 @@ export interface Air {
 /** An output's report of a graphic that stands where it starts, off air. */
 const reportsOff = (report: unknown): boolean => {
   const state = isObject(report) && isObject(report.state) ? report.state : null;
-  return !!state && isObject(state.groups) && state.groups.main === 'off';
+  // A hand-written graphic with no state machine says only whether it is shown (./selfClear.ts rule 2).
+  return !!state && (isObject(state.groups) ? state.groups.main === 'off' : state.shown === false);
 };
 
 /**

@@ -49,7 +49,9 @@ export function sinceRead(air: AirPart, rows: readonly MarkerRow[], specs: SelfC
   return rows.reduce((next, row) => {
     if (air.since?.[row.graphic] === null) return next;
     const spec = specs.get(row.graphic);
-    if (row.msg.t === 'live' && spec && next.since?.[row.graphic]?.cue && row.msg.state?.groups?.[spec.group] === spec.off) return sinceCleared(next, row.graphic);
+    const state = row.msg.t === 'live' ? (row.msg.state as { groups?: Record<string, unknown>; shown?: unknown } | null | undefined) : null;
+    const left = state?.groups ? !!spec && state.groups[spec.group] === spec.off : state?.shown === false;
+    if (left && next.since?.[row.graphic]?.cue) return sinceCleared(next, row.graphic);
     return sinceHeard(next, row);
   }, air);
 }

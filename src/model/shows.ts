@@ -37,7 +37,7 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
-import { findHeld, heldReader, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
+import { findHeld, heldReader, readHeld, replaceHeld, sameStored, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
@@ -1666,13 +1666,16 @@ function patchShowChecked(
   }
   const mutateOptimistic = mutate;
   // Taken before the write below is held, so it still knows the list this edit was made from.
-  const stored = heldReader(SHOWS_KEY);
+  const stored = heldReader(SHOWS_KEY), edited = storedCopy(show);
   rebasedDurableSet(SHOWS_KEY, withPersonal(show), (current, previousCommit) => {
     const raw = stored<Show[]>(current ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
     const list = readShape(raw);
     const fresh = list.find((s) => s.id === showId && !s.deleted);
     if (!fresh) return { refused: 'This production was removed in another tab.' };
+    // Another tab stored this very edit from this page's closing note (./closingSaves.ts), and the page
+    // went on after all: made again, a cue it adds would be there twice (#5032).
+    if (!draft && sameStored(fresh, edited)) return { value: current! };
     const confirmed = draftOptions?.expectedPredecessor;
     const expected = confirmed !== undefined
       ? previousCommit?.revision === confirmed ? cueFieldsKey(previousCommit.text) : null
@@ -1788,6 +1791,8 @@ export function addShowCue(
   const id = uuid();
   // A prepared message checks the binding rule against the stored record too (rebased).
   const { shows, error } = patchShowChecked(showId, (show) => {
+    // There already: another tab stored it from this page's closing note, with later edits too (#5032).
+    if (show.cues?.some((cue) => cue.id === id)) return false;
     const source = show.graphics.find((g) => g.id === sourceId);
     const item = source ? null : (show.playoutItems?.find((i) => i.id === sourceId) ?? null);
     // A prepare whose graphic went in another tab is refused, so nothing is marked used.

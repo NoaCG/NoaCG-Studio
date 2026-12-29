@@ -11,7 +11,7 @@
 // a time, and a solid slab that long starts to feel like a lid on the picture.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls24: TemplateVariant = defineVariant(
@@ -125,7 +125,9 @@ ${slot(o, 2, 'lower-third-extra', '        ')}
   line-height: 1.3;                 /* an affiliation wraps — give the rows air */
   color: var(--text-dim);           /* dimmed — never pure white twice */
   margin-top: calc(6px * var(--scale));  /* tied to the name above it */
-}`,
+}
+
+${emptiedLinesCss()}`,
       hasAccent: true,
     };
   },

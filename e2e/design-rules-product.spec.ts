@@ -254,7 +254,7 @@ test('undersized primary text warns in the editor in plain language and still ex
   await expect(download).toBeEnabled();
   const saved = page.waitForEvent('download');
   await download.click();
-  expect((await saved).suggestedFilename()).toMatch(/\.zip$/);
+  expect((await saved).suggestedFilename()).toMatch(/\.html$/);
 });
 
 test('a shipped catalog design warns under the same rule and is not blocked', async ({ page }) => {

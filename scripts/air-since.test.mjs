@@ -80,6 +80,10 @@ test('a graphic that took itself off has no time until its next Take, also when 
   assert.equal(said(opened(before)), 1);
   assert.equal(said(opened([...before, live('off', 9), live('on', 12)])), null);
   assert.equal(said(opened([...before, live('off', 9), cue('anna', 20)])), 20);
+  // A hand-written card with no state machine says it by itself (#4860).
+  const told = (shown) => ({ graphic: 'Strap', msg: { t: 'live', state: { shown } }, created_at: new Date(T).toISOString() });
+  assert.equal(said(up(sinceRead(NO_AIR, [cue('anna', 1), told(true)], NONE), 'anna')), 1);
+  assert.equal(said(up(sinceRead(NO_AIR, [cue('anna', 1), told(false)], NONE), 'anna')), null);
 });
 
 test('the server\'s clock: the quickest row counts, a wrong computer clock does not matter, a clock set or a sleep ends it', () => {

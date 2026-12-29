@@ -1201,8 +1201,8 @@ Storm warning issued</code></pre>
             <tr>
               <td><strong>OBS, vMix</strong>, or anything that renders a web page</td>
               <td>HTML overlay (OBS / vMix)</td>
-              <td>One <code>.html</code> that plays itself when the source loads, and an operator
-                page for live edits. <a href="#browser-source">The guide</a>.</td>
+              <td>One <code>.html</code> to drag into OBS, which plays by itself. The zip under it adds an
+                operator page for live edits. <a href="#browser-source">The guide</a>.</td>
             </tr>
             <tr>
               <td><strong>CasparCG</strong></td>
@@ -1285,9 +1285,10 @@ Storm warning issued</code></pre>
           </p>
           <ol>
             <li><strong>Sources &rarr; + &rarr; Browser</strong>.</li>
-            <li>Paste the production's output URL. To display an exported overlay without live controls, unzip it
-              first, then tick <strong>Local file</strong> and pick
-              <code>&lt;name&gt;.html</code> from inside the unzipped folder.</li>
+            <li>Paste the production's output URL. To show one exported graphic without live controls,
+              drag its <code>.html</code> into OBS instead. It fits itself to the picture, so skip
+              the next step. For new words, export again and choose the new file under
+              <strong>Local file</strong>.</li>
             <li>Set <strong>Width</strong> and <strong>Height</strong> to the graphic's own
               resolution, and <strong>FPS</strong> to your channel's.</li>
             <li>Leave the background alone.</li>
@@ -1298,7 +1299,7 @@ Storm warning issued</code></pre>
             when the scene comes back.
           </p>
           <p>
-            An exported overlay comes with a small launcher: <code>Start controller.cmd</code> on
+            The overlay's zip comes with a small launcher: <code>Start controller.cmd</code> on
             Windows, <code>start-controller.command</code> on macOS and
             <code>./start-controller.sh</code> on Linux. It serves the folder locally, opens the
             operator page and relays every command into the graphic that OBS or vMix is showing.

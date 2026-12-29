@@ -248,6 +248,12 @@ test('where nothing is known, and for code that moves its own machine, a press c
   assert.equal(code("setTimeout(function () { noacgDispatch('clockStop'); }, 9);"), null);
   for (const own of ['function late() { window.stop(); }', 'gsap.delayedCall(9, stop);', 'setTimeout(window.stop, 9);', "window['stop']();",
     'setTimeout(function () { buildOutTimeline(); }, 9);', "globalThis.noacgDispatch('clockStop');"]) assert.equal(code(own), null, own);
+  // The clock's own code has a `stop` of its own, and is read for a design's edits all the same.
+  for (const name of ['matchClockStopAt', 'matchClockOver', 'matchClockValue']) {
+    const edited = (line) => machineToFollow(HOME_GROUND.js.replace(new RegExp(`(function ${name}\\([^{]*\\{)`), `$1\n${line}`));
+    assert.ok(edited('var x = 1;'), name);
+    for (const line of ["noacgDispatch('clockStop');", 'window.stop();']) assert.equal(edited(line), null, `${name}: ${line}`);
+  }
   assert.equal(machineToFollow('function play() {}'), null);
   assert.deepEqual(followCommand(null, undefined, { t: 'event', event: 'x' }, null, T).msg, { t: 'event', event: 'x' });
 });

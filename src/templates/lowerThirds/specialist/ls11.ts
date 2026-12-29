@@ -11,7 +11,7 @@
 // survives a transfer and the tag does not.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
-import { defineVariant } from '../shared';
+import { defineVariant, emptiedLinesCss } from '../shared';
 import { hasLine, slot } from './shared';
 
 export const ls11: TemplateVariant = defineVariant(
@@ -160,7 +160,9 @@ ${slot(o, 3, 'lower-third-extra', '        ')}
   line-height: 1.3;                 /* room if the pairing wraps */
   color: var(--text-dim);           /* dimmed — never pure white twice */
   margin-top: calc(5px * var(--scale));  /* tied to the role above it */
-}`,
+}
+
+${emptiedLinesCss([])}`,
       hasAccent: true,
     };
   },

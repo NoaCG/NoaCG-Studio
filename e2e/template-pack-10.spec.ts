@@ -5,7 +5,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
-import { bootstrapGraphic, openExportWindow, openWorkingGraphicInEditor } from './_create';
+import { bootstrapGraphic, openExportWindow, zipExportButton, openWorkingGraphicInEditor } from './_create';
 import { mountWorkingDocument, updateWorkingDocument } from './_frame';
 
 // The gap-list pack (docs/PACK_TAXONOMY.md): the commerce, fundraising, sponsor, location and
@@ -243,7 +243,7 @@ test('every export target packages a graphic from each new category', async ({ p
       await page.locator('.issue', { hasText: label }).click();
       const [download] = await Promise.all([
         page.waitForEvent('download'),
-        page.getByRole('button', { name: /Validate & download/ }).click(),
+        (await zipExportButton(page)).click(),
       ]);
       const zip = await JSZip.loadAsync(readFileSync(await download.path()));
       const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);

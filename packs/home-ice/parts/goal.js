@@ -38,7 +38,9 @@
   }
   // The celebration is this graphic without the card: it has no field for a number.
   if (!el('f1')) { el('card').className += ' none'; }
+  var run = null;
   stage(paint, function (t) {
+    run = t;
     var word = !!val('f0');
     var at = word ? 1.75 : 0;
     t.set('#moment', { autoAlpha: word ? 1 : 0 }, 0);
@@ -62,3 +64,9 @@
       .to('#score, .under, #who', { clipPath: 'inset(0% 100% 0% 0%)', duration: 0.3, ease: 'power2.in', stagger: 0.05 }, 0)
       .to('#num', { x: -420, duration: 0.35, ease: 'power3.in' }, 0.25);
   }, '#num, #who, .under, #score, #pucks, #moment, #word');
+  // …and it leaves by itself, so it says whether it is up: from its play to its last move, or its stop.
+  if (!el('f1')) {
+    var out = window.stop;
+    window.stop = function () { run = null; out(); };
+    window.noacgMachineState = function () { return { shown: !!run && run.progress() < 1 }; };
+  }

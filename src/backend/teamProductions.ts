@@ -39,6 +39,7 @@ import { pressed, type CuePress } from '../model/cuePress';
 import { cueTextKey, replaceRundown, rundownView, sameOutsideRundown, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets, StoredKeys } from './assets';
 import { backoffDelay } from './pacing';
+import { createReadLog } from './readLog';
 import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
 import { forgetDesigns, resolveRecord, savesSplit, splitRecord, type DesignServer } from './teamDesigns';
@@ -1100,8 +1101,13 @@ export async function flushTeamProduction(id: string): Promise<string | null> {
   return state.saving[id] ? teamNoteText(state.notes[id]) ?? 'Saving is not yet confirmed. Pending work is preserved.' : null;
 }
 
+const reads = createReadLog();
+/** Whether a team read that started at `at` or later brought this production in (./readLog.ts). */
+export const teamReadSince = (showId: string, at: number): boolean => reads.since(showId, at);
+
 async function refreshOnce(): Promise<void> {
   const owner = running;
+  const startedAt = Date.now();
   // What this tab held when the pass began; see #2565 below.
   const before = new Map(server);
   const overview = await readTeamOverview();
@@ -1242,6 +1248,8 @@ async function refreshOnce(): Promise<void> {
     members: overview.members,
     heads: shown,
   });
+  // One kept for an edit of this tab still has the older copy: this read did not bring it in.
+  reads.finished(startedAt, heads.filter((h) => server.get(h.id)?.token !== h.updatedAt).map((h) => h.id));
   announcePresent(owner.userId, heads, overview.teams);
   // A save stopped before it was sent goes on the next good read; a sent save that failed has its
   // own retry timer (scheduleRetry), which this skips.
