@@ -483,6 +483,8 @@ export interface PlayoutResult {
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
+  /** A named CasparCG Out was not sent: something else plays on the slot now. */
+  replaced?: true;
   /** What an OGraf server's answer says besides (`actOgraf`). */
   ograf?: OgrafAnswer;
 }
@@ -807,7 +809,8 @@ function permissionSentence(permission: 'denied' | 'prompt'): string {
     : 'Your browser is asking whether this site may reach your local network - that is NoaCG Bridge. Answer the prompt at the top of the window, then try again.';
 }
 
-type PlayoutReply = { result: PlayoutResult; body?: BridgeReply };
+/** `refused`: the Bridge's own code for a request it did not send on. */
+type PlayoutReply = { result: PlayoutResult; body?: BridgeReply; refused?: string };
 
 /** A Bridge reply, whichever hop it names, as one sentence with a state. */
 function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}:${settings.amcpPort}`): PlayoutReply {
@@ -847,10 +850,11 @@ function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}
   if (!error) return { result: { state: 'bridge', detail: `NoaCG Bridge answered ${http} with no reason.` } };
   if (error.setup) return { result: { state: 'server', detail: error.detail }, body };
   if (error.code === 'no-media-scanner') return { result: { state: 'scanner', detail: error.detail, raw: error.raw }, body };
+  if (error.code === 'replaced') return { result: { state: 'server', detail: error.detail, replaced: true } };
   if (error.hop === 'agent') {
     // A refusal by the Bridge itself of something this page composed is a defect on this side,
     // and the sentence says whose it is rather than blaming the server.
-    return { result: { state: 'bridge', detail: `NoaCG Bridge refused the request: ${error.detail}` } };
+    return { result: { state: 'bridge', detail: `NoaCG Bridge refused the request: ${error.detail}` }, refused: error.code };
   }
   // The target hop: two very different failures wear one state here, and the operator's next
   // move differs. A status line (`raw`) means the server answered and refused (wrong layer,
@@ -866,11 +870,11 @@ type VerifyBeforeAct = () => boolean | Promise<boolean>;
 /** One request through the Bridge with every hop told apart. A deferred action can
  *  return null if it is superseded before the first mutating request. */
 function through(settings: PlayoutSettings, path: PlayoutRoute, extra: RequestFields, hop?: 'act' | 'list', verify?: undefined, atOnce?: boolean): Promise<PlayoutReply>;
-function through(settings: PlayoutSettings, path: '/act', extra: () => RequestFields | null, hop?: 'act', verify?: VerifyBeforeAct): Promise<PlayoutReply | null>;
+function through(settings: PlayoutSettings, path: '/act', extra: (features: readonly BridgeFeature[]) => RequestFields | null, hop?: 'act', verify?: VerifyBeforeAct): Promise<PlayoutReply | null>;
 async function through(
   settings: PlayoutSettings,
   path: PlayoutRoute,
-  extra: RequestFields | (() => RequestFields | null),
+  extra: RequestFields | ((features: readonly BridgeFeature[]) => RequestFields | null),
   hop: 'act' | 'list' = 'act',
   verify?: VerifyBeforeAct,
   atOnce = false,
@@ -888,7 +892,7 @@ async function through(
 async function throughBridge(
   settings: PlayoutSettings,
   path: PlayoutRoute,
-  extra: RequestFields | (() => RequestFields | null),
+  extra: RequestFields | ((features: readonly BridgeFeature[]) => RequestFields | null),
   hop: 'act' | 'list',
   verify?: VerifyBeforeAct,
   atOnce = false,
@@ -906,7 +910,7 @@ async function throughBridge(
     const allowed = verify();
     if (!(typeof allowed === 'boolean' ? allowed : await allowed)) return null;
   }
-  const fields = typeof extra === 'function' ? extra() : extra;
+  const fields = typeof extra === 'function' ? extra(features) : extra;
   if (fields === null) return null;
   if (unreachable) return { result: unreachable };
   const call = await callBridge(
@@ -1305,8 +1309,27 @@ export function act(settings: PlayoutSettings, action: PlayoutAction, canSend: (
 export async function act(settings: PlayoutSettings, action: PlayoutAction, canSend?: () => boolean, verify?: VerifyBeforeAct): Promise<PlayoutResult | null> {
   // This road names the CasparCG server as its target: a graphic on an OGraf server never takes it.
   if (action.slot.adapter === 'ograf') return { state: 'config', detail: 'This cue plays on an OGraf server.' };
-  if (!canSend) return (await through(settings, '/act', { action })).result;
-  return (await through(settings, '/act', () => canSend() ? { action } : null, 'act', verify))?.result ?? null;
+  let named = false;
+  const send = (nameless: boolean) => through(settings, '/act', (features) => {
+    if (canSend && !canSend()) return null;
+    const sent = nameless || !features.includes('out-guard') ? unnamedOut(action) : action;
+    named = sent.verb === 'out' && !!(sent.expectedInstance ?? sent.expectedCue);
+    return { action: sent };
+  }, 'act', verify);
+  let reply = await send(false);
+  // An older Bridge, started since this page asked what the Bridge there can do, refuses the names.
+  if (named && action.slot.adapter === 'casparcg' && reply?.refused === 'usage') {
+    currentBridges.delete(settings.agentUrl);
+    reply = await send(true);
+  }
+  return reply?.result ?? null;
+}
+
+/** A CasparCG Out without the names of the playback it means, as a Bridge without `out-guard` takes it. */
+function unnamedOut(action: PlayoutAction): PlayoutAction {
+  if (action.verb !== 'out' || action.slot.adapter !== 'casparcg') return action;
+  const { expectedInstance: _instance, expectedCue: _cue, ...plain } = action;
+  return plain;
 }
 
 /** The same, on its way before this returns, also to a Bridge not heard yet: All out's cut of a Take

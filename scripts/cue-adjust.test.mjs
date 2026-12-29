@@ -400,6 +400,31 @@ describe('a place resolved again on a newer design', () => {
     assert.deepEqual(Object.keys(sent), ['v', 'frame'], 'a package is its whole frame in every design');
   });
 
+  test('a press of the same preset, size or nudge asks for nothing else than the Take before it, another one does', () => {
+    const asks = [{ v: 1, place: 'br', anchor: 'bl' }, { v: 1, place: 'tr', scale: 0.8, anchor: 'bl' }, { v: 1, scale: 0.9, anchor: 'bl' }, { v: 1, x: 12, anchor: 'bl' }];
+    for (const [i, adjust] of asks.entries()) {
+      const aired = wire(take(adjust));
+      assert.equal(G.pressAsksOtherwise(stateOf(adjust), aired), false, JSON.stringify(adjust));
+      assert.equal(G.pressAsksOtherwise(stateOf(asks[(i + 1) % asks.length]), aired), true, `after ${JSON.stringify(adjust)}`);
+    }
+    assert.equal(G.pressAsksOtherwise(null, wire(take(asks[0]))), false, 'nobody adjusted it');
+  });
+
+  test('a preset or a size that moves nothing, which air holds as no look, asks for nothing else', () => {
+    const at = (adjust, box) => G.cueAdjustState(graphic(adjust), { id: 'c' }, HD, HD, values, G.measured(G.NO_GEOMETRY, 'c', 'g', A.measureId('g', 's1', 'c', values, HD), strap(box)), undefined, false);
+    const preset = { v: 1, place: 'br', anchor: 'bl' };
+    const there = A.composeRect(LT, stateOf(preset).frame);
+    const still = { stands: at(preset, there), 'full size said again': at({ v: 1, place: 'br', scale: 1, anchor: 'bl' }, there) };
+    for (const [what, state] of Object.entries(still)) {
+      const sent = G.takeAppearance({ rendered: () => 'r', stateOf: () => state, sizes: () => ({ frame: HD, stage: HD }) }).appearance;
+      const held = A.lookAfter({}, 'G', { t: 'update', appearance: wire(sent) }).G;
+      assert.equal(held, undefined, what);
+      assert.equal(G.pressAsksOtherwise(state, held), false, what);
+    }
+    assert.equal(G.pressAsksOtherwise(at(preset, LT), undefined), true, 'one that moves it does');
+    assert.equal(G.pressAsksOtherwise({ ...still.stands, send: { ...still.stands.send, vars: { accent: '#123456' } } }, undefined), true, 'another style does');
+  });
+
   test('it survives the wire, moves nothing, and stays with the place through a look sent alone', () => {
     const sent = take({ v: 1, place: 'br', anchor: 'bl' });
     assert.deepEqual(A.readAppearance(wire(sent)), sent);

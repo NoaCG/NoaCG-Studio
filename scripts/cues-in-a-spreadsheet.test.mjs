@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
+import JSZip from 'jszip';
 import './lib/tsResolve.mjs';
 
 const store = new Map();
@@ -23,7 +24,8 @@ globalThis.addEventListener ??= () => {};
 globalThis.CustomEvent ??= class { constructor(type) { this.type = type; } };
 globalThis.dispatchEvent ??= () => true;
 
-const { agreedEdit, asCell, bookOf, bookView, declinedOf, EMPTY_ROWS, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember } = await import('../src/control/cueBook.ts');
+const { agreedEdit, bookOf, bookView, declinedOf, EMPTY_ROWS, keptTicks, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember } = await import('../src/control/cueBook.ts');
+const { asCell } = await import('../src/control/cellWords.ts');
 const { bookFile } = await import('../src/control/bookFile.ts');
 const { parseWorkbook } = await import('../src/control/fileSource.ts');
 const { loadShows, updateShowCue, upsertShow, writeCueBook, removeShowCue } = await import('../src/model/shows.ts');
@@ -443,7 +445,7 @@ test('a file that is not this production’s is not read', async () => {
   assert.match(readBook(without.sheets).error, /hidden tab is missing/);
   assert.match(readBook([{ name: 'Guests', hidden: false, rows: [['Name'], ['Anna']], noValue: [] }]).error, /Import cues/);
   const kit = await parseWorkbook(readFileSync(new URL('../public/packs/home-ice/home-ice-sheet-example.xlsx', import.meta.url)));
-  assert.match(readBook(kit.sheets).error, /Import cues/);
+  assert.match(readBook(kit.sheets).error, /feeds the graphics by itself/);
   assert.equal((await parseWorkbook(new Uint8Array([1, 2, 3]))).ok, false);
 });
 
@@ -643,4 +645,13 @@ test('the same after another program has saved it', { skip: !office && 'LibreOff
 
 test('a text as a cell gives it back', () => {
   assert.deepEqual([' ', 'a\r\nb', 'x\u0001', 'half \ud83d', 'whole 😀', ' a '].map(asCell), ['', 'a\nb', 'x', 'half ', 'whole 😀', ' a ']);
+});
+
+test('a heading longer than its column shows whole', async () => {
+  const of = showOf();
+  of.graphics[1].template.fields[5].title = 'Table: Team | Played | Won | Drawn | Lost | Goals for | Goals against | Points | playing now';
+  const zip = await JSZip.loadAsync(await bookFile(makeBook(bookView(of, true), newId).sheets));
+  const firstRow = async (part) => /<row r="1"[^>]*>/.exec(await zip.file(`xl/worksheets/${part}.xml`).async('string'))[0];
+  // The Name tab's headings are short; the Card tab's list has the long one.
+  assert.deepEqual([await firstRow('sheet2'), await firstRow('sheet3')], ['<row r="1">', '<row r="1" ht="30" customHeight="1">']);
 });

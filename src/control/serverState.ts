@@ -587,7 +587,7 @@ export function applyAccepted(
       ...(a.readable ? { provisional: true } : {}),
     };
   } else if (a.verb === 'out') {
-    onAir = withoutItem(onAir, a.itemId);
+    if (onAir[a.itemId] && slotAddress(onAir[a.itemId].slot) === at) onAir = withoutItem(onAir, a.itemId);
     // An Out empties the whole vMix player, whichever file of a sequence it had reached by then.
     if (a.slot.adapter === 'vmix') onAir = Object.fromEntries(Object.entries(onAir).filter(([, live]) => slotAddress(live.slot) !== at));
     delete nextTiming[at];
@@ -649,6 +649,32 @@ export function applyEnding(
     ownership: settle(ownership, { ...ownership, onAir, generations, sequences }),
     timing: nextTiming,
   };
+}
+
+/** The Bridge says something else plays where the page had this item: its own mark goes, and the next
+ *  reading says what is there. A mark that moved since stands. */
+export function applyGone(parts: ServerParts, itemId: string, was: ServerLive): ServerParts {
+  if (parts.ownership.onAir[itemId]?.instance !== was.instance) return parts;
+  return { ...parts, ownership: settle(parts.ownership, { ...parts.ownership, onAir: withoutItem(parts.ownership.onAir, itemId) }) };
+}
+
+/** A file on a slot where no cue is marked: an unidentified item, or what replaced a cue's clip. */
+export interface UnmarkedFile {
+  at: string;
+  file: string;
+  /** The cue whose run a Bridge restart stopped there. */
+  stoppedCue?: string;
+}
+
+/** `lately`: whether the page has read the slot recently enough to say so. */
+export function unmarkedFiles(own: ServerOwnership, lately: (slot: Slot) => boolean): UnmarkedFile[] {
+  const marked = new Set(Object.values(own.onAir).map((live) => slotAddress(live.slot)));
+  return [...own.unidentified, ...Object.values(own.replaced)]
+    .flatMap((u) => {
+      const at = slotAddress(u.slot);
+      if (!u.file || marked.has(at) || !lately(u.slot)) return [];
+      return [{ at, file: u.file, ...('sequenceStopped' in u && u.sequenceStopped && u.cueId ? { stoppedCue: u.cueId } : {}) }];
+    });
 }
 
 /** An explicit CLEAR acknowledges the entire slot, even when no cue owns its producer. */

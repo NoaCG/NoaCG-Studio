@@ -4,6 +4,7 @@
 // column into a row, which is what makes the type's one rebuild serve every shape of it.
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
+import { maxTextWidthCss } from '../../shared/base';
 import { compFieldsFor } from '../shared';
 import {
   MAP_FIELDS,
@@ -41,14 +42,15 @@ export const mr03: TemplateVariant = defineEsportsVariant(
     html: mapMarkup(o),
     fields: compFieldsFor(MAP_FIELDS, o),
     hasAccent: true,
-    // The stage: the width this design holds a full-length value at, so the panel
-    // stops re-sizing itself between one piece of content and the next.
-    stageWidth: 980,
+    // The stage: wide enough for the title and five chips side by side. At 980 the strip's own
+    // sample ran out of the glass on both sides.
+    stageWidth: 1180,
     runtimeExtraJs: MAP_RUNTIME_JS,
     css: `${mapStructureCss()}
 
 /* The strip — frosted glass, softly rounded, laid across the frame. */
 .${P}-box {
+  max-width: ${maxTextWidthCss(o.resolution, Math.round((o.resolution.width * 1180) / 1920))};  /* the strip's own cap: the shared one is narrower than five chips */
   display: flex;                   /* the title and the chips share one row */
   align-items: center;             /* on the strip's center line */
   gap: calc(25px * var(--scale));  /* air between the title and the chips */
@@ -72,9 +74,10 @@ export const mr03: TemplateVariant = defineEsportsVariant(
   flex-shrink: 0;
 }
 
-/* The head keeps the title from stretching — the chips take the slack. */
+/* The head gives way before the chips do: a long title wraps, and never runs out of the glass. */
 .${P}-head {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: calc(180px * var(--scale));  /* a title keeps room for a word */
 }
 
 /* The title — the glass label voice. */
@@ -90,6 +93,7 @@ export const mr03: TemplateVariant = defineEsportsVariant(
 /* THE SHAPE CHANGE: the same rows, laid side by side as chips. */
 .${P}-body {
   flex-direction: row;             /* a row of games, not a ladder */
+  flex: 0 1 auto;                  /* the chips share what the title leaves, down to their words */
   gap: calc(10px * var(--scale));
 }
 
@@ -99,7 +103,8 @@ export const mr03: TemplateVariant = defineEsportsVariant(
   flex-direction: column;          /* the chip stacks its three parts */
   align-items: center;             /* centered in the chip */
   gap: calc(3px * var(--scale));
-  min-width: calc(120px * var(--scale));
+  flex: 0 1 auto;                  /* a chip as wide as its map, until five long ones must share */
+  min-width: min-content;          /* a chip never gets narrower than its longest word */
   padding: calc(9px * var(--scale)) calc(15px * var(--scale));
   border-radius: calc(13px * var(--scale));
   background: rgba(255, 255, 255, 0.1);
@@ -119,12 +124,14 @@ export const mr03: TemplateVariant = defineEsportsVariant(
 /* The map name. */
 .${P}-row-map {
   flex: 0 0 auto;                  /* inside a chip the name no longer takes the slack */
+  min-width: calc(90px * var(--scale));  /* a short name still fills a chip of 120 */
+  text-align: center;              /* a name on two rows stays centered in its chip */
   font-size: calc(20px * var(--scale) * var(--type-scale));
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--text-color);
-  white-space: nowrap;             /* a chip is one line by design */
+  white-space: normal;             /* one row while the strip has the room, two when it has not */
 }
 
 /* The winner mark. */

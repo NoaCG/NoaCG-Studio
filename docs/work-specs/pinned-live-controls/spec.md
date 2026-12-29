@@ -85,7 +85,7 @@ a production that pins nothing, except where a graphic's own declaration gains t
     Revised 2026-12-27 (#4685, approved by Mirko the same day): on the compact card one **Pin** /
     **Unpin** covers the cue and its graphic's live controls, in one write. A cue's Unpin keeps the
     graphic's pin while another of its cues is pinned; the card's own pin takes its cues' pins too.
-    On trial behind `/app?livecard`; without it the two words stay.
+    The normal look for everybody since 2026-12-28, on Mirko's word (#4685).
 11. **Pinning is authored on the production page only**, as ARRANGE is; the hosted page and the
     export read the published profile.
 
@@ -135,8 +135,8 @@ PREP · EDITING PREVIEW CUE · Q8
   the settings. Its head keeps today's words. A pick group's field is not drawn as a box here
   (the rule below); the active option shows on the live block instead. Every other field stays,
   a score's figure included, so a typed correction is still possible.
-- **The second gesture** is the rundown row's ⋯ menu: "Pin live controls" pins the row's graphic
-  and reads "Unpin live controls" while it is pinned. Both gestures write the same profile entry.
+- **The second gesture** is the rundown row's ⋯ menu: **Pin** pins the cue and its graphic, and
+  reads **Unpin** while either is pinned. Both gestures write the same profile entry.
 - **The hosted control page** draws the same LIVE stack from the published profile, above its cue
   editor, and the **exported production controller** draws it baked at export, exactly as ARRANGE
   travels today. On a phone the stack is part of the one scrolling column; the verb bar stays

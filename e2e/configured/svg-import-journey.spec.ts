@@ -130,7 +130,7 @@ test('unfamiliar imported artwork airs on an isolated output, which is cut off a
   const updates = page.getByTestId('action-log-row').filter({ hasText: 'Updated' });
   const updatesBefore = await updates.count();
   await box.setOffline(true);
-  await page.getByTestId('live-numbers').getByTestId('live-number-f3-up').click();
+  await page.getByTestId('live-block').getByTestId('live-number-f3-up').click();
   await expect(page.getByTestId('cue-field-f3'), 'COMMAND ACCEPTANCE while the output is cut off').toHaveValue('1');
   await expect.poll(() => updates.count(), { message: 'COMMAND ACCEPTANCE: the press is in the log' }).toBeGreaterThan(updatesBefore);
   await page.waitForTimeout(2000);
@@ -141,7 +141,7 @@ test('unfamiliar imported artwork airs on an isolated output, which is cut off a
   // THE OUTPUT GOES AWAY ALTOGETHER (a crashed or restarted playout box): presses are accepted
   // with no output open, and a fresh output boots into the current state, not the first Take.
   await output.close();
-  await page.getByTestId('live-numbers').getByTestId('live-number-f4-up').click();
+  await page.getByTestId('live-block').getByTestId('live-number-f4-up').click();
   await expect(page.getByTestId('cue-field-f4'), 'COMMAND ACCEPTANCE with no output open').toHaveValue('1');
   output = await box.newPage();
   graphic = await openOutput(output, origin, slug!);

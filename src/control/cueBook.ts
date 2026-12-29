@@ -15,18 +15,17 @@ import { cueKind } from '../model/controlCue';
 import { folderMode, type Place } from '../model/showFolders';
 import { ownSheetGraphics, type CueBookEdit, type Show } from '../model/shows';
 import type { BookColumn, BookSheet } from './bookFile';
-import { cellValue, sheetFields } from './cueSheet';
+import { asCell, NAME, oneEach, same, tabNamesOf, valueOf, wordOf } from './cellWords';
+import { sheetFields } from './cueSheet';
 import { cueOff, cueWhy, graphicTyping, LOOK_AGAIN, quizBoard } from './cueTyping';
 import { norm } from './quizSheet';
-import { cellName, type NoValueCell } from './sheetSource';
+import { cellName, CUES_MARK, type NoValueCell } from './sheetSource';
 
 /** Empty rows under the cues of each tab, for new ones. */
 export const EMPTY_ROWS = 20;
 const MAX_CUES = 200;
 const MAX_CELL = 32_767;
 const VERSION = 1;
-/** The cue's own name among a row's words; no field has an empty id. */
-export const NAME = '';
 const HIDDEN = 'NoaCG';
 const READ_ME = 'Read me';
 const NAME_HEADING = 'Cue';
@@ -66,43 +65,6 @@ export interface BookView {
 }
 
 const nameField: FieldDescriptor = { key: NAME, label: NAME_HEADING, kind: 'text', defaultValue: '' };
-
-/** A text as it comes back from a cell. */
-export function asCell(text: string): string {
-  const kept = text
-    .replace(/\r\n?/g, '\n')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
-    // Half an emoji has no form in a file.
-    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
-  return kept.trim() === '' ? '' : kept;
-}
-
-/** A value as its cell shows it: a menu's label where only one choice has it, a switch as yes or no. */
-function wordOf(d: FieldDescriptor, value: string): string {
-  if (d.kind === 'toggle') return value === '1' || value === 'true' ? 'yes' : value === '0' || value === 'false' || value === '' ? 'no' : asCell(value);
-  if (d.kind === 'select') {
-    const option = d.options?.find((o) => o.value === value);
-    const label = option ? asCell(option.label) : '';
-    if (label && d.options!.every((o) => o === option || (norm(o.label) !== norm(label) && norm(o.value) !== norm(label)))) return label;
-  }
-  return asCell(value);
-}
-
-/** A cell as its field holds it. Undefined leaves what the cue has: an empty choice, colour, switch or name.
- *  Null is a value the field cannot hold. */
-function valueOf(d: FieldDescriptor, word: string): string | null | undefined {
-  if (d.key === NAME) return word.replace(/\s*\n\s*/g, ' ').trim() || undefined;
-  if (d.kind === 'toggle' && /^(yes|no)$/i.test(word.trim())) return /^y/i.test(word.trim()) ? '1' : '0';
-  return cellValue(d, d.kind === 'text' || d.kind === 'lines' ? word : word.trim(), []);
-}
-
-/** Whether two cells say the same to their field ("yes" and TRUE, a menu's label and its value). */
-function same(d: FieldDescriptor, a: string, b: string): boolean {
-  if (a === b) return true;
-  const value = valueOf(d, a);
-  return value !== null && value !== undefined && value === valueOf(d, b);
-}
 
 /** `making` a file: no more cues of a graphic than a tab takes with its empty rows under them. */
 export function bookView(show: Show, making = false): BookView {
@@ -158,31 +120,10 @@ export function bookView(show: Show, making = false): BookView {
 
 // ── Making the file ───────────────────────────────────────────────────────────
 
-/** Names that are one each, whatever their capitals: "Name 1", "Name 2" for two of a kind. */
-function oneEach(names: readonly string[], taken: readonly string[], cut: (name: string, end: string) => string): string[] {
-  const used = new Set(taken.map((t) => t.toLowerCase()));
-  const often = (name: string) => names.filter((n) => n.toLowerCase() === name.toLowerCase()).length > 1 || used.has(name.toLowerCase());
-  const plain = names.map((name) => !often(name));
-  names.forEach((name, i) => plain[i] && used.add(name.toLowerCase()));
-  return names.map((name, i) => {
-    if (plain[i]) return name;
-    for (let n = 1; ; n += 1) {
-      const numbered = cut(name, ` ${n}`);
-      if (used.has(numbered.toLowerCase())) continue;
-      used.add(numbered.toLowerCase());
-      return numbered;
-    }
-  });
-}
-
-const headingOf = (d: FieldDescriptor) => asCell(d.label).replace(/\s+/g, ' ').trim().slice(0, 200) || d.key;
+export const headingOf = (d: FieldDescriptor) => asCell(d.label).replace(/\s+/g, ' ').trim().slice(0, 200) || d.key;
 const headingsOf = (fields: readonly FieldDescriptor[]) => [NAME_HEADING, ...oneEach(fields.slice(1).map(headingOf), [NAME_HEADING, NUMBER_HEADING], (name, end) => name + end), NUMBER_HEADING];
 
-/** Excel's rules for a tab's name: 31 characters, none of []:*?/\, and no apostrophe at an end. */
-function tabNames(graphics: readonly BookGraphic[]): string[] {
-  const clean = graphics.map((g) => asCell(g.name).replace(/[[\]:*?/\\]+/g, ' ').replace(/\s+/g, ' ').replace(/^[' ]+|[' ]+$/g, '').slice(0, 31).replace(/[' ]+$/, '') || 'Graphic');
-  return oneEach(clean, [HIDDEN, READ_ME, 'History'], (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
-}
+const tabNames = (graphics: readonly BookGraphic[]) => tabNamesOf(graphics.map((g) => g.name), [HIDDEN, READ_ME, 'History']);
 
 const README = [
   'If Excel shows a yellow bar over the cells, press Enable Editing in it first.',
@@ -202,7 +143,7 @@ export interface MadeBook {
 
 export function makeBook(view: BookView, newId: () => string): MadeBook {
   const file = newId();
-  const meta: string[][] = [['NoaCG cues', String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
+  const meta: string[][] = [[CUES_MARK, String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
   const words: MadeBook['words'] = {};
   const tabs = tabNames(view.graphics);
   const sheets = view.graphics.map((g, i): BookSheet => {
@@ -236,7 +177,7 @@ export function makeBook(view: BookView, newId: () => string): MadeBook {
         ...(d.kind === 'lines' ? { wrap: true } : {}),
         ...(d.kind === 'toggle' ? { menu: ['yes', 'no'] } : d.kind === 'select' ? { menu: d.options?.map((o) => wordOf(d, o.value)) } : {}),
       })),
-      { heading: NUMBER_HEADING, width: 16, grey: true },
+      { heading: NUMBER_HEADING, width: 20, grey: true },
     ];
     return { kind: 'table', name: tabs[i], columns, rows, off };
   });
@@ -276,10 +217,12 @@ export interface ReadBook {
 }
 
 const NOT_OURS = 'NoaCG did not make this file. To make cues from a list of your own, use Import cues in a cue’s menu.';
+const LIVE = 'This file feeds the graphics by itself, so it is not read here. For the words of single cues, save the file from this window.';
 const NO_TAB = 'NoaCG’s own hidden tab is missing, so this file cannot be read. Make a new file, and copy the words into it.';
 
 export function readBook(sheets: readonly ParsedSheet[]): { ok: true; book: ReadBook } | { ok: false; error: string } {
-  const meta = sheets.find((s) => s.rows[0]?.[0] === 'NoaCG cues');
+  const meta = sheets.find((s) => s.rows[0]?.[0] === CUES_MARK);
+  if (!meta && sheets.some((s) => s.name === HIDDEN && s.rows[0]?.[0] === 'Name' && s.rows[0]?.[1] === 'Value')) return { ok: false, error: LIVE };
   if (!meta) return { ok: false, error: sheets.some((s) => s.rows.some((r) => r.includes(NUMBER_HEADING))) ? NO_TAB : NOT_OURS };
   if (!(Number(meta.rows[0][1]) <= VERSION)) return { ok: false, error: 'This file was made by a later version of NoaCG. Reload the page and read it again.' };
   const lines = (kind: string) => meta.rows.filter((r) => r[0] === kind).map((r) => r.slice(1).map((c) => c ?? ''));

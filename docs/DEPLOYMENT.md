@@ -337,6 +337,9 @@ inspects the built output, or it catches a failure that is invisible on the dash
 **`cli/` is not part of the site, but for the files a practice page runs too** (docs/BRIDGE.md, "The
 files a practice page runs"). `scripts/deploy-affecting-paths.mjs` names them, so a change to one builds the site.
 
+**`creator/` and `companion-module/` are not part of the site either**: a landing that touches only them builds nothing. A test
+fails when a file of the site starts to read one of theirs.
+
 ## Auth email: confirmations, SMTP, and one trap
 
 The studio signs people in with **email + password** (`signInWithPassword`) or **Google

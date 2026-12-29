@@ -165,7 +165,7 @@ test('the rehearsal: a student draws a scoreboard and a quiz, both run from one 
 
   // The two figures arrived as NUMBER fields, so every control surface draws them as steppers
   // with nothing in this template asking for it (src/control/controlModel.ts).
-  const live = page.getByTestId('live-numbers');
+  const live = page.getByTestId('live-block');
   await expect(live).toContainText('Home goals');
   await expect(live).toContainText('Away goals');
 
@@ -280,7 +280,7 @@ test('the rehearsal: a student draws a scoreboard and a quiz, both run from one 
   // repaints a live layer on boot, and `e2e/configured/playout-resolve-race.spec.ts` is
   // where that is pinned. What matters here is that the recovery is honest and the operator's
   // work is intact.
-  const upAgain = page.getByTestId('live-numbers').getByTestId('live-number-f1-up');
+  const upAgain = page.getByTestId('live-block').getByTestId('live-number-f1-up');
   await expect(upAgain).toBeDisabled();
   await expect(upAgain).toHaveAttribute('title', /not on air. Take the cue first/);
 

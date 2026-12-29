@@ -107,6 +107,9 @@ A template's playout behaviour travels INSIDE the template, and nowhere else:
   may ride elsewhere too. `movedKeys` names what a press moved, `sourceKeys` what it read, and
   `adjustWords` words all four for the button hints, so a surface that grows a fifth member has
   one place to add it.
+- **A comma typed in a number box is a decimal point** on every surface, whatever the browser's
+  language (`control/numberComma.ts`, one page-wide listener, #4944). A figure with two readings
+  (`1,234`) is refused with a note at the box, and the value from before the edit stays.
 - **An `adjust` is a payload the SURFACE computes** (`controlModel.ts eventPayload` - the one
   rule, inlined verbatim in `controlPanelHtml.ts`; the sum is `control/adjustedValue.ts` on every
   surface, the − / + steppers included, and keeps decimals; a press on a published

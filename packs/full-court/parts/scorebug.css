@@ -1,0 +1,39 @@
+.P { left: 0; bottom: 56px; width: 1920px; height: 176px; }
+.P-box { position: absolute; left: 0; top: 0; width: 1920px; height: 176px; display: flex; align-items: center; justify-content: center; }
+.P-centre { position: relative; z-index: 2; flex: none; min-width: S(176); height: S(176); border-radius: S(88); padding: 0 S(18); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.P-team { flex: none; width: var(--team-width, 560px); display: flex; align-items: center; min-height: S(112); }   /* set in js/template.js: both teams as wide as the longer name asks */
+.P-left { justify-content: flex-end; border-radius: S(56) 0 0 S(56); margin-right: S(-60); padding: 0 S(82) 0 S(40); }
+.P-right { justify-content: flex-start; border-radius: 0 S(56) S(56) 0; margin-left: S(-60); padding: 0 S(40) 0 S(82); }
+.P-who { flex: 1 1 auto; min-width: 0; }
+.P-right .P-who { text-align: right; }
+.P-right .P-mask { margin-left: auto; }
+.P-name { font-size: Z(62); font-weight: 900; line-height: 1.1; }
+.P-state { min-height: S(32); display: flex; align-items: center; }
+.P-state.is-long { flex-wrap: wrap; }
+.P-count { font-size: Z(26); font-weight: 700; line-height: 1.2; }
+.P-times { flex: none; }
+.P-fouls { flex: 0 1 auto; min-width: 0; }
+.P-right .P-fouls { margin-left: 0; }
+.P-fouls.is-full { background: currentColor; border-radius: S(15); padding: 0 S(12); }
+.P-left .P-fouls.is-full span { color: var(--accent); }
+.P-right .P-fouls.is-full span { color: var(--second); }
+.P-left .P-times { margin-left: S(18); }
+.P-right .P-times { margin-right: S(18); }
+.P-right .P-state { justify-content: flex-end; }
+.P-bar { display: inline-block; vertical-align: middle; width: S(26); height: S(8); border-radius: S(4); background: currentColor; }
+.P-bar + .P-bar { margin-left: S(7); }
+.P-points { flex: none; min-width: S(118); text-align: center; }
+.P-left .P-points { margin-left: S(18); }
+.P-right .P-points { margin-right: S(18); }
+.P-score { display: inline-block; font-family: var(--font-numeric); font-size: Z(98); font-weight: 900; line-height: 1; }
+.P-logo { flex: none; height: S(76); max-width: S(110); }
+.P-left .P-logo { margin-right: S(18); }
+.P-right .P-logo { margin-left: S(18); }
+.P-logo img { height: 100%; }
+.P-quarter { font-size: Z(34); font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.P-time { font-family: var(--font-numeric); font-size: Z(66); font-weight: 900; line-height: 1.05; white-space: nowrap; }
+.P-pause { font-size: Z(46); font-weight: 800; line-height: 1.05; overflow-wrap: break-word; overflow-wrap: anywhere; word-break: break-word; max-width: S(380); }
+.P-centre.is-paused .P-time, .P-centre.is-paused .P-quarter { display: none; }
+.P-centre.is-bare { visibility: hidden; }
+.P-pause:empty { display: none; }
+.P-centre.is-over .P-time { opacity: 0.55; }

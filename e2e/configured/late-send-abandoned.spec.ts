@@ -22,6 +22,9 @@
 // wins); the Take's attempt in flight runs to its answer, reaches the server after the Out landed
 // and is skipped there. Its claims about air are unchanged; the proof is now the server's skip, read
 // from the answer, where it used to be the 1.5 s cut abandoning the request in the browser.
+// SINCE #4830 a Play or Take is not among those presses once the connection is down: the third walk
+// presses a pinned cue's Play and the rundown's Take offline, and against an Out the server gets before and after it.
+// covers: src/control/latePress.ts, src/backend/reachable.ts, src/control/seqSend.ts
 // covers: src/control/failedSends.ts, src/control/markerSender.ts, src/components/home/ProductionPage.tsx
 
 import { publishProduction } from '../_publish';
@@ -29,6 +32,7 @@ import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, lastAppliedRow, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
+import { takeSettled } from '../_takeSettled';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -73,6 +77,13 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await expect(air.locator('pre')).toContainText('realtime:', { timeout: 60_000 });
   const airPlays = () => air.evaluate(() => document.body.getAttribute('data-plays'));
   expect(await airPlays()).toBe('0');
+
+  // The saved production reaches the account a moment after Publish. A second device that asks before
+  // that is told it does not exist (#4840), which is not what this walk is about.
+  await page.evaluate(async () => {
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+  });
 
   // A second operator's production page on the same production.
   // Each held press waits for the page to be level with the log, or its monitor would not move.
@@ -190,6 +201,81 @@ test('a held Take is abandoned inside the window and never reaches air, even beh
   await expect(chip).toContainText('on air:');
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
 
+  // ── Play on a pinned cue's card, and Take, pressed without a connection, do not air when it returns (#4830). ──
+  await op.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('cue-menu').click();
+  await op.getByTestId('cue-pin').click();
+  const pinned = op.getByTestId('live-block');
+  const net = await context.newCDPSession(op);
+  const connected = (on: boolean) => net.send('Network.emulateNetworkConditions', { offline: !on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const noteOf = (text: string) => op.getByTestId('production-note').filter({ hasText: text });
+  // Each press the server took, by its first command.
+  const took: (string | undefined)[] = [];
+  op.on('response', async (r) => {
+    if (!r.url().endsWith('/rpc/control_send_seq')) return;
+    const answer = (await r.json().catch(() => null)) as { ok?: boolean; duplicate?: boolean } | null;
+    const body = r.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null;
+    if (answer?.ok && !answer.duplicate) took.push(body?.p_items?.map((item) => item.msg?.t).find((t) => t === 'play' || t === 'stop'));
+  });
+  await pinned.getByTestId('live-block-out').click();
+  await expect.poll(() => took).toEqual(['stop']);
+  await followerLevel();
+  const plays = Number(await airPlays());
+  await connected(false);
+  await pinned.getByTestId('live-block-play').click();
+  await expect(noteOf('was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
+  await expect(chip).toContainText('nothing on air');
+  // Take in the rundown the same way, once the button that the dropped Play turned back has settled.
+  await takeSettled(op);
+  await op.getByTestId('verb-take').click();
+  await expect(noteOf('Take was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
+  await expect(chip).toContainText('nothing on air');
+  await connected(true);
+  // Longer than a waiting copy would take to leave (every 4 s), so silence is an answer.
+  await op.waitForTimeout(6000);
+  expect(await airPlays(), 'the late Play must never reach air').toBe(String(plays));
+  expect(took).toEqual(['stop']);
+  // The press the message asks for airs once, and takes the message down.
+  await pinned.getByTestId('live-block-play').click();
+  await expect.poll(airPlays, { timeout: 30_000 }).toBe(String(plays + 1));
+  await expect(noteOf('was not sent')).toHaveCount(0);
+
+  // An Out pressed before a dropped Play still takes the graphic off.
+  await followerLevel();
+  await connected(false);
+  await pinned.getByTestId('live-block-out').click();
+  await pinned.getByTestId('live-block-play').click();
+  await expect(noteOf('was not sent: the connection was down')).toHaveCount(1, { timeout: 10_000 });
+  await connected(true);
+  await expect.poll(() => took, { timeout: 30_000 }).toEqual(['stop', 'play', 'stop']);
+  await expect(chip).toContainText('nothing on air');
+  expect(await airPlays()).toBe(String(plays + 1));
+
+  // An Out that a slow way holds back until after a pinned Play landed is skipped there: the Play stands.
+  await pinned.getByTestId('live-block-play').click();
+  await expect.poll(airPlays, { timeout: 30_000 }).toBe(String(plays + 2));
+  await followerLevel();
+  const outAnswers: { ok?: boolean; skipped?: unknown[] }[] = [];
+  let landed = () => {};
+  const playLanded = new Promise<void>((resolve) => (landed = resolve));
+  await op.route('**/rest/v1/rpc/control_send_seq', async (route) => {
+    const body = route.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null;
+    const play = body?.p_items?.some((item) => item.msg?.t === 'play');
+    if (!play) await playLanded;
+    const response = await route.fetch().catch(() => null);
+    if (!response) return;
+    if (play) landed();
+    else outAnswers.push(await response.json());
+    await route.fulfill({ response }).catch(() => {});
+  });
+  await pinned.getByTestId('live-block-out').click();
+  await pinned.getByTestId('live-block-play').click();
+  await expect.poll(airPlays, { timeout: 30_000 }).toBe(String(plays + 3));
+  await expect.poll(() => outAnswers.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect(outAnswers[0]?.skipped?.length ?? 0, `the server skipped the Out: ${JSON.stringify(outAnswers)}`).toBeGreaterThan(0);
+  await op.waitForTimeout(2000);
+  await expect(chip).toContainText('on air:');
+
+  await op.unrouteAll({ behavior: 'ignoreErrors' });
   await op.close();
   await air.close();
   await clearPublishedShows(page);

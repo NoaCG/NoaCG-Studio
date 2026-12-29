@@ -16,6 +16,7 @@ import { listColumns, listLabel, listShape } from '../../control/listTable';
 import type { OrderRule } from '../../control/listOrder';
 import type { SharedOrder } from './handOrder';
 import { ListTable } from './ListTable';
+import { NameBox } from './NameBox';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
 /** One pickable image for an `image` field. */
@@ -47,7 +48,8 @@ export interface FieldControlProps {
    *  emptied box takes its old value back and `onEmpty` is never called. */
   setsClock?: boolean;
   /** `lines` only: the rule of a list that ranks itself, and what this device keeps the operator's
-   *  choice for it under (./ListTable.tsx), or the cue that holds it for everyone. */
+   *  choice for it under (./ListTable.tsx), or the cue that holds it for everyone. A box of names is
+   *  known by the same key (./NameBox.tsx). */
   order?: OrderRule | null;
   orderKey?: string;
   sharedOrder?: SharedOrder;
@@ -127,6 +129,13 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
     setDraft(null);
   };
 
+  // Written by somebody else while this box is typed in: a refused figure goes back to it
+  // (control/numberComma.ts). An emptied box stands for '' where emptying is a value, and one that
+  // sets a clock keeps the value from before, so whatever is committed then is the one to go back to.
+  const committed = String(value);
+  const elsewhere =
+    draft === '' ? (!!onEmpty || !!setsClock) && committed !== '' : draft !== null && (committed === '' || clampToField(d, Number(draft)) !== Number(value));
+
   const input = (
     <input
       className={box ? undefined : 'ctl-num'}
@@ -136,6 +145,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, setsCl
       max={d.max}
       step={d.step}
       value={draft ?? String(value)}
+      data-value={elsewhere ? committed : undefined}
       data-testid={testId}
       onChange={(e) => {
         setDraft(e.target.value);
@@ -328,6 +338,7 @@ export function FieldControl(props: FieldControlProps) {
 
     default:
       if (props.setsClock) return <ClockText {...props} />;
+      if (d.names) return <NameBox label={d.label} names={d.names} value={String(value)} onChange={onChange} testId={testId} boxKey={props.orderKey} />;
       return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} {...props.box} />;
   }
 }

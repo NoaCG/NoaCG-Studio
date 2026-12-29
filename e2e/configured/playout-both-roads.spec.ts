@@ -32,6 +32,7 @@
 // covers: src/control/cueDraft.ts, src/control/selfClear.ts
 
 import { publishProduction } from '../_publish';
+import { takeSettled } from '../_takeSettled';
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { haveCreds, openSecondProductionPage, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
@@ -163,6 +164,13 @@ test('one press is one entrance on the sender, on another operator, and on air',
   await air.goto(`/output?production=${encodeURIComponent(slugs.output as string)}&debug=1`);
   await expect(air.locator('pre')).toContainText('realtime:', { timeout: 60_000 });
 
+  // The saved production reaches the account a moment after Publish. A second device that asks before
+  // that is told it does not exist (#4840), which is not what this walk is about.
+  await page.evaluate(async () => {
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    await syncNow();
+  });
+
   // …and a second operator's production page on the same production. It sends nothing yet: for
   // the first half of this walk it is the pure two-roads seat, receiving a verb it did not press.
   // Following too before anything is pressed, as air is: a Take that lands while the page still
@@ -264,6 +272,7 @@ test('one press is one entrance on the sender, on another operator, and on air',
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+  await takeSettled(op); // the card's own timer turned the button, and the reload can take under a second
   await op.getByTestId('verb-take').click();
   await expect.poll(airPlays, { timeout: 30_000 }).toBe('5');
   await expect(op.getByTestId('live-cue-chip')).toContainText('on air:');

@@ -4,6 +4,8 @@ import { loadPrefs, savePrefs } from '../model/prefs';
 import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
 import { holdFocus, isHolding, releaseFocus } from './fields/typingFocus';
+import { releasePlaces } from './home/strayPress';
+import { strayKey } from './spaceKey';
 
 /**
  * THE VERB KEYS of the playout dashboard (docs/PLAYOUT_DASHBOARD.md §2), as one implementation.
@@ -72,6 +74,11 @@ export interface VerbPress {
   cue?: string;
   /** A click on the Take button (control/takeBounce.ts): absent from a key or a panel. */
   pointer?: boolean;
+  /** When the operator pressed, on the event's own clock (control/takeTurned.ts): a click on the Take
+   *  button or a key. */
+  at?: number;
+  /** A hardware panel's key. */
+  panel?: true;
 }
 
 /**
@@ -285,11 +292,14 @@ function holdKeysOfClosedBox(): () => void {
  */
 export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) => void, enabled = true, shortcuts: Record<string, string> = {}): void {
   useEffect(() => (enabled ? holdKeysOfClosedBox() : undefined), [enabled]);
+  // A moment held after an Unpin ends with the surface: it never reaches the next one.
+  useEffect(() => (enabled ? releasePlaces : undefined), [enabled]);
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph') || document.querySelector('[aria-modal="true"]')) return;
       if (typingInto(e.target)) return;
+      if (strayKey(e)) return e.preventDefault();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MOD_MAP[e.key.toLowerCase()]) {
         if (textSelected()) return;
         e.preventDefault();
@@ -318,7 +328,7 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
       if (verb === 'select-clear' && (e.defaultPrevented || document.querySelector(`${HOLDS_KEYS}, [aria-modal="true"]`))) return;
       e.preventDefault();
       if (e.repeat && NO_REPEAT.has(verb)) return;
-      onKey(verb, { repeat: e.repeat });
+      onKey(verb, { repeat: e.repeat, at: e.timeStamp });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

@@ -23,6 +23,7 @@ function routeTitle(route: Route): string | null {
     case 'production':
     case 'operate':
     case 'phone':
+    case 'draw':
     case 'multiview':
     case 'control':
     case 'graphic':

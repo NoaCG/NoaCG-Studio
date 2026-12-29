@@ -1,0 +1,36 @@
+.P { left: 96px; bottom: 262px; width: 1728px; }
+.P-box { width: 1728px; }
+.P-head { display: flex; align-items: center; min-height: 96px; padding: 0 20px 0 32px; }
+.P-club { flex: 0 1 auto; max-width: 1000px; }
+.P-team { font-size: Z(74); font-weight: 900; line-height: 1.08; }
+.P-count { flex: 0 1 auto; margin-left: auto; max-width: 360px; }
+.P-overs { font-size: Z(42); font-weight: 700; line-height: 1.15; text-align: right; }
+.P-score { flex: none; margin-left: 28px; font-size: Z(64); }
+.P-count.is-empty + .P-score { margin-left: auto; }
+.P-score .P-mask { max-width: 300px; }
+.P-body { display: flex; align-items: flex-start; }
+.P-list { padding: 8px 28px 12px 32px; }
+.P-batting { flex: 1 1 1060px; min-width: 0; }
+.P-bowling { flex: 0 1 640px; min-width: 0; border-left: 4px solid var(--text-color); }
+.P-batting.is-empty + .P-bowling { flex: 1; border: 0; }
+.P-row { display: flex; align-items: center; min-height: var(--row, 50px); }
+.P-list .P-heads { min-height: 34px; }
+.P-who { flex: 1; min-width: 0; display: flex; align-items: center; }
+.P-name { flex: 0 1 auto; max-width: 440px; }
+.P-batting .P-name { min-width: 330px; }
+.P-bowling .P-name { max-width: 330px; }
+.P-name-text { font-size: Z(37); font-weight: 800; line-height: 1.12; }
+.is-idle .P-name-text { font-weight: 500; }
+.P-how { flex: 0 1 auto; max-width: 400px; margin-left: 24px; }
+.P-how-text { font-size: Z(29); font-weight: 500; line-height: 1.12; }
+.P-cell { flex: none; width: 92px; text-align: right; }
+.P-cell .P-mask { margin-left: auto; }
+.P-bowling .P-cell { width: 76px; }
+.P-figure-text { font-family: var(--font-numeric); font-size: Z(37); font-weight: 600; line-height: 1.12; }
+.P-batting .P-cell:nth-child(2) .P-figure-text, .P-bowling .P-cell:last-child .P-figure-text { font-weight: 900; }
+.P-short-text { font-size: Z(26); font-weight: 600; line-height: 1.15; }
+.P-row.is-long .P-who { display: none; }   /* headings of whole sentences share the row */
+.P-row.is-long .P-cell { flex: 1 1 auto; width: auto; padding: 0 12px; }
+.P-list .P-extras .P-cell:nth-child(2) { width: auto; min-width: 92px; max-width: 480px; }
+.is-full .P-row { min-height: 30px; }
+.is-full .P-name-text, .is-full .P-how-text, .is-full .P-figure-text { font-size: Z(26); }

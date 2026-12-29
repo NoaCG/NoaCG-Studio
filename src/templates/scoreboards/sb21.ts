@@ -120,7 +120,7 @@ ${spotlightHolderHtml('f9')}
   flex-direction: column;          /* stacked */
   align-items: center;             /* both centered on the column */
   gap: calc(6px * var(--scale));   /* a tight stack */
-  min-width: 0;                    /* long names shrink, never overflow the slab */
+  max-width: calc(180px * var(--scale));  /* four of these fit the slab; its floor is the name's longest word */
   transition: opacity 0.25s ease, transform 0.25s ease;  /* the spotlight dim/lift */
 }
 /* A cleared name removes the whole column — three contestants is content, not a design. */
@@ -137,6 +137,14 @@ ${spotlightHolderHtml('f9')}
   letter-spacing: var(--display-tracking);  /* the family's tracking */
   color: var(--text-color);        /* names read first after the points */
   text-transform: uppercase;       /* the sport board voice */
+}
+/* A surname breaks only when it is wider than its column may be. */
+.scoreboard-podium > .scoreboard-mask {
+  max-width: 100%;                 /* held by the column's own cap */
+}
+.scoreboard-mask > .scoreboard-team {
+  overflow-wrap: break-word;       /* the longest word is the column's floor */
+  max-width: 100%;                 /* one endless word still breaks */
 }
 
 /* The point chip — a darker tile under each name holding the figure. */

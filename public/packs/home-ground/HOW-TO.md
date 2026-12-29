@@ -78,7 +78,7 @@ These stay at the top, under the monitors, whatever you select in the rundown:
 - **Goal! Team 1** and **Goal! Team 2**: the celebration in the team's colours. Press Play the moment it happens, before anyone knows who scored. It goes away by itself.
 - **Goal**, **Card** and **Substitution**, each with its own Play and Out.
 
-To pin something else, press **⋯** on its row in the rundown, then **Pin cue** or **Pin live controls**. To let one go, unpin it there.
+To pin something else, press **⋯** on its row in the rundown, then **Pin**. To let one go, press **Unpin** there.
 
 **The buttons of Score and clock**
 

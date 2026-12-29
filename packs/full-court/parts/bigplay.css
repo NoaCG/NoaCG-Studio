@@ -1,0 +1,12 @@
+.P { left: 96px; bottom: 262px; width: 1728px; height: 560px; }
+.P-box { position: relative; width: 1728px; height: 560px; }
+.P-ground { position: absolute; left: 0; top: 0; width: 1728px; height: 520px; border-radius: 260px; overflow: hidden; }
+.P-rings { position: absolute; left: 0; top: 0; width: 1728px; height: 520px; border-radius: 260px; overflow: hidden; }
+.P-rings g { opacity: 0.3; }
+.P-words { position: absolute; left: 140px; top: 0; width: 1448px; height: 500px; display: flex; align-items: center; justify-content: center; text-align: center; }
+.P-words .P-mask { max-width: 1448px; }
+.P-word { font-size: Z(400); font-weight: 900; line-height: 1.04; letter-spacing: -0.01em; }
+.P-foot { position: absolute; left: 0; bottom: 0; width: 1728px; display: flex; justify-content: center; }
+.P-team { padding: S(8) S(48) S(10); border-radius: S(48); text-align: center; }
+.P-team .P-mask { max-width: 1300px; }
+.P-name { font-size: Z(56); line-height: 1.15; }

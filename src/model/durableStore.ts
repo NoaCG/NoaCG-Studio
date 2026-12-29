@@ -68,7 +68,7 @@ import { accountKey, libraryAccount, unscopedKey } from './accountScope';
 import { uuid } from './id';
 import { HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
 import * as byRecord from './recordStore.ts';
-import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing } from './closingSaves.ts';
+import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing, withdrawClosing } from './closingSaves.ts';
 import { isRecordKey, RECORD_KEYS, type RecordIndex, type RecordKey, type Unreadable } from './recordStore.ts';
 
 const DB_NAME = 'noacg-studio';
@@ -537,6 +537,10 @@ function idbReadRecord(target: IDBDatabase, key: string): Promise<unknown> {
 let pageClosing = false;
 /** A list's own writes that have not landed yet, the oldest first. */
 const unlanded = new Map<RecordKey, { before: DurableValue | null; value: DurableValue | null; account: string | null }[]>();
+/** The saves of a cue's text that have not landed yet: each leaves its own note (./owedCueEdit.ts). */
+const cueTextWrites = new Set<number>();
+/** What this page has noted since `pagehide` (./closingSaves.ts). */
+const notedClosing: { name: string; key: RecordKey; noted: Record<string, string> }[] = [];
 /** The lists saved as text since `pagehide`. */
 const savedClosing = new Set<RecordKey>();
 if (typeof window !== 'undefined') {
@@ -546,6 +550,7 @@ if (typeof window !== 'undefined') {
   }, { capture: true });
   window.addEventListener('pageshow', () => {
     pageClosing = false;
+    for (const { name, key, noted } of notedClosing.splice(0)) withdrawClosing(name, key, noted);
     // Shown again after all: where another tab has converted a list, what was saved is only in the text.
     for (const key of savedClosing) void adoptWrite(key, true, true).then(() => mergeOlderBuild(key));
     savedClosing.clear();
@@ -665,8 +670,9 @@ function noteClosing(key: RecordKey): void {
   const writes = (unlanded.get(key) ?? []).filter((write) => write.account === namespace);
   if (!writes.length) return;
   const records = (value: DurableValue | null) => (value === null ? null : heldRecordsOf(key, value)) ?? [];
+  const name = accountKey(CLOSING_SAVES_KEY, namespace);
   try {
-    keepClosing(accountKey(CLOSING_SAVES_KEY, namespace), key, writes.map(({ before }) => records(before)), records(writes[writes.length - 1].value));
+    notedClosing.push({ name, key, noted: keepClosing(name, key, writes.map(({ before }) => records(before)), records(writes[writes.length - 1].value)) });
   } catch { /* A list that does not read has nothing to note. */ }
 }
 
@@ -1269,6 +1275,11 @@ export function rebasedDurableSet(
   const seq = writeSeq;
   const account = namespace, storedKey = accountKey(key, account);
   latestWrite.set(key, seq);
+  // This write reads before it puts, so a page that goes away in between drops it (#3908). A cue's text
+  // has its own note and proof, so neither that write nor one made on top of it is noted here.
+  const cueText = !!options?.cueCommit || !!options?.validateStored;
+  if (cueText) cueTextWrites.add(seq);
+  const landed = isRecordKey(key) && !cueTextWrites.size ? unlandedWrite(key, previous, value, account) : () => {};
   if (key === 'spx-gfx-shows') guardedShowsWrites.set(storedKey, seq);
   let committed: DurableValue | null = null;
   const settled = new Promise<string | null>((resolve) => {
@@ -1354,6 +1365,7 @@ export function rebasedDurableSet(
   if (key === 'spx-gfx-shows') void settled.then(() => {
     if (guardedShowsWrites.get(storedKey) === seq) guardedShowsWrites.delete(storedKey);
   });
+  void settled.then(() => { landed(); cueTextWrites.delete(seq); });
   trackWrite({ sequence: seq, key, value, committedValue: () => committed, account, settled });
 }
 
@@ -1716,9 +1728,10 @@ export function libraryFormat(): 'records' | 'text' | null {
   return choice === 'records' || choice === 'text' ? choice : null;
 }
 
-/** Whether any list of the library in use is stored one value per record. */
-export function libraryStoredByRecord(): boolean {
-  return indexes.size > 0;
+/** Whether `key`, or any list where none is named, of the library in use is stored one value per
+ *  record. Lists are converted one at a time, so one can be while another is still a text. */
+export function libraryStoredByRecord(key?: RecordKey): boolean {
+  return key ? indexes.has(key) : indexes.size > 0;
 }
 
 /** One tab at a time. Without Web Locks nothing is converted. */
