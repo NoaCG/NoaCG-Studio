@@ -415,7 +415,7 @@ test('NoaCG’s own OGraf export opens as NoaCG’s, unless its script was chang
     return { ours: graphics.map(({ name }) => name), others: elsewhere?.templates.map(({ at }) => at) ?? [], note };
   };
   assert.deepEqual(await opened(own(script)), { ours: ['pack'], others: [], note: undefined });
-  assert.deepEqual((await opened(own(script.replace('\n', '\r\n')))).ours, ['pack'], 'as Git can leave it on Windows');
+  assert.deepEqual((await opened(own(script.replaceAll('\n', '\r\n')))).ours, ['pack'], 'as Git can leave it on Windows');
   assert.deepEqual(await opened(own(`${script} // mine`)), { ours: [], others: ['strap.ograf.json'], note: undefined });
   const tide = { 'tide/tide.ograf.json': JSON.stringify({ id: 'tide', name: 'Tide', main: 'main.mjs' }), 'tide/main.mjs': script };
   assert.deepEqual(await opened({ ...own(script), ...tide }), { ours: [], others: ['tide/tide.ograf.json'], note: 'Made with NoaCG, so open it in a ZIP of its own: strap.' });
