@@ -447,7 +447,7 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(shardAction, /configured-lanes\.mjs run [^\n]*--fail-on-flaky-tests/);
   assert.match(shardAction, /exit:\n[^\n]*\n {4}value: \$\{\{ steps\.suite\.outputs\.exit \}\}/);
   assert.match(shards, /uses: \.\/\.github\/actions\/configured-shard\n {8}id: shard\n/);
-  assert.match(shards, /- name: Fail when a test failed or needed a second try\n {8}if: \$\{\{ steps\.shard\.outputs\.exit != '0' \}\}\n {8}run: \|\n[^\n]*\n {10}exit 1\n(?:(?: *#[^\n]*)?\n)* *$/);
+  assert.match(shards, /- name: Fail when a test failed or needed a second try\n {8}if: \$\{\{ steps\.shard\.outputs\.exit != '0' \}\}\n {8}run: \|\n[^\n]*\n {10}exit 1(?:\n *(?:#[^\n]*)?)*$/);
   assert.match(verdictJob, /if: \$\{\{ !cancelled\(\) && needs\.plan\.outputs\.configured == 'true' \}\}/, 'the verdict still names the test after a red shard');
 });
 
