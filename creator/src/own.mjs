@@ -46,8 +46,8 @@ function byHandStill(hand, now, cells) {
   const kept = Object.entries(hand).filter(([field, { wrote, over }]) => [wrote].flat().includes(String(now[field] ?? '')) && (cells[field] === undefined || cells[field] === over));
   return { kept, named: kept.filter(([field]) => cells[field] !== undefined) };
 }
-/** What a table gave a graphic, or gave it last when its row is gone. */
 const same = (one, two) => String(one ?? '').trim().toLowerCase() === String(two ?? '').trim().toLowerCase();
+/** What a table gave a graphic, or gave it last when its row is gone. */
 function gave(rows, about, link) { try { return valuesFrom(rows, about, link); } catch { return link.last; } }
 /** Names the fields that keep a value from the table before, because the new one has nothing for them: they would
  *  be old beside new ones. When nobody knows what that table gave, it names every field that is left. */
@@ -381,11 +381,12 @@ export class Own {
       const links = await this.#links(project);
       const rows = await this.#rows(project, links[graphic].table);
       const about = aboutPart(await graphicAbout(folder, entry), links[graphic]);
-      const one = fill(rows, about, links[graphic]).rows.find((row) => row.place === place);
+      const each = fill(rows, about, links[graphic]).rows;
+      const one = each.find((row) => row.place === place);
       if (!one) throw new Error('This row is not there any more.');
       const had = gave(rows, about, links[graphic]);
-      const from = Object.values(links[graphic].beside?.cells ?? {}).filter((name) => Object.values(had ?? {}).some((value) => same(value, name)));
-      if (from.length && one.place !== placeOf(rows, links[graphic].row)) said.push(`Its values from ${this.bench.project.sources?.[links[graphic].beside.table]?.label ?? links[graphic].beside.table} are still those of ${list(from)}. Ask the agent to change that.`);
+      const from = Object.values(links[graphic].beside?.cells ?? {}).filter((name) => !same(one.name?.value, name) && each.some((row) => same(row.name?.value, name)));
+      if (from.length) said.push(`Its values from ${this.bench.project.sources?.[links[graphic].beside.table]?.label ?? links[graphic].beside.table} are still those of ${list(from)}. Ask the agent to change that.`);
       links[graphic].row = one.mark;
       delete links[graphic].last;
       delete links[graphic].hand;

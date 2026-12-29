@@ -255,8 +255,10 @@ test('no edit of a table puts the numbers of one person beside the name of anoth
   // A second table gives it the values of the earlier one, in whatever letters.
   await bench.own.add([file('goals.csv', 'Ana,GoalsA\nBen,GoalsB\n')]);
   for (const name of ['Ana', 'ana']) await says([['Rank,Name,Role/1,Ana,10/2,Ben,8', 'Rank,Name,Role/1,Ben,14/2,Kim,11'], { ...leader, more: { columns: { f0: 'Name' }, beside: { table: 'goals.csv', cells: { f1: name } } } }], 'Ana', '10', /another table gives it the values of Ana/);
+  // The one row of Ben is chosen: what the second table gives is still hers.
+  await play(['Rank,Name,Role/1,Ana,10/2,Ben,8'], { more: { columns: { f0: 'Name' }, beside: { table: 'goals.csv', cells: { f1: 'Ana' } } }, ...leader });
   await bench.own.row(one, 2);
-  assert.match((await bench.view()).notice, /^Its values from goals\.csv are still those of ana\. Ask the agent/);
+  assert.match((await bench.view()).notice, /^Its values from goals\.csv are still those of Ana\. Ask the agent/i);
 });
 
 test('what was changed by hand stays when a row was gone for a while', async () => {
