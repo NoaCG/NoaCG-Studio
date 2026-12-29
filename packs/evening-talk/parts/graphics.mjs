@@ -18,7 +18,7 @@ const up = (from, to) => clip(from, to, '0% 0% 0% 0%', '0% 0% 100% 0%', 'power2.
 
 export const graphics = [
   {
-    slug: 'opening', name: 'Opening', layer: 5, description: 'The closed curtain with the name of the show. It opens onto the studio when it goes',
+    slug: 'opening', name: 'Opening', layer: 20, description: 'The closed curtain with the name of the show. It opens onto the studio when it goes',
     fields: [['Name of the show', 'textfield', 'Past Nine'], ['Line below', 'textfield', 'with Nora Vale'], ['Logo', 'filelist', '']],
     in: [1.2, { '.opening-half1': { scaleX: T(0, 0.6, 0, 1, 'power3.out') }, '.opening-half2': { scaleX: T(0, 0.6, 0, 1, 'power3.out') }, '.opening-valance': { yPercent: T(0.2, 0.7, -125, 0, 'power3.out') }, '.opening-logo': { ...fade(0.55, 0.85), y: T(0.55, 1.1, 60, 0, 'power3.out') }, '#f0': { ...fade(0.55, 0.8), y: T(0.55, 1.1, 80, 0, 'power3.out') }, '#f1': { ...fade(0.7, 0.95), y: T(0.7, 1.2, 50, 0, 'power3.out') } }],
     out: [0.8, { '.opening-words': gone(0, 0.16), '.opening-half1': { scaleX: T(0.08, 0.75, 1, 0, 'power2.inOut') }, '.opening-half2': { scaleX: T(0.08, 0.75, 1, 0, 'power2.inOut') }, '.opening-valance': { yPercent: T(0.35, 0.8, 0, -125, 'power2.in') } }],
@@ -48,7 +48,7 @@ export const graphics = [
     out: [0.45, { '.topic-cover': drawn(0, 0.26), '.topic-box': lift(0.22, 0.45) }],
   },
   {
-    slug: 'guest', name: 'Guest card', layer: 18, description: 'Who the guest is: a photo if there is one, name, title and up to five facts',
+    slug: 'guest', name: 'Guest card', layer: 20, description: 'Who the guest is: a photo if there is one, name, title and up to five facts',
     fields: [['Small line', 'textfield', 'Tonight\u2019s guest'], ['Photo', 'filelist', ''], ['Name', 'textfield', 'Idris Halloran'], ['Title', 'textfield', 'Lighthouse keeper turned novelist'], ['Facts, one on each line', 'textarea', 'Kept the light at Skerry Point for 19 years\nWrote his first novel on the night watch\nThe Long Lamp is out now']],
     in: [1, { '.guest-valance': run(0, 0.5), '.guest-panel': down(0.32, 0.95) }],
     out: [0.42, { '.guest-panel': up(0, 0.23), '.guest-valance': runBack(0.21, 0.42) }],
@@ -66,13 +66,13 @@ export const graphics = [
     out: [0.46, { '.quote-cover1': drawn(0, 0.26), '.quote-cover2': drawn(0, 0.26), '.quote-box': lift(0.23, 0.46) }],
   },
   {
-    slug: 'coming', name: 'Coming up', layer: 18, description: 'What is still to come, up to six lines',
+    slug: 'coming', name: 'Coming up', layer: 20, description: 'What is still to come, up to six lines',
     fields: [['Heading', 'textfield', 'Still to come'], ['Lines: what stands first | what it is', 'textarea', '21.20 | Petra Lindholm on silence\n21.35 | Your questions\n21.50 | Music from The Low Ferries']],
     in: [1, { '.coming-valance': run(0, 0.5), '.coming-panel': down(0.32, 0.95) }],
     out: [0.42, { '.coming-panel': up(0, 0.23), '.coming-valance': runBack(0.21, 0.42) }],
   },
   {
-    slug: 'break', name: 'Break', layer: 5, description: 'Full screen for the break, or for good night',
+    slug: 'break', name: 'Break', layer: 20, description: 'Full screen for the break, or for good night',
     fields: [['Text', 'textfield', 'Back in a moment'], ['Line below', 'textfield', 'Next: Petra Lindholm on silence'], ['Logo', 'filelist', '']],
     in: [1.3, { '.break-box': clip(0, 0.45, '0% 0% 100% 0%', '0% 0% 0% 0%', 'power2.out'), '.break-cover1': aside(0.4, 1.15), '.break-cover2': aside(0.4, 1.15), '.break-words': { scale: T(0.5, 1.3, 0.95, 1, 'power3.out') } }],
     out: [0.6, { '.break-cover1': drawn(0, 0.32), '.break-cover2': drawn(0, 0.32), '.break-box': clip(0.28, 0.6, '0% 0% 0% 0%', '0% 0% 100% 0%', 'power2.in') }],
