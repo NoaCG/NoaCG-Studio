@@ -270,7 +270,7 @@ test('html overlay: one page to drag into OBS, alone on disk, whole on a canvas 
         // The drawn boxes, off the picture itself: a rect read answers in the design's own pixels.
         const on = new DOMMatrix(getComputedStyle(document.documentElement).transform);
         return [...document.body.querySelectorAll<HTMLElement>('*')]
-          .filter((el) => !/^(SCRIPT|STYLE)$/.test(el.tagName))
+          .filter((el) => el.getClientRects().length)
           .map((el) => { const r = el.getBoundingClientRect(); return [r.x * on.a + on.e, r.y * on.d + on.f, r.width * on.a, r.height * on.d]; });
       });
       await view.close();
