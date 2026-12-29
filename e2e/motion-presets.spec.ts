@@ -28,7 +28,7 @@
 // The "More control" setup's exit preset goes through the same preset swap, asked of the design.
 // covers: src/ai/spec/specDesign.ts, src/templates/importedDesign/designPresets.ts
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { chooseType, pickDesign } from './_browse';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, QUIZ_SVG, SCOREBUG_SVG } from './_svg-import';
@@ -598,17 +598,18 @@ test('the setup\'s exit preset is applied only when this design can perform it',
 // read the motion IT carries, and hold the graphic (the library record, the wizard's preview) to
 // being exactly what it was.
 
-/** The entrance the trial on screen would play, off its own emitted data block. */
-const trialEntrance = (page: Page, layer: string) =>
-  page
-    .getByTestId('motion-trial')
-    .locator('iframe')
+/** What moves in the entrance a document would play, off its own emitted data block. */
+const entranceOf = (frame: Locator, layer: string) =>
+  frame
     .contentFrame()
     .locator('body')
     .evaluate((_, sel) => {
       const anim = (window as unknown as Record<string, { steps: { layers: Record<string, object> }[] }>).NOACG_ANIM;
       return Object.keys(anim.steps[0].layers[sel] ?? {}).sort();
     }, layer);
+
+const trialEntrance = (page: Page, layer: string) =>
+  entranceOf(page.getByTestId('motion-trial').locator('iframe'), layer);
 
 /** Everything the library holds about one graphic, for "nothing was saved". */
 const record = (page: Page, id: string) =>
@@ -657,10 +658,6 @@ test('wizard: pointing at a design\'s own card or a simple motion plays it, and 
   await dropSvg(page, SCOREBUG_SVG);
   await page.locator('.wz-modal').getByRole('button', { name: 'Next' }).click(); // Animation
   const trial = page.getByTestId('motion-trial');
-  const stage = page.locator('.wz-stage');
-  await expect(stage).toHaveAttribute('data-doc-rev', /\d/);
-  await expect(stage).not.toHaveAttribute('data-doc-pending', '1');
-  const rev = await stage.getAttribute('data-doc-rev');
 
   await page.getByTestId('motion-zoom').hover();
   await expect(trial).toHaveAttribute('data-shown', 'true');
@@ -671,9 +668,9 @@ test('wizard: pointing at a design\'s own card or a simple motion plays it, and 
   await expect(trial).toHaveCount(0);
 
   await expect(page.locator('.motion-card[data-selected]')).toHaveText(/Fade/);
-  // The preview was never rebuilt: the same document is still on the stage.
-  await expect(stage).not.toHaveAttribute('data-doc-pending', '1');
-  expect(await stage.getAttribute('data-doc-rev')).toBe(rev);
+  // The preview itself still carries the chosen Fade and nothing of what was pointed at.
+  await expect(page.locator('.wz-stage')).not.toHaveAttribute('data-doc-pending', '1');
+  expect(await entranceOf(page.locator('.wz-stage-live iframe'), '.imported-design-box')).toEqual(['opacity']);
 });
 
 test('wizard: a click that shifts the cards shows no motion the mouse never went to', async ({ page }) => {

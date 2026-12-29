@@ -57,6 +57,7 @@ import {
   easingsForMotions,
   motionPresetById,
   motionTargets,
+  type MotionPhaseName,
   type MotionPick,
   type MotionPresetId,
 } from '../../blocks/motionPresets';
@@ -88,6 +89,9 @@ const MOTION_SPEEDS: { label: string; value: number }[] = [
   { label: 'Normal', value: 1 },
   { label: 'Faster', value: 1.8 },
 ];
+/** One motion on every phase a card applies it to. */
+const motionPickOf = (id: MotionPresetId, phases: MotionPhaseName[]): MotionPick =>
+  Object.fromEntries(phases.map((ph) => [ph, id]));
 const motionName = (id: MotionPresetId | null) => (id ? motionPresetById(id).name : 'its own');
 const speedName = (speed: number) => MOTION_SPEEDS.find((s) => s.value === speed)?.label ?? `${speed}×`;
 
@@ -917,15 +921,9 @@ export default function GraphicControlPage({ id }: { id: string }) {
                   outId={motionOut}
                   direction={motionDirection}
                   onDirection={setMotionDirection}
-                  onPick={(id, phases) => {
-                    const pick: MotionPick = {};
-                    for (const ph of phases) pick[ph] = id;
-                    pickMotion(pick);
-                  }}
+                  onPick={(id, phases) => pickMotion(motionPickOf(id, phases))}
                   onTrial={(id, phases) => {
-                    const pick: MotionPick = {};
-                    for (const ph of phases) pick[ph] = id;
-                    const next = withMotion(doc.template, pick);
+                    const next = withMotion(doc.template, motionPickOf(id, phases));
                     setMotionTrial(next && { of: doc.template, template: next, phase: motionDirection });
                   }}
                   onTrialEnd={() => setMotionTrial(null)}
