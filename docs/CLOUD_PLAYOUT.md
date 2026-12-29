@@ -755,7 +755,12 @@ connection returns, and the status does not say "not confirmed" for it.
   `owedTakes`): it may be on air, and pressed without a connection the Out is sent when it returns. That
   holds for every failed Take PROGRAM still shows, one the server refused too, where Out clears this
   monitor. It ends with the Take's own row, or a Take or Out of the graphic from this page that lands.
-  A held folder's Out does not follow this; All out is always there.
+- A folder's Out, on the verb bar, its keys and its pinned chip, follows it for each member whose cue is
+  the newest owed Take of its graphic (#5078, `folderPlayout.ts` `takesInDoubt`). Those Outs leave at the
+  press, each as a send of its own and never tried again: refused, because another screen took the graphic
+  since, it leaves that Take on air and holds back nothing else. Known limit: where a cue from outside the
+  folder is marked on the graphic, the folder's Out leaves it alone and says so. A pinned cue's Out
+  follows it too; the Out on a graphic's live card does not. All out is always there.
 - A graphic held for typed data this build cannot read is left as it is.
 
 ## 4b. The action log

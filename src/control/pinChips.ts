@@ -39,6 +39,8 @@ export interface PinChipInput {
   /** A graphic cue (not a server, OSC or HTTP cue): it has an Out of its own graphic. */
   isGraphic: (cue: ShowCue) => boolean;
   cueOnAir: (cue: ShowCue) => boolean;
+  /** A Take of one of these cues may be on air with no mark (./folderPlayout.ts `takesInDoubt`). */
+  mayBeUp: (cues: readonly ShowCue[]) => boolean;
   folderOnAir: (folder: ShowFolder) => boolean;
   /** The folder owes On Out messages for OSC cues its Take sent: its Out is what sends them. */
   folderOwesOut: (folder: ShowFolder) => boolean;
@@ -101,14 +103,14 @@ export function pinChips(pins: readonly PinnedItem[], input: PinChipInput): PinC
       const cue = input.cues.find((c) => c.id === pin.id);
       if (!cue) return { ...pin, name: CUE_GONE, live: false, play: false, out: false, outReady: false, gone: CUE_GONE, refused: null };
       const live = input.cueOnAir(cue);
-      return { ...pin, name: cue.label, live, play: true, out: input.isGraphic(cue), outReady: live, gone: null, refused: input.playRefusal(cue) };
+      return { ...pin, name: cue.label, live, play: true, out: input.isGraphic(cue), outReady: live || input.mayBeUp([cue]), gone: null, refused: input.playRefusal(cue) };
     }
     const folder = input.folders.find((f) => f.id === pin.id);
     if (!folder) return { ...pin, name: FOLDER_GONE, live: false, play: false, out: false, outReady: false, gone: FOLDER_GONE, refused: null };
     // A One-by-one folder takes nothing by itself (its press steps), so its chip is Out only.
     const play = folderMode(folder) !== 'manual';
     const live = input.folderOnAir(folder);
-    return { ...pin, name: folder.name, live, play, out: true, outReady: live || input.folderOwesOut(folder), gone: null, refused: play ? input.folderRefusal(folder) : null };
+    return { ...pin, name: folder.name, live, play, out: true, outReady: live || input.folderOwesOut(folder) || input.mayBeUp(input.cues.filter((c) => c.folderId === folder.id)), gone: null, refused: play ? input.folderRefusal(folder) : null };
   });
 }
 

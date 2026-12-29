@@ -394,9 +394,10 @@ interface SendDebts {
   heard(items: readonly { graphic: string; msg?: unknown }[]): ((shown: string | null) => string | null) | null;
   /** How many graphics are still owed: a failed send of theirs that nothing has settled yet. */
   owed(): number;
-  /** The graphics of which a Take is owed: PROGRAM shows it and no mark says that it is up, but it may be, so
-   *  its Out is offered. One the server refused counts too: its Out clears this monitor. */
-  owedTakes(): string[];
+  /** The graphics of which a Take is owed, each with the cue of its newest one ('' when it named none):
+   *  PROGRAM shows it and no mark says that it is up, but it may be, so its Out is offered. One the
+   *  server refused counts too: its Out clears this monitor. */
+  owedTakes(): Record<string, string>;
   /** Whether a later press of this page that REPLACES the graphic already landed on every graphic
    *  this failure carries (or its own row came back): then it is paid, and ends quietly (#2655
    *  R7). A later press that only modified a graphic does not silence it. */
@@ -426,7 +427,7 @@ export function createSendDebts(): SendDebts {
    * lands while the Take before it is still ending; an older press fails after a newer one), so
    * nothing here depends on which call came first.
    */
-  type Debt = { order: number; replaced: boolean; plays: boolean; oids: Set<string>; paid: boolean; nothingHere: boolean };
+  type Debt = { order: number; replaced: boolean; plays: boolean; cue: string; oids: Set<string>; paid: boolean; nothingHere: boolean };
   const debts = new Map<string, Debt[]>();
   /** Per graphic, the latest order of a landing that replaced it, and of any landing of it. */
   const replacedAt = new Map<string, number>();
@@ -440,10 +441,10 @@ export function createSendDebts(): SendDebts {
     calls += 1;
     return order ?? calls;
   };
+  const stillOwed = (graphic: string, d: Debt): boolean =>
+    !d.paid && !((replacedAt.get(graphic) ?? -Infinity) > d.order) && !(!d.replaced && (touchedAt.get(graphic) ?? -Infinity) > d.order);
   const owedOn = (graphic: string, counts: (d: Debt) => boolean = () => true): boolean =>
-    (debts.get(graphic) ?? []).some(
-      (d) => counts(d) && !d.paid && !((replacedAt.get(graphic) ?? -Infinity) > d.order) && !(!d.replaced && (touchedAt.get(graphic) ?? -Infinity) > d.order),
-    );
+    (debts.get(graphic) ?? []).some((d) => counts(d) && stillOwed(graphic, d));
   const owedGraphics = () => [...debts.keys()].filter((graphic) => owedOn(graphic));
   /** A graphic owed nothing now can only be owed again by a new failure: landings and rows only pay. */
   const prune = () => {
@@ -466,11 +467,13 @@ export function createSendDebts(): SendDebts {
       const at = orderOf(order);
       const newest = new Map<string, Debt>();
       for (const item of items) {
-        const debt = newest.get(item.graphic) ?? { order: at, replaced: false, plays: false, oids: new Set<string>(), paid: false, nothingHere };
+        const debt = newest.get(item.graphic) ?? { order: at, replaced: false, plays: false, cue: '', oids: new Set<string>(), paid: false, nothingHere };
         const oid = oidIn(item.msg);
         if (oid) debt.oids.add(oid);
         if (replacing(item.msg)) debt.replaced = true;
-        if ((item.msg as { t?: unknown } | null | undefined)?.t === 'play') debt.plays = true;
+        const msg = item.msg as { t?: unknown; cue?: unknown } | null | undefined;
+        if (msg?.t === 'play') debt.plays = true;
+        if (msg?.t === 'cue' && typeof msg.cue === 'string') debt.cue = msg.cue;
         newest.set(item.graphic, debt);
       }
       for (const [graphic, debt] of newest) {
@@ -506,7 +509,14 @@ export function createSendDebts(): SendDebts {
       return owedGraphics().length < before ? settle() : null;
     },
     owed: () => [...debts.keys()].filter((graphic) => owedOn(graphic, (d) => !d.nothingHere)).length,
-    owedTakes: () => [...debts.keys()].filter((graphic) => owedOn(graphic, (d) => d.plays && !d.nothingHere)),
+    owedTakes() {
+      const takes: Record<string, string> = {};
+      for (const [graphic, all] of debts) {
+        const owed = all.filter((d) => d.plays && !d.nothingHere && stillOwed(graphic, d));
+        if (owed.length > 0) takes[graphic] = owed.reduce((a, b) => (b.order >= a.order ? b : a)).cue;
+      }
+      return takes;
+    },
     replacedSince(items, order) {
       return items.length > 0 && [...new Set(items.map((item) => item.graphic))].every((graphic) => {
         const mine = items.filter((item) => item.graphic === graphic);
