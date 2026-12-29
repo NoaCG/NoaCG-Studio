@@ -76,6 +76,22 @@ test('a new production gets the layers of a template set, in the plan and in wha
   assert.deepEqual(kept[0].what.layers, [20, 21, 20]);
 });
 
+test('what the running order says of the layers goes along as layers, and never as a word of its own', async () => {
+  ofOneSet();
+  put('own/index.html', page('f0'));
+  const three = { ...what(), graphics: ['strap', 'own', 'clock'], titles: ['Strap', 'Own', 'Clock'], all: ['Strap', 'Own', 'Clock'] };
+  const cues = [...RUN.cues, { graphic: 'Own', label: 'Own' }];
+  const planned = { ...NEW, plan: { ...NEW.plan, cues } };
+  for (const [stays, layers] of [[{}, '20,20,20'], [{ Own: true }, '20,21,20'], [{ Own: 'behind', Clock: true }, '20,10,21']]) {
+    put(RUNDOWN, JSON.stringify({ ...RUN, cues, stays }));
+    asked = []; answers = [planned, planned, SAVED];
+    const one = studio();
+    assert.equal((await one.add((await one.plan(three)).id)).ok, true);
+    assert.deepEqual(asked.map(({ args }) => args[args.indexOf('--layer') + 1]), [layers, layers, layers]);
+    assert.ok(asked.every(({ rundown }) => rundown.cues.length === 3 && !('stays' in rundown)));
+  }
+});
+
 test('a production that is there never gets a layer from here', async () => {
   ofOneSet();
   const added = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('add') } };
@@ -89,6 +105,7 @@ test('a production that is there never gets a layer from here', async () => {
     assert.equal((await one.add(plan.id)).ok, true);
     assert.deepEqual(asked.map(({ args }) => args.includes('--layer')), [true, false, false, false]);
   }
+  put(RUNDOWN, JSON.stringify({ ...RUN, stays: { Strap: true } }));
   // Chosen from the list, it is asked once.
   asked = []; answers = [added];
   assert.ok((await studio().plan({ ...what(), there: true })).id);

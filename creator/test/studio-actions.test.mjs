@@ -476,6 +476,11 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   copies = path.join(root, 'copies');
   await actions.spx(false);
   assert.deepEqual(run.at(-1).slice(3, 7), ['--name', 'Evening', '--layer', '20,20']);
+  // And so does what the running order says of them, in the order that they go in.
+  fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, stays: { Strap: true } }));
+  await actions.spx(false);
+  assert.deepEqual(run.at(-1).slice(1, 7).map((one) => path.basename(one)), ['strap', 'clock', '--name', 'Evening', '--layer', '21,20']);
+  assert.equal('stays' in JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), false);
 });
 
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
@@ -632,6 +637,29 @@ test('the list before the press comes from this computer, and only an answer tha
   const first = await plain.actions.before({ ...asked, graphics: ['strap', 'clock', 'goal'] });
   assert.equal((await plain.plan({ seen: first.key })).asSeen, true);
   assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, false);
+});
+
+test('which graphics stay up is asked for a new rundown only, and one press says it of one graphic', async () => {
+  const asked = { graphics: ['strap', 'clock', 'goal'], where: { kind: 'new', name: 'News' } };
+  const show = { ...SHOW, cues: SHOW.cues.slice(0, 4) };
+  const one = set(show);
+  const on = async () => (await one.actions.before(asked)).stays.filter((graphic) => graphic.on).map(({ title }) => title);
+  assert.deepEqual(await on(), ['Strap', 'Clock', 'Goal'], 'as Studio has always done it');
+  await one.actions.stays('Clock', false);
+  assert.deepEqual((await readRundown(one.folder)).stays, { Strap: true, Clock: false, Goal: true });
+  assert.deepEqual((await readRundown(one.folder)).cues, show.cues);
+  assert.deepEqual(await on(), ['Strap', 'Goal']);
+  await one.actions.stays('Nobody', true);
+  await writeRundown(one.folder, { ...show, stays: {} });
+  await one.actions.stays('Strap', true);
+  assert.deepEqual((await readRundown(one.folder)).stays, {}, 'the file is another one than the person saw');
+  assert.deepEqual(await on(), []);
+  for (const other of [{ graphics: ['strap'] }, { where: { kind: 'old', name: 'News' } }]) assert.equal((await one.actions.before({ ...asked, ...other }).catch(() => ({}))).stays, undefined);
+  // Without a running order the first press makes one.
+  const plain = set(null);
+  await plain.actions.before(asked);
+  await plain.actions.stays('Goal', false);
+  assert.deepEqual(await readRundown(plain.folder), { cues: [], stays: { Strap: true, Clock: true, Goal: false } });
 });
 
 test('an untouched template counts as missing, in its own shape', async () => {

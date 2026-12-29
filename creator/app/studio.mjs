@@ -10,7 +10,7 @@ import { folderName } from '../src/projects.mjs';
 import { behind, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, stillOld, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { makeStinger, PROGRAMS, ratesFor, soundIn, transitionIn } from '../src/stinger.mjs';
 import { beforehand, CHANGED, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
-import { layersFor } from '../src/layers.mjs';
+import { aboutLayers, layersFor, staying, stayingNow } from '../src/layers.mjs';
 import { versionsOf } from '../src/versions.mjs';
 import { cutShort, lastOn } from './ui/ends.mjs';
 import { inLibrary, inLibraryNow, lastFor, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
@@ -277,6 +277,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   const keyOf = async (project, { graphics }, { held, short }, show, typed) => createHash('sha256')
     .update(JSON.stringify([held, short, show, typed, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
 
+  /** What the layers of these graphics depend on. */
+  const aboutOf = (project, graphics) => aboutLayers(graphics.map(({ name }) => path.join(project.folder, name)), graphics.map(({ name }) => name), graphics.map(({ title }) => title));
+
   /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
   const before = async (asked) => {
     const mine = turn += 1;
@@ -285,9 +288,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (stop) return stop;
     const show = beforehand(file, what);
     const key = await keyOf(project, what, { held, short }, show, await typedOf(project, going));
+    const stays = asked.where?.kind === 'new' ? staying(await aboutOf(project, going), file) : [];
     // Only its rows can be moved by this one: there is no plan yet that could be added.
     if (mine === turn) planned = { id: project.id, file, show };
-    return { show: readable(show), key, ...(short.length && { short }), ...without(held) };
+    return { show: readable(show), key, ...(stays.length > 1 && { stays: stays.map((one) => ({ ...one, says: seen(one.title), ...(one.with && { with: one.with.map(seen) }) })) }), ...(short.length && { short }), ...without(held) };
   };
 
   /** What stood below a picture when its panel was last on the screen, by the address of its preview. That one is new
@@ -411,7 +415,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return path.basename(file);
   };
   /** The layers of the graphics for a package, the same as in a new rundown. */
-  const layered = async (folders, own) => { const layers = await layersFor(folders, own.map(({ name }) => name)); return layers ? ['--layer', layers.join(',')] : []; };
+  const layered = async (folders, own) => { const layers = await layersFor(folders, own.map(({ name }) => name), own.map(({ title }) => title), await readRundown(bench.project.folder).catch(() => null)); return layers ? ['--layer', layers.join(',')] : []; };
   /** The running order of these graphics for a package, with what was `typed` before the place was asked. A package takes only graphics:
    *  a clip or a device has no place in its rundown, and one that is not made yet neither. */
   const cuesOf = async (own, typed, beside) => {
@@ -519,6 +523,17 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const rows = show?.rows ?? cues.map((cue) => ({ ...cue, row: null }));
         await bench.step('Order of the cues', async ({ project }) => {
           await writeRundown(project.folder, moved(file ?? { cues: [] }, rows, Number(at), Number(by) < 0 ? -1 : 1));
+          return [];
+        });
+      },
+      /** Says of one graphic whether it stays up until somebody takes it off. */
+      stays: async (title, on) => {
+        const { id, file, show } = planned ?? {};
+        if (!show || id !== bench.project?.id || !isDeepStrictEqual(await readRundown(bench.project.folder), file)) return;
+        const all = await aboutOf(bench.project, ours(bench.graphics));
+        if (!all.some((one) => one.title === title)) return;
+        await bench.step('Which graphics stay up', async ({ project }) => {
+          await writeRundown(project.folder, stayingNow(file, all, title, on === true));
           return [];
         });
       },

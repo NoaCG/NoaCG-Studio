@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BASICS } from '../src/basics.mjs';
-import { handedOn, layersFor as read, layersOf, marked, markIn } from '../src/layers.mjs';
+import { handedOn, layersBy, layersFor as read, layersFrom, layersOf, marked, markIn, staying, stayingNow } from '../src/layers.mjs';
 import { KITS, readBasics, readSet, write } from '../src/starts.mjs';
 
 const of = (set, layer) => ({ set, layer });
-const layersFor = (folders) => read(folders, folders.map((one) => path.basename(one)));
+const layersFor = (folders) => { const names = folders.map((one) => path.basename(one)); return read(folders, names, names, null); };
 const packs = path.join(import.meta.dirname, '..', '..', 'public', 'packs');
 const site = async (address) => ({ ok: true, arrayBuffer: () => fs.readFile(path.join(packs, address.split('/packs/')[1])) });
 /** A maker that writes each page as it gets it. */
@@ -41,7 +41,7 @@ test('the place goes with the files, and a copy or a graphic made anew has none'
   assert.deepEqual(await layersFor([name, corner]), [20, 30]);
   assert.deepEqual(await layersFor([name, corner, await copy(corner, 'corner-left')]), [20, 30, 21]);
   await fs.mkdir(path.join(at, 'old'));
-  assert.deepEqual(await read([name, corner, await copy(name, 'old/name')], ['name', 'corner', 'old/name']), [20, 30, 21], 'also one of the same name deeper in the project');
+  assert.deepEqual(await read([name, corner, await copy(name, 'old/name')], ['name', 'corner', 'old/name'], ['name', 'corner', 'old/name'], null), [20, 30, 21], 'also one of the same name deeper in the project');
   // A version of it, and that version in its place.
   const version = await copy(name, 'name-version-2');
   assert.deepEqual(await layersFor([version, corner]), [20, 30]);
@@ -93,4 +93,74 @@ test('a version that an agent made anew keeps the layer of the graphic whose pla
   }
   const none = await handedOn(path.join(name, 'nothing'), 'nothing');
   await none('page.html');
+});
+
+const one = (title, layer, set = 'basics') => ({ title, mark: layer ? { set, layer } : null, transition: title === 'Wipe' });
+const numbers = (graphics, stays, together) => Object.fromEntries((layersBy(graphics, stays, together).layers ?? []).map((layer, i) => [graphics[i].title, layer]));
+
+test('where the running order says which graphics stay, the others replace each other', () => {
+  const all = ['Wipe', 'Bracket', 'Score', 'Strap', 'Backdrop', 'Winner', 'Logo'].map((title) => one(title));
+  assert.deepEqual(numbers(all, { Logo: true, Score: true, Backdrop: 'behind', Winner: false }), { Wipe: 23, Bracket: 20, Score: 21, Strap: 20, Backdrop: 10, Winner: 20, Logo: 22 });
+  assert.deepEqual(numbers([one('Bracket'), one('Winner')], {}), { Bracket: 20, Winner: 20 });
+  assert.deepEqual(numbers([one('A'), one('Wipe')], { Wipe: false }), { A: 20, Wipe: 21 }, 'a transition lies on all, whatever is said');
+  // A title that looks like a number does not change places with the others.
+  assert.deepEqual(numbers([one('News'), one('2024')], { News: true, 2024: true }), { News: 20, 2024: 21 });
+  const many = Array.from({ length: 12 }, (_, i) => one(`B${i}`));
+  const behind = Object.fromEntries(many.map(({ title }) => [title, 'behind']));
+  assert.deepEqual(layersBy([...many, one('Strap'), one('Score')], { ...behind, Score: true }).layers.slice(-3), [21, 22, 23]);
+  assert.equal(layersBy(Array.from({ length: 82 }, (_, i) => one(`S${i}`)), Object.fromEntries(Array.from({ length: 82 }, (_, i) => [`S${i}`, true]))).layers, null, 'never one that Studio does not have');
+});
+
+test('a graphic of a set keeps its place unless the running order names it', () => {
+  const set = [one('Title', 20), one('Corner', 30), one('List', 18)];
+  assert.deepEqual(numbers([...set, one('Score')], { Score: true }), { Title: 20, Corner: 21, List: 10, Score: 22 });
+  assert.deepEqual(numbers([...set, one('Score')], { Corner: false }), { Title: 20, Corner: 20, List: 10, Score: 20 });
+  assert.deepEqual(numbers([one('Left', 30), one('Right', 30), one('Other', 30, 'talk')], {}), { Left: 20, Right: 20, Other: 21 }, 'what a set puts on one layer stays on one');
+});
+
+test('graphics that go up together get layers that differ, below everything that stays', () => {
+  const all = ['A', 'B', 'C', 'D', 'Score'].map((title) => one(title));
+  assert.deepEqual(numbers(all, { Score: true }, [['A', 'B'], ['C', 'D']]), { A: 20, B: 21, C: 20, D: 21, Score: 22 });
+  assert.deepEqual(numbers(all, { Score: true }, [['A', 'Score']]), { A: 20, B: 20, C: 20, D: 20, Score: 21 });
+  assert.deepEqual(layersBy(all, { Score: true }, [['A', 'B', 'C']]).lifted, [{ title: 'B', with: ['A'] }, { title: 'C', with: ['A', 'B'] }]);
+  const row = (graphic) => ({ graphic, label: `${graphic} now` });
+  const rundown = { cues: ['A', 'B', 'C', 'D', 'Score'].map(row), folders: [{ name: 'Goal', cues: ['A now', 'B now'], mode: 'together' }, { name: 'Row', cues: ['C now', 'D now'] }], stays: { Score: true } };
+  assert.deepEqual(layersFrom(all, rundown), [20, 21, 20, 20, 22]);
+  assert.deepEqual(staying(all, rundown), [{ title: 'A', on: false }, { title: 'B', on: false, with: ['A'] }, { title: 'C', on: false }, { title: 'D', on: false }, { title: 'Score', on: true }]);
+});
+
+test('without a word about it everything is as before, and so it is where the word has a fault', () => {
+  const all = [one('Title', 20), one('Score'), one('Corner', 30)];
+  for (const rundown of [null, { cues: [] }, { cues: [], stays: { Score: 'yes' } }, { cues: [], stays: ['Score'] }]) {
+    assert.deepEqual(layersFrom(all, rundown), [20, 21, 30]);
+    assert.deepEqual(staying(all, rundown).map(({ on }) => on), [false, true, true]);
+  }
+  assert.equal(layersFrom([one('A'), one('B')], { cues: [] }), null);
+});
+
+test('the first press changes one graphic and no other', () => {
+  const all = [one('Title', 20), one('Score'), one('Strap'), one('Corner', 30), one('Wipe')];
+  const on = (rundown) => staying(all, rundown).filter((graphic) => graphic.on).map(({ title }) => title);
+  const first = stayingNow(null, all, 'Strap', false);
+  assert.deepEqual(first, { cues: [], stays: { Score: true, Strap: false } });
+  assert.deepEqual([on(null), on(first)], [['Score', 'Strap', 'Corner'], ['Score', 'Corner']]);
+  assert.deepEqual(on(stayingNow(first, all, 'Corner', false)), ['Score']);
+  assert.deepEqual(on(stayingNow(first, all, 'Title', true)), ['Title', 'Score', 'Corner']);
+  assert.deepEqual(on(stayingNow({ cues: [], stays: { Title: 'behind' } }, all, 'Title', false)), ['Corner']);
+});
+
+test('no take of a show lands unseen under an older full picture', () => {
+  // The order of a tournament evening that an agent made. All but the score fill the same place.
+  const order = ['Opening', 'Bracket', 'Maps', 'Player', 'Score', 'Break', 'Bracket', 'Winner', 'Break', 'Bracket'];
+  const titles = [...new Set(order)];
+  const under = (layers) => {
+    const layer = Object.fromEntries(titles.map((title, i) => [title, layers[i]]));
+    let up = [];
+    return order.filter((title) => {
+      up = [...up.filter((other) => other !== title && layer[other] !== layer[title]), title];
+      return up.some((other) => other !== 'Score' && layer[other] > layer[title]);
+    });
+  };
+  assert.deepEqual(under(titles.map((_, i) => 20 + i)), ['Bracket', 'Break', 'Bracket']);
+  assert.deepEqual(under(layersFrom(titles.map((title) => one(title)), { cues: [], stays: { Score: true } })), []);
 });

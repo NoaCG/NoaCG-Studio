@@ -478,7 +478,15 @@ async function studio() {
   await see('5a signed in');
   assert.equal(await window.inputValue('#production'), 'Evening news');
   assert.equal(await window.locator('#studioplan ol li').count(), 2);
+  // Which graphics stay up is one press for each, and a step that Undo takes back.
+  const staysUp = () => window.locator('#studioplan .stays button').evaluateAll((all) => all.map((one) => one.ariaPressed));
+  assert.deepEqual(await staysUp(), ['true', 'true']);
+  await window.locator('#studioplan .stays button').first().click();
+  await window.waitForSelector('#studioplan .stays button[aria-pressed=false]');
+  assert.deepEqual(await staysUp(), ['false', 'true']);
   await see('5b to studio');
+  await window.locator('#studioplan .stays button').first().click();
+  await until(async () => (await staysUp()).join(), 'true,true');
   // Studio hears nothing of the graphics before the press.
   assert.equal(fs.existsSync(path.join(root, 'planned.txt')), false);
   await window.keyboard.press('Escape');
