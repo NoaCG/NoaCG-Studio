@@ -1,6 +1,6 @@
 // `noacg stinger` - a transition graphic as the movie or pictures a switcher plays over a cut.
 
-import { promises as fs } from 'node:fs';
+import { copyFileSync, promises as fs, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient } from '../bridgeClient.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
@@ -10,6 +10,7 @@ import { encode, findFfmpeg } from '../stinger/encode.js';
 import { frameMs, frameRate, judge, RATE_NAMES, videoFormat } from '../stinger/judge.js';
 import { MIXERS, type Mixer, type StingerFormat } from '../stinger/mixers.js';
 import { movie, readWav, soundFits, soundMs, writeWav, type Sound } from '../stinger/movie.js';
+import { namesFor, replaceFiles, type Arriving } from '../stinger/place.js';
 import { tga } from '../stinger/tga.js';
 import { readPackageInput } from '../workspace.js';
 import { dataFromFlags } from './screenshot.js';
@@ -58,7 +59,10 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     const rel = path.relative(path.resolve(input), file);
     if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new UsageError('Write the stinger outside the graphic\'s folder, or the next validate packs it as part of the graphic.');
   }
-  if (sequence) await earlierPictures(file, path.basename(file));
+  if (sequence) {
+    namesFor([...await earlierPictures(file, path.basename(file)), ...(sound ? [soundBeside(file)] : [])], file);
+    if (sound && (await fs.stat(soundBeside(file)).catch(() => null))?.isDirectory()) throw new UsageError(`${soundBeside(file)} is a folder, and the sound goes in a file of that name.`);
+  } else namesFor([file], file);
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
   try {
@@ -95,8 +99,8 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
 
     // Refused or not, the moments are what shows why.
     const name = path.basename(file).replace(/\.(mov|webm)$/i, '');
-    const beside = path.join(path.dirname(file), name);
-    const picture = `${beside}-moments.jpg`;
+    const stem = path.join(path.dirname(file), name);
+    const picture = `${stem}-moments.jpg`;
     await fs.mkdir(path.dirname(file), { recursive: true });
     const moments = momentsOf(frames, cover, cut);
     await fs.writeFile(picture, await composeStrip(moments.map((n) => ({ atMs: frameMs(rate, n), image: drawn.pictures[n] })), size));
@@ -111,18 +115,19 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     let bytesOut = 0;
     let soundFile: string | null = null;
     if (sequence) {
-      bytesOut = await writeSequence(file, name, drawn.pictures, format, mixer?.premultiplied ?? false);
-      if (sound) {
-        soundFile = `${beside}-sound.wav`;
-        await fs.writeFile(soundFile, writeWav(sound));
+      soundFile = sound ? soundBeside(file) : null;
+      bytesOut = await writeSequence(file, name, drawn.pictures, format, mixer?.premultiplied ?? false, sound && soundFile ? { file: soundFile, bytes: writeWav(sound) } : null);
+      if (soundFile) {
         if (mixer?.sound === 'none') notes.push(`${mixer.name} plays pictures without sound. Add ${path.basename(soundFile)} as an input of its own and start it with the stinger.`);
       }
     } else {
       const whole = movie(drawn.pictures, size, rate, sound);
-      if (ffmpeg) await encode(ffmpeg, format as 'prores' | 'webm', whole, file);
-      else await fs.writeFile(file, whole);
+      const write = (put: Arriving['put']) => replaceFiles([{ to: file, put }], [], file);
+      if (ffmpeg) await encode(ffmpeg, format as 'prores' | 'webm', whole, (made) => write((to) => copyFileSync(made, to)));
+      else write((to) => writeFileSync(to, whole));
       bytesOut = (await fs.stat(file)).size;
     }
+    if (mixer && !mixer.tried) notes.push(`Nobody has tried this on a real ${mixer.name} yet. The files and the steps follow the maker's manual, so load it there before the day of the show.`);
     const cutMs = frameMs(rate, cut);
     // The command's own default is a movie both read.
     const setup = (wantedMixer ? [mixer!] : wantedFormat ? [] : [MIXERS.obs, MIXERS.casparcg]).map((m) => m.setup!({ frames, cut, clip: name, rate, video }));
@@ -140,31 +145,38 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
 
 /** `name_001.tga` and on: numbers from 1 with an underscore, the form Ross asks for and the rest take.
  *  Pictures an earlier, longer stinger left under this name would play on after the end. */
-async function writeSequence(folder: string, name: string, pictures: Buffer[], format: 'png' | 'tga', premultiplied: boolean): Promise<number> {
+async function writeSequence(folder: string, name: string, pictures: Buffer[], format: 'png' | 'tga', premultiplied: boolean, sound: { file: string; bytes: Buffer } | null): Promise<number> {
   await fs.mkdir(folder, { recursive: true });
-  const numbered = (n: number) => `${name}_${String(n).padStart(3, '0')}.${format}`;
-  for (const old of await earlierPictures(folder, name)) await fs.rm(path.join(folder, old));
+  const earlier = await earlierPictures(folder, name);
   let bytes = 0;
-  for (const [i, picture] of pictures.entries()) {
-    const file = format === 'tga' ? tga(picture, premultiplied) : picture;
-    await fs.writeFile(path.join(folder, numbered(i + 1)), file);
-    bytes += file.length;
-  }
+  const arriving: Arriving[] = pictures.map((picture, i) => ({
+    to: path.join(folder, `${name}_${String(i + 1).padStart(3, '0')}.${format}`),
+    put: (to) => {
+      const file = format === 'tga' ? tga(picture, premultiplied) : picture;
+      writeFileSync(to, file);
+      bytes += file.length;
+    },
+  }));
+  // First, so that the last one to get its name is a picture, which the next stinger looks at even when silent.
+  if (sound) arriving.unshift({ to: sound.file, put: (to) => writeFileSync(to, sound.bytes) });
+  replaceFiles(arriving, earlier, folder);
   return bytes;
 }
 
 /** The pictures of an earlier stinger in this folder. Refuses a folder that holds anything else, but
  *  for what Windows and macOS put into one by themselves. */
 async function earlierPictures(folder: string, name: string): Promise<string[]> {
-  const entries = await fs.readdir(folder).catch((e: NodeJS.ErrnoException) => {
+  const entries = await fs.readdir(folder, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => {
     if (e.code === 'ENOENT') return [];
     throw e.code === 'ENOTDIR' ? new UsageError(`${folder} is a file. The pictures go in a folder of their own.`) : e;
   });
-  const own = entries.filter((entry) => { const n = /_\d{3,}\.(png|tga)$/.exec(entry); return n && entry === name + n[0]; });
-  const other = entries.find((entry) => !own.includes(entry) && !['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(entry));
+  const own = entries.filter((entry) => { const n = /_\d{3,}\.(png|tga)(\.noacg-(new|old))?$/.exec(entry.name); return n && entry.name === name + n[0] && !entry.isDirectory(); }).map((entry) => entry.name);
+  const other = entries.map((entry) => entry.name).find((entry) => !own.includes(entry) && !['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(entry));
   if (other) throw new UsageError(`${folder} holds other files (${other}). The mixer takes every picture of the folder: give one of its own.`);
-  return own;
+  return own.map((entry) => path.join(folder, entry));
 }
+
+const soundBeside = (folder: string) => `${folder}-sound.wav`;
 
 async function loadSound(file: string): Promise<Sound> {
   const bytes = await fs.readFile(path.resolve(file)).catch(() => null);

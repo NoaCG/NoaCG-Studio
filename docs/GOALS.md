@@ -185,7 +185,8 @@ control (4); 6 OGraf and EBU (6). List order is not rank.
 - **Done for this phase:** every exported graphic passes the official checker and an
   external-renderer round; field definitions follow the standard; the interop suite runs.
 - **Next milestone (important):** compliant foreign OGraf packages play reliably through NoaCG
-  playout, safely isolated. Then the OGraf Server API on the output.
+  playout, safely isolated, and NoaCG graphics keep playing on other makers' OGraf servers.
+  Not planned: other makers' controllers driving NoaCG's output (Mirko, 2026-12-28, #790).
 - **Plans:** `OGRAF.md`, `OGRAF_FULL_STACK_PLAN.md`, `OGRAF_ECOSYSTEM.md`.
 
 ### 7. Data and automation (now, inside outcome 5's playout run)

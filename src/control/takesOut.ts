@@ -24,6 +24,9 @@ export interface TakesOut {
   follow: (graphic: string, cueId: string, sent: Promise<TakeAnswer | null>) => void;
   /** What is on air as the page has it: a Take never answered is over once its cue is up. */
   reconcile: (live: Readonly<Record<string, string | null | undefined>>) => void;
+  /** Asked as an Out of this graphic is pressed. What it returns is called once that Out landed: the Takes
+   *  pressed before it and never answered are over, since the Out is after them in the log. */
+  before: (graphic: string) => () => void;
   dispose: () => void;
 }
 
@@ -60,6 +63,10 @@ export function createTakesOut(io: { setTimeout: (run: () => void, ms: number) =
     },
     reconcile(live) {
       if (takes.some((t) => t.state === 'unanswered')) over((t) => t.state === 'unanswered' && live[t.graphic] === t.cueId);
+    },
+    before(graphic) {
+      const older = takes.filter((t) => t.graphic === graphic);
+      return () => over((t) => t.state === 'unanswered' && older.includes(t));
     },
     dispose: () => over(() => true),
   };

@@ -39,3 +39,21 @@ export async function readAsRunRows(showId: string): Promise<ControlEventRow[]> 
   }
   return rows;
 }
+
+/** One graphic's newest Take or Out still on the numbered log (./airSince.ts), or null: none is left, or
+ *  the reader is not of the production's team. */
+export async function newestMarkerRow(showId: string, graphic: string): Promise<ControlEventRow | null> {
+  const sb = await getSupabase();
+  if (!sb || !(await hasSession(sb))) return null;
+  const { data } = await sb
+    .from('control_events')
+    .select('id, seq, graphic, msg, created_at')
+    .eq('show_id', showId)
+    .eq('graphic', graphic)
+    .not('seq', 'is', null)
+    .eq('msg->>t', 'cue')
+    .is('msg->arm', null)
+    .order('seq', { ascending: false })
+    .limit(1);
+  return (data?.[0] as unknown as SeqLogRow | undefined) ?? null;
+}
