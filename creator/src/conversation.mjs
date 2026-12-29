@@ -324,14 +324,14 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [], versions, makers, fresh, material, halted = false, auto = false } = about;
+    const { points = [], versions, makers, fresh, on, material, halted = false, auto = false } = about;
     this.auto = auto;
     this.#begin();
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
-    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(material?.names.length && { given: material.names }) };
+    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(fresh && { fresh }), ...(on && { on }), ...(material?.names.length && { given: material.names }) };
     let told = false;
     try {
       const noticed = await this.history.notice();
@@ -462,6 +462,13 @@ export class Conversation {
     // The history keeps no more steps than that.
     if (step && were.length) this.#byHand = Object.fromEntries([...Object.entries(this.#byHand), [step.at, were]].slice(-this.history.keep));
     return this.#keepWithout(names);
+  }
+  /** One of several versions took the name of the graphic. How the work on it ended goes with it. */
+  async chose(from, to, step) {
+    const done = this.entries.findLast(({ type }) => type === 'done');
+    if (!done || !step || from === to) return;
+    this.#tell(done, { chose: [...done.chose ?? [], { at: step.at, from, to }] });
+    await this.#save().catch(() => { /* the next save takes it along */ });
   }
   /** A step was taken back or brought back, and with it the templates that it made into graphics. */
   async moved(step, way) {

@@ -210,15 +210,21 @@ const SVG_GROWTH_JS = `\n${fillRuntime(svgGrowthSource, { PREFIX, LAYOUT_EL_ATTR
  */
 export function withLayoutLines(js: string, add: LayoutLine[], titleOf: (el: string) => string): string | null {
   const have = readLayoutLines(js);
+  // What the EARLIER artwork said about a line's place left with that artwork.
+  add = add.map((l) => (l.nudge === 'file' ? { ...l, h: undefined, v: undefined, nudge: undefined } : l))
+    .filter((l) => l.h || l.nudge || l.wrap === false || l.box || l.max);
   const fresh = add.filter((l) => !have.some((h) => h.el === l.el));
   // A line both sides speak of keeps what the build says and takes the rest: its alignment with the
   // nudge as one answer, its one line and its character limit each their own.
   const both = have.map((h) => {
     const l = add.find((a) => a.el === h.el);
     if (!l) return h;
+    // The new artwork's own answer gives way to what the reader set.
+    const theirs = h.nudge === 'file' && !!(l.h || l.nudge);
     return {
       ...h,
-      ...(!h.h && !h.nudge ? { ...(l.h && l.v ? { h: l.h, v: l.v } : {}), ...(l.nudge ? { nudge: true } : {}) } : {}),
+      ...(theirs ? { h: undefined, v: undefined, nudge: undefined } : {}),
+      ...(theirs || (!h.h && !h.nudge) ? { ...(l.h && l.v ? { h: l.h, v: l.v } : {}), ...(l.nudge ? { nudge: true } : {}) } : {}),
       ...(h.wrap === undefined && l.wrap === false ? { wrap: false as const } : {}),
       ...(!h.max && l.max ? { max: l.max } : {}),
     };

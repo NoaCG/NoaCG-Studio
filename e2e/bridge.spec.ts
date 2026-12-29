@@ -26,6 +26,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
+import { graphicSaveShape } from '../api/_lib/me/graphicShape';
 import { clockRowEffect } from '../src/control/matchClockWire';
 
 // The /bridge page (docs/AGENT_CLI.md): the platform's own scaffold / validate / bench / package
@@ -56,6 +57,7 @@ type Bridge = {
   readPackage(b: Uint8Array, n: string): Promise<{ kind: string; imported: { template: Template; noacg: { type: string | null; stale: boolean } | null } | null; ograf: { errors: string[]; noacg: { type: string; source?: unknown } | null; stale: boolean } | null }>;
   inspect(i: unknown): { descriptors: unknown[]; buttons: unknown[] };
   timesCues(): true;
+  graphicDoc(t: Template, o: { name: string }): { template: Template & { assets: { path: string; data: string }[] } };
   packEntry(t: Template, o?: { layer?: number }): Promise<Record<string, unknown>>;
   overlayPackage(pack: string): Promise<{ zipBase64: string; notices: string[] }>;
   rundownTakes(): string[];
@@ -332,6 +334,97 @@ test('a dual package round-trips through the bridge and reports a stale generate
     return { kind: r.kind, stale: r.ograf?.stale, importStale: r.imported?.noacg?.stale };
   }, edited);
   expect(stale).toEqual({ kind: 'noacg', stale: true, importStale: true });
+});
+
+test('an SVG whose pictures are too large for a record is saved with them as files, and plays and exports the same', async ({ page }) => {
+  test.slow();
+  await toBridge(page);
+  const made = await page.evaluate(async () => {
+    // Grain in WebP: the import makes only a PNG or a JPEG smaller.
+    const noise = (seed: number) => {
+      const c = document.createElement('canvas');
+      c.width = 900; c.height = 700;
+      const px = new ImageData(900, 700);
+      for (let i = 0; i < px.data.length; i++) {
+        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+        px.data[i] = i % 4 === 3 ? 255 : (seed >> 16) & 255;
+      }
+      c.getContext('2d')!.putImageData(px, 0, 0);
+      return c.toDataURL('image/webp', 1);
+    };
+    const image = (id: string, x: number, seed: number) => `<image id="${id}" x="${x}" y="100" width="450" height="350" href="${noise(seed)}"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">${image('f:Photo', 100, 1)}${image('Side', 700, 2)}${image('Back', 1300, 3)}`
+      + '<rect x="100" y="800" width="900" height="120" fill="#123"/><text id="Name" x="130" y="880" font-size="60" fill="#fff">Anna</text></svg>';
+    const b = window.noacgBridge;
+    const { template } = await b.scaffold({ svg, fileName: 'pictures.svg' });
+    const small = (await b.scaffold({ svg: svg.replace(/href="[^"]*"/g, 'href="data:image/gif;base64,R0lGODlhAQABAAAAACw="'), fileName: 'small.svg' })).template;
+    return { template, doc: b.graphicDoc(template, { name: 'Pictures' }), valid: (await b.validate(template, { bench: false })).ok, small, smallDoc: b.graphicDoc(small, { name: 'Small' }) };
+  });
+  expect(made.valid).toBe(true);
+  expect(made.template.html.length, 'over the record limit as written').toBeGreaterThan(1_500_000);
+  expect(graphicSaveShape({ ...made.doc, template: made.template })).toMatchObject({ ok: false });
+  expect(made.smallDoc.template, 'a graphic within the limit is recorded as it is').toEqual(made.small);
+
+  const files = made.doc.template.assets;
+  expect(files.length).toBeGreaterThan(1);
+  // The record's files may be too many for one request; the command line then stores them first.
+  const stored = { ...made.doc, template: { ...made.doc.template, assets: files.map((a) => ({ ...a, data: 'stored' })) } };
+  expect(graphicSaveShape(stored, (data) => data === 'stored')).toMatchObject({ ok: true });
+
+  await page.goto('/app');
+  const after = await page.evaluate(async ({ plain, saved }) => {
+    const { graphicSpec } = await __noacgImport('/src/control/hostedControl.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const { externalizeAssets, rehydrateAssets } = await __noacgImport('/src/backend/assets.ts');
+    const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+    const bucket = new Map<string, string>();
+    const cloud = await rehydrateAssets(
+      await externalizeAssets(saved, 'user', async (key: string, data: string) => void bucket.set(key, data)),
+      async (key: string) => bucket.get(key.replace(/^spx-storage:/, ''))!,
+    );
+    const spec = (template: unknown) => graphicSpec({ name: 'Pictures' }, template);
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    // The same document but for the table of files by name, which only a graphic with files has.
+    const drawn = (template: unknown) => composeDocument(template).replace(/<script id="spx-preview-assets">[\s\S]*?<\/script>/, '').replace(/\n+/g, '\n');
+    const packages: Record<string, { missing: string[]; whole: boolean }> = {};
+    for (const id of ['html-overlay', 'spx', 'ograf']) {
+      const zip = await EXPORT_TARGETS.find((t: { id: string }) => t.id === id)!.build(cloud, { sampleData: {} });
+      const names = Object.keys(zip.files);
+      const inside = saved.assets.map((a: { path: string; data: string }) => ({ ...a, payload: a.data.split(',')[1] }));
+      const texts = (await Promise.all(names.filter((n) => /\.html$/.test(n)).map((n) => zip.files[n].async('string')))).join('\n');
+      const whole = await Promise.all(inside.map(async (a: { path: string; payload: string; data: string }) => {
+        const file = names.find((n) => n.endsWith(a.path));
+        return file ? (await zip.files[file].async('base64')) === a.payload : texts.includes(a.data);
+      }));
+      packages[id] = { missing: inside.filter((_: unknown, i: number) => !whole[i]).map((a: { path: string }) => a.path), whole: whole.every(Boolean) };
+    }
+    return {
+      cloudSame: same(cloud, saved),
+      samePublished: same(await spec(plain), await spec(cloud)),
+      sameDrawn: drawn(cloud) === drawn(plain),
+      packages,
+    };
+  }, { plain: made.template, saved: made.doc.template });
+  expect(after.cloudSame).toBe(true);
+  expect(after.samePublished, 'a publish sends the same graphic').toBe(true);
+  expect(after.sameDrawn, 'the preview draws the same document').toBe(true);
+  for (const [id, found] of Object.entries(after.packages)) expect(found, id).toEqual({ missing: [], whole: true });
+
+  // The drawn picture comes back when a chosen one is cleared.
+  const drawn = await page.evaluate(async ({ saved, field }) => {
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const frame = document.createElement('iframe');
+    frame.srcdoc = composeDocument(saved);
+    await new Promise((done) => { frame.onload = done; document.body.append(frame); });
+    const win = frame.contentWindow as unknown as { update(d: string): void; document: Document };
+    const href = () => win.document.getElementById(field)!.getAttribute('href')!;
+    const before = href();
+    win.update(JSON.stringify({ [field]: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }));
+    const chosen = href();
+    win.update(JSON.stringify({ [field]: '' }));
+    return { back: href() === before, changed: chosen !== before, isData: before.startsWith('data:image/') };
+  }, { saved: made.doc.template, field: made.template.fields.find((f) => f.ftype === 'filelist')!.field });
+  expect(drawn).toEqual({ back: true, changed: true, isData: true });
 });
 
 test('normalize converts an authored GSAP region to keyframe data; a bare region is not failed over editability', async ({ page }) => {

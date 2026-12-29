@@ -11,6 +11,7 @@ import { looked } from '../src/looks.mjs';
 import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { until as waitUntil } from './until.mjs';
 
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', auto: 'review', adapter: 'stand-in', pictures: () => root };
 const MAKE = 'Make a lower third';
@@ -56,12 +57,8 @@ async function talk(wrong = '', { onChange, connect, ...more } = {}) {
   return conversation;
 }
 const last = (conversation, type) => conversation.entries.findLast((entry) => entry.type === type);
-async function until(what) {
-  for (let left = 200; !what(); left -= 1) {
-    assert.ok(left, 'it did not happen');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
+/** How far each conversation got is told with a wait that ends without what it waited for. */
+const until = (what) => waitUntil(what, () => open.map(({ state, doing, waiting, entries }) => ({ state, doing, waiting, last: entries.slice(-3) })));
 const outside = () => `Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`;
 
 test('a question mark in the bold beginning of a line in a list is no question to the person', () => {

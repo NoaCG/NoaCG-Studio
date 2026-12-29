@@ -12,6 +12,15 @@ internal names.
 
 ## Unreleased
 
+- **Your Photoshop file becomes a graphic with its layers.** `noacg psd design.psd --out design` writes an SVG with the
+  same layers, names and groups, ready for `noacg scaffold --svg`. Texts in one style stay text, so they become fields;
+  shapes in one colour stay shapes; everything else is a picture. The report says what each layer became, names what is
+  not as it was in Photoshop (clipping, drawn masks, shadows and other effects are not kept yet) and compares the
+  graphic with the finished picture inside the file. PSD and PSB, up to 200 MB and 300 layers. The file is read on your
+  computer and is not sent anywhere. An agent on an MCP server started with `--root` has it as `psd`.
+- **`noacg fonts add` brings the slanted faces your artwork uses.** A text in a slanted face got a tilted upright one,
+  which is wider.
+- **Tightly set lines stay tight.** A title on two lines, set closer than its own size, was pulled apart on air.
 - **An OGraf package from NoaCG says when its `graphic.mjs` was changed by hand.** The OGraf export now carries the
   html, css and js files too. If somebody changed `graphic.mjs` itself, `validate` checks that file as it is, does not
   write over it, and says how to go back to working on the html, css and js files.

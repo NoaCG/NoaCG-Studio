@@ -240,15 +240,17 @@ export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock, mult
  * quiet control on the heading's line, so the folded panel is no taller than the bare row; the Live
  * dock gives Take and Out inside OBS (AC-8).
  */
-export function BrowserSourceRow({ dockCopied, onCopyDock, ...link }: {
+export function BrowserSourceRow({ dockCopied, onCopyDock, stepsOpen = false, ...link }: {
   url: string | null;
   copied: boolean;
   onCopy: () => void;
   onTemplate: () => void;
   dockCopied: boolean;
   onCopyDock: () => void;
+  /** The steps for OBS stand open at first. */
+  stepsOpen?: boolean;
 }) {
-  const [steps, setSteps] = useState(false);
+  const [steps, setSteps] = useState(stepsOpen);
   return (
     <Section
       title="Browser source"

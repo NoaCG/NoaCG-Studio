@@ -260,7 +260,12 @@ import {
   advanceLabel,
   canAdvance,
   hasSteps,
+  allControls,
+  type ArrangedControls,
+  type EventOpeners,
   eventLegality,
+  eventOpeners,
+  openerOf,
   fieldDescriptors,
   withPressMins,
   formatMachineState,
@@ -402,6 +407,7 @@ import { publishActions, publishFacts, publishedFacts, useProductionPublish } fr
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
 import { removalCues } from '../../control/removalAir';
+import { partOut } from '../../control/removalRun';
 import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
@@ -903,6 +909,8 @@ function writeSheetLease(key: string, lease: SheetLease): boolean {
  *  names, what Next asks, and what a pinned block draws and greys by. */
 interface PoolMachine extends ControlsMachine {
   js: string;
+  /** The press each greyed button waits for (controlModel `eventOpeners`). */
+  openers: EventOpeners;
   /** Where ⟲ Reset snaps it (controlModel `resetTarget`). */
   resetTo: Record<string, string> | null;
   stateNames: Record<string, Record<string, string>>;
@@ -941,7 +949,7 @@ type ReaderPlan = [
  * what was pinned. Like Operate it publishes nothing and answers no panel; besides, it reads no source,
  * ends no timed cue and sends nothing on its own, because a phone comes and goes.
  */
-export default function ProductionPage({ id, sub, dock = false, operate = false, phone = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; phone?: boolean; dockSwitch?: DockSwitchHost }) {
+export default function ProductionPage({ id, sub, obs = false, dock = false, operate = false, phone = false, dockSwitch }: { id: string; sub?: ProductionSub | null; obs?: boolean; dock?: boolean; operate?: boolean; phone?: boolean; dockSwitch?: DockSwitchHost }) {
   /** Preparing the production and answering panels are the production page's (and the dock's). */
   const runsOnly = operate || phone;
   /** The cards' presses run under the phone page's limit and are drawn without tools (obs-scene-operations AC-11). */
@@ -1050,7 +1058,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const teamList = useSyncExternalStore(subscribeTeamState, () => getTeamState().teams, () => getTeamState().teams);
   const openSignIn = useAuthUi((s) => s.openSignIn);
   const signInOpen = useAuthUi((s) => s.signInOpen);
-  const publishState = useProductionPublish({ authStatus, signInOpen });
+  /** Opened by a link that leads to the OBS steps. Once: a reload shows the page as ever. */
+  const [toObs] = useState(obs);
+  useEffect(() => {
+    if (obs) useRouter.getState().replace({ view: 'production', id });
+  }, [obs, id]);
+  const publishState = useProductionPublish({ authStatus, signInOpen, panelOpen: toObs });
   const {
     statusOpen, setStatusOpen, linksOpen, setLinksOpen, busy, publishing, copied, nameDraft, setNameDraft, nameNote,
     setNameNote, renamedFrom, setRenamedFrom, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy,
@@ -3962,6 +3975,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         descriptors: withPressMins(fieldDescriptors(tpl.fields), buttons),
         path: continueEvents(tpl.js),
         legality: eventLegality(tpl.js),
+        openers: eventOpeners(tpl.js),
         foreign: declaredForeign(tpl.ograf),
         resetTo: resetTarget(tpl.js),
         stateNames: machineStateNames(tpl.js),
@@ -5592,12 +5606,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   // ── A FOLDER'S TAKE AND OUT (docs/CLIP_PLAYBACK_PLAN.md §6.6, phase 4): the `take` and `out` verbs
   // with a folder row held. ──
+  /** Whether a Take of this cue is on its way or was never confirmed, and is its graphic's newest. */
+  const takingCue = (cueId: string) => {
+    const cue = cuesRef.current.find((c) => c.id === cueId);
+    const graphic = cue ? cueGraphicName(cue) : null;
+    return (!!graphic && takesOut.newest(graphic) === cueId) || serverTakes.waits(cueId) || outTakes.mayBeOn(cueId) || vmixCueUnsure(serverPlayout.ownership.get(), cueId);
+  };
   historySafety.current = (expected, replacement) => {
     const ownership = serverPlayout.ownership.get();
     const liveIds = new Set([...Object.values(liveCueRef.current).filter((cue): cue is string => !!cue), ...Object.values(ownership.onAir).flatMap(item => [item.cueId, ...(item.ograf?.also ?? [])])]);
     const sources = new Set(expected.cues.filter(c => liveIds.has(c.id)).map(c => c.sourceId));
+    // One still being taken may be on air when the edit lands (#5007). Its source is free, as before.
+    const taken = expected.cues.filter(c => takingCue(c.id)).map(c => c.id);
     for (const itemId of Object.keys(ownership.onAir)) sources.add(itemId);
-    return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), owesOut: new Set([...folderPlayout.owedOuts.get().keys(), ...takesUnderWay(oscMarks.part.get())]), unidentifiedServer: ownership.unidentified.length > 0 });
+    return liveRundownRefusal(expected, replacement, { cues: new Set([...liveIds, ...taken]), sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), owesOut: new Set([...folderPlayout.owedOuts.get().keys(), ...takesUnderWay(oscMarks.part.get())]), unidentifiedServer: ownership.unidentified.length > 0 });
   };
   /** The TAKE button, which IS the key: with a folder held its face, state and title are the
    *  folder's, from the same decision SPACE runs. */
@@ -5776,14 +5798,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       liveCue: session.air.get().liveCue,
       onAir: serverPlayout.ownership.get().onAir,
       takingGraphic: (graphic) => takesOut.get().get(graphic),
-      takingCue: (cueId) => serverTakes.waits(cueId) || outTakes.mayBeOn(cueId) || vmixCueUnsure(serverPlayout.ownership.get(), cueId),
+      takingCue,
       known: airKnown.current,
       published: !!hostedSlug,
       practice: practised !== null,
     }),
     // Not told to `turned` as an own press, on purpose: SPACE pressed as the button turns must not take
     // again what is about to be deleted.
-    offAir: async (graphic) => {
+    offAir: async (graphic, part) => {
+      if (part) {
+        verbs.outOf(part.leaving);
+        const goes = await partOut(part, { judge: (row) => verbs.judgeOut(graphic, row), newest: () => takesOut.newest(graphic) });
+        if (goes !== 'out') return goes === 'leave';
+      }
       const older = takesOut.before(graphic);
       const { ok } = await verbs.outGraphic(graphic);
       if (ok) older();
@@ -6005,12 +6032,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  by its number, so a restart can repeat it and a second press never goes further than was seen. */
   const stepBefore = selectedSteps?.live && selectedSteps.at ? selectedSteps.at - 1 : null;
 
+  /** The word on the button a greyed one waits for, as this page draws it. */
+  const waitsFor = (graphic: string | null, event: string, drawn: ArrangedControls) => {
+    const opener = graphic ? openerOf(poolMachines.get(graphic)?.openers ?? {}, event, machineStates[graphic]) : undefined;
+    return opener ? allControls(drawn).find((c) => c.button.event === opener)?.label : undefined;
+  };
+
   /** The selected graphic's ⚡ button (home/CueActions.tsx `actionButtonFor`), greyed against
    *  the machine state PROGRAM reports for it and pressed with the page's own selection. */
   const actionButton = actionButtonFor({
     live: selectedLayerLive,
     // A declared OGraf action is not the machine's: its legality is unknown, never greyed by it (E2.1).
     legal: (event) => !!events.find((b) => b.event === event)?.typed || isEventLegal(legality, event, machineState),
+    first: (event) => waitsFor(selectedGraphic, event, arranged),
     showing: (event) => !!selectedGraphic && !waitingMarks.has(selectedGraphic) && isShowing(machineState, event),
     labelOf: (key) => descriptors.find((d) => d.key === key)?.label,
     aired: selectedGraphic ? (airedData[selectedGraphic] ?? null) : null,
@@ -6403,6 +6437,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       actionButton: actionButtonFor({
         live,
         legal: g.legal,
+        first: (event) => waitsFor(graphic, event, g.arranged),
         showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
@@ -7232,6 +7267,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 onTemplate={downloadEmbed}
                 dockCopied={copied === 'dock'}
                 onCopyDock={() => copy('dock', dockLink())}
+                stepsOpen={toObs}
               />
             )}
             <BridgeSection

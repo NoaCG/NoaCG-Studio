@@ -1,7 +1,7 @@
 // The folders where this person's own programs are. macOS and Linux start a program from the desktop with
 // the system's folders alone, while Homebrew, npm and nvm add theirs in the settings of the shell. An agent
 // from npm does not even start then, because it needs Node. So the person's own shell is asked, once.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -24,9 +24,25 @@ export function askShell(shell, env = process.env, patience = 8000) {
   });
 }
 
+/** The folders of a new terminal on Windows, as the settings of the computer and of the person have them now. A
+ *  program that runs already keeps the ones that it started with. */
+export async function askWindows(env = process.env, run = execFile) {
+  const shell = path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  // Without the first part a name such as Jürgen would come in the computer's old signs.
+  const ask = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${['Machine', 'User'].map((whose) => `[Environment]::GetEnvironmentVariable('Path', '${whose}')`).join('; ')}`;
+  const said = await new Promise((resolve) => { run(shell, ['-NoProfile', '-NonInteractive', '-Command', ask], { timeout: 15_000, windowsHide: true }, (_error, stdout) => resolve(stdout ?? '')); });
+  return said.replace(/^\uFEFF/, '').split(/[;\r\n]+/).map((folder) => folder.trim()).filter((folder) => path.win32.isAbsolute(folder));
+}
+
 /** Adds those folders to the PATH of this program, and so of every agent that it starts. */
-export async function findPath(env = process.env, { platform = process.platform, shell = env.SHELL || os.userInfo().shell, ask = askShell } = {}) {
-  if (platform === 'win32') return;
+export async function findPath(env = process.env, { platform = process.platform, shell = env.SHELL || os.userInfo().shell, ask = askShell, windows = askWindows } = {}) {
+  if (platform === 'win32') {
+    const name = Object.keys(env).find((one) => one.toLowerCase() === 'path') ?? 'Path';
+    const have = (env[name] ?? '').split(';').filter(Boolean);
+    const seen = new Set(have.map((folder) => folder.toLowerCase()));
+    env[name] = [...have, ...(await windows(env)).filter((folder) => !seen.has(folder.toLowerCase()) && seen.add(folder.toLowerCase()))].join(';');
+    return;
+  }
   const known = path.isAbsolute(shell ?? '') ? await ask(shell, env) : null;
   const usual = platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : [];
   env.PATH = [...new Set([...absolute(known), ...absolute(env.PATH), ...usual])].join(path.delimiter);

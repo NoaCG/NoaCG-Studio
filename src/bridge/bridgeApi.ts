@@ -17,6 +17,7 @@
 
 import { contentHash } from '../model/contentHash';
 import JSZip from 'jszip';
+import { liftEmbeddedMediaToKeep } from '../assets/embeddedMedia';
 import { parseAnimData } from '../blocks/animData';
 import { spxSteps } from '../blocks/animMachine';
 import { buttonLabel } from '../blocks/controlLabels';
@@ -741,12 +742,13 @@ async function productionPackage(packJson: string, target: string): Promise<{ zi
   }
 }
 
-/** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). */
+/** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). Code
+ *  over the record's limit gives up its large pictures as files, as in a publish. */
 export function graphicDoc(
   template: SpxTemplate,
   opts: { name: string; folder?: string; origin?: GraphicOrigin },
 ): GraphicDocBase {
-  return newGraphicDoc(template, {
+  return newGraphicDoc(liftEmbeddedMediaToKeep(template), {
     name: opts.name,
     ...(opts.folder ? { folder: opts.folder } : {}),
     origin: opts.origin ?? { tool: 'noacg-cli' },
@@ -805,6 +807,16 @@ export function ografHost(opts: OgrafHostOptions): string {
   return ografHostDocument(opts);
 }
 
+// ── A Photoshop file as a layered SVG (`noacg psd`) ─────────────────────────
+// Loaded when asked for: the package that reads the file lives in a worker of its own.
+
+const loadPsd = () => import('../assets/psd');
+export const psdInput = async (): Promise<void> => (await loadPsd()).openInput();
+export const psdStructure = async (timeoutMs: number) => (await loadPsd()).structure(timeoutMs);
+export const psdConvert = async (artboard: string | null, timeoutMs: number) => (await loadPsd()).convert(artboard ?? undefined, timeoutMs);
+export const psdPicturePart = async (from: number, to: number): Promise<string> => (await loadPsd()).picturePart(from, to);
+export const psdCompare = async (shots: Parameters<typeof import('../assets/psd').compare>[0]) => (await loadPsd()).compare(shots);
+
 /** Everything the page installs on `window.noacgBridge`. */
 export const bridgeApi = {
   BRIDGE_CHANNEL,
@@ -833,6 +845,11 @@ export const bridgeApi = {
   rundownTakes,
   sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),
   communityCheck,
+  psdInput,
+  psdStructure,
+  psdConvert,
+  psdPicturePart,
+  psdCompare,
   ografHost,
   hostTagFor,
 };

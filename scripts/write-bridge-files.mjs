@@ -136,6 +136,30 @@ const COPIED = [
   ['qrcode-generator', 'src/templates/shared/qrEncoder.min.js'],
 ];
 
+/** Code that only a worker uses, which Vite's list leaves out: these packages with everything they need. */
+export const WORKER_PACKAGES = ['ag-psd'];
+
+function workerLicences(root) {
+  const done = new Map();
+  const add = (name, from) => {
+    if (done.has(name)) return;
+    let dir = path.join(from, 'node_modules', name);
+    for (let up = from; !existsSync(dir); dir = path.join(up, 'node_modules', name)) {
+      if (up === path.dirname(up)) throw new Error(`bridge files: ${name} is not installed`);
+      up = path.dirname(up);
+    }
+    const { version, license, dependencies = {} } = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const file = readdirSync(dir).find((one) => /^licen[cs]e/i.test(one));
+    if (!file) throw new Error(`bridge files: ${name} has no licence file`);
+    done.set(name, `# ${name} - ${version} (${license})\n\n${readFileSync(path.join(dir, file), 'utf8').trim()}`);
+    for (const next of Object.keys(dependencies)) add(next, dir);
+  };
+  for (const name of WORKER_PACKAGES) add(name, root);
+  // ag-psd says this in its source and not in its licence file.
+  const apache = readFileSync(path.join(root, 'node_modules/typescript/LICENSE.txt'), 'utf8').trim();
+  return [...done.values(), `# Parts of ag-psd\n\nIts print colours are taken from pdf.js (https://github.com/mozilla/pdf.js), Copyright 2012 Mozilla Foundation, and its JPEG\nreader is based on jpeg-js (https://github.com/jpeg-js/jpeg-js), Copyright 2011 notmasteryet. Both are under this licence:\n\n${apache}`];
+}
+
 /** The licences of the code and the fonts, for whoever passes the page on. */
 export function licences(dist, root = ROOT) {
   const text = (file) => readFileSync(path.join(root, file), 'utf8');
@@ -148,6 +172,7 @@ export function licences(dist, root = ROOT) {
     '# NoaCG Studio\n\nAGPL-3.0-only. The source is at https://github.com/NoaCG/NoaCG-Studio, by the commit that version.json names.',
     readFileSync(path.join(dist, '.vite/license.md'), 'utf8'),
     ...copied,
+    ...workerLicences(root),
     `# Fonts\n\n${text('src/assets/OFL.txt')}`,
   ].join('\n\n');
 }

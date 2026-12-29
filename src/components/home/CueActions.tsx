@@ -12,6 +12,8 @@ import type { StorePart } from '../../control/storePart';
 export interface ActionContext {
   live: boolean;
   legal: (event: string) => boolean;
+  /** The word on the button this one waits for while the machine refuses it (controlModel `openerOf`). */
+  first?: (event: string) => string | undefined;
   /** Whether a button's option is on air (controlModel `isShowing`): a choice's, read off its
    *  field. Marked, and a press on it does nothing. Absent: nothing is marked. */
   showing?: (event: string) => boolean;
