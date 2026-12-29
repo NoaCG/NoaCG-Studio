@@ -9,6 +9,16 @@ import { freshPage } from './page.mjs';
 /** The line in which the command names the page that it worked with (cli/src/bridgeClient.ts). */
 const PAGE = /^Page: (site|kept), .*made (\S+)\r?\n?/gm;
 
+/** Whether Google Chrome or Microsoft Edge is where they install themselves, which is where the command looks for them
+ *  (cli/src/browser.ts). Every check needs one of the two. */
+export function hasBrowser(env = process.env, platform = process.platform) {
+  const places = {
+    win32: [env.LOCALAPPDATA, env.PROGRAMFILES, env['PROGRAMFILES(X86)']].filter(Boolean).flatMap((base) => [path.win32.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.win32.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]),
+    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
+  }[platform] ?? ['/opt/google/chrome/chrome', '/opt/microsoft/msedge/msedge'];
+  return Boolean(env.NOACG_BROWSER) || places.some((file) => fs.existsSync(file));
+}
+
 /** One `noacg` command. `kept` is the date of the page it worked with, when noacg.studio could not be reached. */
 export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {

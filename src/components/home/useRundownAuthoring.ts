@@ -1,7 +1,7 @@
 // AUTHORING THE RUNDOWN of the playout dashboard (home/ProductionPage.tsx): its edits, the
 // selection's range, the clipboard, the pictures upload and the cloud refresh (parent spec
 // docs/work-specs/production-page-refactor/spec.md, phase 8). Nothing here airs: a removal takes
-// what it removes off air first through the page's `offAir(graphic)` and `serverOut(cue)`, asking when
+// what it removes off air first through the page's `offAir(graphic, part)` and `serverOut(cue)`, asking when
 // viewers would see it go (control/removalRun.ts), and every write waits for the cue being typed
 // through `flush`.
 //
@@ -41,7 +41,7 @@ import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
 import { askedOf, removalLeaves, type Removal, type RemovalAir, type RemovalAsk } from '../../control/removalAir';
-import { removalRun } from '../../control/removalRun';
+import { removalRun, type PartOf } from '../../control/removalRun';
 import { workerTimeout } from '../../control/workerTicker';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { importImageFile } from '../../assets/imageImport';
@@ -122,8 +122,9 @@ export interface RundownActionsIo {
   backendConfigured: boolean;
   user: AuthUiState['user'];
   openSignIn: ReturnType<typeof useAuthUi.getState>['openSignIn'];
-  /** Take a graphic off air. True when the Out went through. */
-  offAir: (graphic: string) => Promise<boolean>;
+  /** Take a graphic off air. True when the Out went through. `part`: for some of its cues only
+   *  (control/removalRun.ts `RemovalIo.out`). */
+  offAir: (graphic: string, part?: PartOf) => Promise<boolean>;
   /** A server cue's own Out (the page's `playoutVerb(cue, 'out', 'Out')`), the same. */
   serverOut: (cue: ShowCue) => Promise<boolean>;
   /** Told the ids of the cues a Duplicate or a paste of copies just made (issue #3421). */
@@ -302,7 +303,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   const { remove, confirm } = removalRun({
     showId: show.id,
     air: airNow,
-    out: (l) => (l.graphic !== undefined ? takeOffAir(l.graphic) : l.cue ? serverOut(l.cue) : Promise.resolve(true)),
+    out: (l, part) => (l.graphic !== undefined ? takeOffAir(l.graphic, part) : l.cue ? serverOut(l.cue) : Promise.resolve(true)),
     wait: (ms) => new Promise((resolve) => { workerTimeout(ms, resolve); }),
     ask: setRemovalAsk,
     askLater: (next) => setRemovalAsk((now) => now ?? next),

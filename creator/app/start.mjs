@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
-import { noacg, wentWrong } from '../src/check.mjs';
+import { hasBrowser, noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, whereTo } from '../src/newer.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
@@ -75,7 +75,10 @@ export async function start(options = {}) {
   await app.whenReady();
   inStartMenu();
   // A developer starts it in a terminal, which has them already.
-  const ready = app.isPackaged ? findPath().catch(() => {}) : null;
+  let finding = null;
+  const folders = () => (finding ??= app.isPackaged ? findPath().catch(() => {}).finally(() => { finding = null; }) : null);
+  // On Windows it has the newest ones when it starts.
+  const ready = process.platform === 'win32' ? null : folders();
 
   // In memory: what a graphic's own pages store is gone when Creator closes.
   const own = session.fromPartition('creator');
@@ -180,7 +183,7 @@ export async function start(options = {}) {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
     return {
-      ...now, version, release, ...material.also(now), ...dictation.also(), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
+      ...now, version, release, ...material.also(now), ...dictation.also(), ...studio.also(), browser: hasBrowser(), choices: CHOICES, grounds: GROUNDS,
       graphics: shown.map(({ missing, ...one }) => ({ ...one, thumbnail: thumbnails.of(one), ...(one.elsewhere && { elsewhere: templates.of({ ...one, missing }) }) })),
       cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: STUCK }))],
     };
@@ -231,7 +234,8 @@ export async function start(options = {}) {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
       if (!canceled) { await bench.projects.moved(String(id), filePaths[0]); await bench.open(String(id)); }
     },
-    agents: () => bench.findAgents(),
+    // An agent that was installed just now can stand in a folder that is new too.
+    agents: async () => { await folders(); await bench.findAgents(); },
     agent: (id) => bench.pickAgent(String(id)),
     models: () => bench.askModels(),
     model: (value) => bench.pickModel(String(value)),
@@ -315,7 +319,11 @@ export async function start(options = {}) {
       const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
       if (!one) continue;
       if (one.elsewhere) { void answerOf(child, hearClicks()); void templates.loaded(one).catch(() => { /* it is gone */ }); continue; }
-      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void answerOf(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
+      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) {
+        // Without the files' values nobody knows whether the typed ones still fit. It is asked again when it has loaded again.
+        const about = await bench.valuesOf(one.name).then((files) => [files, bench.typedIn(one.name)]).catch(() => [{}]);
+        void answerOf(child, panelLook(...about));
+      }
       else {
         void answerOf(child, hearClicks());
         if (!one.panel) void answerOf(child, firstPlay());

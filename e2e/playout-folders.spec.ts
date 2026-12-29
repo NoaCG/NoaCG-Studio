@@ -1,4 +1,4 @@
-// covers: src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
+// covers: src/components/home/rowClick.ts, src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/{OscCueEditor,LockedCuesDialog}.tsx, src/control/oscSend.ts, src/model/controlCue.ts
@@ -1418,6 +1418,42 @@ test('Ctrl-click adds and drops a row, Shift+Down extends from the cursor, Escap
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menuitem', { name: 'Duplicate the 3 selected cues' })).toHaveCount(0);
   await expect(page.getByTestId('range-count')).toHaveText('3 selected');
+});
+
+test('a click on a row beside its buttons selects it, so SPACE acts on the row that was clicked (#5009)', async ({ page }) => {
+  await production(page, [], { graphics: [{ name: 'Bug', layer: 5 }], folders: [{ labels: ['Bug'], name: 'Corner', mode: 'manual' }] });
+  const cue = (name: string) => page.locator('.pd-cue').filter({ hasText: name });
+  const held = (name: string) => cue(name).getByTestId('select-cue');
+  await held('Bug').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(cue('Bug').getByTestId('cue-up-here')).toBeVisible();
+  await held('Hairline').click();
+  await expect(held('Hairline')).toHaveAttribute('aria-current', 'true');
+
+  // Its menu keeps its own job, and moves no cursor.
+  await cue('Bug').getByTestId('cue-menu').click();
+  await page.getByTestId('cue-actions-menu').press('Escape');
+  await expect(held('Hairline')).toHaveAttribute('aria-current', 'true');
+
+  await cue('Bug').getByTestId('cue-up-here').click();
+  await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('cue-up-here')).toHaveCount(0);
+
+  // With Shift it extends, as on the name; and a folder's header is held by its mark too.
+  await cue('Hairline').locator('.pd-cue-no').click({ modifiers: ['Shift'] });
+  await expect(cue('Hairline')).toHaveClass(/in-range/);
+  await expect(cue('Bug')).toHaveClass(/in-range/);
+  await page.getByTestId('folder-kind').click();
+  await expect(page.getByTestId('select-folder')).toHaveAttribute('aria-current', 'true');
+
+  // In a find's results, where leaving the box would draw the whole list under the pointer.
+  await held('Hairline').click();
+  await page.getByTestId('rundown-find').fill('Bug');
+  await page.getByTestId('rundown-find-match').locator('.pd-cue-no').click();
+  await expect(page.getByTestId('rundown-find')).toHaveValue('');
+  await expect(held('Bug')).toHaveAttribute('aria-current', 'true');
 });
 
 test('rows say their channel when the rundown plays on two, and a folder hangs its cues from a line', async ({ page }) => {

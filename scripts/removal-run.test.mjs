@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { removalRun, LAST_OUT_MS } = await import('../src/control/removalRun.ts');
+const { partOut, removalRun, LAST_OUT_MS } = await import('../src/control/removalRun.ts');
 
 const cue = (id, sourceId, label, extra = {}) => ({ id, sourceId, label, values: {}, ...extra });
 const casparSlot = { adapter: 'casparcg', channel: 1, layer: 10 };
@@ -15,10 +15,10 @@ const obsSlot = { adapter: 'obs', scene: 'Break', source: 'Logo' };
 
 /** A published show: a strap, a bug, a CasparCG clip on air and an OBS source on in a scene that is not on
  *  program. `log` holds what the delete did. `during` runs while an Out or a wait is under way. */
-function show({ during = {}, fails = [], hang = false } = {}) {
+function show({ during = {}, fails = [], hang = false, more = [] } = {}) {
   const log = [];
   const state = {
-    cues: [cue('strap-1', 'strap', 'Anna'), cue('bug-1', 'bug', 'Bug'), cue('clip-1', 'clip', 'Intro', { source: 'playout' }), cue('obs-1', 'obs', 'Break logo', { source: 'playout' })],
+    cues: [cue('strap-1', 'strap', 'Anna'), cue('bug-1', 'bug', 'Bug'), cue('clip-1', 'clip', 'Intro', { source: 'playout' }), cue('obs-1', 'obs', 'Break logo', { source: 'playout' }), ...more],
     items: [
       { id: 'clip', adapter: 'casparcg', kind: 'media', name: 'INTRO', layer: 10 },
       { id: 'obs', adapter: 'obs', kind: 'source', name: 'LOGO' },
@@ -37,9 +37,11 @@ function show({ during = {}, fails = [], hang = false } = {}) {
   const run = removalRun({
     showId: 's',
     air: () => ({ ...state }),
-    out: async (l) => {
+    out: async (l, part) => {
       const key = l.graphic ?? l.cue.id;
-      log.push(`out ${key}`);
+      // As the page does (`partOut`): a cue that stays and holds the graphic by now is left on.
+      if (part && !part.leaving.includes(state.liveCue[l.graphic])) return log.push(`left on ${state.liveCue[l.graphic]}`) > 0;
+      log.push(`out ${key}${part ? ` for ${part.row}` : ''}`);
       if (hang) return new Promise(() => {});
       await step(key);
       if (fails.includes(key)) return false;
@@ -152,4 +154,65 @@ test('a cue added to a graphic while its delete waits is not taken with it unask
   s.state.liveCue = {};
   await s.yes();
   assert.deepEqual(s.log, ['ask Anna', 'ask ']);
+});
+
+const ben = cue('strap-2', 'strap', 'Ben');
+const benUp = (state) => { state.liveCue = { ...state.liveCue, Strap: 'strap-2' }; };
+
+test('the cue that is up goes with an Out of its own, though its graphic keeps another (#5007)', async () => {
+  const s = show({ more: [ben] });
+  s.state.liveCue = { Strap: 'strap-1' };
+  await s.run.remove({ cueIds: ['strap-2'] });
+  assert.deepEqual(s.log, ['write strap-2'], 'the other one goes unasked');
+  s.state.cues = [...s.state.cues, ben];
+  await s.run.remove({ cueIds: ['strap-1'] });
+  await s.yes();
+  assert.deepEqual(s.log.slice(1), ['ask Anna', 'out Strap for strap-1', 'write strap-1']);
+  // Both of them: the whole graphic leaves, whichever is up.
+  const all = show({ more: [ben] });
+  all.state.liveCue = { Strap: 'strap-1' };
+  await all.run.remove({ cueIds: ['strap-1', 'strap-2'] });
+  await all.yes();
+  assert.deepEqual(all.log, ['ask Anna', 'out Strap', 'write strap-1,strap-2']);
+});
+
+test('a cue that stays and was taken meanwhile is never taken off (#5007)', async () => {
+  // While the question is open.
+  const s = show({ more: [ben] });
+  s.state.liveCue = { Strap: 'strap-1' };
+  await s.run.remove({ cueIds: ['strap-1'] });
+  benUp(s.state);
+  await s.yes();
+  assert.deepEqual(s.log, ['ask Anna', 'write strap-1']);
+  // While an Out before it is on its way.
+  const later = show({ more: [ben], during: { Bug: benUp } });
+  later.state.cues.sort((a, b) => a.id.localeCompare(b.id));
+  later.state.liveCue = { Bug: 'bug-1', Strap: 'strap-1' };
+  await later.run.remove({ cueIds: ['bug-1', 'strap-1'] });
+  await later.yes();
+  assert.deepEqual(later.log, ['ask Bug,Anna', 'out Bug', 'left on strap-2', 'write bug-1,strap-1']);
+  // Between an Out that did not go through and "remove anyway".
+  const missed = show({ more: [ben], fails: ['Strap'] });
+  missed.state.liveCue = { Strap: 'strap-1' };
+  await missed.run.remove({ cueIds: ['strap-1'] });
+  await missed.yes();
+  benUp(missed.state);
+  await missed.yes();
+  assert.deepEqual(missed.log.filter((l) => l !== `wait ${LAST_OUT_MS}`), ['ask Anna', 'out Strap for strap-1', 'ask Anna missed', 'left on strap-2', 'write strap-1']);
+});
+
+test('the Out of some of a graphic\'s cues never takes off one that stays (#5007)', async () => {
+  // Anna is up, or was taken; Ben stays unless he is among those that go.
+  const judged = (answer, newest, leaving = ['anna']) => partOut({ row: 'anna', leaving }, { judge: async () => answer, newest: () => newest });
+  assert.equal(await judged({ goes: true }), 'out', 'Anna alone, or the Take of Ben failed');
+  assert.equal(await judged({ goes: true }, 'anna'), 'out', 'her own Take was not answered');
+  assert.equal(await judged({ goes: false, up: 'ben' }), 'leave', 'Ben landed');
+  assert.equal(await judged({ goes: false }), 'leave', 'she was taken again meanwhile');
+  assert.equal(await judged({ goes: true, up: 'ben' }, 'ben'), 'unsure', 'the Take of Ben has no answer');
+  assert.equal(await judged({ goes: true }, 'ben'), 'unsure');
+  assert.equal(await judged({ goes: false, up: 'ben', later: true }, 'ben'), 'unsure', 'pressed while it waited');
+  // Both go and a third stays: whichever of them is up, the Out is right.
+  for (const [answer, newest] of [[{ goes: true }, 'ben'], [{ goes: false, up: 'ben' }], [{ goes: false, up: 'ben', later: true }, 'ben']]) {
+    assert.equal(await judged(answer, newest, ['anna', 'ben']), 'out');
+  }
 });

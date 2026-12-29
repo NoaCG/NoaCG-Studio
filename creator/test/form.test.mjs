@@ -74,6 +74,12 @@ test('the sign-in opens the program in a window of its own', { timeout: 30_000 }
     await signIn(agent, { platform: 'darwin', file, open: (command) => { open(command); return spawn('true'); } });
     assert.equal(fs.readFileSync(path.join(folder, 'said.txt'), 'utf8').trim(), 'auth login no key kept');
     assert.equal(fs.existsSync(path.dirname(opened)), false);
+    // A program from before a newer way to sign in gets the older one.
+    for (const [version, said] of [['1.5.27', 'acp --login'], ['1.5.28', 'login']]) {
+      fs.writeFileSync(file, `#!/bin/bash\n[ "$1" = --version ] && echo ${version} && exit\necho "$*" > "$(dirname "$0")/said.txt"\n`, { mode: 0o755 });
+      await signIn({ ...agent, ways: [{ args: ['login'], since: '1.5.28', before: ['acp', '--login'] }] }, { platform: 'darwin', file, open: (command) => { open(command); return spawn('true'); } });
+      assert.equal(fs.readFileSync(path.join(folder, 'said.txt'), 'utf8').trim(), said, version);
+    }
     await assert.rejects(signIn(agent, { platform: 'darwin', file, open: () => spawn('false') }), /Open a terminal/);
     return fs.rmSync(folder, { recursive: true, force: true });
   }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
@@ -31,6 +31,7 @@ import { libraryKind } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
+import { besideButtons } from './rowClick';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
 import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } from '../../model/showFolders';
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type CueRow, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
@@ -1301,9 +1302,16 @@ export default function CueRundown({
           const drop = markFor(row.id);
           /** The channel's tone on the slot, when the rundown has two or more channels. */
           const ch = { 'data-ch': playoutItem && !ografItem ? channelOfCue(cue) : 'output', style: { '--pd-ch': routeTone } as CSSProperties };
+          const press = (e: ReactMouseEvent) => {
+            if (finding) return chooseMatch(cue.id);
+            setRundownNote(null);
+            clickRow(row, e.shiftKey, e.ctrlKey || e.metaKey);
+          };
           return (
             <div
               key={cue.id}
+              onMouseDown={(e) => (finding || e.shiftKey) && besideButtons(e) && e.preventDefault()}
+              onClick={(e) => { if (besideButtons(e)) press(e); }}
               className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? (ografSays || offProgram ? ' up-off' : ' up-here') : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={finding ? 'rundown-find-match' : rowTestId(row)}
               {...(finding && row.id === matchIds[activeAt] ? { 'aria-current': 'true' as const } : {})}
@@ -1346,11 +1354,7 @@ export default function CueRundown({
                 tabIndex={tabStop(row)}
                 // A shift-click extends the selection; it must not also select the text under it.
                 onMouseDown={(e) => e.shiftKey && e.preventDefault()}
-                onClick={(e) => {
-                  if (finding) return chooseMatch(cue.id);
-                  setRundownNote(null);
-                  clickRow(row, e.shiftKey, e.ctrlKey || e.metaKey);
-                }}
+                onClick={press}
                 data-testid="select-cue"
                 aria-current={isSelected ? 'true' : undefined}
               >

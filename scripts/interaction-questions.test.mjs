@@ -106,6 +106,8 @@ test('the Interaction view keeps its persisted key and its inbox key (AC-1, R17)
   // `audience`, and the kept inbox is still under its old storage key.
   assert.deepEqual(parseRoute('#/production/p1/audience'), { view: 'production', id: 'p1', sub: 'audience' });
   assert.equal(routeHash({ view: 'production', id: 'p1', sub: 'audience' }), '#/production/p1/audience');
+  assert.deepEqual(parseRoute('#/production/p1/obs'), { view: 'production', id: 'p1', obs: true });
+  assert.equal(routeHash({ view: 'production', id: 'p1', obs: true }), '#/production/p1/obs');
   assert.deepEqual(parseRoute('#/production/p1/interaction'), { view: 'production', id: 'p1' }, 'no second key');
   assert.equal(LOCAL_INBOX_KEY, 'spx-gfx-audience-inbox');
 });
