@@ -317,6 +317,7 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Penalty');
   // Two Takes before the relay has shown the first back: the later one stands alone. The layer starts
   // empty, because the button takes a cue that is still marked on air off instead.
+  await ctl.waitForTimeout(500); // sooner it would be the second click of a double click
   await ctl.locator('#v-take').click();
   await expect(row('Penalty')).not.toHaveClass(/on-air/);
   await row('Goal').click();
@@ -1811,6 +1812,7 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
 
   // The per-graphic panel's Stop carries no cue row: a page opened after it does not say on air.
   await cueRow(second, 'Ben').click();
+  await takeSettled(second);
   await second.locator('#v-take').click();
   await expect(cueRow(second, 'Ben')).toHaveClass(/on-air/);
   await second.evaluate(async () => { await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic: 'Strap', stream: 'program', msg: { t: 'stop' } }) }); });
