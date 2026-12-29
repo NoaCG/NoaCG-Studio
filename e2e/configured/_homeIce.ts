@@ -3,7 +3,7 @@
 
 import { expect, type Browser, type Page } from '@playwright/test';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, readyOf, signIn } from './_helpers';
+import { clearPublishedShows, readyOf, signIn, type ReadyWindow } from './_helpers';
 import { shutStatusPanel } from './_panel';
 
 export const SCORE = 'Score and clock';
@@ -57,6 +57,9 @@ export async function openOutput(browser: Browser, slug: string): Promise<Page> 
   const air = await (await browser.newContext()).newPage();
   await air.goto(`/output?production=${encodeURIComponent(slug)}`);
   await expect.poll(async () => { const r = await readyOf(air); return !!r && r.of > 0 && r.n === r.of; }, { timeout: 60_000 }).toBe(true);
+  // Until its channel is up it reads the log every 30 s, so a press shows that late: the first show on a
+  // backend that has just started waits for it.
+  await expect.poll(() => air.evaluate(() => (window as ReadyWindow).__noacgLive?.entry().log ?? null), { timeout: 60_000 }).toBe(true);
   return air;
 }
 
